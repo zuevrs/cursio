@@ -535,3 +535,115 @@ fn a_new_path_winner_with_an_identical_version_cannot_verify_the_selected_copy()
         VendorId::Omp, Some(&dirs[1].join("omp")), &dirs);
     assert!(matches!(state, State::Failed { .. }));
 }
+
+#[test]
+fn a_partial_release_and_a_missing_pinned_launcher_leave_the_offer_retryable() {
+    let computer = Computer::new("partial-offer");
+    let dirs = [computer.root().join("shadow"), computer.root().join("chosen")];
+    for dir in &dirs {
+        std::fs::create_dir(dir).unwrap();
+    }
+    let chosen = dirs[1].join("omp");
+    let shadow = dirs[0].join("omp");
+    crate::testkit::stage::executable(&shadow, "#!/bin/sh\necho touched > \"${0%/*}/touched\"\necho 9.0.0\n".to_owned());
+    crate::testkit::stage::executable(&chosen, r#"#!/bin/sh
+cd "${0%/*}" || exit 1
+case "$1" in
+--version) read version < installed && echo "$version" ;;
+update) echo called >> attempts
+        read version < available && echo "$version" > installed ;;
+start) cat installed ;;
+*) exit 4 ;;
+esac
+"#.to_string());
+    let way = fake_update::way(&[&dirs[0], &dirs[1]], AMPLE).with_line(vec![chosen.display().to_string()]);
+    let press = || super::in_place::for_offer(&way, VendorId::Omp, "omp update", &dirs, Some("4.2.0"), Some("5.1.3"));
+    let file = |name: &str| dirs[1].join(name);
+    std::fs::write(file("installed"), "4.2.6\n").unwrap();
+    std::fs::write(file("available"), "4.9.8\n").unwrap();
+    assert!(matches!(press(), State::Failed { .. }));
+    std::fs::write(file("available"), "5.1.3\n").unwrap();
+    assert_eq!(press(), State::Done { now: "5.1.3".into() });
+    assert_eq!(press(), State::Done { now: "5.1.3".into() });
+    assert_eq!(runs(&file("attempts")), 2);
+    let next = crate::update_check::thread_program::next_thread(VendorId::Omp, &dirs, way.line(), &|_| None, false);
+    let crate::update_check::thread_tie::Next::Named(program) = next else { panic!("missing explicit command") };
+    let reply = std::process::Command::new(program).arg("start").env_clear().env("PATH", "/bin:/usr/bin").output().unwrap();
+    assert!(reply.status.success());
+    assert_eq!(reply.stdout, b"5.1.3\n");
+    std::fs::remove_file(chosen).unwrap();
+    assert!(!matches!(press(), State::Done { .. }));
+    assert!(!dirs[0].join("touched").exists());
+}
+
+#[test]
+fn an_unrelated_newer_copy_does_not_turn_a_no_op_into_a_saved_choice() {
+    use crate::update_check::thread_program::{CHOICE_DIR, preferred};
+    let computer = Computer::new("shadow-offer");
+    let dirs = [computer.root().join("primary"), computer.root().join("alternate")];
+    for dir in &dirs {
+        std::fs::create_dir(dir).unwrap();
+        crate::testkit::stage::executable(&dir.join("omp"), r#"#!/bin/sh
+cd "${0%/*}" || exit 1
+case "$1" in
+--version)
+    if [ -f interrupt ] && [ -f ../*.json ]; then
+        [ ! -f probed ] || exit 6
+        echo pending > probed
+    fi
+    cat version ;;
+update) if [ -f release ]; then cat release > ../alternate/version; fi ;;
+*) exit 7 ;;
+esac
+"#.to_owned());
+    }
+    CHOICE_DIR.with(|dir| dir.replace(Some(computer.root().to_path_buf())));
+    let way = fake_update::way(&[&dirs[1], &dirs[0]], AMPLE);
+    let press = || super::in_place::for_offer(&way, VendorId::Omp, "omp update", &dirs, Some("6.4.0"), Some("6.7.2"));
+    std::fs::write(dirs[0].join("version"), "6.4.0\n").unwrap();
+    std::fs::write(dirs[1].join("version"), "6.7.2\n").unwrap();
+    assert!(matches!(press(), State::Stayed { .. }));
+    assert_eq!(preferred("omp", &dirs), None);
+    std::fs::write(dirs[1].join("version"), "6.4.0\n").unwrap();
+    std::fs::write(dirs[0].join("release"), "6.5.8\n").unwrap();
+    assert!(matches!(press(), State::Stayed { .. }));
+    assert_eq!(crate::agents::find("omp", &dirs), Some(dirs[0].join("omp")));
+    std::fs::write(dirs[0].join("release"), "6.7.2\n").unwrap();
+    // The launcher breaks once the saved selection is visible to a new
+    // command. Keep the prior PATH order even when the final probe fails.
+    std::fs::write(dirs[1].join("interrupt"), []).unwrap();
+    assert!(!matches!(press(), State::Done { .. }));
+    assert!(dirs[1].join("probed").is_file());
+    assert_eq!(preferred("omp", &dirs), None);
+    assert_eq!(crate::agents::find("omp", &dirs), Some(dirs[0].join("omp")));
+    std::fs::remove_file(dirs[1].join("interrupt")).unwrap();
+    std::fs::write(dirs[1].join("version"), "6.5.8\n").unwrap();
+    assert_eq!(press(), State::Done { now: "6.7.2".into() });
+    assert_eq!(crate::agents::find("omp", &dirs), Some(dirs[1].join("omp")));
+    assert_eq!(preferred("claude", &dirs), None);
+    CHOICE_DIR.with(|dir| dir.replace(None));
+}
+
+#[test]
+fn the_first_version_read_cannot_delegate_installation_to_an_unmeasured_replacement() {
+    let computer = Computer::new("probe-swap");
+    let dir = computer.root();
+    let launcher = dir.join("omp");
+    let replacement = dir.join("next");
+    crate::testkit::stage::executable(&launcher, r#"#!/bin/sh
+mv "${0%/*}/next" "$0" || exit 1
+echo 7.3.8
+"#.to_owned());
+    crate::testkit::stage::executable(&replacement, r#"#!/bin/sh
+case "$1" in
+--version) echo 7.3.8 ;;
+update) echo ran > "${0%/*}/called" ;;
+esac
+"#.to_owned());
+    let way = fake_update::way(&[dir], AMPLE);
+    let press = || in_place(&way, VendorId::Omp, "omp update", &[dir.to_owned()], None);
+    assert!(matches!(press(), State::Failed { .. }));
+    assert!(!dir.join("called").exists());
+    assert!(matches!(press(), State::Stayed { .. }));
+    assert_eq!(runs(&dir.join("called")), 1);
+}

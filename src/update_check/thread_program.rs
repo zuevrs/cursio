@@ -196,6 +196,13 @@ pub(crate) fn preferred(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 /// A successful updater can leave its original launcher untouched. Probe
 /// alternatives only on an unchanged read, never on a redraw or normal spawn.
 pub(crate) fn recover(vendor: VendorId, dirs: &[PathBuf], line: &[String], current: &Path, still: &str) -> Option<String> {
+    recover_for_offer(vendor, dirs, line, current, still, |_, _| true, |_, _| true)
+}
+
+pub(crate) fn recover_for_offer(
+    vendor: VendorId, dirs: &[PathBuf], line: &[String], current: &Path, still: &str,
+    accept: impl Fn(&Path, &str) -> bool, confirm: impl FnOnce(&Path, &str) -> bool,
+) -> Option<String> {
     if !direct(vendor, line) || !current.is_absolute() {
         return None;
     }
@@ -220,7 +227,10 @@ pub(crate) fn recover(vendor: VendorId, dirs: &[PathBuf], line: &[String], curre
         crate::catalogue::forget_version_of(path);
         agents::read_exactly(vendor, path)
     };
-    let (path, version) = thread_tie::best_copy(current, still, &copies, read, crate::update_version::is_newer)?;
+    let (path, version) = thread_tie::best_copy(current, still, &copies, |file| {
+        let version = read(file)?;
+        if accept(file, &version) { Ok(version) } else { Err(agents::OTHER_COPY.to_owned()) }
+    }, crate::update_version::is_newer)?;
     if read(&path).ok()? != version {
         return None;
     }
@@ -241,7 +251,9 @@ pub(crate) fn recover(vendor: VendorId, dirs: &[PathBuf], line: &[String], curre
     };
     crate::atomic_file::write(&file, &bytes, crate::atomic_file::PRIVATE).ok()?;
     invalidate();
-    if crate::agents::find(binary, &dirs).as_deref() == Some(path.as_path()) && read(&path).ok().as_ref() == Some(&version) {
+    if crate::agents::find(binary, &dirs).as_deref() == Some(path.as_path()) && read(&path).ok().as_ref() == Some(&version)
+        && confirm(&path, &version)
+    {
         return Some(version);
     }
     // Preserve a different selection made by another window meanwhile.

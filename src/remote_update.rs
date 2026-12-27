@@ -348,12 +348,60 @@ fn switch_checked(dir: &str, plan: &Plan, guard: &str, expected: Option<&str>) -
     if plan.renew {
         script.push_str(&format!("touch ./{file}\n"));
     }
+    // Keep both old links until the active entry point passes its probe.
+    // A failed rollback needs the same protection as a forward switch.
+    script.push_str(r#"backup=$(mktemp -d ./.switch.XXXXXXXX)
+save_link() {
+    [ ! -d "$1" ] || exit 1
+    if [ -L "$1" ]; then
+        old=$(readlink "$1")
+        ln -s -- "$old" "$backup/$1"
+    else
+        [ ! -e "$1" ] || exit 1
+    fi
+}
+restore_link() {
+    if [ -L "$backup/$1" ]; then mv -f "$backup/$1" "$1"
+    else rm -f "$1"; fi
+}
+finish() {
+    status=$?
+    trap - EXIT HUP INT TERM
+    set +e
+    if [ "$pending" = yes ]; then
+        restore
+    fi
+    rm -f "$backup"/*
+    rmdir "$backup"
+    exit "$status"
+}
+pending=no
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+save_link current
+"#);
+    if plan.previous.is_some() {
+        script.push_str("save_link previous\n");
+    }
+    script.push_str(&format!(
+        "restore() {{\n\
+         active=$(readlink current || :)\n\
+         if [ \"$active\" = {file} ]; then restore_link current || return 1\n\
+         elif [ \"$active\" != \"$(readlink \"$backup/current\" || :)\" ]; then return 1; fi\n"
+    ));
+    if let Some(previous) = &plan.previous {
+        script.push_str(&format!("if [ \"$(readlink previous)\" = {} ]; then restore_link previous; fi\n", quote(previous)));
+    }
+    script.push_str("}\n");
+    script.push_str(guard);
+    script.push_str("pending=yes\n");
     if let Some(previous) = &plan.previous {
         let previous = quote(previous);
         script.push_str(&format!("rm -f .previous.new\nln -s {previous} .previous.new\nmv -f .previous.new previous\n"));
     }
     script.push_str(&format!("rm -f .current.new\nln -s {file} .current.new\nmv -f .current.new current\n"));
     script.push_str(&verify);
+    script.push_str("pending=no\n");
     if !plan.prune.is_empty() {
         script.push_str(
             "drop() { [ \"$(readlink current)\" = \"$1\" ] && return 0; [ \"$(readlink previous)\" = \"$1\" ] && return 0; rm -f -- \"$1\" \".sha256-$1\"; }\n",

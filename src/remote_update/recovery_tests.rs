@@ -277,3 +277,57 @@ fn a_matching_stamp_cannot_authorize_changed_bytes_or_a_redirected_alias() {
     assert_eq!(fs::read(bin.join("current")).unwrap(), original);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn failed_active_launch_restores_both_commands_before_retry_and_rollback() {
+    let root = std::env::temp_dir().join(format!("cursio-links-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let dir = quote(root.to_str().unwrap());
+    let ssh = Local::default();
+    let job = Job { ssh: &ssh, host: "local", dir: &dir };
+    let platform = look(&job).unwrap().platform.unwrap();
+    let exe = root.join("candidate");
+    let install = |build: &str| update(&job, &platform, &exe, &[], build, &mut |_| {});
+    let links = || ["current", "previous"].map(|name| fs::read_link(root.join(name)).ok());
+    let launch = || {
+        let reply = Command::new(root.join("current")).env_clear().arg("--build").output().unwrap();
+        assert!(reply.status.success());
+        String::from_utf8(reply.stdout).unwrap().trim().to_owned()
+    };
+    fs::write(&exe, "#!/bin/sh\ncase $0 in */current) [ ! -f broken ] || exit 9;; esac\necho first\n").unwrap();
+    fs::write(root.join("broken"), []).unwrap();
+    assert!(install("first").is_err());
+    assert_eq!(links(), [None, None]);
+    fs::remove_file(root.join("broken")).unwrap();
+    assert!(!install("first").unwrap().sent);
+    fs::write(&exe, "#!/bin/sh\necho second\n").unwrap();
+    install("second").unwrap();
+    // Lose the shell between the two publications. Exercise the same
+    // EXIT handler as an interrupted connection, with the original status.
+    let snapshot = look(&job).unwrap();
+    let plan = plan_rollback(&snapshot).unwrap();
+    let script = switch_checked(&dir, &plan, &snapshot_guard(&snapshot, None), None);
+    let interrupted = format!(r#"mv() {{
+        command mv "$@" || exit 1
+        if [ "$(readlink current)" = "$(readlink previous)" ]; then exit 23; fi
+    }}
+    {script}"#);
+    let initial = links();
+    assert_eq!(ssh.run(&interrupted).unwrap().code, 23);
+    assert_eq!(links(), initial);
+    assert_eq!(launch(), "second");
+    fs::write(root.join("broken"), []).unwrap();
+    assert!(roll_back(&job, &mut |_| {}).is_err());
+    assert_eq!(links(), initial);
+    assert_eq!(launch(), "second");
+    fs::write(&exe, "#!/bin/sh\ncase $0 in */current) [ ! -f broken ] || { echo other; exit 0; };; esac\necho third\n").unwrap();
+    assert!(install("third").is_err());
+    assert_eq!(links(), initial);
+    assert_eq!(launch(), "second");
+    fs::remove_file(root.join("broken")).unwrap();
+    assert!(!install("third").unwrap().sent);
+    assert_eq!(launch(), "third");
+    roll_back(&job, &mut |_| {}).unwrap();
+    assert_eq!(launch(), "second");
+    fs::remove_dir_all(root).unwrap();
+}

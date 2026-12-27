@@ -60,12 +60,12 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
         Next::Named(path) | Next::Found(path) => path.as_path(),
         Next::Unknown => program,
     };
-    let matches_card = || {
-        way.measured.as_deref().is_none_or(|word| {
-            crate::update_check::reread::Stamp::of(selected).is_some_and(|stamp| stamp.word() == word)
-        })
-    };
-    if !matches_card() {
+    use crate::update_check::reread::Stamp;
+    let Some(installer_stamp) = Stamp::of(program) else { return unread(agents::OTHER_COPY) };
+    let selected_stamp = Stamp::of(selected);
+    if let Some(word) = way.measured.as_deref()
+        && selected_stamp.as_ref().is_none_or(|stamp| stamp.word() != word)
+    {
         return unread(agents::OTHER_COPY);
     }
     let Some(line) = line_for(spec, came_of(program)) else {
@@ -76,6 +76,7 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     if pinned && super::update_args(&line).is_none() {
         return State::NeedsTerminal(Needs::Way);
     }
+    // Only the post-install probe of a managed migration can follow a move.
     let read = || if direct { agents::read_exactly(vendor, program) } else { agents::read_at(vendor, program, dirs) };
     // An adapter can already be on the target version. Equality after the
     // command proves availability, but only a transition proves a change.
@@ -87,7 +88,7 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     };
     // A cached row can describe a different launcher, or a previous attempt
     // that wrote the file and then failed. Measure the actual baseline.
-    let baseline = match read() {
+    let baseline = match agents::read_exactly(vendor, program) {
         Ok(version) => version,
         Err(why) => return unread(&why),
     };
@@ -96,20 +97,40 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     if direct && let Err(why) = verified_launcher(way, vendor, dirs, Some(program), Some(&baseline)) {
         return unread(&why);
     }
-    // Only skip a known offer for the launcher we actually measured.
-    // A package managed CLI and its named adapter can differ.
-    if named_before.is_none() && super::verification::covered(before, target, &baseline) {
+    let covered = named_before.is_none() && super::verification::covered(before, target, &baseline);
+    // A successful no-op must not promote a pre-existing newer PATH
+    // neighbour. Only a new or measurably upgraded candidate can take over.
+    let mut previous_copies = std::collections::HashMap::new();
+    if direct && !pinned && target.is_some() && !covered {
+        for path in crate::agents::find_all(spec.tui_binary, &crate::agents::with_shell_dirs(dirs)) {
+            if path != program {
+                let previous = agents::read_exactly(vendor, &path).ok();
+                previous_copies.insert(path, previous);
+            }
+        }
+    }
+    let eligible = |path: &Path, now: &str| {
+        super::reaches(target, now) && previous_copies.get(path).is_none_or(|old| {
+            old.as_deref().is_some_and(|version| crate::update_version::is_newer(version, now))
+        })
+    };
+    // The adapter and the installer may have different paths. Recheck
+    // both after the probes, even for an unstamped Thread request.
+    let resolved = thread_program::next_thread(vendor, dirs, way.line(), &says, crate::codex_bridge::is_cursio_itself());
+    if resolved != next || (!pinned && crate::agents::find(spec.tui_binary, dirs).as_deref() != Some(program))
+        || Stamp::of(program).as_ref() != Some(&installer_stamp)
+        || (selected != program && Stamp::of(selected) != selected_stamp)
+    {
+        return unread(agents::OTHER_COPY);
+    }
+    if covered {
         if direct {
             return State::Done { now: baseline };
         }
         return tied_to_thread(State::Done { now: baseline }, way, vendor, Some(program), dirs);
     }
-    if !matches_card() {
-        return unread(agents::OTHER_COPY);
-    }
     let before = Some(baseline.as_str());
     let mut came = update_of(way, &line, Some(program), spec.install, before, read);
-    let mut expected = program.to_path_buf();
     let stayed = match &came {
         State::Stayed { still, .. } => Some(still.clone()),
         _ => None,
@@ -120,13 +141,14 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
             Ok(now) if now != still => came = State::Done { now },
             Err(why) => came = unread(&why),
             Ok(_) => {
-                if !pinned && let Some(now) = thread_program::recover(vendor, dirs, way.line(), program, &still) {
-                    // Only recovery may switch launchers. The next Thread
-                    // must use that saved choice even if a shadow reports the same version.
-                    let places = crate::agents::with_shell_dirs(dirs);
-                    let Some(choice) = thread_program::preferred(spec.tui_binary, &places) else { return unread(agents::OTHER_COPY) };
-                    expected = choice;
-                    came = State::Done { now };
+                // Verify the exact Thread command inside the selection
+                // transaction, while the previous choice can still be restored.
+                let confirm = |path: &Path, now: &str| {
+                    verified_launcher(way, vendor, dirs, Some(path), Some(now)).is_ok()
+                };
+                if !pinned && let Some(now) = thread_program::recover_for_offer(vendor, dirs, way.line(), program, &still, eligible, confirm) {
+                    crate::catalogue::forget_version_of(program);
+                    return State::Done { now };
                 }
                 if let State::Stayed { elsewhere, .. } = &mut came {
                     *elsewhere = newer_copy(vendor, program, &still, dirs);
@@ -136,16 +158,25 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     }
     crate::catalogue::forget_version_of(program);
     // A successful exit can still leave an older launcher in place.
-    if let State::Done { now } = &came && crate::update_version::is_newer(now, &baseline) {
+    if let State::Done { now } = &came && !crate::update_version::is_newer(&baseline, now) {
         return State::Failed { why: tr_f!("{} went from {} to {}. Check the CLI path before retrying.", spec.display_name, baseline, now) };
     }
-    let result = tied_to_thread(came, way, vendor, Some(&expected), dirs);
+    let result = tied_to_thread(came, way, vendor, Some(program), dirs);
     if let (State::Done { now }, Some(previous)) = (&result, named_before) {
         match previous {
             Ok(still) if still == *now => return State::Stayed { still, elsewhere: None },
+            Ok(still) if !crate::update_version::is_newer(&still, now) => return unread(agents::OTHER_COPY),
             Err(why) => return unread(&why),
             _ => {}
         }
+    }
+    // A manager can exit successfully after installing only an intermediate
+    // release. Keep the offer retryable until the actual launcher covers it.
+    if let State::Done { now } = &result
+        && let Some(goal) = target
+        && !super::reaches(target, now)
+    {
+        return State::Failed { why: tr_f!("{} reports {}. The requested version is {}.", spec.display_name, now, goal) };
     }
     result
 }

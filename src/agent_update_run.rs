@@ -844,6 +844,8 @@ impl Batch {
 #[cfg(any(feature = "gui", unix))]
 mod verification;
 #[cfg(any(feature = "gui", unix))]
+pub(crate) use verification::reaches;
+#[cfg(any(feature = "gui", unix))]
 mod in_place;
 #[cfg(feature = "gui")]
 pub(crate) use in_place::{for_offer, terminal_version};

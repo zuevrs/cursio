@@ -1,10 +1,15 @@
 use crate::update_version::is_newer;
 
+/// Partial releases must not retire an offer or become the saved launcher.
+pub(crate) fn reaches(target: Option<&str>, actual: &str) -> bool {
+    target.is_none_or(|goal| actual == goal || is_newer(goal, actual))
+}
+
 /// A Thread may request an upgrade without a feed. Only a specific
 /// outstanding offer can be satisfied by the preflight probe.
 pub(super) fn covered(before: Option<&str>, target: Option<&str>, actual: &str) -> bool {
     let (Some(old), Some(goal)) = (before, target) else { return false };
-    is_newer(old, goal) && (actual == goal || is_newer(goal, actual))
+    is_newer(old, goal) && reaches(target, actual)
 }
 
 /// An offer can advance independently of the installed file. A concurrent

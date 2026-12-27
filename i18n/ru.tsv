@@ -13518,3 +13518,4 @@ Press Escape again to discard your edits.	Нажмите Escape ещё раз, �
 The saved profile has invalid text. Review and save both fields to use it again.	В сохранённом профиле есть недопустимые символы. Проверьте и сохраните оба поля, чтобы снова использовать профиль.
 Choose a Piper model for this language or select System in Dictation	Выберите модель Piper для этого языка или системный голос в разделе «Диктовка»
 Refresh checks this account only if it’s active for this project. If sign-in failed, choose Sign in again. Then choose Reconnect now in the original Thread.	Кнопка «Перезапросить» проверяет этот аккаунт, только если он активен для проекта. Если войти не удалось, нажмите «Войти снова». Затем нажмите «Переподключить сейчас» в исходном Треде.
+{} reports {}. The requested version is {}.	{} сообщает версию {}. Запрошена версия {}.

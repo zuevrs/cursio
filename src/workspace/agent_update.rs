@@ -65,6 +65,10 @@ impl Attempt {
         }
     }
 
+    fn completes(&self, now: &str) -> bool {
+        self.advances(now) && run::reaches(self.offered.as_deref(), now)
+    }
+
     fn accepts(&self, record: &crate::update_check::Record, key: &str, now: &str) -> bool {
         let current = record.agents.iter().find(|look| look.key == key).map(|look| look.installed.as_str());
         run::accepts(self.installed.as_deref(), current, self.file.as_deref() == record.file_of(key), now)
@@ -289,7 +293,7 @@ impl Workspace {
                     }
                     let mut record = ws.update.record.clone();
                     if let Some(now) = &result.installed
-                        && attempt.advances(now) && attempt.accepts(&record, key, now)
+                        && attempt.completes(now) && attempt.accepts(&record, key, now)
                     {
                         remember_verified(&mut record, key, now);
                         cx.emit(WorkspaceEvent::CommandEnded);
@@ -478,7 +482,7 @@ impl Workspace {
             return;
         }
         let came = match came {
-            run::State::Done { now } if !run.attempt.advances(&now) => run::unread(crate::update_check::agents::OTHER_COPY),
+            run::State::Done { now } if !run.attempt.completes(&now) => run::unread(crate::update_check::agents::OTHER_COPY),
             other => other,
         };
         if !self.agent_launcher_matches(key, &run.launcher)
@@ -903,7 +907,7 @@ impl Workspace {
             return;
         }
         let ending = match follow::ending(follow.before.as_deref(), read) {
-            Ending::Took { now } if !attempt.advances(&now) => Ending::Unread { why: crate::update_check::agents::OTHER_COPY.into() },
+            Ending::Took { now } if !attempt.completes(&now) => Ending::Unread { why: crate::update_check::agents::OTHER_COPY.into() },
             other => other,
         };
         match &ending {
@@ -962,7 +966,7 @@ impl Workspace {
             self.agent_update_drop_read(at, cx);
             return false;
         }
-        if !follow.attempt.advances(&now) {
+        if !follow.attempt.completes(&now) {
             return true;
         }
         let (key, attempt) = (follow.key, follow.attempt.clone());

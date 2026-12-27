@@ -439,8 +439,17 @@ fn preserve_installs(before: &[update_check::agents::AgentLook], current: &[upda
 /// A row for each agent that has a newer version out, in the order of the Agents page (`agents::newer`). An agent whose card has a line gets a
 /// button that runs it, any other is told in plain words where to update it.
 fn agent_rows(record: &Record) -> Vec<Newer> {
+    // An unchanged launch still needs attention. Keep the retry visible
+    // without putting the unsuccessful line back into Update all.
+    let retry = update_check::agents::stuck(record).into_iter().map(|mut offer| {
+        if offer.give == Give::Update {
+            offer.give = Give::Terminal(Cause::Tried);
+        }
+        offer
+    });
     update_check::agents::newer(record)
         .into_iter()
+        .chain(retry)
         .map(|found| {
             let spec = found.vendor.spec();
             // A newer major line that the agent's own update line does not reach is typed for the person and never run (`Action::TypeLine`), and so is the line of a copy that nothing runs for
