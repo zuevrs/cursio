@@ -182,6 +182,7 @@ fn withdrawal_during_handover_is_quiet_only_on_a_verified_watch() {
     PROCESSING.with(|state| state.set(Some(true)));
 }
 
+#[cfg(test)]
 #[test]
 fn a_route_change_retires_the_duplex_receiver_before_any_handover() {
     use crate::voice::turns::route::Selection;
