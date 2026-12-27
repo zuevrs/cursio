@@ -105,7 +105,7 @@ pub(super) enum Group {
 
 pub(super) fn group(key: &str, skills: &[String]) -> Group {
     let Some(name) = key.strip_prefix('/') else { return Group::Mcp };
-    if skills.iter().any(|entry| entry.split(" · ").next() == Some(name)) {
+    if skills.iter().any(|entry| entry.split(" · ").next().is_some_and(|part| part.eq_ignore_ascii_case(name))) {
         Group::Skill
     } else {
         Group::Command
@@ -122,6 +122,7 @@ pub(super) fn matches_query(name: &str, query: &str) -> bool {
 fn shortcuts_never_turn_into_server_permissions() {
     let skills = local_files([("check".into(), true)]);
     assert_eq!(group("/check", &skills), Group::Skill);
+    assert_eq!(group("/CHECK", &skills), Group::Skill);
     assert_eq!(group("/check-all", &skills), Group::Command);
     assert_eq!(group("docs · check", &skills), Group::Mcp);
     assert!(matches_query("Docs · Check", "check doc"));

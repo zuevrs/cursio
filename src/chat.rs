@@ -3045,6 +3045,9 @@ impl ChatLog {
             Event::Hello { who, cwd, ready, session } => {
                 // The program began again: what it asks from now on is asked of it afresh, and an ask of a number that was asked before is another ask, though it says the same words.
                 if !ready {
+                    if self.ready || self.waking || self.over {
+                        self.mounts.clear_toolbox();
+                    }
                     self.awaiting_declaration = true;
                     self.ended_asks.extend(self.items.iter().filter_map(|item| if let Item::Ask(ask) = item { Some(ask.id) } else { None }));
                     // The questions that the old program did not wait for went with it. The new one numbers its own from 1, and a capsule of an old number that stayed would stand in front of
@@ -5216,6 +5219,8 @@ pub mod call_note;
 
 /// What omp says of the tools that its servers mounted, as the one quiet note that it is (`build225`, item 2).
 mod mounts;
+#[path = "workspace/assistant_toolbox/roster.rs"]
+mod toolbox_roster;
 #[cfg(test)]
 mod mounts_tests;
 

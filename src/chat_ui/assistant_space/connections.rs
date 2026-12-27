@@ -221,7 +221,7 @@ impl ChatView {
                         detail.push(format!("{} · {}", tr!("Cursio"), tools_status(row)));
                     }
                     let mounts = log.mounts.toolbox_entries();
-                    let (servers, tools) = names::inventory(mounts);
+                    let (servers, tools) = names::inventory(&mounts);
                     let called = names::unique(self.assistant_called_servers());
                     if !servers.is_empty() {
                         detail.push(format!("{} · {}", tr!("Reported MCP servers"), servers.len()));

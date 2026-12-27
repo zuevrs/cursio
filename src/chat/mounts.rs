@@ -89,18 +89,36 @@ pub(super) fn servers_of(tools: &[&str]) -> Vec<(String, Vec<String>)> {
 pub(crate) struct Mounts {
     servers: Vec<(String, Vec<String>)>,
     // The presentation groups by common prefixes, which cannot identify a permission.
-    wire_names: std::collections::BTreeSet<String>,
+    roster: super::toolbox_roster::Roster,
     /// The place of the note among the items: looked at again before it is used, for a note that goes at the first `Hello` is no longer there.
     at: Option<usize>,
 }
 
 impl Mounts {
     pub(crate) fn toolbox_wire_names(&self) -> impl Iterator<Item = &str> {
-        self.wire_names.iter().map(String::as_str)
+        self.roster.names()
     }
 
-    pub(crate) fn toolbox_entries(&self) -> &[(String, Vec<String>)] {
-        &self.servers
+    pub(crate) fn toolbox_entries(&self) -> Vec<(String, Vec<String>)> {
+        servers_of(&self.toolbox_wire_names().collect::<Vec<_>>())
+    }
+
+    pub(crate) fn toolbox_withdrawn(&self) -> impl Iterator<Item = &str> {
+        self.roster.withdrawn()
+    }
+
+    pub(super) fn clear_toolbox(&mut self) {
+        self.roster = Default::default();
+    }
+
+    pub(crate) fn toolbox_mounted(&mut self, tools: &[String]) {
+        self.roster.add(tools);
+    }
+
+    // Keep the connection notice historical. Only the selectable inventory
+    // follows withdrawals, including a combined add/remove notice.
+    pub(crate) fn toolbox_removed(&mut self, text: &str) {
+        self.roster.removed(text, COMMANDS, DEVICE);
     }
 
     /// A server's tools are taken in. Whether any of them was not known.
@@ -125,14 +143,14 @@ impl Mounts {
 
     /// One fact is taken in. Whether it said anything that was not known: a fact that comes again changes nothing.
     pub(super) fn take(&mut self, tools: &[String]) -> bool {
-        self.wire_names.extend(tools.iter().cloned());
+        self.roster.add(tools);
         let tools: Vec<&str> = tools.iter().map(String::as_str).collect();
         servers_of(&tools).into_iter().fold(false, |news, (server, own)| self.add_server(server, own) | news)
     }
 
     /// What another Thread's log said is taken in as well (the rows that the replay is told behind a preview have their own log). Whether anything was new.
     pub(super) fn merge(&mut self, other: Mounts) -> bool {
-        self.wire_names.extend(other.wire_names);
+        self.roster.merge(other.roster);
         other.servers.into_iter().fold(false, |news, (server, own)| self.add_server(server, own) | news)
     }
 
@@ -173,6 +191,7 @@ impl super::ChatLog {
     pub(super) fn mounted_by(&mut self, text: &str) {
         let Some(tools) = read(text) else { return };
         let news = self.mounts.take(&tools);
+        self.mounts.toolbox_removed(text);
         self.show_mounts(news);
     }
 

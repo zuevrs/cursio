@@ -259,6 +259,7 @@ impl ChatLog {
 
     /// A line of machine speech is kept in the file of the session and is no row.
     pub(super) fn keep_quiet(&mut self, text: &str) {
+        self.mounts.toolbox_removed(text);
         self.machine.add(line_of(text));
         self.file_quiet();
     }

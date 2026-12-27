@@ -181,27 +181,35 @@ pub(crate) fn permits(id: &str, key: &str) -> bool {
 // Some adapters advertise a pair but ask with a flattened name (or vice
 // versa). An ambiguous wire spelling cannot prove the call is a different tool.
 pub(in crate::workspace) fn denied(policy: &Policy, key: &str) -> bool {
-    if policy.keys.contains(key) {
-        return true;
-    }
-    // A flat call can contain "__" when either side of the join has
-    // an underscore at its edge. Compare the parsed spelling as well as
-    // the original pair. Never infer a unique server from the mount list.
-    if let Some((server, name)) = key.split_once(" · ") {
-        let flat = format!("mcp__{server}_{name}");
-        if policy.keys.contains(&flat) || tool(&flat).is_some_and(|alias| policy.keys.contains(&alias)) {
-            return true;
-        }
-        return matches_wire(policy, &format!("{server}__{name}"));
-    }
-    key.strip_prefix("mcp__").is_some_and(|raw| matches_wire(policy, raw))
+    blocking_key(&policy.keys, key).is_some()
 }
 
-fn matches_wire(policy: &Policy, raw: &str) -> bool {
-    policy.keys.iter().any(|stored| {
-        let Some((server, name)) = stored.split_once(" · ") else { return false };
-        let Some(tail) = raw.strip_prefix(server) else { return false };
-        tail.strip_prefix('_') == Some(name) || tail.strip_prefix("__") == Some(name)
+/// Return the actual stored spelling so a search for the current name can
+/// remove that exact restriction, even after an adapter changes its spelling.
+pub(super) fn blocking_key<'a>(keys: &'a BTreeSet<String>, key: &str) -> Option<&'a str> {
+    if let Some(saved) = keys.get(key) {
+        return Some(saved);
+    }
+    // The slash menu resolves ASCII case variants to the same shortcut.
+    if key.starts_with('/') {
+        return keys.iter().find(|saved| saved.eq_ignore_ascii_case(key)).map(String::as_str);
+    }
+    if let Some((server, name)) = key.split_once(" · ") {
+        // Both spellings can be ambiguous when underscores occur inside
+        // either part. A pair can also collide with a differently split pair.
+        let flat = format!("mcp__{server}_{name}");
+        return keys.get(&flat).map(String::as_str)
+            .or_else(|| matching_wire(keys, &flat["mcp__".len()..]))
+            .or_else(|| matching_wire(keys, &format!("{server}__{name}")));
+    }
+    matching_wire(keys, key.strip_prefix("mcp__")?)
+}
+
+fn matching_wire<'a>(keys: &'a BTreeSet<String>, raw: &str) -> Option<&'a str> {
+    keys.iter().find_map(|stored| {
+        let (server, name) = stored.split_once(" · ")?;
+        let tail = raw.strip_prefix(server)?;
+        (tail.strip_prefix('_') == Some(name) || tail.strip_prefix("__") == Some(name)).then_some(stored.as_str())
     })
 }
 
@@ -402,6 +410,32 @@ mod tests {
                 assert!(!denied(&Policy::default(), requested));
             }
         }
+    }
+
+    #[test]
+    fn renamed_shortcuts_and_repartitioned_wire_names_preserve_blocks_until_review() {
+        let root = std::env::temp_dir().join(format!("toolbox-alias-{}", std::process::id()));
+        for (saved, other, unrelated) in [
+            ("/Stage", "/stage", "/stage-all"),
+            ("Tool: red_team/report", "Tool: red/team_report", "Tool: red/team_reports"),
+            ("Tool: hub__archive/fetch", "mcp__hub__archive__fetch", "Tool: hub/fetch"),
+        ] {
+            let parse = |value: &str| command(value).or_else(|| tool(value)).unwrap();
+            let original = parse(saved);
+            let alias = parse(other);
+            for (stored, requested) in [(&original, &alias), (&alias, &original)] {
+                let before = load(&root, "west").unwrap();
+                super::change(&root, "west", &before, Some(stored), || true).unwrap();
+                let reloaded = load(&root, "west").unwrap();
+                assert_eq!(blocking_key(&reloaded.keys, requested), Some(stored.as_str()));
+                assert!(!denied(&reloaded, &parse(unrelated)));
+                assert!(!denied(&load(&root, "east").unwrap(), requested));
+                assert!(super::change(&root, "west", &before, Some(stored), || true).is_err());
+                super::change(&root, "west", &reloaded, Some(stored), || true).unwrap();
+                assert!(!denied(&load(&root, "west").unwrap(), requested));
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

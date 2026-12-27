@@ -1419,6 +1419,10 @@ impl Terminal {
             // The names of omp's servers are also what its machinery is called in the lists of programs (b2652): the log keeps them and the note stays the window's.
             if let (chat::asides::Aside::Mounted(tools), Some(log)) = (&aside, self.chat.as_mut()) {
                 log.hear_servers(tools);
+                log.mounts.toolbox_mounted(tools);
+                if let chat::Event::Note { text, .. } | chat::Event::Thought { text } = &event {
+                    log.mounts.toolbox_removed(text);
+                }
             }
             cx.emit(TerminalEvent::Aside(aside));
         } else if let Some(log) = self.chat.as_mut() {

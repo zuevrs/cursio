@@ -16,7 +16,7 @@ enum Door {
     Search,
     Reset,
     Launch,
-    Change(String, bool),
+    Change(String, bool, names::Group),
 }
 
 struct Row(String, &'static str, Option<Door>);
@@ -51,6 +51,25 @@ pub(crate) fn bound_owner(terminal: &crate::terminal::Terminal, shown: Option<(&
 
 pub(crate) fn permits_bound(terminal: &crate::terminal::Terminal, shown: Option<(&str, &str, Option<&str>)>, key: &str) -> bool {
     bound_owner(terminal, shown).is_some_and(|id| access::permits(&id, key))
+}
+
+// Include the permission requests and configured launch scope in the same
+// snapshot as the roster. An open menu cannot authorize an edit for a stale row.
+fn reported_tools(log: &crate::chat::ChatLog, configured: Option<&[String]>) -> std::collections::BTreeSet<String> {
+    let mounted = log.mounts.toolbox_wire_names().filter_map(access::tool);
+    let local = configured.into_iter().flatten().filter_map(|name| access::named_tool(crate::mcp_setup::NAME, name));
+    // A completed call is historical evidence. A pending permission can
+    // still be blocked even if the adapter has withdrawn the tool meanwhile.
+    let withdrawn = log.mounts.toolbox_withdrawn().filter_map(access::tool).collect();
+    let requested = log.items.iter().rev().take_while(|row| !matches!(row, crate::chat::Item::Footer { .. }))
+        .filter_map(|row| match row {
+            crate::chat::Item::Ask(ask) if ask.what == crate::chat::AskKind::Permission => access::tool(&ask.title)
+                .filter(|key| ask.answer.is_none() || access::blocking_key(&withdrawn, key).is_none()),
+            crate::chat::Item::Tool(tool) => access::tool(&tool.title)
+                .filter(|key| access::blocking_key(&withdrawn, key).is_none()),
+            _ => None,
+        });
+    mounted.chain(local).chain(requested).collect()
 }
 
 impl Workspace {
@@ -155,6 +174,10 @@ impl Workspace {
                 let home = crate::os_paths::home_var().map(std::path::PathBuf::from)?;
                 let root = root.as_deref().map(crate::disk::root_of);
                 let found = crate::library::discover_native(root.as_deref(), &home);
+                // The composer can also attach a shortcut from a different
+                // agent. Use its visibility rules and retain only the name.
+                let attachments = names::unique(crate::chat_offer::skills(&found, &who).into_iter()
+                    .filter(|skill| skill.foreign).map(|skill| skill.name));
                 let for_agent = found.into_iter().filter(|item| {
                     item.source == crate::library::NativeSource::Project || Some(item.source) == own
                 });
@@ -162,7 +185,7 @@ impl Workspace {
                 let commands = commands.into_iter().filter(|item| item.kind == crate::library::NativeKind::Command);
                 let shortcuts = names::unique(skills.iter().map(|item| item.name.clone()).chain(commands.clone().map(|item| item.name)));
                 Some((
-                    shortcuts,
+                    shortcuts, attachments,
                     names::local_files(skills.into_iter().map(|item| (item.name, item.project_scoped))),
                     names::local_files(commands.map(|item| (item.name, item.project_scoped))),
                 ))
@@ -185,7 +208,7 @@ impl Workspace {
                     return;
                 }
                 let (servers, mounted) = if listed {
-                    names::inventory(log.mounts.toolbox_entries())
+                    names::inventory(&log.mounts.toolbox_entries())
                 } else {
                     (Vec::new(), Vec::new())
                 };
@@ -194,9 +217,9 @@ impl Workspace {
 
                 let called = chat.filter(|_| listed).map(|chat| names::unique(chat.assistant_called_servers()));
                 let commands = names::unique(log.commands.iter().filter(|_| listed).map(|command| command.name.clone()));
-                let (shortcuts, local_skills, local_commands) = match skills {
-                    Some((shortcuts, skills, commands)) => (shortcuts, Some(skills), Some(commands)),
-                    None => (Vec::new(), None, None),
+                let (shortcuts, attachments, local_skills, local_commands) = match skills {
+                    Some((shortcuts, attachments, skills, commands)) => (shortcuts, Some(attachments), Some(skills), Some(commands)),
+                    None => (Vec::new(), None, None, None),
                 };
                 if let Some(issue) = log.quiet_of(crate::chat::QuietKey::Tools).filter(|_| listed) {
                     rows.push(Row(issue.reason.clone(), "tools-reason", None));
@@ -214,15 +237,16 @@ impl Workspace {
                 });
                 let advertised = std::rc::Rc::new((
                     commands.clone(),
-                    log.mounts.toolbox_wire_names().filter_map(access::tool).collect::<std::collections::BTreeSet<_>>(),
+                    reported_tools(log, configured.as_deref()),
                 ));
+                let off = snapshot.as_ref().is_some_and(|policy| policy.blocks_launch_tools());
                 let mut launch_action = None;
                 let mut choices = Vec::new();
                 let mut reset_action = None;
                 if let Ok(blocked) = restrictions {
                     // A denial stays reachable after a server disappears or the agent goes offline.
                     let mut keys = blocked.keys.clone();
-                    let off = keys.remove(access::NO_LAUNCH_TOOLS);
+                    keys.remove(access::NO_LAUNCH_TOOLS);
                     let label = if off {
                         tr!("Next launch · Cursio tools off · Restore inheritance")
                     } else {
@@ -232,18 +256,10 @@ impl Workspace {
                     // Mounts are grouped heuristically. Only offer the exact names
                     // that the permission consumer can match.
                     if listed {
-                        if let Some(tools) = &configured {
-                            keys.extend(tools.iter().filter_map(|name| access::named_tool(crate::mcp_setup::NAME, name)));
-                        }
                         keys.extend(advertised.1.iter().cloned());
-                        keys.extend(log.items.iter().rev().take_while(|row| !matches!(row, crate::chat::Item::Footer { .. }))
-                            .filter_map(|row| match row {
-                                crate::chat::Item::Ask(ask) if ask.what == crate::chat::AskKind::Permission => access::tool(&ask.title),
-                                crate::chat::Item::Tool(tool) => access::tool(&tool.title),
-                                _ => None,
-                            }));
                     }
                     keys.extend(commands.iter().map(|name| format!("/{name}")));
+                    keys.extend(attachments.iter().flatten().map(|name| format!("/{name}")));
                     keys.extend(shortcuts.into_iter().map(|name| format!("/{name}")));
                     if !editable {
                         rows.insert(0, Row(tr!("Reopen the saved Thread to verify the assistant and Project.").to_string(), "unbound", None));
@@ -255,12 +271,11 @@ impl Workspace {
                             if names::group(key, skills) != group || !names::matches_query(key, &query) {
                                 continue;
                             }
-                            let denied = blocked.keys.contains(key);
-                            // Search can find the reported spelling while the stored
-                            // block has another name. Show its state without offering
-                            // a toggle that would add a second block.
-                            let covered = !denied && access::denied(&blocked, key);
-                            if covered && query.is_empty() {
+                            let saved = access::blocking_key(&blocked.keys, key);
+                            let denied = saved.is_some();
+                            // Show the stored row once. A filtered alias must still
+                            // lead to the specific block the person can remove.
+                            if saved.is_some_and(|original| original != key && names::matches_query(original, &query)) {
                                 continue;
                             }
                             if heading {
@@ -272,17 +287,15 @@ impl Workspace {
                                 choices.push((label.to_string(), None));
                                 heading = false;
                             }
-                            if covered {
-                                choices.push((format!("{} · {key}", tr!("Blocked")), None));
-                                continue;
-                            }
                             let action = match (denied, editable) {
                                 (true, true) => tr!("Blocked · Restore inheritance"),
                                 (false, true) => tr!("Inherited · Block"),
                                 (true, false) => tr!("Blocked"),
                                 (false, false) => tr!("Inherited"),
                             };
-                            choices.push((format!("{action} · {key}"), editable.then(|| Door::Change(key.clone(), denied))));
+                            let original = saved.unwrap_or(key);
+                            let label = if original == key { key.clone() } else { format!("{key} ({original})") };
+                            choices.push((format!("{action} · {label}"), editable.then(|| Door::Change(original.to_owned(), denied, group))));
                         }
                     }
                     if choices.is_empty() && !query.is_empty() {
@@ -304,6 +317,7 @@ impl Workspace {
                     (tr!("Agent commands"), listed.then_some(commands)),
                     (tr!("Local skill files"), local_skills),
                     (tr!("Local command files"), local_commands),
+                    (tr!("Shortcuts that attach a file"), attachments),
                 ];
                 let popup = controls::build_menu(window, cx, Some(410.0), move |menu, _, _| {
                     let mut menu = menu.min_w(px(230.0));
@@ -327,19 +341,36 @@ impl Workspace {
                     }
                     let scoped = actions.len();
                     actions.extend(rows.into_iter().map(|Row(label, key, door)| (label, key.to_owned(), door)));
+                    let mut probed = std::collections::BTreeSet::new();
                     for (index, (label, key, door)) in actions.into_iter().enumerate() {
                         if index == scoped && scoped > 0 {
                             menu = menu.separator();
                         }
                         let enabled = door.is_some();
                         let state = match &door {
-                            Some(Door::Change(_, true)) => Some(format!("assistant-toolbox-blocked-{index}")),
-                            Some(Door::Change(_, false)) => Some(format!("assistant-toolbox-open-{index}")),
+                            Some(Door::Launch) if off => Some("assistant-toolbox-launch-off".to_owned()),
+                            Some(Door::Launch) => Some("assistant-toolbox-launch-inherited".to_owned()),
+                            Some(Door::Reset) if confirm => Some("assistant-toolbox-confirm-reset".to_owned()),
+                            Some(Door::Change(_, true, _)) => Some(format!("assistant-toolbox-blocked-{index}")),
+                            Some(Door::Change(_, false, _)) => Some(format!("assistant-toolbox-open-{index}")),
                             _ => None,
                         };
+                        let target = if let Some(Door::Change(_, denied, group)) = &door {
+                            let kind = match group {
+                                names::Group::Mcp => "tool",
+                                names::Group::Skill => "skill",
+                                names::Group::Command => "command",
+                            };
+                            let status = if *denied { "blocked" } else { "open" };
+                            probed.insert((kind, status)).then(|| format!("assistant-toolbox-{kind}-{status}"))
+                        } else { None };
                         let item = controls::menu_item(move |_, _| {
                             let line = controls::menu_line(label.clone(), Default::default(), enabled, theme);
                             let line = match state.clone() {
+                                Some(name) => probe::named(line, move || name),
+                                None => line,
+                            };
+                            let line = match target.clone() {
                                 Some(name) => probe::named(line, move || name),
                                 None => line,
                             };
@@ -402,8 +433,8 @@ impl Workspace {
                                                 })
                                                 && terminal.chat().is_some_and(|log| log.who == who
                                                     && (!listed || (names::unique(log.commands.iter().map(|command| command.name.clone())) == advertised.0
-                                                        && log.mounts.toolbox_wire_names().filter_map(access::tool)
-                                                            .collect::<std::collections::BTreeSet<_>>() == advertised.1))
+                                                        && reported_tools(log, this.panes[&pane].chat.as_ref()
+                                                            .and_then(|chat| chat.read(cx).assistant_tools(cx)).as_deref()) == advertised.1))
                                                     && (log.ready && !log.over && !log.asleep && !log.waking && !log.agentless) == live
                                                     && names::reported(live,
                                                         !log.voices.is_empty(), log.carried_by_fork, log.brief_rows.max(log.history)) == listed)
@@ -416,14 +447,14 @@ impl Workspace {
                                         }
                                         let key = match &door {
                                             Door::Launch => Some(access::NO_LAUNCH_TOOLS),
-                                            Door::Change(key, _) => Some(key.as_str()),
+                                            Door::Change(key, ..) => Some(key.as_str()),
                                             _ => None,
                                         };
                                         let result = access::apply(id, policy, key, current);
                                         let message = match result {
                                             Err(_) => tr!("Access conflict or save failure. Reopen to retry."),
                                             Ok(()) if matches!(door, Door::Launch) => tr!("Saved for the next assistant launch"),
-                                            Ok(()) if matches!(door, Door::Change(_, false)) => tr!("Blocked for this assistant"),
+                                            Ok(()) if matches!(door, Door::Change(_, false, _)) => tr!("Blocked for this assistant"),
                                             Ok(()) => tr!("Block removed. Existing permissions still apply."),
                                         };
                                         this.say_here(message.to_string(), result.is_err(), cx);
