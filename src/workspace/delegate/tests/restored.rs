@@ -359,3 +359,50 @@ fn matching_reports_keep_their_own_operation_and_round_across_a_replay(cx: &mut 
     shown(cx, &world, &second).unwrap();
     assert_eq!(results_in(cx, &world, MINE).len(), 3);
 }
+
+#[test]
+fn an_in_flight_receipt_belongs_to_the_writer_and_the_exact_round() {
+    let run = crate::assistant_tasks::id::run_token();
+    let task = OperationId::fresh(|_| false).unwrap();
+    let key = task.report_key(2);
+    let shown = HashMap::from([(key.clone(), "row".to_string())]);
+    let sending = Delivery::Sending { at: 4, run: run.clone() };
+    assert!(has_receipt(&sending, &run, &shown, &key));
+    assert!(!has_receipt(&sending, &run, &shown, &task.report_key(3)));
+    assert!(!has_receipt(&sending, &crate::assistant_tasks::id::run_token(), &shown, &key));
+    assert!(!has_receipt(&Delivery::Owed, &run, &shown, &key));
+    assert!(!has_receipt(&Delivery::Dropped { at: 5 }, &run, &shown, &key));
+    assert!(!has_receipt(&Delivery::Unproven { at: 5, why: String::new() }, &run, &shown, &key));
+}
+
+#[gpui_kit::test]
+fn replay_between_showing_the_row_and_saving_its_receipt(cx: &mut TestAppContext) {
+    let world = world(cx, "receipt-in-flight");
+    let op = begin_by_press(cx, &world, TITLE);
+    work_ends(cx, &world, CHILD, WORDS);
+    let mut task = task_of(&world, &op);
+    let run = cx.update(|cx| world.ws.read(cx).delegate.run.clone());
+    // Hold the store at the snapshot the dispatcher has when it calls Parent::tell.
+    task.delivery = Delivery::Sending { at: task.changed, run };
+    let path = crate::testkit::scratch::fresh("receipt-in-flight").join("tasks.json");
+    let doc = serde_json::json!({ "version": 1, "operations": [task] });
+    std::fs::write(&path, doc.to_string()).unwrap();
+    cx.update(|cx| world.ws.update(cx, |ws, _| ws.delegate.stores.tasks = Tasks::at(path)));
+
+    told_again(cx, &world, MINE, &world.session());
+    looks(cx, &world);
+    assert!(results_in(cx, &world, MINE).is_empty());
+    let turns = |cx: &mut TestAppContext| items_of(cx, &world, MINE).iter()
+        .filter(|item| matches!(item, Item::User { .. } | Item::Said(_))).count();
+    let before = turns(cx);
+    let receipt = shown(cx, &world, &op).unwrap();
+    assert_eq!(turns(cx), before);
+    for _ in 0..2 {
+        told_again(cx, &world, MINE, &world.session());
+        looks(cx, &world);
+        assert_eq!(results_in(cx, &world, MINE).len(), 1);
+        assert_eq!(shown(cx, &world, &op).unwrap(), receipt);
+    }
+    start_again(cx, &world);
+    with(cx, world.handle, &world.ws, |ws, _, cx| assert!(ws.delegate_held(MINE, cx).is_empty()));
+}

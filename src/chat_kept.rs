@@ -163,7 +163,8 @@ impl Mirror {
             Item::Note { text, bad: false } => Mirror::Note { text: text.clone() },
             // What a helper reported is kept as the quiet line it was before the report had a row: the helper's pane is no pane of a window that
             // reads the file later, so the name is only words there (a report of a failure was never kept, as the red note of it never was).
-            Item::Report { name, state, said, .. } if *state != crate::wire::AgentState::Error => {
+            // Keyed task rows are restored only after checking the original conversation and its grants.
+            Item::Report { name, state, said, task_key: None, .. } if *state != crate::wire::AgentState::Error => {
                 Mirror::Note { text: crate::manager::wake_note(name, *state, Some(said))? }
             }
             Item::Checkpoint { turn, scope, root, files } => Mirror::Checkpoint { turn: *turn, scope: scope.clone(), root: root.clone(), files: *files },

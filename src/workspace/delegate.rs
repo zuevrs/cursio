@@ -659,6 +659,16 @@ fn row_words(kind: ReportKind, text: &str, cut: bool) -> (crate::wire::AgentStat
     (state, if cut { format!("{said}\u{2026}") } else { said })
 }
 
+/// The UI writes the row before the dispatcher commits its acknowledgement.
+/// A replay in that interval can restore only a row this window actually showed.
+fn has_receipt(delivery: &Delivery, run: &str, shown: &HashMap<String, String>, key: &str) -> bool {
+    match delivery {
+        Delivery::Delivered { .. } => true,
+        Delivery::Sending { run: writer, .. } => writer == run && shown.contains_key(key),
+        Delivery::Owed | Delivery::Unproven { .. } | Delivery::Dropped { .. } => false,
+    }
+}
+
 /// A helper can say the very same words as a task. Only the original delivery key identifies a task's result.
 fn standing_reports(log: &chat::ChatLog) -> std::collections::HashSet<String> {
     log.items.iter().filter_map(|item| match item {
@@ -2019,25 +2029,29 @@ impl Workspace {
         // A session that is told again from its beginning (the link to the pane was found again) is the same conversation, and has none of the rows that the window made for it: the results of its tasks that
         // were told in it are put back once its rows stand still (`delegate_restore_results`).
         let replayed = self.delegate.replayed.insert(entity, replays).is_some_and(|before| before != replays);
-        if self.delegate.restored && self.delegate.told.get(&entity).is_some_and(|known| known.session == session && known.provider == provider) {
-            if replayed && self.delegate_restore_later(pane, cx) {
-                self.delegate_watch(window, cx);
-            }
+        let known = self.delegate.restored && self.delegate.told.get(&entity)
+            .is_some_and(|known| known.session == session && known.provider == provider);
+        // A reconnect can keep the terminal and session while the result
+        // was refused during the gap. Retry only on a new replay.
+        if known && !replayed {
             return;
         }
         let tasks = self.delegate.stores.tasks.read();
-        let child = tasks.child_of_thread("", provider, &session).is_some();
-        self.delegate.told.insert(entity, Conversation { session: session.clone(), provider, child });
-        self.delegate.forget();
-        let mut watch = self.delegate_relink(&tasks, &session, pane, cx);
-        self.restore_task_notices(tasks.all(), &session, window, cx);
-        // A Thread that is made anew for the conversation (Cursio started again, a tab was opened again) has only what the session tells: the same is done for the results that were told in it.
+        let mut watch = false;
+        if !known {
+            let child = tasks.child_of_thread("", provider, &session).is_some();
+            self.delegate.told.insert(entity, Conversation { session: session.clone(), provider, child });
+            self.delegate.forget();
+            watch = self.delegate_relink(&tasks, &session, pane, cx);
+            self.restore_task_notices(tasks.all(), &session, window, cx);
+        }
         watch |= self.delegate_restore_later(pane, cx);
         if watch {
             self.delegate_watch(window, cx);
         }
         let first = !std::mem::replace(&mut self.delegate.restored, true);
-        let owed = self.delegate.stores.tasks.read().all().iter().any(|task| task.phase == Phase::Ended && task.delivery == Delivery::Owed && task.caller.thread == session);
+        let owed = tasks.all().iter().any(|task| task.phase == Phase::Ended && task.delivery == Delivery::Owed
+            && task.caller.thread == session && task.caller.agent == provider);
         if !first && !owed {
             return;
         }
@@ -2073,9 +2087,12 @@ impl Workspace {
                         let key = held.terminal.entity_id();
                         this.delegate.told.get(&key).map(|one| (*id, one.session.clone()))
                     }).collect();
-                    let mut watch = this.delegate_restore_later(pane, cx);
+                    let mut watch = false;
                     for (id, session) in sessions {
                         watch |= this.delegate_relink(&tasks, &session, id, cx);
+                        // Recovery can confirm a receipt for a different tab
+                        // that finished loading while the store was being read.
+                        watch |= this.delegate_restore_later(id, cx);
                     }
                     if watch {
                         this.delegate_watch(window, cx);
@@ -2088,11 +2105,15 @@ impl Workspace {
         .detach();
     }
 
-    fn saved_notice(task: &crate::assistant_tasks::record::Operation) -> Option<(u64, TellJob)> {
+    fn saved_notice(&self, task: &crate::assistant_tasks::record::Operation) -> Option<(u64, TellJob)> {
         if let Some(job) = stopped_job(task) {
             return Some((task.changed, job));
         }
-        if task.phase != Phase::Ended || !matches!(task.delivery, Delivery::Delivered { .. }) {
+        if task.phase != Phase::Ended {
+            return None;
+        }
+        let key = task.id.report_key(task.round);
+        if !has_receipt(&task.delivery, &self.delegate.run, &self.delegate.shown, &key) {
             return None;
         }
         let report = task.report.as_ref()?;
@@ -2103,7 +2124,7 @@ impl Workspace {
             to: task.caller.clone(),
             task: task.id.clone(),
             title: task.title.clone(),
-            key: task.id.report_key(task.round),
+            key,
             kind: report.kind,
             text: report.text.clone(),
             cut: report.cut,
@@ -2116,7 +2137,7 @@ impl Workspace {
     pub(super) fn delegate_visit_result(&mut self, task: &crate::assistant_tasks::record::Operation,
         window: &mut Window, cx: &mut Context<Self>) -> Option<String>
     {
-        if let Some((_, job)) = Self::saved_notice(task) {
+        if let Some((_, job)) = self.saved_notice(task) {
             self.delegate_tell_here(&job, cx).ok()?;
             return Some(job.key);
         }
@@ -2151,8 +2172,7 @@ impl Workspace {
             .iter()
             .filter(|task| task.owner == owner && task.caller == caller
                 && crate::assistant_tasks::recover::supervised_by(task, &holder.id, binding))
-            .filter_map(Self::saved_notice)
-
+            .filter_map(|task| self.saved_notice(task))
             .collect();
         held.sort_by_key(|(at, _)| *at);
         let older = held.len().saturating_sub(MOST_RESTORED);
@@ -2200,8 +2220,8 @@ impl Workspace {
                 let _ = self.delegate_tell_here(&job, cx);
                 continue;
             }
-            // The row went with the telling: the notice that was shown stands for no row now, and the one that comes again is told as it was the first time.
-            self.delegate.shown.remove(&job.key);
+            // Keep the acknowledgement across a failed restore. Outside
+            // settling, only a standing keyed row can suppress insertion.
             if self.delegate_tell_here(&job, cx).is_ok() {
                 put.push((job.title.clone(), state, said));
             }

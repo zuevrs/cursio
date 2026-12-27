@@ -54,3 +54,28 @@ fn deferred_checks_survive_reopen_and_repeated_delivery(cx: &mut TestAppContext)
     changed.caller.thread.push_str("-other");
     assert!(Proof::read(&changed).is_none());
 }
+
+#[gpui_kit::test]
+fn a_reconnect_of_the_same_terminal_retries_a_refused_result_once(cx: &mut TestAppContext) {
+    let world = world(cx, "receipt-reconnect");
+    let gate = gate(cx, &world);
+    let session = world.session();
+    let op = begin_by_press(cx, &world, "Review the index");
+    gate.hold(&session, false);
+    finishes(cx, &world, CHILD, "A path is missing.");
+    assert_eq!(task_of(&world, &op).delivery, Delivery::Owed);
+    gate.hold(&session, true);
+    for _ in 0..2 {
+        let hello = Event::Hello { who: "Claude Code".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some(session.clone()) };
+        hears(cx, &world, MINE, &[Event::Reset, hello]);
+        later(cx, &world);
+        assert!(matches!(task_of(&world, &op).delivery, Delivery::Delivered { .. }));
+        assert_eq!(world.wires.told().len(), 1);
+        let job = gate.taken().unwrap().job();
+        let (back, receipt) = std::sync::mpsc::sync_channel(1);
+        with(cx, world.handle, &world.ws, move |ws, window, cx| ws.delegate_serve(Job::Tell(job, back), window, cx));
+        assert!(receipt.try_recv().unwrap().is_ok());
+        assert_eq!(reports_in(cx, &world, MINE), 1);
+        assert_eq!(reports_in(cx, &world, OTHER), 0);
+    }
+}

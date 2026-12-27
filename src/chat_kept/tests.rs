@@ -105,6 +105,15 @@ fn a_helpers_report_is_kept_as_the_quiet_line_it_was_before_it_had_a_row_and_a_f
 }
 
 #[test]
+fn task_results_do_not_follow_an_agent_switch_as_unkeyed_notes() {
+    let row = Item::Report {
+        task_key: Some("review-r4".into()), pane: 0, name: "Review".into(),
+        state: crate::wire::AgentState::Done, said: "One dependency changed.".into(),
+    };
+    assert!(Mirror::of(&row).is_none());
+}
+
+#[test]
 fn what_belongs_to_the_session_that_made_it_is_not_kept() {
     let scratch = Scratch::new("kept-kinds");
     let folder = scratch.create();
