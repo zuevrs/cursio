@@ -28,7 +28,14 @@ const LINKS: &[&str] = &["and then", "and next", "and after that", "and after it
     "and", "then", "next", "и", "далее", "затем", "потом"];
 const RELATIVE: &[&str] = &["after it", "after that", "после него", "после неё", "после нее", "после этого"];
 
+// Only skip a separate pause token next to a known cue. Never rewrite a
+// title, or turn a dash on its own into permission for another press.
+fn after_pause(text: &str) -> &str {
+    text.strip_prefix(['—', '–', '-']).and_then(|s| s.strip_prefix(' ')).map(str::trim_start).unwrap_or(text)
+}
+
 fn after_link(text: &str) -> Option<&str> {
+    let text = after_pause(text);
     if let Some(after) = text.strip_prefix("а ").or_else(|| text.strip_prefix("и ")) {
         if let Some(tail) = RELATIVE.iter().find_map(|link| after.strip_prefix(link)?.strip_prefix(' ')) {
             return Some(tail.trim_start())
@@ -48,7 +55,7 @@ fn request_body(text: &str) -> Option<&str> {
             if !tail.clone().any(|w| matches!(w, "result" | "outcome" | "completion" | "status" |
                 "результат" | "итог" | "завершении")) { return None }
             let prefix = text[..i].trim_end();
-            let joined = [" and", " и"].into_iter().find_map(|part| prefix.strip_suffix(part));
+            let joined = [" and", " и", " —", " –"].into_iter().find_map(|part| prefix.strip_suffix(part));
             // "Select monthly report status" could be a single title. Never
             // shorten it without a boundary or an explicit request for audio.
             if text[i..].starts_with(' ') && joined.is_none()
@@ -89,8 +96,9 @@ fn targets(body: &str) -> Result<Vec<Target>, &'static str> {
     while !rest.is_empty() {
         // A descriptor cannot stand in for a missing target.
         if titles.is_empty() {
-            if let Some(tail) = rest.strip_prefix("first ").or_else(|| rest.strip_prefix("сначала ")) {
-                rest = tail.trim_start();
+            let lead = after_pause(rest);
+            if let Some(tail) = lead.strip_prefix("first ").or_else(|| lead.strip_prefix("сначала ")) {
+                rest = after_pause(tail.trim_start());
             }
         }
         let word = rest.split(' ').next().unwrap_or_default();
@@ -145,7 +153,7 @@ fn targets(body: &str) -> Result<Vec<Target>, &'static str> {
         // A dash alone never creates an action or splits a title. Keep it
         // in the original body for the overlapping label check.
         rest = if let Some(after) = after_link(tail) {
-            after.strip_prefix(['—', '–', '-']).and_then(|s| s.strip_prefix(' ')).map(str::trim_start).unwrap_or(after)
+            after_pause(after)
         } else {
             comma.map(|_| tail).ok_or("missing_link")?
         };
@@ -272,6 +280,29 @@ mod tests {
         for s in ["Pick Arthur", "Choose Art-Blue", "Pick Salt then Art"] {
             assert!(Mentions::from_request(s).unwrap().first_visible(["Art"].into_iter()).is_none());
         }
+    }
+
+    #[test]
+    fn dictation_can_pause_on_either_side_of_an_ordering_word() {
+        for request in [
+            "Select first — Blue — then Indigo. Tell me the result.",
+            "Choose — first Blue, then Indigo",
+            "Choose first – Blue and then — Indigo — report completion aloud",
+            "В этом окне выбери сначала — Blue, а затем — Indigo. Сообщи итог.",
+            "Выберите сначала Blue — а потом Indigo — скажите результат вслух.",
+            "Select first — ‘Blue’ — then ‘Indigo’",
+        ] {
+            let mut plan = Mentions::from_request(request).expect(request);
+            assert!(plan.spend("Blue"));
+            assert!(plan.spend("Indigo"));
+            assert!(plan.exhausted());
+        }
+        for line in ["Select Blue — Indigo", "Select Blue — then —", "Select first — Blue — if ready then Indigo",
+            "Select first — Blue — send report", "Select first — — Blue", "Select Blue — then do not select Indigo"] {
+            assert!(Mentions::from_request(line).is_none(), "{line}");
+        }
+        let plan = Mentions::from_request("Select first — Blue then Indigo").unwrap();
+        assert!(plan.first_visible(["Blue", "— Blue"].into_iter()).is_none());
     }
 
     #[test]
