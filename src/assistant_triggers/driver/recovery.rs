@@ -339,3 +339,62 @@ fn alternating_edits_keep_their_own_retry_delays_across_restart() {
     rig.run(|process| assert!(process.driver.step(retry + 17).woke.is_empty()));
     assert_eq!(rig.agents.asked(), before + 3);
 }
+
+#[test]
+fn a_preset_survives_restart_but_a_typed_copy_keeps_the_normal_deadline() {
+    use super::super::event::{CHECK_IN, WHEN_FOUR_HOURS};
+    use super::super::fixtures::parent;
+    use super::super::make::Make;
+
+    let rig = Rig::new("preset-restart");
+    let world = &rig.world;
+    let request = || Make {
+        assistant: world.owner.clone(),
+        folder: world.root.clone(),
+        name: "Local review".into(),
+        when: WHEN_FOUR_HOURS.into(),
+        tz: None,
+        brief: CHECK_IN.into(),
+        access: Access::Read,
+        source: parent("parent-1"),
+        quota: Quota::default(),
+    };
+    let store = &world.triggers;
+    let id = store.make_check_in(&world.people, &world.tasks, request(), T0).unwrap();
+    assert!(store.make_check_in(&world.people, &world.tasks, request(), T0).is_err());
+    let copy = store.make(&world.people, &world.tasks, request(), T0).unwrap();
+    let book = rig.book();
+    let original = book.get(&id).unwrap();
+    assert!(original.catches_up());
+    assert!(!book.get(&copy).unwrap().catches_up());
+    let mut forged = book.get(&copy).unwrap().clone();
+    forged.other = original.other.clone();
+    assert!(!forged.catches_up());
+    let mut modified = original.clone();
+    modified.access = Access::Edit;
+    assert!(!modified.catches_up());
+    modified = original.clone();
+    modified.brief.push('!');
+    assert!(!modified.catches_up());
+    modified = original.clone();
+    modified.other.clear();
+    assert_ne!(modified.digest(), original.digest());
+
+    // Anchor to local noon so the first overdue tick is still today.
+    let zone = crate::zone::Zone::local();
+    let noon = T0 + 12 * 3600 - zone.local_of(T0).rem_euclid(crate::zone::DAY);
+    let wake = noon + 5 * 3600;
+    rig.run(|process| {
+        rig.arm(process, &id, noon);
+        rig.arm(process, &copy, noon);
+    });
+    rig.run(|process| {
+        assert_eq!(process.driver.step(wake).woke, vec![(id.clone(), Woke::Started { n: 2 })]);
+    });
+    let before = rig.agents.asked();
+    rig.run(|process| {
+        assert!(process.driver.step(wake + 1).woke.is_empty());
+        assert!(process.driver.step(wake - 1).woke.is_empty());
+    });
+    assert_eq!(rig.agents.asked(), before);
+}

@@ -184,6 +184,7 @@ impl Book {
             if self.is_busy(id) {
                 return Err(Fault::Busy);
             }
+            next.other.remove(super::record::CHECK_IN_ORIGIN);
             next.approved = None;
             if matches!(next.state, State::Enabled { .. } | State::Paused { .. }) {
                 next.state = State::Disabled;
@@ -314,15 +315,19 @@ impl Triggers {
     /// Makes the trigger that `ask` says, SWITCHED OFF. The assistant is asked first (it has to be in use, and allowed in the folder, which is looked at on the disk now), and so is the Thread it is made
     /// in: it must be this assistant's own conversation or a Thread that belongs to no assistant, and never the Thread of a task, which makes no triggers.
     pub fn make(&self, people: &People, tasks: &Tasks, ask: Make, now: i64) -> Result<TriggerId, Fault> {
-        self.make_checked(people, tasks, ask, now, false)
+        self.make_checked(people, tasks, ask, now, false, false)
     }
 
     /// The card has no separate name for two copies of the same request. Check under the write lock across windows.
     pub(crate) fn make_once(&self, people: &People, tasks: &Tasks, ask: Make, now: i64) -> Result<TriggerId, Fault> {
-        self.make_checked(people, tasks, ask, now, true)
+        self.make_checked(people, tasks, ask, now, true, false)
     }
 
-    fn make_checked(&self, people: &People, tasks: &Tasks, ask: Make, now: i64, unique: bool) -> Result<TriggerId, Fault> {
+    pub(crate) fn make_check_in(&self, people: &People, tasks: &Tasks, ask: Make, now: i64) -> Result<TriggerId, Fault> {
+        self.make_checked(people, tasks, ask, now, true, true)
+    }
+
+    fn make_checked(&self, people: &People, tasks: &Tasks, ask: Make, now: i64, unique: bool, check_in: bool) -> Result<TriggerId, Fault> {
         let zone = zone_of(ask.tz.as_deref())?;
         let source = caller_ok(&ask.source)?;
         if tasks.read().child_of_thread(&source.host, &source.agent, &source.thread).is_some() {
@@ -355,7 +360,16 @@ impl Triggers {
             }) {
                 return Err(Fault::Text("This assistant already has that trigger. Check its schedule and last run.".into()));
             }
-            book.create(draft, now, &zone)
+            let id = book.create(draft, now, &zone)?;
+            if check_in {
+                let slot = book.slot(&id)?;
+                let rule = book.trigger_mut(slot);
+                rule.other.insert(super::record::CHECK_IN_ORIGIN.into(), id.as_str().into());
+                if !rule.catches_up() {
+                    return Err(Fault::Text("Invalid check-in definition".into()));
+                }
+            }
+            Ok(id)
         })
     }
 }

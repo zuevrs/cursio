@@ -303,7 +303,11 @@ impl Engine {
         };
         let name = name_of(&ask.brief);
         let made = Make { assistant: who.clone(), folder, name, when: ask.when, tz: None, brief: ask.brief, access: Access::Read, source, quota: Quota::default() };
-        self.triggers.make_once(&self.stores.people, &self.stores.tasks, made, now)
+        if ask.check_in {
+            self.triggers.make_check_in(&self.stores.people, &self.stores.tasks, made, now)
+        } else {
+            self.triggers.make_once(&self.stores.people, &self.stores.tasks, made, now)
+        }
     }
 }
 

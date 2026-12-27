@@ -248,7 +248,7 @@ impl<'a> Driver<'a> {
         // The Computer can stay awake through an assistant pause. A recent
         // tick inside that pause is a manual choice even after a restart.
         let Ok(active_since) = crate::assistant_availability::active_since(one.assistant.as_str()) else { return };
-        if !clock::may_launch(&moment, active_since) {
+        if !clock::launch_at(&moment, active_since, &zone, now, one.catches_up()) {
             if self.write(out, |book| {
                 if book.get(&one.id) != Some(one) {
                     return Ok(false);

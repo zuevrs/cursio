@@ -13572,3 +13572,4 @@ Review this step in the floating bar	Подтвердите или отклон�
 Next step for {agent} — {step}	Следующий шаг для {agent} — {step}
 enter text in “{label}”	ввести текст в поле «{label}»
 No recent updates	Давно нет обновлений
+After sleep or restart, only the latest check-in due today can run late.	После сна или перезапуска с опозданием может выполниться только последняя проверка за сегодня.

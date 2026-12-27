@@ -14,9 +14,14 @@ pub(super) fn due(spec: &Spec, zone: &Zone, handled: i64, now: i64) -> Option<ev
     event::moment(spec, zone, handled, now)
 }
 
-/// Only a tick strictly after reactivation may use the scheduler's normal grace period.
-pub(super) fn may_launch(moment: &event::Moment, active_since: Option<i64>) -> bool {
-    moment.on_time() && active_since.is_none_or(|since| moment.due > since)
+/// The ordinary grace window is unchanged. Only the latest outstanding
+/// occurrence can extend it, and only within the same local calendar day.
+pub(super) fn launch_at(moment: &event::Moment, active_since: Option<i64>, zone: &Zone, now: i64, check_in: bool) -> bool {
+    if active_since.is_some_and(|since| moment.due <= since) {
+        return false;
+    }
+    moment.on_time() || (check_in
+        && zone.local_of(moment.due).div_euclid(crate::zone::DAY) == zone.local_of(now).div_euclid(crate::zone::DAY))
 }
 
 /// A clock correction can leave an orphan claim dated days in the future.
@@ -44,6 +49,35 @@ impl Observed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_latest_local_check_in_is_recoverable_once() {
+        let spec = Spec::Every(4 * 3600);
+        let zone = Zone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+        for month in [1, 7, 11] {
+            let noon = crate::zone::days_from_civil(2026, month, 17) * crate::zone::DAY + 12 * 3600;
+            let midnight = noon - zone.local_of(noon).rem_euclid(crate::zone::DAY);
+            let start = midnight - 3 * crate::zone::DAY;
+            let now = midnight + 2 * 3600;
+            let wake = due(&spec, &zone, start, now).unwrap();
+            assert_eq!(wake.due, midnight);
+            assert!(wake.passed > 0);
+            assert!(launch_at(&wake, None, &zone, now, true));
+            assert!(!launch_at(&wake, None, &zone, now, false));
+            assert!(!launch_at(&wake, Some(midnight), &zone, now, true));
+            assert!(launch_at(&wake, Some(midnight - 1), &zone, now, true));
+            // Failed preflight leaves the same slot. A claim advances the
+            // durable boundary even when the next window starts immediately.
+            assert_eq!(due(&spec, &zone, start, now + 1).unwrap().due, wake.due);
+            let handled = boundary(start, Some(wake.due));
+            assert!(due(&spec, &zone, handled, now + 1).is_none());
+            assert!(due(&spec, &zone, handled, midnight - 1).is_none());
+            let next = due(&spec, &zone, handled, midnight + 4 * 3600).unwrap();
+            assert!(launch_at(&next, None, &zone, next.due, false));
+            let yesterday = due(&spec, &zone, start - 3600, midnight).unwrap();
+            assert!(!launch_at(&yesterday, None, &zone, midnight, true));
+        }
+    }
 
     #[test]
     fn a_restart_never_borrows_a_tick_from_before_activation_or_rollback() {
@@ -74,11 +108,11 @@ mod tests {
             let event::Source::Time(spec) = event::Source::parse(rule).unwrap() else { panic!() };
             let wake = due(&spec, &zone, at - 3600, at + 19).unwrap();
             assert_eq!(wake.due, at);
-            assert!(may_launch(&wake, None));
-            assert!(!may_launch(&wake, Some(at)));
+            assert!(launch_at(&wake, None, &zone, wake.due, false));
+            assert!(!launch_at(&wake, Some(at), &zone, wake.due, false));
             assert!(due(&spec, &zone, wake.due, at + 3600).is_none());
             let missed = due(&spec, &zone, at - 3600, at + event::ON_TIME + 1).unwrap();
-            assert!(!may_launch(&missed, None));
+            assert!(!launch_at(&missed, None, &zone, missed.due, false));
         }
     }
 
@@ -89,12 +123,12 @@ mod tests {
         let cursor = 1_744_022_103;
         let wake = due(&spec, &zone, cursor, cursor + 1407).unwrap();
         for since in [None, Some(cursor), Some(wake.due - 1)] {
-            assert!(may_launch(&wake, since));
+            assert!(launch_at(&wake, since, &zone, wake.due, false));
         }
         for since in [wake.due, wake.due + 29, i64::MAX] {
-            assert!(!may_launch(&wake, Some(since)));
+            assert!(!launch_at(&wake, Some(since), &zone, wake.due, false));
         }
         let late = due(&spec, &zone, cursor, wake.due + event::ON_TIME + 1).unwrap();
-        assert!(!may_launch(&late, None));
+        assert!(!launch_at(&late, None, &zone, late.due, false));
     }
 }

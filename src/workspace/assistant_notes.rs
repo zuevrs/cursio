@@ -502,8 +502,14 @@ impl Workspace {
         let typing = vec![
             cx.subscribe(&search, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
             cx.subscribe(&draft, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
-            cx.subscribe(&when, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
-            cx.subscribe(&what, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
+            cx.subscribe(&when, |this, _, _: &FieldEvent, cx| {
+                this.assistants.notes.unsent.selected = None;
+                this.assistant_notes_typed(cx);
+            }),
+            cx.subscribe(&what, |this, _, _: &FieldEvent, cx| {
+                this.assistants.notes.unsent.selected = None;
+                this.assistant_notes_typed(cx);
+            }),
         ];
         self.wake_look(&id);
         let wake = self.assistants.notes.wake.clone();

@@ -295,7 +295,17 @@ pub struct Trigger {
     pub other: Map<String, Value>,
 }
 
+pub(super) const CHECK_IN_ORIGIN: &str = "four_hour_check_in";
+
 impl Trigger {
+    /// A typed or copied brief has no preset origin. Bind the policy to this
+    /// rule and its trial, and still validate the actual task on every read.
+    pub(crate) fn catches_up(&self) -> bool {
+        self.other.get(CHECK_IN_ORIGIN).and_then(Value::as_str) == Some(self.id.as_str())
+            && self.when == super::event::WHEN_FOUR_HOURS && self.tz.is_none()
+            && self.access == Access::Read && super::event::check_in_tasks().contains(&self.brief.as_str())
+    }
+
     /// One digest of everything that a person is shown and says yes to: who is answerable, where, what it is called, when, in which zone, what it is told and what it may do to the files, and the
     /// Thread its results go to. The limits are left out: they only ever hold a trigger back.
     pub fn digest(&self) -> String {
@@ -320,6 +330,10 @@ impl Trigger {
         for part in parts {
             text.push_str(part);
             text.push('\0');
+        }
+        if self.catches_up() {
+            text.push_str(CHECK_IN_ORIGIN);
+            text.push_str(self.id.as_str());
         }
         crate::sha256::hex(text.as_bytes())
     }

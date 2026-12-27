@@ -36,6 +36,13 @@ pub const WHEN_MINUTE: &str = "every 1m";
 pub const WHEN_HOURLY: &str = "every 1h";
 pub const WHEN_FILES: &str = r#"on file_changed "src/**""#;
 
+/// The same preset is used for creation and for checking a saved rule.
+pub(crate) const CHECK_IN: &str = tr_const!("Summarize changes in this Project over the last four hours. Read only local commits and uncommitted changes. Skip generated files, formatting and repeats. If anything matters, briefly explain what changed and flag any risks in this Thread. Otherwise say nothing needs attention. Do not edit files or contact anyone.");
+
+pub(crate) fn check_in_tasks() -> [&'static str; 2] {
+    [CHECK_IN, crate::i18n::text_for(crate::i18n::Lang::Ru, CHECK_IN)]
+}
+
 /// What a trigger waits for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {

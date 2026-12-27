@@ -11,7 +11,7 @@ const BRIEF: &str = "Look at what changed and say whether it needs a person.";
 
 /// What a person types on the card, for the Project of the rig.
 fn typed(rig: &Rig, when: &str, brief: &str) -> Ask {
-    Ask { project: ProjectId::of("", &rig.root), when: when.to_string(), brief: brief.to_string() }
+    Ask { check_in: false, project: ProjectId::of("", &rig.root), when: when.to_string(), brief: brief.to_string() }
 }
 
 /// An assistant of the same Project as Mira that has not talked yet: no Thread is tied to it.

@@ -52,11 +52,7 @@ fn inspect_tasks() -> [&'static str; 2] {
     [INSPECT, crate::i18n::text_for(crate::i18n::Lang::Ru, INSPECT)]
 }
 
-const CHECK_IN: &str = tr_const!("Summarize changes in this Project over the last four hours. Read only local commits and uncommitted changes. Skip generated files, formatting and repeats. If anything matters, briefly explain what changed and flag any risks in this Thread. Otherwise say nothing needs attention. Do not edit files or contact anyone.");
-
-fn check_in_tasks() -> [&'static str; 2] {
-    [CHECK_IN, crate::i18n::text_for(crate::i18n::Lang::Ru, CHECK_IN)]
-}
+use crate::assistant_triggers::event::{CHECK_IN, check_in_tasks};
 
 /// What a person can ask of one trigger from the card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +76,7 @@ pub(super) struct Wakes {
 /// What a person says when background work is added. Who it is for is the card's assistant, and the Thread that it is made from is that assistant's own conversation in `project`: neither is said
 /// here, so that neither can be anything else.
 pub(super) struct Ask {
+    pub(super) check_in: bool,
     pub(super) project: ProjectId,
     /// What it waits for, in the words of an Automation (`schedule.rs`): `weekdays 09:00`, `every 1h`, `on file_changed "src/**"`.
     pub(super) when: String,
@@ -132,12 +129,14 @@ const MOST_UNSENT: usize = 8;
 /// to those once and to nothing else. A card that is left (Close, Escape, a click away) drops it, and so does a window that is closed: it is never written down.
 #[derive(Default)]
 pub(super) struct Unsent {
+    pub(super) selected: Option<Whose>,
     kept: Vec<(Whose, String, String)>,
 }
 
 impl Unsent {
     /// Keeps the two lines for `whose`, in place of what was kept for them before. Two empty lines keep nothing, and let go of what was kept.
     pub(super) fn set_aside(&mut self, whose: Whose, when: &str, what: &str) {
+        self.selected = None;
         self.kept.retain(|(have, _, _)| *have != whose);
         if when.trim().is_empty() && what.trim().is_empty() {
             return;
@@ -150,6 +149,7 @@ impl Unsent {
 
     /// What was kept for exactly `whose`, which is not kept after this.
     pub(super) fn take(&mut self, whose: &Whose) -> Option<(String, String)> {
+        self.selected = None;
         let at = self.kept.iter().position(|(have, _, _)| have == whose)?;
         let (_, when, what) = self.kept.remove(at);
         Some((when, what))
@@ -157,6 +157,7 @@ impl Unsent {
 
     /// Lets go of all that was kept for `assistant`, in every Project: the person cancelled.
     pub(super) fn forget(&mut self, assistant: &AssistantId) {
+        self.selected = None;
         self.kept.retain(|(have, _, _)| &have.assistant != assistant);
     }
 }
@@ -1059,6 +1060,7 @@ impl Workspace {
             }
             editor::CheckIn::Fill | editor::CheckIn::Review => {
                 card.fault = None;
+                self.assistants.notes.unsent.selected = (cadence == WHEN_FOUR_HOURS).then(|| card.whose_lines()).flatten();
                 if matches!(choice, editor::CheckIn::Fill) {
                     card.when.update(cx, |field, cx| field.preset(cadence, window, cx));
                     card.what.update(cx, |field, cx| field.preset(task, window, cx));
@@ -1101,7 +1103,9 @@ impl Workspace {
             self.notes_review_existing(id, cx);
             return;
         }
-        let made = wake.make_bound(&who, Ask { project, when, brief }, &owner.binding, self.notes_now());
+        let check_in = self.assistants.notes.unsent.selected.as_ref() == Some(&owner)
+            && lines.0.read(cx).text() == WHEN_FOUR_HOURS && check_in_tasks().contains(&lines.1.read(cx).text());
+        let made = wake.make_bound(&who, Ask { project, when, brief, check_in }, &owner.binding, self.notes_now());
         if made.is_ok() {
             self.notes_reload();
         }
@@ -1109,6 +1113,7 @@ impl Workspace {
             card.fault = made.as_ref().err().map(wake_fault_words);
         }
         if let Ok(id) = made {
+            self.assistants.notes.unsent.selected = None;
             if let Some(card) = self.assistants.notes.card.as_mut() {
                 card.inspected_rule = self.assistants.notes.wake.original(&id);
                 card.expanded_wake = Some(id);
@@ -1163,6 +1168,7 @@ impl Workspace {
     }
 
     fn notes_copy_rule(&mut self, id: &TriggerId, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.assistants.notes.unsent.selected = None;
         let rule = self.assistants.notes.wake.original(id);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         let Some(rule) = rule.filter(|rule| rule.assistant == card.id && rule.revision == revision) else {
@@ -1188,6 +1194,7 @@ impl Workspace {
     }
 
     fn notes_task_template(&mut self, text: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.assistants.notes.unsent.selected = None;
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.fault = None;
         let line = card.what.clone();
@@ -1200,6 +1207,7 @@ impl Workspace {
 
     /// A press on one of the times that are asked for most: its words are put in the line, to be read, changed and refused like anything typed there.
     fn notes_preset_when(&mut self, words: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.assistants.notes.unsent.selected = None;
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.fault = None;
         let line = card.when.clone();
@@ -1299,6 +1307,9 @@ impl Workspace {
             .child(what)
             .child(Self::notes_line(tr!("Preview").to_string(), theme.text))
             .children(review)
+            .when(fixed && schedule == WHEN_FOUR_HOURS && self.assistants.notes.unsent.selected.is_some(), |block| {
+                block.child(Self::notes_line(tr!("After sleep or restart, only the latest check-in due today can run late.").to_string(), theme.text_dim))
+            })
             .children(preview)
             .children(mismatch)
             .children(behavior.map(|words| Self::notes_line(words.to_string(), theme.text_dim)))
