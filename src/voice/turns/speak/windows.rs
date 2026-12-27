@@ -32,6 +32,9 @@ enum Catalog {
     #[default]
     Unknown,
     Listed(Vec<Voice>),
+    /// A new reading can use languages installed since the last one.
+    /// Keep the previous list to reject unsupported replacements immediately.
+    Refreshing(Vec<Voice>),
     /// There is no engine on this PC, or it lists no voice that can be told apart by language.
     Unavailable,
 }
@@ -178,7 +181,8 @@ impl WindowsVoice {
         match &*locked(&self.shared.catalog) {
             Catalog::Unknown => Ok(()),
             Catalog::Unavailable => Err(NoVoice::Unavailable),
-            Catalog::Listed(voices) => choose_for(prefs, text, language, voices).map(|_| ()),
+            Catalog::Refreshing(_) if self.shared.relay.is_quiet() => Ok(()),
+            Catalog::Listed(voices) | Catalog::Refreshing(voices) => choose_for(prefs, text, language, voices).map(|_| ()),
         }
     }
 
@@ -222,6 +226,8 @@ impl Speaker for WindowsVoice {
             let mut catalog = locked(&self.shared.catalog);
             if prefs.anywhere || !prefs.voice.is_empty() || matches!(*catalog, Catalog::Unavailable) || matches!(&*catalog, Catalog::Listed(voices) if voices.is_empty()) {
                 *catalog = Catalog::Unknown;
+            } else if let Catalog::Listed(voices) = &mut *catalog {
+                *catalog = Catalog::Refreshing(std::mem::take(voices));
             }
         }
         let _ = self.send(Command::Prepare);

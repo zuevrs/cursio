@@ -834,9 +834,8 @@ impl Workspace {
         let mut threads = Vec::new();
         // A newly created Thread already has an owner before its provider
         // issues a session. Never infer that owner from a title or a folder.
-        for tab in &self.tabs {
-            let pane = tab.focused;
-            if !self.assistant_waits_for_tie(pane) { continue }
+        for &pane in self.panes.keys() {
+            if !self.assistant_waits_for_tie(pane) || self.tab_of_pane(pane).is_none() { continue }
             let Some(owner) = self.tie_of_pane(pane, &snapshot, cx) else { continue };
             if owner.assistant != line.id || owner.binding.is_some() { continue }
             let Some(held) = self.panes.get(&pane) else { continue };

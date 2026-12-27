@@ -109,3 +109,43 @@ fn switching_providers_waits_for_purge_and_discards_an_unpolled_end() {
     probe.settle();
     assert_eq!(pc.poll(), [(new, Spoke::Finished)]);
 }
+
+#[test]
+fn first_reply_waits_for_a_newly_installed_language_and_cannot_leak_into_a_retry() {
+    use crate::voice::turns::{Call, SpeechId, Spoke};
+    let fake = Fake::default();
+    fake.lists(fake::only_english());
+    let (mut voice, probe) = ready_over(&fake);
+    let mut added = fake::usual().pop().unwrap();
+    added.id = "new-token".into();
+    added.language = "el-GR".into();
+    let mut installed = fake::only_english();
+    installed.push(added.clone());
+    fake.lists(installed);
+    fake.hold_the_list();
+    voice.prepare();
+    fake.wait_until_listing();
+    let first = SpeechId::in_reading(Call::next(), 1);
+    let queued = voice.speak(first, "Καλό απόγευμα", "en");
+    fake.release();
+    queued.unwrap();
+    probe.settle();
+    assert_eq!(fake.voices_said_with(), [Some(added.id)]);
+    let through = fake.said_through();
+    fake.lists(fake::only_english());
+    voice.prepare();
+    probe.settle();
+    assert!(voice.busy());
+    voice.stop(first);
+    probe.settle();
+    assert!(voice.poll().is_empty());
+    let next = SpeechId::in_reading(Call::next(), 1);
+    voice.speak(next, "Review the changes", "el").unwrap();
+    voice.stop(first);
+    probe.settle();
+    fake.finish();
+    probe.settle();
+    assert_eq!(voice.poll(), [(next, Spoke::Finished)]);
+    assert_ne!(fake.said_through().last(), through.first());
+    assert!(voice.poll().is_empty());
+}

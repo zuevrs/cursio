@@ -87,6 +87,28 @@ impl Branches {
         text
     }
 
+    // Register the exact pane before the provider can reply, even when
+    // this branch is off screen. Only a successful store write supplies an id.
+    pub fn launched(&self, owner: &str, pane: u32) {
+        let mut lists = self.lists.borrow_mut();
+        let list = lists.entry(owner.to_owned()).or_default();
+        let key = format!("pending-{pane}");
+        if list.order.contains_key(&key) { return }
+        for rank in list.order.values_mut() {
+            *rank += 1;
+        }
+        list.order.insert(key, 0);
+        list.pending_count += 1;
+    }
+
+    pub fn attached(&self, owner: &str, pane: u32, binding: &str) {
+        let mut lists = self.lists.borrow_mut();
+        if let Some(list) = lists.get_mut(owner) {
+            list.bind(pane, binding);
+            self.remember(owner, list);
+        }
+    }
+
     pub fn remember(&self, owner: &str, list: &mut ThreadList) -> bool {
         if !std::mem::take(&mut list.changed) {
             return false;
@@ -148,9 +170,24 @@ impl Branches {
                 // Another window may have launched a sibling since this
                 // snapshot. Keep its slots even if our store has not caught up.
                 let disk = latest.history.get_mut().entry(id.clone()).or_default();
-                let known: BTreeSet<_> = disk.iter().collect();
-                let mut merged: Vec<_> = keys.iter().filter(|key| !known.contains(key)).cloned().collect();
-                merged.append(disk);
+                // An older pending pane can finish after a younger sibling
+                // has reached disk. Insert after its nearest known predecessor.
+                let known: BTreeMap<_, _> = disk.iter().enumerate().map(|(i, key)| (key, i + 1)).collect();
+                let mut additions = BTreeMap::<usize, Vec<String>>::new();
+                let mut position = 0;
+                for key in keys {
+                    if let Some(&next) = known.get(key) {
+                        position = next;
+                    } else {
+                        additions.entry(position).or_default().push(key.clone());
+                    }
+                }
+                let mut merged = Vec::new();
+                for (i, key) in disk.drain(..).enumerate() {
+                    merged.extend(additions.remove(&i).unwrap_or_default());
+                    merged.push(key);
+                }
+                merged.extend(additions.into_values().flatten());
                 *disk = merged;
             }
         }
@@ -328,6 +365,33 @@ pub fn projection(count: usize, open: bool, all: bool, selected: Option<usize>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fast_sibling_commits_before_the_next_frame_and_the_older_reply() {
+        let read = |text: &str| Branches::decode(text, |_| true);
+        let [main, older, newer] = [91, 23, 55].map(|n| format!("bind-{n:032x}"));
+        let mut disk = format!("order\twest\t{main}\n");
+        let state = read(&disk);
+        state.launched("west", 71);
+        state.launched("west", 53);
+        state.launched("west", 71);
+        state.attached("east", 71, &older);
+        assert!(!state.queued.get());
+        let flush = |disk: &mut String| state.commit(read(disk), |text| {
+            assert!(!text.contains("pending-"));
+            *disk = text.to_owned();
+            Ok(())
+        }).unwrap();
+        state.attached("west", 53, &newer);
+        flush(&mut disk);
+        state.attached("west", 71, &older);
+        state.attached("west", 71, &main);
+        assert!(state.commit(read(&disk), |_| Err(std::io::ErrorKind::WouldBlock.into())).is_err());
+        flush(&mut disk);
+        let recovered = read(&disk);
+        assert_eq!(recovered.history.borrow()["west"], [newer, older, main]);
+        assert!(!recovered.lists.borrow().contains_key("east"));
+    }
 
     #[test]
     fn missing_siblings_and_stale_windows_survive_retry_and_restart() {

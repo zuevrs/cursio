@@ -23,6 +23,8 @@
 //! the window's refusal and the command line disagree; the one place that an update owns is `~/.cursio/bin`. A Computer with no `command`
 //! (the usual one, and one with only spaces in it) is updated exactly as before.
 
+mod integrity;
+
 use crate::remote::{Executed, Ssh, quote};
 use std::fs::File;
 use std::io::{ErrorKind, Read};
@@ -37,13 +39,15 @@ pub const HOME_DIR: &str = "\"$HOME/.cursio/bin\"";
 pub const KEPT: usize = 3;
 
 /// What the script that receives a file ends with when the file is not the build that was meant (the scripts for Windows, `remote_windows`, end with
-/// the same three).
+/// the same codes).
 pub(crate) const NOT_THE_BUILD: i32 = 42;
 /// ... when fewer bytes came than were sent (the connection broke).
 pub(crate) const SHORT: i32 = 43;
 /// ... when the build that is to be switched to is not there.
 pub(crate) const MISSING: i32 = 44;
 pub(crate) const STALE: i32 = 45;
+/// The program differs from the selected local file or its upload receipt.
+pub(crate) const DAMAGED: i32 = 46;
 
 /// A kind of computer, as `uname -sm` says it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -250,6 +254,7 @@ pub fn look_script(dir: &str) -> String {
     }
     format!(
         "dir={dir}; printf 'platform %s\\n' \"$(uname -sm)\"; \
+         printf 'target %s\\n' \"$(uname -n):$(id -u):$dir\"; \
          if [ -L \"$dir/current\" ]; then printf 'current %s\\n' \"$(readlink \"$dir/current\")\"; fi; \
          if [ -L \"$dir/previous\" ]; then printf 'previous %s\\n' \"$(readlink \"$dir/previous\")\"; fi; \
          if [ -d \"$dir\" ]; then for f in $(ls -t \"$dir\" 2>/dev/null); do \
@@ -272,32 +277,35 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
     if crate::remote_windows::is_dir(dir) {
         return crate::remote_windows::send_script(dir, build, size);
     }
-    send_checked(dir, build, size, "cat", "")
+    send_checked(dir, build, size, "cat", "", None, None)
 }
 
 /// `send_script` for a program that is sent compressed (`remote::on_the_wire`): the far end takes it out of its gzip as it comes, and counts what that
 /// makes. A computer that has no `gzip` is not sent this (`look_script` asks), and a Windows computer is not sent it at all.
 #[cfg(test)]
 pub fn send_script_gzip(dir: &str, build: &str, size: u64) -> String {
-    send_checked(dir, build, size, "gzip -dc", "")
+    send_checked(dir, build, size, "gzip -dc", "", None, None)
 }
 
 /// The script of `send_script`, which writes what comes in with `taking`. A stream that is cut short or is not whole ends `gzip`, and the script with it, in
 /// the words of `gzip` (the upload failed, and the half that was written is not kept); the count that follows is for a stream that ended whole.
-fn send_checked(dir: &str, build: &str, size: u64, taking: &str, guard: &str) -> String {
+fn send_checked(dir: &str, build: &str, size: u64, taking: &str, guard: &str, expected: Option<&str>, target: Option<&str>) -> String {
+    let target = target_guard(target);
+    let check = expected.map(integrity::upload).unwrap_or_default();
     let (build, file) = (quote(build), quote(&format!("cursio-{build}")));
+    let receipt = expected.map(|_| integrity::receipt(&file)).unwrap_or_default();
     format!(
-        "set -e; dir={dir}; mkdir -p \"$dir\"; tmp=\"$dir/.cursio-new-$$\"; \
+        "set -e; dir={dir}; {target}mkdir -p \"$dir\"; tmp=$(mktemp \"$dir/.cursio-new.XXXXXXXX\"); \
          trap 'rm -f \"$tmp\"' EXIT; trap 'exit 1' HUP INT TERM; \
          {taking} > \"$tmp\"; \
          got=$(wc -c < \"$tmp\" | tr -d ' '); \
          if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
          (cd \"$dir\"; {guard} :); \
-         chmod 755 \"$tmp\"; \
+         {check}chmod 755 \"$tmp\"; \
          said=$(\"$tmp\" --build) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}; \
          if [ \"$said\" != {build} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi; \
          (cd \"$dir\"; {guard} [ ! -e {file} ] && [ ! -L {file} ] || exit {STALE}); \
-         mv -f \"$tmp\" \"$dir/\"{file}"
+         {receipt}mv -f \"$tmp\" \"$dir/\"{file}"
     )
 }
 
@@ -309,26 +317,29 @@ pub fn switch_script(dir: &str, plan: &Plan) -> String {
     if crate::remote_windows::is_dir(dir) {
         return crate::remote_windows::switch_script(dir, plan);
     }
-    switch_checked(dir, plan, "")
+    switch_checked(dir, plan, "", None)
 }
 
 /// Check the target before launching the candidate and again before changing links.
-fn switch_checked(dir: &str, plan: &Plan, guard: &str) -> String {
+fn switch_checked(dir: &str, plan: &Plan, guard: &str, expected: Option<&str>) -> String {
     let (build, file) = (quote(&plan.build), quote(&plan.file));
+    let check = integrity::candidate(&file, expected);
     let mut script = format!(
         "set -e; dir={dir}; cd \"$dir\"\n\
          {guard}[ -x {file} ] || {{ printf '%s is not there\\n' {file} >&2; exit {MISSING}; }}\n\
-         said=$(./{file} --build) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}\n\
+         {check}said=$(./{file} --build) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}\n\
          if [ \"$said\" != {build} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi\n"
     );
     script.push_str(guard);
+    script.push_str(&format!("check_file || exit {DAMAGED}\n"));
     let verify = format!(
-        "[ \"$(readlink current)\" = {} ] || exit {STALE}\n\
+        "[ \"$(readlink current)\" = {file} ] || exit {STALE}\n\
+         check_file || exit 1\n\
          actual=$(./current --build) || exit 1\n\
-         [ \"$actual\" = {} ] || exit 1\n\
-         [ \"$(readlink current)\" = {} ] || exit {STALE}\n\
-         printf '%s\\n' \"$actual\"\n",
-        file, build, file
+         [ \"$actual\" = {build} ] || exit 1\n\
+         [ \"$(readlink current)\" = {file} ] || exit {STALE}\n\
+         check_file || exit 1\n\
+         printf '%s\\n' \"$actual\"\n"
     );
     if plan.nothing {
         script.push_str(&verify);
@@ -345,7 +356,7 @@ fn switch_checked(dir: &str, plan: &Plan, guard: &str) -> String {
     script.push_str(&verify);
     if !plan.prune.is_empty() {
         script.push_str(
-            "drop() { [ \"$(readlink current)\" = \"$1\" ] && return 0; [ \"$(readlink previous)\" = \"$1\" ] && return 0; rm -f -- \"$1\"; }\n",
+            "drop() { [ \"$(readlink current)\" = \"$1\" ] && return 0; [ \"$(readlink previous)\" = \"$1\" ] && return 0; rm -f -- \"$1\" \".sha256-$1\"; }\n",
         );
         for old in &plan.prune {
             script.push_str(&format!("drop {}\n", quote(old)));
@@ -466,16 +477,17 @@ pub enum Updated {
 
 /// What the other computer is, and what it keeps.
 pub fn look(job: &Job) -> Result<There, String> {
-    look_and_gzip(job).map(|(there, _)| there)
+    inspect(job).map(|(there, _, _)| there)
 }
 
 /// `look`, and whether the computer has `gzip` to take a program out that is sent compressed.
-fn look_and_gzip(job: &Job) -> Result<(There, bool), String> {
+fn inspect(job: &Job) -> Result<(There, bool, Option<String>), String> {
     let done = job.ssh.run(&look_script(job.dir))?;
     if done.code != 0 {
         return Err(failed(job.host, &done));
     }
-    Ok((There::parse(&done.stdout), has_gzip(&done.stdout)))
+    let target = done.stdout.lines().filter_map(|line| line.strip_prefix("target ")).next_back().map(str::to_owned);
+    Ok((There::parse(&done.stdout), has_gzip(&done.stdout), target))
 }
 
 /// The most letters of what the other computer printed that are said of a script that failed: its shell and ssh may say a page.
@@ -501,6 +513,7 @@ fn failed(host: &str, done: &Executed) -> String {
 fn told(host: &str, done: &Executed, build: &str) -> String {
     let said = crate::graphemes::head(done.stderr.trim(), MOST_SAID);
     match done.code {
+        DAMAGED => tr_f!("Could not verify the file on {host}. Check the saved build before retrying.", host = crate::remote::one_line(host)),
         STALE => tr_f!("The installation on {host} changed. Check the computer and try again.", host = host),
         NOT_THE_BUILD => format!(
             "What was put on {host} says {said:?}, not build {build}: nothing was switched, and what runs there is as it was. \
@@ -574,52 +587,68 @@ pub fn update(
     tell: &mut dyn FnMut(Step),
 ) -> Result<Outcome, String> {
     tell(Step::Asking);
-    let (there, gzip) = look_and_gzip(job)?;
+    let (there, gzip, target) = inspect(job)?;
     let theirs = there.platform.clone().ok_or_else(|| format!("{} did not say what kind of computer it is.", job.host))?;
     let plan = plan_update(&there, build)?;
-    if plan.send {
-        let path = program_for(job.host, &theirs, ours, exe, helpers)?;
-        let file = File::open(&path).map_err(|error| crate::io_words::cannot("read", path.display(), &error))?;
+    let windows = crate::remote_windows::is_dir(job.dir);
+    let source = program_for(job.host, &theirs, ours, exe, helpers);
+    let expected = if plan.send {
+        let path = source?;
+        let mut file = File::open(&path).map_err(|error| crate::io_words::cannot("read", path.display(), &error))?;
+        let sum = integrity::fingerprint(&mut file).map_err(|error| crate::io_words::cannot("read", path.display(), &error))?;
         let size = file.metadata().map_err(|error| crate::io_words::cannot("read", path.display(), &error))?.len();
         tell(Step::Sending { sent: 0, of: size });
         let mut body = Counting { file, sent: 0, of: size, last: 0, tell };
         // The program goes compressed to a computer that has `gzip` to take it out (a Windows computer says nothing of it, and is sent it as it is).
-        let squeeze = gzip && crate::host::can_squeeze() && !crate::remote_windows::is_dir(job.dir);
-        let script = if crate::remote_windows::is_dir(job.dir) {
-            send_script(job.dir, &plan.build, size)
+        let squeeze = gzip && crate::host::can_squeeze() && !windows;
+        let script = if windows {
+            crate::remote_windows::send_verified(job.dir, &plan.build, size, Some(&sum), target.as_deref())
         } else {
             let taking = if squeeze { "gzip -dc" } else { "cat" };
-            send_checked(job.dir, &plan.build, size, taking, &snapshot_guard(&there))
+            send_checked(job.dir, &plan.build, size, taking, &snapshot_guard(&there, target.as_deref()), Some(&sum), target.as_deref())
         };
         let done = job.ssh.put(&script, &mut crate::remote::on_the_wire(&mut body, squeeze))?;
         if done.code != 0 {
             return Err(match done.code {
-                NOT_THE_BUILD | SHORT | STALE => told(job.host, &done, &plan.build),
+                NOT_THE_BUILD | SHORT | STALE | DAMAGED => told(job.host, &done, &plan.build),
                 _ => upload_failed(job.host, &done),
             });
         }
-    }
+        Some(sum)
+    } else if let Ok(path) = source
+        && path.is_file()
+    {
+        Some(File::open(&path).and_then(|mut file| integrity::fingerprint(&mut file))
+            .map_err(|error| crate::io_words::cannot("read", path.display(), &error))?)
+    } else {
+        None
+    };
     if !plan.nothing {
         tell(Step::Switching);
     }
-    switched(job, &plan, &there, false)
+    switched(job, &plan, &there, false, expected.as_deref(), target.as_deref())
 }
 
 /// Goes back to the build that was current before the last update.
 pub fn roll_back(job: &Job, tell: &mut dyn FnMut(Step)) -> Result<Outcome, String> {
     tell(Step::Asking);
-    let there = look(job)?;
+    let (there, _, target) = inspect(job)?;
     let plan = plan_rollback(&there)?;
     if there.platform.is_none() {
         return Err(format!("{} did not say what kind of computer it is.", job.host));
     }
     tell(Step::Switching);
-    switched(job, &plan, &there, true)
+    switched(job, &plan, &there, true, None, target.as_deref())
+}
+
+/// Bind the separate connections to the same login and destination before creating any files.
+fn target_guard(target: Option<&str>) -> String {
+    target.map(|value| format!("[ \"$(uname -n):$(id -u):$dir\" = {} ] || exit {STALE}\n", quote(value))).unwrap_or_default()
 }
 
 /// A second SSH connection may see a different installation even with the same host alias.
-fn snapshot_guard(there: &There) -> String {
-    let mut guard = String::new();
+fn snapshot_guard(there: &There, target: Option<&str>) -> String {
+    let mut guard = target_guard(target);
     if let Some(platform) = &there.platform {
         guard.push_str("set -- $(uname -sm)\ncase $2 in arm64) arch=aarch64;; amd64) arch=x86_64;; *) arch=$2;; esac\n");
         guard.push_str(&format!("[ \"$1 $arch\" = {} ] || exit {STALE}\n", quote(&platform.says())));
@@ -639,18 +668,18 @@ pub(crate) fn unverified(host: &str) -> String {
         host = crate::remote::one_line(host))
 }
 
-fn switched(job: &Job, plan: &Plan, there: &There, rolled_back: bool) -> Result<Outcome, String> {
+fn switched(job: &Job, plan: &Plan, there: &There, rolled_back: bool, expected: Option<&str>, target: Option<&str>) -> Result<Outcome, String> {
     // A successful rename alone cannot tell us what the next connection will launch.
     let script = if crate::remote_windows::is_dir(job.dir) {
-        crate::remote_windows::switch_after_look(job.dir, plan, there)
+        crate::remote_windows::switch_after_look(job.dir, plan, there, expected, target)
     } else {
-        switch_checked(job.dir, plan, &snapshot_guard(there))
+        switch_checked(job.dir, plan, &snapshot_guard(there, target), expected)
     };
     let unconfirmed = || unverified(job.host);
     let done = job.ssh.run(&script).map_err(|why| format!("{} {why}", unconfirmed()))?;
     match done.code {
         0 if crate::remote::Build::of_answer(done.code, &done.stdout, &plan.build) == crate::remote::Build::Same => {}
-        NOT_THE_BUILD | MISSING | STALE => return Err(told(job.host, &done, &plan.build)),
+        NOT_THE_BUILD | MISSING | STALE | DAMAGED => return Err(told(job.host, &done, &plan.build)),
         _ => return Err(unconfirmed()),
     }
     Ok(Outcome {
@@ -1237,7 +1266,7 @@ mod tests {
         }
         assert_eq!(standin.link("current").as_deref(), Some("cursio-b5"));
         assert_eq!(standin.link("previous").as_deref(), Some("cursio-b4"));
-        assert_eq!(standin.builds(), ["current", "cursio-b3", "cursio-b4", "cursio-b5", "previous"], "the older ones were taken away, and no half-made file is left");
+        assert_eq!(standin.builds(), [".sha256-cursio-b3", ".sha256-cursio-b4", ".sha256-cursio-b5", "current", "cursio-b3", "cursio-b4", "cursio-b5", "previous"], "the older ones were taken away, and no half-made file is left");
         let there = look(&job).unwrap();
         assert_eq!(there.current_build(), Some("b5"));
         assert_eq!(there.versions, files(&["b5", "b4", "b3"]));
@@ -1269,11 +1298,11 @@ mod tests {
         let error = update(&job, &here, &bad, &[], "bad2", &mut |_| {}).unwrap_err();
         assert!(error.contains("\"other\"") && error.contains("nothing was switched"), "{error}");
         assert_eq!(standin.link("current").as_deref(), Some("cursio-good1"));
-        assert_eq!(standin.builds(), ["current", "cursio-good1"], "the one that was refused is not left, nor a half of it");
+        assert_eq!(standin.builds(), [".sha256-cursio-good1", "current", "cursio-good1"], "the one that was refused is not left, nor a half of it");
         // A program that does not run at all is refused the same way.
         std::fs::write(&bad, "not a program\n").unwrap();
         assert!(update(&job, &here, &bad, &[], "bad3", &mut |_| {}).is_err());
-        assert_eq!(standin.builds(), ["current", "cursio-good1"]);
+        assert_eq!(standin.builds(), [".sha256-cursio-good1", "current", "cursio-good1"]);
         for path in [good, bad] {
             std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
         }
@@ -1306,7 +1335,7 @@ mod tests {
         assert!(error.contains("broke"), "{error}");
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert_eq!(standin.link("current").as_deref(), Some("cursio-good1"));
-        assert_eq!(standin.builds(), ["current", "cursio-good1"]);
+        assert_eq!(standin.builds(), [".sha256-cursio-good1", "current", "cursio-good1"]);
         std::fs::remove_dir_all(good.parent().unwrap()).unwrap();
     }
 

@@ -151,12 +151,12 @@ impl Workspace {
             let id = tie.assistant.as_str().to_owned();
             let restrictions = cx.background_executor().spawn(async move { access::blocked(&id) });
             let skills = cx.background_executor().spawn(async move {
-                let own = crate::chat_offer::own_source(&who)?;
+                let own = crate::chat_offer::own_source(&who);
                 let home = crate::os_paths::home_var().map(std::path::PathBuf::from)?;
                 let root = root.as_deref().map(crate::disk::root_of);
                 let found = crate::library::discover_native(root.as_deref(), &home);
                 let for_agent = found.into_iter().filter(|item| {
-                    item.source == crate::library::NativeSource::Project || item.source == own
+                    item.source == crate::library::NativeSource::Project || Some(item.source) == own
                 });
                 let (skills, commands): (Vec<_>, Vec<_>) = for_agent.partition(|item| item.kind == crate::library::NativeKind::Skill);
                 let commands = commands.into_iter().filter(|item| item.kind == crate::library::NativeKind::Command);
@@ -255,6 +255,14 @@ impl Workspace {
                             if names::group(key, skills) != group || !names::matches_query(key, &query) {
                                 continue;
                             }
+                            let denied = blocked.keys.contains(key);
+                            // Search can find the reported spelling while the stored
+                            // block has another name. Show its state without offering
+                            // a toggle that would add a second block.
+                            let covered = !denied && access::denied(&blocked, key);
+                            if covered && query.is_empty() {
+                                continue;
+                            }
                             if heading {
                                 let label = match group {
                                     names::Group::Mcp => tr!("MCP permission requests"),
@@ -264,10 +272,8 @@ impl Workspace {
                                 choices.push((label.to_string(), None));
                                 heading = false;
                             }
-                            let denied = blocked.keys.contains(key);
-                            // An alternate spelling may be covered by an existing denial.
-                            // Only its stored row can actually restore inheritance.
-                            if !denied && access::denied(&blocked, key) {
+                            if covered {
+                                choices.push((format!("{} · {key}", tr!("Blocked")), None));
                                 continue;
                             }
                             let action = match (denied, editable) {
@@ -287,7 +293,7 @@ impl Workspace {
                         reset_action = Some((label.to_string(), "reset".to_owned(), Some(Door::Reset)));
                     }
                 } else {
-                    rows.push(Row(tr!("Assistant permissions are unavailable. Reopen to retry.").to_string(), "access-error", None));
+                    rows.insert(0, Row(tr!("Assistant permissions are unavailable. Retry").to_string(), "access-error", Some(Door::Refresh)));
                 }
                 rows.push(Row(tr!("Running Threads keep their launch tools. Skill blocks apply to slash commands.").to_string(), "read-only", None));
                 let sections = [

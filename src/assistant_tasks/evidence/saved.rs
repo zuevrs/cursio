@@ -186,7 +186,7 @@ impl Proof {
         }).unwrap_or(false)
     }
 
-    fn put(self, task: &mut Operation) {
+    pub(in crate::assistant_tasks) fn put(self, task: &mut Operation) {
         if let Ok(value) = serde_json::to_value(self) {
             task.other.insert(FIELD.into(), value);
         }

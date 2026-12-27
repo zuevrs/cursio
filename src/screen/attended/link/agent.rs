@@ -218,13 +218,18 @@ fn element(value: &Value, root: bool) -> Option<Value> {
     };
     let mut out = Map::new();
     out.insert("id".to_string(), json!(id));
-    for key in ["role", "name", "value", "secure", "protected", "enabled", "focused"] {
+    for key in ["role", "name", "value", "secure", "protected", "enabled", "focused", "omitted", "truncated"] {
         if let Some(said) = map.get(key) {
             out.insert(key.to_string(), said.clone());
         }
     }
-    if let Some(Value::Array(children)) = map.get("children") {
+    if let Some(children) = map.get("children") {
+        let children = children.as_array()?;
         let kept: Vec<Value> = children.iter().filter_map(|child| element(child, false)).collect();
+        // Preserve the fact that a branch was lost without exposing its contents.
+        if kept.len() != children.len() {
+            out.insert("truncated".into(), Value::Bool(true));
+        }
         if !kept.is_empty() {
             out.insert("children".to_string(), Value::Array(kept));
         }

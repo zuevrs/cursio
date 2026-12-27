@@ -347,8 +347,8 @@ impl<'a> Driver<'a> {
                 false
             } else {
                 // A quota hold leaves the change pending. A run in another window consumes it.
-                let (last_run, cooling) = scan::recent_runs(book.receipts(), one, &fingerprint, now);
-                !cooling && mind.stable(&fingerprint, now, debounce, baseline, last_run)
+                let recent = scan::recent_runs(book.receipts(), one, &fingerprint, now);
+                mind.ready(&fingerprint, now, debounce, baseline, recent)
             };
             (fingerprint, news, ready)
         };

@@ -431,6 +431,67 @@ mod transport_tests {
     }
 
     #[test]
+    fn disconnect_retires_permission_without_answering_or_repeating_a_turn() {
+        use crate::acp::tests::{ALLOW_OR_NOT, ask_of, permission_request};
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        send(&mut talk, "check the tree");
+        talk.update(said("partial output"));
+        talk.update(json!({"sessionUpdate":"tool_call","toolCallId":"read-tree","title":"Inspect","kind":"read","status":"pending"}));
+        talk.hears(permission_request(712, "read-tree", &ALLOW_OR_NOT));
+        let (card, ..) = ask_of(&talk.heard());
+        let before = talk.sent.len();
+        talk.ev(Ev::Gone(Some(9)));
+        assert!(talk.asks_is_empty());
+        assert_eq!(talk.sent.len(), before);
+        assert!(talk.heard().iter().any(|e| matches!(e, chat::Event::Answered { id, ok: false, .. } if *id == card)));
+        assert_eq!(prompts_sent(&talk), ["check the tree"]);
+    }
+
+    #[test]
+    fn delayed_creation_returns_input_on_eof_or_invalid_identity() {
+        for answer in [None, Some(json!({})), Some(json!({"sessionId":"  "}))] {
+            let mut talk = Talk::new(chatty());
+            up_with(&mut talk, json!({}));
+            let id = last_id(&talk);
+            talk.says(chat::Input::Say { text: "unsent".into(), files: Vec::new() });
+            assert!(prompts_sent(&talk).is_empty());
+            if let Some(result) = answer {
+                talk.hears(json!({"jsonrpc":"2.0","id":id,"result":result}));
+            } else {
+                talk.ev(Ev::Gone(None));
+            }
+            assert!(prompts_sent(&talk).is_empty());
+            assert!(talk.engine.session.is_none());
+            assert!(talk.heard().iter().any(|e| matches!(e, chat::Event::QueueDropped { texts, .. }
+                if texts.len() == 1 && texts[0] == "unsent")));
+        }
+    }
+
+    #[test]
+    fn held_resume_remembers_hidden_history_before_the_delayed_result() {
+        let mut back = Talk::new(Options { resume: Some("s1".into()), ..chatty() });
+        back.engine.rows_held = true;
+        up_with(&mut back, json!({"sessionCapabilities":{"resume":{}}}));
+        assert_eq!(back.sent.last().unwrap()["method"], "session/resume");
+        let id = last_id(&back);
+        let mut old = said("previous fragment");
+        old["turnId"] = json!("interrupted");
+        back.update(old.clone());
+        back.hears(json!({"jsonrpc":"2.0","id":id,"result":{}}));
+        assert!(prompts_sent(&back).is_empty());
+        send(&mut back, "continue explicitly");
+        back.update(old);
+        let mut fresh = said("new fragment");
+        fresh["turnId"] = json!("live");
+        back.update(fresh);
+        let events = back.heard();
+        assert!(!events.iter().any(|e| matches!(e, chat::Event::Said { text, .. } if text == "previous fragment")));
+        assert!(events.iter().any(|e| matches!(e, chat::Event::Said { text, .. } if text == "new fragment")));
+        assert_eq!(prompts_sent(&back), ["continue explicitly"]);
+    }
+
+    #[test]
     fn lost_turn_reopens_only_in_the_requested_session() {
         let mut talk = Talk::new(chatty());
         talk.up();
@@ -485,6 +546,13 @@ mod transport_tests {
         talk.says(chat::Input::Say { text: "measure".into(), files: Vec::new() });
         talk.hears(json!({"jsonrpc":"2.0","id":old,"error":{"code":-32600,"message":"session is in use"}}));
         assert!(talk.engine.retry_at.is_some());
+        talk.heard();
+        in_session(&mut talk, "atlas", said("obsolete fragment"));
+        let mut permission = crate::acp::tests::permission_request(990, "obsolete", &crate::acp::tests::ALLOW_OR_NOT);
+        permission["params"]["sessionId"] = json!("atlas");
+        talk.hears(permission);
+        assert!(talk.asks_is_empty());
+        assert!(!talk.heard().iter().any(|e| matches!(e, chat::Event::Said { .. })));
         talk.hears(json!({"jsonrpc":"2.0","id":old,"result":{}}));
         talk.hears(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"session not found"}}));
         assert!(prompts_sent(&talk).is_empty());

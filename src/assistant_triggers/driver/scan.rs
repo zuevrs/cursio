@@ -74,13 +74,16 @@ impl Mind {
 
     // A different worker can consume a change and even return to the original baseline
     // between our scans. Never lend that earlier quiet period to a new change.
-    pub(super) fn stable(&mut self, fingerprint: &str, now: i64, debounce: i64, baseline: Option<&str>, run: Option<u64>) -> bool {
+    pub(super) fn ready(&mut self, fingerprint: &str, now: i64, debounce: i64, baseline: Option<&str>, recent: (Option<u64>, bool)) -> bool {
+        let (run, cooling) = recent;
         if self.last_run != run || self.baseline.as_deref() != baseline {
             self.pending = None;
             self.last_run = run;
             self.baseline = baseline.map(str::to_owned);
         }
-        event::stable_change(&mut self.pending, fingerprint, now, debounce)
+        // A retry delay prevents launch, but the observation still interrupts
+        // the quiet period of any other pending change.
+        event::stable_change(&mut self.pending, fingerprint, now, debounce) && !cooling
     }
 
     // A slow scan may finish after another scan or a resume.
@@ -110,9 +113,9 @@ mod tests {
         mind.rearm(200);
         let ticket = mind.begin(1, 201).unwrap();
         assert!(mind.complete(ticket, 201, true));
-        assert!(!mind.stable("second", 201, 15, Some("first"), Some(1)));
+        assert!(!mind.ready("second", 201, 15, Some("first"), (Some(1), false)));
         assert!(mind.begin(1, 202).is_none());
-        assert!(mind.stable("second", 216, 15, Some("first"), Some(1)));
+        assert!(mind.ready("second", 216, 15, Some("first"), (Some(1), false)));
     }
 
     #[test]
@@ -121,7 +124,7 @@ mod tests {
         let mut ready = |now, run| {
             let ticket = watch.begin(3, now).unwrap();
             assert!(watch.complete(ticket, now, true));
-            watch.stable("new", now, STEP_GAP, Some("base"), run)
+            watch.ready("new", now, STEP_GAP, Some("base"), (run, false))
         };
         let start = 100;
         assert!(!ready(start, None));
@@ -131,6 +134,22 @@ mod tests {
         assert!(ready(wake + 2 * STEP_GAP, Some(12)));
         assert!(!ready(start, Some(12)));
         assert!(ready(start + STEP_GAP, Some(12)));
+    }
+
+    #[test]
+    fn a_refused_change_interrupts_quiet_even_while_it_cannot_retry() {
+        let mut mind = Mind::default();
+        let mut poll = |name, now, cooling| {
+            let ticket = mind.begin(4, now).unwrap();
+            assert!(mind.complete(ticket, now, true));
+            mind.ready(name, now, 2 * LOOK_EVERY, Some("original"), (Some(7), cooling))
+        };
+        let end = 800;
+        assert!(!poll("other", end - 2 * LOOK_EVERY, false));
+        assert!(!poll("refused", end - LOOK_EVERY, true));
+        assert!(!poll("other", end, false));
+        assert!(!poll("other", end + LOOK_EVERY, false));
+        assert!(poll("other", end + 2 * LOOK_EVERY, false));
     }
 
     #[test]

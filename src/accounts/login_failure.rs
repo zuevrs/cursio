@@ -38,15 +38,49 @@ pub(crate) fn incidental_auth(message: &str) -> bool {
     {
         return false;
     }
-    super::is_rate_limit_error(&lower) || [
+    transport(&lower) || super::is_rate_limit_error(&lower)
+}
+
+fn transport(lower: &str) -> bool {
+    [
         "offline", "network unreachable", "network is unreachable", "connection refused",
         "connection reset", "timed out", "timeout", "fetch failed", "enotfound", "eai_again",
+        "network is down", "network error", "dns lookup failed",
     ].iter().any(|reason| lower.contains(reason))
+}
+
+/// A retry budget belongs to the request. Check each mention separately
+/// because the same error can also report an exhausted provider quota.
+pub(super) fn quota_exhausted(lower: &str) -> bool {
+    lower.match_indices("exhausted").any(|(start, word)| {
+        let before = lower[..start].trim_end();
+        let after = lower[start + word.len()..].trim_start();
+        let retries = ["retries", "retry budget", "retry attempts"];
+        let spent = retries.iter().any(|subject| {
+            before.strip_suffix(" were").or_else(|| before.strip_suffix(" was")).unwrap_or(before).ends_with(subject)
+                || after.strip_prefix("all ").unwrap_or(after).starts_with(subject)
+        });
+        !spent || !transport(lower)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_connection_does_not_spend_the_working_accounts_quota() {
+        for failure in ["OAuth offline", "authentication failed: network is down", "OAuth DNS lookup failed"] {
+            let spent = format!("{failure} (retry budget exhausted)");
+            assert!(incidental_auth(&spent));
+            assert!(!expired(&spent));
+            assert!(!super::super::is_rate_limit_error(&spent));
+            assert!(super::super::is_rate_limit_error(&format!("{spent}: HTTP 429")));
+            assert!(super::super::is_rate_limit_error(&format!("resource_exhausted: {spent}")));
+            assert!(super::super::is_rate_limit_error(&format!("{spent}: credits exhausted")));
+            assert!(!incidental_auth(&format!("{spent}: invalid_grant")));
+        }
+    }
 
     #[test]
     fn refresh_failures_take_priority_over_retry_hints() {

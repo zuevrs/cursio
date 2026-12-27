@@ -238,7 +238,19 @@ fn no_word_ever_asks_for_the_window_to_be_worked_or_gives_a_yes() {
                 let out = handle(&request);
                 if let Some(asked) = out.get("request") {
                     let op = asked["op"].as_str().unwrap_or_default();
-                    assert!(["preview", "show", "stop", "resume"].contains(&op), "{text}: {op}");
+                    // Final-only pointing now cancels outstanding input before a look.
+                    // A hold must carry nothing that could approve or retarget that input.
+                    if op == "pause" {
+                        assert_eq!(host["lease"]["authority"], "do");
+                        assert_eq!(host["lease"]["paused"], false);
+                        assert_eq!(host["voice"]["working"], true);
+                        assert_eq!(*asked, json!({"v": 1, "op": "pause", "thread": host["thread"], "lease": host["lease"]["id"]}));
+                        assert!(out.get("approval").is_none() && out.get("authority").is_none());
+                        assert_eq!(out["consume"], true);
+                        assert!(out.get("next").is_none());
+                    } else {
+                        assert!(["preview", "show", "stop", "resume"].contains(&op), "{text}: {op}");
+                    }
                     assert!(asked.get("action").is_none(), "{text}: a thing to do");
                 }
                 for yes in ["approved", "approval_given", "granted", "consent"] {
@@ -246,5 +258,29 @@ fn no_word_ever_asks_for_the_window_to_be_worked_or_gives_a_yes() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn ending_a_share_through_call_ears_drops_work_and_cannot_reach_a_sibling() {
+    let station = rig();
+    let mut ears = attended::Ears::new(station.controller.clone(), Arc::new(handle), "t1");
+    let mut other = attended::Ears::new(station.controller.clone(), Arc::new(handle), "t2");
+    station.open("t2");
+    for (capture, words) in [("alpha", "stop sharing my window"), ("beta", "заверши показ экрана")] {
+        station.grant("t1", attended::Authority::Do);
+        ears.agent_works(true);
+        ears.opened(capture, std::time::Duration::ZERO);
+        other.opened(capture, std::time::Duration::ZERO);
+        assert!(other.said(capture, words).goes_on());
+        assert!(station.controller.lease_of("t1").is_some());
+        ears.partial(capture, words);
+        assert!(station.controller.lease_of("t1").is_some());
+        assert!(matches!(ears.said(capture, words), attended::Hearing::Taken(_)));
+        assert!(station.controller.lease_of("t1").is_none());
+        let stopped = station.fake.stops();
+        assert!(ears.said(capture, words).goes_on());
+        assert_eq!(station.fake.stops(), stopped);
+        assert!(station.fake.clicks().is_empty() && station.fake.typed().is_empty());
     }
 }

@@ -13507,3 +13507,6 @@ One day more	На день больше
 Mark proposals stale after	Срок актуальности предложений
 Days until flagged · {n}	Дней до отметки · {n}
 90 days	90 дней
+Assistant permissions are unavailable. Retry	Разрешения ассистента недоступны. Повторить
+Some checks are incomplete or out of date. Review them before applying.	Часть проверок не завершена или устарела. Просмотрите их перед применением изменений.
+Could not verify the file on {host}. Check the saved build before retrying.	Не удалось проверить файл на {host}. Проверьте сохранённую сборку и повторите попытку.

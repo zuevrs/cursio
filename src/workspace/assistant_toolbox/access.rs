@@ -14,9 +14,17 @@ pub(crate) fn tool(title: &str) -> Option<String> {
     // for single-separator calls so a different inventory cannot move a block.
     let title = title.trim();
     if let Some(raw) = title.strip_prefix("mcp__").filter(|raw| !raw.contains("__")) {
-        let (prefix, rest) = raw.split_once('_')?;
-        return (!prefix.is_empty() && !rest.is_empty() && super::names::identifier(raw).as_deref() == Some(raw))
-            .then(|| title.to_owned());
+        // A joined name can exceed the limit for an individual part.
+        // Validate that at least one split fits without persisting that guess.
+        if raw.len() > 257 {
+            return None;
+        }
+        for (at, _) in raw.match_indices('_') {
+            if named_tool(&raw[..at], &raw[at + 1..]).is_some() {
+                return Some(title.to_owned());
+            }
+        }
+        return None;
     }
     let (server, name) = crate::chat_tools::server_and_tool(title)?;
     named_tool(server, name)
@@ -166,11 +174,25 @@ pub(super) fn denied(policy: &Policy, key: &str) -> bool {
     if policy.keys.contains(key) {
         return true;
     }
-    let flat = |pair: &str| pair.split_once(" · ").map(|(server, name)| format!("mcp__{server}_{name}"));
-    if let Some(wire) = flat(key) {
-        return policy.keys.contains(&wire);
+    // A flat call can contain "__" when either side of the join has
+    // an underscore at its edge. Compare the parsed spelling as well as
+    // the original pair. Never infer a unique server from the mount list.
+    if let Some((server, name)) = key.split_once(" · ") {
+        let flat = format!("mcp__{server}_{name}");
+        if policy.keys.contains(&flat) || tool(&flat).is_some_and(|alias| policy.keys.contains(&alias)) {
+            return true;
+        }
+        return matches_wire(policy, &format!("{server}__{name}"));
     }
-    key.starts_with("mcp__") && policy.keys.iter().any(|pair| flat(pair).as_deref() == Some(key))
+    key.strip_prefix("mcp__").is_some_and(|raw| matches_wire(policy, raw))
+}
+
+fn matches_wire(policy: &Policy, raw: &str) -> bool {
+    policy.keys.iter().any(|stored| {
+        let Some((server, name)) = stored.split_once(" · ") else { return false };
+        let Some(tail) = raw.strip_prefix(server) else { return false };
+        tail.strip_prefix('_') == Some(name) || tail.strip_prefix("__") == Some(name)
+    })
 }
 
 // None is the separately confirmed reset. No operation creates a grant.
@@ -336,6 +358,40 @@ mod tests {
         policy.keys.insert(wire);
         assert!(pairs.iter().all(|pair| denied(&policy, pair)));
         assert!(!denied(&Policy::default(), &pairs[0]));
+    }
+
+    #[test]
+    fn wire_limit_applies_to_each_side_of_the_separator() {
+        let server = "zone".repeat(29);
+        let name = "read".repeat(28);
+        let wire = tool(&format!("mcp__{server}_{name}")).unwrap();
+        let mut policy = Policy::default();
+        policy.keys.insert(named_tool(&server, &name).unwrap());
+        assert!(denied(&policy, &wire));
+        assert!(valid(&wire));
+        assert!(tool(&format!("mcp__{server}_{name}{name}")).is_none());
+        assert!(tool("mcp__/outside_read").is_none());
+    }
+
+    #[test]
+    fn joins_at_underscores_do_not_bypass_a_block_in_either_direction() {
+        for (pair, call) in [
+            ("Tool: vault/_scan", "mcp__vault__scan"),
+            ("Tool: vault_/scan", "mcp__vault__scan"),
+            ("Tool: vault/cache__scan", "mcp__vault_cache__scan"),
+            ("Tool: vault__cache/scan", "mcp__vault__cache__scan"),
+        ] {
+            let pair = tool(pair).unwrap();
+            let wire = tool(call).unwrap();
+            for (stored, requested) in [(&pair, &wire), (&wire, &pair)] {
+                let mut policy = Policy::default();
+                policy.keys.insert(stored.clone());
+                assert!(denied(&policy, requested));
+                assert!(!denied(&policy, "vault · scan_more"));
+                assert!(!denied(&policy, "/scan"));
+                assert!(!denied(&Policy::default(), requested));
+            }
+        }
     }
 
     #[test]

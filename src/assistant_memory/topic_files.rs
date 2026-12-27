@@ -155,16 +155,12 @@ impl Document {
         if receipt_at(&path)? != receipt {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let edits = std::str::from_utf8(&bytes).ok().and_then(|text| self.changes(text));
+        let edits = editor_text(&bytes).and_then(|text| self.changes(&text));
         Ok(Snapshot { body, receipt, edits })
     }
 
     fn changes(&self, text: &str) -> Option<Vec<(usize, String)>> {
-        let mut normalized = text.replace("\r\n", "\n");
-        if !normalized.ends_with('\n') {
-            normalized.push('\n');
-        }
-        let mut incoming = normalized.split("\n## ");
+        let mut incoming = text.split("\n## ");
         let mut expected = self.body.split("\n## ");
         if incoming.next()? != expected.next()? {
             return None;
@@ -618,14 +614,23 @@ fn binding(filename: &str, one: &Decision) -> String {
     crate::sha256::hex(identity.as_bytes())
 }
 
+// Review and recovery must parse the same editor save. Keep the original
+// bytes for identity checks, archival and the byte-exact erasure decision.
+fn editor_text(bytes: &[u8]) -> Option<String> {
+    let mut text = std::str::from_utf8(bytes).ok()?.replace("\r\n", "\n");
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    Some(text)
+}
+
 // The receipt is editable too. Even a matching pair may be destroyed only
 // when the old decisions can reproduce it byte for byte. Never use disk
-// headings to select rows for an import. This check is for erasure alone.
+// headings to select rows for an import. Erasure also requires the original bytes.
 fn previous_projection<'a>(
-    book: &'a Book, path: &Path, owner: &'a AssistantId, project: &'a ProjectId, bytes: &[u8],
+    book: &'a Book, path: &Path, owner: &'a AssistantId, project: &'a ProjectId, text: &str,
 ) -> Option<(Document, String, Vec<(usize, &'a Decision)>)> {
     let filename = path.file_name()?.to_str()?;
-    let text = std::str::from_utf8(bytes).ok()?;
     let (title, sections) = text.strip_prefix("# ")?.split_once("\n\n## ")?;
     let mut name = String::new();
     let mut chars = title.chars();
@@ -647,7 +652,8 @@ fn previous_projection<'a>(
 // Only an exact, already incorporated proposal can skip another review.
 // A removal must never re-expose an old row when the topic is recreated.
 fn pending_edit(old: &Book, next: &Book, path: &Path, owner: &AssistantId, project: &ProjectId, bytes: &[u8]) -> Backup {
-    let Some((doc, name, rows)) = previous_projection(old, path, owner, project, bytes) else {
+    let Some(text) = editor_text(bytes) else { return Backup::Archive };
+    let Some((doc, name, rows)) = previous_projection(old, path, owner, project, &text) else {
         return Backup::Archive;
     };
     if doc.body.as_bytes() == bytes {
@@ -661,7 +667,7 @@ fn pending_edit(old: &Book, next: &Book, path: &Path, owner: &AssistantId, proje
         }
         current.push((current.len(), now));
     }
-    let edits = std::str::from_utf8(bytes).ok().and_then(|text| doc.changes(text));
+    let edits = doc.changes(&text);
     let incorporated = edits.is_some_and(|edits| edits.iter().all(|(index, text)| current[*index].1.text == *text));
     let after = if incorporated {
         None
@@ -808,7 +814,7 @@ fn invalidate_files(memory: &Path, owner: &AssistantId, project: Option<&Project
                 _ => Backup::Archive,
             }
         }, |bytes| {
-            Ok(previous().and_then(|old| previous_projection(old, &path, owner, &place, bytes))
+            Ok(std::str::from_utf8(bytes).ok().and_then(|text| previous_projection(previous()?, &path, owner, &place, text))
                 .is_some_and(|(doc, _, _)| doc.body.as_bytes() == bytes))
         })?;
     }
@@ -843,6 +849,10 @@ impl Versions {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "topic_files/editor_tests.rs"]
+mod editor_tests;
 
 #[cfg(test)]
 mod tests {

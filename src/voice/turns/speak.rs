@@ -560,6 +560,78 @@ fn stand_ins() -> Vec<Voice> {
         .collect()
 }
 
+#[cfg(any(target_os = "macos", test))]
+mod inventory {
+    use super::{Voice, locked};
+    use std::sync::{Arc, Mutex};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// Warm the catalog off the window thread. A cold first reply can still
+    /// enumerate synchronously if the worker has not published a list yet.
+    #[derive(Default)]
+    pub(super) struct Voices {
+        held: Mutex<Option<Vec<Voice>>>,
+        listing: AtomicBool,
+    }
+
+    impl Voices {
+        /// A menu snapshot or a previous call may still have a listing in flight.
+        /// Give it no way to publish into the next call.
+        pub(super) fn prepare(self: &mut Arc<Self>, load: fn() -> Vec<Voice>) {
+            *self = Arc::default();
+            self.refresh(load);
+        }
+
+        pub(super) fn preview(installed: &[Voice]) -> Arc<Self> {
+            Arc::new(Self { held: Mutex::new(Some(installed.to_vec())), ..Default::default() })
+        }
+
+        pub(super) fn refresh(self: &Arc<Self>, load: fn() -> Vec<Voice>) {
+            if self.listing.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            let this = self.clone();
+            let began = std::thread::Builder::new().name("voices".into()).spawn(move || {
+                let list = load();
+                *locked(&this.held) = Some(list);
+                this.listing.store(false, Ordering::Release);
+            });
+            if began.is_err() {
+                self.listing.store(false, Ordering::Release);
+            }
+        }
+
+        pub(super) fn get(&self, load: fn() -> Vec<Voice>) -> Vec<Voice> {
+            if let Some(list) = locked(&self.held).clone() {
+                return list;
+            }
+            let list = load();
+            *locked(&self.held) = Some(list.clone());
+            list
+        }
+    }
+
+    #[test]
+    fn a_late_inventory_cannot_restore_a_removed_selection() {
+        use super::{Grade, Prefs, Voice, choose_for};
+        fn installed() -> Vec<Voice> {
+            vec![Voice {
+                id: "remaining".into(), name: "Available".into(), language: "en-AU".into(),
+                grade: Grade::Enhanced, skip: false, preferred: false,
+            }]
+        }
+        let removed = Voice { id: "removed".into(), ..installed().remove(0) };
+        let prefs = Prefs { voice: removed.id.clone(), ..Default::default() };
+        let mut current = Voices::preview(std::slice::from_ref(&removed));
+        let previous = current.clone();
+        current.prepare(installed);
+        *locked(&previous.held) = Some(vec![removed]);
+        let resolve = |voices: &Voices| choose_for(&prefs, "84", "", &voices.get(installed));
+        assert!(resolve(&previous).is_ok());
+        assert!(matches!(resolve(&current), Err(super::NoVoice::Failed(_))));
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
@@ -573,7 +645,7 @@ mod mac {
     use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
     use std::cell::OnceCell;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use super::inventory::Voices;
 
     /// Whether the voice of this name is one that the system makes for fun: for a system that does not say so itself (it does from macOS 14).
     fn for_fun(name: &str) -> bool {
@@ -666,41 +738,6 @@ mod mac {
         })
     }
 
-    /// The list of installed voices, kept so that a reply does not wait for the system to make it. It is made on a thread of its own when a conversation
-    /// begins and again after each reply is chosen from it, so that a voice that was downloaded meanwhile is there for the next one; the first reply of a
-    /// build that never began one makes the list itself.
-    #[derive(Default)]
-    struct Voices {
-        held: Mutex<Option<Vec<Voice>>>,
-        listing: AtomicBool,
-    }
-
-    impl Voices {
-        fn refresh(self: &Arc<Self>) {
-            if self.listing.swap(true, Ordering::AcqRel) {
-                return;
-            }
-            let this = self.clone();
-            let began = std::thread::Builder::new().name("voices".into()).spawn(move || {
-                let list = installed();
-                *locked(&this.held) = Some(list);
-                this.listing.store(false, Ordering::Release);
-            });
-            if began.is_err() {
-                self.listing.store(false, Ordering::Release);
-            }
-        }
-
-        fn get(&self) -> Vec<Voice> {
-            if let Some(list) = locked(&self.held).clone() {
-                return list;
-            }
-            let list = installed();
-            *locked(&self.held) = Some(list.clone());
-            list
-        }
-    }
-
     /// The system's synthesizer and the delegate that tells how it went.
     struct Parts {
         synth: Retained<AVSpeechSynthesizer>,
@@ -769,6 +806,11 @@ mod mac {
                 self.service = service;
                 self.cut();
                 self.local = next;
+                // A call can prepare before its new provider is applied.
+                // Discard the system inventory while a local engine owns speech.
+                if self.local.is_some() || self.service.is_some() {
+                    self.voices = Arc::default();
+                }
             }
         }
 
@@ -776,15 +818,13 @@ mod mac {
             self.cut();
             if self.local.is_none() && self.service.is_none() {
                 self.parts();
-                self.voices.refresh();
+                self.voices.prepare(installed);
             }
         }
 
         fn prepare_preview(&mut self, installed: &[Voice]) {
             self.cut();
-            // A refresh from a previous reading can still be in flight.
-            // Keep its result on the old cache even if it completes last.
-            self.voices = Arc::new(Voices { held: Mutex::new(Some(installed.to_vec())), ..Default::default() });
+            self.voices = Voices::preview(installed);
         }
 
         fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
@@ -801,8 +841,8 @@ mod mac {
                 return Ok(());
             }
             let destination = destination::Destination::capture();
-            let choice = choose_for(&prefs, text, language, &self.voices.get());
-            self.voices.refresh();
+            let choice = choose_for(&prefs, text, language, &self.voices.get(installed));
+            self.voices.refresh(installed);
             let choice = choice?;
             // SAFETY: the utterance is made and set on this thread; the voice is looked up by an id that the system gave a moment ago.
             let utterance = unsafe {

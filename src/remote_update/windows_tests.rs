@@ -206,7 +206,11 @@ fn the_guarded_windows_switch_fits_the_transport_with_retained_builds() {
         versions: names,
     };
     let plan = plan_update(&there, &"f".repeat(40)).unwrap();
-    let script = crate::remote_windows::switch_after_look(WINDOWS_DIR, &plan, &there);
-    let body: Vec<_> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    assert!(crate::remote_windows::encoded(&script).ends_with(&crate::mcp::base64(&body)));
+    let digest = "d".repeat(64);
+    let target = format!("computer:{}", WINDOWS_DIR);
+    for expected in [None, Some(digest.as_str())] {
+        let script = crate::remote_windows::switch_after_look(WINDOWS_DIR, &plan, &there, expected, Some(&target));
+        let body: Vec<_> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(crate::remote_windows::encoded(&script).ends_with(&crate::mcp::base64(&body)));
+    }
 }

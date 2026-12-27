@@ -8,17 +8,20 @@ pub(super) enum Choice {
 }
 
 pub(super) fn parse(text: &str) -> Option<Choice> {
-    let phrase = text.trim();
-    // A correction replaces a pointing, never an action. Parse the replacement
-    // alone before building any request for the original target.
-    for marker in [" no ", " нет ", " actually ", " точнее ", " вернее "] {
-        if let Some((before, after)) = phrase.rsplit_once(marker)
-            && matches!(simple(before), Some(Choice::Target { .. } | Choice::Pending))
-        {
-            return Some(simple(after).unwrap_or(Choice::Clarify));
+    // Process replacements in speech order. A superseded label must never
+    // absorb a later correction, even when the speaker changes language.
+    const MARKERS: [&str; 5] = [" no ", " нет ", " actually ", " точнее ", " вернее "];
+    let mut phrase = text.trim();
+    let mut corrected = false;
+    while let Some((before, after)) = MARKERS.iter().filter_map(|marker| phrase.split_once(marker)).min_by_key(|(before, _)| before.len()) {
+        if !matches!(simple(before), Some(Choice::Target { .. } | Choice::Pending)) {
+            return if corrected { Some(Choice::Clarify) } else { simple(phrase) };
         }
+        corrected = true;
+        phrase = after;
     }
-    simple(phrase)
+    let choice = simple(phrase);
+    if corrected { Some(choice.unwrap_or(Choice::Clarify)) } else { choice }
 }
 
 fn role_of(noun: &str) -> Option<&'static str> {

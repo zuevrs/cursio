@@ -34,6 +34,18 @@ impl Engine {
     // ---- what the agent sends
 
     pub(super) fn agent(&mut self, message: Message, out: &mut Vec<Out>) {
+        // A rejected load still owns the wire until the next request.
+        // Late history and tool requests cannot belong to that next attempt.
+        if self.stays || self.retry_at.is_some() {
+            match &message {
+                Message::Notice { method, .. } if method == "session/update" => return,
+                Message::Request { id, .. } => {
+                    out.push(Out::Agent(refuse(id, REQUEST_CANCELLED, "session unavailable")));
+                    return;
+                }
+                _ => {}
+            }
+        }
         // Whether the agent has said or done anything since the turn was sent: a turn that has is not sent again (`retry`).
         self.note_what_agent_did(&message);
         self.own_log_heard(&message);

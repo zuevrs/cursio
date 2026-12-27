@@ -200,6 +200,20 @@ fn is_one_of(core: &[&str], phrases: &[&str]) -> bool {
     })
 }
 
+/// Revocation can name the share itself. Require a complete object so
+/// discussion of sharing files or another person's screen remains talk.
+fn ends_share(turn: &[&str]) -> bool {
+    match turn {
+        ["stop" | "end", "sharing"] => true,
+        ["stop" | "end", "sharing" | "showing", "my" | "the", "screen" | "window"] => true,
+        ["stop" | "end", "screen" | "window", "sharing" | "share"] => true,
+        ["stop" | "end", "the", "screen" | "window", "share"] => true,
+        ["останови" | "прекрати" | "заверши" | "отключи", "показ" | "демонстрацию" | "трансляцию", "экрана" | "окна"] => true,
+        ["перестань" | "прекрати" | "хватит", "показывать", "экран" | "окно"] => true,
+        _ => false,
+    }
+}
+
 /// What the words ask of the screen, or `None` when they are not for it.
 pub(super) fn classify(words: &[String]) -> Option<Intent> {
     // These cancellations contain a negation themselves. Match the entire
@@ -211,7 +225,7 @@ pub(super) fn classify(words: &[String]) -> Option<Intent> {
     // Allow courtesy inside a complete interruption. Never generalize
     // activation, replay or resume this way.
     let interruption: Vec<_> = core.iter().copied().filter(|w| !matches!(*w, "please" | "пожалуйста")).collect();
-    if is_one_of(&interruption, STOP) {
+    if ends_share(&interruption) || is_one_of(&interruption, STOP) {
         return Some(Intent::Stop);
     }
     // A partial interruption must still hold the window immediately. Only the final

@@ -1957,14 +1957,14 @@ impl Workspace {
                         let words: String = crate::graphemes::head(&words, MOST_WORDS).to_string();
                         let (how, words, snapshot) = evidence::handoff(&stores, &link, how, words, captured.as_ref());
                         let end = End { how, words: &words };
-                        let finished = dispatcher.finish_observed(&link, &key, &end, |id, round, outcome| {
-                            if let Some(event) = Milestone::reported(None, Some(outcome)) {
-                                notices.push(Route::reserve(id, round, event));
-                            }
-                        });
-                        if finished.is_ok() {
-                            Self::delegate_collect(&stores, &link, captured, snapshot);
-                        }
+                        let _ = dispatcher.finish_captured(&link, &key, &end,
+                            |task| evidence::capture_result(&stores, task, captured.as_ref(), snapshot.as_ref()),
+                            |id, round, outcome| {
+                                if let Some(event) = Milestone::reported(None, Some(outcome)) {
+                                    notices.push(Route::reserve(id, round, event));
+                                }
+                            },
+                        );
                     }
                 }
             }

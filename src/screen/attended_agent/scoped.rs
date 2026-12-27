@@ -43,6 +43,8 @@ const SECRET_PHRASES: [&str; 12] = [
 /// One element of a tree that was handed over, as it is remembered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Node {
+    // A link in this frame only. A redraw can recycle every platform id.
+    pub parent: Option<usize>,
     pub id: String,
     pub role: String,
     pub name: String,
@@ -62,6 +64,8 @@ pub(super) struct Frame {
     /// The elements in the order of the tree.
     pub nodes: Vec<Node>,
     pub partial: bool,
+    // Older frames remain available for picture accounting only.
+    pub superseded: bool,
     /// How many pictures of it were asked for.
     pictures: u32,
 }
@@ -85,9 +89,16 @@ impl Frame {
 
     /// The one element that a selector names in this frame, or why there is not one.
     pub(super) fn find(&self, selector: &Selector) -> Result<&Node, Refused> {
+        if self.superseded {
+            return Err(Refused::new("stale", "a newer tree is available: use the latest preview"));
+        }
         let fits = |node: &Node| {
             selector.role.as_deref().is_none_or(|role| same(role, &node.role)) && selector.name.as_deref().is_none_or(|name| same(name, &node.name))
         };
+        // A missing branch can change the ordinal even when the visible matches are unique.
+        if self.partial && selector.index.is_some() {
+            return Err(Refused::new("incomplete", "the whole window could not be checked"));
+        }
         if let Some(id) = &selector.id {
             // A recipe's index and a fresh frame's id must name the same element before the id goes to the controller.
             if let Some(index) = selector.index {
@@ -107,7 +118,9 @@ impl Frame {
         let matching: Vec<&Node> = self.nodes.iter().filter(|node| fits(node)).collect();
         match (selector.index, matching.len()) {
             (_, 0) => Err(Refused::new("no_match", "no element of that frame is like that")),
-            (Some(index), count) if index < count => Ok(matching[index]),
+            // A recorded ordinal means there were peers. If only one remains,
+            // even zero can now identify a different element.
+            (Some(index), count) if count > 1 && index < count => Ok(matching[index]),
             (Some(_), count) => Err(Refused::new("no_match", format!("only {count} elements of that frame are like that"))),
             (None, 1) => Ok(matching[0]),
             (None, count) => Err(Refused::new("ambiguous", format!("{count} elements are like that: say which with index, or give the id"))),
@@ -139,6 +152,9 @@ pub(super) struct Frames {
 impl Frames {
     pub(super) fn remember(&mut self, frame: Frame) {
         self.kept.retain(|old| old.id != frame.id);
+        if let Some(previous) = self.kept.back_mut() {
+            previous.superseded = true;
+        }
         self.kept.push_back(frame);
         while self.kept.len() > MOST_FRAMES {
             self.kept.pop_front();
@@ -238,9 +254,10 @@ struct Walk {
 }
 
 /// One element and what is below it, or None where it is not one that can be handed over (no id, an id that was used, too many elements already).
-fn walk(raw: &Value, depth: usize, state: &mut Walk) -> Option<Value> {
+fn walk(raw: &Value, depth: usize, parent: Option<usize>, state: &mut Walk) -> Option<Value> {
     let map = raw.as_object()?;
-    state.truncated |= map.get("omitted").is_some_and(|count| count.as_u64() != Some(0));
+    state.truncated |= map.get("omitted").is_some_and(|count| count.as_u64() != Some(0))
+        || map.get("truncated").is_some_and(|flag| flag != false);
     if state.nodes.len() >= MOST_TREE_ELEMENTS {
         state.truncated = true;
         return None;
@@ -279,7 +296,8 @@ fn walk(raw: &Value, depth: usize, state: &mut Walk) -> Option<Value> {
     let value = value.filter(|_| !protected).map(|text| clean(&text, MOST_ELEMENT_TEXT)).filter(|text| !text.is_empty());
     let enabled = map.get("enabled").and_then(Value::as_bool).unwrap_or(true);
     let focused = map.get("focused").and_then(Value::as_bool) == Some(true);
-    state.nodes.push(Node { id: id.clone(), role: role.clone(), name: name.clone(), enabled, protected });
+    let at = state.nodes.len();
+    state.nodes.push(Node { parent, id: id.clone(), role: role.clone(), name: name.clone(), enabled, protected });
 
     let mut shown = Map::new();
     shown.insert("id".into(), id.into());
@@ -308,7 +326,7 @@ fn walk(raw: &Value, depth: usize, state: &mut Walk) -> Option<Value> {
         let children: Vec<Value> = below
             .iter()
             .filter_map(|child| {
-                let one = walk(child, depth + 1, state);
+                let one = walk(child, depth + 1, Some(at), state);
                 if one.is_none() {
                     state.truncated = true;
                     omitted += 1;
@@ -342,8 +360,9 @@ pub(super) fn scope(raw: &Value, window: Option<&str>, generation: &str, scope: 
         return Err(Refused::new("other_window", "the tree is of another window than the one you were given"));
     }
     let mut state = Walk::default();
-    state.truncated = map.get("truncated").is_some_and(|flag| flag.as_bool() != Some(false));
-    let root = map.get("root").and_then(|root| walk(root, 1, &mut state)).ok_or_else(|| bad("has no root"))?;
+    state.truncated = map.get("truncated").is_some_and(|flag| flag.as_bool() != Some(false))
+        || map.get("omitted").is_some_and(|count| count.as_u64() != Some(0));
+    let root = map.get("root").and_then(|root| walk(root, 1, None, &mut state)).ok_or_else(|| bad("has no root"))?;
     if state.malformed {
         return Err(bad("has invalid control data"));
     }
@@ -362,6 +381,7 @@ pub(super) fn scope(raw: &Value, window: Option<&str>, generation: &str, scope: 
         scope,
         nodes: state.nodes,
         partial: state.truncated,
+        superseded: false,
         pictures: 0,
     };
     Ok((kept, Value::Object(tree)))

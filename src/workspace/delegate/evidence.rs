@@ -136,6 +136,27 @@ pub(super) fn handoff(stores: &Stores, link: &Link, how: Ending, words: String, 
     (Ending::Blocked, tr!("Check the Worktree and the approved folder, then ask the helper to try again").to_string(), None)
 }
 
+/// Assess only the observation taken at handoff. A second look after
+/// delivery could attach the helper's checks to somebody else's edits.
+pub(super) fn capture_result(
+    stores: &Stores, task: &Operation, captured: Option<&Capture>, snapshot: Option<&Snapshot>,
+) -> Result<Option<Proof>, String> {
+    let retry = || tr!("Check the Worktree and the approved folder, then ask the helper to try again").to_string();
+    let launch = launch_key(task).ok_or_else(retry)?;
+    let seen = captured.filter(|seen| seen.launch == launch).ok_or_else(retry)?;
+    let report = task.report.as_ref().ok_or_else(retry)?;
+    let facts = Told { thread: Some((&report.link.thread, &seen.calls)), folder: task.tree, ..Told::default() };
+    let git = ProjectTree(task);
+    let witness: &dyn Witness = match snapshot {
+        Some(saved) if saved.launch == launch && Some(saved.folder) == task.tree => saved,
+        None if task.access == Access::Read && task.place.is_none() => &git,
+        _ => return Err(retry()),
+    };
+    let result = assess(task, stores.tasks.now(), &stores.people, witness, &facts);
+    let proof = Proof::collect(task, &result).filter(|_| permitted(&stores.people, task)).ok_or_else(retry)?;
+    Ok(Some(proof))
+}
+
 /// The most results that a window holds the line of: the oldest is let go of when a new one would be beyond that.
 const MOST_ROWS: usize = 200;
 
@@ -554,32 +575,6 @@ impl Workspace {
         Some(Capture { launch: launch_key(task)?, cwd: log.cwd.clone(), calls })
     }
 
-    pub(super) fn delegate_collect(stores: &Stores, link: &Link, captured: Option<Capture>, snapshot: Option<Snapshot>) {
-        let book = stores.tasks.read();
-        let Some(task) = book.child_of_thread(&link.host, &link.agent, &link.thread) else { return };
-        if task.report.as_ref().is_none_or(|report| report.link != *link || report.kind != ReportKind::Result)
-            || !permitted(&stores.people, task)
-        {
-            return;
-        }
-        if captured.as_ref().is_some_and(|seen| launch_key(task).as_ref() != Some(&seen.launch)) {
-            return;
-        }
-        let thread = captured.as_ref()
-            .map(|seen| (link.thread.as_str(), seen.calls.as_slice()));
-        let facts = Told { thread, folder: task.tree, ..Told::default() };
-        let git = ProjectTree(task);
-        let witness: &dyn Witness = match snapshot.as_ref() {
-            Some(saved) if launch_key(task).as_ref() == Some(&saved.launch) && Some(saved.folder) == task.tree => saved,
-            Some(_) => return,
-            None => &git,
-        };
-        let result = assess(task, stores.tasks.now(), &stores.people, witness, &facts);
-        if let Some(proof) = Proof::collect(task, &result).filter(|_| permitted(&stores.people, task)) {
-            proof.save(&stores.tasks, task, &stores.people);
-        }
-    }
-
     pub(in crate::workspace) fn delegate_saved_result(&mut self, pane: PaneId, task: crate::assistant_tasks::record::Operation, cx: &mut Context<Self>) {
         if !permitted_for(&self.delegate.stores.people, &task, true) {
             self.say_here(tr!("The assistant may not be used in that folder now").to_string(), true, cx);
@@ -628,6 +623,8 @@ impl Workspace {
                         lines.push(tr!("Inspect failed checks in the task Thread before applying.").to_string());
                     } else if proof.checks.passed == 0 {
                         lines.push(tr!("Verify the Worktree before applying. No passing check was recorded for these changes.").to_string());
+                    } else if !crate::assistant_tasks::report::checks_complete(proof.checks) {
+                        lines.push(tr!("Some checks are incomplete or out of date. Review them before applying.").to_string());
                     }
                 }
                 if same {

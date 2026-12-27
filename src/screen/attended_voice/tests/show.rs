@@ -304,3 +304,57 @@ fn final_pointing_without_a_partial_interrupts_outstanding_input_once() {
     assert_eq!(asked(&facts, "Point to the tab")["code"], "paused");
     assert_eq!(asked(&facts, "cancel")["request"]["op"], "stop");
 }
+
+#[test]
+fn ending_a_share_revokes_only_the_current_lease_even_during_a_hold() {
+    let mut facts = host(Some(lease("do")));
+    facts["voice"] = json!({"capture":"c1","working":true,"latest":1});
+    for text in [
+        "Please stop sharing my screen.", "Прекрати, пожалуйста, демонстрацию экрана", "End screen sharing",
+        "Останови показ окна", "Stop showing the window", "Хватит показывать экран",
+    ] {
+        let mut partial = said(&facts, text);
+        partial["utterance"]["kind"] = json!("partial");
+        partial["utterance"]["seq"] = json!(1);
+        assert_eq!(handle(&partial)["why"], "talking_over");
+        for scope in ["window", "display"] {
+            let mut held = facts.clone();
+            held["lease"]["paused"] = true.into();
+            held["lease"]["scope"] = scope.into();
+            let reply = asked(&held, text);
+            assert!(interrupts_reply(text));
+            assert_eq!(reply["consume"], true);
+            let mut stop = json!({"v": 1, "op": "stop", "thread": held["thread"], "lease": held["lease"]["id"]});
+            if scope == "display" {
+                stop["scope"] = scope.into();
+            }
+            assert_eq!(reply["request"], stop);
+            assert!(reply.get("authority").is_none() && reply.get("approval").is_none());
+            held["thread"] = json!("another");
+            assert!(asked(&held, text).get("request").is_none());
+        }
+    }
+    for text in ["stop sharing notes", "don't stop sharing", "stop sharing my screen and open another", "объясни как отключить показ экрана", "не прекращай показ окна"] {
+        assert!(!interrupts_reply(text));
+        assert_eq!(asked(&facts, text)["route"], "pass");
+    }
+}
+
+#[test]
+fn successive_corrections_use_only_the_last_complete_target() {
+    let facts = seeing(tree());
+    for (text, target) in [
+        ("first button no second button no first button", "e1"),
+        ("кнопка retry точнее кнопка save вернее кнопка retry", "e3"),
+        ("button save actually кнопка retry нет вторую кнопку", "e3"),
+    ] {
+        let reply = asked(&facts, text);
+        assert_eq!(reply["request"]["op"], "show");
+        assert_eq!(reply["request"]["selector"], json!({"ref": target}));
+    }
+    for text in ["first button no second button actually click it", "кнопка save точнее открой файл вернее кнопка retry"] {
+        let reply = asked(&facts, text);
+        assert_eq!(reply["code"], "ambiguous");
+        assert!(reply.get("request").is_none());
+    }
+}

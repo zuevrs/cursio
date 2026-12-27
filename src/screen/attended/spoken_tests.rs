@@ -205,8 +205,10 @@ fn with_nothing_kept_a_repeat_is_the_agents_to_say_and_holds_nothing() {
     rig.grant_for(THREAD, Authority::Do, 600_000);
     assert_eq!(hear(&rig, "repeat it yourself"), Heard::Pass);
     assert_eq!(rig.fake.pauses(), 0);
-    // A look at the window for the error that is not there: the words are the agent's, which may look for itself.
-    assert_eq!(hear(&rig, "show me the error"), Heard::Pass);
+    // A missing target needs clarification in the same Thread. It must
+    // never fall through to the agent as another instruction.
+    assert!(matches!(hear(&rig, "show me the error"), Heard::Asked { consume: true, reply } if reply["ok"] == true));
+    assert!(rig.fake.clicks().is_empty() && rig.fake.typed().is_empty());
     assert_eq!(hear(&rig, "continue"), Heard::Pass, "nothing was held, so the word to go on is the agent's");
     assert_eq!(rig.fake.pauses(), 0, "none of these is talk");
     assert_eq!(hear(&rig, "why did you click that"), Heard::Pass);

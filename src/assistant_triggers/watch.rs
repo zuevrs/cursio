@@ -82,7 +82,8 @@ fn broad(what: String) -> Trouble {
 }
 
 /// The hash of a file's content, or what stands for it where it is not read: a large file by its size and time, one that cannot be read by what could be seen of it.
-fn content(path: &Path, len: u64, at: u128, read: &mut u64) -> Result<String, Trouble> {
+fn content(path: &Path, stamp: &stamp::Stamp, at: u128, read: &mut u64) -> Result<String, Trouble> {
+    let len = stamp.len;
     if len > MOST_FILE_BYTES {
         return Ok(format!("big:{len}:{at}"));
     }
@@ -90,7 +91,7 @@ fn content(path: &Path, len: u64, at: u128, read: &mut u64) -> Result<String, Tr
     if *read > MOST_READ {
         return Err(broad(format!("the files are more than {} MiB to read", MOST_READ / (1024 * 1024))));
     }
-    let bytes = stamp::read_exact_file(path, len)
+    let bytes = stamp::read_exact_file(path, stamp)
         .map_err(|error| Trouble::Unreadable(crate::io_words::why(&error)))?;
     Ok(crate::sha256::hex(&bytes))
 }
@@ -152,7 +153,7 @@ impl Eyes for Disk {
             let hash = match cache.files.get(&name) {
                 Some((previous, hash)) if previous == &stamp && stamp.reusable() => hash.clone(),
                 _ => {
-                    let hash = content(entry.path(), len, at, &mut read)?;
+                    let hash = content(entry.path(), &stamp, at, &mut read)?;
                     let after = entry.path().symlink_metadata().map_err(|error| Trouble::Unreadable(crate::io_words::why(&error)))?;
                     if !after.is_file() || stamp::Stamp::of(&after) != stamp {
                         return Err(Trouble::Unreadable(crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::InvalidData))));

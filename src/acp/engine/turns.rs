@@ -2093,6 +2093,14 @@ impl Engine {
         if matches!(self.phase, Phase::Turn(_)) && self.again.sent_words().is_some() && self.again.waiting.is_none() && self.cancelling.is_none() {
             self.warn_uncertain(out);
         }
+        // Permission ids belong to the dead process. Retire the cards without
+        // writing a decision to a broken pipe or carrying it into a later load.
+        for pending in std::mem::take(&mut self.asks) {
+            self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
+        }
+        for pending in std::mem::take(&mut self.later) {
+            self.window(out, chat::Event::LaterGone { id: pending.chat_id });
+        }
         // A start that was being counted was the ended process's.
         self.restarting = None;
         // The door was for the process that ended, and what the tool that asks the person held for it is no longer asked for.

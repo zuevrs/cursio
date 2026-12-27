@@ -382,6 +382,10 @@ impl Engine {
         if self.stays {
             return;
         }
+        // A failed start has no confirmed destination for unsent input.
+        if matches!(self.phase, Phase::Session(_)) && self.switching.is_none() {
+            self.return_pending(out);
+        }
         // A window shows what went wrong, and the two ways out (the other form of the same session, a chat that is new): the
         // program stays for that, and ends when the window lets go of it (the pane is switched, or closed) or at Ctrl-C there.
         self.stays = self.chat.on && (self.opts.resume.is_some() || self.opts.fork.is_some() || self.waking) && self.before_session();
@@ -1019,7 +1023,9 @@ impl Engine {
             return;
         };
         self.session = Some(earlier.clone());
-        self.replaying = method == "session/load";
+        // Even a resume-only adapter can stream old turns before its reply.
+        // Remember their ids while the window keeps the original rows.
+        self.replaying = method == "session/load" || self.rows_held;
         self.replay_failed = None;
         self.transcript.record_missing = None;
         // An agent that can only go on from the session tells none of it: the preview that was told would stand over nothing, and goes. Not where the card tells the session itself from the agent's own
@@ -1128,7 +1134,11 @@ impl Engine {
             return self.fork_made(result, out);
         }
         // A session that was gone back to is not told of again: it is the one that was asked for.
-        let Some(session) = text(&result, "sessionId").map(str::to_string).or_else(|| self.opts.resume.clone()).or_else(|| self.forked.clone()) else {
+        let session = match result.get("sessionId") {
+            Some(id) => id.as_str().map(str::to_string),
+            None => self.opts.resume.clone().or_else(|| self.forked.clone()),
+        };
+        let Some(session) = session.filter(|id| !id.trim().is_empty()) else {
             self.fatal("the agent began no session".to_string(), out);
             return;
         };

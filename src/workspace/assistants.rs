@@ -821,9 +821,9 @@ impl Workspace {
         self.assistants.scope_next = None;
         if let Some(pane) = started {
             self.assistants.pending.push(Pending { resume: None, parent: Some(parent), retry: None, pane, id: id.clone(), cleared, who });
-            let tab = self.assistants.views.borrow().get(id).unwrap_or_default().tab;
-            self.assistants.views.borrow_mut().set(id, crate::assistant_space::View { tab, away: true });
-            self.space_leave(pane, cx);
+            self.assistants.branches.launched(id.as_str(), pane);
+            self.space_conversation(pane, id, cx);
+            self.focus_pane(pane, window, cx);
         } else {
             self.assistant_cannot(tr_f!("{name} could not be opened", name = one.name), cx);
         }
@@ -1213,17 +1213,17 @@ impl Workspace {
             None => opening::remember(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session),
         };
         // A failed attachment must not turn this pane into the other assistant's Thread. Retry on an explicit return or a different conversation, never on every streamed update.
-        if saved.is_err() {
-            self.assistants.pending[at].retry = Some(session);
-        } else {
-            self.assistants.pending.remove(at);
-        }
         match saved {
-            Ok(_) => {
+            Ok(binding) => {
+                let launch = self.assistants.pending.remove(at);
+                self.assistants.branches.attached(launch.id.as_str(), pane, binding.as_str());
                 self.assistants.forget();
                 cx.notify();
             }
-            Err(fault) => self.say_here(tr_f!("The assistant could not be tied to this Thread: {fault}", fault = fault.to_string()), true, cx),
+            Err(fault) => {
+                self.assistants.pending[at].retry = Some(session);
+                self.say_here(tr_f!("The assistant could not be tied to this Thread: {fault}", fault = fault.to_string()), true, cx);
+            }
         }
     }
 

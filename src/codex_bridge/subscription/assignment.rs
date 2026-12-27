@@ -142,11 +142,10 @@ impl Dispatch {
 
     pub(super) fn interrupt(&mut self) {
         self.status_id = None;
-        // Drop queued speech too. The UI may already have accepted the task.
+        self.reading = false;
+        self.muted.store(false, Ordering::Release);
         if let Some(pending) = self.pending.take() {
             pending.cancelled.store(true, Ordering::Release);
-            self.reading = false;
-            self.muted.store(false, Ordering::Release);
         }
     }
 

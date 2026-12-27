@@ -9,7 +9,7 @@
 use super::Fault;
 use super::deliver::{DeliveryClaim, Ending};
 use super::dispatch::Dispatcher;
-use super::evidence::{Reach, WorktreeId};
+use super::evidence::{Reach, WorktreeId, saved::Proof};
 use super::id::OperationId;
 use super::phase::Phase;
 use super::ports::{Failed, Notice};
@@ -58,6 +58,12 @@ pub struct Sweep {
     pub waiting: Vec<OperationId>,
     /// Results whose delivery cannot be proven.
     pub unsure: Vec<OperationId>,
+}
+
+/// A completed turn and a verified set of checks are separate facts.
+/// A current pass cannot cover a different check that never finished.
+pub(crate) fn checks_complete(checks: super::evidence::Tally) -> bool {
+    checks.passed > 0 && checks.stale == 0 && checks.counted() == checks.passed
 }
 
 /// A confirmed cancellation is durable in the task itself. Its row is local
@@ -117,24 +123,68 @@ impl Dispatcher<'_> {
         &self, from: &Link, key: &str, end: &End<'_>,
         committed: impl FnOnce(&OperationId, u32, super::phase::Outcome),
     ) -> Result<Finished, Refused> {
-        let id = self.task_of(from)?;
-        let task = self.task(&id)?;
-        if id.report_key(task.round) != key {
-            return Err(Fault::NotClaimed(id).into());
-        }
-        // Ask Git outside the book's write lock. An unverified return cannot
-        // supply a folder for a successful result.
+        self.finish_captured(from, key, end, |_| Ok(None), committed)
+    }
+
+    /// Bind the captured checks to the exact report before publishing it.
+    /// The watcher supplies a snapshot, never a later look at the same path.
+    pub(crate) fn finish_captured(
+        &self, from: &Link, key: &str, end: &End<'_>,
+        capture: impl FnOnce(&Operation) -> Result<Option<Proof>, String>,
+        committed: impl FnOnce(&OperationId, u32, super::phase::Outcome),
+    ) -> Result<Finished, Refused> {
+        let mut preview = self.tasks.read();
+        let task = preview.child_of_thread(&from.host, &from.agent, &from.thread)
+            .ok_or(Refused::NotATasksThread)?.clone();
+        let id = task.id.clone();
+        preview.check_report(&id, key)?;
+        // Use the real transition to bind the proof to the bounded report,
+        // including its timestamp. Keep assessment outside the file lock.
         let tree = self.verified_return(&task);
-        let (fresh, outcome) = self.tasks.change(|book, now| {
+        let at = self.tasks.now();
+        let saved = if preview.finish(&id, end.how, end.words, at, tree)? {
+            let ended = preview.get(&id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+            if ended.outcome == Some(super::phase::Outcome::Done) {
+                capture(ended)
+            } else {
+                Ok(None)
+            }
+        } else {
+            Ok(None)
+        };
+        let reason;
+        let (how, words, proof) = match saved {
+            Ok(proof) => (end.how, end.words, proof),
+            Err(why) => {
+                reason = why;
+                (Ending::Blocked, reason.as_str(), None)
+            }
+        };
+        let (fresh, outcome) = self.tasks.change(|book, _| {
             book.check_report(&id, key)?;
-            let current = book.get(&id).ok_or_else(|| Fault::Unknown(id.clone()))?;
-            if current.host != from.host || current.caller != task.caller || current.child != task.child || current.executor != task.executor || current.owner != task.owner
-                || current.place != task.place || current.tree != task.tree || current.digest != task.digest
-            {
+            let slot = book.slot(&id)?;
+            let current = &book.operations[slot];
+            // A second watcher may already have published this round. It
+            // can only retry the saved notice, never replace its evidence.
+            if current != &task {
+                if current.phase == Phase::Ended && current.report.is_some()
+                    && current.caller == task.caller && current.child == task.child && current.executor == task.executor
+                    && current.owner == task.owner && current.host == from.host && current.digest == task.digest
+                    && current.place == task.place && current.tree == task.tree
+                {
+                    return Ok((false, current.outcome));
+                }
                 return Err(Fault::NotClaimed(id.clone()));
             }
-            let fresh = book.finish(&id, end.how, end.words, now, tree)?;
-            Ok((fresh, book.get(&id).and_then(|ended| ended.outcome)))
+            let fresh = book.finish(&id, how, words, at, tree)?;
+            if fresh && let Some(proof) = proof {
+                let ended = book.op_mut(slot);
+                proof.put(ended);
+                if Proof::read(ended).is_none() {
+                    return Err(Fault::NotClaimed(id.clone()));
+                }
+            }
+            Ok((fresh, book.operations[slot].outcome))
         })?;
         if fresh && let Some(result) = outcome {
             committed(&id, task.round, result);
@@ -277,4 +327,140 @@ impl Dispatcher<'_> {
         self.tasks.change(|book, now| book.give_up(id, now))?;
         Ok(())
     }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+    use crate::assistant_tasks::evidence::{Facts, NoWitness, Tally, assess};
+    use crate::assistant_tasks::fakes::Rig;
+    use crate::assistant_tasks::fixtures::{Case, case, child, parent};
+
+    #[test]
+    fn one_current_pass_does_not_cover_an_incomplete_set() {
+        let clean = Tally { passed: 3, ..Tally::default() };
+        assert!(checks_complete(clean));
+        assert!(!checks_complete(Tally::default()));
+        for incomplete in [
+            Tally { failed: 1, ..clean }, Tally { unknown: 2, ..clean },
+            Tally { skipped: 3, ..clean }, Tally { not_run: 1, ..clean }, Tally { stale: 4, ..clean },
+        ] {
+            assert!(!checks_complete(incomplete));
+        }
+    }
+
+    #[test]
+    fn evidence_is_durable_before_the_first_notice_and_duplicates_cannot_recapture() {
+        let rig = Rig::new("notice-with-evidence");
+        let (id, native) = rig.running("capture");
+        let task = rig.op(&id);
+        assert_ne!(task.executor.agent, task.caller.agent);
+        rig.parent.close(&task.caller.thread, true);
+        let key = id.report_key(task.round);
+        let link = child(&native);
+        let end = End { how: Ending::Done, words: "investigation complete" };
+        let first = rig.dispatcher("initial").finish_captured(&link, &key, &end, |ended| {
+            let facts = Facts { thread: Some((&native, &[])), ..Facts::default() };
+            let observed = assess(ended, rig.world.tasks.now(), &rig.world.people, &NoWitness, &facts);
+            Ok(Some(Proof::collect(ended, &observed).unwrap()))
+        }, |id, _, _| {
+            let saved = Proof::read(&rig.op(id)).unwrap();
+            assert!(!checks_complete(saved.checks));
+            assert!(rig.parent.heard().is_empty());
+        }).unwrap();
+        assert!(first.fresh && matches!(first.told, Told::Waiting { .. }));
+        let unrelated = rig.waiting_as(&Case {
+            caller: parent("sibling"),
+            ..case(&rig.world, "elsewhere")
+        });
+        let before = rig.op(&unrelated);
+        rig.parent.close(&task.caller.thread, false);
+        let next = rig.dispatcher("reopen");
+        let copy = next.finish_captured(&link, &key, &end, |_| panic!("duplicate capture"), |_, _, _| panic!("duplicate commit")).unwrap();
+        assert!(!copy.fresh);
+        assert!(next.deliver_owed().unwrap().delivered.is_empty());
+        assert!(Proof::read(&rig.op(&id)).is_some());
+        let rows = rig.parent.heard();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((&rows[0].to, &rows[0].key, &rows[0].link), (&task.caller.thread, &key, &link));
+        assert_eq!(rig.op(&unrelated), before);
+        assert_eq!(rig.agents.seen().len(), 1);
+        assert!(rig.agents.messages().is_empty());
+    }
+
+    #[test]
+    fn an_unbound_observation_returns_a_blocker_even_if_the_worker_claimed_success() {
+        let rig = Rig::new("evidence-refusal");
+        let (id, native) = rig.running("refusal");
+        let end = End { how: Ending::Done, words: "completed" };
+        let link = child(&native);
+        let key = id.report_key(rig.op(&id).round);
+        let dispatch = rig.dispatcher("worker");
+        dispatch.finish_captured(&link, &key, &end, |_| Err("observation expired".into()),
+            |_, _, outcome| assert_eq!(outcome, super::super::phase::Outcome::Blocked)).unwrap();
+        let task = rig.op(&id);
+        assert!(Proof::read(&task).is_none());
+        assert_eq!(task.outcome, Some(super::super::phase::Outcome::Blocked));
+        assert_eq!(rig.parent.heard()[0].kind, super::super::record::Kind::Blocker);
+        assert!(!dispatch.finished_for(&link, &key, &end).unwrap().fresh);
+        assert_eq!(rig.parent.heard().len(), 1);
+    }
+
+    #[test]
+    fn closed_edit_keeps_its_original_patch_even_if_files_change_before_the_notice() {
+        use crate::assistant_tasks::dispatch::Dispatched;
+        use crate::assistant_tasks::evidence::saved::ProjectTree;
+        use crate::assistant_tasks::fakes::commit_repo;
+        use crate::assistant_tasks::fixtures::edits;
+
+        let rig = Rig::new("edit-capture-reopen");
+        if !commit_repo(&rig.world.root) {
+            eprintln!("SKIPPED: git unavailable");
+            return;
+        }
+        let request = Case { caller: parent("branch-discussion"), ..edits(&rig.world, "change") };
+        let id = rig.waiting_as(&request);
+        let run = rig.dispatcher("worker");
+        let Dispatched::Started { native, .. } = run.dispatch(&id, &rig.here()).unwrap() else { panic!("no worker") };
+        let task = rig.op(&id);
+        let folder = std::path::Path::new(&task.place.as_ref().unwrap().path);
+        assert_ne!(folder, rig.world.root.as_path());
+        assert_eq!(rig.agents.seen()[0].folder.as_path(), folder);
+        let file = folder.join("README.md");
+        let change = |body: &str| {
+            std::fs::write(&file, body).unwrap();
+            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(rig.world.tasks.now());
+            std::fs::File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
+        };
+        let original = std::fs::read(rig.world.root.join("README.md")).unwrap();
+        let proposed = "more precise instructions\n";
+        change(proposed);
+        rig.parent.close(&task.caller.thread, true);
+        let key = id.report_key(task.round);
+        let end = End { how: Ending::Done, words: "documented the change" };
+        run.finish_captured(&child(&native), &key, &end, |ended| {
+            let facts = Facts { folder: ended.tree, ..Default::default() };
+            let result = assess(ended, rig.world.tasks.now(), &rig.world.people, &ProjectTree(ended), &facts);
+            let proof = Proof::collect(ended, &result).unwrap();
+            assert!(proof.has_snapshot() && !checks_complete(proof.checks));
+            Ok(Some(proof))
+        }, |id, _, _| {
+            assert!(Proof::read(&rig.op(id)).is_some());
+            change("another edit after handoff\n");
+        }).unwrap_err();
+        assert!(rig.parent.heard().is_empty());
+        rig.parent.close(&task.caller.thread, false);
+        let reopened = rig.dispatcher("reopen");
+        reopened.restore_window().unwrap();
+        assert_eq!(reopened.deliver_owed().unwrap().waiting, vec![id.clone()]);
+        assert!(rig.parent.heard().is_empty());
+        change(proposed);
+        assert_eq!(reopened.deliver_owed().unwrap().delivered, vec![id.clone()]);
+        assert!(reopened.deliver_owed().unwrap().delivered.is_empty());
+        assert_eq!(rig.parent.heard()[0].to, task.caller.thread);
+        assert_eq!(rig.parent.heard().len(), 1);
+        assert_eq!(rig.agents.seen().len(), 1);
+        assert_eq!(std::fs::read(rig.world.root.join("README.md")).unwrap(), original);
+    }
+
 }

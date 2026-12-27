@@ -522,7 +522,9 @@ impl Shell {
         if !self.direct_here(window,cx) {
             if crate::codex_bridge::subscription::assignment::tracing() {
                 let reason = if !self.config.voice.enabled || self.voice.has_the_microphone() { "device" }
-                    else if !self.call_in_front(window, cx) { "focus" } else { "binding" };
+                    else if !self.call_seat_in_front(cx) { "thread" }
+                    else if !self.visible && !self.call_in_front(window, cx) { "hidden" }
+                    else if !self.call_in_front(window, cx) { "inactive" } else { "binding" };
                 println!("Voice detached {reason}");
             }
             self.end_call(window,cx);
@@ -621,12 +623,14 @@ impl Shell {
         }
         // A history recheck is asynchronous. Keep collecting the tapped
         // reply, but do not admit work until the relay confirms the grant.
-        if direct.stage == Stage::Listening && (direct.checking.is_none() || direct.tasks.running.is_some())
+        if direct.stage == Stage::Listening
             && let Some(thread) = owner.as_deref()
             && (direct.control.as_ref().is_some_and(|c| c.current() && c.thread == thread)
                 || (direct.control.is_none() && direct.recipient.as_deref() == Some(thread))) {
             let grant = direct.control.as_ref().and_then(|control| control.mark.as_deref());
-            direct.tasks.step(seat, thread, grant, &self.config.voice, cx);
+            if direct.checking.is_none() || direct.tasks.running.is_some() {
+                direct.tasks.step(seat, thread, grant, &self.config.voice, cx);
+            }
         } else {
             direct.tasks.control = None;
             if let Some(job) = &mut direct.tasks.running { job.screen_turn = None; }

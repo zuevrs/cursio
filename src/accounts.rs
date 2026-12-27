@@ -214,7 +214,7 @@ pub fn is_rate_limit_error(text: &str) -> bool {
         || says_limit_hit(&lower)
         || lower.contains("out of credits")
         || lower.contains("credit balance is too low")
-        || lower.contains("exhausted")
+        || login_failure::quota_exhausted(&lower)
         || has_status_429(&lower)
 }
 

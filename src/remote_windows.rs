@@ -241,6 +241,7 @@ pub fn look_script(dir: &str) -> String {
         "{MARK}$ProgressPreference = 'SilentlyContinue'\n\
          $r = {root}\n\
          'platform Windows ' + $env:PROCESSOR_ARCHITECTURE.ToLower()\n\
+         'target ' + [Environment]::MachineName + ':' + $r\n\
          foreach ($k in 'current', 'previous') {{\n\
          \x20 $f = Join-Path $r $k\n\
          \x20 if (Test-Path -LiteralPath $f) {{ $v = (Get-Content -LiteralPath $f -TotalCount 1).Trim(); \"$k cursio-$v\" }}\n\
@@ -261,7 +262,30 @@ pub fn look_script(dir: &str) -> String {
 /// connection broke, and nothing of the script ran after that) left of another build is taken away by the next send once it is a day old, as
 /// `win_install` does for the folders of its own tries: a younger one may be the try of a second window, and a link is never followed.
 pub fn send_script(dir: &str, build: &str, size: u64) -> String {
+    send_verified(dir, build, size, None, None)
+}
+
+fn target_guard(target: Option<&str>) -> Option<String> {
+    let Some(target) = target else { return Some(String::new()) };
     let stale = crate::remote_update::STALE;
+    Some(format!("  if (([Environment]::MachineName + ':' + $r) -cne {}) {{ exit {stale} }}\n", literal(target)?))
+}
+
+pub(crate) fn send_verified(dir: &str, build: &str, size: u64, expected: Option<&str>, target: Option<&str>) -> String {
+    let stale = crate::remote_update::STALE;
+    let Some(guard) = target_guard(target) else { return refusal(CANNOT_TYPE) };
+    let (check, receipt) = if let Some(expected) = expected {
+        let damaged = crate::remote_update::DAMAGED;
+        let Some(sum) = literal(expected) else { return refusal(CANNOT_TYPE) };
+        let check = format!(
+            "  if ((Get-FileHash -LiteralPath $e -Algorithm SHA256).Hash -ne {sum}) {{\n\
+                 Remove-Item -LiteralPath $stage -Recurse -Force; exit {damaged}\n\
+             }}\n"
+        );
+        (check, format!("  [IO.File]::WriteAllText((Join-Path $stage '.sha256'), {sum})\n"))
+    } else {
+        (String::new(), String::new())
+    };
     let (Some(root), Some(build)) = (root_of(dir), literal(build)) else { return refusal(CANNOT_TYPE) };
     format!(
         "{MARK}$ProgressPreference = 'SilentlyContinue'\n\
@@ -270,7 +294,7 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
          try {{\n\
          \x20 $r = {root}\n\
          \x20 $b = {build}\n\
-         \x20 $stage = Join-Path $r ('.stage-' + $b + '-' + [Guid]::NewGuid().ToString('N'))\n\
+         {guard}\x20 $stage = Join-Path $r ('.stage-' + $b + '-' + [Guid]::NewGuid().ToString('N'))\n\
          \x20 New-Item -ItemType Directory -Force -Path $r | Out-Null\n\
          \x20 Get-ChildItem -LiteralPath $r -Directory -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '.stage-*' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $_.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddDays(-1) }} | ForEach-Object {{ Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }}\n\
          \x20 New-Item -ItemType Directory -Path $stage | Out-Null\n\
@@ -280,9 +304,9 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
          \x20 try {{ $in.CopyTo($out) }} finally {{ $out.Close() }}\n\
          \x20 $got = (Get-Item -LiteralPath $e).Length\n\
          \x20 if ($got -ne {size}) {{ [Console]::Error.WriteLine(\"only $got of {size} bytes came\"); Remove-Item -LiteralPath $stage -Recurse -Force; exit {SHORT} }}\n\
-         \x20 $s = Said $e\n\
+         {check}\x20 $s = Said $e\n\
          \x20 if ($s -cne $b) {{ [Console]::Error.WriteLine($s); Remove-Item -LiteralPath $stage -Recurse -Force; exit {NOT_THE_BUILD} }}\n\
-         \x20 [IO.File]::WriteAllText((Join-Path $stage '.kept'), [string][DateTime]::UtcNow.Ticks)\n\
+         {check}{receipt}\x20 [IO.File]::WriteAllText((Join-Path $stage '.kept'), [string][DateTime]::UtcNow.Ticks)\n\
          \x20 $d = Join-Path $r $b\n\
          \x20 if (Test-Path -LiteralPath $d) {{ Remove-Item -LiteralPath $stage -Recurse -Force; exit {stale} }}\n\
          \x20 [IO.Directory]::Move($stage, $d)\n\
@@ -299,15 +323,16 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
 /// file that is renamed over the old one (a pointer is never half made); and the builds that are not wanted any more are removed, unless a pointer names
 /// them or a program runs from them (Windows refuses to remove it, and it is kept for the next update).
 pub fn switch_script(dir: &str, plan: &Plan) -> String {
-    switching(dir, plan, None).unwrap_or_else(|| refusal(CANNOT_TYPE))
+    switching(dir, plan, None, None, None).unwrap_or_else(|| refusal(CANNOT_TYPE))
 }
 
-pub(crate) fn switch_after_look(dir: &str, plan: &Plan, there: &crate::remote_update::There) -> String {
-    switching(dir, plan, Some(there)).unwrap_or_else(|| refusal(CANNOT_TYPE))
+pub(crate) fn switch_after_look(dir: &str, plan: &Plan, there: &crate::remote_update::There, expected: Option<&str>, target: Option<&str>) -> String {
+    switching(dir, plan, Some(there), expected, target).unwrap_or_else(|| refusal(CANNOT_TYPE))
 }
 
-fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::There>) -> Option<String> {
-    let (root, build, file) = (root_of(dir)?, literal(&plan.build)?, literal(&plan.file)?);
+fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::There>, expected: Option<&str>, target: Option<&str>) -> Option<String> {
+    literal(&plan.file)?;
+    let (root, build) = (root_of(dir)?, literal(&plan.build)?);
     let mut script = format!(
         "{MARK}$ProgressPreference = 'SilentlyContinue'\n\
          $ErrorActionPreference = 'Stop'\n\
@@ -317,7 +342,7 @@ fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::The
          \x20 $b = {build}\n\
          \x20 $d = Join-Path $r $b\n\
          \x20 $e = Join-Path $d 'cursio.exe'\n\
-         \x20 if (-not (Test-Path -LiteralPath $e)) {{ [Console]::Error.WriteLine({file} + ' is not there'); exit {MISSING} }}\n\
+         \x20 if (-not (Test-Path -LiteralPath $e)) {{ [Console]::Error.WriteLine($e); exit {MISSING} }}\n\
          \x20 function Point($n, $v) {{\n\
          \x20   $t = Join-Path $r ('.' + $n + '.new'); $f = Join-Path $r $n\n\
          \x20   [IO.File]::WriteAllText($t, \"$v`r`n\")\n\
@@ -332,14 +357,31 @@ fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::The
          \x20   try {{ Remove-Item -LiteralPath (Join-Path $p 'cursio.exe') -Force; Remove-Item -LiteralPath $p -Recurse -Force }} catch {{}}\n\
          \x20 }}\n"
     );
+    if snapshot.is_some() {
+        script.push_str(&target_guard(target)?);
+        let sum = literal(expected.unwrap_or_default())?;
+        let damaged = crate::remote_update::DAMAGED;
+        script.push_str(&format!(
+            "$h={sum}\n\
+             $m=Join-Path $d '.sha256'\n\
+             if(Test-Path -LiteralPath $m){{\n\
+                 $v=[IO.File]::ReadAllText($m)\n\
+                 if($v.Length -ne 64 -or ($h -and $v -ne $h)){{exit {damaged}}}\n\
+                 $h=$v\n\
+             }}\n\
+             function Verify {{\n\
+                 if((Get-Item -LiteralPath $e).LinkType -or ($h -and (Get-FileHash -LiteralPath $e).Hash -ne $h)){{exit {damaged}}}\n\
+             }}\n"
+        ));
+    }
     // Require one pointer line, the one start_script reads. The build probe can
     // outlive another switch, including on an already-current retry.
-    script.push_str("  function LinkValue($n) {\n\
+    script.push_str("  function Pointer($n) {\n\
                      \x20   $f = Join-Path $r $n\n\
                      \x20   if (Test-Path -LiteralPath $f) { $v = @(Get-Content -LiteralPath $f); if ($v.Count -ne 1) { exit 1 }; return $v[0].Trim() }\n\
                      \x20   return ''\n\
                      \x20 }\n\
-                     \x20 function Active { if ((LinkValue 'current') -cne $b) { exit 1 } }\n");
+                     \x20 function Active { if ((Pointer 'current') -cne $b) { exit 1 } }\n");
     if let Some(there) = snapshot {
         let stale = crate::remote_update::STALE;
         if let Some(platform) = &there.platform {
@@ -349,25 +391,31 @@ fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::The
         let current = folder_of(there.current.as_deref().unwrap_or(""))?;
         let previous = folder_of(there.previous.as_deref().unwrap_or(""))?;
         script.push_str(&format!(
-            "  function Check {{ if ((LinkValue 'current') -cne {current} -or (LinkValue 'previous') -cne {previous}) {{ exit {stale} }} }}\n  Check\n"
+            "  function Check {{ if ((Pointer 'current') -cne {current} -or (Pointer 'previous') -cne {previous}) {{ exit {stale} }} }}\n  Check\n"
         ));
+    }
+    if snapshot.is_some() {
+        script.push_str("  Verify\n");
     }
     script.push_str(&format!(
         "  $s = Said $e\n\
          \x20 if ($s -cne $b) {{ [Console]::Error.WriteLine($s); exit {NOT_THE_BUILD} }}\n"
     ));
     if snapshot.is_some() {
-        script.push_str("  Check\n");
+        script.push_str("  Check\n  Verify\n");
     }
-    let verify = "  Active\n\
-                  \x20 $actual = Said $e\n\
-                  \x20 if ($actual -cne $b) { exit 1 }\n\
-                  \x20 Active\n\
-                  \x20 [Console]::WriteLine($actual)\n";
+    let mut verify = String::from("  Active\n\
+                                   \x20 $actual = Said $e\n\
+                                   \x20 if ($actual -cne $b) { exit 1 }\n\
+                                   \x20 Active\n");
+    if snapshot.is_some() {
+        verify.push_str("  Verify\n");
+    }
+    verify.push_str("  [Console]::WriteLine($actual)\n");
     if plan.nothing {
-        script.push_str(verify);
+        script.push_str(&verify);
         script.push_str("} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\nexit 0\n");
-        return Some(script);
+        return Some(compact(&script));
     }
     if plan.renew {
         script.push_str("  [IO.File]::WriteAllText((Join-Path $d '.kept'), [string][DateTime]::UtcNow.Ticks)\n");
@@ -376,12 +424,17 @@ fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::The
         script.push_str(&format!("  Point 'previous' {}\n", folder_of(previous)?));
     }
     script.push_str("  Point 'current' $b\n");
-    script.push_str(verify);
+    script.push_str(&verify);
     for old in &plan.prune {
         script.push_str(&format!("  Drop {}\n", folder_of(old)?));
     }
     script.push_str("} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\nexit 0\n");
-    Some(script)
+    Some(compact(&script))
+}
+
+fn compact(script: &str) -> String {
+    // Keep the guarded script within cmd's limit. No quoted value can contain a newline.
+    script.lines().map(str::trim_start).collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]

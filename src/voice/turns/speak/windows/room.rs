@@ -32,6 +32,8 @@ struct Room {
     engine: Arc<dyn Engine>,
     output: Option<Box<dyn Output>>,
     voices: Vec<Voice>,
+    /// Let the live stream finish, then release its cached SAPI token before reuse.
+    retire_output: bool,
     live: Option<Live>,
     /// Who asked to be told that everything before it was done (tests only).
     #[cfg(test)]
@@ -55,6 +57,7 @@ fn keep(shared: Arc<Shared>, engine: Arc<dyn Engine>, commands: Receiver<Command
         engine,
         output: None,
         voices: Vec::new(),
+        retire_output: false,
         live: None,
         #[cfg(test)]
         settled: Vec::new(),
@@ -130,6 +133,7 @@ impl Room {
     /// thread that made it. The window is told only after the silence, so that it does not take the voice for quiet while it can still be heard. Nothing is said again in its place: the next text is
     /// said through a new output, and what the engine tells late of the old one is nobody's.
     fn let_go_of_output(&mut self) {
+        self.retire_output = false;
         let live = self.live.take();
         if let Some(mut output) = self.output.take() {
             if live.is_some() {
@@ -148,13 +152,16 @@ impl Room {
             Ok(voices) => {
                 *locked(&self.shared.catalog) = Catalog::Listed(voices.clone());
                 // The old ISpVoice can still hold an uninstalled token or the old default.
-                if self.live.is_none() && self.voices != voices {
-                    self.output = None;
+                if self.voices != voices {
+                    self.retire_output = self.live.is_some();
+                    if !self.retire_output {
+                        self.output = None;
+                    }
                 }
                 self.voices = voices;
             }
             Err(_) if self.voices.is_empty() => *locked(&self.shared.catalog) = Catalog::Unavailable,
-            Err(_) => {}
+            Err(_) => *locked(&self.shared.catalog) = Catalog::Listed(self.voices.clone()),
         }
     }
 
@@ -172,6 +179,9 @@ impl Room {
         };
         if self.shared.closed() || !self.shared.wants(seq) {
             return;
+        }
+        if self.retire_output {
+            self.let_go_of_output();
         }
         // The output that was made for an earlier text may not be where the PC plays any more: this text is said where it does now, with the voice and the pace that were chosen for it.
         self.renew();

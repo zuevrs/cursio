@@ -43,6 +43,24 @@ mod tests {
     }
 
     #[test]
+    fn waking_after_a_gap_or_fold_consumes_only_one_local_occurrence() {
+        let zone = Zone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+        // The skipped minute maps to the spring jump. The repeated minute
+        // belongs to the first occurrence of the autumn hour.
+        for (month, day, hour, rule) in [(3, 8, 7, "daily 02:27"), (11, 1, 5, "daily 01:00")] {
+            let at = crate::zone::days_from_civil(2026, month, day) * crate::zone::DAY + hour * 3600;
+            let event::Source::Time(spec) = event::Source::parse(rule).unwrap() else { panic!() };
+            let wake = due(&spec, &zone, at - 3600, at + 19).unwrap();
+            assert_eq!(wake.due, at);
+            assert!(may_launch(&wake, None));
+            assert!(!may_launch(&wake, Some(at)));
+            assert!(due(&spec, &zone, wake.due, at + 3600).is_none());
+            let missed = due(&spec, &zone, at - 3600, at + event::ON_TIME + 1).unwrap();
+            assert!(!may_launch(&missed, None));
+        }
+    }
+
+    #[test]
     fn reactivation_inside_the_grace_window_still_requires_a_choice() {
         let zone = Zone::utc();
         let spec = Spec::Every(1373);

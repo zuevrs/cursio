@@ -172,3 +172,10 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/control_effect_tests.rs"]
 mod control_effect_tests;
+
+#[cfg(test)]
+use super::{Core, Origin, mcp};
+
+#[cfg(test)]
+#[path = "tests/continuation_tests.rs"]
+mod continuation_tests;

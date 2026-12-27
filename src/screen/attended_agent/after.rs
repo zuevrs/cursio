@@ -28,20 +28,28 @@ const NOT_LOOKED: &str = "the window was not looked at after the step: look agai
 // Host metadata is optional on older boundaries. When supplied it must
 // corroborate the observed tree and the dispatch that requested it.
 pub(super) fn same_share(said: &Value, request: &Request) -> bool {
-    let agrees = |key: &str, expected: Option<&str>| said.get(key).is_none_or(|id| id.as_str().is_some() && id.as_str() == expected);
-    agrees("lease", request.lease.as_deref()) && agrees("window", request.window.as_deref())
-        && agrees("generation", request.generation.as_deref())
-        && (said.get("tree").is_none() || agrees("frame", said.pointer("/tree/frame").and_then(Value::as_str)))
+    let evidence = &said["evidence"];
+    let tree = &said["tree"];
+    let agrees = |part: &Value, key: &str, expected: Option<&str>| {
+        part.get(key).is_none_or(|id| id.is_string() && id.as_str() == expected)
+    };
+    // Tree scope checks its own generation and window, including display previews.
+    [said, evidence, &evidence["result"]].into_iter().all(|part| {
+        agrees(part, "window", request.window.as_deref()) && agrees(part, "generation", request.generation.as_deref())
+            && (said.get("tree").is_none() || agrees(part, "frame", tree["frame"].as_str()))
+            && (request.action.is_some() || part.get("code").is_none())
+    }) && [said, evidence, &evidence["result"], tree].into_iter().all(|part| {
+        agrees(part, "thread", Some(&request.thread)) && agrees(part, "lease", request.lease.as_deref())
+            && agrees(part, "scope", Some(request.scope.word()))
+            && ["partial", "truncated"].iter().all(|key| part.get(*key).is_none_or(|flag| flag == false))
+            && part.get("verified").is_none_or(|flag| flag == true)
+    })
 }
 
 fn matches_request(said: &Value, request: &Request) -> bool {
     let evidence = &said["evidence"];
     same_share(said, request) && said.get("code").is_none() && evidence.get("code").is_none()
         && evidence.get("sent").is_none_or(|sent| sent == true)
-        && [said, evidence, &evidence["result"]].iter().all(|part| {
-            ["partial", "truncated"].iter().all(|key| part.get(*key).is_none_or(|flag| flag == false))
-                && part.get("verified").is_none_or(|flag| flag == true)
-        })
         && evidence.get("done").is_none_or(|done| request.action.as_ref().is_some_and(|action| done == action.kind.word()))
 }
 
@@ -111,22 +119,43 @@ pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: 
     observation
 }
 
+// A flattened sequence can stay identical while a control moves to another
+// group. Compare the enclosing roles and labels, never their transient ids.
+fn context<'a>(frame: &'a Frame, node: &Node) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let mut parent = node.parent;
+    std::iter::from_fn(move || {
+        let ancestor = frame.nodes.get(parent?)?;
+        parent = ancestor.parent;
+        Some((ancestor.role.as_str(), ancestor.name.as_str()))
+    })
+}
+
 // A transient disable may have ended by the separate preview. Compare
 // identities in context, without relying on frame-local ids or shortened labels.
 pub(super) fn consistent(receipt: &Frame, fresh: &Frame, result: &Value) -> bool {
     let mut previous = receipt.nodes.iter().filter(|node| button(node));
     let mut current = fresh.nodes.iter().filter(|node| button(node));
-    if fresh.partial || receipt.partial || fresh.scope != receipt.scope
+    if fresh.superseded || fresh.partial || receipt.partial || fresh.scope != receipt.scope
         || fresh.window != receipt.window || fresh.generation != receipt.generation
+        || fresh.id == receipt.id && fresh.nodes != receipt.nodes
     {
         return false;
     }
     loop {
         match (previous.next(), current.next()) {
             (None, None) => return true,
-            (Some(old), Some(new)) if old.role == new.role && old.name == new.name && old.protected == new.protected => {
-                let recovered = result["effect"] == "disabled" && !old.enabled && new.enabled && result["target"]["name"] == old.name;
-                if old.enabled != new.enabled && !recovered {
+            (Some(old), Some(new)) if old.role == new.role && old.protected == new.protected
+                && context(receipt, old).eq(context(fresh, new)) => {
+                if old.name == new.name && old.enabled == new.enabled {
+                    continue;
+                }
+                // A busy control can become a different available control between reads.
+                // Keep the original receipt. Only the preview can supply a new selector.
+                if result["effect"] != "disabled" || old.enabled || !new.enabled || old.protected
+                    || result["target"]["name"] != old.name || new.name.trim().is_empty()
+                    || !unique_button(receipt, old) || !unique_button(fresh, new)
+                    || old.name != new.name && same(&old.name, &new.name)
+                {
                     return false;
                 }
             }
@@ -198,6 +227,10 @@ fn button(node: &Node) -> bool {
     same(&node.role, "button") || same(&node.role, "AXButton")
 }
 
+fn unique_button(frame: &Frame, candidate: &Node) -> bool {
+    frame.nodes.iter().filter(|other| button(other) && same(&other.name, &candidate.name)).count() == 1
+}
+
 // Compare the entire button sequence, ignoring unrelated text. A single
 // substitution describes what was observed, never an id for the next press.
 fn press_effect(before: &Frame, after: &Frame, node: &Node, out: &mut Map<String, Value>) -> &'static str {
@@ -205,7 +238,7 @@ fn press_effect(before: &Frame, after: &Frame, node: &Node, out: &mut Map<String
         return "unverified";
     }
     let matches = |other: &&Node| button(other) && same(&other.name, &node.name);
-    if before.nodes.iter().filter(matches).count() != 1 {
+    if !unique_button(before, node) {
         return "unverified";
     }
     let mut old = before.nodes.iter().filter(|node| button(node));
@@ -214,7 +247,8 @@ fn press_effect(before: &Frame, after: &Frame, node: &Node, out: &mut Map<String
     loop {
         match (old.next(), new.next()) {
             (None, None) => break,
-            (Some(previous), Some(current)) if same(&previous.role, &current.role) => {
+            (Some(previous), Some(current)) if same(&previous.role, &current.role)
+                && context(before, previous).eq(context(after, current)) => {
                 if matches(&previous) {
                     if current.protected || current.name.trim().is_empty() {
                         return "unverified";
@@ -233,7 +267,7 @@ fn press_effect(before: &Frame, after: &Frame, node: &Node, out: &mut Map<String
         }
     }
     let Some(candidate) = replacement else { return "unverified" };
-    if after.nodes.iter().filter(|node| button(node)).filter(|other| same(&other.name, &candidate.name)).count() != 1 {
+    if !unique_button(after, candidate) {
         return "unverified";
     }
     if !candidate.enabled {
