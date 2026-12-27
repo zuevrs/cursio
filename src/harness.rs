@@ -1012,6 +1012,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
         // A golden run has a pointer of its own, where the script put it, and asks for no window the old screen could not give (`golden_run`, b625).
         let golden = golden_run::golden_run();
         let mut pointer = golden_run::Pointer::new(golden_run::pointer_start());
+        #[cfg(all(feature = "offscreen", target_os = "macos"))]
+        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         while let Some(line) = feed.next(cx).await {
             let line = line.trim_end();
             if line.is_empty() || line.starts_with('#') {
@@ -1186,6 +1188,35 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             workspace.update(cx, |workspace, _| workspace.keep_notes_with(recall_file::keeper(rest.trim())));
                         }
                     });
+                }
+                // Observe the actual ChatView -> Workspace dispatch on a seeded strip.
+                #[cfg(all(feature = "offscreen", target_os = "macos"))]
+                "callwatch" => {
+                    let seen = calls.clone();
+                    let _ = window.update(cx, |_, _, cx| {
+                        let space = front(&shell, cx).expect("callwatch needs a workspace");
+                        cx.subscribe(&space, move |_, event: &crate::workspace::WorkspaceEvent, _| {
+                            if let crate::workspace::WorkspaceEvent::Call { event, .. } = event {
+                                seen.borrow_mut().push(event.clone());
+                            }
+                        }).detach();
+                    });
+                }
+                #[cfg(all(feature = "offscreen", target_os = "macos"))]
+                "callexpect" => {
+                    use crate::call_panel::CallPanelEvent as Event;
+                    let events = std::mem::take(&mut *calls.borrow_mut());
+                    let actual: Vec<_> = events.iter().map(|event| match event {
+                        Event::Direct => "audio",
+                        Event::DirectTask => "task",
+                        Event::DirectWindow => "window",
+                        Event::DirectMute { muted: true, .. } => "mute",
+                        Event::DirectMute { muted: false, .. } => "unmute",
+                        Event::End => "end",
+                        Event::Retry => "retry",
+                        _ => "other",
+                    }).collect();
+                    assert_eq!(actual, rest.split_whitespace().collect::<Vec<_>>());
                 }
                 // The strip of a spoken conversation with its gear, where a script cannot hold the conversation: `callgear [ready|speaking|paused|off] [nogear]`.
                 #[cfg(feature = "offscreen")]

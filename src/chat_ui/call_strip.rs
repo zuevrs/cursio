@@ -563,10 +563,46 @@ fn holds_to_talk(model: Option<&Model>) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn direct_stamp(model: &Model) -> Option<(u64, crate::codex_bridge::subscription::Stage, bool, bool)> {
+type DirectStamp = (u64, crate::codex_bridge::subscription::Stage, bool, bool);
+
+#[cfg(target_os = "macos")]
+fn direct_stamp(model: &Model) -> Option<DirectStamp> {
     match &model.what {
         What::Direct { call, stage, history, window, .. } => Some((*call, *stage, *history, *window)),
         _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn accepts_press(displayed: Option<DirectStamp>, current: Option<DirectStamp>, event: &CallPanelEvent) -> bool {
+    use crate::codex_bridge::subscription::Stage;
+    // End can also dismiss this call if it failed during the click.
+    // Retry gets a fresh seat. Consent still needs the exact offer.
+    if let CallPanelEvent::End = event
+        && let Some((before, Stage::Connecting | Stage::Listening, ..)) = displayed
+    {
+        return current.is_some_and(|(after, ..)| before == after);
+    }
+    displayed == current
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod direct_presses {
+    use super::*;
+    use crate::codex_bridge::subscription::Stage;
+
+    #[test]
+    fn end_follows_connection_but_cannot_cross_a_retry_or_change_consent() {
+        let seat = (u64::MAX, Stage::Connecting, false, false);
+        let live = Some((seat.0, Stage::Listening, false, false));
+        assert!(accepts_press(Some(seat), live, &CallPanelEvent::End));
+        assert!(accepts_press(live, Some(seat), &CallPanelEvent::End));
+        assert!(accepts_press(live, Some((seat.0, Stage::Failed, false, false)), &CallPanelEvent::End));
+        assert!(!accepts_press(live, None, &CallPanelEvent::End));
+        assert!(!accepts_press(live, Some((1, Stage::Listening, false, false)), &CallPanelEvent::End));
+        assert!(!accepts_press(live, Some(seat), &CallPanelEvent::DirectMute { call: seat.0, muted: false }));
+        let offer = Some((seat.0, Stage::Offer, false, true));
+        assert!(!accepts_press(offer, Some((seat.0, Stage::Offer, false, false)), &CallPanelEvent::DirectWindow));
     }
 }
 
@@ -802,7 +838,7 @@ impl ChatView {
             move |window: &mut Window, cx: &mut App| {
                 view.update(cx, |this, cx| {
                     #[cfg(target_os = "macos")]
-                    if displayed != this.call.as_ref().and_then(direct_stamp) {
+                    if !accepts_press(displayed, this.call.as_ref().and_then(direct_stamp), &event) {
                         return;
                     }
                     this.call_pressed(event.clone(), window, cx);

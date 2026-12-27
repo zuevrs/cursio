@@ -83,7 +83,7 @@ impl Tasks {
         *self = Self::default();
     }
 
-    fn step(&mut self, seat: &Seat, thread: &str, grant: Option<&str>, config: &crate::config::VoiceConfig, cx: &mut Context<Shell>) {
+    fn step(&mut self, seat: &Seat, thread: &str, window: Option<&WindowCall>, config: &crate::config::VoiceConfig, cx: &mut Context<Shell>) {
         let (space, pane) = (&seat.workspace, seat.pane);
         // An interruption retires this reply, including a speaker that is already playing.
         // Leave the actual work in its Thread and free the tap for the next turn.
@@ -147,8 +147,8 @@ impl Tasks {
         if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread { return }
         // A window-scoped handoff must never inherit the ordinary agent's
         // terminal, files or speech tools. Disconnection is not a fallback.
-        if self.window.is_some() || grant.is_some() {
-            let Some(mark) = grant.map(str::to_owned) else {
+        if self.window.is_some() || window.is_some() {
+            let Some((mark, grant)) = window.and_then(|control| control.mark.clone().zip(control.grant)) else {
                 let _ = request.answer.try_send(Status::Window(None));
                 return;
             };
@@ -159,9 +159,12 @@ impl Tasks {
             let owner = thread.to_owned();
             let port = config.window_port;
             let model = config.window_model.clone();
+            let call_number = seat.number;
             self.control = Some(WindowTurn(request.cancelled.clone()));
             cx.background_executor().spawn(async move {
-                let result = if request.current(Instant::now()) {
+                // The worker can start after Pause or after a new voice grant
+                // on the same station. The station mark alone cannot tell.
+                let result = if request.current(Instant::now()) && WindowCall::granted(&owner, call_number, grant) {
                     let mut advise = |used: &[String], choices: &[String]| {
                         if request.cancelled.load(Ordering::Acquire) { return None }
                         crate::voice::turns::suggest_button(port, &model, &request.words, used, choices)
@@ -210,14 +213,11 @@ impl Tasks {
         // The relay supplies the completed user transcript. Install the fence
         // before the chat can synchronously publish a tool request.
         let screen_turn = if let Some(controller) = crate::screen::attended::shared() {
-            let Some(turn) = controller.delegate_voice(thread, grant, &request.words, request.cancelled.clone()) else {
+            let Some(turn) = controller.delegate_voice(thread, None, &request.words, request.cancelled.clone()) else {
                 space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
                 return;
             };
             Some(turn)
-        } else if grant.is_some() {
-            space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
-            return;
         } else {
             None
         };
@@ -252,6 +252,10 @@ struct WindowCall {
 }
 
 impl WindowCall {
+    fn granted(thread: &str, call: u64, grant: (u64, u64)) -> bool {
+        share::with(|ui| ui.voice_grant(thread, call) == Some(grant))
+    }
+
     fn current(&self) -> bool {
         share::with(|ui| ui.call_window(&self.thread, self.call) == Some(self.generation)
             && self.grant.is_none_or(|key| ui.voice_grant(&self.thread, self.call) == Some(key)))
@@ -271,7 +275,8 @@ pub(super) struct Direct {
     recovery: recovery::Recovery,
     preset: crate::codex_bridge::subscription::Choice,
     tasks: Tasks,
-    recipient: Option<String>,
+    thread: Option<String>,
+    thread_tasks: bool,
     local_intro: Option<Intro>,
     offer: Option<share::Command>,
     control: Option<WindowCall>,
@@ -302,7 +307,7 @@ impl Direct {
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { preset: Default::default(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), recipient: None, local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { preset: Default::default(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), thread: None, thread_tasks: false, local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
     pub(super) fn restore_local(self, seat: &mut Seat) {
@@ -324,7 +329,7 @@ impl Direct {
     }
 
     fn connect(&mut self) {
-        self.channel = if self.recipient.is_some() {
+        self.channel = if self.thread_tasks {
             let (send, inbox) = mpsc::sync_channel(1);
             self.tasks.incoming = Some(inbox);
             Preview::for_tasks_with_voice(&self.preset, send)
@@ -382,13 +387,18 @@ impl Direct {
 }
 
 impl Shell {
-    fn direct_here(&self, window: &Window, cx: &App) -> bool {
-        let Some(direct) = self.talk.direct.as_ref() else { return false };
-        self.config.voice.enabled && !self.voice.has_the_microphone()
-            && self.call_in_front(window, cx)
-            && self.talk.seat.as_ref().is_some_and(|s| {
-                s.workspace.read(cx).voice_target(s.pane, cx).is_ok_and(|t| t.binding == direct.owner && t.facts.link_up)
-            })
+    // A replacement Thread may use the same pane, agent and account. Bind
+    // audio and window-only sessions as tightly as calls that can send tasks.
+    fn direct_thread(&self, window: &Window, cx: &App) -> Option<String> {
+        let direct = self.talk.direct.as_ref()?;
+        let thread = self.call_thread_in_front(cx)?;
+        let seat = self.talk.seat.as_ref()?;
+        if !self.config.voice.enabled || self.voice.has_the_microphone() || !self.call_in_front(window, cx)
+            || direct.thread.as_ref().is_some_and(|original| original != &thread) {
+            return None;
+        }
+        let target = seat.workspace.read(cx).voice_target(seat.pane, cx).ok()?;
+        (target.binding == direct.owner && target.facts.link_up).then_some(thread)
     }
 
     /// Approving a preview redraws this window even when the call picker is already open.
@@ -407,6 +417,7 @@ impl Shell {
             && let Some(direct) = self.talk.direct.as_mut()
         {
             direct.offer = share::with(|ui| ui.work_and_front(&thread));
+            direct.thread = Some(thread);
         }
         if let (Some(direct), Some(seat)) = (&mut self.talk.direct, &self.talk.seat)
             && direct.ask(seat, now, cx)
@@ -427,12 +438,12 @@ impl Shell {
     }
 
     pub(super) fn direct_retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.direct_here(window, cx) {
+        if self.direct_thread(window, cx).is_none() {
             self.end_call(window, cx);
             return;
         }
         let Some(direct) = self.talk.direct.as_ref() else { return };
-        if !matches!(direct.stage, Stage::Failed | Stage::AccountChanged | Stage::VoiceUnavailable | Stage::WindowLost) {
+        if !matches!(direct.stage, Stage::Failed | Stage::AccountChanged | Stage::VoiceUnavailable | Stage::DeviceUnavailable | Stage::WindowLost) {
             return;
         }
         let now = self.call_clock();
@@ -459,8 +470,7 @@ impl Shell {
     // Bind the visible offer to the original view-only grant. Never transfer
     // consent to a different share, even if its window title is identical.
     pub(super) fn direct_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.direct_here(window, cx) { return }
-        let Some(thread) = self.call_thread_in_front(cx) else { return };
+        let Some(thread) = self.direct_thread(window, cx) else { return };
         let now = self.call_clock();
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
@@ -494,12 +504,10 @@ impl Shell {
     }
 
     pub(super) fn direct_begin(&mut self, history: bool, tasks: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.direct_here(window, cx) {
+        let Some(thread) = self.direct_thread(window, cx) else {
             self.end_call(window, cx);
             return;
-        }
-        let Some(thread) = self.call_thread_in_front(cx) else { return };
-        let recipient = tasks.then_some(thread);
+        };
         let now = self.call_clock();
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
@@ -509,7 +517,8 @@ impl Shell {
             crate::speech::Grant::Refused | crate::speech::Grant::Restricted));
         direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
-        direct.recipient = recipient;
+        direct.thread = Some(thread);
+        direct.thread_tasks = tasks;
         if history {
             if direct.context.is_none() || !direct.ask(seat, now, cx) { direct.fail() }
         } else {
@@ -537,7 +546,7 @@ impl Shell {
 
     pub(super) fn direct_tick(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.call_carry_follows(window, cx);
-        if !self.direct_here(window,cx) {
+        let Some(thread) = self.direct_thread(window, cx) else {
             if crate::codex_bridge::subscription::assignment::tracing() {
                 let reason = if !self.config.voice.enabled || self.voice.has_the_microphone() { "device" }
                     else if !self.call_seat_in_front(cx) { "thread" }
@@ -547,28 +556,26 @@ impl Shell {
             }
             self.end_call(window,cx);
             return false;
-        }
-        let owner = self.call_thread_in_front(cx);
+        };
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return false };
-        if owner.is_none() || (direct.recipient.is_some() && direct.recipient != owner) {
-            if crate::codex_bridge::subscription::assignment::tracing() { println!("Voice detached recipient"); }
-            self.end_call(window, cx);
-            return false;
-        }
         // A window can leave an established audio call. Retire only the
         // old command route, including pending work, before accepting another.
         if let Some(channel) = &direct.channel && let Some(control) = &mut direct.control && !control.current() {
             channel.detach_window();
+            if let Some(grant) = control.grant { direct.recovery.retire(grant); }
             control.release_on_drop = false;
             direct.control = None;
             direct.tasks.clear(seat, cx);
         }
         if direct.stage == Stage::Listening && direct.control.is_none()
-            && let Some(thread) = owner.clone()
             && let Some(grant) = share::with(|ui| ui.voice_grant(&thread, seat.number))
+            && direct.recovery.accepts(grant)
         {
+            // Retire the Thread reader and its delegated authority before
+            // waiting for the window station, even if it never comes online.
+            direct.tasks.clear(seat, cx);
             direct.control = Some(WindowCall {
-                thread, call: seat.number, generation: grant.0, release_on_drop: true, grant: Some(grant), mark: None, until: now,
+                thread: thread.clone(), call: seat.number, generation: grant.0, release_on_drop: true, grant: Some(grant), mark: None, until: now,
             });
         }
         if let Some(control) = &mut direct.control {
@@ -578,11 +585,9 @@ impl Shell {
             }
             if let Some(key) = grant.filter(|key| key.0 == control.generation) && control.mark.is_none() {
                 // A missing station cannot route a window request back to a Thread.
-                direct.tasks.waiting = None;
-                direct.tasks.incoming = None;
+                control.grant = Some(key);
                 if let Some(mark) = station::tool_wait_of(Agent::Codex.key(), &control.thread).1 {
                     let owner = control.thread.clone();
-                    control.grant = Some(key);
                     let call = control.call;
                     control.mark = Some(mark.clone());
                     let (task, inbox) = mpsc::sync_channel(1);
@@ -592,7 +597,7 @@ impl Shell {
                         used: Vec::new(),
                         parse: crate::voice::turns::exact_order,
                         apply: Box::new(move |title, stop| {
-                            if !share::with(|ui| ui.voice_grant(&owner, call) == Some(key)) { return None }
+                            if !WindowCall::granted(&owner, call, key) { return None }
                             station::voice_press(&owner, &mark, title, stop)
                         }),
                     };
@@ -642,12 +647,10 @@ impl Shell {
         // A history recheck is asynchronous. Keep collecting the tapped
         // reply, but do not admit work until the relay confirms the grant.
         if direct.stage == Stage::Listening
-            && let Some(thread) = owner.as_deref()
             && (direct.control.as_ref().is_some_and(|c| c.current() && c.thread == thread)
-                || (direct.control.is_none() && direct.recipient.as_deref() == Some(thread))) {
-            let grant = direct.control.as_ref().and_then(|control| control.mark.as_deref());
+                || (direct.control.is_none() && direct.tasks.incoming.is_some())) {
             if direct.checking.is_none() || direct.tasks.running.is_some() {
-                direct.tasks.step(seat, thread, grant, &self.config.voice, cx);
+                direct.tasks.step(seat, &thread, direct.control.as_ref(), &self.config.voice, cx);
             }
         } else {
             direct.tasks.control = None;
