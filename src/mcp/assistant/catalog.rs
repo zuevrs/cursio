@@ -60,7 +60,14 @@ impl Session {
 
     pub(super) fn list(&self, pane: u32) -> Visible {
         let mut state = locked(&self.state);
-        let current = self.observe(&mut state, pane);
+        let mut current = self.observe(&mut state, pane);
+        // During restore the window can report a session before committing
+        // its tie. Some clients cache the first list for the entire session.
+        // Retry only an unresolved initial lookup, never an empty policy,
+        // a pin mismatch or a call. Keep discovery serialized with watchers.
+        if current.is_none() && state.listed.is_none() && state.pinned.is_none() {
+            current = self.observe(&mut state, pane);
+        }
         state.discovered |= current.is_some();
         let visible = Visible::of(current.as_ref());
         let generation = state.listed.map_or(1, |(prior, _)| prior.wrapping_add(1));
@@ -92,5 +99,50 @@ impl Session {
         }
         let binding = live.binding.ok_or("Wait for this Thread to connect, then retry the same request.")?;
         Ok(Target { assistant: live.assistant, binding })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistants::id::{AssistantId, BindingId, ProjectId};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn first_list_survives_a_missing_tie_without_a_change_subscription() {
+        let original = Scope {
+            assistant: AssistantId::fresh(|_| false).unwrap(),
+            project: ProjectId::of("", std::path::Path::new("local")),
+            binding: Some(BindingId::fresh(|_| false).unwrap()),
+            offered: vec![NAMES[0].to_owned()],
+        };
+        let mut other = original.clone();
+        other.assistant = AssistantId::fresh(|id| id == &original.assistant).unwrap();
+        let mut blocked = original.clone();
+        blocked.offered.clear();
+        let replies = Mutex::new([None, Some(original.clone()), Some(other), Some(blocked), None, Some(original.clone())].into_iter());
+        let mut session = Session::default();
+        session.lookup = Box::new(move |_| locked(&replies).next().unwrap());
+        let pane = 47;
+        let first = session.list(pane);
+        assert!(first.allows(NAMES[0]));
+        assert!(!first.allows(NAMES[1]));
+        for _ in 0..3 {
+            assert!(session.target(pane, NAMES[0]).is_err());
+        }
+        assert_eq!(session.target(pane, NAMES[0]).unwrap().assistant, original.assistant);
+    }
+
+    #[test]
+    fn absent_window_has_bounded_discovery_and_no_call_authority() {
+        let calls = AtomicUsize::new(0);
+        let mut session = Session::default();
+        session.lookup = Box::new(move |_| {
+            assert!(calls.fetch_add(1, Ordering::Relaxed) < 3);
+            None
+        });
+        assert_eq!(session.list(19), Visible::default());
+        assert_eq!(session.list(19), Visible::default());
+        assert!(session.target(19, NAMES[0]).is_err());
     }
 }
