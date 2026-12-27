@@ -247,6 +247,31 @@ mod voice_handoff_tests;
 pub use approval::APPROVAL_MS;
 pub use budget::{Cause, ImageBound, MOST_IMAGE_BYTES, MOST_IMAGE_RETRIES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Receipt, Stats};
 pub(crate) use control::{DelegatedTurn, SpokenResult};
+
+/// A suggestion has no authority. Only the host can name a field or grant an action.
+/// The history carries button titles and the fact of an entry, never its contents.
+#[derive(PartialEq, Eq)]
+pub(crate) enum WindowChoice {
+    Press(usize),
+    TypeText(String),
+    Finish,
+}
+
+impl std::fmt::Debug for WindowChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Press(n) => f.debug_tuple("Press").field(n).finish(),
+            Self::TypeText(_) => f.write_str("TypeText(..)"),
+            Self::Finish => f.write_str("Finish"),
+        }
+    }
+}
+pub(crate) fn spoken_text(task: &str, value: &str) -> bool {
+    !value.is_empty() && value.trim() == value && value.chars().count() <= 256 && task.contains(value)
+        && !value.contains(|ch: char| ch.is_control() || matches!(ch, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+}
+
+pub(crate) type Adviser<'a> = dyn FnMut(&[Option<String>], &[String]) -> Option<(WindowChoice, bool)> + 'a;
 pub use control::{Controller, DOUBLE_ESC_MS, Grant, Heard, Mic, Signal};
 pub use ears::{Ears, Hearing, Told, thread_name};
 pub use lease::{Ended, Pause};

@@ -104,7 +104,7 @@ pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: 
         Some(status @ ("changed" | "unchanged")) => {
             let result = &said["evidence"]["result"];
             if result.get("why").is_some() || result.get("code").is_some()
-                || request.action.as_ref().is_some_and(|action| action.kind == Kind::Press)
+                || request.action.as_ref().is_some_and(|action| matches!(action.kind, Kind::Press | Kind::SetValue))
                     && said["evidence"].get("target").is_some_and(|target| !dispatch_target(target, node))
             {
                 return Observation::unknown();
@@ -242,6 +242,13 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     // observable control transitions, never infer that the person's goal was met.
     let effect = if !changed {
         "unchanged"
+    } else if let Some(action) = request.action.as_ref().filter(|a| a.kind == Kind::SetValue) {
+        // Read back through the same scoped projection used for a preview. A
+        // successful dispatch or an unrelated redraw is not an entry receipt.
+        let confirmed = action.value.as_deref().is_some_and(|text| {
+            entry_matches(before, &after, node, &current, text)
+        });
+        if confirmed { "text_entered" } else { "unverified" }
     } else if request.action.as_ref().is_some_and(|action| action.kind == Kind::Press) {
         let effect = press_effect(before, &after, node, &mut out);
         if effect == "unverified" && page_transition(before, &after, node) {
@@ -268,6 +275,18 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     }
     out.insert("note".into(), NOTE.into());
     Ok((out, Some(after)))
+}
+
+fn entry_matches(before: &Frame, after: &Frame, node: &Node, result: &Value, text: &str) -> bool {
+    let matching = |candidate: &&Node| same(&node.role, &candidate.role) && same(&node.name, &candidate.name);
+    let mut fields = after.nodes.iter().filter(matching);
+    let Some(current) = fields.next() else { return false };
+    !text.is_empty() && !node.name.trim().is_empty() && node.enabled && !node.protected
+        && matches!(node.role.as_str(), "AXTextField" | "AXTextArea" | "Edit")
+        && before.nodes.iter().filter(matching).count() == 1 && fields.next().is_none()
+        && current.enabled && !current.protected && current.name == node.name && current.role == node.role
+        && context(before, node).eq(context(after, current))
+        && result["found"] == true && result["focused"] == true && result["value"] == text
 }
 
 fn button(node: &Node) -> bool {
@@ -461,6 +480,30 @@ fn find<'a>(drawn: &'a Value, id: &str) -> Option<&'a Value> {
 mod tests {
     use super::*;
     use super::super::request::{Scope, read};
+
+    #[test]
+    fn text_requires_an_exact_read_back_in_the_same_ordinary_field() {
+        let page = |id: &str, name: &str, value: &str, focused: bool| {
+            let field = json!({"id":format!("field-{id}"),"role":"AXTextField","name":"Title","value":value,"focused":focused});
+            let root = json!({"id":"root","role":"window","name":name,"children":[field]});
+            let raw = json!({"frame":id,"generation":"visit","window":"desk","root":root});
+            scope(&raw, Some("desk"), "visit", Scope::Window).unwrap()
+        };
+        let (before, _) = page("a", "Notes", "", true);
+        let selected = &before.nodes[1];
+        for (name, value, focused, valid) in [("Notes", "January", true, true), ("Notes", "Jan", true, false),
+            ("Notes", "January", false, false), ("Other", "January", true, false)] {
+            let (after, shown) = page("b", name, value, focused);
+            let result = target(&after, &shown, &before, selected, None);
+            assert_eq!(entry_matches(&before, &after, selected, &result, "January"), valid);
+            let mut hidden = after.clone();
+            hidden.nodes[1].protected = true;
+            assert!(!entry_matches(&before, &hidden, selected, &result, "January"));
+            let mut ambiguous = after.clone();
+            ambiguous.nodes.push(ambiguous.nodes[1].clone());
+            assert!(!entry_matches(&before, &ambiguous, selected, &result, "January"));
+        }
+    }
 
     #[test]
     fn a_changed_page_requires_the_whole_group_and_a_stable_second_read() {

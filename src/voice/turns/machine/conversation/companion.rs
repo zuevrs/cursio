@@ -1,7 +1,7 @@
 //! Optional text-only voice backend. Both settings are required. No account, client credential,
 //! audio, application data, tool descriptions or Thread history are attached to a request.
 //! A late answer belongs to its receiver alone. It can never become an action or a Thread prompt.
-//! The separate opt-in button adviser shares only the bounded loopback transport.
+//! The separate opt-in window adviser shares only the bounded loopback transport.
 use super::{Duration, Instant, clean};
 use log::info;
 use serde_json::{Value, json};
@@ -256,54 +256,72 @@ fn suggestion_reply(data: &str, events: bool) -> Option<String> {
 
 // This endpoint must be configured separately from spoken Q&A. Never add
 // a screen image, conversation context, agent tools or endpoint credentials.
-pub(crate) fn suggest_button(port: u16, model: &str, task: &str, used: &[String], choices: &[String]) -> Option<(usize, bool)> {
+use crate::screen::attended::WindowChoice;
+pub(crate) fn suggest_step(port: u16, model: &str, task: &str, used: &[Option<String>], choices: &[String]) -> Option<(WindowChoice, bool)> {
     let model = model.trim();
     if port == 0 || model.is_empty() || model.len() > 256 { return None }
     let body = suggestion_body(model, task, used, choices)?;
     let (send, _) = mpsc::sync_channel(1);
     let job = Job { send, body, active: Arc::new(Mutex::new(Active::default())), until: Instant::now() + WAIT };
     let answer = request(port, &job, Reply::Suggestion)?;
-    choice_index(&answer, choices.len())
+    choice(&answer, choices.len(), task)
 }
 
-fn suggestion_body(model: &str, task: &str, used: &[String], choices: &[String]) -> Option<String> {
-    if task.trim().is_empty() || choices.is_empty() || choices.len() > 32 { return None }
-    for labels in [used, choices] {
+fn suggestion_body(model: &str, task: &str, used: &[Option<String>], choices: &[String]) -> Option<String> {
+    if task.trim().is_empty() || choices.len() > 32 || used.len() > 8 { return None }
+    let pressed: Vec<_> = used.iter().flatten().cloned().collect();
+    for labels in [pressed.as_slice(), choices] {
         let mut distinct = std::collections::HashSet::new();
         if labels.iter().any(|label| label.is_empty() || label.trim() != label || label.len() > 96
             || label.contains(char::is_control) || !distinct.insert(label.to_lowercase())) { return None }
     }
-    let instruction = include_str!("suggest_button.txt").trim();
+    let instruction = include_str!("suggest_step.txt").trim();
     let buttons: Vec<_> = choices.iter().enumerate().map(|(i, label)| json!([i + 1, label])).collect();
-    let data = json!({"task": task, "already_pressed": used, "available_buttons": buttons});
+    let steps: Vec<_> = used.iter().map(|step| match step {
+        Some(label) => json!({"press":label}),
+        None => json!({"type_text":true}),
+    }).collect();
+    let data = json!({"task": task, "verified_steps":steps, "available_buttons": buttons});
     Some(payload(model, vec![json!({"role":"system","content":instruction}),
         json!({"role":"user","content":data.to_string()})]).to_string())
 }
 
-// The model can propose ending the loop, never attest that a press worked.
-// A typed envelope rejects repeated fields, extra actions and coercions.
-fn choice_index(raw: &str, count: usize) -> Option<(usize, bool)> {
+// A model can choose an action, never supply its own target identifier, grant,
+// or text absent from the speaker's turn. Another observation follows each step.
+fn choice(raw: &str, count: usize, task: &str) -> Option<(WindowChoice, bool)> {
     #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Choice { button: usize, last: bool }
-    if !raw.starts_with('{') || raw.len() > 96 { return None }
-    let Choice { button, last } = serde_json::from_str(raw).ok()?;
-    (button <= count && (button > 0 || last)).then_some((button, last))
+    #[serde(deny_unknown_fields, untagged)]
+    enum Choice {
+        Button { button: usize, last: bool },
+        Entry { type_text: String, last: bool },
+    }
+    if !raw.starts_with('{') || raw.len() > 2048 { return None }
+    match serde_json::from_str(raw).ok()? {
+        Choice::Button { button: 0, last: true } => Some((WindowChoice::Finish, true)),
+        Choice::Button { button, last } if (1..=count).contains(&button) => Some((WindowChoice::Press(button), last)),
+        Choice::Entry { type_text, last } if crate::screen::attended::spoken_text(task, &type_text) =>
+            Some((WindowChoice::TypeText(type_text), last)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
 #[test]
-fn the_button_adviser_can_only_return_a_single_index() {
+fn each_proposal_needs_one_visible_choice_or_literal_spoken_text() {
+    let parse = |s| choice(s, 2, "Title this Northern Lights");
     for s in ["-1", "3", "2.", "1;2", "02", "+1", "**2**", "1 and 2", "<think>2</think>",
         "0", "2", "[1,true]", r#"{"button":2}"#, r#"{"button":1,"button":2,"last":true}"#,
         r#"{"button":0,"last":false}"#, r#"{"button":3,"last":true}"#, r#"{"button":2,"last":1}"#,
-        r#"{"button":1,"last":true,"other":2}"#, r#"{"button":1,"last":false} 2"#] {
-        assert_eq!(choice_index(s, 2), None);
+        r#"{"button":1,"last":true,"other":2}"#, r#"{"button":1,"last":false} 2"#,
+        r#"{"type_text":"guess","last":true}"#, r#"{"type_text":"Lights","button":1,"last":true}"#,
+        r#"{"type_text":"Northern","type_text":"Lights","last":true}"#, r#"{"type_text":"","last":true}"#] {
+        assert_eq!(parse(s), None);
     }
-    // The protocol now states whether this would be the last press.
-    assert_eq!(choice_index(r#"{"button":0,"last":true}"#, 2), Some((0, true)));
-    assert_eq!(choice_index(r#"{"button":2,"last":false}"#, 2), Some((2, false)));
-    assert_eq!(choice_index(r#"{"last":true,"button":1}"#, 2), Some((1, true)));
+    assert_eq!(parse(r#"{"button":0,"last":true}"#), Some((WindowChoice::Finish, true)));
+    assert_eq!(parse(r#"{"button":2,"last":false}"#), Some((WindowChoice::Press(2), false)));
+    assert_eq!(parse(r#"{"last":true,"button":1}"#), Some((WindowChoice::Press(1), true)));
+    assert_eq!(parse(r#"{"type_text":"Northern Lights","last":false}"#),
+        Some((WindowChoice::TypeText("Northern Lights".to_owned()), false)));
 }
 
 fn speak(reply: &str) -> Option<String> {
@@ -343,7 +361,7 @@ mod tests {
     use super::*;
     #[test]
     fn advice_is_limited_to_the_current_task_press_history_and_numbered_titles() {
-        let used = vec!["Mix".to_owned()];
+        let used = vec![Some("Mix".to_owned()), None];
         let labels = vec!["Line break".to_owned(), "Curves".to_owned()];
         let task = "Prepare a smooth contour";
         let raw = suggestion_body("local", task, &used, &labels).unwrap();
@@ -351,9 +369,9 @@ mod tests {
         let messages = body["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 2);
         let sent: Value = serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
-        assert_eq!(sent, json!({"task":task,"already_pressed":used,"available_buttons":[[1,labels[0]],[2,labels[1]]]}));
+        assert_eq!(sent, json!({"task":task,"verified_steps":[{"press":"Mix"},{"type_text":true}],"available_buttons":[[1,labels[0]],[2,labels[1]]]}));
         assert!(suggestion_body("local", task, &used, &["x".into(), "X".into()]).is_none());
-        assert!(suggestion_body("local", task, &["a\nb".into()], &labels).is_none());
+        assert!(suggestion_body("local", task, &[Some("a\nb".into())], &labels).is_none());
     }
 
     #[test]

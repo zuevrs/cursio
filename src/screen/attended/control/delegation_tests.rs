@@ -267,7 +267,7 @@ fn an_adviser_proposes_each_step_but_cannot_grant_it_or_skip_a_changed_window() 
         let result = rig.controller.follow_window_goal(OWNER, &mark, "Set the availability for the entire week",
             flag, Some(&mut |used, names| {
                 let title = match used.len() { 0 => "weekday", 1 => "weekend", _ => panic!("unnecessary model call after the last verified press") };
-                names.iter().position(|v| v == title).map(|i| (i + 1, used.len() == 1 || case == "unverified"))
+                names.iter().position(|v| v == title).map(|i| (crate::screen::attended::WindowChoice::Press(i + 1), used.len() == 1 || case == "unverified"))
             }), |args| {
                 if args["op"] == "preview" {
                     assert_eq!(rig.look(OWNER, &grant)["ok"], true);

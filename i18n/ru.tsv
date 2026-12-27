@@ -13564,3 +13564,4 @@ Repair the agent or its adapter in Settings, then try again.	Исправьте 
 finish the pending Git operation in the Project, then retry	завершите операцию Git в проекте и повторите попытку
 finish the pending Git operation in Worktree {}, then retry	завершите операцию Git в Worktree {} и повторите попытку
 check the folder, branch and index of Worktree {} before retrying	перед повторной попыткой проверьте папку, ветку и индекс Worktree {}
+Enter the spoken text in the focused field	Ввести продиктованный текст в активное поле

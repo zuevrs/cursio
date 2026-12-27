@@ -116,7 +116,7 @@ fn disposition(observation: &after::Observation) -> &'static str {
     if observation.dispatch_only {
         return "dispatch_only";
     }
-    if result["status"] == "changed" && !matches!(result["effect"].as_str(), Some("disabled" | "replaced" | "page_changed")) {
+    if result["status"] == "changed" && !matches!(result["effect"].as_str(), Some("disabled" | "replaced" | "page_changed" | "text_entered")) {
         return "stop_unverified";
     }
     next(result["status"].as_str(), result.get("why").is_some() || result.get("partial").is_some())

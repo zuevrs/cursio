@@ -1,10 +1,20 @@
-//! A delegated turn may spend only an ordered list of explicitly named buttons.
+//! A delegated turn may spend explicit button names or a single reviewed step at a time.
 //! Keep a closed entry until a fresh host request. Late calls from the tool have
 //! no turn id, so removing an exhausted plan would give them ordinary authority.
 mod mentions;
 use mentions::Mentions;
 use std::collections::VecDeque;
 use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}};
+
+struct Entry {
+    reference: String,
+    role: String,
+    text: String,
+}
+
+impl std::fmt::Debug for Entry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Entry(..)") }
+}
 
 #[derive(Debug)]
 pub(crate) struct Delegation {
@@ -17,6 +27,7 @@ pub(crate) struct Delegation {
     observed: usize,
     refused: bool,
     advising: bool,
+    entry: Option<Entry>,
     reviewed: Option<(String, std::thread::ThreadId)>,
     receipt: Arc<AtomicUsize>,
     covered: Arc<std::sync::OnceLock<usize>>,
@@ -69,7 +80,7 @@ impl Delegation {
         let turn = DelegatedTurn { closed: closed.clone(), receipt: receipt.clone(), covered: covered.clone(), russian };
         let remaining = orders(words).unwrap_or_default();
         let mentions = if remaining.is_empty() { Mentions::from_request(words) } else { None };
-        (Self { epoch, cancelled, closed, remaining, mentions, sent: 0, observed: 0, refused: false, advising: false, reviewed: None, receipt, covered }, turn)
+        (Self { epoch, cancelled, closed, remaining, mentions, sent: 0, observed: 0, refused: false, advising: false, entry: None, reviewed: None, receipt, covered }, turn)
     }
 
     fn live(&self, epoch: u64) -> bool {
@@ -90,10 +101,18 @@ impl Delegation {
         self.advising && self.remaining.is_empty() && self.ready_for(epoch, index)
     }
 
-    pub(super) fn reviewed_button(&mut self, label: String, frame: String) {
+    pub(super) fn reviewed_action(&mut self, label: String, frame: String, entry: Option<(String, String, String)>) {
+        self.entry = entry.map(|(reference, role, text)| Entry { reference, role, text });
         self.reviewed = Some((frame, std::thread::current().id()));
         self.remaining.push_back(label);
     }
+
+    pub(super) fn matches_entry(&self, reference: &str, role: &str, text: &str) -> bool {
+        self.advising && self.entry.as_ref().is_some_and(|entry|
+            entry.reference == reference && entry.role == role && entry.text == text)
+    }
+
+    pub(super) fn entering(&self) -> bool { self.entry.is_some() }
 
     pub(super) fn permitted_here(&self, frame: Option<&str>) -> bool {
         !self.advising || self.reviewed.as_ref().is_some_and(|(seen, worker)| {
@@ -154,6 +173,7 @@ impl Delegation {
         self.observed += 1;
         if self.advising {
             self.reviewed = None;
+            self.entry = None;
             return false;
         }
         if !self.remaining.is_empty() || self.mentions.as_ref().is_some_and(|m| !m.exhausted()) { return false }
@@ -179,6 +199,7 @@ impl Delegation {
     pub(crate) fn refuse(&mut self) {
         // A refusal is never an exhausted list, even if a late result arrives.
         self.refused = true;
+        self.entry = None;
         self.remaining.clear();
         self.mentions = None;
     }

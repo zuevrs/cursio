@@ -36,7 +36,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 mod conversation;
-pub(crate) use conversation::suggest_button;
+pub(crate) use conversation::suggest_step;
 #[cfg(test)]
 mod reentry_tests;
 mod cut_in;

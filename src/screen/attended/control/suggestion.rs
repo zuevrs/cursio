@@ -1,7 +1,34 @@
-//! A delegated goal without literal button titles. Suggestions are never
+//! A delegated window goal. Suggestions are never
 //! permissions. Review is bound to the exact observation and consumed by
-//! this caller only. Normal risk checks still apply to every named press.
+//! this caller only. Normal risk checks still apply to every action.
 use super::*;
+use crate::screen::attended::{WindowChoice, spoken_text};
+
+// The model sees only the existing public button list and the spoken task.
+// Locate the keyboard receiver independently in both projections of this frame.
+// Never guess a field by index, move focus or replace existing text.
+fn receiver<'a>(tree: &'a Value, key: &str) -> Option<(&'a str, Target)> {
+    let mut walk = vec![(tree, true)];
+    let mut found = None;
+    while let Some((node, visible)) = walk.pop() {
+        let map = node.as_object()?;
+        if map.get("omitted").is_some_and(|v| v != 0)
+            || ["partial", "truncated"].iter().any(|k| map.get(*k).is_some_and(|v| v != false)) { return None }
+        let visible = visible && ["protected", "secure"].iter().all(|k| map.get(*k).is_none_or(|v| v == false))
+            && map.get("enabled").is_none_or(|v| v == true);
+        if let Some(children) = map.get("children") {
+            walk.extend(children.as_array()?.iter().map(|child| (child, visible)));
+        }
+        if !matches!(node["role"].as_str(), Some("AXTextField" | "AXTextArea" | "Edit")) || node["focused"] != true { continue }
+        let name = node["name"].as_str()?;
+        if found.is_some() || !visible || name.trim().is_empty() || name.len() > 96 || name.contains(char::is_control)
+            || map.get("value").is_some_and(|v| v != "") { return None }
+        let id = node[key].as_str()?;
+        if id.trim() != id { return None }
+        found = Some((id, Target::of(node)));
+    }
+    found.filter(|(id, _)| !id.is_empty())
+}
 
 fn options(tree: &Value) -> Option<Vec<(&str, Target)>> {
     let mut list = Vec::new();
@@ -39,15 +66,19 @@ fn options(tree: &Value) -> Option<Vec<(&str, Target)>> {
 
 // The adapter can hide additional controls, including secret-looking
 // labels and descendants of secure fields. It can only narrow the host list.
-fn scoped_titles(reply: &Value, frame: &str, window: &str, generation: &str) -> Option<std::collections::HashMap<String, String>> {
+fn scoped_tree(reply: &Value, frame: &str, window: &str, generation: &str) -> Option<Value> {
     let [part] = reply.get("content")?.as_array()?.as_slice() else { return None };
     if part["type"] != "text" { return None }
     let body: Value = serde_json::from_str(part["text"].as_str()?).ok()?;
     let tree = &body["tree"];
     if body["ok"] != true || tree["frame"] != frame || tree["truncated"] != false
         || tree["scope"] != "window" || tree["window"] != window || tree["generation"] != generation { return None }
+    Some(tree["root"].clone())
+}
+
+fn public_titles(root: &Value) -> Option<std::collections::HashMap<String, String>> {
     let mut titles = std::collections::HashMap::new();
-    let mut nodes = vec![(&tree["root"], true)];
+    let mut nodes = vec![(root, true)];
     while let Some((node, visible)) = nodes.pop() {
         let map = node.as_object()?;
         if map.get("omitted").is_some_and(|v| v != 0) { return None }
@@ -73,12 +104,12 @@ fn current<'a>(desk: &'a Desk, thread: &str, id: &Arc<AtomicBool>, index: usize)
 }
 
 impl Controller {
-    pub(super) fn suggest_steps(&self, thread: &str, id: &Arc<AtomicBool>, turn: &DelegatedTurn,
-        advise: &mut dyn FnMut(&[String], &[String]) -> Option<(usize, bool)>, call: &mut impl FnMut(&Value) -> Value,
+    pub(super) fn suggest_steps(&self, thread: &str, id: &Arc<AtomicBool>, turn: &DelegatedTurn, words: &str,
+        advise: &mut crate::screen::attended::Adviser<'_>, call: &mut impl FnMut(&Value) -> Value,
     ) -> Option<SpokenResult> {
-        let mut used = Vec::<String>::new();
+        let mut used: Vec<Option<String>> = Vec::new();
         let trace = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
-        const MAX_PRESSES: usize = 8;
+        const MAX_STEPS: usize = 8;
         loop {
             let index = used.len();
             let stop = || Some(SpokenResult::NeedsTitle(index as u8));
@@ -104,8 +135,14 @@ impl Controller {
             };
             let frame = seen.frame.clone();
             let Some(mut targets) = options(&seen.tree) else { return stop() };
+            let mut field = None;
             if preview.get("content").is_some() {
-                let Some(public) = scoped_titles(&preview, &frame, &window, &generation) else { return stop() };
+                let Some(root) = scoped_tree(&preview, &frame, &window, &generation) else { return stop() };
+                let Some(public) = public_titles(&root) else { return stop() };
+                if let (Some((key, target)), Some((visible, other))) = (receiver(&seen.tree, "ref"), receiver(&root, "id"))
+                    && key == visible && target.name == other.name && target.role == other.role {
+                    field = Some((key.to_owned(), target));
+                }
                 targets.retain(|(key, target)| public.get(*key) == Some(&target.name));
             } else if preview.as_object()?.len() != 1 {
                 return stop()
@@ -120,21 +157,35 @@ impl Controller {
             }
             let names: Vec<_> = targets.iter().map(|(_, t)| t.name.clone()).collect();
             if trace { println!("Window options {}", names.len()); }
-            if names.is_empty() { return stop() }
+            if names.is_empty() && field.is_none() { return stop() }
             // No lock over inference, user review or the adapter.
-            let Some((number, last)) = advise(&used, &names) else { return stop() };
+            let Some((choice, last)) = advise(&used, &names) else { return stop() };
             // Completion also belongs to this turn and this ordered observation.
-            if number == 0 && last && index > 0 {
+            if choice == WindowChoice::Finish && last && index > 0 {
                 let mut desk = self.desk.locked();
                 desk.expire(self.now());
                 let live = current(&desk, thread, id, index)?;
                 if desk.slate.pending.is_some() || desk.slate.ticket.is_some() || !unchanged(live) { return stop() }
                 return Some(SpokenResult::Pressed(index as u8))
             }
-            if index >= MAX_PRESSES || number == 0 || number > targets.len() { return stop() }
-            let (_, target) = targets.swap_remove(number - 1);
+            if index >= MAX_STEPS { return stop() }
+            let (target, entry, args, title) = match choice {
+                WindowChoice::Press(n) if (1..=targets.len()).contains(&n) => {
+                    let (_, target) = targets.swap_remove(n - 1);
+                    let label = target.name.to_lowercase();
+                    if used.iter().flatten().any(|s| s.to_lowercase() == label) { return stop() }
+                    (target, None, json!({"op":"act","button":label}), Some(names[n - 1].clone()))
+                }
+                WindowChoice::TypeText(value) if spoken_text(words, &value) => {
+                    let Some((key, target)) = field else { return stop() };
+                    let args = json!({"op":"act","frame":frame,"selector":{"id":key},
+                        "action":{"kind":"set_value","value":value}});
+                    let entry = Some((key, target.role.clone(), value));
+                    (target, entry, args, None)
+                }
+                _ => return stop(),
+            };
             let label = target.name.to_lowercase();
-            if used.iter().any(|s| s.to_lowercase() == label) { return stop() }
             let question = (self.ids)("approval");
             #[cfg(target_os = "macos")]
             let review = if self.live_window {
@@ -152,7 +203,12 @@ impl Controller {
                     || desk.slate.declined.as_ref().is_some_and(|no| no.frame == frame && no.lease == live.id) {
                     return None
                 }
-                let asking = Asking { id: question.clone(), target, kind: "click", why: tr!("Review the suggested button").to_string() };
+                let (kind, why) = if entry.is_some() {
+                    ("type", tr!("Enter the spoken text in the focused field"))
+                } else {
+                    ("click", tr!("Review the suggested button"))
+                };
+                let asking = Asking { id: question.clone(), target, kind, why: why.to_string() };
                 desk.slate.pending = Some(Pending {
                     id: question.clone(), lease: live.id.clone(), frame: frame.clone(),
                     fingerprint: approval::suggestion(&question), expires_ms: now.saturating_add(APPROVAL_MS), asking: asking.clone(),
@@ -187,7 +243,7 @@ impl Controller {
                         if !desk.slate.ticket.as_ref().is_some_and(|t| t.id == question && t.lease == lease.id
                             && t.frame == frame && t.fingerprint == approval::suggestion(&question)) { return None }
                         desk.slate.ticket = None;
-                        desk.delegated.get_mut(thread)?.reviewed_button(label.clone(), frame.clone());
+                        desk.delegated.get_mut(thread)?.reviewed_action(label, frame.clone(), entry);
                         break;
                     }
                 }
@@ -198,17 +254,18 @@ impl Controller {
                 if trace { println!("Window interlock interrupted"); }
                 return None
             }
-            let result = call(&json!({"op":"act","button":label}));
+            let result = call(&args);
             if let Some(prefix) = turn.covered_after() {
                 return (prefix == index).then_some(SpokenResult::Covered(prefix as u8));
             }
-            if observed_change(&result).is_none() { return None }
+            let receipt = observed_change(&result)?;
+            if (receipt["evidence"]["result"]["effect"] == "text_entered") != title.is_none() { return None }
             {
                 let mut desk = self.desk.locked();
                 desk.expire(self.now());
                 current(&desk, thread, id, index + 1)?;
             }
-            used.push(names[number - 1].clone());
+            used.push(title);
             if trace { println!("Window change verified {}", used.len()); }
             // Stop only after the observed effect and the current lease agree.
             // Do not offer an extra action on the resulting screen.
@@ -223,6 +280,9 @@ mod tests {
 
     #[test]
     fn adviser_cannot_recover_protected_or_old_titles_from_the_host_tree() {
+        let scoped_titles = |reply: &Value, frame: &str, window: &str, generation: &str| {
+            public_titles(&scoped_tree(reply, frame, window, generation)?)
+        };
         let root = json!({"children":[{"role":"AXButton","id":"slot","name":"Panel","protected":true},
             {"role":"button","id":"child","name":"Inspect","value":"unrelated"}]});
         let preview = |tree: Value| json!({"content":[{"type":"text","text":json!({"ok":true,"tree":tree}).to_string()}]});
@@ -259,6 +319,25 @@ mod tests {
             let branch = json!({(key):"invalid","children":[first]});
             assert!(options(&branch).unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn only_one_focused_empty_ordinary_field_can_receive_speech() {
+        let field = json!({"role":"AXTextField","name":"Location","ref":"8","focused":true,"enabled":true});
+        assert_eq!(receiver(&field, "ref").unwrap().0, "8");
+        for (key, value) in [("role", json!("AXSecureTextField")), ("value", json!("present")),
+            ("enabled", json!(false)), ("focused", json!(false)), ("protected", json!(true)), ("name", json!(""))] {
+            let mut changed = field.clone();
+            changed[key] = value;
+            assert!(receiver(&changed, "ref").is_none());
+        }
+        for tree in [json!({"children":[field, field]}), json!({"children":[field],"truncated":true}),
+            json!({"children":[field],"protected":true})] {
+            assert!(receiver(&tree, "ref").is_none());
+        }
+        assert!(spoken_text("Назови встречу Зелёный Луг", "Зелёный Луг"));
+        assert!(!spoken_text("Назови встречу Зелёный Луг", "Отправить"));
+        assert!(!spoken_text("a\nb", "a\nb"));
     }
 
     #[test]

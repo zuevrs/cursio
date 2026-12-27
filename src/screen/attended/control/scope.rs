@@ -15,7 +15,7 @@ fn observed_change(reply: &Value) -> Option<Value> {
     let data: Value = serde_json::from_str(text).ok()?;
     let facts = &data["evidence"];
     (data["ok"] == true && facts["next"] == "check_goal" && facts["result"]["status"] == "changed"
-        && matches!(facts["result"]["effect"].as_str(), Some("disabled" | "replaced" | "page_changed"))).then_some(data)
+        && matches!(facts["result"]["effect"].as_str(), Some("disabled" | "replaced" | "page_changed" | "text_entered"))).then_some(data)
 }
 
 // A named press does its own preview before submitting the act. When an
@@ -77,7 +77,7 @@ impl Controller {
 
     pub(crate) fn follow_window_goal(
         &self, thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>,
-        mut adviser: Option<&mut dyn FnMut(&[String], &[String]) -> Option<(usize, bool)>>,
+        mut adviser: Option<&mut crate::screen::attended::Adviser<'_>>,
         mut call: impl FnMut(&Value) -> Value,
     ) -> Option<SpokenResult> {
         if LIST_TURN.with(|slot| slot.borrow().is_some()) { return None }
@@ -99,7 +99,7 @@ impl Controller {
         LIST_TURN.with(|slot| slot.replace(Some(id.clone())));
         let _bound = PinnedTurn;
         if guided {
-            return self.suggest_steps(thread, &id, &turn, adviser.take()?, &mut call);
+            return self.suggest_steps(thread, &id, &turn, words, adviser.take()?, &mut call);
         }
         for index in 0..8 {
             if cancelled.load(std::sync::atomic::Ordering::Acquire) { return None }
@@ -267,6 +267,18 @@ impl SpokenStep<'_> {
         if !self.id.as_ref().is_some_and(|id| Arc::ptr_eq(id, plan.identity())) { return Err(outside()) }
         if !plan.permitted_here(lease.frame.as_deref()) { return Err(outside()) }
         let expected = plan.expected(epoch, names.into_iter()).ok_or_else(outside)?;
+        if plan.entering() {
+            let Some(Action::Type(value)) = &request.action else { return Err(outside()) };
+            let Some(reference) = request.selector.as_ref().and_then(|s| s.reference.as_deref()) else { return Err(outside()) };
+            let target = Target::of(facts);
+            if source != WorkSource::Live || target.secure || facts["enabled"] != true
+                || facts["ref"] != reference || target.name.to_lowercase() != expected
+                || request.frame != lease.frame || !plan.matches_entry(reference, &target.role, value) {
+                return Err(outside());
+            }
+            self.label = Some(expected);
+            return Ok(());
+        }
         drop(desk);
         let target = Target::of(facts);
         if source != WorkSource::Live || request.action != Some(Action::Click)

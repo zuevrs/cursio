@@ -19,7 +19,7 @@ pub(super) struct Conversation {
 }
 
 mod companion;
-pub(crate) use companion::suggest_button;
+pub(crate) use companion::suggest_step;
 
 enum Local { Check, Status, Repeat, Window }
 

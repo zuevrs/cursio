@@ -212,11 +212,11 @@ impl Tasks {
                 // The worker can start after Pause or after a new voice grant
                 // on the same station. The station mark alone cannot tell.
                 let result = if request.current(Instant::now()) && WindowCall::granted(&owner, call_number, grant) {
-                    let mut advise = |used: &[String], choices: &[String]| {
+                    let mut advise = |used: &[Option<String>], choices: &[String]| {
                         if request.cancelled.load(Ordering::Acquire) { return None }
-                        crate::voice::turns::suggest_button(port, &model, &request.words, used, choices)
+                        crate::voice::turns::suggest_step(port, &model, &request.words, used, choices)
                     };
-                    let planner: Option<&mut dyn FnMut(&[String], &[String]) -> Option<(usize, bool)>> =
+                    let planner: Option<&mut crate::screen::attended::Adviser<'_>> =
                         if port > 0 && !model.trim().is_empty() { Some(&mut advise) } else { None };
                     station::window_handoff(&owner, &mark, &request.words, request.cancelled.clone(), planner)
                 } else { None };
