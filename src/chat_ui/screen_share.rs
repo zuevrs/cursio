@@ -174,6 +174,22 @@ impl ChatView {
         cx.notify();
     }
 
+    pub(super) fn answer_share(&mut self, generation: u64, shown: &share::Ask, allow: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let owner = self.share_owner(cx);
+        let request = share::with(|ui| {
+            if !ui.is_of(&owner) || (allow && shown.kind == share::AskKind::Work && !self.can_hand_over_share(ui.call_of(&owner))) {
+                return None;
+            }
+            authority::answer(ui, generation, shown, allow)
+        });
+        if let Some(request) = request {
+            share::send(request);
+        }
+        changed(cx);
+        self.share_keyboard_back(window, cx);
+        cx.notify();
+    }
+
     pub(super) fn withdraw_screen_authority(&self, cx: &mut Context<Self>) {
         let owner = self.share_owner(cx);
         if share::with(|ui| authority::withdraw(ui, &owner)) {
@@ -292,6 +308,8 @@ impl ChatView {
         // A share of this Thread that goes on is ended first and the card of the new choice takes its place (`Command::Select`): nothing of the old lease is lent to the new window.
         if let Err(why) = share::command(&owner, share::Command::Select { agent, scope, listed, call }) {
             self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx));
+        } else {
+            super::screen_strip::selected(picker.session, cx);
         }
         changed(cx);
         cx.notify();

@@ -204,7 +204,7 @@ fn press(intent: share::Intent, cx: &mut App) {
 impl Render for Strip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let Some((live, stamp, access)) = share::with(|ui| Some((ui.live()?.clone(), ui.control_stamp(), ui.owner().and_then(|owner| ui.work_and_front(owner))))) else {
+        let Some((live, stamp, access)) = share::with(|ui| Some((ui.live()?.clone(), ui.control_stamp(), control_offer(ui, cx)))) else {
             // The share is over and the window is about to go.
             return div().into_any_element();
         };
@@ -283,8 +283,8 @@ impl Render for Strip {
                         .tooltip(tr!("Allow control of this window?"))
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                             share::with(|ui| {
-                                let current = ui.owner().and_then(|owner| ui.work_and_front(owner));
-                                if current.as_ref() == Some(&lease) {
+                                let current = control_offer(ui, cx);
+                                if current.as_ref() == Some(&lease) && ui.live().is_some_and(|live| live.asking.is_none()) {
                                     ui.needs(share::Needs { authority: true, approval: false });
                                 }
                             });
@@ -298,7 +298,7 @@ impl Render for Strip {
             .child(stop);
         let root = div().size_full().flex().flex_col().gap(px(6.0)).p(px(4.0)).child(named(bar, || "screen-strip".to_string()));
         let root = match live.asking.as_ref() {
-            Some(ask) => root.child(ask_card(ask, &live.agent, theme, cx)),
+            Some(ask) => root.child(ask_card(ask, stamp.0, &live.agent, theme, cx)),
             None => root,
         };
         root.into_any_element()
@@ -306,18 +306,31 @@ impl Render for Strip {
 }
 
 /// The question under the strip, with its answers: the Thread names the same step. During a guarded review only this panel can answer it.
-fn ask_card(ask: &share::Ask, agent: &str, theme: Theme, cx: &mut Context<Strip>) -> impl IntoElement {
+fn ask_card(ask: &share::Ask, generation: u64, agent: &str, theme: Theme, cx: &mut Context<Strip>) -> impl IntoElement {
     let said = screen_ask::question(ask, agent);
-    let id = ask.id;
+    let shown = ask.clone();
+    let answer = move |allow: bool, cx: &mut App| {
+        let request = share::with(|ui| {
+            if allow && shown.kind == share::AskKind::Work && control_offer(ui, cx).is_none() {
+                return None;
+            }
+            super::screen_share::authority::answer(ui, generation, &shown, allow)
+        });
+        if let Some(request) = request {
+            share::send(request);
+        }
+        super::screen_share::changed(cx);
+    };
+    let decline = answer.clone();
     let (no, yes) = if said.by_hand { (tr!("Skip"), tr!("Done")) } else { (tr!("Don't allow"), tr!("Allow")) };
     let refuse = named(
-        widgets::button("screen-strip-refuse", no, widgets::Kind::Quiet, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| press(share::Intent::Refuse(id), cx))),
+        widgets::button("screen-strip-refuse", no, widgets::Kind::Quiet, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| decline(false, cx))),
         || "screen-strip-refuse".to_string(),
     );
     // A step that asks for a yes of its own is not offered as the thing to do: its button is the quiet kind of filled, not the primary one.
     let kind = if said.warns { widgets::Kind::Secondary } else { widgets::Kind::Primary };
     let allow = named(
-        widgets::button("screen-strip-allow", yes, kind, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| press(share::Intent::Allow(id), cx))),
+        widgets::button("screen-strip-allow", yes, kind, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| answer(true, cx))),
         || "screen-strip-allow".to_string(),
     );
     named(
@@ -440,12 +453,31 @@ struct Opened {
 #[derive(Default)]
 struct Panels {
     theme: Option<Theme>,
+    selecting: Option<(WeakEntity<ChatView>, u64)>,
     listening: bool,
     strip: Option<Opened>,
     marks: Option<Opened>,
 }
 
 impl Global for Panels {}
+
+/// Keep no Thread alive for the floating panel. A failed selection from
+/// another Thread must leave the current window's controls with its owner.
+pub(super) fn selected(session: u64, cx: &mut Context<ChatView>) {
+    let view = cx.entity().downgrade();
+    cx.default_global::<Panels>().selecting = Some((view, session));
+}
+
+fn control_offer(ui: &share::Ui, cx: &App) -> Option<share::Command> {
+    let (view, session) = cx.try_global::<Panels>()?.selecting.as_ref()?;
+    let thread = view.upgrade()?;
+    let owner = crate::screen::attended::thread_name(thread.entity_id().as_u64());
+    let chat = thread.read(cx);
+    if chat.attended_agent(cx).is_none() || chat.share_generation(cx) != *session || chat.share_agent(cx)? != ui.live()?.agent {
+        return None;
+    }
+    super::screen_share::authority::offer(ui, &owner, chat.screen_call(), chat.in_conversation())
+}
 
 /// The windows of the two panels as they are now (the strip's, then the marks'), for the tests that draw them and the scripted runs that take their pictures.
 #[cfg(any(test, feature = "offscreen"))]

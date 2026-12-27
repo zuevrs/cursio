@@ -116,10 +116,11 @@ pub(super) fn asking_card(theme: Theme, ask: share::Ask, agent: &str, cx: &mut C
             .said(tr_f!("Next step for {agent} — {step}", agent = agent, step = screen_ask::step_words(&ask.target)));
     }
     let said = screen_ask::question(&ask, agent);
-    let id = ask.id;
+    let generation = share::with(|ui| ui.control_stamp().0);
+    let declined = ask.clone();
     let (no, yes) = if said.by_hand { (tr!("Skip"), tr!("Done")) } else { (tr!("Don't allow"), tr!("Allow")) };
-    let refuse = Way::new("chat-screen-refuse", no, cx.listener(move |this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Refuse(id), window, cx)));
-    let allow = Way::new("chat-screen-allow", yes, cx.listener(move |this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Allow(id), window, cx)));
+    let refuse = Way::new("chat-screen-refuse", no, cx.listener(move |this, _: &ClickEvent, window, cx| this.answer_share(generation, &declined, false, window, cx)));
+    let allow = Way::new("chat-screen-allow", yes, cx.listener(move |this, _: &ClickEvent, window, cx| this.answer_share(generation, &ask, true, window, cx)));
     let allow = if said.warns { allow.danger() } else { allow.main() };
     let sign = if said.warns { Sign::Warn } else if said.by_hand { Sign::Edit } else { Sign::Info };
     FootCard::new(theme, "chat-screen-card", sign, said.title).said(said.says).said_warns(said.warns).ways([refuse, allow])
