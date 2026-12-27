@@ -1010,7 +1010,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.say_when_up_or_give_back(pane, text, files, unsent, false, |_, _| Ok(()), window, cx);
+        self.say_when_up_or_give_back(pane, text, files, unsent, false, window, cx);
     }
 
     /// `say_files_when_up` for the words of an edit that a branch was made for (`restart_by_fork`): they are the person's own, and where the agent never took them they are not lost with the note that
@@ -1018,7 +1018,7 @@ impl Workspace {
     /// is begun again in this one's place (`Try again`) has them in its field with the rest.
     pub(super) fn say_edit_when_up(&mut self, pane: PaneId, words: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         let unsent = unsent_edit_words(&words);
-        self.say_when_up_or_give_back(pane, words, files, unsent, true, |_, _| Ok(()), window, cx);
+        self.say_when_up_or_give_back(pane, words, files, unsent, true, window, cx);
     }
 
     /// The words of an edit that was never said (`say_edit_when_up`) go to the end of the field of the Thread in `pane`, with their files: after what is written there, never over it, and with the keyboard
@@ -1033,20 +1033,18 @@ impl Workspace {
 
     /// `say_files_when_up`, and where `give_back` is set the words that never went are put back in the field of the Thread as well (`give_unsent_words_back`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn say_when_up_or_give_back(
+    fn say_when_up_or_give_back(
         &mut self,
         pane: PaneId,
         text: String,
         files: Vec<String>,
         unsent: String,
         give_back: bool,
-        before_send: impl Fn(&Self, &crate::terminal::Terminal) -> Result<(), String> + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         cx.spawn_in(window, async move |this, cx| {
             let began = Instant::now();
-            let mut unsent = unsent;
             loop {
                 let elapsed = began.elapsed();
                 let step = this.update_in(cx, |this, window, cx| {
@@ -1059,16 +1057,8 @@ impl Workspace {
                             Some(log) if log.over => (true, None),
                             // The options that the person chose are still to be asked of an agent that is up (`Terminal::picks_wait`): what is said goes after them.
                             Some(log) if log.ready && !terminal.picks_wait => {
-                                match before_send(this, terminal) {
-                                    Ok(()) => {
-                                        let ok = terminal.send_chat(&chat::Input::Say { text: text.clone(), files: files.clone() });
-                                        (false, Some(ok))
-                                    }
-                                    Err(why) => {
-                                        unsent = why;
-                                        (true, None)
-                                    }
-                                }
+                                let ok = terminal.send_chat(&chat::Input::Say { text: text.clone(), files: files.clone() });
+                                (false, Some(ok))
                             }
                             _ => (false, None),
                         }

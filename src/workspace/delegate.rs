@@ -10,7 +10,7 @@
 //!
 //! WHO STARTS WHAT. Nothing is started except by a press on a card (or by a rule that a person made, for a request that was not spoken): the press says yes to the digest of the preview that was
 //! shown, the start is made through the guarded door of the grants, and the Thread is begun as any Thread is, behind the tab in front, in the mode that holds it to what the card promised. The
-//! start waits for the Thread to say its conversation; the window never waits on a worker and a worker never touches the window: they talk through `Bridge`.
+//! start waits for the first turn in that conversation; the window never waits on a worker and a worker never touches the window: they talk through `Bridge`.
 
 use super::*;
 use crate::assistant_memory::context::topics;
@@ -473,13 +473,15 @@ pub(super) enum Proposed {
     Begun { op: String },
 }
 
-/// A start that waits for the Thread to say its conversation.
+/// Keep the start claim until the local agent engine begins the approved turn.
 struct Starting {
     id: OperationId,
     /// What the start was made with: a start again with it is this one.
     key: String,
     agent: String,
     pane: PaneId,
+    brief: delivery::Brief,
+    check: Box<dyn Fn(&Workspace, &crate::terminal::Terminal) -> Result<(), String>>,
     back: SyncSender<Result<Started, Failed>>,
     since: Instant,
 }
@@ -1687,17 +1689,27 @@ impl Workspace {
             let tasks = this.delegate.stores.tasks.read();
             let people = this.delegate.stores.people.read();
             let unavailable = || tr!("This task is unavailable").to_string();
-            let task = tasks.get(&id).filter(|task| {
-                crate::assistant_tasks::dispatch::awaiting_prompt(task, &digest, &key, &this.delegate.run, terminal.session())
-                    && task.owner == owner && task.executor == approved
-                    && terminal.assistant_worker.as_ref() == Some(&id)
-                    && terminal.chat().and_then(|log| log.folder()).is_some_and(|cwd| super::assistant_toolbox::worker::location(task, &cwd))
-                    && Self::assistant_provider(terminal) == Some(approved.agent.as_str())
-                    && super::assistant_toolbox::worker::model_matches(terminal, approved.model.as_deref())
-                    && terminal.session().is_some_and(|session| super::assistant_toolbox::worker::exclusive(task, session, &people, &tasks))
-                    && super::assistant_toolbox::worker::current(task, &people)
-                    && super::assistant_toolbox::access::blocked(owner.as_str()).as_ref() == Ok(&policy)
-            }).ok_or_else(unavailable)?;
+            let task = tasks.get(&id).ok_or_else(unavailable)?;
+            if !crate::assistant_tasks::dispatch::awaiting_prompt(task, &digest, &key, &this.delegate.run, terminal.session()) {
+                return Err(tr!("The task or its Worktree changed before the worker could start").to_string());
+            }
+            if task.owner != owner || task.executor != approved || terminal.assistant_worker.as_ref() != Some(&id)
+                || !super::assistant_toolbox::worker::current(task, &people)
+                || super::assistant_toolbox::access::blocked(owner.as_str()).as_ref() != Ok(&policy)
+            {
+                return Err(unavailable());
+            }
+            if !terminal.chat().and_then(|log| log.folder()).is_some_and(|cwd| super::assistant_toolbox::worker::location(task, &cwd)) {
+                return Err(tr!("The worker opened a different folder").to_string());
+            }
+            if Self::assistant_provider(terminal) != Some(approved.agent.as_str())
+                || !super::assistant_toolbox::worker::model_matches(terminal, approved.model.as_deref())
+            {
+                return Err(tr!("The worker did not confirm the selected agent and model").to_string());
+            }
+            if !terminal.session().is_some_and(|session| super::assistant_toolbox::worker::exclusive(task, session, &people, &tasks)) {
+                return Err(tr!("This Thread is already in use").to_string());
+            }
             this.recheck_executor(&owner, &approved)?;
             if !super::assistant_toolbox::worker::authorized(task, &people, &this.delegate.stores.grants, Some((&key, &this.delegate.run))) {
                 return Err(unavailable());
@@ -1711,9 +1723,10 @@ impl Workspace {
             }
             Ok(())
         };
-        let unsent = tr!("The worker did not receive the brief. Review the task before trying again.").to_string();
-        self.say_when_up_or_give_back(pane, job.first_message, Vec::new(), unsent, false, check, window, cx);
-        self.delegate.starting.push(Starting { id: job.id, key: job.key, agent: job.agent, pane, back, since: Instant::now() });
+        self.delegate.starting.push(Starting {
+            id: job.id, key: job.key, agent: job.agent, pane, back, since: Instant::now(),
+            brief: delivery::Brief::new(job.first_message), check: Box::new(check),
+        });
         self.delegate_watch(window, cx);
         cx.notify();
     }
@@ -1848,16 +1861,21 @@ impl Workspace {
         if working { Found::Live { native } } else { Found::Resting { native, last: None } }
     }
 
-    /// Looks at the Threads that were begun, now and while any is there: a start that waits is answered when the Thread says its conversation, a question is told when it opens, and the end is told once.
+    /// Looks at the Threads that were begun, now and while any is there: a start that waits is answered when the engine reports the turn, a question is told when it opens, and the end is told once.
     pub(super) fn delegate_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.delegate.watching {
             return;
         }
         self.delegate.watching = true;
         cx.spawn_in(window, async move |this, cx| {
+            let mut delay = WATCH_EVERY;
             loop {
-                cx.background_executor().timer(WATCH_EVERY).await;
-                let more = this.update_in(cx, |this, window, cx| this.delegate_look_after(window, cx));
+                cx.background_executor().timer(delay).await;
+                let more = this.update_in(cx, |this, window, cx| {
+                    let more = this.delegate_look_after(window, cx);
+                    delay = if this.delegate.starting.is_empty() { WATCH_EVERY } else { Duration::from_millis(50) };
+                    more
+                });
                 if !more.unwrap_or(false) {
                     break;
                 }
@@ -1869,20 +1887,40 @@ impl Workspace {
     /// One look at the Threads that were begun. True while there is any left to look after.
     fn delegate_look_after(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let waiting = std::mem::take(&mut self.delegate.starting);
-        for start in waiting {
-            let named = self.panes.get(&start.pane).map(|pane| pane.terminal.read(cx)).map(|terminal| (terminal.session().map(str::to_string), terminal.chat().is_some_and(|log| log.over)));
-            match named {
-                Some((Some(native), _)) => {
+        for mut start in waiting {
+            let outcome = (|| {
+                let terminal = self.panes.get(&start.pane).map(|pane| pane.terminal.read(cx));
+                let unsent = || tr!("The worker did not confirm the brief. Review the task before trying again.").to_string();
+                let Some(terminal) = terminal else { return Err(unsent()) };
+                let over = terminal.chat().is_some_and(|log| log.over);
+                let expired = start.since.elapsed() >= START_WAIT;
+                if let (Some(native), Some(log)) = (terminal.session(), terminal.chat()) {
+                    let turns = log.items.iter().skip(log.history).filter_map(|item| match item {
+                        chat::Item::User { text, queued: false, .. } => Some(text.as_str()),
+                        _ => None,
+                    });
+                    let open = !expired && !over && log.ready && !terminal.picks_wait;
+                    match start.brief.advance(native, open, turns, |text| {
+                        (start.check)(self, terminal)?;
+                        Ok(terminal.send_chat(&chat::Input::Say { text: text.to_string(), files: Vec::new() }))
+                    })? {
+                        delivery::Step::Received => return Ok(Some(native.to_string())),
+                        delivery::Step::Changed => return Err(unsent()),
+                        delivery::Step::Waiting => {}
+                    }
+                }
+                if over || expired { Err(unsent()) } else { Ok(None) }
+            })();
+            match outcome {
+                Ok(Some(native)) => {
                     self.delegate.begun.push(Begun { id: start.id, key: start.key, agent: start.agent, native: native.clone() });
                     let _ = start.back.send(Ok(Started { native }));
                 }
-                Some((None, true)) | None => {
-                    let _ = start.back.send(Err(Failed::Unknown(tr!("The agent ended before it said that the Thread was there").to_string())));
+                Ok(None) => self.delegate.starting.push(start),
+                Err(why) => {
+                    let failed = if start.brief.submitted() { Failed::Unknown(why) } else { Failed::Nothing(why) };
+                    let _ = start.back.send(Err(failed));
                 }
-                Some((None, false)) if start.since.elapsed() > START_WAIT => {
-                    let _ = start.back.send(Err(Failed::Unknown(tr!("The Thread did not say that it was there in time").to_string())));
-                }
-                Some((None, false)) => self.delegate.starting.push(start),
             }
         }
         let mut events: Vec<(Link, DelegateEvent)> = Vec::new();
@@ -2324,6 +2362,7 @@ fn delegate_piece(item: &Piece) -> DelegatePiece {
 // What the card of an assistant's background work asks of the triggers and the tasks (`assistant_notes_background.rs`).
 pub(super) mod wake;
 mod carry;
+mod delivery;
 mod executor;
 #[path = "assistant_persona/task.rs"]
 mod personality;
