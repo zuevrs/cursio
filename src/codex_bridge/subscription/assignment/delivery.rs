@@ -137,3 +137,33 @@ fn lost_approval_ack_releases_the_reader_once_and_late_audio_still_preempts_it()
     assert!(request.answer.try_send(Status::Spoken).is_err());
     assert!(inbox.try_recv().is_err());
 }
+
+#[test]
+fn window_playback_owns_the_speaker_until_it_finishes_or_is_interrupted() {
+    let (window, inbox) = target();
+    let mut dispatch = Dispatch::default();
+    for interrupt in [false, true] {
+        dispatch.new_turn();
+        assert!(dispatch.route("Select a view", Some(&window), true));
+        let request = inbox.try_recv().unwrap();
+        request.answer.try_send(Status::WindowReading).unwrap();
+        assert_eq!(dispatch.ready_result(false), None);
+        assert!(!dispatch.reading);
+        assert_eq!(dispatch.ready_result(true), None);
+        assert!(dispatch.reading && dispatch.holding_window());
+        if interrupt {
+            dispatch.interrupt();
+            assert!(request.cancelled.load(Ordering::Acquire));
+            assert!(request.answer.try_send(Status::WindowFinished).is_err());
+        } else {
+            request.answer.try_send(Status::WindowFinished).unwrap();
+        }
+        assert_eq!(dispatch.ready_result(true), None);
+        assert!(!dispatch.reading && !dispatch.busy());
+        assert!(inbox.try_recv().is_err());
+    }
+    dispatch.new_turn();
+    assert!(dispatch.route("Select a view", Some(&window), true));
+    inbox.try_recv().unwrap().answer.send(Status::WindowFinished).unwrap();
+    assert_eq!(dispatch.ready_result(true), Some(Status::Window(None).speech(false)));
+}

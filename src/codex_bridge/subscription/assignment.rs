@@ -27,12 +27,12 @@ impl Request {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Status { Local, Spoken, Replied, Refused, Check, Approval, Window(Option<u8>), WindowTitle(u8), WindowCovered(u8) }
+pub(crate) enum Status { Local, Spoken, Replied, Refused, Check, Approval, Window(Option<u8>), WindowTitle(u8), WindowCovered(u8), WindowReading, WindowFinished }
 
 impl Status {
-    pub(super) fn speech(self, ru: bool) -> String {
+    pub(crate) fn speech(self, ru: bool) -> String {
         match (self, ru) {
-            (Self::Local | Self::Spoken, _) => unreachable!(),
+            (Self::Local | Self::Spoken | Self::WindowReading | Self::WindowFinished, _) => unreachable!(),
             (Self::Window(Some(n)), true) if n > 0 => return format!("Подтверждено нажатий: {n}."),
             (Self::Window(Some(1)), false) => "Verified 1 button press.",
             (Self::Window(Some(n)), false) if n > 1 => return format!("Verified {n} button presses."),
@@ -199,6 +199,13 @@ impl Dispatch {
         let status = match pending.reply.try_recv() {
             // Only the window executor can attest to an effect. Losing its
             // channel after enqueue says nothing about how many actions ran.
+            // The selected window has its own reader. Keep WebRTC output
+            // suppressed until that reader retires. Do not enqueue a second
+            // announcement or accept an ordinary Thread's completion here.
+            Ok(Status::WindowReading) if pending.window && !self.reading => Status::Local,
+            Ok(Status::WindowFinished) if pending.window && self.reading => Status::Spoken,
+            Ok(Status::WindowReading | Status::WindowFinished) if pending.window => Status::Window(None),
+            Ok(Status::WindowReading | Status::WindowFinished) => Status::Check,
             Ok(value @ (Status::Window(_) | Status::WindowTitle(_) | Status::WindowCovered(_))) if pending.window => value,
             Ok(Status::Window(_) | Status::WindowTitle(_) | Status::WindowCovered(_)) => Status::Check,
             Ok(Status::Replied | Status::Local | Status::Spoken) if pending.window => Status::Window(None),
