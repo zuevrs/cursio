@@ -270,6 +270,7 @@ impl Station {
                     .and_then(|text| serde_json::from_str::<Value>(text).ok());
                 let code = data.as_ref().and_then(|d| d.pointer("/evidence/code")).and_then(Value::as_str);
                 let name = match code {
+                    Some(c @ ("occluded" | "failed")) => c,
                     Some(c @ ("malformed" | "stale" | "bad_request" | "denied" | "paused" | "no_match"
                         | "scope" | "no_lease" | "not_connected" | "ambiguous" | "view_only" | "unsupported"
                         | "wrong_frame" | "missing" | "pending" | "unconfirmed" | "lost" | "busy")) => c,
@@ -666,7 +667,11 @@ pub fn start() -> Option<Arc<Station>> {
     Some(APP.get_or_init(|| station).clone())
 }
 
+mod covered;
+pub use covered::{covered_reply, covered_words};
 mod spoken_press;
+pub use spoken_press::{PressResult, press_result};
+#[cfg(test)]
 pub use spoken_press::voice_press;
 
 /// The realtime agent may hand off a request, never a program to run.
@@ -691,14 +696,21 @@ pub(crate) fn window_handoff(thread: &str, mark: &str, words: &str, cancelled: A
     if grant.authority != crate::screen::attended::Authority::Do
         || grant.paused || grant.scope != crate::screen::attended::Scope::Window
         || crate::screen::attended_agent::mcp::mark_of(&grant.id) != mark { return None }
-    live.controller().follow_window_goal(thread, mark, words, cancelled.clone(), adviser, |args| {
-        if cancelled.load(Ordering::Acquire) || !selected().is_some_and(|facts| Arc::ptr_eq(&facts, &known))
-            || !active().is_some_and(|(_, current)| current == serial)
-            || !live.controller().lease_facts(thread).is_some_and(|now| now.id == grant.id && !now.paused) {
-            return closed();
-        }
+    let current = || {
+        !cancelled.load(Ordering::Acquire)
+            && selected().is_some_and(|facts| Arc::ptr_eq(&facts, &known))
+            && active().is_some_and(|(_, current)| current == serial)
+            && live.controller().lease_facts(thread).is_some_and(|now| now.id == grant.id && !now.paused)
+    };
+    let reply = live.controller().follow_window_goal(thread, mark, words, cancelled.clone(), adviser, |args| {
+        if !current() { return closed() }
         Station::measured(args, || live.call(thread, args))
-    })
+    });
+    // The failed dispatch can outlive the pane that asked. Keep its reason scoped to that call.
+    if matches!(reply, Some(crate::screen::attended::SpokenResult::Covered(_))) && !current() {
+        return None;
+    }
+    reply
 }
 
 

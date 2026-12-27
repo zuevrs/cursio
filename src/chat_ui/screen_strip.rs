@@ -168,6 +168,9 @@ pub(super) fn turned_words(turned: &share::Turned, scope: &share::Scope) -> Stri
 
 /// What the strip says: who sees what, and whether it stands still. What the last press was turned away for comes first, until the person presses something else.
 pub(super) fn head_words(live: &share::Live) -> String {
+    if live.covered && live.paused.is_none() && live.turned.is_none() {
+        return tr!("Uncover the button and ask in the Thread").to_string();
+    }
     if let Some(turned) = &live.turned {
         return turned_words(turned, &live.scope);
     }
@@ -234,7 +237,7 @@ impl Render for Strip {
                 .child(div().flex_1().min_w_0().flex().flex_col().text_size(px(12.0)).line_height(px(15.0))
                     .child(div().truncate().text_color(theme.text).child(SharedString::from(subject)))
                     .child(div().truncate().text_color(if paused { theme.warn } else { theme.text_dim })
-                        .child(SharedString::from(if paused || live.turned.is_some() { format!("{status} · {mode}") } else { mode.to_string() })))),
+                        .child(SharedString::from(if paused || live.turned.is_some() || live.covered { format!("{status} · {mode}") } else { mode.to_string() })))),
             || "screen-strip-drag".to_string(),
         );
         let mic_words = if listening { tr!("Turn the microphone off") } else { tr!("Speak to the agent") }.to_string();

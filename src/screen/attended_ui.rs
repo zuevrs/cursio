@@ -318,6 +318,8 @@ pub struct Live {
     pub handed: bool,
     /// What the last press of the person was turned away for, where it was (`Event::Turned`).
     pub turned: Option<Turned>,
+    /// Feedback only. Never change keyboard ownership or microphone authority.
+    pub covered: bool,
 }
 
 impl Live {
@@ -405,6 +407,7 @@ pub enum Event {
     Handed(bool),
     /// A press of the person was turned away, and why. Added at the end.
     Turned(Turned),
+    Covered,
     /// The outline of the question with this number is taken off, because the window it was drawn over is somewhere else now: the question stays, is answered as it was, and is not asked again. Added at the end.
     Unringed(u64),
 }
@@ -983,7 +986,7 @@ impl Ui {
         match (event, &self.step) {
             (Event::Granted { frame }, Step::Starting(preview)) => {
                 let agent = preview.recipient.agent.clone();
-                let live = Live { agent, scope: preview.scope.clone(), reach: preview.reach, frame, paused: None, listening: false, marking: None, asking: None, handed: false, turned: None };
+                let live = Live { agent, scope: preview.scope.clone(), reach: preview.reach, frame, paused: None, listening: false, marking: None, asking: None, handed: false, turned: None, covered: false };
                 self.forget_seen();
                 self.set(Step::Live(live));
             }
@@ -1011,6 +1014,7 @@ impl Ui {
             (Event::Paused(why), Step::Live(_)) => {
                 self.flush();
                 self.with_live(|live| {
+                    live.covered = false;
                     live.paused = Some(why);
                     live.turned = None;
                 });
@@ -1030,7 +1034,7 @@ impl Ui {
                 // The right to work, or to look alone, is a new lease: what the old one showed, the ring over it and a yes that was given under it are not carried over, and the agent looks again.
                 self.forget_seen();
                 self.flush();
-                self.with_live(|live| live.reach = reach);
+                self.with_live(|live| { live.reach = reach; live.covered = false; });
             }
             (Event::Marked(highlight), Step::Live(live)) if live.paused.is_none() => {
                 self.point_area = PointArea::Standard;
@@ -1076,6 +1080,9 @@ impl Ui {
                 self.seen = Some(frame);
                 self.touch();
             }
+            (Event::Covered, Step::Live(live)) if live.paused.is_none() && live.reach == Reach::Work && !live.covered => {
+                self.with_live(|live| live.covered = true);
+            }
             (Event::Worked(done), Step::Live(live)) if live.paused.is_none() => {
                 self.steps_done = self.steps_done.saturating_add(1);
                 self.done = Some(done);
@@ -1084,7 +1091,7 @@ impl Ui {
                     pinned.stage = Stage::Taken;
                     pinned.mark.doing = false;
                 }
-                self.with_live(|live| live.marking = None);
+                self.with_live(|live| { live.marking = None; live.covered = false; });
             }
             (Event::Asks(ask), Step::Live(live)) if live.paused.is_none() => {
                 self.next_ask = self.next_ask.max(ask.id + 1);

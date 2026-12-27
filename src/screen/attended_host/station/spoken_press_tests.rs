@@ -187,7 +187,7 @@ fn a_window_that_is_another_by_the_time_it_is_looked_at_is_not_pressed_and_not_f
 #[test]
 fn a_press_that_the_platform_refuses_as_covered_is_told_as_refused_and_is_never_asked_again() {
     let (app, mark) = working(covered());
-    assert_eq!(voice_press(THREAD, &mark, TITLE, &free()), Some(false), "another window is over the button");
+    assert!(press_result(THREAD, &mark, TITLE, &free()).is_err());
     assert_eq!(app.acts_made().len(), 1, "the platform was asked once");
     assert_eq!(voice_press(THREAD, &mark, TITLE, &free()), Some(false), "the same words again do not press: the person asks the agent again");
     assert_eq!(app.acts_made().len(), 1, "and the platform was not asked a second time");
@@ -273,4 +273,87 @@ fn what_a_press_came_to_is_told_by_what_was_proved_and_by_whether_it_was_sent() 
     assert_eq!(outcome(&json!({ "ok": false, "reason": "no" }), true), None, "a refusal with no word of why is not told apart from the rest");
     assert_eq!(outcome(&json!("not an answer"), true), None, "what is not an answer, after the window was asked, is not told");
     assert_eq!(outcome(&json!("not an answer"), false), Some(false), "and before it was asked, nothing was pressed");
+}
+
+#[test]
+fn coverage_requires_a_dispatched_unsent_refusal_under_the_original_grant() {
+    let (app, mark) = working(covered());
+    let ask = |owner: &str, lease: &str| press_result(owner, lease, TITLE, &free());
+    assert_eq!(ask("elsewhere", &mark), Ok(Some(false)));
+    assert_eq!(ask(THREAD, &format!("{mark}-old")), Ok(Some(false)));
+    assert!(app.acts_made().is_empty());
+    assert!(ask(THREAD, &mark).is_err());
+    assert_eq!(app.acts_made().len(), 1);
+    app.agent_is_told_but_not_settled(THREAD, "codex");
+    assert_eq!(ask(THREAD, &mark), Ok(Some(false)));
+    app.settle();
+    assert_eq!(app.acts_made().len(), 1);
+}
+
+#[test]
+fn the_reason_is_never_read_from_platform_prose_or_an_uncertain_dispatch() {
+    use super::spoken_press::result;
+    let mut reply = json!({"ok":false, "reason":"occluded", "evidence":{"code":"failed"}});
+    assert_eq!(result(&reply, true), Ok(Some(false)));
+    reply["evidence"]["code"] = json!(Code::Occluded.word());
+    assert_eq!(result(&reply, false), Ok(Some(false)));
+    reply["evidence"]["sent"] = json!(true);
+    assert_eq!(result(&reply, true), Ok(None));
+    reply["evidence"]["sent"] = json!(false);
+    reply["evidence"]["result"] = json!({"status":"changed"});
+    assert_eq!(result(&reply, true), Ok(None));
+    reply["ok"] = json!(true);
+    assert_eq!(result(&reply, true), Ok(None));
+}
+
+#[test]
+fn a_window_handoff_stops_at_coverage_and_never_follows_a_new_lease() {
+    use crate::screen::attended::SpokenResult;
+    let (app, mark) = working(covered());
+    let ask = |cancelled| window_handoff(THREAD, &mark, &format!("Press button {TITLE}"), Arc::new(AtomicBool::new(cancelled)));
+    assert!(ask(true).is_none());
+    assert!(app.acts_made().is_empty());
+    assert_eq!(ask(false), Some(SpokenResult::Covered(0)));
+    assert_eq!(app.acts_made().len(), 1);
+    app.stop();
+    assert!(ask(false).is_none());
+    app.go(THREAD);
+    app.press(ui::Intent::Access(ui::Reach::Work));
+    assert_ne!(app.mark(THREAD).as_deref(), Some(mark.as_str()));
+    assert!(ask(false).is_none());
+    assert_eq!(app.acts_made().len(), 1);
+}
+
+#[test]
+fn the_tool_reports_coverage_and_does_not_repeat_a_failed_dispatch() {
+    let (app, _) = working(covered());
+    assert!(app.lists_the_tool());
+    let ask = || app.calls(json!({ "op": "act", "button": TITLE }));
+    let (reply, failed) = ask();
+    assert!(failed && reply["ok"] == false);
+    assert_eq!(reply["evidence"]["code"], Code::Occluded.word());
+    assert_eq!(app.acts_made().len(), 1);
+    assert!(ask().1);
+    assert_eq!(app.acts_made().len(), 1);
+}
+
+#[test]
+fn the_handoff_preserves_the_verified_prefix_and_drops_the_unreached_tail() {
+    use crate::screen::attended::SpokenResult;
+    let changed = AtomicBool::new(false);
+    let machine = showing(move |request, answer| {
+        if request["op"] == "preview" && changed.load(Ordering::Acquire) {
+            answer["tree"] = json!(OUTLINE.replace(TITLE, "Outline"));
+            answer["evidence"]["frame"] = json!("f2.0");
+            answer["evidence"]["element"]["label"] = json!("Outline");
+        }
+        if request["op"] == "act" && changed.swap(true, Ordering::AcqRel) {
+            *answer = json!({"ok":false, "evidence":{"state":"running", "code":"occluded"}});
+        }
+    });
+    let (app, mark) = working(machine);
+    let words = format!("Press button {TITLE} then press button Outline then press button Zoom");
+    let result = window_handoff(THREAD, &mark, &words, Arc::new(free()));
+    assert_eq!(result, Some(SpokenResult::Covered(1)));
+    assert_eq!(app.acts_made().len(), 2);
 }

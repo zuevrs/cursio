@@ -6,7 +6,7 @@ use crate::screen::attended_ui as share;
 use crate::summon::Frame;
 
 fn live(scope: share::Scope, reach: share::Reach) -> share::Live {
-    share::Live { agent: "Codex".into(), scope, reach, frame: None, paused: None, listening: false, marking: None, asking: None, handed: false, turned: None }
+    share::Live { agent: "Codex".into(), scope, reach, frame: None, paused: None, listening: false, marking: None, asking: None, handed: false, turned: None, covered: false }
 }
 
 fn window() -> share::Scope {

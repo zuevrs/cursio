@@ -310,7 +310,7 @@ impl ChatView {
         let mut access = access_of(voice);
         let reason = share::with(|ui| {
             let live = ui.live()?;
-            (ui.is_of(&owner) && (live.paused.is_some() || live.turned.is_some()))
+            (ui.is_of(&owner) && (live.paused.is_some() || live.turned.is_some() || live.covered))
                 .then(|| super::screen_strip::head_words(live))
         });
         if let Some(words) = &reason {

@@ -150,11 +150,10 @@ fn not_open() -> Refusal {
 /// agent's to offer in place of the one that the person named.
 const PRESS_REFUSED: &str = "a press was refused and nothing was pressed: do not try it again, in another way or on another element; tell the person in the Thread what was refused, and wait for them to ask again";
 
-/// Whether the platform's answer to a press says that it declined, and would again: the element is covered by another window, is off the screen or cannot be pressed, which the platform's link
-/// tells as `failed` (`link::mac::code_of`), or the window holds something that is protected. What says only to look again (`Stale`), to wait (`Paused`, `NeedsApproval`) or that the window is gone is
-/// not: the agent mends those and goes on.
+/// The platform declined, for example because the element was covered, protected or disabled.
+/// A stale screen or pending approval is handled separately.
 fn declines_a_press(code: Option<Code>) -> bool {
-    matches!(code.unwrap_or(Code::Failed), Code::Failed | Code::Protected)
+    matches!(code.unwrap_or(Code::Failed), Code::Failed | Code::Protected | Code::Occluded)
 }
 
 impl Controller {
@@ -1027,6 +1026,9 @@ impl Controller {
         }
         match self.reconcile(&lease, &done, matches!(intent, Intent::Work(_))) {
             Ok(()) => {
+                if !done.ok && done.code == Some(Code::Occluded) && matches!(intent, Intent::Work(Action::Click)) {
+                    step.covered();
+                }
                 // A step that was done is looked at once more, so that the agent is told what it came to and not only that it was sent. A lease that lapsed while the
                 // step was under way leaves nothing to look under, and is told as that: nothing is kept of the step, and no word of success is given for it.
                 let after = if source != WorkSource::Replay && done.ok && matches!(intent, Intent::Work(_)) {

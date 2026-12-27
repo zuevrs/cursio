@@ -37,6 +37,7 @@ impl Drop for PinnedTurn {
 pub(crate) enum SpokenResult {
     Pressed(u8),
     NeedsTitle(u8),
+    Covered(u8),
 }
 
 impl Controller {
@@ -125,7 +126,11 @@ impl Controller {
             // The adapter performs its own lookup and approval. A tool envelope,
             // a model reply, or even a dispatched click is not a receipt.
             let reply = call(&json!({"op":"act","button":label}));
-            if cancelled.load(std::sync::atomic::Ordering::Acquire) || reply["isError"] != false { return None }
+            if cancelled.load(std::sync::atomic::Ordering::Acquire) { return None }
+            if let Some(prefix) = turn.covered_after() {
+                return (prefix == index).then_some(SpokenResult::Covered(prefix as u8));
+            }
+            if reply["isError"] != false { return None }
             if turn.report().is_some() { return Some(SpokenResult::Pressed((index + 1) as u8)) }
             observed_change(&reply)?;
         }
@@ -294,6 +299,18 @@ impl SpokenStep<'_> {
 
     pub(super) fn keep(&mut self) {
         self.failed = false;
+    }
+
+    pub(super) fn covered(&self) {
+        let Some(id) = &self.id else { return };
+        let now = self.controller.now();
+        let mut desk = self.controller.desk.locked();
+        desk.expire(now);
+        let epoch = desk.epoch;
+        if !desk.lease.as_ref().is_some_and(|lease| lease.thread == self.thread && lease.pause.is_none()) { return }
+        if let Some(plan) = desk.delegated.get_mut(self.thread).filter(|plan| Arc::ptr_eq(id, plan.identity())) {
+            plan.covered(epoch);
+        }
     }
 
     pub(super) fn retire(&self) {

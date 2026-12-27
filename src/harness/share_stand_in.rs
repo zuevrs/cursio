@@ -256,6 +256,7 @@ fn event_of(words: &[String]) -> Result<share::Event, String> {
                 doing: words.get(8).is_some_and(|last| last == "doing"),
             },
         },
+        "covered" => share::Event::Covered,
         "worked" => share::Event::Worked(share::Done {
             label: word(words, 1, "the name of the element")?.to_string(),
             action: word(words, 2, "the action")?.to_string(),

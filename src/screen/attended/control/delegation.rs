@@ -19,11 +19,13 @@ pub(crate) struct Delegation {
     advising: bool,
     reviewed: Option<(String, std::thread::ThreadId)>,
     receipt: Arc<AtomicUsize>,
+    covered: Arc<std::sync::OnceLock<usize>>,
 }
 
 pub(crate) struct DelegatedTurn {
     closed: Arc<AtomicBool>,
     receipt: Arc<AtomicUsize>,
+    covered: Arc<std::sync::OnceLock<usize>>,
     russian: bool,
 }
 
@@ -32,8 +34,15 @@ impl DelegatedTurn {
         Arc::ptr_eq(&self.closed, id)
     }
 
+    pub(super) fn covered_after(&self) -> Option<usize> {
+        self.covered.get().copied()
+    }
+
     /// Report presses only. A changed control cannot prove a broader business outcome.
     pub(crate) fn report(&self) -> Option<String> {
+        if let Some(n) = self.covered_after() {
+            return Some(crate::screen::attended_host::station::covered_reply(n, self.russian));
+        }
         let n = self.receipt.load(Ordering::Acquire);
         match (n, self.russian) {
             (0, _) => None,
@@ -56,10 +65,11 @@ impl Delegation {
         let closed = Arc::new(AtomicBool::new(false));
         let receipt = Arc::new(AtomicUsize::new(0));
         let russian = words.contains(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'Ё' | 'ё'));
-        let turn = DelegatedTurn { closed: closed.clone(), receipt: receipt.clone(), russian };
+        let covered = Arc::new(std::sync::OnceLock::new());
+        let turn = DelegatedTurn { closed: closed.clone(), receipt: receipt.clone(), covered: covered.clone(), russian };
         let remaining = orders(words).unwrap_or_default();
         let mentions = if remaining.is_empty() { Mentions::from_request(words) } else { None };
-        (Self { epoch, cancelled, closed, remaining, mentions, sent: 0, observed: 0, refused: false, advising: false, reviewed: None, receipt }, turn)
+        (Self { epoch, cancelled, closed, remaining, mentions, sent: 0, observed: 0, refused: false, advising: false, reviewed: None, receipt, covered }, turn)
     }
 
     fn live(&self, epoch: u64) -> bool {
@@ -157,6 +167,14 @@ impl Delegation {
     }
 
     pub(super) fn dispatched(&self) -> usize { self.sent }
+
+    // Only the controller can attest that this exact dispatch was blocked.
+    pub(super) fn covered(&mut self, epoch: u64) {
+        if self.live(epoch) && !self.refused && self.sent == self.observed + 1 {
+            self.refuse();
+            let _ = self.covered.set(self.observed);
+        }
+    }
 
     pub(crate) fn refuse(&mut self) {
         // A refusal is never an exhausted list, even if a late result arrives.

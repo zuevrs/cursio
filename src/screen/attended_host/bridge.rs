@@ -287,6 +287,10 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
             asks.ring = None;
             strip.apply(ui::Event::Unmarked);
         }
+        Heard::Refused { op: attended::Op::Act, code: Code::Occluded, .. } => {
+            // Feedback only. Focus, pending approvals and the lease belong to the controller.
+            strip.apply(ui::Event::Covered);
+        }
         Heard::Looked { .. } | Heard::Refused { .. } => {}
     }
 }

@@ -21,6 +21,7 @@ use std::sync::atomic::AtomicBool;
 
 // What the strip does with a ring that an earlier point left, when the controller refuses the request that follows it.
 mod stale;
+mod covered;
 // What a refusal of a screen that is not the ring's does to the ring, in the order that a late word can come in.
 mod moved;
 // What the strip draws for the window, and takes off, when the window is seen elsewhere than it stood, whoever moved it.

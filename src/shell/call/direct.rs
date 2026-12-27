@@ -178,10 +178,12 @@ impl Tasks {
                     let reply = match result {
                         Some(SpokenResult::Pressed(n)) => Status::Window(Some(n)),
                         Some(SpokenResult::NeedsTitle(n)) => Status::WindowTitle(n),
+                        Some(SpokenResult::Covered(n)) => Status::WindowCovered(n),
                         None => Status::Window(None),
                     };
                     if crate::codex_bridge::subscription::assignment::tracing() {
                         match result {
+                            Some(SpokenResult::Covered(n)) => println!("Window occluded after {n}"),
                             Some(SpokenResult::NeedsTitle(n)) => println!("Window needs title after {n}"),
                             Some(SpokenResult::Pressed(n)) => println!("Window verified {n}"),
                             None => println!("Window unconfirmed"),
@@ -597,8 +599,8 @@ impl Shell {
                         used: Vec::new(),
                         parse: crate::voice::turns::exact_order,
                         apply: Box::new(move |title, stop| {
-                            if !WindowCall::granted(&owner, call, key) { return None }
-                            station::voice_press(&owner, &mark, title, stop)
+                            if !WindowCall::granted(&owner, call, key) { return Ok(None) }
+                            station::press_result(&owner, &mark, title, stop)
                         }),
                     };
                     if let Some(channel) = direct.channel.as_ref() {

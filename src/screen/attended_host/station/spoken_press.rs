@@ -5,28 +5,46 @@
 //! needs one, the platform's refusal of a button that is covered or protected. What the person said is the title and nothing else, and nothing here gives the right to work, goes on for the person,
 //! picks a button that the title does not name, or asks the agent to try again.
 //!
-//! It is sent once. Whoever asks is told one of three things: `Some(true)` only where the window was seen to change after the press, `Some(false)` where the press was refused or taken back and nothing was
-//! pressed, and `None` where it was sent and nothing proves what it did, or what came back cannot be told. Nothing is asked again after a press went out, whatever it came to.
+//! One dispatch at most. Keep a verified effect, a refusal before delivery and an unknown effect distinct.
+//! Coverage is a specific refusal for which the caller can offer a recovery step.
 
 use super::*;
 use crate::screen::attended_agent::mcp;
 use std::cell::Cell;
 
-/// One press for the person's words, for the Thread that heard them, under the yes that carries `lease_mark` (the mark that the wait for the tool gave with the words: `tool_wait_of`), of the one
-/// button that `title` names. It is made on the thread that calls it, which waits for the window, so it is called off the interface thread. `cancelled` is read before anything is done and once more
-/// right before the press is asked for: a stop, a Thread that is no longer the one in front or another agent in it, or the words taken back, set it, and what is set after that is too late to take back.
-///
-/// `Some(true)` is a press that was made and that the window was seen to change after. `Some(false)` is a press that was refused, or taken back, with nothing pressed: no yes under that mark, a Thread
-/// that is not the one in front or has no task of the person's Go, a lease that is held back or is not for work, a title that names no button or more than one or a protected one, a window that is covered,
-/// a step that waits for the person's own yes, another press in the making, or a station that this computer does not have. `None` is a press that went out and is not proved, or what the window said of it is
-/// not what a refusal or a step says.
-// The voice call is joined to this by the other half of the contract; until it is, nothing in the program calls it.
-#[allow(dead_code)]
+/// Keep the reason local to this dispatch. An unverified press is never a definite refusal.
+pub type PressResult = Result<Option<bool>, Covered>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Covered;
+
+// The original three-state view is still exercised by the dispatch and lease tests.
+#[cfg(test)]
 pub fn voice_press(thread: &str, lease_mark: &str, title: &str, cancelled: &AtomicBool) -> Option<bool> {
+    press_result(thread, lease_mark, title, cancelled).unwrap_or(Some(false))
+}
+
+/// Resolve one exact title under the original voice grant, off the UI thread.
+/// Only a verified change is success. A dispatch with no proof stays unknown.
+pub fn press_result(thread: &str, lease_mark: &str, title: &str, cancelled: &AtomicBool) -> PressResult {
     match station_for_the_wait() {
         Some(station) => station.press_by_voice(thread, lease_mark, title, cancelled),
-        None => Some(false),
+        None => Ok(Some(false)),
     }
+}
+
+pub(super) fn result(answer: &Value, sent: bool) -> PressResult {
+    let facts = &answer["evidence"];
+    if sent && facts["code"] == Code::Occluded.word() {
+        // A contradictory receipt is never proof of either a click or a safe refusal.
+        if answer["ok"] != false || facts.get("sent").is_some_and(|value| value.as_bool() != Some(false))
+            || facts.get("result").is_some()
+        {
+            return Ok(None);
+        }
+        return Err(Covered);
+    }
+    Ok(outcome(answer, sent))
 }
 
 /// What the answer to a spoken press comes to for whoever asked for it. `sent` is whether the press was asked of the window at all, which only the host knows: the answer does not say it of a refusal that
@@ -62,30 +80,30 @@ impl Drop for Pressing<'_> {
 }
 
 impl Station {
-    /// `voice_press` for this station. Everything it is begun under is read once and pinned: the Thread in front with its agent and its person, the task that the Go made, and the one lease whose
+    /// `press_result` for this station. Everything it is begun under is read once and pinned: the Thread in front with its agent and its person, the task that the Go made, and the one lease whose
     /// mark the words were heard under. The window is then looked at and pressed under that lease alone (`Live::press_named`), and what it was begun under is read once more right before the press.
-    fn press_by_voice(&self, thread: &str, mark: &str, title: &str, cancelled: &AtomicBool) -> Option<bool> {
+    fn press_by_voice(&self, thread: &str, mark: &str, title: &str, cancelled: &AtomicBool) -> PressResult {
         if cancelled.load(Ordering::SeqCst) {
-            return Some(false);
+            return Ok(Some(false));
         }
         // One at a time: words that come while a press is being carried out may be the same words heard twice, and are refused and not queued behind it.
         if self.pressing.swap(true, Ordering::SeqCst) {
-            return Some(false);
+            return Ok(Some(false));
         }
         let _pressing = Pressing(&self.pressing);
         let known = {
             let seen = self.seen.locked();
             if seen.selected.as_deref() != Some(thread) {
-                return Some(false);
+                return Ok(Some(false));
             }
             seen.threads.get(thread).filter(|facts| facts.a_person_is_at_it).cloned()
         };
-        let Some(known) = known else { return Some(false) };
+        let Some(known) = known else { return Ok(Some(false)) };
         // The task is the Go that the window said of the Thread when it was pressed, for that Thread and that agent: a task of another Thread, or of an agent that was switched since, is nobody's here.
         let task = self.task.locked().as_ref().filter(|task| task.thread == thread && task.blocks.load(Ordering::SeqCst) == 0 && Arc::ptr_eq(&task.facts, &known)).map(|task| (task.live.clone(), task.serial));
-        let Some((live, serial)) = task else { return Some(false) };
+        let Some((live, serial)) = task else { return Ok(Some(false)) };
         // The words were heard under one yes. The lease that the Thread holds now is that one or it is not, and where it is not nothing is bound in its place.
-        let Some(lease) = live.controller().lease_facts(thread).map(|facts| facts.id).filter(|id| mcp::mark_of(id) == mark) else { return Some(false) };
+        let Some(lease) = live.controller().lease_facts(thread).map(|facts| facts.id).filter(|id| mcp::mark_of(id) == mark) else { return Ok(Some(false)) };
         let sent = Cell::new(false);
         let go_on = || {
             let wanted = !cancelled.load(Ordering::SeqCst) && self.is_still(thread, serial, &known, &live, &lease);
@@ -93,7 +111,11 @@ impl Station {
             wanted
         };
         let answer = live.press_named(thread, &lease, title, &go_on);
-        outcome(&answer, sent.get())
+        let reply = result(&answer, sent.get());
+        if reply.is_err() && (cancelled.load(Ordering::SeqCst) || !self.is_still(thread, serial, &known, &live, &lease)) {
+            return Ok(Some(false));
+        }
+        reply
     }
 
     /// Whether what a press was begun under is the same right before it is sent: the Thread is still in front with what the window said of it, its task is the one that the press began under, and its

@@ -26,7 +26,7 @@ pub(crate) struct WindowPress {
     pub task: Option<mpsc::SyncSender<assignment::Request>>,
     pub parse: fn(&str) -> Option<String>,
     pub used: Vec<String>,
-    pub apply: Box<dyn FnMut(&str, &AtomicBool) -> Option<bool> + Send>,
+    pub apply: Box<dyn FnMut(&str, &AtomicBool) -> crate::screen::attended_host::station::PressResult + Send>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -601,8 +601,9 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
     if action.used.contains(&key) { return None }
     action.used.push(key);
     let answer = (action.apply)(&title, stop);
-    if answer != Some(true) { *press = None; }
+    if answer != Ok(Some(true)) { *press = None; }
     if stop.load(Ordering::Acquire) { return None }
+    let Ok(answer) = answer else { return Some(crate::screen::attended_host::station::covered_words(russian)) };
     Some(match (answer, russian) {
         (Some(true), true) => "Кнопка нажата.",
         (Some(false), true) => "Кнопка не нажата.",
@@ -1188,7 +1189,7 @@ mod tests {
             parse: |words| (words == "Нажми кнопку Лимон.").then(|| "Лимон".into()),
             apply: Box::new(|title, _| {
                 assert_eq!(title, "Лимон");
-                None
+                Ok(None)
             }),
         });
         let stop = AtomicBool::new(false);
@@ -1289,7 +1290,7 @@ mod tests {
         let mut press = Some(WindowPress {
             used: Vec::new(), task: None,
             parse: |s| s.strip_prefix("Press button ").map(str::to_owned),
-            apply: Box::new(|title, _| Some(title == "Lime")),
+            apply: Box::new(|title, _| Ok(Some(title == "Lime"))),
         });
         let mut say = |name| window_result(&json!({"method":"thread/realtime/transcript/done",
             "params":{"threadId":"t","role":"user","text":format!("Press button {name}")}}), "t", &mut press, &stop);

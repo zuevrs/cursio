@@ -432,12 +432,14 @@ pub enum Code {
     Budget,
     /// Cursio's own window is never worked from here.
     OwnWindow,
+    /// No visible place to press. The platform stopped before dispatch.
+    Occluded,
     /// The adapter tried and could not, or said something that was not understood.
     Failed,
 }
 
 impl Code {
-    pub const ALL: [Code; 24] = [
+    pub const ALL: [Code; 25] = [
         Code::BadRequest,
         Code::NotConnected,
         Code::NoLease,
@@ -461,6 +463,7 @@ impl Code {
         Code::Coordinates,
         Code::Budget,
         Code::OwnWindow,
+        Code::Occluded,
         Code::Failed,
     ];
 
@@ -490,6 +493,7 @@ impl Code {
             Code::Coordinates => "coordinates",
             Code::Budget => "budget",
             Code::OwnWindow => "own_window",
+            Code::Occluded => "occluded",
             Code::Failed => "failed",
         }
     }

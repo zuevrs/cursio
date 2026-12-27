@@ -104,12 +104,15 @@ impl Next {
             let action = press.as_mut()?;
             action.used.push(key(name));
             (action.apply)(name, stop)
-        } else { Some(false) };
+        } else { Ok(Some(false)) };
         let ru = step.plan.ru;
         let total = step.plan.labels.len();
-        if result != Some(true) {
+        if result != Ok(Some(true)) {
             *press = None;
             let count = step.completed;
+            let Ok(result) = result else {
+                return Some(crate::screen::attended_host::station::covered_reply(count, ru));
+            };
             return Some(match (result, ru) {
                 (Some(_), true) => format!("Нажато кнопок: {count} из {total}. Дальше остановился."),
                 (Some(_), false) => format!("Stopped after {count} of {total} presses."),
@@ -146,11 +149,12 @@ pub(super) fn begin(line: &str, press: &mut Option<WindowPress>, stop: &AtomicBo
     // explicit order can still name a control we never reached.
     action.used.push(key(&plan.labels[0]));
     let result = (action.apply)(&plan.labels[0], stop);
-    if result == Some(true) {
+    if result == Ok(Some(true)) {
         *next = Some(Next { at: Instant::now(), plan, completed: 1 });
         return Some(None)
     }
     *press = None;
+    let Ok(result) = result else { return Some(Some(crate::screen::attended_host::station::covered_words(plan.ru))) };
     Some(Some(match (result,plan.ru) {
         (Some(false),true) => "Первую кнопку нажать не удалось.",
         (Some(false),false) => "Could not press the first button.",
@@ -165,7 +169,7 @@ mod tests {
     fn action() -> Option<WindowPress> {
         Some(WindowPress { used: vec![], task: None,
             parse: |s| s.strip_prefix("нажми кнопку ").filter(|s| matches!(*s,"лимон"|"яблоко")).map(String::from),
-            apply: Box::new(|_,_| Some(true)) })
+            apply: Box::new(|_,_| Ok(Some(true))) })
     }
 
     #[test]
@@ -175,7 +179,7 @@ mod tests {
         let mut press = Some(WindowPress {
             used: vec![], task: None,
             parse: |s| s.strip_prefix("press button ").map(str::to_owned),
-            apply: Box::new(move |name, _| { sent.send(name.to_owned()).unwrap(); Some(true) }),
+            apply: Box::new(move |name, _| { sent.send(name.to_owned()).unwrap(); Ok(Some(true)) }),
         });
         let mut next = None;
         let line = "Press button Delta then button Maple";
@@ -203,7 +207,7 @@ mod tests {
         let (record, clicks) = mpsc::channel();
         let parse = crate::voice::turns::exact_order;
         let mut press = Some(WindowPress { used: vec![], task: Some(send), parse,
-            apply: Box::new(move |name, _| { record.send(name.to_owned()).unwrap(); Some(true) }) });
+            apply: Box::new(move |name, _| { record.send(name.to_owned()).unwrap(); Ok(Some(true)) }) });
         let mut dispatch = assignment::Dispatch::default();
         let mut next = None;
         let stop = AtomicBool::new(false);
@@ -242,7 +246,7 @@ mod tests {
             let (send, received) = mpsc::sync_channel(1);
             let (record, clicks) = mpsc::channel();
             let mut press = Some(WindowPress { used: vec![], task: Some(send), parse,
-                apply: Box::new(move |name, _| { record.send(name.to_owned()).unwrap(); Some(name == "лимон" || accepted) }) });
+                apply: Box::new(move |name, _| { record.send(name.to_owned()).unwrap(); Ok(Some(name == "лимон" || accepted)) }) });
             let mut dispatch = assignment::Dispatch::default();
             let mut next = None;
             assert!(route_order(line, "thread", &mut press, &stop, &mut next, &mut dispatch, true).is_none());
@@ -277,7 +281,7 @@ mod tests {
         assert_eq!(begin(line,&mut press,&stop,&mut next),Some(None));
         assert!(next.is_none());
         let mut press = action();
-        press.as_mut().unwrap().apply = Box::new(|_,_| None);
+        press.as_mut().unwrap().apply = Box::new(|_,_| Ok(None));
         assert!(begin(line,&mut press,&stop,&mut next).unwrap().is_some());
         assert!(press.is_none() && next.is_none());
     }
@@ -292,7 +296,7 @@ mod tests {
             for boundary in 1..=count {
                 let (sent, seen) = mpsc::channel();
                 let mut press = Some(WindowPress { used: vec![], task: None, parse: crate::voice::turns::exact_order,
-                    apply: Box::new(move |name, _| { sent.send(name.to_owned()).unwrap(); Some(true) }) });
+                    apply: Box::new(move |name, _| { sent.send(name.to_owned()).unwrap(); Ok(Some(true)) }) });
                 let mut next = None;
                 for extra in [" then button", " then never press button Discard", " then button Stop if safe"] {
                     assert!(begin(&format!("{order}{extra}"), &mut press, &stop, &mut next).is_none());

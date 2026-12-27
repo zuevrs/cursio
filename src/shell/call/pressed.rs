@@ -22,7 +22,7 @@ struct Done {
     /// The flag that the conversation sets when it gives the press up: what comes of it is then let go of.
     cancelled: Arc<AtomicBool>,
     /// Some(true) where the host proved the press, Some(false) where it refused it, None where it could not tell.
-    outcome: Option<bool>,
+    outcome: crate::screen::attended_host::station::PressResult,
 }
 
 /// A press that was handed to the host and has not come back yet.
@@ -96,18 +96,18 @@ fn apart(ask: Ask) -> bool {
 /// The host is asked to press `press.title` in the window of `thread` that the lease of `press.mark` lent. It answers when it has proved the press, refused it, or could not tell, and stops where the flag says
 /// that the press was given up.
 #[cfg(not(test))]
-fn by_the_host(thread: &str, press: &Press) -> Option<bool> {
-    crate::screen::attended_host::station::voice_press(thread, &press.mark, &press.title, &press.cancelled)
+fn by_the_host(thread: &str, press: &Press) -> crate::screen::attended_host::station::PressResult {
+    crate::screen::attended_host::station::press_result(thread, &press.mark, &press.title, &press.cancelled)
 }
 
 #[cfg(test)]
-fn by_the_host(_thread: &str, _press: &Press) -> Option<bool> {
-    stand_in::answer()
+fn by_the_host(_thread: &str, _press: &Press) -> crate::screen::attended_host::station::PressResult {
+    Ok(stand_in::answer())
 }
 
 /// The press goes to the host on a thread of its own. A thread that cannot be started comes to a press that was not made: it was not handed to the host, and it is not handed to anyone else.
 fn dispatch(sink: &Sink, thread: String, turn: TurnId, press: Press) {
-    let refused = Done { turn, title: press.title.clone(), cancelled: press.cancelled.clone(), outcome: Some(false) };
+    let refused = Done { turn, title: press.title.clone(), cancelled: press.cancelled.clone(), outcome: Ok(Some(false)) };
     if !apart(Ask { sink: sink.clone(), thread, turn, press }) {
         sink.finish(refused);
     }
@@ -137,7 +137,7 @@ impl Shell {
                 presses.out.push(Out { turn, title: press.title.clone(), since, cancelled: press.cancelled.clone() });
                 dispatch(&presses.done, thread, turn, press);
             }
-            None => presses.done.finish(Done { turn, title: press.title, cancelled: press.cancelled, outcome: Some(false) }),
+            None => presses.done.finish(Done { turn, title: press.title, cancelled: press.cancelled, outcome: Ok(Some(false)) }),
         }
     }
 
@@ -150,7 +150,11 @@ impl Shell {
         for done in presses.done.take() {
             presses.out.retain(|out| out.turn != done.turn);
             if !done.cancelled.load(Ordering::SeqCst) {
-                told.push((done.turn, words(language, &done.title, done.outcome)));
+                let reply = match done.outcome {
+                    Ok(outcome) => words(language, &done.title, outcome),
+                    Err(_) => crate::i18n::spoken_reply(language, tr_const!("Button out of view. I stopped. Uncover it and ask again in the Thread."), &[]),
+                };
+                told.push((done.turn, reply));
             }
         }
         presses.out.retain(|out| {

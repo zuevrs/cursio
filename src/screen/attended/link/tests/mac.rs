@@ -224,7 +224,7 @@ fn the_mac_says_no_in_its_words_and_the_controller_reads_its_own() {
         ("secret_in_view", "protected"),
         ("no_accessibility", "failed"),
         ("disabled", "failed"),
-        ("occluded", "failed"),
+        ("occluded", "occluded"),
         ("platform", "failed"),
         ("a word the Mac will have next year", "failed"),
     ];
@@ -233,7 +233,11 @@ fn the_mac_says_no_in_its_words_and_the_controller_reads_its_own() {
         let (mac, _) = mac_that_says(refusal);
         let said = mac.handle(&call(act(json!({ "ref": "2" }), json!({ "kind": "click" })), &host(Caller::Agent, true)));
         assert_eq!((said["ok"].clone(), code(&said)), (json!(false), expected), "{mac_code}: {said}");
-        assert_eq!(said["reason"], "in the Mac's words", "the words for a person are the Mac's own");
+        if expected == "occluded" {
+            assert!(said["reason"].as_str().is_some_and(|s| !s.trim().is_empty()));
+        } else {
+            assert_eq!(said["reason"], "in the Mac's words", "the words for a person are the Mac's own");
+        }
     }
 }
 

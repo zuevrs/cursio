@@ -254,7 +254,11 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
         if request.image && request.scope == Scope::Window && matches!(word, "bad_request" | "unknown_key") {
             return no(Code::Failed, "the Mac gives no picture of a window as bytes yet: the tree says what the window shows");
         }
-        return no(code_of(word, request.scope), reason.unwrap_or("the Mac did not do it"));
+        let code = code_of(word, request.scope);
+        if code == Code::Occluded && request.op == Op::Act {
+            return no(code, "The control is out of view. This press was blocked. Uncover it and ask again in the Thread.");
+        }
+        return no(code, reason.unwrap_or("the Mac did not do it"));
     }
     let mut response = Response::yes(reason.unwrap_or_else(|| done_words(request.op)));
     response.window = said("window").map(str::to_string);
@@ -443,6 +447,7 @@ fn code_of(word: &str, scope: Scope) -> Code {
         "window_ambiguous" | "ambiguous" => Code::Ambiguous,
         "own_window" => Code::OwnWindow,
         "stale_frame" | "needs_lookup" | "display_changed" | "tree_mismatch" => Code::Stale,
+        "occluded" => Code::Occluded,
         "no_element" => Code::NotFound,
         "secret_field" | "secret_in_view" => Code::Protected,
         _ => Code::Failed,
