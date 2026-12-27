@@ -297,8 +297,9 @@ impl Dispatcher<'_> {
     }
 
     fn settle_child(&self, op: &Operation, child: Option<Child>, done: &mut Restored) -> Result<(), Fault> {
-        // An interrupted start may already have produced commits. Reattach
-        // only to its own checkout, without replaying the start.
+        // The finder may wait on another executor. Verify the checkout
+        // after that wait, immediately before the conditional write.
+        let gone = child.as_ref().is_some_and(|one| confirmed_gone(&self.finder.find(&self.lookup(op, None, Some(&one.native)))));
         if child.is_some() && !self.can_adopt(op) {
             if op.phase == Phase::Waiting {
                 self.change_once(op, &mut done.unsure, |book, id, now| {
@@ -314,7 +315,6 @@ impl Dispatcher<'_> {
                 // A receipt proves identity, not liveness. If the executor has
                 // already established loss, record both facts in one write.
                 // A window with no pane can only say Unknown.
-                let gone = confirmed_gone(&self.finder.find(&self.lookup(op, None, Some(&child.native))));
                 let adopted = done.adopted.len();
                 let result = self.change_once(op, &mut done.adopted, |book, id, now| {
                     book.started(id, child, now)?;
@@ -407,6 +407,69 @@ mod window_tests {
     use super::super::deliver::Ending;
     use super::super::fakes::Rig;
     use super::super::record::Kind;
+
+    #[test]
+    fn lost_edit_launch_reuses_its_own_thread_even_with_uncommitted_work() {
+        use super::super::dispatch::{Dispatched, awaiting_prompt};
+        use super::super::fakes::{Reply, Standing, commit_repo, trees_of};
+        use super::super::fixtures::edits;
+        use std::{fs, path::Path};
+
+        let rig = Rig::new("recover-checkout");
+        if !commit_repo(&rig.world.root) { return }
+        let id = rig.waiting_as(&edits(&rig.world, "change"));
+        rig.agents.script([Reply::LostAfter("connection closed")]);
+        assert!(rig.dispatcher("initial").dispatch(&id, &rig.here()).is_err());
+        let interrupted = rig.op(&id);
+        let place = interrupted.place.as_ref().unwrap();
+        let worker = Path::new(&place.path);
+        let pending = worker.join("partial");
+        fs::write(&pending, "unfinished").unwrap();
+        fs::write(rig.world.root.join("partial"), "personal").unwrap();
+        use super::super::ports::{Finder, Lookup};
+        struct ExitDuringLookup<'a> {
+            provider: &'a dyn Finder,
+            worker: &'a Path,
+            hidden: &'a Path,
+        }
+        impl Finder for ExitDuringLookup<'_> {
+            fn find(&self, lookup: &Lookup<'_>) -> Found {
+                if lookup.native.is_some() {
+                    fs::rename(self.worker, self.hidden).unwrap();
+                    return Found::Gone;
+                }
+                self.provider.find(lookup)
+            }
+        }
+        let hidden = worker.with_extension("held");
+        let exit = ExitDuringLookup { provider: &rig.agents, worker, hidden: &hidden };
+        let interrupted_run = Dispatcher::new(&rig.world.tasks, &rig.world.people, &rig.agents, &exit, "cut");
+        let first = interrupted_run.restore().unwrap();
+        assert_eq!(first.unsure, vec![id.clone()]);
+        assert!(first.gone.is_empty() && first.adopted.is_empty());
+        assert!(rig.op(&id).child.is_none());
+        fs::rename(&hidden, worker).unwrap();
+        let next = rig.dispatcher("reopen");
+        assert_eq!(next.restore().unwrap().adopted, vec![id.clone()]);
+        let saved = rig.op(&id);
+        let native = saved.child.as_ref().unwrap().native.clone();
+        let accepts = || awaiting_prompt(&saved, &saved.digest, &id.key(saved.attempt), "initial", Some(&native));
+        assert!(accepts());
+        fs::rename(worker, &hidden).unwrap();
+        assert!(!accepts());
+        fs::rename(hidden, worker).unwrap();
+        assert!(accepts());
+        assert_eq!(next.dispatch(&id, &rig.here()).unwrap(), Dispatched::Already { native: native.clone() });
+        rig.agents.set(&native, Standing::Gone);
+        assert_eq!(next.restore().unwrap().gone, vec![id.clone()]);
+        assert!(next.restore().unwrap().gone.is_empty());
+        assert!(next.dispatch(&id, &rig.here()).is_err());
+        assert_eq!(rig.op(&id).place, interrupted.place);
+        assert_eq!(rig.agents.seen().len(), 1);
+        assert_eq!(trees_of(&rig.world.root), 2);
+        assert_eq!(fs::read(pending).unwrap(), b"unfinished");
+        assert_eq!(fs::read(rig.world.root.join("partial")).unwrap(), b"personal");
+    }
 
     #[test]
     fn restart_between_claim_and_receipt_reuses_the_saved_report_without_starting_work() {

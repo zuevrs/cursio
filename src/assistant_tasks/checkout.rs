@@ -57,6 +57,23 @@ fn available_index(admin: &Path) -> bool {
 // Require the same project subfolder in the task checkout. A nested
 // repository at the saved cwd would receive commands intended for its parent.
 pub(crate) fn belongs(project: &Path, root: &Path, cwd: &Path, branch: &str) -> Option<()> {
+    checked_head(project, root, cwd, branch).map(|_| ())
+}
+
+// The provider can take time to open. At the final handoff check the
+// source ref as well as the worker, without running Git on the UI thread.
+pub(super) fn before_prompt(project: &Path, root: &Path, cwd: &Path, branch: &str, from: &str, base: &str) -> bool {
+    let Some(head) = checked_head(project, root, cwd, branch) else { return false };
+    let Some(short) = base.get(..9) else { return false };
+    let head = head.trim_end_matches(['\r', '\n']);
+    if let Some(name) = head.strip_prefix("ref: refs/heads/") {
+        from == name || from == format!("{name} at {short}")
+    } else {
+        head == base && from == format!("the checked-out commit {short}")
+    }
+}
+
+fn checked_head(project: &Path, root: &Path, cwd: &Path, branch: &str) -> Option<String> {
     linked(root, cwd, branch)?;
     let project = project.canonicalize().ok()?;
     let (top, expected) = repository(&project)?;
@@ -86,7 +103,7 @@ pub(crate) fn belongs(project: &Path, root: &Path, cwd: &Path, branch: &str) -> 
     (actual == real_root && expected == repo && common(&admin)? == expected
         && admin.parent()? == expected.join("worktrees")
         && !real_root.starts_with(&top) && !top.starts_with(&real_root)
-        && real_cwd == real_root.join(project.strip_prefix(top).ok()?)).then_some(())
+        && real_cwd == real_root.join(project.strip_prefix(top).ok()?)).then_some(head)
 }
 
 // Check both directions of Git's link before handing the folder to an agent.
@@ -121,6 +138,20 @@ pub(super) fn within(dir: &Path, args: &[&str]) -> Option<String> {
         return None;
     }
     Some(String::from_utf8(ran.stdout).ok()?.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+// Only a fresh start may consume the checkout as a blank slate. After
+// a crash, even an ignored file can belong to a previous worker or a person.
+// The original project's index and working files are never part of this test.
+pub(super) fn ready_to_start(project: &Path, root: &Path, from: &str, base: &str) -> bool {
+    let Some(short) = base.get(..9) else { return false };
+    let source = if from == format!("the checked-out commit {short}") {
+        within(project, &["rev-parse", "--symbolic-full-name", "HEAD"]).as_deref() == Some("HEAD")
+    } else {
+        crate::gitops::return_edits::origin(project, from, base).is_some()
+    };
+    source && within(root, &["status", "--porcelain=v1", "-z", "--untracked-files=normal",
+        "--ignored=matching", "--ignore-submodules=none"]).as_deref() == Some("")
 }
 
 // Starts use exactly the saved base. At return a worker may have committed

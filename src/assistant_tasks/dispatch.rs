@@ -106,6 +106,18 @@ pub(crate) fn awaiting_prompt(task: &Operation, digest: &str, key: &str, run: &s
     {
         return false;
     }
+    // The provider may spend time starting after dispatch checked Git.
+    // Recheck the private checkout on the window thread without spawning Git.
+    if task.access == Access::Edit {
+        let Some(place) = &task.place else { return false };
+        if task.tree.is_none() || task.tree != super::evidence::WorktreeId::of_task(task)
+            || !verified(place, Path::new(&place.cwd))
+            || !super::checkout::before_prompt(Path::new(&task.folder), Path::new(&place.path), Path::new(&place.cwd),
+                &place.branch, &place.from, &place.commit)
+        {
+            return false;
+        }
+    }
     match task.phase {
         Phase::Waiting => task.has_start_claim() && task.start.as_ref().is_some_and(|mark| mark.run == run),
         Phase::Running => task.start.is_none() && task.outcome.is_none() && task.replaced_by.is_none()
@@ -482,5 +494,6 @@ pub(super) fn in_scope(op: &Operation, cwd: &Path, starting: bool) -> bool {
     op.host.is_empty() && op.tree.is_some() && op.tree == super::evidence::WorktreeId::of_task(op)
         && verified(place, cwd)
         && super::checkout::scoped(Path::new(&op.folder), root, cwd, &place.branch, &place.commit, starting)
+        && (!starting || super::checkout::ready_to_start(Path::new(&op.folder), root, &place.from, &place.commit))
         && op.tree == super::evidence::WorktreeId::of_task(op)
 }

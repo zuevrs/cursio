@@ -167,3 +167,73 @@ fn retry_requires_the_projects_own_index_and_a_finished_git_operation() {
     assert_eq!(git(&peer, &["show", ":local"]), "peer only");
     assert_eq!(git(&project, &["show", ":local"]), "local");
 }
+
+#[test]
+fn retry_after_checkout_preserves_both_sides_until_the_worker_is_clean() {
+    let pair = Pair::new();
+    let project = &pair.project;
+    let worker = &pair.worker;
+    let from = format!("main at {}", &pair.base[..9]);
+    let retry = || scoped(project, worker, worker, "task", &pair.base, true)
+        && ready_to_start(project, worker, &from, &pair.base);
+    let send = || before_prompt(project, worker, worker, "task", &from, &pair.base);
+    fs::write(project.join("edit"), "staged original").unwrap();
+    git(project, &["add", "edit"]);
+    fs::write(project.join("edit"), "unsaved original").unwrap();
+    assert!(retry());
+    assert!(send());
+    git(project, &["switch", "-qc", "alternate"]);
+    assert!(!send());
+    assert!(!retry());
+    git(project, &["switch", "-q", "main"]);
+    assert!(send());
+    assert!(retry());
+
+    fs::write(worker.join("edit"), "partial worker result").unwrap();
+    assert!(!retry());
+    git(worker, &["add", "edit"]);
+    assert!(!retry());
+    assert!(pair.current());
+    assert_eq!(git(worker, &["show", ":edit"]), "partial worker result");
+    assert_eq!(git(project, &["show", ":edit"]), "staged original");
+    assert_eq!(fs::read(project.join("edit")).unwrap(), b"unsaved original");
+    // Only the person moves the unfinished work aside.
+    git(worker, &["-c", "user.name=Test", "-c", "user.email=t@example.invalid", "stash", "push", "-q"]);
+    assert!(retry());
+    assert_eq!(git(worker, &["show", "stash:edit"]), "partial worker result");
+    let extra = worker.join("notes");
+    fs::write(&extra, "private draft").unwrap();
+    assert!(!retry());
+    fs::write(project.join(".git/info/exclude"), "/notes\n").unwrap();
+    assert!(!retry());
+    assert_eq!(fs::read(&extra).unwrap(), b"private draft");
+    fs::rename(extra, project.join("saved-notes")).unwrap();
+    assert!(retry());
+    assert!(retry());
+    assert_eq!(git(project, &["rev-parse", "HEAD"]), pair.base);
+    assert_eq!(git(worker, &["rev-parse", "HEAD"]), pair.base);
+}
+
+#[test]
+fn detached_source_and_ignored_worker_files_survive_a_refused_launch() {
+    let pair = Pair::new();
+    let project = &pair.project;
+    let worker = &pair.worker;
+    git(project, &["switch", "-q", "--detach"]);
+    let from = format!("the checked-out commit {}", &pair.base[..9]);
+    let resume = || ready_to_start(project, worker, &from, &pair.base);
+    let send = || before_prompt(project, worker, worker, "task", &from, &pair.base);
+    assert!(resume() && send());
+    fs::write(project.join(".git/info/exclude"), "/buffer/\n").unwrap();
+    let folder = worker.join("buffer");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("part"), "pending").unwrap();
+    assert!(git(worker, &["status", "--porcelain"]).is_empty());
+    assert!(!resume());
+    assert!(pair.current());
+    fs::rename(&folder, project.join("buffer")).unwrap();
+    assert!(resume());
+    git(project, &["switch", "-q", "main"]);
+    assert!(!resume() && !send());
+    assert_eq!(fs::read(project.join("buffer/part")).unwrap(), b"pending");
+}
