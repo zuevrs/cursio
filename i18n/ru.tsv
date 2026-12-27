@@ -13579,3 +13579,5 @@ Check the existing task in the original Thread before requesting more work.	Пе
 Open original Thread	Открыть исходный Тред
 Copy a new request key for review	Скопировать новый ключ запроса для проверки
 Ask for a new handoff in this Thread using the copied key as press. Review the new card before starting.	Попросите в этом Треде заново передать задачу с этим ключом в поле press. Перед запуском проверьте новую карточку.
+Git working tree	Рабочее дерево Git
+No separate Worktree	У задачи нет отдельного рабочего дерева

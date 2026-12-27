@@ -2,6 +2,8 @@
 //! its agent is. The model (`crate::sidebar`) says what is in it and in what order; this draws it, and does what its
 //! clicks, drags and menu ask.
 
+mod change_scope;
+pub(super) use change_scope::git_status;
 mod conversation_rows;
 
 use super::*;

@@ -126,7 +126,7 @@ fn standing_part(standing: &Standing) -> Option<Part> {
         }
         Standing::Unavailable { why } => {
             let words = match why {
-                Why::NoWorktree => return None,
+                Why::NoWorktree => tr!("No separate Worktree"),
                 #[cfg(test)]
                 Why::NoWitness => return None,
                 Why::Elsewhere { .. } => tr!("It ran on another Computer, so its files are not looked at from here"),
@@ -192,7 +192,13 @@ fn proof_rows(result: &Assessment) -> Vec<Vec<Part>> {
     if checks.unknown > 0 {
         parts.push(part(tr_n!(checks.unknown, "{n} check with no result told", "{n} checks with no result told"), Say::Quiet));
     }
-    let (older, unplaced) = stale_split(checks.stale, result.details.checks.rows.iter().map(|row| &row.check.currency));
+    // After a restart the receipt may predate the return of the check rows.
+    // With no task checkout there are no files those checks could predate.
+    let (older, unplaced) = if matches!(summary.standing, Standing::Unavailable { why: Why::NoWorktree }) {
+        (0, checks.stale)
+    } else {
+        stale_split(checks.stale, result.details.checks.rows.iter().map(|row| &row.check.currency))
+    };
     parts.extend(stale_parts(older, unplaced));
     if files.files > 0 && checks.counted() == 0 && checks.stale == 0 {
         parts.push(part(tr!("no check was seen"), Say::Quiet));

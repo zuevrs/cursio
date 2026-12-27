@@ -1296,7 +1296,8 @@ fn rows_without_what_a_row_says<'a>(found: &Facts, rows: impl IntoIterator<Item 
     // The helpers the card lists: a last word of the Manager that is a note about one of them is told as that helper's.
     let family: Vec<&str> = rows.iter().filter(|row| row.kid).map(|row| row.name.as_str()).collect();
     let said_on_a_row = found.last.as_ref().is_some_and(|last| facts::rows_say(rows.iter().copied(), last));
-    if said_on_a_row { facts::card_with(&Facts { last: None, ..found.clone() }, now, &family) } else { facts::card_with(found, now, &family) }
+    let card = if said_on_a_row { facts::card_with(&Facts { last: None, ..found.clone() }, now, &family) } else { facts::card_with(found, now, &family) };
+    super::sidebar::git_status(card)
 }
 
 /// How a tab stands, for its card.

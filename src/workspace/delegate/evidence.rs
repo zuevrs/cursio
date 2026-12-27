@@ -125,7 +125,7 @@ pub(super) fn handoff(stores: &Stores, link: &Link, how: Ending, words: String, 
     if !here {
         return (Ending::Blocked, tr!("The helper finished in a different folder. Check its Thread and try again").to_string(), None);
     }
-    if task.access == Access::Read && task.place.is_none() && permitted(&stores.people, task) {
+    if receipt::shared(task) && permitted(&stores.people, task) {
         return (how, words, None);
     }
     if task.access == Access::Edit
@@ -151,7 +151,7 @@ pub(super) fn capture_result(
     let git = ProjectTree(task);
     let witness: &dyn Witness = match snapshot {
         Some(saved) if saved.launch == launch && Some(saved.folder) == task.tree => saved,
-        None if task.access == Access::Read && task.place.is_none() => &git,
+        None if receipt::shared(task) => &git,
         _ => return Err(retry()),
     };
     let result = assess(task, stores.tasks.now(), &stores.people, witness, &facts);
@@ -583,11 +583,17 @@ impl Workspace {
             let details = cx.background_executor().spawn(async move {
                 identity(&task)?;
                 permitted_for(&stores.people, &task, true).then_some(())?;
+                let report = task.report.as_ref()?;
+                let (_, said) = row_words(report.kind, &report.text, report.cut);
                 let Some(proof) = Proof::read(&task) else {
-                    let report = task.report.as_ref()?;
-                    let (_, said) = row_words(report.kind, &report.text, report.cut);
                     return Some((vec![saved_checks(Tally::default(), false), tr!("Changes unverified").to_string(), said], false, None, false));
                 };
+                // A read-only task never had a private checkout to revalidate.
+                // Its recorded checks are historical and confer no review actions.
+                if receipt::shared(&task) {
+                    let lines = vec![saved_checks(proof.checks, false), receipt::changes(&task, &proof, false), said];
+                    return Some((lines, false, None, false));
+                }
                 let facts = Told { folder: task.tree, ..Told::default() };
                 let result = assess(&task, stores.tasks.now(), &stores.people, &ProjectTree(&task), &facts);
                 if result.summary.gaps.contains(&Gap::Withheld) {
@@ -596,8 +602,6 @@ impl Workspace {
                 let original_tree = task.tree.is_some() && WorktreeId::of_task(&task) == task.tree;
                 let same = original_tree && proof.matches(&result);
                 let files = proof.files;
-                let report = task.report.as_ref()?;
-                let (_, said) = row_words(report.kind, &report.text, report.cut);
                 let mut lines = vec![saved_checks(proof.checks, same), receipt::changes(&task, &proof, !same)];
                 // A missing checkout prevents a live comparison. Keep the
                 // historical count, without exposing saved names or actions.
@@ -845,10 +849,16 @@ impl Workspace {
                         let denied = Shut(tr!("The assistant may not be used in that folder now").to_string());
                         assess(&task, now, &denied, &GitWitness::default(), &Told::default())
                     };
-                    // A later inspection may find different calls in a reused session.
-                    // Only completion owns the persisted observation for this round.
-                    if Proof::read(&task).is_some() {
+                    // A reopened Worktree can already contain later edits. Never turn
+                    // that look into a missing completion snapshot or a review grant.
+                    if !receipt::shared(&task) {
                         result.restore_counts(&task);
+                    } else if let Some(proof) = Proof::read(&task) {
+                        let summary = &mut result.summary;
+                        if let Some(checks) = receipt::shared_counts(&summary.standing, &summary.gaps, proof.checks) {
+                            summary.checks = checks;
+                            summary.gaps.retain(|gap| *gap != Gap::NoChecks);
+                        }
                     } else if let Some(proof) = Proof::collect(&task, &result).filter(|_| permitted(&reach, &task))
                     {
                         proof.save(&tasks, &task, &reach);
