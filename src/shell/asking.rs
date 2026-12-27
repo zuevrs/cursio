@@ -158,6 +158,13 @@ impl Shell {
     pub fn banner_pressed(&mut self, name: &str, action_id: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(response) = self.notifier.respond(name, action_id) else {
             if notify::address::lost_banner(name, action_id) {
+                if let Some((None, old)) = notify::untag(name)
+                    && let Some(banner) = crate::assistant_notifications::Banner::previous(name, old)
+                    && let Some((pane, anchor)) = self.local().read(cx).restored_task_banner(&banner, cx)
+                {
+                    self.reveal_pane_as(&None, pane, Some(&anchor), window, cx);
+                    return;
+                }
                 self.local().update(cx, |ws, cx| ws.say_here(
                     tr!("This notification expired. Open Notices to check pending tasks.").to_string(), true, cx));
             }

@@ -185,7 +185,11 @@ impl Delivery {
     /// Another window may have acknowledged the row while the parent was
     /// receiving its report. An in-memory fallback has no receipt to check.
     pub(crate) fn resume(&self, posting: Posting) -> Posting {
-        if posting == Posting::Fresh && !self.unread() { Posting::Seen } else { posting }
+        match posting {
+            Posting::Fresh if !self.unread() => Posting::Seen,
+            Posting::Restore if std::fs::read(self.receipt()).as_deref().is_ok_and(|bytes| bytes == b"0") => Posting::Seen,
+            _ => posting,
+        }
     }
 
     pub(crate) fn matches(&self, id: &crate::assistant_tasks::id::OperationId, round: u32, active: bool,
@@ -217,30 +221,160 @@ impl Recipient {
     }
 }
 
-/// Keep receipts independent of the dismissible list. A retry of an older
-/// round cannot replace the last result or bring back a withdrawn question.
+/// Keep the last local task banner per pane across process restarts. The
+/// pane indexes a receipt only. Never use it as the destination of a tap.
+pub(crate) struct Banner {
+    target: String,
+}
+
+fn session() -> &'static str {
+    static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    RUN.get_or_init(crate::assistant_tasks::id::run_token)
+}
+
+fn banner_file(pane: u32) -> PathBuf {
+    crate::config::data_dir().join("assistant-notifications").join("banners").join(pane.to_string())
+}
+
+impl Banner {
+    /// Preserve the existing decimal bound-name protocol. A clock sequence
+    /// alone is guessable when there is no longer a live ledger.
+    pub(crate) fn issue(tag: &str, pane: u32, recipient: &Recipient) -> Option<String> {
+        let task = recipient.task.as_ref()?;
+        if !task.unread() { return None }
+        let nonce = crate::assistant_tasks::id::OperationId::fresh(|_| false)?;
+        let (_, digits) = nonce.as_str().rsplit_once('-')?;
+        let number = u128::from_str_radix(digits, 16).ok()?;
+        let name = format!("{tag}#r{number}");
+        let target = Self::target(task, &recipient.assistant, &recipient.binding)?;
+        let bytes = format!("{}\n{name}\n{target}", session());
+        crate::atomic_file::write(&banner_file(pane), bytes.as_bytes(), crate::atomic_file::PRIVATE).ok()?;
+        Some(name)
+    }
+
+    fn target(task: &Delivery, assistant: &str, binding: &str) -> Option<String> {
+        // Terminal events share one row but a changed outcome cannot
+        // inherit an older tap. Requests use the existing live ask ledger.
+        let result = match task.event {
+            Milestone::Completed => "completed",
+            Milestone::Blocked => "blocked",
+            Milestone::Failed => "failed",
+            Milestone::Review => "review",
+            Milestone::Permission(_) | Milestone::Assigned => return None,
+        };
+        Some(format!("{assistant}/{binding}/{}/{}/{result}", task.id.as_str(), task.round))
+    }
+
+    pub(crate) fn previous(name: &str, pane: u32) -> Option<Self> {
+        let bytes = std::fs::read_to_string(banner_file(pane)).ok()?;
+        Self::verify(name, &bytes, session())
+    }
+
+    fn verify(name: &str, bytes: &str, run: &str) -> Option<Self> {
+        let (origin, rest) = bytes.split_once('\n')?;
+        let (saved, target) = rest.split_once('\n')?;
+        if origin.is_empty() || origin == run || saved != name { return None }
+        let (_, digits) = saved.rsplit_once("#r")?;
+        if digits.parse::<u128>().ok()?.to_string() != digits { return None }
+        Some(Self { target: target.to_owned() })
+    }
+
+    pub(crate) fn points_to(&self, route: &Delivery, assistant: &str, binding: &str) -> bool {
+        Self::target(route, assistant, binding).as_ref() == Some(&self.target) && route.unread()
+    }
+}
+
+/// A restored row can precede the worker callback. Track its right to
+/// interrupt separately from its presence in this window.
 #[derive(Default)]
 pub(crate) struct Receipts {
-    rounds: std::collections::HashMap<String, (u32, std::collections::HashSet<String>)>,
+    rounds: std::collections::HashMap<String, Round>,
+}
+
+#[derive(Default)]
+struct Round {
+    number: u32,
+    rows: std::collections::HashSet<String>,
+    interrupted: std::collections::HashSet<String>,
 }
 
 impl Receipts {
-    pub(crate) fn take(&mut self, task: &str, round: u32, event: Milestone) -> bool {
-        let (last, seen) = self.rounds.entry(task.to_owned()).or_default();
-        if round < *last { return false }
-        if round > *last {
-            *last = round;
-            seen.clear();
+    /// Closing a pane drops its rows without reading them. The durable bit
+    /// decides whether they return when the conversation is opened again.
+    pub(crate) fn detach(&mut self, route: &Delivery) {
+        if let Some(state) = self.rounds.get_mut(route.id.as_str())
+            && state.number == route.round {
+            state.rows.remove(&route.event.key(route.id.as_str(), route.round));
         }
-        // The dispatcher may finish before a delayed start or ask arrives.
-        if seen.contains(&Milestone::Completed.key(task, round)) { return false }
-        seen.insert(event.key(task, round))
+    }
+
+    pub(crate) fn take(&mut self, task: &str, round: u32, event: Milestone, posting: Posting) -> Option<Posting> {
+        if posting == Posting::Seen { return None }
+        let state = self.rounds.entry(task.to_owned()).or_default();
+        if round < state.number { return None }
+        if round > state.number {
+            *state = Round { number: round, ..Round::default() };
+        }
+        let key = event.key(task, round);
+        let end = Milestone::Completed.key(task, round);
+        if key != end && (state.rows.contains(&end) || state.interrupted.contains(&end)) { return None }
+        let insert = state.rows.insert(key.clone());
+        if posting == Posting::Fresh && state.interrupted.insert(key) {
+            Some(Posting::Fresh)
+        } else {
+            insert.then_some(Posting::Restore)
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_saved_unread_banner_can_cross_a_restart() {
+        use crate::assistant_tasks::id::OperationId;
+        let id = OperationId::fresh(|_| false).unwrap();
+        let (route, _) = Delivery::reserve(&id, 3, Milestone::Blocked);
+        let recipient = Recipient { assistant: "owner".into(), binding: "origin".into(), task: Some(route.clone()) };
+        let pane = 513;
+        let name = Banner::issue("local", pane, &recipient).unwrap();
+        let bytes = std::fs::read_to_string(banner_file(pane)).unwrap();
+        assert!(Banner::previous(&name, pane).is_none());
+        assert!(Banner::verify(&format!("{name}0"), &bytes, "new").is_none());
+        assert!(Banner::verify(&name, "?", "new").is_none());
+        let banner = Banner::verify(&name, &bytes, "new").unwrap();
+        assert!(banner.points_to(&route, "owner", "origin"));
+        assert!(!banner.points_to(&route, "other", "origin"));
+        assert!(!banner.points_to(&route, "owner", "other"));
+        assert!(!banner.points_to(&Delivery { round: 4, ..route.clone() }, "owner", "origin"));
+        assert!(!banner.points_to(&Delivery { event: Milestone::Failed, ..route.clone() }, "owner", "origin"));
+        route.acknowledge();
+        assert!(!banner.points_to(&route, "owner", "origin"));
+        assert!(Banner::issue("local", pane, &recipient).is_none());
+    }
+
+    #[test]
+    fn replay_before_callback_and_reopening_after_close() {
+        use crate::assistant_tasks::id::OperationId;
+        let mut receipts = Receipts::default();
+        for event in [Milestone::Completed, Milestone::Blocked, Milestone::Failed] {
+            let id = OperationId::fresh(|_| false).unwrap();
+            let (route, ticket) = Delivery::reserve(&id, 0, event);
+            let take = |book: &mut Receipts, posting| book.take(id.as_str(), 0, event, route.resume(posting));
+            assert!(route.recover_unread(false));
+            assert_eq!(take(&mut receipts, Posting::Restore), Some(Posting::Restore));
+            assert_eq!(take(&mut receipts, ticket), Some(Posting::Fresh));
+            assert_eq!(take(&mut receipts, ticket), None);
+            receipts.detach(&route);
+            assert!(route.unread());
+            assert_eq!(take(&mut receipts, Posting::Restore), Some(Posting::Restore));
+            assert_eq!(take(&mut receipts, ticket), None);
+            route.acknowledge();
+            assert_eq!(take(&mut Receipts::default(), ticket), None);
+            assert!(!route.recover_unread(true));
+        }
+    }
 
     #[test]
     fn a_preview_needs_a_current_offer_on_post_and_on_open() {
@@ -296,6 +430,7 @@ mod tests {
         assert!(reopened.unread());
         reopened.acknowledge();
         assert_eq!(result.resume(ticket), Posting::Seen);
+        assert_eq!(result.resume(retry), Posting::Seen);
         assert_eq!(result.claim(false), Posting::Seen);
         assert_eq!(Delivery::reserve(&id, 1, Completed).1, Posting::Fresh);
         assert_eq!(Delivery::reserve(&other, 0, Failed).1, Posting::Fresh);
@@ -439,16 +574,17 @@ mod tests {
     fn retry_after_dismissal_and_late_receipts() {
         use Milestone::*;
         let mut receipts = Receipts::default();
-        assert!(receipts.take("a", 1, Permission(1)));
-        assert!(!receipts.take("a", 1, Permission(1)));
-        assert!(receipts.take("a", 1, Permission(2)));
-        assert!(receipts.take("a", 1, Failed));
-        assert!(!receipts.take("a", 1, Completed));
-        assert!(!receipts.take("a", 1, Permission(91)));
-        assert!(!receipts.take("a", 1, Assigned));
-        assert!(receipts.take("a", 2, Completed));
-        assert!(!receipts.take("a", 1, Permission(3)));
-        assert!(receipts.take("b", 1, Completed));
+        let mut take = |task: &str, round, event| receipts.take(task, round, event, Posting::Fresh).is_some();
+        assert!(take("a", 1, Permission(1)));
+        assert!(!take("a", 1, Permission(1)));
+        assert!(take("a", 1, Permission(2)));
+        assert!(take("a", 1, Failed));
+        assert!(!take("a", 1, Completed));
+        assert!(!take("a", 1, Permission(91)));
+        assert!(!take("a", 1, Assigned));
+        assert!(take("a", 2, Completed));
+        assert!(!take("a", 1, Permission(3)));
+        assert!(take("b", 1, Completed));
     }
 
     #[test]

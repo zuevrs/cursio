@@ -11,7 +11,16 @@ use super::*;
 impl Workspace {
     /// A pane is closed: what it told goes with it (see the top of the file).
     pub(super) fn forget_what_pane_told(&mut self, id: PaneId, cx: &mut Context<Self>) {
-        self.notices_list.list.forget_pane(id);
+        let notices = &mut self.notices_list;
+        notices.task_routes.retain(|row, route| {
+            if notices.list.get(*row).is_some_and(|notice| notice.pane == Some(id)) {
+                notices.receipts.detach(route);
+                notices.details.remove(row);
+                return false;
+            }
+            true
+        });
+        notices.list.forget_pane(id);
         self.helper_ends.forget_manager(id);
         cx.emit(WorkspaceEvent::PaneClosed { machine: self.machine.clone(), pane: id });
     }

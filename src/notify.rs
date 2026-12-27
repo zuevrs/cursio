@@ -605,8 +605,12 @@ impl Ledger {
     /// The name of a new notification about the pane, and that of the one it
     /// takes the place of.
     fn post(&mut self, tag: &str, bound: bool) -> (String, Option<String>) {
+        self.post_named(tag, bound, None)
+    }
+
+    fn post_named(&mut self, tag: &str, bound: bool, saved: Option<String>) -> (String, Option<String>) {
         self.serial += 1;
-        let name = crate::notify::assistant::banner_name(tag, self.serial, bound);
+        let name = saved.unwrap_or_else(|| crate::notify::assistant::banner_name(tag, self.serial, bound));
         let before = self.on_show.insert(tag.to_string(), name.clone());
         if let Some(before) = &before {
             self.offers.remove(before);
@@ -1044,7 +1048,13 @@ impl Notifier {
         let tracked = !actions.list().is_empty() || thread.is_some();
         if self.system || tracked {
             let bound = note.anchor.as_ref().is_some_and(|place| place.recipient.is_some());
-            let (name, before) = self.ledger.post(&tag, bound);
+            let saved = note.anchor.as_ref().and_then(|place| place.recipient.as_ref())
+                .filter(|_| self.system && note.machine.is_none())
+                .and_then(|recipient| crate::assistant_notifications::Banner::issue(&tag, note.pane, recipient));
+            let (name, before) = match saved {
+                Some(name) => self.ledger.post_named(&tag, bound, Some(name)),
+                None => self.ledger.post(&tag, bound),
+            };
             self.keep_anchor(&name, note.anchor.as_ref());
             if let Some(before) = before
                 && self.system

@@ -39,7 +39,7 @@ const NOTHING: &str = tr_const!("No notices");
 #[derive(Default)]
 pub(super) struct State {
     pub(super) list: Notices,
-    receipts: assistant_notifications::Receipts,
+    pub(super) receipts: assistant_notifications::Receipts,
     pub(super) task_routes: HashMap<u64, Delivery>,
     pub(super) open: bool,
     pub(super) focus: Option<FocusHandle>,
@@ -113,6 +113,27 @@ impl Workspace {
         Some((pane, task.clone()))
     }
 
+    /// Rebuild an Open from a restored row, never from the incoming pane.
+    pub(crate) fn restored_task_banner(&self, banner: &assistant_notifications::Banner, cx: &gpui_kit::App)
+        -> Option<(PaneId, crate::notify::address::Anchor)> {
+        let tasks = self.notice_tasks();
+        for (row, route) in &self.notices_list.task_routes {
+            let Some(task) = tasks.get(&route.id) else { continue };
+            let Some(binding) = task.caller.binding.as_ref() else { continue };
+            if self.notices_list.list.get(*row).is_none()
+                || !banner.points_to(route, task.owner.as_str(), binding.as_str())
+                || !self.current_task_notice(route, task) { continue }
+            let (pane, _) = self.task_destination(task, cx)?;
+            let mut anchor = self.banner_anchor(pane, cx)?;
+            let recipient = anchor.recipient.as_mut()?;
+            if anchor.thread.as_deref() != Some(task.caller.thread.as_str())
+                || recipient.assistant != task.owner.as_str() || recipient.binding != binding.as_str() { return None }
+            recipient.task = Some(route.clone());
+            return Some((pane, anchor));
+        }
+        None
+    }
+
     pub(super) fn reveal_task_report(&mut self, pane: PaneId, task: Operation, cx: &mut Context<Self>) {
         if self.pending_trigger_review(&task) {
             self.delegate.forget();
@@ -173,43 +194,44 @@ impl Workspace {
         };
         let watched = self.watched(pane, window);
         let posting = reserved.unwrap_or_else(|| route.claim(watched));
-        if posting == Posting::Seen { return }
-        let fresh = posting == Posting::Fresh;
+        let Some(posting) = self.notices_list.receipts.take(task.id.as_str(), task.round, event, posting) else { return };
         let key = event.key(task.id.as_str(), task.round);
-        if !self.notices_list.receipts.take(task.id.as_str(), task.round, event) { return }
-        if self.notices_list.list.newest_first().any(|row| row.key.as_ref() == Some(&key)) { return }
-        // A new attempt replaces the previous one. Only the result closes sibling requests.
-        let terminal = matches!(event, Milestone::Completed | Milestone::Blocked | Milestone::Failed);
-        {
-            let stale: Vec<_> = self.notices_list.task_routes.iter()
-                .filter(|(_, route)| {
-                    let started = event == Milestone::Assigned && route.event == Milestone::Review;
-                    route.id == task.id && (route.round < task.round || ((terminal || started) && route.round == task.round))
-                })
-                .map(|(id, _)| *id).collect();
-            for id in stale {
-                self.notices_list.list.dismiss(id);
-                self.notices_list.details.remove(&id);
-                if let Some(old) = self.notices_list.task_routes.remove(&id) { old.acknowledge(); }
+        // Replay can install the row before the worker returns. Keep its
+        // position and let only the live callback reach the system filter.
+        if !self.notices_list.list.newest_first().any(|row| row.key.as_ref() == Some(&key)) {
+            // A new attempt replaces the previous one. Only the result closes sibling requests.
+            let terminal = matches!(event, Milestone::Completed | Milestone::Blocked | Milestone::Failed);
+            {
+                let stale: Vec<_> = self.notices_list.task_routes.iter()
+                    .filter(|(_, route)| {
+                        let started = event == Milestone::Assigned && route.event == Milestone::Review;
+                        route.id == task.id && (route.round < task.round || ((terminal || started) && route.round == task.round))
+                    })
+                    .map(|(id, _)| *id).collect();
+                for id in stale {
+                    self.notices_list.list.dismiss(id);
+                    self.notices_list.details.remove(&id);
+                    if let Some(old) = self.notices_list.task_routes.remove(&id) { old.acknowledge(); }
+                }
+            }
+            let words = format!("{label}: {}", task.title);
+            let row = if matches!(event, Milestone::Review | Milestone::Permission(_) | Milestone::Blocked | Milestone::Failed) {
+                Notice::problem(words.clone())
+            } else {
+                Notice::fact(words.clone())
+            };
+            let row = row.about(pane, self.pane_name(pane, cx), sender.clone()).keyed(key);
+            let id = self.tell_notice(row, cx);
+            self.notices_list.task_routes.insert(id, route.clone());
+            let State { task_routes, list, .. } = &mut self.notices_list;
+            task_routes.retain(|id, _| list.get(*id).is_some());
+            if watched { route.acknowledge(); }
+            if let Some(source) = self.panes.get_mut(&pane)
+                && event.mark_unread(watched, &mut source.attention) {
+                self.report_attention(cx);
             }
         }
-        let words = format!("{label}: {}", task.title);
-        let row = if matches!(event, Milestone::Review | Milestone::Permission(_) | Milestone::Blocked | Milestone::Failed) {
-            Notice::problem(words.clone())
-        } else {
-            Notice::fact(words.clone())
-        };
-        let row = row.about(pane, self.pane_name(pane, cx), sender.clone()).keyed(key);
-        let id = self.tell_notice(row, cx);
-        self.notices_list.task_routes.insert(id, route.clone());
-        let State { task_routes, list, .. } = &mut self.notices_list;
-        task_routes.retain(|id, _| list.get(*id).is_some());
-        if watched { route.acknowledge(); }
-        if let Some(source) = self.panes.get_mut(&pane)
-            && event.mark_unread(watched, &mut source.attention) {
-            self.report_attention(cx);
-        }
-        if !fresh || matches!(event, Milestone::Permission(_)) || notify::window_active(window) || watched || self.pane_muted(pane)
+        if posting != Posting::Fresh || matches!(event, Milestone::Permission(_)) || notify::window_active(window) || watched || self.pane_muted(pane)
             || !assistant_notifications::allows(task.owner.as_str(), event.switch()) {
             return;
         }
@@ -481,6 +503,7 @@ impl Workspace {
     fn notice_row(&self, notice: &Notice, now: u64, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let id = notice.id;
+        let task_row = self.notices_list.task_routes.contains_key(&id);
         let open = self.notices_list.details.contains(&id);
         let whose = match (notice.thread.is_empty(), notice.agent.is_empty()) {
             (false, false) if notice.thread != notice.agent => format!("{} \u{b7} {}", notice.agent, notice.thread),
@@ -540,6 +563,7 @@ impl Workspace {
         probe::named(
             div()
                 .id(("notice-row", id as usize))
+                .when(task_row, |row| probe::named(row, || "notices-task".to_string()))
                 .flex()
                 .items_start()
                 .gap(px(design::SM))
