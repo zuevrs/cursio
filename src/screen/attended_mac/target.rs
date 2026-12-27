@@ -1,5 +1,5 @@
 //! Window identity and the native control attributes bound to a look.
-use super::AxNode;
+use super::{AxNode, Display};
 
 /// The outline flattens whitespace and clips long names. Keep the two
 /// native attributes distinct even when their displayed labels coincide.
@@ -37,9 +37,58 @@ pub(super) fn covers_interior([x, y, w, h]: [f64; 4], [left, top, width, height]
         && top <= y + h * 0.75 && top + height > y + h * 0.25
 }
 
+/// Check the same closed interior as the cover guard. At each screen end
+/// inside it, join the remaining vertical spans in desktop points.
+pub(super) fn on_displays((x, y, w, h): (f64, f64, f64, f64), screens: &[Display]) -> bool {
+    let (left, right) = (x + w * 0.25, x + w * 0.75);
+    let (top, bottom) = (y + h * 0.25, y + h * 0.75);
+    if ![left, right, top, bottom].into_iter().all(f64::is_finite) {
+        return false;
+    }
+    let mut rows: Vec<_> = screens.iter().collect();
+    rows.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let edges = screens.iter().map(|screen| screen.x + screen.width)
+        .filter(|&edge| left < edge && edge <= right);
+    // Coverage can decrease only where a display ends.
+    for column in std::iter::once(left).chain(edges) {
+        let mut reach = top;
+        for screen in &rows {
+            if screen.y > reach {
+                break;
+            }
+            if screen.holds(column, reach) {
+                reach = screen.y + screen.height;
+            }
+        }
+        if reach <= bottom {
+            return false;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adjoining_screens_can_share_a_control_but_interior_gaps_block_it() {
+        let mut screens = [
+            Display { id: 8, x: -300., y: -200., width: 300., height: 400., scale: 2. },
+            Display { id: 3, x: 0., y: -200., width: 300., height: 200., scale: 1. },
+            Display { id: 6, x: 0., y: 0., width: 300., height: 200., scale: 1.5 },
+        ];
+        let frame = (-110., -40., 160., 100.);
+        assert!(on_displays(frame, &screens));
+        screens[1].height -= 0.5;
+        assert!(!on_displays(frame, &screens));
+        screens[1].height += 0.5;
+        screens.reverse();
+        assert!(on_displays(frame, &screens));
+        screens[2].width -= 1.;
+        assert!(!on_displays(frame, &screens));
+        assert!(!on_displays((f64::NAN, 1., 2., 3.), &screens));
+    }
 
     #[test]
     fn only_a_nonsecret_action_contributes_its_value() {

@@ -2806,12 +2806,12 @@ fn seeable(window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result
         || now.displays.windows(2).any(|pair| pair[0].id == pair[1].id) {
         return Err(Refusal::DisplayChanged);
     }
-    for (x, y) in entry.frame.and_then(places).ok_or(Refusal::Occluded)? {
-        if !now.displays.iter().any(|display| display.holds(x, y)) {
-            return Err(Refusal::OffScreen);
-        }
+    let frame = entry.frame.ok_or(Refusal::Occluded)?;
+    places(frame).ok_or(Refusal::Occluded)?;
+    if !target::on_displays(frame, &now.displays) {
+        return Err(Refusal::OffScreen);
     }
-    uncovered(window, entry.frame.ok_or(Refusal::Occluded)?, &now.windows)
+    uncovered(window, frame, &now.windows)
 }
 
 fn uncovered(window: &Window, frame: (f64, f64, f64, f64), windows: &[Window]) -> Result<(), Refusal> {

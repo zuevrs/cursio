@@ -252,3 +252,25 @@ fn a_field_changed_after_delivery_is_confirmed_before_reporting_the_result() {
     rig.frame();
     assert_eq!(rig.fixture.pressed.len(), 1);
 }
+
+#[test]
+fn a_rebuilt_panel_across_a_screen_gap_requires_a_visible_target_after_the_move() {
+    let mut rig = Rig::armed(true);
+    rig.fixture.displays[0].width = 171.;
+    rig.fixture.displays.push(Display { id: 73, x: 174., y: -60., width: 1200., height: 900., scale: 1. });
+    rig.fixture.move_window(FIXTURE_WINDOW, 220.);
+    assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+    rig.fixture.during_first_look = Some(Box::new(|mac| {
+        save_of(mac).title = "Arrange".into();
+    }));
+    let frame = rig.frame();
+    rig.fixture.move_window(FIXTURE_WINDOW, -220.);
+    let press = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+    assert_eq!(code(&rig.ask(press)), Refusal::OffScreen.code());
+    assert_eq!(code(&rig.show(json!({ "ref": 5 }))), Refusal::OffScreen.code());
+    assert!(highlight_in(&rig.session, &rig.fixture).is_none());
+    assert_eq!(rig.fixture.pressed.len(), 1);
+    rig.fixture.move_window(FIXTURE_WINDOW, 240.);
+    assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+    assert_eq!(rig.fixture.pressed_objects[1].2, "Arrange");
+}
