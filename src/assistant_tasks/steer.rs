@@ -283,6 +283,37 @@ mod card_tests {
     }
 
     #[test]
+    fn a_replayed_request_cannot_take_an_old_answer_or_cross_to_another_parent() {
+        use super::super::answer::{Answered, Reply};
+        let rig = Rig::new("replaced-answer");
+        let (id, native) = rig.running("active");
+        let here = child(&native);
+        let key = id.report_key(rig.op(&id).round);
+        let first = Question { request: "palette", text: "Select a channel", kind: AskKind::Question, until: None };
+        let old = rig.dispatcher("previous").observe_cards(&id, &key, &here, &[first]).unwrap()[0];
+        let next = rig.dispatcher("restored");
+        let access = Question { kind: AskKind::Access, ..first };
+        let seq = next.observe_cards(&id, &key, &here, &[access]).unwrap()[0];
+        let stale = Reply { id: &id, by: Actor::Person, request: first.request, seq: old, text: "violet" };
+        assert!(next.answer(&stale, &rig.here()).is_err());
+        assert!(next.answer(&Reply { seq, ..stale }, &rig.here()).is_err());
+        assert!(rig.agents.answers().is_empty());
+        next.observe_cards(&id, &key, &here, &[]).unwrap();
+        let fresh = next.observe_cards(&id, &key, &here, &[first]).unwrap()[0];
+        assert!(next.answer(&stale, &rig.here()).is_err());
+        let caller = rig.op(&id).caller;
+        let foreign = Caller { thread: format!("{}-next", caller.thread), ..caller.clone() };
+        rig.agents.hold(&native, first.request);
+        let answer = Reply { seq: fresh, by: Actor::Parent(&caller), ..stale };
+        assert!(next.answer(&Reply { by: Actor::Parent(&foreign), ..answer }, &rig.here()).is_err());
+        assert!(rig.agents.answers().is_empty());
+        assert_eq!(next.answer(&answer, &rig.here()), Ok(Answered::Sent));
+        assert_eq!(next.answer(&answer, &rig.here()), Ok(Answered::Already));
+        assert_eq!(rig.agents.answers().len(), 1);
+        assert_eq!(rig.op(&id).phase, Phase::Running);
+    }
+
+    #[test]
     fn reattach_then_replace_and_cancel_the_same_request() {
         let rig = Rig::new("card-reattach");
         let (id, native) = rig.running("observe");

@@ -105,6 +105,9 @@ impl Book {
         }
         let seq = one.follows.iter().map(|have| have.seq).max().unwrap_or(0)
             .checked_add(1).ok_or(Fault::Choice("no follow-up keys remain for this task"))?;
+        if one.phase == Phase::Ended && one.round == u32::MAX {
+            return Err(Fault::Choice("no follow-up keys remain for this task"));
+        }
         let key = id.follow_key(seq);
         // Retrying a refusal replaces its slot, so vector order is not attempt order.
         let room = one.follows.iter().enumerate()
@@ -162,6 +165,9 @@ impl Book {
         // its acknowledgement without reopening that task or losing its report.
         let resume = one.follows[slot].resume_round == Some(one.round)
             && (phase == Phase::Interrupted || (phase == Phase::Ended && !one.owes_delivery() && one.report.is_some()));
+        if resume && phase == Phase::Ended && one.round == u32::MAX {
+            return Err(Fault::Choice("no follow-up keys remain for this task"));
+        }
         if resume {
             self.go(at, Phase::Running, "followed up", now)?;
         }
@@ -273,7 +279,7 @@ impl Book {
             return Err(Fault::StopBusy);
         }
         self.checked_worker(one)?;
-        let attempt = one.stops + 1;
+        let attempt = one.stops.checked_add(1).ok_or(Fault::Choice("no stop keys remain for this task"))?;
         let key = id.stop_key(attempt);
         let one = self.op_mut(at);
         one.stops = attempt;
@@ -355,5 +361,22 @@ impl FollowSource {
     pub(crate) fn accepts(&self, current: &Self) -> bool {
         !self.owner.is_empty() && !self.thread.is_empty() && !self.scope.is_empty()
             && !self.project.is_empty() && !self.binding.is_empty() && !self.revision.is_empty() && self == current
+    }
+}
+
+#[cfg(test)]
+mod receipt_tests {
+    use super::*;
+
+    #[test]
+    fn an_exhausted_stop_counter_cannot_issue_a_reused_receipt() {
+        let rig = crate::assistant_tasks::fakes::Rig::new("stop-receipts");
+        let (id, _) = rig.running("dispatch");
+        let mut book = rig.book();
+        let slot = book.slot(&id).unwrap();
+        book.op_mut(slot).stops = u32::MAX;
+        let before = book.get(&id).unwrap().clone();
+        assert!(matches!(book.claim_stop(&id, "restored", 33), Err(Fault::Choice(_))));
+        assert_eq!(book.get(&id), Some(&before));
     }
 }

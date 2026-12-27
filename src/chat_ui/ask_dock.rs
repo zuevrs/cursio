@@ -868,8 +868,25 @@ impl ChatView {
         // A card whose conversation was changed before `ask_sync` came to it is drawn from nothing.
         let draft = if self.ask.of == Some(place_of(&ask)) { self.ask.draft.clone() } else { Draft::default() };
         let view = cx.entity().downgrade();
+        // A press can arrive after the next permission replaced the one
+        // drawn, even with the same number, title and offers.
+        let id = ask.id;
+        let sign_in = ask.shape.sign_in;
+        let plan_moving = self.plan_moving(&ask, &spec, &draft);
+        let terminal = self.terminal.read(cx);
+        let session = terminal.session().map(str::to_owned);
+        let replays = terminal.chat()?.replays;
+        let drawn = ask;
         let on: On = Rc::new(move |act, window, cx| {
-            view.update(cx, |this, cx| this.ask_act(act, window, cx)).ok();
+            view.update(cx, |this, cx| {
+                let terminal = this.terminal.read(cx);
+                if terminal.session() == session.as_deref()
+                    && terminal.chat().is_some_and(|log| log.replays == replays && log.asked() == Some(&drawn)
+                        && matches!(log.items.get(ix), Some(Item::Ask(live)) if live.as_ref() == &drawn))
+                {
+                    this.ask_act(act, window, cx);
+                }
+            }).ok();
         });
         let words = self.ask.field.read(cx).text().to_string();
         // The rings of the rows are the keyboard's: they show while the card has it, not while it is on a button, and not while it is in the
@@ -904,7 +921,7 @@ impl ChatView {
             wide,
             across,
             door: cx.entity().downgrade(),
-            plan_moving: self.plan_moving(&ask, &spec, &draft),
+            plan_moving,
         };
         if draft.shut {
             return Some(div().w_full().pb(px(super::foot_card::GAP)).child(ask_card::pill(&spec, &look)).into_any_element());
@@ -913,9 +930,9 @@ impl ChatView {
         let comes = ask_card::comes_up(&spec, &draft);
         // The card with the room under it that it keeps from the field. Where it comes, it takes that room from the list by degrees, over the time that the rows take to go to their
         // place (`room_comes`): all of it in the frame in which it came lifted every row of a tall pane at once.
-        let card = room_comes(div().w_full().pb(px(super::foot_card::GAP)).child(card).into_any_element(), ask.id as usize, comes, &self.rest.marks);
+        let card = room_comes(div().w_full().pb(px(super::foot_card::GAP)).child(card).into_any_element(), id as usize, comes, &self.rest.marks);
         let dock = div()
-            .id(("ask-dock", ask.id as usize))
+            .id(("ask-dock", id as usize))
             .w_full()
             .track_focus(&self.ask.focus)
             .key_context("Ask")
@@ -936,13 +953,13 @@ impl ChatView {
                     .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.ask_attach(dropped.paths(), cx)))
             })
             .child(card)
-            .when(ask.shape.sign_in, |dock| dock.children(self.reconnect_button(cx)));
+            .when(sign_in, |dock| dock.children(self.reconnect_button(cx)));
         // The next question of a set is the same tray, which the pager goes on in: it does not come up again, its rows clear in (`ask_card::comes_up`, `ask_pager_motion_gui.sh`).
         if !comes {
             return Some(dock.into_any_element());
         }
         // It comes up from a little below, as Cursor's approval tray does (`design::motion::TRAY_IN`), once, when the question is asked.
-        Some(super::motion::tray_in(super::motion::tray_moves(), dock, ("ask-dock-in", ask.id as usize), super::motion::lowered))
+        Some(super::motion::tray_in(super::motion::tray_moves(), dock, ("ask-dock-in", id as usize), super::motion::lowered))
     }
 
     /// The card of a pick that answered it, as it was when the answer went, for as long as it is kept lit (`ask_lights`). Nothing in it can
@@ -950,10 +967,7 @@ impl ChatView {
     /// until it folds, as nothing does while a card asks.
     fn ask_lit_card(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Lit { spec, draft, .. } = self.ask_lit()?.clone();
-        let view = cx.entity().downgrade();
-        let on: On = Rc::new(move |act, window, cx| {
-            view.update(cx, |this, cx| this.ask_act(act, window, cx)).ok();
-        });
+        let on: On = Rc::new(|_, _, _| {});
         let height = f32::from(crate::scale::viewport(window).height);
         let wide = f32::from(crate::scale::viewport(window).width);
         let below = self.field_at_rest();
@@ -1029,9 +1043,11 @@ impl ChatView {
     /// What the card says was done.
     pub(super) fn ask_act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         let Some((ask, ix)) = self.ask_now(cx) else { return };
-        let spec = self.ask_spec(&ask, ix, cx);
-        self.ask_is_here(&ask, &spec);
         let place = place_of(&ask);
+        if self.ask.draft.sent || self.ask.of != Some(place) {
+            return;
+        }
+        let spec = self.ask_spec(&ask, ix, cx);
         match act {
             Act::Row(at) => match self.ask.draft.press(&spec, at) {
                 Press::Send => self.ask_send(&ask, &spec, cx),
@@ -1211,7 +1227,14 @@ impl ChatView {
     /// left waiting for an answer that the user has moved past. Whether the message may go on.
     pub(super) fn ask_gives_way(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((ask, _)) = self.ask_now(cx) else { return true };
-        self.tell(&chat::Input::Answer { ask: ask.id, choice: None }, cx)
+        if self.ask.draft.sent || self.ask.of != Some(place_of(&ask)) {
+            return false;
+        }
+        if !self.tell(&chat::Input::Answer { ask: ask.id, choice: None }, cx) {
+            return false;
+        }
+        self.ask_waits(place_of(&ask), cx);
+        true
     }
 
     /// Option-H (`build156_when_things_go_away`, D6): the card of the question that waits shuts to its pill, or opens again, from wherever the keyboard is in the

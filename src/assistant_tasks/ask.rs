@@ -33,6 +33,15 @@ pub struct Question<'a> {
     pub until: Option<u64>,
 }
 
+impl Question<'_> {
+    /// Reconciliation and a press on a live card must agree on which
+    /// request was recorded, including changes from text to access.
+    pub(crate) fn matches(&self, saved: &Asked) -> bool {
+        self.request == saved.request && self.kind == saved.kind
+            && self.until == saved.until && clean(self.text) == saved.text
+    }
+}
+
 /// What writing a question down came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Raise {
@@ -108,8 +117,7 @@ impl Book {
         let task = &self.operations[at];
         let stale: Vec<_> = task.asks.iter()
             .filter(|ask| ask.state == AskState::Open)
-            .filter(|ask| !cards.iter().any(|next| next.request == ask.request && next.kind == ask.kind
-                && ask.text == clean(next.text) && ask.until == next.until))
+            .filter(|ask| !cards.iter().any(|next| next.matches(ask)))
             .map(|ask| ask.request.clone())
             .collect();
         for request in stale {
@@ -171,12 +179,13 @@ impl Book {
         if let Some(live) = one.live_ask(request) {
             // A replay cannot inherit the text route of an approval, or
             // substitute another question while an earlier send is in doubt.
-            if live.kind != ask.kind || live.text != clean(ask.text) || live.until != ask.until {
+            if !ask.matches(live) {
                 return Err(Fault::NoQuestion);
             }
             return Ok(Raise::Again { seq: live.seq });
         }
-        let seq = one.asks.iter().map(|have| have.seq).max().unwrap_or(0) + 1;
+        let seq = one.asks.iter().map(|have| have.seq).max().unwrap_or(0)
+            .checked_add(1).ok_or(Fault::Choice("no answer keys remain for this task"))?;
         let room = one.asks.iter().position(|have| !have.is_live());
         if one.asks.len() >= MOST_ASKS && room.is_none() {
             return Err(Fault::Full { what: "questions of a task that wait for an answer", most: MOST_ASKS });
@@ -248,6 +257,19 @@ impl Book {
         one.asks[slot].state = AskState::Sending { at: now, by: by.to_string(), run: run.to_string(), digest: digest.to_string() };
         one.changed = now;
         Ok(AnswerClaim::Send { key: id.answer_key(seq) })
+    }
+
+    /// After recovery a retry shares the request and sequence. A delayed
+    /// callback from the old process must not complete or reopen the retry.
+    #[cfg(any(test, not(feature = "gui")))]
+    pub(super) fn check_answer_send(&self, id: &OperationId, request: &str, seq: u32, run: &str, digest: &str) -> Result<(), Fault> {
+        let one = self.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+        let live = one.live_ask(request).ok_or(Fault::NoQuestion)?;
+        if live.seq == seq && matches!(&live.state, AskState::Sending { run: mark, digest: have, .. } if mark == run && have == digest) {
+            Ok(())
+        } else {
+            Err(Fault::StaleQuestion)
+        }
     }
 
     /// The Thread has the answer. The task goes on when nothing else is waited for. The same news again changes nothing.
@@ -386,5 +408,30 @@ fn route(one: &Operation, ask: &Asked) -> Route {
         kind: ask.kind,
         text: ask.text.clone(),
         until: ask.until,
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[test]
+    fn a_late_callback_cannot_finish_a_retried_answer_after_recovery() {
+        let rig = crate::assistant_tasks::fakes::Rig::new("late-answer");
+        let (id, native) = rig.running("launch");
+        let card = rig.asking(&native, "branch", AskKind::Question);
+        let mut book = rig.book();
+        let before = crate::sha256::hex(b"north");
+        let after = crate::sha256::hex(b"south");
+        book.claim_answer(&id, "first", "person", &card.request, card.seq, &before, 11).unwrap();
+        book.answers_cut_short(&id, "second", 12).unwrap();
+        assert!(book.check_answer_send(&id, &card.request, card.seq, "first", &before).is_err());
+        book.settle_answer(&id, "second", &card.request, card.seq, false, 13).unwrap();
+        book.claim_answer(&id, "second", "person", &card.request, card.seq, &after, 14).unwrap();
+        assert!(book.check_answer_send(&id, &card.request, card.seq, "first", &after).is_err());
+        assert!(book.check_answer_send(&id, &card.request, card.seq, "second", &before).is_err());
+        book.check_answer_send(&id, &card.request, card.seq, "second", &after).unwrap();
+        book.answered(&id, &card.request, card.seq, 15).unwrap();
+        assert_eq!(book.get(&id).unwrap().phase, Phase::Running);
     }
 }

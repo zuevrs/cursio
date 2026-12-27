@@ -113,10 +113,12 @@ impl Workspace {
                     let helper = self.assistant_task_destination(task, false, cx);
                     // A question can outlive its pane. Only the original parent
                     // can request a resume through the normal grant checks.
-                    if helper.is_none() && seen.outcome == crate::assistant_memory::history::Outcome::Waiting
-                        && Stand::of(task) == Stand::NeedsYou(Need::Answer) {
+                    if Stand::of(task) == Stand::NeedsYou(Need::Answer) {
+                        if seen.outcome != crate::assistant_memory::history::Outcome::Waiting {
+                            return None;
+                        }
                         let parent = self.assistant_task_destination(task, true, cx)?;
-                        question = Some((parent, task.clone()));
+                        question = Some((parent, task.clone(), helper));
                     }
                     return helper;
                 }
@@ -134,8 +136,8 @@ impl Workspace {
             reopen = self.closed_caller(&base, owner, &project, source, cx);
             None
         })();
-        let to = if let Some((parent, task)) = question {
-            if !self.open_task_question(parent, &task, None, window, cx) {
+        let to = if let Some((parent, task, helper)) = question {
+            if !self.open_task_question(parent, &task, helper, window, cx) {
                 return self.history_unavailable(cx);
             }
             self.set_notes_aside(cx);

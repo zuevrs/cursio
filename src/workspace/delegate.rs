@@ -786,7 +786,11 @@ impl Workspace {
         {
             return false;
         }
-        let Some(key) = &source.report else { return true };
+        let Some(key) = &source.report else {
+            // A regular message has no receipt to validate the parent for it.
+            let caller = Caller { host: tie.host, agent: tie.agent, thread: source.thread.clone(), binding: tie.binding };
+            return self.caller_pane(&people, &tie.assistant, &tie.project, &caller, cx) == Some(pane);
+        };
         let book = self.delegate.stores.tasks.read();
         let Some((raw, _)) = key.rsplit_once("-r") else { return false };
         let Some(id) = OperationId::parse(raw) else { return false };
@@ -1570,7 +1574,7 @@ impl Workspace {
     /// and what it wrote stays where it is. Where the bar is the one of the Thread that handed the task out the stop is that Thread's, and else it is the person's. False where the pane is no task's,
     /// so that its Stop is the one that every helper has.
     pub(super) fn delegate_stop(&mut self, parent: PaneId, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.family_route(parent, pane, true, cx) { return true }
+        if self.is_a_task_thread(pane) && !self.family_target(parent, pane, false, cx) { return true }
         let by = self.delegate_caller(parent, cx).ok().map(|(_, caller)| caller);
         let Some(one) = self.delegate.live.iter_mut().find(|one| one.pane == pane && !one.ended) else { return false };
         // What the Thread says of itself from here on is not the end of the task: a person ended it.
@@ -2323,8 +2327,14 @@ impl Workspace {
         let stores = &self.delegate.stores;
         let people = std::cell::LazyCell::new(|| stores.people.read());
         for (id, round, link, live) in mine {
-            let parent = tasks.get(&id).and_then(|task| self.question_parent(task, &people, cx));
-            let Some(helper) = self.delegate_pane_of(&link.thread, &link.agent, cx) else { continue };
+            let Some(task) = tasks.get(&id) else { continue };
+            // A restored watcher must not mirror a different pane's cards
+            // while two providers or windows are claiming this session.
+            if self.task_worker_session(task) != Some(link.thread.as_str()) {
+                continue;
+            }
+            let Ok(Some(helper)) = self.assistant_holder(&link.thread, &link.agent, cx) else { continue };
+            let parent = self.question_parent(task, &people, cx);
             if parent != Some(pane) && helper != pane {
                 continue;
             }
@@ -2337,7 +2347,7 @@ impl Workspace {
                 self.delegate.live.retain(|one| one.op != id || (!one.ended && one.pane == helper && one.report_key == key));
             }
             if live && !self.delegate.live.iter().any(|one| one.op == id) {
-                self.delegate.live.push(Live { report_key: id.report_key(round), op: id.clone(), pane: helper, link, worked: false, asked: questions::Watch::reattached(tasks.get(&id).is_some_and(|task| task.phase == Phase::NeedsAnswer)), ended: false });
+                self.delegate.live.push(Live { report_key: id.report_key(round), op: id.clone(), pane: helper, link, worked: false, asked: questions::Watch::reattached(task.phase == Phase::NeedsAnswer), ended: false });
                 watch = true;
             }
         }

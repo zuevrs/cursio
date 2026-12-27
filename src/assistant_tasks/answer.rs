@@ -65,17 +65,17 @@ impl Dispatcher<'_> {
     /// ids an answer has to carry back.
     pub fn asked(&self, from: &Link, ask: &Question<'_>) -> Result<Raised, Refused> {
         let id = self.task_of(from)?;
-        let raised = self.tasks.change(|book, now| {
+        let (route, fresh) = self.tasks.change(|book, now| {
             if !book.owns_card(&id, from) {
                 return Err(Fault::NoQuestion);
             }
-            book.raise(&id, ask, now)
+            // A cancellation can retire the row as soon as the lock is released.
+            let (seq, fresh) = match book.raise(&id, ask, now)? {
+                Raise::New { seq } => (seq, true),
+                Raise::Again { seq } => (seq, false),
+            };
+            Ok((book.route_of(&id, seq).ok_or(Fault::NoQuestion)?, fresh))
         })?;
-        let (seq, fresh) = match raised {
-            Raise::New { seq } => (seq, true),
-            Raise::Again { seq } => (seq, false),
-        };
-        let route = self.tasks.read().route_of(&id, seq).ok_or(Fault::NoQuestion)?;
         Ok(if fresh { Raised::New(route) } else { Raised::Again(route) })
     }
 
@@ -129,25 +129,26 @@ impl Dispatcher<'_> {
             if current != &op && current.ask_named(reply.request).is_some_and(|ask| ask.state == AskState::Open) {
                 return Err(Fault::StaleQuestion);
             }
+            book.checked_worker(current)?;
             book.claim_answer(reply.id, self.run, by, reply.request, reply.seq, &digest, now)
         })? {
             AnswerClaim::Already => return Ok(Answered::Already),
             AnswerClaim::Send { key } => key,
         };
         let request = AnswerRequest { id: &op.id, key: &key, host: &op.host, account: &op.account, agent: &op.executor.agent, native: &child.native, request: reply.request, text: reply.text };
-        match self.starter.answer(&request) {
-            Ok(()) => {
-                self.tasks.change(|book, now| book.answered(reply.id, reply.request, reply.seq, now))?;
-                Ok(Answered::Sent)
+        let outcome = self.starter.answer(&request);
+        self.tasks.change(|book, now| {
+            book.check_answer_send(reply.id, reply.request, reply.seq, self.run, &digest)?;
+            match &outcome {
+                Ok(()) => book.answered(reply.id, reply.request, reply.seq, now),
+                Err(Failed::Nothing(why)) => book.answer_refused(reply.id, reply.request, reply.seq, why, now),
+                Err(Failed::Unknown(why)) => book.answer_unproven(reply.id, reply.request, reply.seq, why, now),
             }
-            Err(Failed::Nothing(why)) => {
-                let _ = self.tasks.change(|book, now| book.answer_refused(reply.id, reply.request, reply.seq, &why, now));
-                Err(Refused::NotAnswered(super::one_line(&why)))
-            }
-            Err(Failed::Unknown(why)) => {
-                let _ = self.tasks.change(|book, now| book.answer_unproven(reply.id, reply.request, reply.seq, &why, now));
-                Err(Refused::AnswerUnproven(super::one_line(&why)))
-            }
+        })?;
+        match outcome {
+            Ok(()) => Ok(Answered::Sent),
+            Err(Failed::Nothing(why)) => Err(Refused::NotAnswered(super::one_line(&why))),
+            Err(Failed::Unknown(why)) => Err(Refused::AnswerUnproven(super::one_line(&why))),
         }
     }
 

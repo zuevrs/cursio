@@ -122,7 +122,7 @@ impl Workspace {
         Some(session)
     }
 
-    pub(super) fn caller_pane(&self, people: &crate::assistants::snapshot::Snapshot, owner: &AssistantId,
+    pub(in crate::workspace) fn caller_pane(&self, people: &crate::assistants::snapshot::Snapshot, owner: &AssistantId,
         project: &crate::assistants::id::ProjectId, caller: &crate::assistant_tasks::record::Caller, cx: &gpui_kit::App) -> Option<PaneId>
     {
         if self.machine.is_some() || !source_is_current(people, owner, project, caller) {

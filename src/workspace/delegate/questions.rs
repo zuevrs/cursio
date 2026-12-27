@@ -24,6 +24,14 @@ impl Pending {
             kind,
         }
     }
+
+    #[cfg(any(test, feature = "gui"))]
+    fn recorded(&self, asks: &[crate::assistant_tasks::record::Asked]) -> bool {
+        use crate::assistant_tasks::{ask::Question, record::AskState};
+
+        let card = Question { request: &self.request, text: &self.words, kind: self.kind, until: None };
+        asks.iter().any(|ask| ask.state == AskState::Open && card.matches(ask))
+    }
 }
 
 /// A missing snapshot after reattachment is different from an observed empty
@@ -61,7 +69,10 @@ impl Watch {
     }
 
     fn pending<'a>(front_first: impl Iterator<Item = &'a Ask>) -> Vec<Pending> {
-        front_first.filter(|ask| ask.answer.is_none() && !ask.shape.later)
+        // Providers can reuse an id after reconnect. An older transcript
+        // row cannot shadow the newest card, even if that card just closed.
+        let mut seen = std::collections::HashSet::new();
+        front_first.filter(|ask| seen.insert(ask.id) && ask.answer.is_none() && !ask.shape.later)
             .take(crate::assistant_tasks::ask::MOST_ASKS)
             .map(Pending::from_card)
             .collect()
@@ -139,6 +150,45 @@ mod tests {
     }
 
     #[test]
+    fn a_live_replacement_waits_for_its_own_record_and_loses_it_on_cancellation() {
+        use crate::assistant_tasks::record::{AskState, Asked};
+        let mut card = card(711, Card::Question);
+        let pending = Pending::from_card(&card);
+        let mut row = Asked {
+            request: pending.request.clone(), seq: 2, text: pending.words.clone(), at: 6,
+            until: None, state: AskState::Open, kind: pending.kind,
+        };
+        let matches = |live: &Ask, saved: &Asked| Pending::from_card(live).recorded(std::slice::from_ref(saved));
+        assert!(matches(&card, &row));
+        card.what = Card::Permission;
+        assert!(!matches(&card, &row));
+        row.kind = AskKind::Access;
+        assert!(matches(&card, &row));
+        card.title.push_str(" (revised)");
+        assert!(!matches(&card, &row));
+        row.text = Pending::from_card(&card).words;
+        row.state = AskState::Withdrawn { at: 8 };
+        assert!(!matches(&card, &row));
+    }
+
+    #[test]
+    fn replay_cannot_resurrect_an_older_text_route_under_a_reused_permission_number() {
+        let old = card(943, Card::Question);
+        let mut next = card(old.id, Card::Permission);
+        let other = card(127, Card::Question);
+        let read = |latest: &Ask| Watch::pending([latest, &other, &old].into_iter());
+        let mut watch = Watch::reattached(true);
+        let queue = read(&next);
+        assert_eq!(queue, vec![Pending::from_card(&next), Pending::from_card(&other)]);
+        let first = watch.snapshot(queue.clone(), true, false).unwrap();
+        watch.complete(first, false);
+        assert_eq!(watch.snapshot(read(&next), true, false), Some(queue.clone()));
+        watch.complete(queue, true);
+        next.answer = Some(crate::chat::Answer { label: None, ok: false });
+        assert_eq!(watch.snapshot(read(&next), true, true), Some(vec![Pending::from_card(&other)]));
+    }
+
+    #[test]
     fn private_and_deferred_cards_do_not_publish_their_words() {
         let mut ask = card(84, Card::Question);
         ask.shape.secret = true;
@@ -207,9 +257,13 @@ impl Workspace {
         people: &crate::assistants::snapshot::Snapshot,
         cx: &gpui_kit::App,
     ) -> Option<PaneId> {
-        let parent = self.delegate_parent_from(&task.caller, people, cx)?;
+        // Replay can leave two panes with the same native id. Use the same
+        // live project and unique caller checks as delivery and follow-up.
         let (owner, binding) = people.sole_holder_of(&task.caller.thread)?;
-        crate::assistant_tasks::recover::supervised_by(task, &owner.id, binding).then_some(parent)
+        if !crate::assistant_tasks::recover::supervised_by(task, &owner.id, binding) {
+            return None;
+        }
+        self.task_recipient(people, task, cx)
     }
 
     /// The session tree outlives a binding. Recheck a press against the
@@ -219,18 +273,31 @@ impl Workspace {
             return true;
         }
         if press {
-            let Some(terminal) = self.panes.get(&child).map(|pane| pane.terminal.read(cx)) else { return false };
-            let Some((session, agent)) = terminal.session().zip(Self::assistant_provider(terminal)) else { return false };
-            let tasks = self.delegate.stores.tasks.read();
-            let Some(task) = tasks.child_of_thread("", agent, session) else { return false };
-            return self.delegate_pane_of(session, agent, cx) == Some(child)
-                && self.task_worker_session(task) == Some(session)
-                && self.delegate_may_read(&task.id)
-                && (task.phase != super::Phase::NeedsAnswer || self.question_worker(task, child, cx))
-                && self.question_parent(task, &self.delegate.stores.people.read(), cx) == Some(parent);
+            return self.family_target(parent, child, true, cx);
         }
         let _ = self.delegation_of(parent, cx);
         self.delegate.seen.borrow().families.get(&child) == Some(&parent)
+    }
+
+    // Stopping still requires the original family, but remains available
+    // after the grant to continue has been revoked.
+    pub(super) fn family_target(&self, parent: PaneId, child: PaneId, opening: bool, cx: &gpui_kit::App) -> bool {
+        let Some(terminal) = self.panes.get(&child).map(|pane| pane.terminal.read(cx)) else { return false };
+        let Some((session, agent)) = terminal.session().zip(Self::assistant_provider(terminal)) else { return false };
+        let tasks = self.delegate.stores.tasks.read();
+        let Some(task) = tasks.child_of_thread("", agent, session) else { return false };
+        // The live dock can change ahead of the background write. A
+        // click in that interval must not inherit the previous grant.
+        let waiting = terminal.chat().is_some_and(|log| log.asked().is_some());
+        if opening && waiting && task.phase != super::Phase::NeedsAnswer {
+            return false;
+        }
+        self.delegate_pane_of(session, agent, cx) == Some(child)
+            && self.task_worker_session(task) == Some(session)
+            && self.delegate_may_read(&task.id)
+            && (task.phase != super::Phase::NeedsAnswer || (self.question_worker(task, child, opening, cx)
+                && (!opening || self.question_folder(task).is_some())))
+            && self.question_parent(task, &self.delegate.stores.people.read(), cx) == Some(parent)
     }
 }
 
@@ -284,7 +351,7 @@ pub(super) fn worker_line(agent: &str, model: Option<&str>, access: super::Acces
 
 #[cfg(feature = "gui")]
 impl Workspace {
-    fn question_worker(&self, task: &crate::assistant_tasks::record::Operation, pane: PaneId, cx: &gpui_kit::App) -> bool {
+    fn question_worker(&self, task: &crate::assistant_tasks::record::Operation, pane: PaneId, opening: bool, cx: &gpui_kit::App) -> bool {
         let Some(child) = &task.child else { return false };
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.read(cx)) else { return false };
         let Some((agent, session)) = Self::assistant_provider(terminal).zip(terminal.session()) else { return false };
@@ -292,7 +359,31 @@ impl Workspace {
         let model = super::super::assistant_toolbox::worker::reported_model(terminal);
         let target = (task.executor.agent.as_str(), child.native.as_str(), task.executor.model.as_deref());
         same_worker(target, (agent, session, model)) && !log.over
+            && (!opening || log.asked().is_none_or(|ask| Pending::from_card(ask).recorded(&task.asks)))
+            && terminal.assistant_worker.as_ref().is_none_or(|id| id == &task.id)
             && log.folder().is_some_and(|cwd| super::super::assistant_toolbox::worker::location(task, &cwd))
+    }
+
+    // The family row and the task page can both reveal an approval.
+    // A live pane is not proof that the original grant still applies.
+    fn question_folder(&self, task: &crate::assistant_tasks::record::Operation) -> Option<std::path::PathBuf> {
+        use crate::assistant_grants::authority::Covering;
+        use super::{Cards, Dispatcher, Idle};
+
+        self.recheck_executor(&task.owner, &task.executor).ok()?;
+        let stores = &self.delegate.stores;
+        let cover = Covering { grants: &stores.grants, people: &stores.people };
+        let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &Idle, &Idle, &self.delegate.run).granting(&cover).metered(&Idle);
+        let folder = dispatcher.question_folder(task, &self.delegate_where(&task.owner).here()).ok()?;
+        let grants = stores.grants.read();
+        let grant = grants.grant_for(&task.id).ok()?;
+        if crate::assistant_grants::guard::bound(grant, task, &stores.people.read(), &Cards).is_err() {
+            return None;
+        }
+        if !super::super::assistant_toolbox::worker::current(task, &stores.people.read()) {
+            return None;
+        }
+        Some(folder)
     }
 
     /// Only the live ACP request accepts input. A restored title never
@@ -305,41 +396,21 @@ impl Workspace {
         window: &mut super::Window,
         cx: &mut super::Context<Self>,
     ) -> bool {
-        use crate::assistant_grants::authority::Covering;
-        use super::{Cards, Dispatcher, Idle};
-
-        if self.machine.is_some() || !task.host.is_empty() || !task.account.is_empty()
-            || self.question_parent(task, &self.delegate.stores.people.read(), cx) != Some(parent)
-            || self.recheck_executor(&task.owner, &task.executor).is_err()
-        {
+        if self.question_parent(task, &self.delegate.stores.people.read(), cx) != Some(parent) {
             return false;
         }
-        let Some(session) = self.task_worker_session(task) else { return false };
-        let stores = &self.delegate.stores;
-        let cover = Covering { grants: &stores.grants, people: &stores.people };
-        let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &Idle, &Idle, &self.delegate.run).granting(&cover).metered(&Idle);
-        let Ok(folder) = dispatcher.question_folder(task, &self.delegate_where(&task.owner).here()) else { return false };
-        let grants = stores.grants.read();
-        let Ok(grant) = grants.grant_for(&task.id) else { return false };
-        if crate::assistant_grants::guard::bound(grant, task, &stores.people.read(), &Cards).is_err() {
-            return false;
-        }
-        if !super::super::assistant_toolbox::worker::current(task, &stores.people.read()) {
-            return false;
-        }
+        let Some(folder) = self.question_folder(task) else { return false };
         if let Some(helper) = helper {
-            if !self.question_worker(task, helper, cx) {
+            if self.assistant_task_destination(task, false, cx) != Some(helper) || !self.question_worker(task, helper, true, cx) {
                 return false;
             }
             let terminal = &self.panes[&helper].terminal;
-            if terminal.read(cx).assistant_worker.as_ref().is_some_and(|id| id != &task.id) {
-                return false;
-            }
             terminal.update(cx, |terminal, _| terminal.assistant_worker = Some(task.id.clone()));
             self.task_jump(helper, window, cx);
             return true;
         }
 
+        let Some(session) = self.task_worker_session(task) else { return false };
         let agent = &task.executor.agent;
         if self.assistant_holder(session, agent, cx) != Ok(None) || !self.single_local_session(session, false, cx) {
             return false;
