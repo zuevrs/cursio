@@ -434,3 +434,25 @@ fn the_tab_limit_cannot_hide_work_from_the_counts_or_recent_results_from_history
     assert_eq!(page.today.line, today_line(1, 0, 0, MOST));
     assert_eq!(page.events[0].go, Go::Task(task_id(1001).to_string()));
 }
+
+#[test]
+fn home_rebuilds_only_from_still_readable_work_in_the_current_project() {
+    let world = world();
+    let zone = Zone::utc();
+    let tasks = [
+        task(21, &world.ada, &world.app, "One", Phase::Waiting, None, 1, 2),
+        task(22, &world.other, &world.app, "Two", Phase::Ended, Some(Outcome::Failed), 1, 3),
+        task(23, &world.ada, &world.elsewhere, "Three", Phase::Proposed, None, 1, 4),
+        task(24, &world.ada, &world.app, "Four", Phase::Ended, Some(Outcome::Failed), 1, 5),
+    ];
+    let input = facts(&world, &zone, &tasks, &[]);
+    for readable in [true, false, true] {
+        let space = build_visible(&input, |op| readable || op.id != tasks[3].id);
+        let rows = look_around::suggestions(vec![], space.tasks.iter().chain(&space.older_tasks), &space.quiet_tasks, MOST_TODAY);
+        let mut expected = vec![Go::Task(tasks[0].id.to_string())];
+        if readable {
+            expected.insert(0, Go::Task(tasks[3].id.to_string()));
+        }
+        assert_eq!(rows.iter().map(|item| item.go.clone()).collect::<Vec<_>>(), expected);
+    }
+}

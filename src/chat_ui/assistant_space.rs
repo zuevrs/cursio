@@ -7,6 +7,7 @@
 //! (`Act::Viewed`), so that the page comes back as it was left, after another tab was in front and after Cursio was started again.
 
 use super::*;
+use crate::assistant_space::look_around;
 use crate::assistant_space::{Chat, Event as Happened, Go, Ink, Item as Task, Note, Space, Stand, Tab as PageTab, View};
 use std::rc::Rc;
 
@@ -857,7 +858,9 @@ impl ChatView {
         let mut threads = self.overview_threads(space, cx);
         let recent = space.today.items.is_empty() && !space.tasks.iter().any(|task| task.stand == Stand::Working);
 
-        let items = overview::priorities(&space.today.items, &space.tasks, crate::assistant_space::MOST_TODAY);
+        let limit = crate::assistant_space::MOST_TODAY;
+        let home = overview::priorities(&space.today.items, &space.tasks, limit);
+        let items = look_around::suggestions(home, space.tasks.iter().chain(&space.older_tasks), &space.quiet_tasks, limit);
         let decision = overview::missing_decisions(&space.notes, &items);
         let reviews = space.notes.iter().filter(|note| note.waits).count();
         let overflow = overview::more_requests(&space.tasks, &items);
@@ -866,7 +869,8 @@ impl ChatView {
             0 | 1 => tr!("Review").to_string(),
             _ => format!("{} · {reviews}", tr!("Review")),
         };
-        let result = overview::latest_result(&space.tasks, &space.older_tasks);
+        let result = overview::latest_result(&space.tasks, &space.older_tasks)
+            .filter(|task| !items.iter().any(|item| item.go == task.go));
         let run = overview::latest_run(space);
         let mut run_row = run.map(|event| self.event_line("assistant-space-latest-run".into(), event, cx));
         let mut result_row = result.map(|task| {
@@ -899,12 +903,13 @@ impl ChatView {
                 sections.extend(threads.take());
             }
         }
-        let visible: Vec<_> = items.into_iter().enumerate()
-            .filter(|(_, item)| !result.is_some_and(|task| task.go == item.go)).collect();
-        if !visible.is_empty() {
-            let heading = if visible.iter().all(|(_, item)| item.stand.asks_you()) {
+        if !items.is_empty() {
+            let attention = items.iter().any(|item| {
+                matches!(item.stand, Stand::Blocked | Stand::Failed) || space.quiet_tasks.contains(&item.key)
+            });
+            let heading = if items.iter().all(|item| item.stand.asks_you()) {
                 tr!("Needs you")
-            } else if recent || pending {
+            } else if recent || pending || attention {
                 tr!("Tasks")
             } else {
                 tr!("Today")
@@ -925,13 +930,19 @@ impl ChatView {
                         .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| show_requests(view, cx)));
                     head.child(named(all, || "assistant-space-all-requests".to_string()))
                 });
-            let today_rows = visible.into_iter().map(|(at, item)| {
+            let today_rows = items.into_iter().enumerate().map(|(at, item)| {
                 let name = format!("assistant-space-today-{at}");
                 if item.go == Go::Decisions {
                     let mark = stand_mark(item.stand, &item.key, theme);
                     self.page_line(name, Some(mark), item.title.clone(), Some((review(), theme.warn)), Self::decision_target(space, &item.key), cx)
                 } else {
-                    let row = self.task_line(name, item, space, cx);
+                    let row = if space.quiet_tasks.contains(&item.key) {
+                        let mark = stand_mark(item.stand, &item.key, theme);
+                        let reason = format!("{} · {}", tr!("No recent updates"), history::dated_status(item, space));
+                        self.page_line(name, Some(mark), item.title.clone(), Some((reason, theme.warn)), Some(Self::task_press(item, space)), cx)
+                    } else {
+                        self.task_line(name, item, space, cx)
+                    };
                     self.with_task_report(row, item, space, format!("assistant-space-today-report-{at}"), cx)
                 }
             }).collect();

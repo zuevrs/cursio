@@ -17,6 +17,7 @@ use crate::assistants::record::Assistant;
 use crate::zone::Zone;
 
 pub mod messages;
+pub(crate) mod look_around;
 
 /// The most tasks, notes and events that a tab keeps. What is past it is not drawn, and the count of the Tasks tab is the count of what is drawn.
 pub const MOST: usize = 100;
@@ -289,6 +290,7 @@ pub struct Space {
     pub today: Today,
     pub tasks: Vec<Item>,
     pub older_tasks: Vec<Item>,
+    pub(crate) quiet_tasks: std::collections::HashSet<String>,
     pub transfers: std::collections::HashMap<String, crate::chat_ui::Transfer>,
     pub reports: std::collections::HashMap<String, String>,
     pub receipts: std::collections::HashMap<String, String>,
@@ -502,6 +504,7 @@ pub(crate) fn build_visible(facts: &Facts<'_>, mut visible: impl FnMut(&Operatio
 
     let mut events = Vec::new();
     let mut tasks = Vec::with_capacity(own.len());
+    let mut quiet_tasks = std::collections::HashSet::new();
     let mut reports = std::collections::HashMap::new();
     let mut receipts = std::collections::HashMap::new();
     for task in own {
@@ -512,7 +515,11 @@ pub(crate) fn build_visible(facts: &Facts<'_>, mut visible: impl FnMut(&Operatio
             }
         }
         let detail = context(task, &names);
-        tasks.push(item_of(task, &detail));
+        let item = item_of(task, &detail);
+        if look_around::quiet(&item, facts.now, task.child.is_some() || task.stopping.is_some()) {
+            quiet_tasks.insert(item.key.clone());
+        }
+        tasks.push(item);
         events_of_task(task, &detail, &mut events);
     }
     tasks.sort_by(|a, b| a.stand.rank().cmp(&b.stand.rank()).then(b.at.cmp(&a.at)).then_with(|| a.key.cmp(&b.key)));
@@ -571,7 +578,7 @@ pub(crate) fn build_visible(facts: &Facts<'_>, mut visible: impl FnMut(&Operatio
         has_rules: !one.conversation_rules.trim().is_empty(),
         avatar: avatar_of(&one.id),
         today: Today { line, items },
-        tasks, older_tasks, reports, receipts, transfers: Default::default(), older_activity,
+        tasks, older_tasks, quiet_tasks, reports, receipts, transfers: Default::default(), older_activity,
         notes,
         memory_hits: Default::default(),
         review_status: String::new(),
