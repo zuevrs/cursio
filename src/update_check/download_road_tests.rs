@@ -42,6 +42,7 @@ step=ok
 if [ -f "$here/plan-$mode" ]; then step=$(sed -n "${n}p" "$here/plan-$mode"); fi
 case "$step" in
   fail*) exit "${step#fail }" ;;
+  block-rename) mkdir "${out%.part}" || exit 23 ;;
   grow*)
     have=0
     if [ -f "$out" ]; then have=$(wc -c < "$out" | tr -d ' '); fi
@@ -228,4 +229,154 @@ fn a_program_that_is_not_there_is_not_asked_again() {
     let road = Road::new("no-curl");
     let outcome = fetch(&Tools::new(std::ffi::OsStr::new("/nonexistent/curl")), REPO, VERSION, &road.root);
     assert_eq!(outcome, Outcome::Failed(Failure::Net("curl was not found".to_string())));
+}
+
+#[test]
+fn a_failed_recheck_keeps_the_cache_but_only_a_successful_retry_can_hand_it_off() {
+    use super::download::{self, Standing};
+    use super::{DAY, Record};
+
+    let road = Road::new("recheck");
+    let installed = "1.2.0";
+    let record = Record { newest: VERSION.into(), ..Record::default() };
+    let first = road.fetch();
+    let ready = download::learn(record, TAG, &first, 10);
+    let path = download::whole_file(&road.root, VERSION).unwrap();
+    assert_eq!(download::standing(&ready, installed, &road.root), Standing::Whole(path.clone()));
+    let failed = download::learn(ready, TAG, &net(28), 20);
+    assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+    assert!(matches!(download::standing(&failed, installed, &road.root), Standing::Failed(_)));
+    assert_eq!(download::due(&failed, installed, &road.root, 21), None);
+    assert_eq!(download::due(&failed, installed, &road.root, 20 + DAY).as_deref(), Some(VERSION));
+    let old = Record { downloaded: TAG.into(), ..failed.clone() };
+    assert!(matches!(download::standing(&old, installed, &road.root), Standing::Failed(_)));
+    assert_eq!(download::due(&old, installed, &road.root, 20 + DAY).as_deref(), Some(VERSION));
+    let retry = road.fetch();
+    assert_eq!(retry, Outcome::Had(path.clone()));
+    let recovered = download::learn(failed, TAG, &retry, 22);
+    assert_eq!(download::standing(&recovered, installed, &road.root), Standing::Whole(path));
+    assert_eq!(road.starts("get-dmg"), 1);
+}
+
+#[test]
+fn a_write_failure_after_resuming_leaves_the_previous_release_and_allows_a_clean_retry() {
+    let road = Road::new("write-cut");
+    let previous = updates_dir(&road.root).join("v2.7.1");
+    std::fs::create_dir_all(&previous).unwrap();
+    let kept = previous.join("asset");
+    std::fs::write(&kept, b"prior").unwrap();
+    std::fs::create_dir_all(road.tag_dir()).unwrap();
+    std::fs::write(road.tag_dir().join(format!("{NAME}.part")), b"a").unwrap();
+    road.plan("get-dmg", &["grow 23", "ok"]);
+    assert!(matches!(road.fetch(), Outcome::Failed(Failure::Disk(_))));
+    assert_eq!(std::fs::read(&kept).unwrap(), b"prior");
+    assert!(names(&road.tag_dir()).is_empty());
+    assert!(resumes(&road.gets_of_the_file()[0]));
+    assert!(matches!(road.fetch(), Outcome::Whole(_)));
+    assert!(!resumes(&road.gets_of_the_file()[1]));
+}
+
+#[test]
+fn a_leftover_cannot_redirect_a_resume_or_cleanup_outside_the_cache() {
+    let road = Road::new("linked-part");
+    let other = road.dir.join("outside");
+    std::fs::write(&other, b"a").unwrap();
+    std::fs::create_dir_all(road.tag_dir()).unwrap();
+    let part = road.tag_dir().join(format!("{NAME}.part"));
+    for link in [std::os::unix::fs::symlink::<&Path, &Path>, std::fs::hard_link::<&Path, &Path>] {
+        link(&other, &part).unwrap();
+        assert!(matches!(road.fetch(), Outcome::Failed(Failure::Disk(_))));
+        assert_eq!(std::fs::read(&other).unwrap(), b"a");
+        assert_eq!(road.starts("get-sum"), 0);
+        std::fs::remove_file(&part).unwrap();
+    }
+    assert!(matches!(road.fetch(), Outcome::Whole(_)));
+}
+
+#[test]
+fn the_cached_asset_must_still_fit_the_download_limit_and_have_content() {
+    for (bytes, expected) in [(b"".as_slice(), Failure::Short), (b"larger", Failure::TooBig)] {
+        let road = Road::new(&format!("cached-size-{}", bytes.len()));
+        std::fs::create_dir_all(road.tag_dir()).unwrap();
+        let file = road.tag_dir().join(NAME);
+        std::fs::write(&file, bytes).unwrap();
+        let hash = super::download::sum_of(&file).unwrap();
+        std::fs::write(road.tag_dir().join(format!("{NAME}.sha256")), hash).unwrap();
+        let tools = Tools { most_bytes: 4, ..Tools::new(road.curl.as_os_str()) };
+        assert_eq!(fetch(&tools, REPO, VERSION, &road.root), Outcome::Failed(expected));
+        assert!(!file.exists());
+        assert_eq!(road.starts("get-dmg"), 0);
+        assert!(matches!(road.fetch(), Outcome::Whole(_)));
+    }
+}
+
+#[test]
+fn a_blocked_final_rename_rolls_back_the_checksum_and_preserves_install_recovery() {
+    use super::download::{INSTALL_DIR, clear, take, whole_file};
+
+    let road = Road::new("publish-cut");
+    let updates = updates_dir(&road.root);
+    let install = updates.join(INSTALL_DIR);
+    let stage = install.join("stage");
+    let backup = install.join("previous");
+    std::fs::create_dir_all(&stage).unwrap();
+    std::fs::write(&backup, b"working").unwrap();
+    road.plan("get-dmg", &["block-rename", "ok"]);
+    assert!(matches!(road.fetch(), Outcome::Failed(Failure::Disk(_))));
+    assert_eq!(whole_file(&road.root, VERSION), None);
+    assert!(!road.tag_dir().join(format!("{NAME}.sha256")).exists());
+    assert!(!road.tag_dir().join(format!("{NAME}.part")).exists());
+    std::fs::remove_dir(road.tag_dir().join(NAME)).unwrap();
+    assert!(matches!(road.fetch(), Outcome::Whole(_)));
+    let held = take(&updates).unwrap().unwrap();
+    clear(&road.root);
+    assert!(stage.exists() && whole_file(&road.root, VERSION).is_some());
+    drop(held);
+    clear(&road.root);
+    assert!(!stage.exists() && whole_file(&road.root, VERSION).is_none());
+    assert_eq!(std::fs::read(backup).unwrap(), b"working");
+}
+
+#[test]
+fn neither_fetch_nor_clear_follows_an_updates_folder_into_another_root() {
+    use super::download::{clear, whole_file};
+
+    let road = Road::new("linked-root");
+    let other = road.dir.join("separate");
+    let destination = updates_dir(&other).join(TAG);
+    std::fs::create_dir_all(&destination).unwrap();
+    let file = destination.join(NAME);
+    std::fs::write(&file, b"untouched").unwrap();
+    std::os::unix::fs::symlink(updates_dir(&other), updates_dir(&road.root)).unwrap();
+    assert_eq!(whole_file(&road.root, VERSION), None);
+    assert!(matches!(road.fetch(), Outcome::Failed(Failure::Disk(_))));
+    clear(&road.root);
+    assert_eq!(std::fs::read(file).unwrap(), b"untouched");
+    assert_eq!(names(&updates_dir(&other)), [TAG]);
+}
+
+#[test]
+fn a_corrupt_resume_cannot_be_handed_off_and_retry_checks_each_platform_asset() {
+    use super::download::{System, fetch_for};
+
+    for system in [System::Mac, System::MacIntel, System::Windows] {
+        let road = Road::new(&format!("resume-{system:?}"));
+        let name = system.file_name(VERSION);
+        let body = b"staged payload";
+        std::fs::write(road.dir.join("dmg.bin"), body).unwrap();
+        let sum = super::download::sum_of(&road.dir.join("dmg.bin")).unwrap();
+        std::fs::write(road.dir.join("sum.bin"), format!("{sum}  {name}\n")).unwrap();
+        std::fs::create_dir_all(road.tag_dir()).unwrap();
+        let part = road.tag_dir().join(format!("{name}.part"));
+        std::fs::write(&part, b"wrong").unwrap();
+        let tools = Tools::new(road.curl.as_os_str());
+        let fetch_asset = || fetch_for(system, &tools, REPO, VERSION, &road.root);
+        assert_eq!(fetch_asset(), Outcome::Failed(Failure::Sum));
+        assert!(names(&road.tag_dir()).is_empty());
+        let file = road.tag_dir().join(name);
+        assert_eq!(fetch_asset(), Outcome::Whole(file.clone()));
+        assert_eq!(std::fs::read(&file).unwrap(), body);
+        assert_eq!(fetch_asset(), Outcome::Had(file));
+        assert_eq!(road.starts("get-dmg"), 2);
+    }
 }

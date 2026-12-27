@@ -362,8 +362,66 @@ pub fn updates_dir(root: &Path) -> PathBuf {
 /// again before anything is opened.)
 pub fn whole_file(root: &Path, version: &str) -> Option<PathBuf> {
     let tag = tag_for(version)?;
-    let path = updates_dir(root).join(tag).join(asset_name(version));
-    std::fs::metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() > 0).then_some(path)
+    let updates = updates_dir(root);
+    let dir = updates.join(tag);
+    let path = dir.join(asset_name(version));
+    (plain_dir(&updates) && plain_dir(&dir) && usable(&path, MOST_BYTES)).then_some(path)
+}
+
+fn plain_dir(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|meta| meta.is_dir() && !redirected(&meta))
+}
+
+fn redirected(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        meta.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT, including junctions
+    }
+    #[cfg(not(windows))]
+    meta.is_symlink()
+}
+
+fn regular(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(meta) != 1 {
+        return false;
+    }
+    meta.is_file() && !redirected(meta)
+}
+
+fn check_asset(meta: &std::fs::Metadata, cap: u64) -> Result<(), Failure> {
+    if !regular(meta) {
+        return Err(Failure::Disk(io_words::why(&std::io::ErrorKind::InvalidData.into())));
+    }
+    if meta.len() == 0 {
+        return Err(Failure::Short);
+    }
+    if meta.len() > cap {
+        return Err(Failure::TooBig);
+    }
+    Ok(())
+}
+
+fn usable(path: &Path, cap: u64) -> bool {
+    path.symlink_metadata().is_ok_and(|meta| check_asset(&meta, cap).is_ok())
+}
+
+/// Check the folder before opening any cached file or letting curl append to a leftover.
+fn prepare(dir: &Path, files: &[&Path]) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    if !plain_dir(dir) {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    for path in files {
+        match path.symlink_metadata() {
+            Ok(meta) if regular(&meta) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+            _ => return Err(std::io::ErrorKind::InvalidData.into()),
+        }
+    }
+    Ok(())
 }
 
 /// The address that a redirect names, when it is a place a download may be taken from: https, a host that is one of `HOSTS` exactly (no user in front of
@@ -564,6 +622,9 @@ pub const INSTALL_DIR: &str = "install";
 /// Takes away everything in `updates` that is not the download of `keep` (and not the lock, and not the folder of an install, `INSTALL_DIR`): the folder keeps the newest download only. With `keep` none,
 /// everything goes. Only what is inside `updates` is touched, and a link is taken away, never followed.
 pub fn tidy(updates: &Path, keep: Option<&str>) {
+    if !plain_dir(updates) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(updates) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name();
@@ -726,6 +787,9 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
     let Some(tag) = tag_for(version) else { return Outcome::Failed(Failure::Refused) };
     let name = system.file_name(version);
     let updates = updates_dir(root);
+    if let Err(error) = prepare(&updates, &[&updates.join(".lock")]) {
+        return Outcome::Failed(Failure::Disk(io_words::why(&error)));
+    }
     let lock = match take(&updates) {
         Ok(Some(lock)) => lock,
         Ok(None) => return Outcome::Busy,
@@ -734,18 +798,28 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
     let dir = updates.join(&tag);
     let (dmg, sum_file) = (dir.join(&name), dir.join(format!("{name}.sha256")));
     let (part, sum_part) = (dir.join(format!("{name}.part")), dir.join(format!("{name}.sha256.part")));
+    let files = [
+        dmg.as_path(),
+        &sum_file,
+        &part,
+        &sum_part,
+        &dir.join(LIST_NAME),
+        &dir.join(SIGNATURE_NAME),
+        &dir.join(format!("{LIST_NAME}.part")),
+        &dir.join(format!("{SIGNATURE_NAME}.part")),
+    ];
+    if let Err(error) = prepare(&dir, &files) {
+        return Outcome::Failed(Failure::Disk(io_words::why(&error)));
+    }
     // A cut after the last byte, including between the two renames, can
     // leave a complete part. Only the cached signed pair can finish it offline.
     if dmg.symlink_metadata().is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
         && let Some(key) = tools.key
-        && part.symlink_metadata().is_ok_and(|meta| meta.is_file() && (1..=tools.most_bytes).contains(&meta.len()))
+        && usable(&part, tools.most_bytes)
         && let Some(list) = holds(key, &dir.join(LIST_NAME), &dir.join(SIGNATURE_NAME))
         && let Ok(have) = sum_of(&part)
         && judge(&list, &name, &have).is_ok()
     {
-        if sum_file.symlink_metadata().is_ok_and(|meta| !meta.is_file()) {
-            return Outcome::Failed(Failure::Disk(io_words::why(&std::io::ErrorKind::InvalidData.into())));
-        }
         if sum_in(&sum_file, &name).as_ref() != Some(&have) {
             let line = format!("{have}  {name}\n");
             if let Err(error) = crate::atomic_file::write(&sum_file, line.as_bytes(), crate::atomic_file::Mode::Usual) {
@@ -762,7 +836,12 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
     }
     // Whole already, by an earlier try: its sum is looked at again (the disk may have changed it), and nothing is asked of the network (but for the signed list of the release, when this build holds a key and the
     // folder does not hold the pair that vouched for the file).
-    if dmg.is_file() {
+    if let Ok(meta) = dmg.symlink_metadata() {
+        if let Err(failure) = check_asset(&meta, tools.most_bytes) {
+            let _ = std::fs::remove_file(&dmg);
+            let _ = std::fs::remove_file(&sum_file);
+            return Outcome::Failed(failure);
+        }
         let right = sum_in(&sum_file, &name).zip(sum_of(&dmg).ok());
         if let Some((want, have)) = right
             && want == have
@@ -792,9 +871,7 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
         let _ = std::fs::remove_file(&sum_part);
         Outcome::Failed(failure)
     };
-    if let Err(error) = std::fs::create_dir_all(&dir) {
-        return fail(Failure::Disk(io_words::why(&error)));
-    }
+
     // The sum first: it is a line, and a release that has none is not worth the dmg. It is never resumed.
     let _ = std::fs::remove_file(&sum_part);
     if let Err(failure) = get(tools, &file_url(tools.origin, repo, &tag, &format!("{name}.sha256")), &sum_part, Piece::Small, MOST_SUM_BYTES) {
@@ -807,22 +884,18 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
         Err(failure) => return fail(failure),
     };
     // The file, from where a killed download stopped when it left a `.part`, and from where a try that stopped on the road left it (`get`).
-    let has_part = std::fs::metadata(&part).is_ok_and(|meta| meta.is_file() && meta.len() > 0);
-    if !has_part {
+    if !usable(&part, tools.most_bytes) {
         let _ = std::fs::remove_file(&part);
     }
     if let Err(failure) = get(tools, &file_url(tools.origin, repo, &tag, &name), &part, Piece::File, tools.most_bytes) {
         return fail(failure);
     }
-    let size = match std::fs::metadata(&part) {
-        Ok(meta) => meta.len(),
+    let meta = match part.symlink_metadata() {
+        Ok(meta) => meta,
         Err(error) => return fail(Failure::Disk(io_words::why(&error))),
     };
-    if size == 0 {
-        return fail(Failure::Short);
-    }
-    if size > tools.most_bytes {
-        return fail(Failure::TooBig);
+    if let Err(failure) = check_asset(&meta, tools.most_bytes) {
+        return fail(failure);
     }
     match sum_of(&part) {
         Ok(have) if have == want => {}
@@ -830,7 +903,11 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
         Err(why) => return fail(Failure::Unchecked(why)),
     }
     // Whole: the sum takes its name first, then the file, so that a file with its real name always has the sum that it was checked against.
-    if let Err(error) = crate::os_fs::rename_over(&sum_part, &sum_file).and_then(|()| crate::os_fs::rename_over(&part, &dmg)) {
+    if let Err(error) = crate::os_fs::rename_over(&sum_part, &sum_file) {
+        return fail(Failure::Disk(io_words::why(&error)));
+    }
+    if let Err(error) = crate::os_fs::rename_over(&part, &dmg) {
+        let _ = std::fs::remove_file(&sum_file);
         return fail(Failure::Disk(io_words::why(&error)));
     }
     *trust = vouched;
@@ -857,10 +934,14 @@ pub fn learn_trust(mut record: Record, tag: &str, outcome: &Outcome, trust: Trus
             record.download_words.clear();
         }
         Outcome::Failed(failure) => {
+            // Keep the bytes for rechecking, but revoke this tag's previous handoff.
+            if record.downloaded == tag {
+                record.downloaded.clear();
+                record.download_trust.clear();
+            }
             record.download_failed = tag.to_string();
             record.download_failed_at = now;
             record.download_words = failure.words();
-            record.download_trust.clear();
         }
         Outcome::Busy => {}
     }
@@ -872,7 +953,7 @@ pub fn learn_trust(mut record: Record, tag: &str, outcome: &Outcome, trust: Trus
 pub fn due(record: &Record, installed: &str, root: &Path, now: u64) -> Option<String> {
     let newest = record.newer_than(installed)?;
     let tag = tag_for(newest)?;
-    if record.downloaded == tag && whole_file(root, newest).is_some() {
+    if record.download_failed != tag && record.downloaded == tag && whole_file(root, newest).is_some() {
         return None;
     }
     let lately = now.checked_sub(record.download_failed_at).is_some_and(|age| age < DAY);
@@ -955,7 +1036,7 @@ impl Standing {
 pub fn standing(record: &Record, installed: &str, root: &Path) -> Standing {
     let Some(newest) = record.newer_than(installed) else { return Standing::Nothing };
     let Some(tag) = tag_for(newest) else { return Standing::Nothing };
-    if record.downloaded == tag
+    if record.download_failed != tag && record.downloaded == tag
         && let Some(path) = whole_file(root, newest)
     {
         return Standing::Whole(path);
@@ -970,13 +1051,19 @@ pub fn standing(record: &Record, installed: &str, root: &Path) -> Standing {
 /// look was turned off, or the version that runs is the newest, so no file of it is of any use.
 pub fn clear(root: &Path) {
     let updates = updates_dir(root);
-    if held(&updates.join(".lock")) {
+    if !plain_dir(&updates) || prepare(&updates, &[&updates.join(".lock")]).is_err() {
         return;
     }
+    let Ok(Some(_lock)) = take(&updates) else {
+        return;
+    };
     tidy(&updates, None);
     // The copy that was made ready to be put in place is of no use either, and the folders that an image was opened at are empty (a folder with an image still on it cannot be removed, and is left); what
     // the install keeps for a way back, and the note of a start that did not come up, stay.
     let install = updates.join(INSTALL_DIR);
+    if !plain_dir(&install) {
+        return;
+    }
     let _ = std::fs::remove_dir_all(install.join("stage"));
     if let Ok(entries) = std::fs::read_dir(&install) {
         for entry in entries.flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with("mount-")) {
