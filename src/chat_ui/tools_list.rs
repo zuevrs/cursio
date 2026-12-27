@@ -291,6 +291,7 @@ fn change_row(view: WeakEntity<ChatView>) -> PopupMenuItem {
 /// and the look to draw them in. Both blocks are headed with the word of what they are about, so that what this Thread was given is never taken for what the next ones will be.
 #[derive(Clone)]
 pub(super) struct PlusTools {
+    pub assistant: bool,
     pub rows: Vec<Row>,
     pub next: Option<String>,
     pub live: LiveTheme,
@@ -306,11 +307,24 @@ fn bounded(menu: PopupMenu, window: &Window) -> PopupMenu {
     menu.max_w((room.width - px(16.0)).max(px(1.0))).max_h((room.height * 0.7).min(px(MOST_HIGH))).scrollable(true)
 }
 
-fn catalog_for(rows: &[Row]) -> Vec<catalog::Entry> {
+pub(super) fn include_handoff(rows: &mut [Row]) {
+    if let Some(Kind::Given { level, tools, .. }) = rows.first_mut().map(|row| &mut row.kind)
+        && let Some(options) = options_of(*level)
+    {
+        *tools = crate::mcp::cost::assistant_tool_names(&options).len();
+    }
+}
+
+fn catalog_for(rows: &[Row], assistant: bool) -> Vec<catalog::Entry> {
     let Some(Kind::Given { level, .. }) = rows.first().map(|row| &row.kind) else { return Vec::new() };
     let Some(options) = options_of(*level) else { return Vec::new() };
-    let names = crate::mcp::cost::assistant_tool_names(&options);
-    let metadata = crate::mcp::all_tools(&options);
+    let mut metadata = crate::mcp::all_tools(&options);
+    let mut names = crate::mcp::cost::assistant_tool_names(&options);
+    if assistant {
+        metadata.extend(crate::mcp::assistant::tools(None));
+    } else {
+        names.retain(|name| !crate::mcp::assistant::NAMES.contains(&name.as_str()));
+    }
     catalog::offered(&names, metadata.iter().map(|tool| (tool.name, tool.title)))
 }
 
@@ -340,7 +354,7 @@ fn entry_row(entry: catalog::Entry, live: LiveTheme, section: &'static str, inde
 fn browse(mut menu: PopupMenu, window: &Window, tools: &PlusTools, calls: Vec<catalog::Entry>) -> PopupMenu {
     menu = bounded(menu, window);
     for (heading, section, entries) in [
-        (tr!("Tools in this Thread"), "tool", catalog_for(&tools.rows)),
+        (tr!("Tools in this Thread"), "tool", catalog_for(&tools.rows, tools.assistant)),
         (tr!("Tool calls"), "call", calls),
     ] {
         if entries.is_empty() {

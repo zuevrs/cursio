@@ -727,6 +727,24 @@ impl Workspace {
         Where { health, account: String::new(), config: self.config.clone() }
     }
 
+    pub(crate) fn hand_scope(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<crate::assistant_hand::Scope> {
+        if self.is_a_task_thread(pane) { return None }
+        let people = self.delegate.stores.people.read();
+        let tie = self.tie_of_pane(pane, &people, cx)?;
+        if tie.binding.is_some() {
+            let (_, caller) = self.delegate_caller(pane, cx).ok()?;
+            if self.delegate.stores.tasks.read().child_of_thread(&caller.host, &caller.agent, &caller.thread).is_some() {
+                return None;
+            }
+        }
+        let policy = super::assistant_toolbox::access::blocked(tie.assistant.as_str()).ok()?;
+        let offered = crate::mcp::assistant::NAMES.into_iter().filter(|name| {
+            let key = format!("{} · {name}", crate::mcp_setup::NAME);
+            !super::assistant_toolbox::access::denied(&policy, &key)
+        }).map(str::to_string).collect();
+        Some(crate::assistant_hand::Scope { assistant: tie.assistant, project: tie.project, binding: tie.binding, offered })
+    }
+
     /// The assistant whose Thread this pane is, and the conversation that results are owed to. None where the pane is none of an assistant's, or its agent has not said its conversation yet.
     fn delegate_caller(&self, pane: PaneId, cx: &gpui_kit::App) -> Result<(AssistantId, Caller), String> {
         let terminal = self.panes.get(&pane).map(|pane| pane.terminal.clone()).ok_or_else(|| tr!("That Thread is not here any more").to_string())?;

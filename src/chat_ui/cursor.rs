@@ -1891,8 +1891,12 @@ impl ChatView {
         let left_out = term.chat().and_then(|log| log.quiet_of(chat::QuietKey::Tools)).map(|quiet| quiet.reason.clone());
         let who = term.chat().map(|log| log.who.clone()).unwrap_or_default();
         let folder = if self.local { term.cwd.clone() } else { None };
+        let assistant = term.assistant_worker.is_none() && self.assistant_page.target.is_some();
+        let mut rows = super::tools_list::tool_rows(self.tools_level, called, left_out.as_deref());
+        if assistant { super::tools_list::include_handoff(&mut rows) }
         super::tools_list::PlusTools {
-            rows: super::tools_list::tool_rows(self.tools_level, called, left_out.as_deref()),
+            assistant,
+            rows,
             next: super::initial_chat_tools(folder.as_deref(), &who).1,
             live: self.card_theme.clone(),
         }

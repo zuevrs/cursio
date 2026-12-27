@@ -37,6 +37,8 @@ pub enum Asked {
     /// (`assistant_hand`). It comes from an agent and not from a person, so the window does not come forward for it, and nothing is begun by it: a card stands over the field of that Thread, and a
     /// press of the person on the card is the only yes.
     Hand { pane: u32, key: String },
+    /// The local assistant and optional binding for MCP discovery. No proposal is made.
+    HandScope(u32),
 }
 
 /// What came of putting a question to the window.
@@ -274,6 +276,7 @@ pub fn question(asked: &Asked) -> String {
         Asked::Show => "show".to_string(),
         Asked::Link(link) => format!("link {}", encode_link(link)),
         Asked::Dock(number) => format!("dock {number}"),
+        Asked::HandScope(pane) => format!("hand-scope {pane}"),
         Asked::Hand { pane, key } => format!("hand {pane} {key}"),
     }
 }
@@ -312,6 +315,7 @@ pub fn parse(line: &str) -> Option<Asked> {
         "go" => rest.parse().ok().map(Asked::Go),
         "link" if !rest.is_empty() => String::from_utf8(unescape(rest)?).ok().map(Asked::Link),
         "dock" => rest.parse().ok().map(Asked::Dock),
+        "hand-scope" => rest.parse().ok().map(Asked::HandScope),
         "hand" => {
             let (pane, key) = rest.split_once(' ')?;
             let key = key.trim();

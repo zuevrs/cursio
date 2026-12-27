@@ -18,6 +18,10 @@ impl Shell {
             Some(Asked::Show) => self.show_asked(window, cx).line(),
             Some(Asked::Link(link)) => self.link_asked(&link, window, cx).line(),
             Some(Asked::Dock(number)) => self.dock_asked(number, window, cx).line(),
+            Some(Asked::HandScope(pane)) => {
+                let scope = self.local().read(cx).hand_scope(pane, cx);
+                serde_json::to_string(&scope).unwrap_or_else(|_| "null".into()) + "\n"
+            }
             Some(Asked::Hand { pane, key }) => self.hand_asked(pane, &key, window, cx).line(),
             None => self.rail_answer(question),
         }

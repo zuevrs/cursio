@@ -140,6 +140,64 @@ fn read_request(words: &[String]) -> Result<(Request, bool), String> {
     Ok((request, json))
 }
 
+/// Bind retries to one conversation. The caller chooses a retry key but
+/// cannot collide with another conversation's press or supply CLI flags.
+fn tool_press(target: &Target, key: &str) -> Result<String, String> {
+    let key = crate::assistant_tasks::line(key, "press", false).map_err(|why| why.to_string())?;
+    let identity = format!("{}:{}", target.assistant, target.binding);
+    let prefix = format!("mcp-{}-", &crate::sha256::hex(identity.as_bytes())[..32]);
+    // The CLI returns its stored key even when the reply is lost. Both
+    // that key and the original tool argument must address the same card.
+    if let Some(digest) = key.strip_prefix(&prefix)
+        && digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Ok(key);
+    }
+    Ok(format!("{prefix}{}", crate::sha256::hex(key.as_bytes())))
+}
+
+/// The task body travels on stdin. The remaining arguments pass through
+/// both CLI parsers, including the global help and target switches.
+pub(crate) fn tool_words(target: &Target, request: &Request) -> Result<Vec<String>, String> {
+    use crate::assistant_grants::packet::{MOST_FILES, MOST_PASSAGES, MOST_PASSAGE, MOST_STATEMENT};
+    if request.statement.trim().is_empty() || request.statement.len() > MOST_STATEMENT
+        || request.statement.contains('\0') || request.title.trim().is_empty()
+    {
+        return Err(format!("give a title and a statement of 1 to {MOST_STATEMENT} bytes"));
+    }
+    if request.files.len() > MOST_FILES || request.passages.len() > MOST_PASSAGES {
+        return Err(format!("include at most {MOST_FILES} files and {MOST_PASSAGES} passages"));
+    }
+    let mut args = Vec::new();
+    let mut add = |flag: &str, value: &str| -> Result<(), String> {
+        if value.trim().is_empty() || value.starts_with("--") || value == "-h" || value.contains('\0') {
+            return Err(format!("invalid value for {flag}"));
+        }
+        args.extend([flag.to_string(), value.to_string()]);
+        Ok(())
+    };
+    add("--title", &request.title)?;
+    add("--statement", "-")?;
+    add("--access", &request.access)?;
+    add("--press", &tool_press(target, request.press.as_deref().ok_or("press is needed")?)?)?;
+    if let Some(folder) = &request.folder {
+        add("--folder", folder)?;
+    }
+    for file in &request.files {
+        add("--file", file)?;
+    }
+    for passage in &request.passages {
+        if passage.text.len() > MOST_PASSAGE {
+            return Err(format!("a passage may have at most {MOST_PASSAGE} bytes"));
+        }
+        if passage.source.contains('=') || passage.source.trim().is_empty() || passage.text.trim().is_empty() {
+            return Err("a passage needs a source without '=' and the selected text".into());
+        }
+        add("--passage", &format!("{}={}", passage.source, passage.text))?;
+    }
+    Ok(args)
+}
+
 fn hand(words: &[String], target: Option<&Target>) -> i32 {
     let (mut request, json) = match read_request(words) {
         Ok(read) => read,
@@ -301,6 +359,58 @@ mod tests {
         for bad in [format!("--assistant {owner}"), format!("--binding {chat}"), format!("{flags} {flags}"), format!("--assistant {chat} --binding {owner}")] {
             assert!(targeted(&words(&bad)).is_err());
         }
+    }
+
+    #[test]
+    fn tool_arguments_round_trip_without_interpreting_task_text_as_flags() {
+        let target = Target {
+            assistant: crate::assistants::id::AssistantId::fresh(|_| false).unwrap(),
+            binding: crate::assistants::id::BindingId::fresh(|_| false).unwrap(),
+        };
+        let request = Request {
+            title: "Check repeated import".into(),
+            statement: "--binding is part of the task\n--access edit".into(),
+            access: "read".into(),
+            files: vec!["input data".into()],
+            passages: vec![Passage { source: "notes".into(), text: "a=b".into() }],
+            press: Some("retry/review".into()),
+            ..Request::default()
+        };
+        let mut args = tool_words(&target, &request).unwrap();
+        assert_eq!(args, tool_words(&target, &request).unwrap());
+        let mut other = target.clone();
+        other.binding = crate::assistants::id::BindingId::fresh(|_| false).unwrap();
+        assert_ne!(args, tool_words(&other, &request).unwrap());
+        other.binding = target.binding.clone();
+        other.assistant = crate::assistants::id::AssistantId::fresh(|_| false).unwrap();
+        assert_ne!(args, tool_words(&other, &request).unwrap());
+        let at = args.iter().position(|word| word == "--statement").unwrap();
+        assert_eq!(args[at + 1], "-");
+        args[at + 1] = request.statement.clone();
+        let (words, scope) = targeted(&args).unwrap();
+        assert!(scope.is_none());
+        let mut expected = request.clone();
+        expected.press = Some(tool_press(&target, request.press.as_deref().unwrap()).unwrap());
+        assert_eq!(read_request(&words).unwrap().0, expected);
+        for bad in ["--assistant", "--binding", "--access", "--help", "--", "-h", "x\0y"] {
+            let mut changed = request.clone();
+            changed.files.push(bad.into());
+            assert!(tool_words(&target, &changed).is_err());
+        }
+    }
+
+    #[test]
+    fn both_the_original_key_and_the_returned_receipt_recover_the_same_offer() {
+        let target = Target {
+            assistant: crate::assistants::id::AssistantId::fresh(|_| false).unwrap(),
+            binding: crate::assistants::id::BindingId::fresh(|_| false).unwrap(),
+        };
+        let key = tool_press(&target, "review-delta").unwrap();
+        assert_eq!(tool_press(&target, &key).unwrap(), key);
+        assert_ne!(tool_press(&target, "recheck").unwrap(), key);
+        let mut next = target.clone();
+        next.binding = crate::assistants::id::BindingId::fresh(|_| false).unwrap();
+        assert_ne!(tool_press(&next, &key).unwrap(), key);
     }
 
     #[test]

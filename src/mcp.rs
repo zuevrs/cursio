@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
+pub(crate) mod assistant;
 pub mod ask;
 pub mod cost;
 pub mod hold;
@@ -747,6 +748,9 @@ impl Params {
 /// A command of `cursio` to run for a tool.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {
+    /// Embedded MCP servers run outside the requesting pane. Only a scoped
+    /// assistant call carries the server's pane into its child command.
+    assistant_pane: Option<u32>,
     pub argv: Vec<String>,
     pub stdin: Option<String>,
     /// Longest it is let to take.
@@ -805,6 +809,7 @@ impl Argv {
 
     pub fn done(self, limit: u64) -> Call {
         Call {
+            assistant_pane: None,
             argv: self.0,
             stdin: None,
             limit: Duration::from_secs(limit),
@@ -2829,7 +2834,7 @@ pub fn is_builtin_tool_name(name: &str) -> bool {
         .chain(screen_tools(Vec::new()))
         .chain(project_tools())
         .chain(publish_tools())
-        .any(|tool| tool.name == name)
+        .any(|tool| tool.name == name) || assistant::NAMES.contains(&name)
 }
 
 // ---- the list of the tools, for `cursio actions` ----------------------------------------------------------------------------------------
@@ -3276,6 +3281,9 @@ fn end_group(child: &mut std::process::Child, group: crate::os_process::Pid) {
 impl Runner for Spawner {
     fn run(&self, call: &Call, cancel: &Cancel) -> Outcome {
         let mut command = crate::os_exec::command(&self.exe);
+        if let Some(pane) = call.assistant_pane {
+            command.env("CURSIO_PANE", pane.to_string());
+        }
         command
             .args(&call.argv)
             .env(crate::control::CALLER_VARIABLE, crate::control::CALLER_IS_AGENT);
@@ -3497,6 +3505,7 @@ fn failure(id: &Value, code: i64, message: &str) -> Value {
 }
 
 pub struct Server {
+    assistant: Option<assistant::Session>,
     tools: Vec<Tool>,
     /// The tools there are that this server does not give, and why not (a sentence for an agent that asks for one anyway).
     withheld: Vec<(&'static str, String)>,
@@ -3642,6 +3651,7 @@ impl Server {
             tools,
             withheld,
             runner,
+            assistant: (!options.read_only && groups.contains(&Group::Panes)).then(assistant::Session::default),
             pane: own_pane(),
             plugins_enabled: groups.contains(&Group::Plugins),
             read_only: options.read_only,
@@ -3755,6 +3765,9 @@ impl Server {
 
     /// The same, as if it were run in this pane (none: in no pane), whatever the environment says.
     pub fn in_pane(mut self, pane: Option<u32>) -> Server {
+        if self.pane != pane {
+            self.assistant = self.assistant.map(|_| assistant::Session::default());
+        }
         self.pane = pane;
         self
     }
@@ -3969,7 +3982,7 @@ impl Server {
 
     /// The names of the server's own tools, which no plugin tool's listed name may take.
     fn own_tool_names(&self) -> Vec<&'static str> {
-        self.tools.iter().map(|tool| tool.name).chain([ask::NAME, secret::NAME, window::NAME]).collect()
+        self.tools.iter().map(|tool| tool.name).chain([ask::NAME, secret::NAME, window::NAME]).chain(assistant::NAMES).collect()
     }
 
     /// The active plugin tools, each with the name that it is listed under (a long name is listed short: `tool_names.rs`).
@@ -4057,6 +4070,9 @@ impl Server {
                 "ping" | "logging/setLevel" => reply(id, json!({})),
                 "tools/list" => {
                     let mut list: Vec<Value> = self.tools.iter().map(Tool::listed).collect();
+                    if let (Some(session), Some(pane)) = (&self.assistant, self.pane) {
+                        list.extend(session.discover(pane).iter().map(Tool::listed));
+                    }
                     let plugin_tools = self.offered_plugin_tools();
                     let names: Vec<String> = plugin_tools.iter().map(|(t, _)| t.mcp_name.clone()).collect();
                     *locked(&self.last_plugin_tools) = Some(names);
@@ -4166,7 +4182,17 @@ impl Server {
             let given = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             return self.call_plugin(name, given);
         }
-        let Some(tool) = self.tools.iter().find(|tool| tool.name == name) else {
+        let scoped = if assistant::NAMES.contains(&name) {
+            let (session, pane) = self.assistant.as_ref().zip(self.pane).ok_or("Assistant tools need a writable Thread with pane tools")?;
+            let target = match session.target(pane, name) {
+                Ok(target) => target,
+                Err(why) => return Ok(Some(said(&why, true))),
+            };
+            assistant::tools(Some((pane, target)))
+        } else {
+            Vec::new()
+        };
+        let Some(tool) = self.tools.iter().chain(&scoped).find(|tool| tool.name == name) else {
             // A tool that exists and is not given says why; one that does not exist is only not there.
             return Err(self.withheld.iter().find(|(left, _)| *left == name).map_or_else(|| format!("no tool {name}"), |(_, why)| why.clone()));
         };
@@ -6149,6 +6175,7 @@ mod tests {
     #[cfg(unix)]
     fn shell(script: &str) -> Call {
         Call {
+            assistant_pane: None,
             argv: words(&["-c", script]),
             stdin: None,
             limit: Duration::from_secs(10),

@@ -20,7 +20,12 @@ pub struct Served {
 const BYTES_PER_TOKEN: usize = 4;
 
 pub(crate) fn assistant_tool_names(options: &Options) -> Vec<String> {
-    Server::new(options, Box::new(NoRunner)).tools().iter().map(|tool| tool.name.to_string()).collect()
+    let server = Server::new(options, Box::new(NoRunner)).in_pane(None);
+    let mut names: Vec<_> = server.tools().iter().map(|tool| tool.name.to_string()).collect();
+    if server.assistant.is_some() {
+        names.extend(assistant::NAMES.map(str::to_string));
+    }
+    names
 }
 
 impl Served {
@@ -33,7 +38,7 @@ impl Served {
 /// What the server of `options` serves, built the way `tools/list` and `initialize` build it. A server that cannot answer counts as one that serves nothing (zeros), which the
 /// budget test refuses as a list it is not looking at and the Tools page leaves unsaid.
 pub fn served_by(options: &Options) -> Served {
-    let server = Server::new(options, Box::new(NoRunner));
+    let server = Server::new(options, Box::new(NoRunner)).in_pane(None);
     let list = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &Cancel::default());
     let tools = list.as_ref().and_then(|answer| answer["result"]["tools"].as_array());
     let hello = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}), &Cancel::default());

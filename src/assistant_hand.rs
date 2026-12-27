@@ -73,6 +73,38 @@ impl Target {
     }
 }
 
+/// Discovery may precede the provider's session id. Only the window can
+/// resolve a pane, and only a committed binding can address an operation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Scope {
+    pub assistant: crate::assistants::id::AssistantId,
+    pub project: crate::assistants::id::ProjectId,
+    /// Recomputed from the assistant's settings by the window, including on retry.
+    pub offered: Vec<String>,
+    pub binding: Option<crate::assistants::id::BindingId>,
+}
+
+impl Scope {
+    pub(crate) fn here(pane: u32) -> Option<Self> {
+        use crate::open_door::{self, Asked, Door};
+        let Door::Answered(line) = open_door::ask(&open_door::question(&Asked::HandScope(pane))) else { return None };
+        serde_json::from_str(&line).ok()
+    }
+
+    /// A pending Thread may acquire its first binding, never another
+    /// assistant, Project or replacement conversation on the same server.
+    pub(crate) fn pin(slot: &mut Option<Self>, live: Self) -> bool {
+        if let Some(prior) = slot
+            && (prior.assistant != live.assistant || prior.project != live.project
+                || prior.binding.is_some() && prior.binding != live.binding)
+        {
+            return false;
+        }
+        *slot = Some(live);
+        true
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum Delivery {
@@ -278,14 +310,32 @@ pub(crate) fn status_for(tasks: &Tasks, id: &str, target: Option<&Target>) -> Re
     let task = book.get(&id)
         .filter(|task| target.is_none_or(|want| want.matches(task.owner.as_str(), &task.caller)))
         .ok_or_else(|| "no task has that id".to_string())?;
+    // A replacement is another record. Check its recipient independently
+    // before advertising a link across the tool boundary.
+    let next = task.replaced_by.as_ref().filter(|next| target.is_none_or(|want| {
+        book.get(next).is_some_and(|other| want.matches(other.owner.as_str(), &other.caller))
+    }));
+    let words = |text: &str| {
+        if target.is_some() { one_line(&crate::report::redact(text)) } else { one_line(text) }
+    };
     Ok(Status {
         task: id.to_string(),
-        title: one_line(&task.title),
+        title: words(&task.title),
         state: standing(task.phase, task.outcome),
-        replaced_by: task.replaced_by.as_ref().map(ToString::to_string),
-        note: task.note.as_deref().map(one_line),
-        asks: task.asks.iter().filter(|ask| ask.is_live()).map(|ask| one_line(&ask.text)).collect(),
-        result: task.report.as_ref().map(|report| one_line(&report.text)),
+        replaced_by: next.map(ToString::to_string),
+        note: task.note.as_deref().map(words),
+        asks: task.asks.iter().filter(|ask| ask.is_live()).map(|ask| {
+            use crate::assistant_tasks::record::{AskKind, AskState};
+            let text = words(&ask.text);
+            if target.is_none() { return text }
+            match (&ask.state, &ask.kind) {
+                (AskState::Sending { .. }, _) => format!("Answer in transit: {text}"),
+                (AskState::Unproven { .. }, _) => format!("Delivery uncertain, check with the user before retrying: {text}"),
+                (_, AskKind::Access) => format!("User approval required in the worker Thread: {text}"),
+                (_, AskKind::Question) => text,
+            }
+        }).collect(),
+        result: task.report.as_ref().map(|report| words(&report.text)),
     })
 }
 
@@ -306,6 +356,32 @@ mod tests {
             access: "read".to_string(),
             folder: None,
             press: Some("press-1".to_string()),
+        }
+    }
+
+    #[test]
+    fn a_server_may_connect_late_but_never_switch_owners_projects_or_threads() {
+        use crate::assistants::id::{AssistantId, BindingId, ProjectId};
+        let pending = Scope {
+            assistant: AssistantId::fresh(|_| false).unwrap(),
+            project: ProjectId::of("", std::path::Path::new("one")),
+            offered: Vec::new(),
+            binding: None,
+        };
+        let mut saved = None;
+        assert!(Scope::pin(&mut saved, pending.clone()));
+        let mut live = pending.clone();
+        live.binding = BindingId::fresh(|_| false);
+        assert!(Scope::pin(&mut saved, live.clone()));
+        let mut other = live.clone();
+        other.assistant = AssistantId::fresh(|_| false).unwrap();
+        let mut moved = live.clone();
+        moved.project = ProjectId::of("", std::path::Path::new("two"));
+        let mut resumed = live.clone();
+        resumed.binding = BindingId::fresh(|_| false);
+        for invalid in [pending, other, moved, resumed] {
+            assert!(!Scope::pin(&mut saved, invalid));
+            assert!(Scope::pin(&mut saved, live.clone()));
         }
     }
 
