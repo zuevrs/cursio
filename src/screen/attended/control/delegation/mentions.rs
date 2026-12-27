@@ -181,7 +181,7 @@ impl Mentions {
         )) { return refused("condition") }
         let mut rest = request;
         loop {
-            let word = rest.split([' ', ',']).next()?;
+            let word = rest.split([' ', ',', ':']).next()?;
             rest = &rest[word.len()..];
             if action(word) { break }
             if !matches!(word,
@@ -191,7 +191,11 @@ impl Mentions {
             ) { return refused("intent") }
             rest = rest.strip_prefix(',').unwrap_or(rest).trim_start();
         }
-        let Some(after) = rest.strip_prefix(' ') else { return refused("separator") };
+        // A speech service may punctuate the imperative before the object.
+        // Only consume one punctuation mark and only at this boundary. In
+        // particular a comma between two literal titles remains significant.
+        let boundary = rest.strip_prefix([',', ':']).unwrap_or(rest);
+        let Some(after) = boundary.strip_prefix(' ') else { return refused("separator") };
         let body = after.trim_start();
         let offset = request.len() - body.len();
         let titles = match targets(body) {
@@ -268,6 +272,32 @@ mod tests {
         for s in ["Pick Arthur", "Choose Art-Blue", "Pick Salt then Art"] {
             assert!(Mentions::from_request(s).unwrap().first_visible(["Art"].into_iter()).is_none());
         }
+    }
+
+    #[test]
+    fn a_pause_after_an_instruction_does_not_create_an_empty_button() {
+        for line in [
+            "Choose, first Lake, then Harbour",
+            "Choose, Lake and then Harbour",
+            "Please choose: first Lake then Harbour",
+            "В этом окне выбери, сначала Lake, затем Harbour",
+            "Выберите: сначала Lake, затем — Harbour",
+            "Нажми, сначала Lake, а после него — Harbour. Скажи итог.",
+        ] {
+            let mut plan = Mentions::from_request(line).expect(line);
+            assert!(plan.spend("Lake"));
+            assert!(plan.spend("Harbour"));
+            assert!(plan.exhausted());
+        }
+        for line in ["Select,", "Select, not Home", "Select, never Send", "Select,, Light",
+            "Select, if ready, Home", "Выбери, не нажимай Отправить", "Select, first, ",
+            "Choose, first Lake then", "Select: /run", "Select, Delete or Cancel"] {
+            assert!(Mentions::from_request(line).is_none(), "{line}");
+        }
+        let mut literal = Mentions::from_request("Select First, Second").unwrap();
+        assert!(literal.spend("First"));
+        assert!(literal.spend("Second"));
+        assert!(literal.exhausted());
     }
 
     #[test]
