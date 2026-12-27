@@ -331,3 +331,50 @@ fn native_tokens_never_alias_engine_shortcuts_or_each_other() {
         assert_eq!(choice.event, CallPanelEvent::Choose(CallChoice::Voice(token.clone())));
     }
 }
+
+#[test]
+fn service_recovery_never_previews_or_cuts_a_turn_and_rechecks_the_open_menu() {
+    let mut options = gear();
+    options.voice = crate::call_panel::SERVICE_VOICE.into();
+    options.voices.insert(0, (String::new(), options.voice.clone()));
+    options.voices.push((String::new(), "\0".into()));
+    options.can_hear = false;
+    let mut state = snapshot(Phase::Idle, Mode::PushToTalk);
+    let opened = Opened::new(&state, &options);
+    let rows = plan(&state, &options);
+    assert!(!action(&rows, "hear").enabled);
+    assert!(accepts(&state, &options, &opened, &CallPanelEvent::OpenOwnSettings));
+    for (_, id) in &options.voices {
+        let pick = CallPanelEvent::Choose(CallChoice::Voice(id.clone()));
+        assert_eq!(accepts(&state, &options, &opened, &pick), id != &options.voice);
+        state.phase = Phase::Speaking;
+        assert!(!accepts(&state, &options, &opened, &pick));
+        state.phase = Phase::Idle;
+    }
+    state.binding.generation += 1;
+    assert!(!accepts(&state, &options, &opened, &CallPanelEvent::OpenOwnSettings));
+    let retry = Opened::new(&state, &options);
+    assert!(accepts(&state, &options, &retry, &CallPanelEvent::Choose(CallChoice::Voice(String::new()))));
+}
+
+#[test]
+fn service_opt_in_for_the_next_call_cannot_send_a_sample_or_become_a_device_id() {
+    let mut state = snapshot(Phase::Listening, Mode::HandsFree);
+    let pending = crate::call_panel::NEXT_CALL_VOICE;
+    let options = Gear {
+        voice: pending.into(),
+        voices: vec![(String::new(), pending.into())],
+        can_hear: false,
+        ..gear()
+    };
+    let opened = Opened::new(&state, &options);
+    assert!(accepts(&state, &options, &opened, &CallPanelEvent::OpenOwnSettings));
+    for id in [pending, crate::call_panel::SERVICE_VOICE, ""] {
+        assert!(!accepts(&state, &options, &opened, &CallPanelEvent::Choose(CallChoice::Voice(id.into()))));
+    }
+    assert!(!accepts(&state, &options, &opened, &CallPanelEvent::Choose(CallChoice::Hear)));
+    let refresh = CallPanelEvent::Choose(CallChoice::RefreshVoices);
+    assert!(accepts(&state, &options, &opened, &refresh));
+    state.binding.thread += 1;
+    assert!(!accepts(&state, &options, &opened, &refresh));
+}

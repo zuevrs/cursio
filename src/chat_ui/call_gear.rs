@@ -98,8 +98,10 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
     };
     let action = |name: &str, label: String, enabled: bool, note: Option<&'static str>, event: CallPanelEvent| Choice { name: name.into(), label, ticked: None, enabled, note, event };
     // Native tokens are case sensitive. Preserve the usual probe for the
-    // first match, reserving the two engine shortcuts even after filtering.
-    let mut probes = std::collections::HashSet::from(["voice-system".to_string(), "voice-piper".to_string()]);
+    // first match, reserving the engine shortcuts even after filtering.
+    let service = gear.voice == crate::call_panel::SERVICE_VOICE;
+    let pending = gear.voice == crate::call_panel::NEXT_CALL_VOICE;
+    let mut probes = std::collections::HashSet::from(["voice-system".to_string(), "voice-piper".to_string(), "voice-service".to_string(), "voice-settings".to_string(), "voice-refresh".to_string()]);
     let mut rows = vec![
         Row::List {
             name: "mode",
@@ -112,13 +114,23 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
             label: tr_f!("Listen in: {language}", language = shown(&gear.languages, &gear.language, &gear.language)),
             choices: gear.languages.iter().map(|(label, value)| choice("language", label, value, *value == gear.language, CallChoice::Language(value.clone()))).collect(),
         },
-        Row::When(tr!("Local playback · next reply")),
+        Row::When(if service {
+            tr!("Choosing another voice turns off the service")
+        } else if pending {
+            tr!("Service enabled for new calls")
+        } else {
+            tr!("Local playback · next reply")
+        }),
         Row::List {
             name: "voice",
             label: tr_f!("Reply voice: {voice}", voice = shown(&gear.voices, &gear.voice, tr!("Unavailable — choose System"))),
             choices: gear.voices.iter().map(|(label, value)| {
                 let mut row = choice("voice", label, value, *value == gear.voice, CallChoice::Voice(value.clone()));
-                if value == "\0" {
+                if matches!(value.as_str(), crate::call_panel::SERVICE_VOICE | crate::call_panel::NEXT_CALL_VOICE) {
+                    row.name = "voice-service".into();
+                    row.event = CallPanelEvent::OpenOwnSettings;
+                    row.note = Some(tr!("Settings"));
+                } else if value == "\0" {
                     row.name = "voice-piper".into();
                 } else if !value.is_empty() && !probes.insert(row.name.clone()) {
                     // A dot cannot occur in the normalized base name.
@@ -126,7 +138,12 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
                     row.name.push_str(&probes.len().to_string());
                     probes.insert(row.name.clone());
                 }
-                if !quiet && value.starts_with('\0') != gear.voice.starts_with('\0') {
+                let changes_engine = if service {
+                    *value != gear.voice
+                } else {
+                    value.starts_with('\0') != gear.voice.starts_with('\0')
+                };
+                if !quiet && changes_engine {
                     row.enabled = false;
                     row.note = Some(tr!("When idle"));
                 }
@@ -202,6 +219,9 @@ fn accepts(snapshot: &Snapshot, gear: &Gear, owner: &Owner, event: &CallPanelEve
     if snapshot.mode != owner.mode || gear != &owner.gear {
         return false;
     }
+    if matches!(event, CallPanelEvent::OpenOwnSettings | CallPanelEvent::Choose(CallChoice::RefreshVoices)) {
+        return true;
+    }
     let allows = |choice: &Choice| choice.enabled && &choice.event == event;
     plan(snapshot, gear).iter().any(|row| match row {
         Row::Choice(choice) => allows(choice),
@@ -251,7 +271,27 @@ fn voices_in(owner: &Owner, menu: PopupMenu, choices: &[Choice], query: &str, vi
     if found.is_empty() {
         return menu.item(PopupMenuItem::label(tr!("No voice found")));
     }
-    found.into_iter().fold(menu, |menu, choice| menu.item(item_of(owner, choice.clone(), view, theme)))
+    let menu = found.into_iter().fold(menu, |menu, choice| menu.item(item_of(owner, choice.clone(), view, theme)));
+    // The service is an explicit opt-in. A search result must never
+    // enable a destination or impersonate an installed voice.
+    if !query.trim().is_empty() {
+        return menu;
+    }
+    let shortcut = |name: &str, label: &str, event| Choice {
+        name: name.into(),
+        label: label.to_string(),
+        ticked: None,
+        enabled: true,
+        note: None,
+        event,
+    };
+    let refresh = shortcut("voice-refresh", tr!("Refresh voices"), CallPanelEvent::Choose(CallChoice::RefreshVoices));
+    let menu = menu.separator().item(item_of(owner, refresh, view, theme));
+    if choices.iter().any(|row| row.event == CallPanelEvent::OpenOwnSettings) {
+        return menu;
+    }
+    let settings = shortcut("voice-settings", tr!("Open Cursio Settings"), CallPanelEvent::OpenOwnSettings);
+    menu.item(item_of(owner, settings, view, theme))
 }
 
 /// The menu's rows, put in `menu`.
@@ -302,7 +342,7 @@ impl ChatView {
         #[cfg(target_os = "macos")]
         if let Some(What::Direct { call, stage, .. }) = self.call.as_ref().map(|model| &model.what) {
             use crate::codex_bridge::subscription::Stage;
-            if !matches!(stage, Stage::Offer | Stage::VoiceUnavailable) {
+            if !matches!(stage, Stage::Offer | Stage::Listening | Stage::VoiceUnavailable) {
                 return None;
             }
             let stamp = (*call, *stage);

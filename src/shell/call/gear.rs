@@ -18,6 +18,13 @@ fn piper_configured(voice: &crate::config::VoiceConfig) -> bool {
 }
 
 impl Shell {
+    fn piper_ready(&self) -> bool {
+        let voice = &self.config.voice;
+        self.talk.piper_check.as_ref().is_some_and(|(binary, model, ready)| {
+            *ready && *binary == voice.piper_binary && *model == voice.piper_model
+        })
+    }
+
     /// A choice of the gear was made. A conversation that has not begun has no gear, so a choice that comes then is nobody's.
     pub(super) fn call_chose(&mut self, choice: &CallChoice, window: &mut Window, cx: &mut Context<Self>) {
         if self.call_gear(self.call_clock()).is_none() {
@@ -36,32 +43,30 @@ impl Shell {
                     turns.set_language(language);
                 }
             }
+            CallChoice::RefreshVoices => self.talk.voices_asked = false,
             CallChoice::Voice(id) => {
-                if self.talk.turns.as_ref().is_some_and(|turns| turns.local_service()) { return; }
+                let service = self.talk.turns.as_ref().is_some_and(|turns| turns.local_service());
                 let voice = &self.config.voice;
                 let local = crate::settings_ui::reply_engine(voice) != ReplyEngine::System;
                 // Recheck after the popup has been open. Changing engines cuts the
                 // current utterance, even when only the next voice was requested.
-                let ready = piper_configured(voice);
-                if !selection::allowed(id, local, self.call_is_quiet(), ready, |id| {
-                    self.talk.voices.borrow().as_ref().is_some_and(|voices| crate::voice::sample::catalog::selected(voices, id).is_some())
-                }) {
+                let ready = self.piper_ready();
+                // Enabling a service in Settings applies to new calls only.
+                // Do not redirect a sample from the current call to that service.
+                if service != (cfg!(any(target_os = "macos", windows)) && voice.speech_service_enabled) {
                     return;
                 }
-                let saved = if id == PIPER {
-                    self.picks(&[Pick::PiperDisabled(false)], window, cx)
-                } else {
-                    let mut changes = vec![Pick::SpeechVoice(id.clone())];
-                    if local {
-                        changes.push(Pick::PiperDisabled(true));
-                    }
-                    self.picks(&changes, window, cx)
+                let Some(changes) = selection::changes(id, service, local, self.call_is_quiet(), ready, |id| {
+                    self.talk.voices.borrow().as_ref().is_some_and(|voices| crate::voice::sample::catalog::selected(voices, id).is_some())
+                }) else {
+                    return;
                 };
-                if !saved {
+                // apply_config revokes an active service after the entire write succeeds.
+                if !self.picks(&changes, window, cx) {
                     return;
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if local != (id == PIPER) && let Some(turns) = self.talk.turns.as_mut() {
+                if !service && (local != (id == PIPER) || self.call_is_quiet()) && let Some(turns) = self.talk.turns.as_mut() {
                     turns.reply_voice(&self.config.voice);
                 }
                 if self.call_is_quiet() {
@@ -136,19 +141,29 @@ impl Shell {
         let engine = crate::settings_ui::reply_engine(voice);
         let mut voices = worded(crate::settings_ui::voice_options(known.as_deref().unwrap_or_default(), ""));
         // Keep a missing preference visible without offering it as an installed voice.
-        let mut selected = voice.speech_voice.clone();
-        let ready = piper_configured(voice);
+        let mut selected = voice.speech_voice.trim().to_owned();
+        if selected.chars().any(char::is_control) {
+            selected = BROKEN.into();
+        }
+        let ready = self.piper_ready();
         if ready {
             voices.insert(1, (tr!("Piper (local)").to_string(), PIPER.to_string()));
         }
         match engine {
             ReplyEngine::System => {}
-            ReplyEngine::Piper => selected = PIPER.into(),
-            ReplyEngine::Incomplete | ReplyEngine::Unsupported => selected = BROKEN.into(),
+            ReplyEngine::Piper if ready => selected = PIPER.into(),
+            ReplyEngine::Piper | ReplyEngine::Incomplete | ReplyEngine::Unsupported => selected = BROKEN.into(),
         }
         if turns.local_service() {
-            selected = "local-speech-service".into();
-            voices = vec![(tr!("Local speech service").to_string(), selected.clone())];
+            selected = crate::call_panel::SERVICE_VOICE.into();
+            voices.insert(0, (tr!("Local speech service").to_string(), selected.clone()));
+        }
+        // A newly enabled service belongs to the next call. Until then
+        // the speaker still owns the old route, including any pending audio.
+        let pending = cfg!(any(target_os = "macos", windows)) && voice.speech_service_enabled && !turns.local_service();
+        if pending {
+            selected = crate::call_panel::NEXT_CALL_VOICE.into();
+            voices = vec![(tr!("Service enabled for new calls").to_string(), selected.clone())];
         }
         let available = voices.iter().any(|(_, id)| id == &selected);
         Some(Gear {
@@ -157,7 +172,7 @@ impl Shell {
             voice: selected,
             voices,
             speed: voice.speech_rate,
-            can_hear: !turns.local_service() && selection::preview(available, snapshot.saying.is_some(), snapshot.kept.is_some(), turns.can_sample()),
+            can_hear: !pending && !turns.local_service() && selection::preview(available, snapshot.saying.is_some(), snapshot.kept.is_some(), turns.can_sample()),
         })
     }
 
@@ -165,7 +180,10 @@ impl Shell {
     pub(super) fn call_gear_refresh(&mut self, now: Instant, cx: &mut Context<Self>) {
         let Some(seat) = self.talk.seat.as_ref() else { return };
         if seat.intro.is_none() && self.talk.turns.as_ref().is_some_and(|turns| turns.active()) {
-            if seat.gear.is_none() {
+            let voice = &self.config.voice;
+            if seat.gear.is_none() || self.talk.piper_check.as_ref().is_none_or(|(binary, model, _)| {
+                *binary != voice.piper_binary || *model != voice.piper_model
+            }) {
                 self.talk.voices_asked = false;
             }
             self.call_read_voices(cx);
@@ -180,11 +198,16 @@ impl Shell {
         workspace.update(cx, |workspace, cx| workspace.voice_set_gear(pane, gear, cx));
     }
 
-    /// The installed voices are asked for, once, off the window's thread: the gear lists the system's own voice until they are in.
+    /// The installed voices are asked for once per scan, off the window's thread: the gear lists the system's own voice until they are in.
     fn call_read_voices(&mut self, cx: &mut Context<Self>) {
         if std::mem::replace(&mut self.talk.voices_asked, true) {
             return;
         }
+        let voice = &self.config.voice;
+        let configured = piper_configured(voice);
+        let binary = voice.piper_binary.clone();
+        let model = voice.piper_model.clone();
+        self.talk.piper_check = Some((binary.clone(), model.clone(), false));
         // The offscreen list is a bundled fixture. Make it available before
         // the first scripted click, without scheduling a device scan.
         if cfg!(feature = "offscreen") {
@@ -192,18 +215,52 @@ impl Shell {
             return;
         }
         // An older device scan must never replace a newer result.
-        let previous = self.talk.voices.borrow_mut().take();
-        self.talk.voices = std::rc::Rc::new(std::cell::RefCell::new(previous));
+        self.talk.voices = std::rc::Rc::default();
         let shared = self.talk.voices.clone();
         cx.spawn(async move |this, cx| {
-            let voices = cx.background_executor().spawn(async move { crate::voice::turns::installed_voices() }).await;
-            *shared.borrow_mut() = Some(voices);
+            let (voices, check) = cx.background_executor().spawn(async move {
+                let ready = configured && crate::settings_ui::voice_terms_page::local_voice_ready(&binary, &model);
+                (crate::voice::turns::installed_voices(), (binary, model, ready))
+            }).await;
             this.update(cx, |this, cx| {
+                if !std::rc::Rc::ptr_eq(&shared, &this.talk.voices) {
+                    return;
+                }
+                *shared.borrow_mut() = Some(voices);
+                this.talk.piper_check = Some(check);
                 let now = this.call_clock();
                 this.call_gear_refresh(now, cx);
             })
             .ok();
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod persistence {
+    use super::selection::{PIPER, changes};
+    use crate::config::Config;
+    use crate::config_edit::{Pick, apply};
+
+    #[test]
+    fn changing_the_call_source_round_trips_the_actual_voice_profile() {
+        let mut text = String::from(
+            "[voice]\nspeech_service_enabled = true\nspeech_service_port = 6166\nspeech_service_model = 'reader'\n\
+             speech_service_voice = 'warm'\npiper_binary = '/opt/bin/render'\npiper_model = '/data/alto.onnx'\n\
+             subscription_voice = 'tone-83'\nspeech_voice = 'lost'\n"
+        );
+        let mut expected = Config::parse(&text).unwrap().voice;
+        for token in ["device-λ", PIPER, "", PIPER, "device-λ"] {
+            let picks = changes(token, expected.speech_service_enabled, !expected.piper_disabled, true, true, |id| id == "device-λ").unwrap();
+            let edits = picks.iter().flat_map(Pick::changes).collect::<Vec<_>>();
+            text = apply(&text, &edits).unwrap();
+            expected.speech_service_enabled = false;
+            expected.piper_disabled = token != PIPER;
+            if token != PIPER {
+                expected.speech_voice = token.into();
+            }
+            assert_eq!(Config::parse(&text).unwrap().voice, expected);
+        }
     }
 }

@@ -75,6 +75,8 @@ pub enum CallPanelEvent {
 pub enum CallChoice {
     /// The language that the next words are listened in: a value of the language list of the dictation settings (`auto`, empty for the system's, or a code).
     Language(String),
+    /// Read installed voices and the configured local model again.
+    RefreshVoices,
     /// The voice that reads the next reply: the id of an installed voice, or empty for the system's own.
     Voice(String),
     /// How fast the next reply is read.
@@ -84,6 +86,11 @@ pub enum CallChoice {
     /// Show where the system lets the microphone that is listened to be chosen.
     SoundSettings,
 }
+
+/// An active call service can be left, but only Settings can opt into it.
+/// NUL cannot be part of an installed voice ID.
+pub(crate) const NEXT_CALL_VOICE: &str = "\0\0\0\0";
+pub(crate) const SERVICE_VOICE: &str = "\0\0\0";
 
 /// What the gear of the strip is drawn from: what is chosen now, and the lists that the choices are made from, as the settings list them. The window gives it to the Thread with the model of the
 /// strip, and only while a conversation that has begun goes on; the Thread decides nothing of it.

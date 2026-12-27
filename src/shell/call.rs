@@ -54,6 +54,8 @@ pub(super) struct Talk {
     online_ok: bool,
     /// The voices that are installed, once they have been asked for (`call_read_voices`): the gear of the strip chooses among them.
     voices: std::rc::Rc<std::cell::RefCell<Option<Vec<crate::voice::turns::Voice>>>>,
+    /// The model checked off the UI thread with this inventory.
+    piper_check: Option<(String, String, bool)>,
     /// The voices were asked for: they are asked for once for a window.
     voices_asked: bool,
     /// What a test puts where the system's microphone and voice would be, used by the next conversation.
@@ -1129,7 +1131,7 @@ impl Shell {
         #[cfg(target_os = "macos")]
         if let Some(direct) = &self.talk.direct {
             match event {
-                CallPanelEvent::OpenOwnSettings if !direct.busy() => return self.open_settings_link("cursio://settings/dictation", window, cx),
+                CallPanelEvent::OpenOwnSettings if direct.voice_settings_available() => return self.open_settings_link("cursio://settings/dictation", window, cx),
                 CallPanelEvent::DirectMute { call, muted } => return self.direct_mute(*call, *muted, cx),
                 CallPanelEvent::Retry => return self.direct_retry(window, cx),
                 CallPanelEvent::DirectTask => return self.direct_begin(false, true, window, cx),

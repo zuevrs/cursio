@@ -328,6 +328,10 @@ impl Direct {
         What::Direct { call, mic: self.channel.as_ref().map(Preview::mic).unwrap_or_default(), stage: self.stage, window: self.stage == Stage::Offer && self.offer.is_some(), history: self.stage == Stage::Offer && self.context.is_some() }
     }
 
+    pub(super) fn voice_settings_available(&self) -> bool {
+        !self.busy() || self.stage == Stage::Listening
+    }
+
     pub(super) fn busy(&self) -> bool { matches!(self.stage, Stage::Connecting | Stage::Listening) }
 
     pub(super) fn controlling(&self) -> bool {

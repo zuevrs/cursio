@@ -13581,3 +13581,6 @@ Copy a new request key for review	Скопировать новый ключ з�
 Ask for a new handoff in this Thread using the copied key as press. Review the new card before starting.	Попросите в этом Треде заново передать задачу с этим ключом в поле press. Перед запуском проверьте новую карточку.
 Git working tree	Рабочее дерево Git
 No separate Worktree	У задачи нет отдельного рабочего дерева
+Choosing another voice turns off the service	Выбор другого голоса отключит сервис
+Service enabled for new calls	Сервис включён для новых звонков
+Refresh voices	Обновить список голосов

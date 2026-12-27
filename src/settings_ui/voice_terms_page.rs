@@ -293,6 +293,10 @@ fn check_local_files(_: &str, _: &str) -> routing::Files {
     routing::Files::MissingProgram
 }
 
+pub(crate) fn local_voice_ready(binary: &str, model: &str) -> bool {
+    check_local_files(binary, model) == routing::Files::Ready
+}
+
 pub(super) const SERVICE_TITLE: &str = tr_const!("Local speech service");
 pub(super) const ENGINE_TITLE: &str = tr_const!("Reading and reply engine");
 pub(super) const ENGINE_WORDS: &str = "call reply speech voice engine synthesis tts system local piper subscription";
