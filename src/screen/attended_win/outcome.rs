@@ -52,6 +52,9 @@ fn confirms(prior: &[&Element], after: &Snapshot, target: &Found, action: &Do, w
     if !target.same_control(item) {
         return None;
     }
+    if items.iter().any(|node| node.cut != 0) {
+        return None;
+    }
     let mut focused = items.iter().copied().filter(|node| node.focused);
     let owner = focused.next();
     if focused.next().is_some() {
@@ -79,7 +82,9 @@ fn confirms(prior: &[&Element], after: &Snapshot, target: &Found, action: &Do, w
 /// A malformed focus report is already ambiguous before the provider call.
 /// Do not try to repair it by focusing a guessed control.
 pub(super) fn clear_focus(tree: &Snapshot) -> bool {
-    controls(&tree.roots).into_iter().filter(|item| item.focused).nth(1).is_none()
+    // A truncated branch can hide a second keyboard owner or runtime ID.
+    let items = controls(&tree.roots);
+    items.iter().all(|item| item.cut == 0) && items.into_iter().filter(|item| item.focused).nth(1).is_none()
 }
 
 /// Keep the one-shot operation outside the observation loop. Once a call
@@ -108,7 +113,7 @@ pub(super) fn settled(
     let prior = controls(&before.roots);
     let mut selected = prior.iter().copied().filter(|item| item.runtime_id == target.runtime_id);
     let Some(original) = selected.next() else { return false };
-    if selected.next().is_some() || original.window == 0 || !target.still_matches(original) {
+    if prior.iter().any(|node| node.cut != 0) || selected.next().is_some() || original.window == 0 || !target.still_matches(original) {
         return false;
     }
     let mut previous = None;
@@ -171,6 +176,23 @@ mod tests {
     fn observe(before: &Snapshot, target: &Found, action: Do, states: &[Snapshot]) -> bool {
         let mut reads = states.iter();
         settled(before, target, &action, || true, || reads.next().cloned(), || {})
+    }
+
+    #[test]
+    fn an_omitted_sibling_invalidates_confirmation_until_a_fresh_complete_read() {
+        let edit = field();
+        let mut group = Element::default();
+        group.runtime_id = vec![27];
+        let before = Snapshot { roots: vec![edit.clone(), group] };
+        let mut written = before.clone();
+        written.roots[0].edit_before = Some("霧".into());
+        let mut partial = written.clone();
+        partial.roots[1].cut = 1;
+        let action = Do::SetValue("霧".into());
+        assert!(!clear_focus(&partial));
+        assert!(!observe(&before, &bind(&edit), action.clone(), &[written.clone(), partial.clone(), written.clone(), written.clone()]));
+        assert!(!observe(&partial, &bind(&partial.roots[0]), action.clone(), &[written.clone(), written.clone()]));
+        assert!(observe(&before, &bind(&edit), action, &[written.clone(), written]));
     }
 
     #[test]

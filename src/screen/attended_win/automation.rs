@@ -166,7 +166,7 @@ impl Walk {
                 }
             }
             if node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool() {
-                return Ok(None);
+                return Err(TreeError::Denied);
             }
             let mut item = Element {
                 native, runtime_id, role: role.into(), pid: self.pid, window: self.owner.0 as u64,
@@ -179,6 +179,11 @@ impl Walk {
                 patterns, edit_before,
                 ..Default::default()
             };
+            // UIA property calls can re-enter the provider. A control that
+            // changed protection during this read invalidates the whole frame.
+            if node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool() {
+                return Err(TreeError::Denied);
+            }
             if self.wanted.as_ref() == Some(&item.runtime_id) && self.selected.replace(node.clone()).is_some() {
                 return Err(TreeError::Denied);
             }
@@ -271,9 +276,10 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
                         return false;
                     }
                 }
-                !node.CurrentIsPassword().map_or(true, |v| v.as_bool()) && walk.owned_handle(&node, target.ancestors.is_empty()) == Some(target.native)
+                walk.owned_handle(&node, target.ancestors.is_empty()) == Some(target.native)
                     && runtime(&node).as_ref() == Some(&target.runtime_id)
                     && node.CurrentHasKeyboardFocus().is_ok_and(|value| value.as_bool() == target.focused)
+                    && node.CurrentIsPassword().is_ok_and(|v| !v.as_bool())
                     && current(&snapshot)
             }
         })
