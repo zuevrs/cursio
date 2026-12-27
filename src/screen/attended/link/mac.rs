@@ -1,12 +1,12 @@
 //! The Mac's adapter, spoken to as the controller's backend.
 //!
 //! The controller asks its backend in the words of version 1 and hands it the host's context beside the request (`Request::unforwarded`). The Mac's adapter reads
-//! the same boundary a little differently: an element is its number or a role and a `label`, the one action is `press`, the answer carries the window's facts
+//! the same boundary a little differently: an element is its number or a role and a `label`, a click is `press` and a field replacement carries its text, the answer carries the window's facts
 //! under `evidence` and the tree as the lines of the outline. `Mac` is the controller's backend over a call to the Mac (`native`): it takes the context off, puts the
 //! request into what the Mac reads, and puts the answer into what the controller reads.
 //!
 //! The Thread, the lease, the window and its generation are the host's: they are taken from the lease the controller holds, never from what the agent said.
-//! What the Mac cannot do is refused here and never guessed at: it presses, so a `type`, a `key`, a `scroll` or a `focus` is `failed`; it does not look at what is
+//! What the Mac cannot do is refused here and never guessed at: a `key`, a `scroll` or a `focus` is `failed`; it does not look at what is
 //! around an element, so a selector with `within` is `failed`; a file that the Mac keeps in a folder of its own is not a picture that the controller can give on, and
 //! it is never carried: the tree is the way to look, and a picture is the one thing besides it that goes on, and only as bytes (below).
 //! A place on the screen is the one thing of that kind that is carried, and only one: where the Mac drew its mark for a point (`Op::Show`), in the points of the
@@ -166,7 +166,22 @@ fn asked(request: &Request, host: &Host, seat: Option<&Seat>) -> Result<Value, R
         out.insert("selector".to_string(), selector_of(selector)?);
     }
     if let Some(action) = &request.action {
-        out.insert("action".to_string(), json!(action_of(action)?));
+        if let Action::Type(text) = action {
+            if request.op != Op::Act { return Err(Refusal::new(Code::Failed, "an edit needs an act")) }
+            let target = host.target.as_ref().ok_or_else(|| Refusal::new(Code::Failed, "look up the field first"))?;
+            let id = target["ref"].as_str().and_then(outline::handle)
+                .ok_or_else(|| Refusal::new(Code::Stale, "look up the field again"))?;
+            if target["secure"] != false || target["enabled"] != true
+                || !matches!(target["role"].as_str(), Some("AXTextField" | "AXTextArea"))
+                || out["selector"].get("ref").is_some_and(|number| number.as_u64() != Some(id as u64))
+            {
+                return Err(Refusal::new(Code::Denied, "the selected control is not an editable field"));
+            }
+            out.insert("selector".into(), json!({ "ref": id }));
+            out.insert("action".into(), json!({ "kind": "type", "text": text }));
+        } else {
+            out.insert("action".to_string(), json!(action_of(action)?));
+        }
     }
     Ok(Value::Object(out))
 }
@@ -259,6 +274,16 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
             return no(code, "The control is out of view. This press was blocked. Uncover it and ask again in the Thread.");
         }
         return no(code, reason.unwrap_or("the Mac did not do it"));
+    }
+    if request.op == Op::Act && matches!(&request.action, Some(Action::Type(_))) {
+        let Some(target) = host.target.as_ref() else { return no(Code::Stale, "missing field reference") };
+        let acted = &reply["evidence"]["acted"];
+        if said("window") != request.window.as_deref() || said("generation") != request.generation.as_deref()
+            || said("state") != Some("running") || acted["action"] != "set_value" || acted["verified"] != true
+            || acted["replay"] != false || acted["element"].as_object().is_none_or(|element| target_of(element, false) != *target)
+        {
+            return no(Code::Failed, "the field change could not be confirmed");
+        }
     }
     let mut response = Response::yes(reason.unwrap_or_else(|| done_words(request.op)));
     response.window = said("window").map(str::to_string);

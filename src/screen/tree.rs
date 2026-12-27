@@ -291,6 +291,10 @@ mod receiver;
 #[cfg(target_os = "macos")]
 pub mod mac {
     use super::*;
+    pub(crate) mod field_ax {
+        include!("attended_mac/field_ax.rs");
+    }
+
     use core_foundation::array::{CFArray, CFArrayRef};
     use core_foundation::base::{CFType, CFTypeRef, TCFType};
     use core_foundation::boolean::CFBoolean;

@@ -7,9 +7,8 @@ pub(super) fn name(node: &AxNode) -> (&str, &str) {
     (&node.title, &node.description)
 }
 
-/// Only the frame digest gets this state. Text edits and caret movement
-/// should not invalidate references, but a toggle or selection can reverse
-/// the effect of pressing the same control at the same path.
+/// Pressable controls expose state through AXValue. Ordinary fields have
+/// a separate binding even when the field has no press action.
 pub(super) fn control_value(node: &AxNode) -> Option<&str> {
     if !node.can_press || node.is_secure() || matches!(node.role.trim(), "AXTextField" | "AXTextArea" | "AXComboBox") {
         return None;

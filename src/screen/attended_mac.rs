@@ -86,6 +86,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 mod capture;
+pub(crate) mod field;
 pub(crate) mod review;
 mod target;
 mod settle;
@@ -95,8 +96,10 @@ mod settle;
 /// The version of the request and the reply that this module speaks.
 const VERSION: u64 = 1;
 
-/// The longest an opaque word of the context may be (and the biggest a whole request may be, in bytes, is `MOST_REQUEST`).
+/// The longest an opaque word of the context may be.
 const MOST_ID: usize = 200;
+// JSON escapes can use six bytes for one scalar. Keep the controller's
+// character limit even for a full field of multibyte characters.
 const MOST_REQUEST: usize = 8 * 1024;
 
 /// The most a role named by a selector may be, and the last of the elements it may count to.
@@ -164,6 +167,7 @@ enum Scope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
     Press,
+    SetValue,
 }
 
 impl Action {
@@ -177,6 +181,7 @@ impl Action {
     fn word(self) -> &'static str {
         match self {
             Action::Press => "press",
+            Action::SetValue => "set_value",
         }
     }
 }
@@ -200,6 +205,7 @@ struct Request {
     frame: Option<String>,
     selector: Option<Selector>,
     action: Option<Action>,
+    text: Option<String>,
     scope: Scope,
     /// A `preview` that asks for a picture, for the look (`frame`) that the agent holds: of a window, whose tree it holds, or of a screen,
     /// whose name it holds, with the size and weight that it can take (a window's is a file when it said only `true`). Nothing else makes a picture.
@@ -244,6 +250,7 @@ impl Fit {
 enum Refusal {
     /// AX accepted the press, but the lease no longer allows checking its effect.
     Sent(Box<Refusal>),
+    Unconfirmed,
     BadRequest(String),
     Version,
     UnknownKey(String),
@@ -303,6 +310,7 @@ impl Refusal {
     fn code(&self) -> &'static str {
         match self {
             Refusal::Sent(cause) => cause.code(),
+            Refusal::Unconfirmed => "unconfirmed",
             Refusal::BadRequest(_) => "bad_request",
             Refusal::Version => "version",
             Refusal::UnknownKey(_) => "unknown_key",
@@ -346,6 +354,7 @@ impl Refusal {
     fn words(&self) -> String {
         match self {
             Refusal::Sent(cause) => format!("The press was sent. Its effect is unknown. Do not repeat it. {}", cause.words()),
+            Refusal::Unconfirmed => "The field may have changed. Check the window before continuing.".into(),
             Refusal::BadRequest(what) => format!("the request is not understood: {what}"),
             Refusal::Version => format!("this speaks version {VERSION} of the request only"),
             Refusal::UnknownKey(key) => {
@@ -455,7 +464,13 @@ fn parse_selector(value: &Value) -> Result<Selector, Refusal> {
 impl Request {
     fn parse(request: &Value) -> Result<Request, Refusal> {
         let object = request.as_object().ok_or_else(|| Refusal::BadRequest("a request is an object".into()))?;
-        if request.to_string().len() > MOST_REQUEST {
+        let size = if let Some(Value::Object(action)) = object.get("action")
+            && let Some(text) = action.get("text").and_then(Value::as_str)
+            && field::valid(text, super::attended::MOST_TEXT)
+        {
+            request.to_string().len().saturating_sub(json!(text).to_string().len())
+        } else { request.to_string().len() };
+        if size > MOST_REQUEST {
             return Err(Refusal::BadRequest(format!("a request is at most {MOST_REQUEST} bytes")));
         }
         for key in object.keys() {
@@ -477,13 +492,22 @@ impl Request {
             Some(Some("display")) => Scope::Display,
             Some(_) => return Err(Refusal::BadRequest("`scope` is window or display".into())),
         };
+        let mut text = None;
         let action = match object.get("action") {
+            Some(Value::Object(map)) if op == Op::Act && scope == Scope::Window
+                && map.len() == 2 && map.get("kind").and_then(Value::as_str) == Some("type") => {
+                let input = map.get("text").and_then(Value::as_str)
+                    .filter(|s| field::valid(s, super::attended::MOST_TEXT))
+                    .ok_or_else(|| Refusal::BadRequest("invalid field value".into()))?;
+                text = Some(input.to_owned());
+                Some(Action::SetValue)
+            }
             None => None,
             Some(value) => Some(
                 value
                     .as_str()
                     .and_then(Action::parse)
-                    .ok_or_else(|| Refusal::BadRequest("`action` is one of: press".into()))?,
+                    .ok_or_else(|| Refusal::BadRequest("`action` must be press or a field replacement".into()))?,
             ),
         };
         let image = match object.get("image") {
@@ -502,11 +526,15 @@ impl Request {
             frame: word("frame")?,
             selector: object.get("selector").map(parse_selector).transpose()?,
             action,
+            text,
             scope,
             image,
             bounded,
             recipient: word("recipient")?,
         };
+        if request.action == Some(Action::SetValue) && !matches!(request.selector, Some(Selector::Ref(_))) {
+            return Err(Refusal::BadRequest("a field edit needs the reference from the current look".into()));
+        }
         if request.recipient.is_some() && request.scope != Scope::Display {
             return Err(Refusal::BadRequest("a recipient is named in a look at a screen".into()));
         }
@@ -2079,8 +2107,7 @@ fn display_lines(displays: &[Display]) -> String {
 }
 
 /// A word for a look at the window that a change of anything an agent could act on makes another word: the lease and its epoch, and for
-/// each element what it is, what it is called, whether it is on and can be pressed, and where it is in the window. Control values count. What is typed in a
-/// field and where the cursor is do not count, so that a window that only blinks is the same look. The screens count: a look from
+/// each element what it is, what it is called, whether it is on and can be pressed, and where it is in the window. Ordinary edits count, caret movement does not. The screens count: a look from
 /// before one was plugged in, taken out or set to another scale is not of the screen there is now.
 fn frame_token(
     armed: &Armed,
@@ -2098,6 +2125,10 @@ fn frame_token(
     for entry in &snapshot.refs {
         let node = node_at(roots, &entry.path);
         let name = node.map(target::name);
+        // Caret motion is harmless. A replacement, including a change past
+        // the clipped outline, must invalidate a previously reviewed edit.
+        let edit = node.filter(|node| field::ordinary(node))
+            .map(|node| (node.focused, node.value.as_deref().map(|value| crate::sha256::hex(value.as_bytes()))));
         let value = node.and_then(target::control_value);
         let on = node.and_then(|node| node.enabled);
         let subrole = node.and_then(|node| node.subrole.as_deref());
@@ -2105,7 +2136,7 @@ fn frame_token(
             format!("{}:{}:{}:{}", (x - window.x).round(), (y - window.y).round(), width.round(), height.round())
         });
         text.push_str(&format!(
-            "{}|{:?}|{:?}|{:?}|{on:?}|{}|{place:?}|{subrole:?}|{name:?}|{value:?}\n",
+            "{}|{:?}|{:?}|{:?}|{on:?}|{}|{place:?}|{subrole:?}|{name:?}|{value:?}|{edit:?}\n",
             entry.index, entry.path, entry.role, entry.label, entry.can_press
         ));
     }
@@ -2933,7 +2964,7 @@ fn at_dispatch(mac: &impl Mac, armed: &Armed, window: &Window, seen: &Look, entr
 /// One action on one element. A replay is the same, but for the steps of an earlier run on the app as it was built then: the elements
 /// are named by what they are, never by a number from a look at another window, and the window is a different one from the window
 /// those steps were done on (the new build's, which the person approved as a window of its own).
-fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: bool) -> Result<Value, Refusal> {
+fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bool) -> Result<Value, Refusal> {
     let interlock = session.interlock.clone();
     let armed = gate(session, mac, request, true)?;
     if interlock.in_review() { return Err(Refusal::Paused(Why::Asked)) }
@@ -2967,6 +2998,14 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     match action {
         Action::Press if !node.can_press => return Err(Refusal::NoAction),
         Action::Press => {}
+        Action::SetValue => {
+            if !field::eligible(&seen.roots, &entry.path) || mac.secure_input() != Some(false) {
+                return Err(Refusal::Secret);
+            }
+            if node.value.is_none() || node.value == request.text {
+                return Err(Refusal::NoAction);
+            }
+        }
     }
     // Everything slow is done: what the screen is like is read now, and judged now.
     let now = scene(mac)?;
@@ -2990,7 +3029,11 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     if !interlock.unchanged_since(epoch) {
         return Err(Refusal::Interrupted);
     }
-    let place = format!("[{}] {} \"{}\" ({} window {})", entry.index, entry.role, entry.label, window.app, window.id);
+    let place = if action == Action::SetValue {
+        format!("[{}] {} (window {})", entry.index, entry.role, window.id)
+    } else {
+        format!("[{}] {} \"{}\" ({} window {})", entry.index, entry.role, entry.label, window.app, window.id)
+    };
     mac.note(&format!("attended {} {place}", action.word()));
     // Writing it down took a moment, and a person may have used it: the last thing before the press is to ask again.
     if !interlock.unchanged_since(epoch) {
@@ -3000,7 +3043,7 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     // that closed leaves the app's next window to be taken for it, and a list that was laid out again puts another element at the end of the
     // same path. What is found is not told to the agent or written down. The walk is slow, and this is the last moment in which the person's hands can still be heard: one that came in
     // during it makes the press old, as it makes everything else that was in flight.
-    let meant = |boundary: &_, found: &Found| {
+    let meant = |boundary: &M, found: &Found| {
         interlock.unchanged_since(epoch) && is_the_window(&window, found.window_number, found.window_frame) && is_the_element(entry, &found.element)
             && node.subrole == found.element.subrole && target::name(node) == target::name(&found.element)
             && at_dispatch(boundary, &armed, &window, &seen, entry, &interlock, epoch)
@@ -3011,11 +3054,41 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     if mac.now_ms() >= armed.ends_at {
         return Err(Refusal::Expired);
     }
-    let pressed = mac.press(&window, &entry.path, &meant);
+    let delivered: Result<Pressed, Refusal> = match action {
+        Action::Press => mac.press(&window, &entry.path, &meant).map_err(Refusal::Platform),
+        Action::SetValue => {
+            let text = request.text.as_deref().ok_or(Refusal::NoAction)?;
+            let current = |boundary: &M| {
+                boundary.secure_input() == Some(false) && boundary.can_control() && boundary.can_watch() && boundary.watching()
+                    && boundary.now_ms() < armed.ends_at
+                    && !interlock.in_review() && interlock.unchanged_since(epoch)
+            };
+            let authorized = |boundary: &M, after: bool| {
+                if !current(boundary) || still_the_window(&armed, boundary, &session.registry, &window).is_err() {
+                    return false;
+                }
+                if !after {
+                    return at_dispatch(boundary, &armed, &window, &seen, entry, &interlock, epoch);
+                }
+                let Ok(fresh) = look(&armed, boundary, &window, epoch) else { return false };
+                let Ok((again, live)) = find(&fresh, &Selector::Ref(entry.index)) else { return false };
+                again.path == entry.path && field::eligible(&fresh.roots, &again.path)
+                    && field::matches(node, live, text)
+                    && scene(boundary).is_ok_and(|now| !has_a_twin(&window, &now.windows)
+                        && ready(boundary, &interlock, &window, &fresh, again, &now).is_ok())
+                    && still_the_window(&armed, boundary, &session.registry, &window).is_ok()
+            };
+            match mac.replace_field(&window, &entry.path, node, text, &authorized, &current) {
+                field::Delivery::Blocked => Ok(Pressed::Another),
+                field::Delivery::Verified => Ok(Pressed::Done),
+                field::Delivery::Unconfirmed => Err(Refusal::Unconfirmed),
+            }
+        }
+    };
     let mut expected = epoch;
     // AX can time out after delivery. Retire the reference even if
     // permission or the lease expires before the reply arrives.
-    if !matches!(&pressed, Ok(Pressed::Another)) {
+    if !matches!(&delivered, Ok(Pressed::Another)) {
         session.initial_tree = Some(epoch);
         interlock.cell().epoch += 1;
         expected += 1;
@@ -3034,18 +3107,24 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
         None
     };
     if let Some(why) = stopped {
-        return Err(if matches!(pressed, Ok(Pressed::Done)) { Refusal::Sent(Box::new(why)) } else { why });
+        if action == Action::SetValue && !matches!(delivered, Ok(Pressed::Another)) {
+            return Err(Refusal::Unconfirmed);
+        }
+        return Err(if matches!(delivered, Ok(Pressed::Done)) { Refusal::Sent(Box::new(why)) } else { why });
     }
-    if pressed.map_err(Refusal::Platform)? == Pressed::Another {
-        // Nothing was pressed: another element or window stood there, or the person came in, and then it is told as that.
+    if delivered? == Pressed::Another {
+        // Nothing was sent: another element or window stood there, or the person came in, and then it is told as that.
         return Err(if interlock.unchanged_since(epoch) { Refusal::Stale } else { Refusal::Interrupted });
     }
-    session.ran.record(&armed.grant.thread, armed.identity);
+    if action == Action::Press { session.ran.record(&armed.grant.thread, armed.identity); }
     Ok(done(
         None,
         json!({
             "state": State::Running.word(),
-            "acted": { "action": action.word(), "replay": replay, "element": element_evidence(entry, node, &window) },
+            "window": armed.window,
+            "generation": armed.generation,
+            "acted": { "action": action.word(), "replay": replay, "element": element_evidence(entry, node, &window),
+                "verified": action == Action::SetValue },
         }),
     ))
 }
@@ -3188,6 +3267,8 @@ trait Mac {
     /// Presses the element at the end of `path` in the window, but only if `meant` says that what is found there at that moment is the one
     /// that was looked at: a path says where to look, and nothing says that what stands at its end now is what stood there before.
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String>;
+    fn replace_field(&mut self, window: &Window, path: &[usize], original: &AxNode, text: &str,
+        authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery;
     /// Whether macOS has let this record the screen (Screen Recording). Asking for it is the host's, never this module's.
     fn can_record(&self) -> bool;
     /// A folder for pictures that only the person who runs this can open, made if it is not there.
@@ -3296,6 +3377,10 @@ impl Mac for RealMac {
     }
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
         platform::press_element_if(window, path, &|found| platform::can_control() && meant(self, found))
+    }
+    fn replace_field(&mut self, window: &Window, path: &[usize], original: &AxNode, text: &str,
+        authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery {
+        super::tree::mac::field_ax::replace_field(window, path, original, text, &|after| authorized(self, after), &|| current(self))
     }
     fn can_record(&self) -> bool {
         platform::can_record()
@@ -3702,6 +3787,7 @@ pub(crate) mod tests {
     mod given_up;
     mod handoff;
     mod initial_tree;
+    mod entry;
     mod making;
     mod moved;
     mod window;
@@ -4105,6 +4191,26 @@ pub(crate) mod tests {
             self.trees_read.set(self.trees_read.get() + 1);
             self.read_ids.borrow_mut().push(window.id);
             self.trees.get(&window.id).cloned().ok_or_else(|| "no accessible windows".to_string())
+        }
+        fn replace_field(&mut self, window: &Window, path: &[usize], original: &AxNode, text: &str,
+            authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery {
+            if let Some(change) = self.while_the_path_is_walked.take() { change(self) }
+            if !authorized(self, false) || !current(self) { return field::Delivery::Blocked }
+            let Some(roots) = self.trees.get_mut(&window.id) else { return field::Delivery::Blocked };
+            let mut children = roots;
+            for (depth, &index) in path.iter().enumerate() {
+                let Some(node) = children.get_mut(index) else { return field::Delivery::Blocked };
+                if depth + 1 == path.len() {
+                    if !original.value.as_deref().is_some_and(|old| field::matches(original, node, old)) {
+                        return field::Delivery::Blocked;
+                    }
+                    node.value = Some(text.into());
+                    break;
+                }
+                children = &mut node.children;
+            }
+            if let Some(change) = self.after_delivery.take() { change(self) }
+            if !self.reply_lost && authorized(self, true) && current(self) { field::Delivery::Verified } else { field::Delivery::Unconfirmed }
         }
         fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
             // As the platform does it: the window is found again, the path is walked in it, what stands at its end is shown to `meant`, and if that
@@ -5109,6 +5215,10 @@ pub(crate) mod tests {
             }
             fn tree(&self, _: &Window, _: usize) -> Result<Vec<AxNode>, String> {
                 panic!("a fault in the platform")
+            }
+            fn replace_field(&mut self, _: &Window, _: &[usize], _: &AxNode, _: &str,
+                _: &dyn Fn(&Self, bool) -> bool, _: &dyn Fn(&Self) -> bool) -> field::Delivery {
+                panic!("unexpected field edit")
             }
             fn press(&mut self, _: &Window, _: &[usize], _: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
                 // This fixture only allows preview. It fails while reading the tree, before a press can be requested.
