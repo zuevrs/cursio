@@ -62,7 +62,10 @@ impl Grants {
         book.sweep(now);
         let made = change(&mut book, now)?;
         if book.dirty {
-            let doc = book.to_doc(book.revision() + 1)?;
+            let revision = book.revision().checked_add(1).ok_or_else(|| {
+                Refused::Disk(crate::io_words::why(&std::io::ErrorKind::InvalidData.into()))
+            })?;
+            let doc = book.to_doc(revision)?;
             file::save(&self.file, &doc)?;
         }
         Ok(made)
@@ -75,4 +78,22 @@ impl Grants {
             Ok(())
         });
     }
+}
+
+#[cfg(test)]
+#[test]
+fn an_exhausted_revision_cannot_wrap_or_replace_the_saved_decision() {
+    let path = file::place_in(&crate::testkit::scratch::fresh("grant-revision"));
+    let mut doc = file::Doc::empty();
+    doc.revision = u64::MAX;
+    file::save(&path, &doc).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let grants = Grants::at(path.clone());
+    let result = grants.change(|book, now| {
+        book.note_refusal(None, None, &Refused::NoGrant, now);
+        Ok(())
+    });
+    assert!(matches!(result, Err(Refused::Disk(_))));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(Grants::at(path).read().revision(), u64::MAX);
 }

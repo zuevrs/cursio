@@ -42,7 +42,18 @@ fn save(before: &Groups, after: Groups, active: &BTreeSet<String>) -> io::Result
             Ok(())
         })?;
     }
-    UNDO.with(|slot| slot.replace(Some((before.clone(), after.clone(), active.clone()))));
+    UNDO.with(|slot| {
+        if before.same_layout(&after) {
+            if let Some((old, current, ids)) = slot.borrow_mut().as_mut()
+                && current == before && ids == active
+            {
+                old.copy_folds(before, &after);
+                *current = after.clone();
+            }
+        } else {
+            slot.replace(Some((before.clone(), after.clone(), active.clone())));
+        }
+    });
     LOCAL.with(|local| local.replace(Some(after)));
     Ok(())
 }
@@ -86,6 +97,16 @@ fn undo(before: &Groups, active: &BTreeSet<String>) -> Option<Groups> {
 }
 
 impl Workspace {
+    pub(super) fn toggle_assistant_group(&mut self, before: &Groups, n: u64, active: &BTreeSet<String>, cx: &mut Context<Self>) {
+        let now = self.assistant_lines(cx).iter().map(|line| line.id.as_str().to_owned()).collect::<BTreeSet<_>>();
+        let mut next = before.clone();
+        if &now != active || !before.visible(active).contains(&n) || !next.toggle(n) || save(before, next, active).is_err() {
+            LOCAL.with(|local| local.replace(load().ok()));
+            self.say_here_error(tr!("Assistant groups did not save").to_string(), cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn assistant_groups(&mut self, selection: Selection, window: &mut Window, cx: &mut Context<Self>) {
         let Selection {
             before,

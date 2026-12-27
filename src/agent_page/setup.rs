@@ -28,6 +28,15 @@ pub(crate) fn setup(stand: Stand, acp: bool, custom: bool, incompatible: bool, b
     Setup { program, retry }
 }
 
+/// A terminal can repeat discovery and its supported status command.
+/// A local ACP adapter can answer for the selected installation itself.
+pub(crate) fn retry_unknown(stand: Stand, acp: bool, unknown: bool, busy: bool) -> Option<Retry> {
+    if !unknown || busy || !matches!(stand, Stand::Seen | Stand::Found | Stand::OneStep) {
+        return None;
+    }
+    Some(if acp { Retry::Check } else { Retry::Discover })
+}
+
 /// Check may start a local program, never a package launcher that fetches on first use.
 pub(crate) fn check_local<T>(fetches: bool, refuse: impl FnOnce() -> T, talk: impl FnOnce() -> T) -> T {
     if fetches { refuse() } else { talk() }
@@ -42,6 +51,19 @@ pub(crate) fn uses_default(saved: Option<&str>, valid: impl FnOnce(&str) -> bool
 mod tests {
     use super::*;
     use Stand::*;
+
+    #[test]
+    fn an_unknown_answer_only_retries_the_available_protocol_when_idle() {
+        for stand in [Found, OneStep, Seen] {
+            assert_eq!(retry_unknown(stand, true, true, false), Some(Retry::Check));
+            assert_eq!(retry_unknown(stand, false, true, false), Some(Retry::Discover));
+            assert_eq!(retry_unknown(stand, true, true, true), None);
+            assert_eq!(retry_unknown(stand, true, false, false), None);
+        }
+        for stand in [Ready, SignIn, Failed, NotInstalled, Update] {
+            assert_eq!(retry_unknown(stand, true, true, false), None);
+        }
+    }
 
     #[test]
     fn a_launcher_never_reaches_the_handshake() {

@@ -55,12 +55,18 @@ fn is_unlisted_task_of(assistants: &Snapshot, owner: &AssistantId, source: &Sour
     if assistants.get(owner).is_none() || task.trim().is_empty() || source.thread.trim().is_empty() {
         return false;
     }
-    // An evicted task can still have a history row. It cannot borrow a
-    // conversation that is already bound, even to the same assistant.
-    !assistants.all().iter().flat_map(|one| &one.bindings).any(|binding| {
-        binding.tasks.iter().any(|given| given.id == task)
-            || binding.who.host == source.host && binding.who.agent == source.agent
-                && binding.conversation.as_deref() == Some(source.thread.as_str())
+    !assistants.all().iter().flat_map(|one| &one.bindings)
+        .any(|binding| binding.tasks.iter().any(|given| given.id == task))
+        && !claimed_session(assistants, source)
+}
+
+// A legacy task without a native id and an evicted history row can
+// point to an unlisted child, never to an already identified session.
+fn claimed_session(assistants: &Snapshot, source: &Source) -> bool {
+    assistants.all().iter().flat_map(|one| &one.bindings).any(|binding| {
+        binding.who.host == source.host && binding.who.agent == source.agent
+            && (binding.conversation.as_deref() == Some(source.thread.as_str())
+                || binding.tasks.iter().any(|given| given.native.as_ref() == Some(&source.thread)))
     })
 }
 
@@ -81,7 +87,7 @@ fn binding_of<'a>(assistants: &'a Snapshot, owner: &AssistantId, source: &Source
         Some(task) => owner_of_task(assistants, task).filter(|(_, binding)| {
             binding.who.host == source.host && binding.who.agent == source.agent
                 && binding.tasks.iter().any(|given| given.id == *task
-                    && given.native.as_ref().is_none_or(|native| native == &source.thread))
+                    && given.native.as_ref().map_or_else(|| !claimed_session(assistants, source), |native| native == &source.thread))
         }),
         None => owner_of_conversation(assistants, &source.host, &source.agent, &source.thread),
     };
@@ -135,12 +141,48 @@ pub(crate) fn save_reply(
     prompt: &str,
     reply: &str,
 ) -> Result<super::id::DecisionId, super::Fault> {
+    record_reply(book, at, words, from, now, prompt, reply, false)
+}
+
+pub(crate) fn propose_reply(
+    book: &mut super::book::Book,
+    at: &super::scope::Anchor,
+    words: &str,
+    from: Source,
+    now: u64,
+    prompt: &str,
+    reply: &str,
+) -> Result<super::id::DecisionId, super::Fault> {
+    // A person adding a pending item must never evict another pending item.
+    if book.of(at.assistant(), at.project()).filter(|one| one.state == super::record::State::Proposed).count() >= super::MOST_PROPOSED {
+        return Err(super::Fault::Full { what: "proposals", most: super::MOST_PROPOSED });
+    }
+    record_reply(book, at, words, from, now, prompt, reply, true)
+}
+
+fn record_reply(
+    book: &mut super::book::Book,
+    at: &super::scope::Anchor,
+    words: &str,
+    from: Source,
+    now: u64,
+    prompt: &str,
+    reply: &str,
+    pending: bool,
+) -> Result<super::id::DecisionId, super::Fault> {
+    if ![prompt, reply].iter().all(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err(super::Fault::Scope("the original turn is unavailable"));
+    }
     // A concurrent save must not attach this turn to a different decision.
     let key = super::words::key(&super::words::clean(words)?);
     if let Some(one) = book.of(at.assistant(), at.project()).find(|one| super::words::key(&one.text) == key) {
         return Err(super::Fault::Stale { revision: one.revision });
     }
-    let id = book.save(at, words, Some(from), now)?;
+    let id = if pending {
+        book.put_forward(at, words, Some(from), now)?
+    } else {
+        book.save(at, words, Some(from), now)?
+    };
     let one = book.decisions.iter_mut().find(|one| one.id == id).ok_or(super::Fault::NoId)?;
     one.other.insert(TURN.into(), serde_json::Value::String(format!("{prompt}{reply}")));
     Ok(id)

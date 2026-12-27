@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 /// is looked for in the other copies of the agent (`newer_copy`). What was kept of a version of the copies that were read is let go of (`catalogue::forget_version_of`): the answer is kept by the size and
 /// the time of the file, which an update can leave as they were. An update that took is last asked what the next Thread runs (`tied_to_thread`): the copy that the places have then, or the program
 /// that the person named, which may be another file than the one that was changed. Where the person's setup starts the agent by a line of its own, the Thread is asked of that line (`Way::line`): a line that
-/// the card does not know has no program that is known, and the update stands as it was told.
+/// an adapter does not identify leaves only the selected CLI available for verification.
 pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], before: Option<&str>) -> State {
     for_offer(way, vendor, line, dirs, before, None)
 }
@@ -54,6 +54,20 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     let Some(program) = program.as_deref().filter(|path| path.is_absolute()) else {
         return State::NeedsTerminal(Needs::Way);
     };
+    // A queued press can outlive a PATH change. Check the card's copy
+    // before probing it and again before handing control to the installer.
+    let selected = match &next {
+        Next::Named(path) | Next::Found(path) => path.as_path(),
+        Next::Unknown => program,
+    };
+    let matches_card = || {
+        way.measured.as_deref().is_none_or(|word| {
+            crate::update_check::reread::Stamp::of(selected).is_some_and(|stamp| stamp.word() == word)
+        })
+    };
+    if !matches_card() {
+        return unread(agents::OTHER_COPY);
+    }
     let Some(line) = line_for(spec, came_of(program)) else {
         return State::NeedsTerminal(Needs::Way);
     };
@@ -89,6 +103,9 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
             return State::Done { now: baseline };
         }
         return tied_to_thread(State::Done { now: baseline }, way, vendor, Some(program), dirs);
+    }
+    if !matches_card() {
+        return unread(agents::OTHER_COPY);
     }
     let before = Some(baseline.as_str());
     let mut came = update_of(way, &line, Some(program), spec.install, before, read);
@@ -154,9 +171,9 @@ pub(super) fn tied_to_thread(came: State, way: &Way, vendor: VendorId, program: 
             // The adapter tie skips a probe for the same file. A package
             // shim can keep that file while changing what it starts.
             let places = crate::agents::with_shell_dirs(dirs);
-            let resolve = || thread_program::next_thread(vendor, &places, way.line(), &says, crate::codex_bridge::is_cursio_itself());
+            let resolve = || launch_or_cli(vendor, &places, way.line(), &says);
             let actual = match resolve() {
-                Next::Unknown => return came,
+                Next::Unknown => return unread(agents::OTHER_COPY),
                 Next::Found(path) if path != updated => return unread(agents::OTHER_COPY),
                 Next::Named(path) | Next::Found(path) => path,
             };
@@ -207,6 +224,15 @@ fn verified_launcher(way: &Way, vendor: VendorId, dirs: &[PathBuf], expected: Op
     })
 }
 
+/// An opaque adapter supplies no trusted path. Verify the selected CLI
+/// itself without starting the adapter or interpreting its arguments.
+fn launch_or_cli(vendor: VendorId, dirs: &[PathBuf], line: &[String], says: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Next {
+    match thread_program::next_thread(vendor, dirs, line, says, crate::codex_bridge::is_cursio_itself()) {
+        Next::Unknown => crate::agents::find(vendor.spec().tui_binary, dirs).map_or(Next::Unknown, Next::Found),
+        known => known,
+    }
+}
+
 fn verify_launch(
     expected: Option<&Path>,
     version: Option<&str>,
@@ -221,6 +247,8 @@ fn verify_launch(
         return Err(agents::OTHER_COPY.into());
     }
     let target = std::fs::canonicalize(&path).map_err(|error| crate::io_words::why(&error))?;
+    // A rename over the same pathname does not change canonicalize().
+    let stamp = crate::update_check::reread::Stamp::of(&path).ok_or_else(|| agents::OTHER_COPY.to_string())?;
     let now = read(&path)?;
     // A passive terminal observation has no prior measurement.
     let second = version.is_none().then(|| read(&path)).transpose()?;
@@ -228,7 +256,9 @@ fn verify_launch(
         return Err(agents::OTHER_COPY.into());
     }
     match resolve() {
-        Next::Named(next) | Next::Found(next) if next == path && std::fs::canonicalize(&next).ok().as_ref() == Some(&target) => Ok(now),
+        Next::Named(next) | Next::Found(next) if next == path
+            && std::fs::canonicalize(&next).ok().as_ref() == Some(&target)
+            && crate::update_check::reread::Stamp::of(&next).as_ref() == Some(&stamp) => Ok(now),
         _ => Err(agents::OTHER_COPY.into()),
     }
 }
@@ -242,13 +272,8 @@ pub(crate) fn terminal_version(vendor: VendorId, dirs: &[PathBuf], before: Optio
     } else {
         let version = agents::read_after_update(vendor, dirs, before, line)?;
         let places = crate::agents::with_shell_dirs(dirs);
-        let resolve = || thread_program::next_thread(vendor, &places, line, &|name| way.says(name), crate::codex_bridge::is_cursio_itself());
-        match resolve() {
-            Next::Unknown => version,
-            Next::Named(path) | Next::Found(path) => {
-                verify_launch(Some(&path), Some(&version), resolve, |path| agents::read_exactly(vendor, path))?
-            }
-        }
+        let resolve = || launch_or_cli(vendor, &places, line, &|name| way.says(name));
+        verify_launch(None, Some(&version), resolve, |path| agents::read_exactly(vendor, path))?
     };
     if before.is_some_and(|old| crate::update_version::is_newer(&now, old)) {
         return Err(agents::OTHER_COPY.into());
@@ -301,6 +326,35 @@ mod tests {
         });
         assert!(interrupted.is_err());
         assert_eq!(verify_launch(None, None, resolve, probe), Ok("3.6.1".into()));
+    }
+
+    #[test]
+    fn a_queued_card_does_not_run_the_replacement_on_path() {
+        let computer = Computer::new("queued-copy");
+        let selected = computer.install("chosen", "6.8.4");
+        let other = computer.install("another", "6.8.4");
+        let stamp = crate::update_check::reread::Stamp::of(selected.program()).unwrap();
+        let way = Way::system().with_measurement(Some(stamp.word()));
+        let vendor = VendorId::Claude;
+        let line = vendor.spec().update_line.unwrap();
+        let row = for_offer(&way, vendor, line, &[other.folder().to_owned()], Some("6.8.4"), Some("6.9.0"));
+        assert_eq!(row, unread(agents::OTHER_COPY));
+    }
+
+    #[test]
+    fn replacing_a_launcher_at_the_same_name_invalidates_the_result() {
+        let computer = Computer::new("same-name");
+        let path = computer.root().join("chosen");
+        std::fs::write(&path, "7.4.0").unwrap();
+        let resolve = || Next::Found(path.clone());
+        let reply = verify_launch(Some(&path), Some("7.4.0"), resolve, |file| {
+            let old = std::fs::read_to_string(file).unwrap();
+            std::fs::write(file, "12.8.15").unwrap();
+            Ok(old)
+        });
+        assert!(reply.is_err());
+        let probe = |file: &Path| std::fs::read_to_string(file).map_err(|error| error.to_string());
+        assert_eq!(verify_launch(Some(&path), Some("12.8.15"), resolve, probe).unwrap(), "12.8.15");
     }
 
     #[test]

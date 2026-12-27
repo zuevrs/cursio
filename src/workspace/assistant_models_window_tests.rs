@@ -113,21 +113,18 @@ fn a_model_is_picked_with_the_keys_or_typed_and_the_choice_of_the_agent_is_a_pic
     // A word narrows the list and Return takes the first row that is left.
     click(cx, handle, "assistant-sheet", "assistant-sheet-model");
     type_in_sheet(cx, handle, &ws, "haik");
-    assert_eq!(rows_of(cx, handle, "assistant-sheet-model"), ["row-0", "typed"], "the word finds the model, and offers itself as an id");
+    assert!(!rows_of(cx, handle, "assistant-sheet-model").contains(&"typed".to_owned()));
     press_key(cx, handle, "enter");
     assert_eq!(held(cx, &ws), Some(("haiku".to_string(), String::new())));
 
-    // The fallback is still reachable by keyboard even when a listed model matches.
+    // A missing model cannot be selected by typing it again after the provider withdrew it.
     click(cx, handle, "assistant-sheet", "assistant-sheet-model");
-    type_in_sheet(cx, handle, &ws, "haik");
-    press_key(cx, handle, "down");
-    press_key(cx, handle, "enter");
-    assert_eq!(held(cx, &ws), Some(("haik".into(), String::new())));
-    click(cx, handle, "assistant-sheet", "assistant-sheet-model");
-    type_in_sheet(cx, handle, &ws, "haiku");
+    type_in_sheet(cx, handle, &ws, "withdrawn/provider-8");
     press_key(cx, handle, "enter");
     assert_eq!(held(cx, &ws), Some(("haiku".into(), String::new())));
 
+    // With no authoritative list a custom route can still be handed to the adapter.
+    crate::testkit::small_jobs::forget("claude");
     // An id that no list has: typed, offered as the id to use, and taken as it was written. MENDED TO THE NEW FACT: the line of the model that does its work is shown once a person has said that another
     // agent or model does it; an assistant has one pair of agent and model until then.
     assert!(drawn(cx, handle, "assistant-sheet-works-model").is_empty(), "the model for the work is not on the sheet until a person asks for another");

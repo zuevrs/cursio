@@ -205,6 +205,39 @@ fn an_agent_that_cannot_be_held_to_the_task_is_handed_nothing() {
 }
 
 #[test]
+fn a_project_revoked_during_the_final_mode_check_cannot_launch() {
+    use super::confine::{Confinement, Held};
+
+    struct Withdraw<'a>(&'a Rig);
+    impl Confinement for Withdraw<'_> {
+        fn hold(&self, agent: &str, access: Access) -> Held {
+            let owner = self.0.assistant();
+            self.0.world.people.revoke_project(&owner.id, owner.revision, &owner.allowed[0].project).unwrap();
+            self.0.held.hold(agent, access)
+        }
+    }
+
+    for (tag, approved) in [("withdraw-at-approval", false), ("withdraw-at-start", true)] {
+        let rig = Rig::new(tag);
+        let door = rig.door("initial");
+        let offer = offered(&rig, &door, "request");
+        if approved {
+            say_yes(&rig, &door, &offer).unwrap();
+        }
+        let withdraw = Withdraw(&rig);
+        let guarded = super::handoffs::Handoffs { confinement: &withdraw, ..door };
+        if approved {
+            assert!(guarded.start(&offer.operation, &rig.here()).is_err());
+        } else {
+            assert!(say_yes(&rig, &guarded, &offer).is_err());
+            assert_eq!(guarded.grant_of(&offer.operation).unwrap().state, State::Offered);
+        }
+        assert!(rig.assistant().allowed.is_empty());
+        assert!(rig.agents.seen().is_empty());
+    }
+}
+
+#[test]
 fn an_agent_that_is_held_otherwise_at_the_start_than_the_preview_said_is_not_started() {
     let rig = Rig::new("held-otherwise");
     let door = rig.door("run-a");

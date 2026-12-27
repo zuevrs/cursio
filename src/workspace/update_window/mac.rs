@@ -171,7 +171,7 @@ impl Workspace {
         match replaced.start(&self.update.programs, &root, app, version) {
             Ok(()) => cx.emit(WorkspaceEvent::Quit),
             Err(words) => {
-                self.update.tried_clear();
+                self.update.tried_clear(version);
                 self.update_mac_put_back(&root, app, version, &replaced, words, cx);
             }
         }

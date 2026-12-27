@@ -114,6 +114,10 @@ pub trait Speaker {
     fn call_voice(&mut self, _voice: &crate::config::VoiceConfig) {}
     /// A conversation begins: what the voice has to set up before its first reply is set up now, off the way of that reply.
     fn prepare(&mut self) {}
+    /// The menu has already enumerated installed voices off the UI thread.
+    fn prepare_preview(&mut self, _installed: &[super::speak::Voice]) {
+        self.prepare();
+    }
     /// Begins to say `text`. `language` is the person's own language as a tie-breaker for a text that does not show its own; the voice follows the
     /// text. Fails where there is no voice that could say it, and then nothing is said.
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice>;

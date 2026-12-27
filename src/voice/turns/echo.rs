@@ -29,15 +29,16 @@ pub fn is_press_echo(heard: &str, spoken: &str) -> bool {
 /// Whether `heard` is, nearly all of it, a copy of `spoken`.
 pub fn is_echo(heard: &str, spoken: &str) -> bool {
     let heard = words(heard);
+    // Even a short reply can be decoded repeatedly in one result.
+    let spoken = words(spoken);
+    if replayed(&heard, &spoken) {
+        return true;
+    }
     if heard.len() < LEAST_WORDS {
         return false;
     }
-    let spoken = words(spoken);
     if spoken.len() < LEAST_RUN {
         return false;
-    }
-    if replayed(&heard, &spoken) {
-        return true;
     }
     // Recognition may omit a short word every few syllables. Require an
     // ordered copy within a tight span. A novel word (especially a negation)
@@ -114,7 +115,7 @@ impl Playback {
     pub(super) fn revise(&mut self, text: &mut String) {
         use unicode_segmentation::UnicodeSegmentation;
         let current = words(text);
-        if fragment_of(&current, &self.reply) {
+        if fragment_of(&current, &self.reply) || replayed(&current, &self.reply) {
             self.observed = current;
             return;
         }
@@ -288,6 +289,26 @@ mod duplex_tests;
 #[cfg(test)]
 mod interruptions {
     use super::*;
+
+    #[test]
+    fn a_restarted_copy_stays_with_its_watch_when_a_person_joins() {
+        let reply = "Северный склон";
+        let mut stream = Playback::new(reply);
+        for repeat in [format!("{reply} {reply}"), format!("{reply} северный")] {
+            let mut heard = repeat.clone();
+            stream.revise(&mut heard);
+            assert!(is_echo(&heard, reply));
+            assert!(!independent(&heard, reply));
+            let mut answer = format!("{repeat}. -13°");
+            stream.revise(&mut answer);
+            assert_eq!(answer, "-13°");
+            assert!(independent(&answer, reply));
+        }
+        let mut other = Playback::new(reply);
+        let mut quote = format!("{reply} потеплел");
+        other.revise(&mut quote);
+        assert!(quote.starts_with(reply));
+    }
 
     #[test]
     fn playback_restarting_in_one_hypothesis_is_not_a_reordered_answer() {

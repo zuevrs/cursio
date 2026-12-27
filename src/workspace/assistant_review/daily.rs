@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn path_for(tie: &Of) -> PathBuf {
-    crate::config::data_dir().join("assistant-review").join(format!("{}.json", tie.assistant.as_str()))
+    maintenance::path_of(&tie.assistant)
 }
 
 // Book revisions include deliveries and other assistants. The saved version
@@ -11,6 +11,8 @@ pub(super) fn version<'a>(rows: impl IntoIterator<Item = &'a Decision>) -> u64 {
     let mut stamp = std::collections::hash_map::DefaultHasher::new();
     for one in rows.into_iter().filter(|one| one.is_accepted() || offered(one)) {
         (one.is_accepted(), one.id.as_str(), one.revision, one.made, one.changed, one.required, pinned(one), &one.text).hash(&mut stamp);
+        crate::assistant_memory::book::review_policy::marked(one).hash(&mut stamp);
+        crate::assistant_memory::book::review_policy::reviewed_at(one, u64::MAX).hash(&mut stamp);
         match &one.reach {
             Reach::Project => None,
             Reach::Agent { agent } => Some(agent),
@@ -177,7 +179,10 @@ impl Workspace {
             // the saved schedule or running a disabled check.
             let preview = if prefs.setting(project).0 {
                 let rows = candidates(book, &at, &prefs, now);
-                let mut offers = book.of(at.assistant(), at.project()).filter(|one| offered(one) && !prefs.asleep(one, now));
+                let mut offers = book.of(at.assistant(), at.project()).filter(|one| offered(one) && !prefs.asleep(one, now))
+                    .collect::<Vec<_>>();
+                offers.sort_by_key(|one| (!prefs.stale_offer(one, now), one.changed.max(one.made)));
+                let mut offers = offers.into_iter();
                 let offer = offers.next();
                 let mut due = rows.iter().filter(|row| row.due);
                 let first = due.next();
@@ -186,7 +191,7 @@ impl Workspace {
                     scan.2 = count;
                 }
                 first.map(|row| format!("{} · {}", view::reason(row), row.note.text))
-                    .or_else(|| offer.map(|one| format!("{} · {}", tr!("Proposal"), one.text)))
+                    .or_else(|| offer.map(|one| format!("{} · {}", if prefs.stale_offer(one, now) { tr!("Stale proposal") } else { tr!("Proposal") }, one.text)))
             } else { None };
             return (prefs.summary(project, now), preview);
         }

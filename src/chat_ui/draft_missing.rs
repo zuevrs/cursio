@@ -150,12 +150,13 @@ impl ChatView {
             self.settle_refusals(cx);
             return false;
         }
+        // A path may now point to a different file or the agent may
+        // have changed. Reuse normal attachment checks before replacing
+        // a missing card. Stop at capacity in the original draft order.
         let weights = view_draft::draft_weights(&held);
-        // A missing file took no place when the draft was loaded. Recheck
-        // capacity on each retry, in draft order, as each path returns.
         for path in &held {
-            if self.room_for(path) && let Some(&(size, lines)) = weights.get(path) {
-                self.replace_missing(path, size, lines);
+            if self.room_for(path) && weights.contains_key(path) {
+                self.attach(&[PathBuf::from(path)], cx);
             }
         }
         cx.notify();

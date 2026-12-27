@@ -143,6 +143,26 @@ fn the_way_back_of_an_earlier_update_is_taken_away_when_the_next_one_comes() {
 }
 
 #[test]
+fn files_beside_a_backup_survive_rotation_undo_and_retry_without_reusing_a_recovery() {
+    let world = world_with_a_way_back("mac-backup-neighbours");
+    let previous = previous_dir(&world.root);
+    let sibling = previous.join("working copy");
+    std::fs::create_dir(&sibling).unwrap();
+    std::fs::write(sibling.join("draft"), b"unsaved").unwrap();
+    let earlier = previous.with_file_name(".recovered-previous.1");
+    std::fs::create_dir(&earlier).unwrap();
+    let placed = replace_keeping_with(&Ops::system(), &world.root, &world.app, VERSION).unwrap();
+    undo(&world.root, &world.app, VERSION, &placed).unwrap();
+    assert_eq!(who(&world.backup()), "older");
+    std::fs::write(previous.join("draft"), b"later").unwrap();
+    replace(&world.root, &world.app, VERSION).unwrap();
+    assert_eq!(who(&world.backup()), "old");
+    assert!(names_in(&earlier).is_empty());
+    assert_eq!(std::fs::read(previous.with_file_name(".recovered-previous.2").join("working copy/draft")).unwrap(), b"unsaved");
+    assert_eq!(std::fs::read(previous.with_file_name(".recovered-previous.3").join("draft")).unwrap(), b"later");
+}
+
+#[test]
 fn the_way_back_of_an_earlier_update_stays_when_the_system_refuses_the_exchange() {
     // The page says that the old app is kept "until the next update takes it away": an update that did not happen takes nothing away.
     let world = world("mac-swap-older-refused");

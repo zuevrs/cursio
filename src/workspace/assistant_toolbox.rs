@@ -4,6 +4,7 @@ use crate::vendors::{self, customize::{Cell, Kind}};
 
 pub(crate) mod names;
 pub(crate) mod access;
+pub(super) mod worker;
 
 #[derive(Clone)]
 enum Door {
@@ -23,12 +24,18 @@ struct Row(String, &'static str, Option<Door>);
 // Do not re-enter Workspace during a queued send. The persisted conversation
 // must still identify exactly the same local assistant, provider and project.
 pub(crate) fn bound_owner(terminal: &crate::terminal::Terminal, shown: Option<(&str, &str, Option<&str>)>) -> Option<String> {
+    if let Some(task) = &terminal.assistant_worker {
+        return shown.is_none().then(|| worker::owner(terminal, task)).flatten();
+    }
     let scope = terminal.draft_scope()?;
     let session = terminal.session()?;
     let provider = Workspace::assistant_provider(terminal)?;
     let folder = terminal.chat()?.folder()?;
     let seen = crate::assistants::store::Store::here().read();
     let (id, project) = crate::assistants::reopen::draft_owner(&seen, session, provider, &folder)?;
+    if !worker::model_matches(terminal, seen.get(id)?.talks.model.as_deref()) {
+        return None;
+    }
     if scope != format!("{}:{}", id.as_str(), project.as_str()) {
         return None;
     }
@@ -258,6 +265,11 @@ impl Workspace {
                                 heading = false;
                             }
                             let denied = blocked.keys.contains(key);
+                            // An alternate spelling may be covered by an existing denial.
+                            // Only its stored row can actually restore inheritance.
+                            if !denied && access::denied(&blocked, key) {
+                                continue;
+                            }
                             let action = match (denied, editable) {
                                 (true, true) => tr!("Blocked · Restore inheritance"),
                                 (false, true) => tr!("Inherited · Block"),

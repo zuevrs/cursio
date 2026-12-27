@@ -33,7 +33,7 @@ pub(super) struct Stash {
 /// It is a copy, read before the pane is let go of (`ChatView::carry_over`), so that a start that does not come leaves the slot of the Thread that stays where it was, and it is put in the new Thread's
 /// slot as it is, whole (`ChatView::restore_after_restart`): the draft that a person put aside is not one of the messages that waited, and is not let go of with the Thread that held it.
 #[derive(Clone, Default)]
-pub(crate) struct PutAside(pub(super) Option<Stash>);
+pub(crate) struct PutAside(pub(super) Option<Stash>, pub(super) Option<Range<usize>>);
 
 /// What Control-S does in the field of a Thread, from what the field and the slot hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

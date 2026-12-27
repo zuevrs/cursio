@@ -36,6 +36,9 @@ fn keys_for_waiting(machine: &str, pane: u32, session: Option<&str>) -> Vec<Stri
     keys
 }
 
+#[path = "dropped_queue.rs"]
+mod dropped_queue;
+
 /// The keys that the draft of a Thread is read by, in the order that they are read: the one that carries the number of its pane first, then the session's. Two Threads that went back to the same session
 /// write the key of the session as well as their own, and the one that wrote it last had it: read first, it gave the words and the files of that Thread to both. What stands under the number of a pane is what that
 /// pane wrote; a pane that has nothing under its number (a pane that is new, where a session is taken up) finds what the session was left with, as it did.
@@ -145,20 +148,29 @@ impl ChatView {
                 continue;
             }
             self.dropped_queue_seq = seq;
-            let mut draft = self.composer.read(cx).value().to_string();
-            for message in &messages {
-                if !message.text.is_empty() {
-                    let more = added(&draft, &message.text);
-                    draft.push_str(&more);
-                }
-            }
-            self.composer.update(cx, |input, cx| input.set_value(draft.clone(), window, cx));
-            self.caret_to_end_quietly(&draft, window, cx);
-            self.empty = draft.trim().is_empty();
-            // The files that went along with them come back on the field too, after the ones that are on it (as for a message that waited and
-            // is taken back to be edited: `queue_edit`); one that is gone is left out, as for any attach.
             let files: Vec<String> = messages.iter().flat_map(|message| message.files.iter().cloned()).collect();
-            self.attach_what_fits(&files, cx);
+            let rows = messages.iter().map(|message| (message.text.as_str(), message.files.as_slice()));
+            if self.edit_session.is_some() {
+                // Sending an edit replaces a different row. Keep the returned
+                // requests outside that transaction, including their files.
+                let (text, places, _) = dropped_queue::append(String::new(), 0..0, rows);
+                self.keep_returned_aside(text, places, files);
+            } else {
+                let field = self.composer.read(cx);
+                let original = field.value().to_string();
+                let before = original.len();
+                let (draft, places, selected) = dropped_queue::append(original, field.selected_range(), rows);
+                if draft.len() != before {
+                    let mut chips = prompt_chips::kept(field.tokens(), 0);
+                    chips.extend(placing::chips_of(&places));
+                    self.composer.update(cx, |input, cx| {
+                        input.set_value(prompt_chips::restored(&draft, &chips), window, cx);
+                        input.set_selected_range(selected, cx);
+                    });
+                    self.empty = draft.trim().is_empty();
+                }
+                self.attach_what_fits(&files, cx);
+            }
             self.draft_edited = true;
             self.draft_save_now(cx);
         }
@@ -475,6 +487,15 @@ impl ChatView {
         self.put_text(text, false, window, cx);
     }
 
+    fn keep_returned_aside(&mut self, text: String, places: Vec<crate::inline_media::Place>, files: Vec<String>) {
+        let aside = draft_front::Aside { text, chips: placing::chips_of(&places), files };
+        let returned = Self::saved_stash(aside, &Default::default());
+        self.stash = Some(match self.stash.take() {
+            Some(older) => older.then(returned),
+            None => returned,
+        });
+    }
+
     /// The messages that waited in the queue of a Thread that a switch of agent let go of come back in the field of the Thread that takes its place: the queue was the old session's own and
     /// the new agent's session knows none of it, so what a person sent while the agent was busy, or while it held the queue back after a turn that failed, is not lost with the switch
     /// (`Workspace::replace_for_agent_switch`), nor with a Thread that is started again from an earlier message (`Workspace::restart_pane_from`). They stand IN FRONT of what is written, a paragraph
@@ -489,35 +510,42 @@ impl ChatView {
     /// letters, so the words would be written after them and not in front of what is written.
     pub(crate) fn take_back_waiting(&mut self, waiting: &[(String, Vec<String>)], window: &mut Window, cx: &mut Context<Self>) {
         let (words, places) = merged_waiting(waiting);
-        if !words.is_empty() {
-            let (blank, current) = {
-                let value = self.composer.read(cx).value();
-                (value.trim().is_empty(), value.to_string())
-            };
-            let front = if blank { words } else { format!("{words}\n\n") };
-            if places.is_empty() {
-                self.composer.update(cx, |input, cx| {
-                    input.unmark_text(window, cx);
-                    input.set_selected_range(0..0, cx);
-                    input.insert(front, window, cx);
-                    let end = input.value().len();
-                    input.set_selected_range(end..end, cx);
-                });
-            } else {
-                // The chips that the field had move on with its words, behind the ones that come back.
-                let mut chips = placing::chips_of(&places);
-                chips.extend(prompt_chips::kept(self.composer.read(cx).tokens(), front.len()));
-                let whole = format!("{front}{current}");
-                self.composer.update(cx, |input, cx| {
-                    input.set_value(prompt_chips::restored(&whole, &chips), window, cx);
-                    let end = input.value().len();
-                    input.set_selected_range(end..end, cx);
-                });
-            }
-            self.empty = self.composer.read(cx).value().trim().is_empty();
-        }
         let files: Vec<String> = waiting.iter().flat_map(|(_, files)| files.iter().cloned()).collect();
-        self.attach_what_fits(&files, cx);
+        if words.is_empty() && files.is_empty() {
+            return;
+        }
+        if self.edit_session.is_some() {
+            self.keep_returned_aside(words, places, files);
+        } else {
+            if !words.is_empty() {
+                let (blank, current) = {
+                    let value = self.composer.read(cx).value();
+                    (value.trim().is_empty(), value.to_string())
+                };
+                let front = if blank { words } else { format!("{words}\n\n") };
+                let selected = self.composer.read(cx).selected_range();
+                let moved = selected.start + front.len()..selected.end + front.len();
+                if places.is_empty() {
+                    self.composer.update(cx, |input, cx| {
+                        input.unmark_text(window, cx);
+                        input.set_selected_range(0..0, cx);
+                        input.insert(front, window, cx);
+                        input.set_selected_range(moved, cx);
+                    });
+                } else {
+                    // The chips that the field had move on with its words, behind the ones that come back.
+                    let mut chips = placing::chips_of(&places);
+                    chips.extend(prompt_chips::kept(self.composer.read(cx).tokens(), front.len()));
+                    let whole = format!("{front}{current}");
+                    self.composer.update(cx, |input, cx| {
+                        input.set_value(prompt_chips::restored(&whole, &chips), window, cx);
+                        input.set_selected_range(moved, cx);
+                    });
+                }
+                self.empty = self.composer.read(cx).value().trim().is_empty();
+            }
+            self.attach_what_fits(&files, cx);
+        }
         self.draft_edited = true;
         self.draft_save_now(cx);
         cx.notify();
@@ -526,7 +554,7 @@ impl ChatView {
     /// Files that come back into the field with messages that were taken out of the queue (`take_back_waiting`, and a queue that the program dropped, `address`). The field takes as many as a message
     /// carries (`MOST_FILES`), each once, as `attach` takes them; the ones past that are not let go of, as `attach` alone would: they are put aside in the slot of the draft (`draft_stash`) after what is
     /// there, in the order the messages were sent, and come into the field once the message that is written is sent, as a draft that was put aside does (`stash_bring`). The most that a message carries is as
-    /// it was, and the Thread says that some files were not attached, in the words that `attach` has. A file that is gone takes no room and is told as `attach` tells it.
+    /// it was, and the Thread says that some files were not attached, in the words that `attach` has. A missing file takes no room and blocks sending until resolved.
     pub(super) fn attach_what_fits(&mut self, files: &[String], cx: &mut Context<Self>) {
         if files.is_empty() {
             return;
@@ -543,8 +571,12 @@ impl ChatView {
         let fresh: Vec<String> = files.iter().filter(|path| !self.files.iter().any(|held| held.path == **path)).cloned().collect();
         let (fit, over) = draft_front::divide(&fresh, (self.plain_files(), self.annotation_files().count()), &rules);
         if !fit.is_empty() {
-            let fit: Vec<PathBuf> = fit.iter().map(PathBuf::from).collect();
-            self.attach(&fit, cx);
+            let paths: Vec<PathBuf> = fit.iter().map(PathBuf::from).collect();
+            let from = self.files.len();
+            self.attach(&paths, cx);
+            // The queue has already surrendered these paths. A failed
+            // attachment must still block sending an incomplete request.
+            self.keep_gone_pictures(&fit, &fit, from);
         }
         if over.is_empty() {
             return;
@@ -2290,8 +2322,10 @@ impl ChatView {
     }
 
     pub(super) fn blocked_command(&self, text: &str, cx: &App) -> bool {
-        crate::workspace::assistant_toolbox::access::command(text)
-            .is_some_and(|key| !self.assistant_permits(&key, cx))
+        match crate::workspace::assistant_toolbox::access::command(text) {
+            Some(key) => !self.assistant_permits(&key, cx),
+            None => !self.assistant_can_answer(cx),
+        }
     }
 
     fn tell_as(&mut self, input: &chat::Input, attempt: Option<Attempt>, cx: &mut Context<Self>) -> bool {

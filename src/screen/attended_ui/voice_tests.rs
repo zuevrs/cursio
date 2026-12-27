@@ -582,3 +582,113 @@ fn invalid_geometry_replaces_the_hint_and_a_fresh_visible_edge_recovers() {
     ui.apply(Event::Moved(Rect::new(0.0, 0.0, 320.0, 180.0)));
     assert!(voice_of(&ui).ring.is_none() && ui.live().unwrap().marking.is_none());
 }
+
+#[test]
+fn returning_to_audio_retires_window_commands_even_between_call_ticks() {
+    let mut ui = Ui::new();
+    let call = 64;
+    let select = |scope| Command::Select { agent: agent().agent, scope, listed: None, call: Some(call) };
+    ui.strip_is(true);
+    ui.command(THREAD, select(notes())).unwrap();
+    assert_eq!(ui.call_window(THREAD, call), None);
+    ui.intend(Intent::Share).unwrap();
+    ui.apply(Event::Granted { frame: None });
+    ui.apply(Event::Listening(true));
+    ui.apply(Event::Handed(true));
+    assert_eq!(ui.voice_grant(THREAD, call), None);
+    ui.apply(Event::Reach(Reach::Work));
+    let first = ui.voice_grant(THREAD, call).unwrap();
+    assert_eq!(ui.voice_grant("other", call), None);
+    assert_eq!(ui.voice_grant(THREAD, call + 1), None);
+    ui.apply(Event::Seen(frame("fresh", standing())));
+    assert_eq!(ui.voice_grant(THREAD, call), Some(first));
+
+    ui.intend(Intent::Listen(false));
+    assert!(ui.voice_grant(THREAD, call).is_none());
+    assert_eq!(ui.live().unwrap().reach, Reach::Work);
+    ui.apply(Event::Listening(true));
+    let second = ui.voice_grant(THREAD, call).unwrap();
+    assert_ne!(first, second);
+    ui.intend(Intent::Pause).unwrap();
+    assert_eq!(ui.voice_grant(THREAD, call), None);
+    ui.apply(Event::Resumed);
+    assert_eq!(ui.voice_grant(THREAD, call), None);
+    ui.intend(Intent::Resume).unwrap();
+    ui.apply(Event::Resumed);
+    let resumed = ui.voice_grant(THREAD, call).unwrap();
+    assert_ne!(resumed, second);
+    ui.strip_is(false);
+    assert_eq!(ui.voice_grant(THREAD, call), None);
+    assert_eq!(ui.intend(Intent::Back), Some(Request::Back));
+    ui.strip_is(true);
+    assert_eq!(ui.voice_grant(THREAD, call), None);
+    let back = ui.front_and_resume(THREAD).unwrap();
+    assert!(matches!(ui.command(THREAD, back).unwrap(), Some(Request::FrontAndResume { .. })));
+    ui.apply(Event::Resumed);
+    ui.apply(Event::Handed(true));
+    assert_eq!(ui.voice_grant(THREAD, call), None);
+    ui.intend(Intent::Listen(true)).unwrap();
+    ui.apply(Event::Listening(true));
+    let reopened = ui.voice_grant(THREAD, call).unwrap();
+    assert_ne!(reopened, resumed);
+    ui.apply(Event::Turned(Turned::Front("focus".into())));
+    assert_eq!(ui.voice_grant(THREAD, call), None);
+    ui.apply(Event::Handed(true));
+    assert_ne!(ui.voice_grant(THREAD, call).unwrap(), reopened);
+
+    ui.apply(Event::Ended(EndWhy::WindowGone));
+    assert!(ui.voice_grant(THREAD, call).is_none());
+    for scope in [mail(), notes()] {
+        ui.command(THREAD, select(scope)).unwrap();
+        assert_eq!(ui.release_window(THREAD, call, first.0), None);
+        ui.intend(Intent::Share).unwrap();
+        ui.apply(Event::Granted { frame: None });
+        assert_eq!(ui.release_window(THREAD, call, first.0), None);
+        assert_eq!(ui.live().unwrap().reach, Reach::Look);
+        assert_eq!(ui.voice_grant(THREAD, call), None);
+        let consent = ui.work_and_front(THREAD).unwrap();
+        assert!(matches!(ui.command(THREAD, consent).unwrap(), Some(Request::WorkAndFront { .. })));
+        assert_eq!(ui.voice_grant(THREAD, call), None);
+        ui.apply(Event::Reach(Reach::Work));
+        assert!(ui.intend(Intent::Front).is_some());
+        ui.apply(Event::Handed(true));
+        ui.apply(Event::Listening(true));
+        let current = ui.voice_grant(THREAD, call).unwrap();
+        assert_ne!(current.0, first.0);
+        assert_eq!(ui.release_window(THREAD, call, current.0), Some(Request::Stop(EndWhy::Person)));
+        assert_eq!(ui.voice_grant(THREAD, call), None);
+    }
+}
+
+#[test]
+fn an_independent_share_only_joins_via_the_current_window_offer() {
+    let mut ui = going(notes());
+    ui.strip_is(true);
+    let expired = ui.work_and_front(THREAD).unwrap();
+    ui.intend(Intent::Pause).unwrap();
+    ui.intend(Intent::Resume).unwrap();
+    ui.apply(Event::Resumed);
+    assert!(!ui.bind_window_call(THREAD, &expired, 73));
+    let offer = ui.work_and_front(THREAD).unwrap();
+    assert!(!ui.bind_window_call("elsewhere", &offer, 73));
+    assert_eq!(ui.finish_call_share(THREAD, 73), None);
+    assert!(ui.bind_window_call(THREAD, &offer, 74));
+    assert!(!ui.bind_window_call(THREAD, &offer, 75));
+    assert_eq!(ui.voice_grant(THREAD, 74), None);
+    let original = ui.call_window(THREAD, 74).unwrap();
+    assert_eq!(ui.check_recipient(THREAD, Some("another")), Some(Request::Stop(EndWhy::ThreadClosed)));
+    assert_eq!(ui.release_window(THREAD, 74, original), None);
+
+    let choose = Command::Select { agent: "another".into(), scope: screen(), listed: None, call: Some(74) };
+    ui.command(THREAD, choose).unwrap();
+    ui.intend(Intent::Share).unwrap();
+    ui.apply(Event::Pictured(Picture { id: "p".into(), width: 1, height: 1, png: Arc::default() }));
+    ui.intend(Intent::Share).unwrap();
+    ui.apply(Event::Granted { frame: None });
+    ui.apply(Event::Reach(Reach::Work));
+    ui.apply(Event::Handed(true));
+    ui.apply(Event::Listening(true));
+    assert_eq!(ui.call_window(THREAD, 74), None);
+    assert_eq!(ui.voice_grant(THREAD, 74), None);
+    assert_eq!(ui.finish_call_share(THREAD, 74), Some(Request::Stop(EndWhy::Person)));
+}

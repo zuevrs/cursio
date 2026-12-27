@@ -84,7 +84,7 @@ impl Directory {
     }
 
     pub(crate) fn inspect(&self, name: &str) -> Option<Preview> {
-        self.checked(|| preview(&self.0, name))
+        self.checked(|| preview(self, name))
     }
 
     // A rename followed by another folder at the same path must invalidate
@@ -210,7 +210,8 @@ pub(crate) enum Preview {
     Binary,
 }
 
-fn preview(root: &Path, name: &str) -> Option<Preview> {
+fn preview(directory: &Directory, name: &str) -> Option<Preview> {
+    let root = directory.path();
     let path = regular(root, name)?;
     let before = metadata(&path)?;
     if before.len() > LIMIT { return Some(Preview::Large) }
@@ -250,6 +251,9 @@ fn preview(root: &Path, name: &str) -> Option<Preview> {
         Some(())
     };
     unchanged()?;
+    // The path and handle can agree on a replacement tree. Recheck
+    // the held directory before taking any bytes from that handle.
+    if directory_id(root)? != directory.1 { return None }
     let mut bytes = Vec::new();
     (&file).take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() as u64 > LIMIT { return Some(Preview::Large) }
@@ -389,6 +393,8 @@ mod tests {
             fs::write(root.join("memo"), "other").unwrap();
             assert!(held.list(Path::new(""), "").is_none());
             assert!(held.inspect("memo").is_none());
+            // Simulate a swap after the outer check but before opening.
+            assert!(preview(&held, "memo").is_none());
             fs::remove_dir_all(&root).unwrap();
             fs::rename(&away, &root).unwrap();
             assert!(matches!(held.inspect("memo"), Some(Preview::Text(t)) if t == "mine"));

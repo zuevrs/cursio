@@ -487,6 +487,7 @@ pub fn build(facts: &Facts<'_>) -> Space {
         chats.push(chat);
     }
     messages::merge_threads(&mut chats);
+    messages::label_threads(&mut chats);
     let names: std::collections::HashMap<_, _> = chats.iter().map(|chat| (chat.binding.as_str(), chat.title.as_str())).collect();
 
     let mut events = Vec::new();

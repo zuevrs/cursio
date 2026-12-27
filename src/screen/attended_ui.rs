@@ -320,6 +320,12 @@ pub struct Live {
     pub turned: Option<Turned>,
 }
 
+impl Live {
+    fn voice_control(&self) -> bool {
+        self.handed && self.listening && self.paused.is_none() && self.turned.is_none() && self.reach == Reach::Work
+    }
+}
+
 /// How a share ended, until the person has seen it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ended {
@@ -556,6 +562,8 @@ pub struct Ui {
     /// Changes to control invalidate an open menu or an outstanding hand-over. New pictures alone do not.
     access_epoch: u64,
     share_generation: u64,
+    // A microphone or handover may disappear and return between two call ticks.
+    voice_epoch: u64,
     observed: Option<Observed>,
     approvals: Vec<Approval>,
     next_ask: u64,
@@ -603,7 +611,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
+        Ui { call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, voice_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -636,6 +644,26 @@ impl Ui {
     /// The call that opened this choice. A different Thread never inherits it.
     pub fn call_of(&self, owner: &str) -> Option<u64> {
         self.call.filter(|_| self.is_of(owner))
+    }
+
+    /// A pending handover may wait for the host, but cannot follow a replacement preview.
+    pub(crate) fn call_window(&self, owner: &str, call: u64) -> Option<u64> {
+        (self.call_of(owner) == Some(call) && !self.live()?.scope.is_display()).then_some(self.share_generation)
+    }
+
+    /// The audio transport can outlive many separate intervals of window control.
+    pub(crate) fn voice_grant(&self, owner: &str, call: u64) -> Option<(u64, u64)> {
+        let generation = self.call_window(owner, call)?;
+        let live = self.live()?;
+        (self.strip_up() && live.voice_control()).then_some((generation, self.voice_epoch))
+    }
+
+    /// A delayed release from the voice transport belongs only to its original lease.
+    pub(crate) fn release_window(&mut self, owner: &str, call: u64, generation: u64) -> Option<Request> {
+        if self.call_window(owner, call) != Some(generation) {
+            return None;
+        }
+        self.finish_call_share(owner, call)
     }
 
     /// A conversation ends while the person is choosing, waiting for the controller, or already sharing.
@@ -681,6 +709,7 @@ impl Ui {
     /// it is up, and a strip that is gone while one is handed over hands it back (`handed_without_strip`).
     pub fn strip_is(&mut self, up: bool) {
         if self.strip_open && !up {
+            self.voice_epoch += 1;
             self.access_epoch += 1;
             self.fronting = false;
             self.resume = None;
@@ -900,7 +929,11 @@ impl Ui {
 
     fn with_live(&mut self, change: impl FnOnce(&mut Live)) {
         if let Step::Live(live) = &mut self.step {
+            let controlled = live.voice_control();
             change(live);
+            if controlled && !live.voice_control() {
+                self.voice_epoch += 1;
+            }
             if live.marking.is_none() {
                 self.point_area = PointArea::Standard;
             }

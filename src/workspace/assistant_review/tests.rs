@@ -16,7 +16,7 @@ fn confirmation_cannot_remove_a_different_revision_or_a_neighbour() {
     let next = memory.change(|book, _| book.save(&at, "Keep test data separate", None, 1)).unwrap();
     let proposed = memory.change(|book, _| book.put_forward(&at, "Run all jobs", None, 1)).unwrap();
     memory.change(|book, _| book.save(&elsewhere, "Use a local build", None, 1)).unwrap();
-    let prefs = Preferences { delays: Default::default(), weekly: Default::default(), projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() };
+    let prefs = Preferences { intervals: Default::default(), retention: Default::default(), delays: Default::default(), weekly: Default::default(), projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() };
     let before = memory.read();
     assert_eq!(candidates(&before, &at, &prefs, 6 * age::DAY).len(), 2);
     let shown = before.get(&key).unwrap();
@@ -386,8 +386,8 @@ fn proposals_share_the_schedule_but_never_join_a_retirement_batch() {
     let fresh = Preferences::read(&path).unwrap();
     assert_eq!(fresh.scans[project.as_str()].2, 2);
     let shown = before.get(&key).unwrap();
-    assert!(memory.change(|book, _| resolve_offer(book, &other, shown, Action::Reject(0), &fresh, &path, start)).is_err());
-    memory.change(|book, _| resolve_offer(book, &at, shown, Action::DelayOffer(0), &fresh, &path, start)).unwrap();
+    assert!(memory.change(|book, _| resolve_offer(book, &snapshot, &other, shown, Action::Reject(0), &fresh, &path, start)).is_err());
+    memory.change(|book, _| resolve_offer(book, &snapshot, &at, shown, Action::DelayOffer(0), &fresh, &path, start)).unwrap();
     assert!(fresh.defer(&path, shown, start + 1).is_err());
     let saved = Preferences::read(&path).unwrap();
     assert_eq!(saved.scan(&path, &at, &memory.read(), start), Ok(true));
@@ -398,15 +398,15 @@ fn proposals_share_the_schedule_but_never_join_a_retirement_batch() {
     let ready = Preferences::read(&path).unwrap();
     assert_eq!(ready.scans[project.as_str()].2, 2);
     assert_eq!(memory.read().get(&key), Some(shown));
-    memory.change(|book, _| resolve_offer(book, &at, shown, Action::Reject(0), &ready, &path, start + age::DAY)).unwrap();
-    assert!(memory.change(|book, _| resolve_offer(book, &at, shown, Action::Reject(0), &ready, &path, start)).is_err());
+    memory.change(|book, _| resolve_offer(book, &snapshot, &at, shown, Action::Reject(0), &ready, &path, start + age::DAY)).unwrap();
+    assert!(memory.change(|book, _| resolve_offer(book, &snapshot, &at, shown, Action::Reject(0), &ready, &path, start)).is_err());
     let after = memory.read();
     assert!(after.get(&key).is_none());
     assert_eq!(after.get(&foreign), before.get(&foreign));
     assert_eq!(after.get(&second), before.get(&second));
     let mut tampered = after.get(&second).unwrap().clone();
     tampered.text.push_str(" with unrelated additions");
-    assert!(memory.change(|book, _| resolve_offer(book, &at, &tampered, Action::Accept(1), &ready, &path, start)).is_err());
+    assert!(memory.change(|book, _| resolve_offer(book, &snapshot, &at, &tampered, Action::Accept(1), &ready, &path, start)).is_err());
     assert_eq!(memory.read().get(&second), before.get(&second));
 }
 
@@ -424,4 +424,72 @@ fn unknown_schedule_fields_survive_a_failed_scan_and_manual_recovery() {
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     std::fs::write(&path, original).unwrap();
     assert!(prefs.replace(&path, &prefs).is_ok());
+}
+
+#[test]
+fn offer_approval_checks_the_original_session_and_only_live_versions_reach_work() {
+    use crate::assistant_memory::fixtures::{people, source, work, work_of};
+    let mut world = people();
+    let binding = world.conversation_of_mira("origin", "work");
+    world.all.attach_task(&world.mira, &binding, "pending", None, 6).unwrap();
+    let at = world.anchor(&world.mira, &world.app);
+    let memory = Memory::at(fixtures::place("review-source"));
+    let sibling = world.all.bind(&world.ola, crate::assistants::agent::Part::Talks, &world.other_app,
+        &crate::assistant_memory::fixtures::on("work"), 8).unwrap();
+    world.all.attach_conversation(&world.ola, &sibling, "restricted").unwrap();
+    world.all.attach_task(&world.ola, &sibling, "running", Some("private-child"), 9).unwrap();
+    for thread in ["origin", "restricted", "private-child"] {
+        let from = crate::assistant_memory::record::Source { task: Some("pending".into()), ..source(thread) };
+        assert_eq!(crate::assistant_memory::source::way_of(&world.all, &world.mira, Some(&from), ""),
+            crate::assistant_memory::source::Way::NotYours);
+    }
+    let from = crate::assistant_memory::record::Source { task: Some("pending".into()), ..source("origin") };
+    let id = memory.change(|book, now| book.put_forward(&at, "Archive audit summaries", Some(from), now)).unwrap();
+    let shown = memory.read().get(&id).unwrap().clone();
+    assert!(memory.change(|book, now| accept_offer(book, &at, &shown, &world.all, now)).is_err());
+    let first = work(&world, "initial");
+    assert!(memory.read().context(&world.all, &first).items.is_empty());
+    memory.change(|book, _| book.remove(&id, shown.revision)).unwrap();
+
+    let propose = |book: &mut Book, now| crate::assistant_memory::source::propose_reply(
+        book, &at, "Group traces by date", source("origin"), now, &"ad".repeat(32), &"1c".repeat(32));
+    let id = memory.change(propose).unwrap();
+    assert!(memory.change(propose).is_err());
+    assert!(memory.read().context(&world.all, &first).items.is_empty());
+    let shown = memory.read().get(&id).unwrap().clone();
+    let wrong = world.anchor(&world.ola, &world.other_app);
+    assert!(memory.change(|book, now| accept_offer(book, &wrong, &shown, &world.all, now)).is_err());
+    let mut changed = shown.clone();
+    changed.source.as_mut().unwrap().message = Some(8);
+    assert!(memory.change(|book, now| accept_offer(book, &at, &changed, &world.all, now)).is_err());
+    let mut replaced = world.all.clone();
+    replaced.bind(&world.mira, crate::assistants::agent::Part::Talks, &world.app,
+        &crate::assistant_memory::fixtures::on("alternate"), 12).unwrap();
+    assert!(memory.change(|book, now| accept_offer(book, &at, &shown, &replaced, now)).is_err());
+    assert_eq!(memory.read().get(&id), Some(&shown));
+    memory.change(|book, now| accept_offer(book, &at, &shown, &world.all, now)).unwrap();
+    assert!(memory.change(|book, now| accept_offer(book, &at, &shown, &world.all, now)).is_err());
+    let accepted = memory.read().get(&id).unwrap().clone();
+    assert!(matches!(crate::assistant_memory::source::fingerprints(&accepted), Ok(Some(_))));
+    let sent = memory.read().context(&world.all, &first);
+    assert_eq!(sent.items.len(), 1);
+    memory.given(&first, &sent).unwrap();
+    assert!(memory.read().context(&world.all, &first).items.is_empty());
+    for (who, project) in [(&world.ola, &world.app), (&world.ola, &world.other_app)] {
+        assert!(memory.read().context(&world.all, &work_of(who, project, "next")).items.is_empty());
+    }
+    memory.change(|book, now| book.edit(&at, &id, accepted.revision, "Group traces by region", now)).unwrap();
+    let edited = memory.read().get(&id).unwrap().clone();
+    assert_eq!(edited.before[0].text, accepted.text);
+    assert!(memory.change(|book, now| book.undo(&at, &id, accepted.revision, now)).is_err());
+    memory.change(|book, now| book.undo(&at, &id, edited.revision, now)).unwrap();
+    let current = memory.read().get(&id).unwrap().clone();
+    assert_eq!((&current.text, &current.source), (&accepted.text, &accepted.source));
+    memory.change(|book, now| book.set_retired(&at, &current, true, now)).unwrap();
+    let next = work(&world, "next");
+    assert!(memory.read().context(&world.all, &next).items.is_empty());
+    let saved = memory.read().get(&id).unwrap().clone();
+    assert!(memory.change(|book, now| retire::restore(book, &at, &saved, false, now)).is_err());
+    memory.change(|book, now| retire::restore(book, &at, &saved, true, now)).unwrap();
+    assert_eq!(memory.read().context(&world.all, &next).items[0].decision, id);
 }

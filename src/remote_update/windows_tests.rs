@@ -112,11 +112,14 @@ fn a_build_that_a_windows_computer_keeps_is_not_sent_again_and_going_back_switch
         assert!(update(&job, &ours, Path::new("not-read"), &[], "bbb", &mut |_| {}).is_err());
         assert_eq!(ssh.said.borrow().len(), 2);
     }
-    let ssh = Asked::new(&[(0, kept, ""), (0, "bbb\r\n", "")]);
+    // A retry can lose its final reply too. A new look must still verify
+    // the kept build without uploading or replacing either pointer.
+    let ssh = Asked::new(&[(0, kept, ""), (255, "", ""), (0, kept, ""), (0, "bbb\r\n", "")]);
     let job = Job { ssh: &ssh, host: "me@pc", dir: WINDOWS_DIR };
+    assert!(update(&job, &ours, Path::new("not-read"), &[], "bbb", &mut |_| {}).is_err());
     let outcome = update(&job, &ours, Path::new("not-read"), &[], "bbb", &mut |_| {}).unwrap();
-    assert!(outcome.nothing && !outcome.sent && ssh.said.borrow().len() == 2, "{outcome:?}");
-    let verification = &ssh.said.borrow()[1];
+    assert!(outcome.nothing && !outcome.sent && ssh.said.borrow().len() == 4, "{outcome:?}");
+    let verification = &ssh.said.borrow()[3];
     assert!(verification.contains("Said $e") && !verification.contains("Point 'current' $b"));
     assert!(verification.contains("$p.ExitCode") && verification.contains(&format!("exit {STALE}")));
 
@@ -191,4 +194,19 @@ fn a_computer_that_has_no_sh_is_told_that_it_is_asked_by_its_command() {
     // Any other failure is told as it was.
     let done = Executed { code: 2, stdout: String::new(), stderr: "boom\n".to_string() };
     assert_eq!(failed("me@box", &done), "me@box could not do it: boom");
+}
+
+#[test]
+fn the_guarded_windows_switch_fits_the_transport_with_retained_builds() {
+    let names = (0..7).map(|id| format!("cursio-{id:040}")).collect::<Vec<_>>();
+    let there = There {
+        platform: Platform::parse("Windows amd64"),
+        current: Some(names[0].clone()),
+        previous: Some(names[1].clone()),
+        versions: names,
+    };
+    let plan = plan_update(&there, &"f".repeat(40)).unwrap();
+    let script = crate::remote_windows::switch_after_look(WINDOWS_DIR, &plan, &there);
+    let body: Vec<_> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert!(crate::remote_windows::encoded(&script).ends_with(&crate::mcp::base64(&body)));
 }

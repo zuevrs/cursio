@@ -157,3 +157,26 @@ fn a_final_arriving_between_poll_and_adopt_supersedes_the_partial() {
         assert!(!mic.busy());
     }
 }
+
+#[test]
+fn withdrawal_during_handover_is_quiet_only_on_a_verified_watch() {
+    let mut mic = mic();
+    for processing in [Some(true), None, Some(false)] {
+        let call = Call::next();
+        let watch = CaptureId::new(call, 1);
+        let talk = CaptureId::new(call, 2);
+        PROCESSING.with(|state| state.set(Some(true)));
+        let reply = "Плотность воздуха";
+        mic.watch_reply(watch, "", reply).unwrap();
+        let sink = channel();
+        sink.unbounded_send(Heard::Words("Влажность".into())).unwrap();
+        assert_eq!(mic.poll(), vec![MicEvent::Interruption(watch)]);
+        sink.unbounded_send(Heard::Said(reply.into())).unwrap();
+        PROCESSING.with(|state| state.set(processing));
+        let why = mic.adopt(watch, talk, Duration::ZERO, "", true).unwrap_err();
+        assert_eq!(crate::speech::Trouble::told(&why) == crate::speech::Trouble::NoSpeech, processing == Some(true));
+        assert!(mic.poll().is_empty());
+        assert!(!mic.busy());
+    }
+    PROCESSING.with(|state| state.set(Some(true)));
+}

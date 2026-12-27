@@ -1057,16 +1057,16 @@ impl Machine {
                 let cut = self.cut_talk == Some(cap.id);
                 self.cut_talk_ended(cap.id, &text, now);
                 let local = self.is_conversation() && !cap.lent_moved && !cap.crossed_handoff && !cap.heard_without_tool;
-                let leaked = local && cut && self.spoken.as_ref().is_some_and(|s| echo::fragment(&text, &s.text));
+                let leaked = cut && self.spoken.as_ref().is_some_and(|s| echo::fragment(&text, &s.text));
                 // Speaker leakage can finish after the echo timer expires. The adopted
                 // capture still belongs to that speech, even across recognizer rollover.
-                if leaked {
+                if local && leaked {
                     self.tell(Notice::Echo, now);
                     return self.rest(now, Duration::ZERO);
                 }
                 // Only a complete spoken turn may end this call. Editing, resending and ordinary dictation never pass through here. Words that wait for the person (`kept`) do not hold it back: the end
                 // hands them over the field of the Thread as the button's does (`unsent`), whereas a hang-up that was taken for a message would be sent to the agent as a prompt and leave the call on.
-                let echo = self.is_the_replys_own(&text, now) || self.is_a_sentence_heard_back(&text, now);
+                let echo = leaked || self.is_the_replys_own(&text, now) || self.is_a_sentence_heard_back(&text, now);
                 #[cfg(target_os = "macos")]
                 let verified = self.audio.unverified != Some(cap.id);
                 #[cfg(not(target_os = "macos"))]
@@ -1208,10 +1208,12 @@ impl Machine {
                 return self.finished(now, fx);
             }
         }
-        // Natural finals use the same short wait as a settled hands-free
-        // question. Keep the continuation window for corrections.
+        // A final and a settled partial share an endpoint. Only a
+        // natural final may qualify without a stream of microphone levels.
         let quick = self.phase == Phase::Listening && self.mode == Mode::HandsFree
-            && self.cap.as_ref().and_then(|c| c.last.as_deref()).is_some_and(|text| self.quick_conversation(text));
+            && self.cap.as_ref().is_some_and(|cap| cap.last.as_deref().is_some_and(|text| {
+                self.quick_conversation(text) || self.settled_answer(cap, text, now)
+            }));
         let Some(cap) = self.cap.as_mut() else { return };
         match self.phase {
             // The person asked for them, or the grace period is over: they go.
@@ -2235,7 +2237,7 @@ impl Machine {
                 let quiet = now.saturating_duration_since(cap.words_at);
                 let spoke = !cap.words.is_empty();
                 let held = cap.held;
-                let quick = self.quick_conversation(&cap.words);
+                let quick = spoke && (self.quick_conversation(&cap.words) || self.settled_answer(cap, &cap.words, now));
                 if self.mode == Mode::PushToTalk {
                     // The recognizer ends a talk at about a minute: the person is not made to hold the key past it.
                     if held && age >= t.longest {

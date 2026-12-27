@@ -9,20 +9,29 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod age;
+mod approval;
 mod batch;
 mod compare;
 mod daily;
 mod later;
+#[path = "assistant_notes_background/maintenance.rs"]
+mod maintenance;
 mod retire;
 mod settings;
 mod sweep;
 mod view;
+
+pub(super) use approval::accept_offer;
 #[cfg(test)]
 mod tests;
 
 #[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Preferences {
+pub(super) struct Preferences {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    intervals: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    retention: BTreeMap<String, u32>,
     #[serde(default)]
     projects: BTreeMap<String, (bool, u32)>,
     #[serde(default)]
@@ -38,8 +47,8 @@ struct Preferences {
 impl Preferences {
     fn read(path: &Path) -> Result<Self, ()> {
         match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { delays: Default::default(), weekly: Default::default(), projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() }),
+            Ok(bytes) => serde_json::from_slice::<Self>(&bytes).ok().filter(Self::valid_periods).ok_or(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { intervals: Default::default(), retention: Default::default(), delays: Default::default(), weekly: Default::default(), projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() }),
             Err(_) => Err(()),
         }
     }
@@ -78,21 +87,24 @@ fn offered(one: &Decision) -> bool {
     one.state == crate::assistant_memory::record::State::Proposed
 }
 
-fn resolve_offer(book: &mut Book, at: &Anchor, one: &Decision, action: Action, prefs: &Preferences, path: &Path,
+fn resolve_offer(book: &mut Book, snapshot: &crate::assistants::snapshot::Snapshot, at: &Anchor, one: &Decision, action: Action, prefs: &Preferences, path: &Path,
                  now: u64) -> Result<(), crate::assistant_memory::Fault> {
     let stale = || crate::assistant_memory::Fault::Stale { revision: one.revision };
+    if matches!(action, Action::Accept(_)) {
+        return accept_offer(book, at, one, snapshot, now);
+    }
     if !readable(book) || !offered(one) || &one.owner != at.assistant() || &one.project != at.project()
         || book.get(&one.id) != Some(one) || one.revision >= u64::MAX - 1 || book.revision() >= u64::MAX - 1
     {
         return Err(stale());
     }
     match action {
+        Action::Renew(_) if flaggable(one) => {
+            book.renew_proposal(at, &one.id, one.revision, now, prefs.retention(one.project.as_str()).into())
+        }
+        Action::FlagOffer(_) if flaggable(one) => book.mark_stale(at, &one.id, one.revision),
         Action::DelayOffer(_) => prefs.defer(path, one, now).map_err(|_| stale()),
         Action::Reject(_) if flaggable(one) => book.remove(&one.id, one.revision).map(|_| ()),
-        Action::Accept(_) if flaggable(one) && crate::assistant_memory::source::fingerprints(one).is_ok()
-            && words::clean(&one.text)? == one.text && words::clean_reach(one.reach.clone())? == one.reach
-            && one.source.clone().map(words::clean_source).transpose()? == one.source =>
-            book.accept(at, &one.id, one.revision, now),
         _ => Err(stale()),
     }
 }
@@ -123,9 +135,7 @@ fn classify(mut notes: Vec<&Decision>, at: &Anchor, prefs: &Preferences, now: u6
     notes.retain(|one| one.is_accepted() && &one.owner == at.assistant() && &one.project == at.project());
     notes.sort_by_key(|one| (std::cmp::Reverse(one.changed.max(one.made)), one.id.as_str()));
     let overview: Vec<_> = notes.iter().take(crate::assistant_space::MOST_PINNED).map(|one| one.id.clone()).collect();
-    let retained = |one: &Decision| {
-        prefs.kept.get(&receipt(one)).is_some_and(|&(made, time)| made == one.made && time >= one.changed.max(one.made))
-    };
+    let retained = |one: &Decision| prefs.kept_current(one);
     notes.sort_by_key(|one| !(one.required || pinned(one) || retained(one)));
     let keys: Vec<_> = notes.iter().map(|one| age::wording(&words::key(&one.text))).collect();
     let mut comparisons = compare::Comparisons::default();
@@ -141,8 +151,9 @@ fn classify(mut notes: Vec<&Decision>, at: &Anchor, prefs: &Preferences, now: u6
         if reviewed && !include_reviewed {
             continue;
         }
-        let changed = one.changed.max(one.made);
-        let aged = age::due(now, changed, None, prefs.setting(at.project().as_str()).1, false);
+        let changed = one.changed.max(one.made).max(crate::assistant_memory::book::review_policy::reviewed_at(one, now));
+        let aged = crate::assistant_memory::book::review_policy::marked(one)
+            || age::due(now, changed, None, prefs.setting(at.project().as_str()).1, false);
         let sleeping = prefs.asleep(one, now);
         let due = !sleeping && !reviewed && flaggable(one) && (aged || peer.is_some());
         rows.push(Candidate { note: one.clone(), sleeping, reviewed, aged, peer, similar, on_overview: overview.contains(&one.id), due });
@@ -195,6 +206,10 @@ enum Action {
     Accept(usize),
     Reject(usize),
     DelayOffer(usize),
+    Renew(usize),
+    FlagOffer(usize),
+    Interval(u32),
+    Retention(u32),
     Reload,
     Check(usize),
     Preview,
@@ -225,14 +240,18 @@ impl Review {
 
 impl Workspace {
     fn review_anchor(&self, pane: PaneId, tie: &Of, cx: &gpui_kit::App) -> Option<(Anchor, String, u64)> {
+        self.review_in(&self.assistants.store.inspect(), pane, tie, cx)
+    }
+
+    fn review_in(&self, snapshot: &crate::assistants::snapshot::Snapshot, pane: PaneId, tie: &Of,
+                 cx: &gpui_kit::App) -> Option<(Anchor, String, u64)> {
         if self.machine.is_some() {
             return None;
         }
-        let snapshot = self.assistants.store.inspect();
-        if self.tie_of_pane(pane, &snapshot, cx).as_ref() != Some(tie) {
+        if self.tie_of_pane(pane, snapshot, cx).as_ref() != Some(tie) {
             return None;
         }
-        let anchor = Anchor::check(&snapshot, &tie.assistant, &tie.project).ok()?;
+        let anchor = Anchor::check(snapshot, &tie.assistant, &tie.project).ok()?;
         let owner = snapshot.get(&tie.assistant)?;
         if owner.other.get("paused").is_some_and(|value| value.as_bool() != Some(false)) {
             return None;
@@ -269,7 +288,9 @@ impl Workspace {
             super::assistant_notes::review_topics(at.assistant(), book.of(at.assistant(), at.project()))
         };
         let offers = if unreadable { Vec::new() } else {
-            book.of(at.assistant(), at.project()).filter(|one| offered(one)).cloned().collect()
+            let mut offers: Vec<_> = book.of(at.assistant(), at.project()).filter(|one| offered(one)).cloned().collect();
+            offers.sort_by_key(|one| (!prefs.stale_offer(one, now), one.changed.max(one.made)));
+            offers
         };
         let retired = if unreadable { Vec::new() } else { retire::retired(&book, &at) };
         let mut next = prefs.clone();
@@ -326,10 +347,15 @@ impl Workspace {
         }
         let memory = self.assistants.notes.memory.clone();
         let result = match action {
+            Action::Interval(_) | Action::Retention(_) => {
+                let mut next = card.prefs.clone();
+                next.change_period(card.tie.project.as_str(), action)
+                    .and_then(|_| card.prefs.replace(&card.path, &next))
+            }
             Action::Weekly => {
                 let mut next = card.prefs.clone();
                 let project = card.tie.project.as_str();
-                next.set_weekly(project, !next.weekly.contains(project));
+                next.set_weekly(project, true);
                 card.prefs.replace(&card.path, &next)
             }
             Action::Daily => {
@@ -385,10 +411,11 @@ impl Workspace {
                 cx.notify();
                 return;
             }
-            Action::Accept(i) | Action::Reject(i) | Action::DelayOffer(i) => {
+            Action::Accept(i) | Action::Reject(i) | Action::DelayOffer(i) | Action::Renew(i) | Action::FlagOffer(i) => {
                 memory.change(|book, now| {
                     let stale = || crate::assistant_memory::Fault::Stale { revision: card.revision };
-                    let (fresh, _, _) = self.review_anchor(card.pane, &card.tie, cx)
+                    let snapshot = self.assistants.store.inspect();
+                    let (fresh, _, _) = self.review_in(&snapshot, card.pane, &card.tie, cx)
                         .filter(|(_, _, revision)| *revision == card.revision).ok_or_else(stale)?;
                     if !matches!(card.asking, Some(Action::Offer(j)) if j == i)
                         || !card.same_topics(book, &fresh) || Preferences::read(&card.path).ok().as_ref() != Some(&card.prefs)
@@ -396,7 +423,7 @@ impl Workspace {
                         return Err(stale());
                     }
                     let one = card.offers.get(i).ok_or_else(stale)?;
-                    resolve_offer(book, &fresh, one, action, &card.prefs, &card.path, now)
+                    resolve_offer(book, &snapshot, &fresh, one, action, &card.prefs, &card.path, now)
                 }).map_err(|_| ())
             }
             Action::AskRestore(i) if card.retired.get(i).is_some() && card.selected.is_none() && !card.batch.confirming => {
@@ -535,7 +562,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if matches!(action, Action::Accept(_) | Action::Reject(_) | Action::Forget | Action::Retire | Action::Restore(_)) {
+        if matches!(action, Action::Renew(_) | Action::FlagOffer(_) | Action::Accept(_) | Action::Reject(_) | Action::Forget | Action::Retire | Action::Restore(_)) {
             self.assistants.forget_decisions();
             self.notes_reload();
             self.mend_waiting_hand_offs();

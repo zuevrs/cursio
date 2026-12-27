@@ -22,6 +22,7 @@ use crate::vendors::customize::{Base, Cell, Kind, Shape};
 use crate::welcome::stand::Stand;
 
 pub(crate) mod setup;
+pub(crate) mod login;
 
 /// The most earlier sessions of a project that are looked for: the count of the page stops here and says so.
 pub const MOST_SESSIONS: usize = 100;

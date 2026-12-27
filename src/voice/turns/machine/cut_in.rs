@@ -24,6 +24,7 @@ use super::*;
 /// The microphone, open for its level alone while a reply is said.
 pub(super) struct Watch {
     pub(super) id: CaptureId,
+    route: Route,
     /// What the levels come to: a person, or a room that cannot tell one.
     onset: Onset,
     /// When the person who was last told apart began, so that one stretch of speech is counted once.
@@ -54,7 +55,11 @@ impl Machine {
 
     /// What is said of cutting in: nothing unless it was asked for, and then that it is on, or exactly why it is not.
     pub fn cut_in(&self) -> CutIn {
-        CutIn::of(&self.decision())
+        let decision = self.decision();
+        if self.phase == Phase::Speaking && self.watch.is_none() && decision.is_ok() {
+            return CutIn::Held(Limit::NoWatch);
+        }
+        CutIn::of(&decision)
     }
 
     fn decision(&self) -> Result<Way, Limit> {
@@ -100,15 +105,28 @@ impl Machine {
     }
 
     pub(super) fn sync_watch(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        // The driver polls the route before draining levels. A formerly
+        // isolated input cannot vouch for a different route in that batch.
+        if self.watch.as_ref().is_some_and(|watch| watch.route != self.sound.route)
+            && let Some(old) = self.watch.take()
+        {
+            fx.push(Effect::Unwatch(old.id));
+        }
         let wanted = self.phase == Phase::Speaking && self.can_listen() && (self.decision().is_ok() || self.can_measure_processing());
         match (self.watch.is_some(), wanted) {
             (false, true) => {
+                // On Mac, opening the processed speaker input rebuilds the
+                // output graph. After a device handoff wait for the next Speak.
+                let starting = matches!(fx.last(), Some(Effect::Speak { .. }));
+                if self.cfg.platform == Platform::Mac && self.sound.route == Route::Speakers && !starting {
+                    return;
+                }
                 self.captures += 1;
                 let id = CaptureId::new(self.call, self.captures);
-                self.watch = Some(Watch { id, onset: Onset::new(self.cfg.tuning.clone(), now), person: None });
+                self.watch = Some(Watch { id, route: self.sound.route, onset: Onset::new(self.cfg.tuning.clone(), now), person: None });
                 // Starting voice processing rebuilds the Mac audio graph. Do it before
                 // playback so the transition cannot cut a syllable out of the reply.
-                let at = if self.measuring_speakers() && matches!(fx.last(), Some(Effect::Speak { .. })) {
+                let at = if self.measuring_speakers() && starting {
                     fx.len() - 1
                 } else {
                     fx.len()

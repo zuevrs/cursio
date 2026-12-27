@@ -43,6 +43,7 @@ enum Page {
     Result(usize, OperationId, String, Option<String>, usize),
     Locations,
     Select(usize),
+    OpenAt(usize, Box<Page>),
     Project,
     Retry,
     Restore(Box<Page>),
@@ -141,9 +142,7 @@ impl Workspace {
             return true;
         };
         let page = if let Some(name) = reference::relative(&scope.thread, target) {
-            let file = Path::new(name);
-            let folder = Folder { relative: file.parent().map(Path::to_path_buf).unwrap_or_default(), ..Folder::default() };
-            Page::File(folder, file.file_name().unwrap_or_default().to_string_lossy().into_owned(), 0)
+            rows::file_page(name)
         } else {
             Page::Handoff(target.to_owned())
         };
@@ -255,17 +254,29 @@ impl Workspace {
                 let target = target.clone();
                 let stores = stores.clone();
                 let scope = held.clone();
-                let found = cx.background_executor().spawn(async move {
+                let request = page.clone();
+                cx.background_executor().spawn(async move {
                     let people = stores.people.read();
                     if people.revision() != scope.revision { return None }
                     let book = stores.tasks.read();
-                    result_reference(&scope, &people, book.all(), &target)
-                }).await;
-                match (found, page) {
-                    (Some(result), Page::Linked(_, at)) => Page::Linked(Box::new(result), at),
-                    (Some(result), _) => result,
-                    (None, page) => page,
-                }
+                    if let Some(result) = result_reference(&scope, &people, book.all(), &target) {
+                        return Some(match request {
+                            Page::Linked(_, at) => Page::Linked(Box::new(result), at),
+                            _ => result,
+                        });
+                    }
+                    // A missing or ambiguous receipt must not fall through to
+                    // a broader grant containing the task's worktree.
+                    if book.all().iter().filter_map(|task| task.place.as_ref()).any(|place| target.starts_with(&place.path)) {
+                        return None;
+                    }
+                    let one = people.get(&scope.tie.assistant)?;
+                    let roots = one.allowed.iter().map(|grant| Path::new(&grant.root));
+                    let (index, name) = reference::attached(&target, scope.current, roots)?;
+                    let root = &one.allowed[index].root;
+                    if !path::allowed(Path::new(root)) || crate::assistants::store::is_home(root) { return None }
+                    Some(rows::open_at(index, name, &request))
+                }).await.unwrap_or(page)
             } else {
                 page
             };
@@ -351,6 +362,10 @@ impl Workspace {
                             && Proof::read(now)?.paths == proof.paths && caller_matches(now, &stores.people.read(), &held.tie)
                             && stores.people.still(now).is_ok()).then_some(lines)
                     }
+                    Page::OpenAt(index, file) => {
+                        let root = &people.get(&held.tie.assistant)?.allowed.get(index)?.root;
+                        Some(rows::confirm_switch(index, *file, root))
+                    }
                     Page::Handoff(_) | Page::Linked(..) | Page::Find(_) | Page::Task(..) | Page::Restore(_) | Page::Retry | Page::Project | Page::Locations | Page::Select(_) => None,
                 }
             }).await;
@@ -362,6 +377,8 @@ impl Workspace {
                     return this.close_tab_menu(window, cx);
                 }
                 if this.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) {
+                    // Never restore a numeric grant index after a revision change.
+                    let retry = if matches!(&retry, Page::OpenAt(..)) { Page::Browse(Folder::default()) } else { retry };
                     return this.files_lost(pane, &scope, retry, window, cx);
                 }
                 // A saved task can outlive its worktree. Navigation reads the
@@ -447,7 +464,7 @@ impl Workspace {
                                 if this.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) {
                                     // A location index can point to another grant after a reorder.
                                     let retry = match &action {
-                                        Page::Select(_) | Page::Task(..) => Page::Browse(Folder::default()),
+                                        Page::Select(_) | Page::OpenAt(..) | Page::Task(..) => Page::Browse(Folder::default()),
                                         _ => action.clone(),
                                     };
                                     return this.files_lost(pane, &scope, retry, window, cx);
@@ -468,14 +485,21 @@ impl Workspace {
                                             this.files_load(pane, scope, Page::Changes(0), window, cx);
                                         }
                                     }
-                                    Page::Select(index) => {
+                                    Page::Select(index) | Page::OpenAt(index, _) => {
                                         let Some(next) = this.files_for_assistant(pane, Some(*index), cx)
                                             .filter(|next| next.tie == scope.tie && next.thread == scope.thread && next.revision == scope.revision) else {
-                                            let rows = rows::missing_location(*index);
+                                            let rows = match &action {
+                                                Page::OpenAt(..) => rows::unavailable(action.clone()),
+                                                _ => rows::missing_location(*index),
+                                            };
                                             this.files_menu_rows(pane, Some(scope), rows, window, cx);
                                             return;
                                         };
-                                        this.files_load(pane, next, Page::Browse(Folder::default()), window, cx);
+                                        let page = match &action {
+                                            Page::OpenAt(_, file) => file.as_ref().clone(),
+                                            _ => Page::Browse(Folder::default()),
+                                        };
+                                        this.files_load(pane, next, page, window, cx);
                                     }
                                     _ => this.files_load(pane, scope, action.clone(), window, cx),
                                 }

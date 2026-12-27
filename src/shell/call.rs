@@ -799,6 +799,7 @@ impl Shell {
         let active = self.call_in_front(window, cx);
         #[cfg(target_os = "macos")]
         if !active && self.talk.direct.as_ref().is_some_and(direct::Direct::busy) {
+            if crate::codex_bridge::subscription::assignment::tracing() { println!("Voice detached focus"); }
             self.finish_call(self.call_clock(), cx);
             return;
         }

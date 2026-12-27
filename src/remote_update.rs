@@ -326,8 +326,9 @@ fn switch_checked(dir: &str, plan: &Plan, guard: &str) -> String {
         "[ \"$(readlink current)\" = {} ] || exit {STALE}\n\
          actual=$(./current --build) || exit 1\n\
          [ \"$actual\" = {} ] || exit 1\n\
+         [ \"$(readlink current)\" = {} ] || exit {STALE}\n\
          printf '%s\\n' \"$actual\"\n",
-        file, build
+        file, build, file
     );
     if plan.nothing {
         script.push_str(&verify);
@@ -632,6 +633,12 @@ fn snapshot_guard(there: &There) -> String {
     guard
 }
 
+/// The remote side may already have switched when the last reply is lost.
+pub(crate) fn unverified(host: &str) -> String {
+    tr_f!("Could not verify the active build on {host}. Check Settings, Computers before reconnecting. Roll back if needed.",
+        host = crate::remote::one_line(host))
+}
+
 fn switched(job: &Job, plan: &Plan, there: &There, rolled_back: bool) -> Result<Outcome, String> {
     // A successful rename alone cannot tell us what the next connection will launch.
     let script = if crate::remote_windows::is_dir(job.dir) {
@@ -639,8 +646,7 @@ fn switched(job: &Job, plan: &Plan, there: &There, rolled_back: bool) -> Result<
     } else {
         switch_checked(job.dir, plan, &snapshot_guard(there))
     };
-    let unconfirmed = || tr_f!("Could not verify the active build on {host}. Check Settings, Computers before reconnecting. Roll back if needed.",
-        host = crate::remote::one_line(job.host));
+    let unconfirmed = || unverified(job.host);
     let done = job.ssh.run(&script).map_err(|why| format!("{} {why}", unconfirmed()))?;
     match done.code {
         0 if crate::remote::Build::of_answer(done.code, &done.stdout, &plan.build) == crate::remote::Build::Same => {}

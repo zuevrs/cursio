@@ -65,7 +65,7 @@ pub(crate) struct Preview {
     capture: Arc<Capture>,
     stop: Arc<AtomicBool>,
     events: Receiver<Stage>,
-    attach: mpsc::SyncSender<WindowPress>,
+    attach: mpsc::Sender<Option<WindowPress>>,
 }
 
 impl Drop for Preview {
@@ -109,10 +109,12 @@ impl Preview {
         Self::launch(saved.clone(), None, Some(press), None)
     }
 
-    // A window can be lent once during a call. A change of lease ends the
-    // controlling call rather than carrying an old command to a new target.
     pub(crate) fn attach(&self, press: WindowPress) -> bool {
-        self.attach.try_send(press).is_ok()
+        self.attach.send(Some(press)).is_ok()
+    }
+
+    pub(crate) fn detach_window(&self) {
+        let _ = self.attach.send(None);
     }
 
     fn launch(saved: Choice, source: Option<String>, press: Option<WindowPress>, tasks: Option<mpsc::SyncSender<assignment::Request>>) -> Option<Self> {
@@ -123,7 +125,7 @@ impl Preview {
         let flag = stop.clone();
         let timing = Timing::new(assignment::tracing());
         let (tx, events) = mpsc::channel();
-        let (attach, grants) = mpsc::sync_channel(1);
+        let (attach, grants) = mpsc::channel();
         std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
             let stage = perform(timing, &saved, true, &flag, Some((&tx, &grants, tasks.as_ref(), &input)), source.as_deref(), press);
             let _ = tx.send(stage);
@@ -706,7 +708,7 @@ impl Handover {
     }
 }
 
-type CallUi<'a> = (&'a mpsc::Sender<Stage>, &'a Receiver<WindowPress>, Option<&'a mpsc::SyncSender<assignment::Request>>, &'a Capture);
+type CallUi<'a> = (&'a mpsc::Sender<Stage>, &'a Receiver<Option<WindowPress>>, Option<&'a mpsc::SyncSender<assignment::Request>>, &'a Capture);
 
 // Only a diagnostic call has a lifetime budget. The handshake and each
 // transport exchange keep separate deadlines even when the call stays up.
@@ -799,7 +801,6 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     let mut delivery = super::live::media::Delivery::default();
     let mut signals = Signals::default();
     let mut probe = std::env::var("CURSIO_VOICE_PROBE_WORDS").ok().and_then(|v| ProbeWords::new(&v));
-    let mut window = press.is_some();
     let mut handover = Handover::default();
     let mut interrupt = Interrupt::default();
     let mut waiting = false;
@@ -810,6 +811,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     let mut next: Option<sequence::Next> = None;
     let mut dialogue = dialogue::Dialogue::default();
     let mut reported_audio = false;
+    let mut receipt_wait = None;
 
     while deadline.is_none_or(|limit| Instant::now() < limit) {
         current(stop)?;
@@ -893,9 +895,11 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             println!("Window result sent");
         }
         // Drain events received before the grant, then accept only a new turn.
-        if drained && !window && let Some((_, grants, _, _)) = ui && let Ok(grant) = grants.try_recv() {
-            window = true;
-            press = Some(grant);
+        if drained && let Some((_, grants, _, _)) = ui && let Some(grant) = grants.try_iter().last() {
+            // A revoked window must never fall back to Thread tools. Keep the
+            // transport, but require a new turn for each explicit handover.
+            dispatch.thread = None;
+            press = grant;
             handover.grant();
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
@@ -923,10 +927,19 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         if playback.sample(Instant::now(), speaker, if manual { 0 } else { mic }, muted && dispatch.reading) {
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
-        if drained && !waiting && interrupt.outstanding.is_empty() && dispatch.busy()
-            && playback.grant(true) && (manual || mic <= 80)
-            && connection::still_drained(&server.output, &mut pending)?
-            && let Some(result) = dispatch.ready_result(true) {
+        // A control can complete before the remote speaker falls quiet. Keep
+        // the receipt queued and report state changes, never words or levels.
+        let hold = if !dispatch.busy() { Some("idle") }
+            else if !drained || waiting || !interrupt.outstanding.is_empty() { Some("transport") }
+            else if !playback.grant(true) { Some("playback") }
+            else if !manual && mic > 80 { Some("microphone") }
+            else if !connection::still_drained(&server.output, &mut pending)? { Some("incoming") }
+            else { None };
+        if probe.is_some() && receipt_wait != hold {
+            if dispatch.busy() { println!("Voice receipt {}", hold.unwrap_or("ready")); }
+            receipt_wait = hold;
+        }
+        if hold.is_none() && let Some(result) = dispatch.ready_result(true) {
             current(stop)?;
             waiting = true;
             speech_id += 2;
@@ -1394,7 +1407,7 @@ mod tests {
         assert_eq!(v["approvalPolicy"], "untrusted");
         let flag = Arc::new(AtomicBool::new(false));
         let (_, events) = mpsc::channel();
-        drop(Preview { capture: Arc::default(), stop: flag.clone(), events, attach: mpsc::sync_channel(1).0 });
+        drop(Preview { capture: Arc::default(), stop: flag.clone(), events, attach: mpsc::channel().0 });
         assert!(current(&flag).is_err());
     }
 

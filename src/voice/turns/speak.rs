@@ -780,6 +780,13 @@ mod mac {
             }
         }
 
+        fn prepare_preview(&mut self, installed: &[Voice]) {
+            self.cut();
+            // A refresh from a previous reading can still be in flight.
+            // Keep its result on the old cache even if it completes last.
+            self.voices = Arc::new(Voices { held: Mutex::new(Some(installed.to_vec())), ..Default::default() });
+        }
+
         fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
             let prefs = preferences();
             self.cut();

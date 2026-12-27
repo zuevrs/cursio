@@ -1042,6 +1042,7 @@ impl SettingsView {
         }
         let first = if back { tr!("Going back\u{2026}").to_string() } else { remote_update::Step::Asking.words() };
         let ticket = self.begin_update(&machine, first);
+        let host = machine.host.clone();
         cx.notify();
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Progress>();
         cx.background_executor()
@@ -1070,9 +1071,13 @@ impl SettingsView {
             while let Some(progress) = rx.next().await {
                 let last = matches!(progress, Progress::Done(_));
                 if this.update(cx, |this, cx| this.updated(ticket, progress, cx)).is_err() || last {
-                    break;
+                    return;
                 }
             }
+            // The sender disappeared before Done. Retire only this ticket,
+            // even if the same name was reused while the job was away.
+            let failed = Progress::Done(Err(remote_update::unverified(&host)));
+            let _ = this.update(cx, |this, cx| this.updated(ticket, failed, cx));
         })
         .detach();
     }

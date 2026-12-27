@@ -90,7 +90,7 @@ struct Duplex {
 }
 
 impl Duplex {
-    fn drain(&mut self, now: Instant, events: &mut Vec<MicEvent>) -> Option<MicEvent> {
+    fn drain(&mut self, now: Instant, events: &mut Vec<MicEvent>, adopting: bool) -> Option<MicEvent> {
         let input = &mut self.input;
         // A correction can withdraw the offer. Resolve the whole poll
         // before signaling once for a new independent hypothesis.
@@ -106,14 +106,21 @@ impl Duplex {
                 Heard::Words(words) | Heard::Said(words) => {
                     self.latest = super::echo::independent(words, &self.reply).then_some(heard);
                 }
-                Heard::Failed(_) | Heard::Access(_) => self.latest = None,
+                Heard::Failed(why) => return Some(MicEvent::Heard(input.id, Heard::Failed(why.clone()))),
+                Heard::Access(_) => return Some(MicEvent::Heard(input.id, Heard::Failed(String::new()))),
             }
         }
         if let Some(why) = input.ear.lost() {
             return Some(MicEvent::Lost(input.id, why));
         }
-        if input.ear.voice_processing() != Some(true) || (input.over && self.latest.is_none()) {
+        if input.ear.voice_processing() != Some(true) {
             return Some(MicEvent::Heard(input.id, Heard::Failed(String::new())));
+        }
+        if self.latest.is_none() && (input.over || (adopting && !self.reply.trim().is_empty())) {
+            // A correction withdrew the offer while playback stopped. Report
+            // no independent speech only after checking the live input above.
+            let why = if adopting && offered { crate::speech::Trouble::NoSpeech.words().unwrap_or_default() } else { String::new() };
+            return Some(MicEvent::Heard(input.id, Heard::Failed(why)));
         }
         if self.latest.is_some() && !offered {
             events.push(MicEvent::Interruption(input.id));
@@ -379,12 +386,16 @@ impl Microphone for SenseMic {
             // while the speaker stops. Only hand over its current words.
             let now = (self.clock)();
             let mut pending = Vec::new();
-            if !on_device
-                || d.drain(now, &mut pending).is_some()
-                || (!d.reply.trim().is_empty() && d.latest.is_none())
-            {
+            if !on_device {
                 d.input.ear.cancel();
                 return Err(String::new());
+            }
+            if let Some(terminal) = d.drain(now, &mut pending, true) {
+                d.input.ear.cancel();
+                return Err(match terminal {
+                    MicEvent::Heard(_, Heard::Failed(why)) => why,
+                    _ => String::new(),
+                });
             }
             for event in pending {
                 if let MicEvent::Heard(_, level @ Heard::Level(_)) = event {
@@ -433,7 +444,7 @@ impl Microphone for SenseMic {
         let mut events = Vec::new();
         let now = (self.clock)();
         if let Some(duplex) = &mut self.duplex
-            && let Some(terminal) = duplex.drain(now, &mut events)
+            && let Some(terminal) = duplex.drain(now, &mut events, false)
         {
             // No level in this poll can hand over a dead watch. Release
             // the channel now, even if the driver already changed calls.

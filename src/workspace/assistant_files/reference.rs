@@ -11,6 +11,16 @@ pub(super) fn relative<'a>(root: &Path, target: &'a Path) -> Option<&'a str> {
     name.to_str()
 }
 
+// Match only the original absolute spelling against a single additional
+// grant. Never widen the Thread to its parent or guess among nested grants.
+pub(super) fn attached<'a, 'b>(target: &'a Path, current: usize, roots: impl Iterator<Item = &'b Path>) -> Option<(usize, &'a str)> {
+    if !target.is_absolute() { return None }
+    let mut matches = roots.enumerate().filter(|(_, root)| target.starts_with(root));
+    let (index, root) = matches.next()?;
+    if index == current || matches.next().is_some() { return None }
+    Some((index, relative(root, target)?))
+}
+
 /// Directory::inspect checks links and file identity. A writer can also
 /// truncate or overwrite the very same inode while it is being read.
 pub(super) fn inspect(root: &Directory, name: &str) -> Option<Preview> {

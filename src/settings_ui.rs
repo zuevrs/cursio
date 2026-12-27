@@ -1357,7 +1357,7 @@ thread_local! {
 
 /// The choices of three words that fit a line (`controls::choice_shape`) and are a chip and a list all the same, as they were before the shape was decided from the words: the sentence under their title is
 /// long, and a track of their words took its room. The one thing here that a page still names by hand; it goes when a census of the drawn rows has measured which threes are wide.
-const LISTED_THREES: &[&str] = &["diff-colours", "update-automation"];
+const LISTED_THREES: &[&str] = &["diff-colours", "update-automation", "voice-speech-voice"];
 
 /// The choices that have no small Reset (b3476): a step of `update-automation` writes up to three keys, one of them a plain switch that is on until the file says otherwise (`install_updates`), and the
 /// weighing of a pick (`row_reset::weigh`) calls such a row moved while it stands at its default. The list has its own default step, one press away.

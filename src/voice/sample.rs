@@ -8,7 +8,7 @@ pub(crate) mod catalog;
 pub(crate) mod engine;
 
 use crate::voice::reader::floor::{self, Ticket};
-use crate::voice::turns::{Call, NoVoice, Pace, Prefs, SpeechId, preferences, set_preferences};
+use crate::voice::turns::{Call, NoVoice, Pace, Prefs, SpeechId, Voice, preferences, set_preferences};
 
 /// The sentence of the sample for a voice of each language that the sample has words for, a language code and the sentence on a line (`sample.tsv`): it is said, never shown, and each is in
 /// the language of the voice that says it.
@@ -56,10 +56,16 @@ impl Sample {
             if !floor.holds(self.ticket) {
                 return Ok(true);
             }
-            match floor.voice(self.ticket) {
+            let result = match floor.voice(self.ticket) {
                 Some(voice) => outcome(self.id, voice.poll()),
                 None => Ok(true),
+            };
+            // A terminal event is delivered only once. Retire this ticket
+            // now so a second poll cannot leave the preview running forever.
+            if !matches!(result, Ok(false)) {
+                floor.release(self.ticket);
             }
+            result
         })
     }
 }
@@ -67,7 +73,10 @@ impl Sample {
 fn outcome(current: SpeechId, events: Vec<(SpeechId, crate::voice::turns::Spoke)>) -> Result<bool, Wrong> {
     match events.into_iter().find(|(id, _)| *id == current) {
         Some((_, crate::voice::turns::Spoke::Failed(why))) => Err(Wrong::Voice(why)),
-        Some(_) => Ok(true),
+        Some((_, crate::voice::turns::Spoke::Cut)) => Err(Wrong::Voice(NoVoice::Failed(
+            tr!("Preview interrupted. Check the audio output and try again").to_string()
+        ))),
+        Some((_, crate::voice::turns::Spoke::Finished)) => Ok(true),
         None => Ok(false),
     }
 }
@@ -87,7 +96,7 @@ pub(crate) fn words_for(chosen: &Prefs, language: &str, voice_language: Option<&
 /// Says the sample with what the person chose. `language` is what is spoken to the voice for the text's language to be told from (the person's own, such as `en-US`, or nothing), and `voice_language`
 /// the language of the voice they named, whose own sentence is said where the sample has one (`words_for`). The chosen voice says it whatever the language, and the pace is the chosen one.
 pub(crate) fn play(chosen: &Prefs, language: &str, voice_language: Option<&str>) -> Result<Sample, Wrong> {
-    start(chosen, language, voice_language, None)
+    start(chosen, language, voice_language, None, None)
 }
 
 /// Resolve a named token against a fresh inventory without holding the
@@ -95,6 +104,7 @@ pub(crate) fn play(chosen: &Prefs, language: &str, voice_language: Option<&str>)
 pub(crate) struct Lookup {
     request: Ticket,
     selection: Selection,
+    candidate: Option<String>,
     language: String,
 }
 
@@ -103,31 +113,60 @@ impl Lookup {
         let selection = selection_for(config, cfg!(target_os = "macos"));
         selection.validate().map_err(Wrong::Voice)?;
         let request = floor::with(|floor| floor.request_preview()).map_err(|_| Wrong::Busy)?;
-        Ok(Self { request, selection, language })
+        Ok(Self { request, selection, candidate: None, language })
+    }
+
+    /// The menu can audition a device token without changing the saved
+    /// selection. The original profile still guards the asynchronous scan.
+    pub(crate) fn audition(config: &crate::config::VoiceConfig, language: String, candidate: String) -> Result<Self, Wrong> {
+        if !candidate.is_empty() && !catalog::valid_id(&candidate) {
+            return Err(Wrong::Voice(NoVoice::Unavailable));
+        }
+        let mut lookup = Self::begin(config, language)?;
+        if lookup.selection.engine != engine::Engine::System {
+            return Err(Wrong::Voice(NoVoice::Unavailable));
+        }
+        lookup.candidate = Some(candidate);
+        Ok(lookup)
     }
 
     pub(crate) fn finish(
         self,
         config: &crate::config::VoiceConfig,
         language: &str,
-        voices: &[crate::voice::turns::Voice],
+        voices: &[Voice],
     ) -> Option<Result<Sample, Wrong>> {
         if self.language != language || self.selection != selection_for(config, cfg!(target_os = "macos"))
             || !floor::with(|floor| floor.latest(self.request))
         {
             return None;
         }
-        let installed = catalog::selected(voices, &self.selection.prefs.voice);
-        Some(play_config(config, language, installed.map(|voice| voice.language.as_str())))
+        let mut prefs = self.selection.prefs.clone();
+        if let Some(candidate) = self.candidate {
+            prefs.voice = candidate;
+        }
+        let installed = catalog::selected(voices, &prefs.voice);
+        Some(preview(self.selection, &prefs, language, installed.map(|voice| voice.language.as_str()), Some(voices)))
     }
 }
 
 pub(crate) fn play_config(config: &crate::config::VoiceConfig, language: &str, voice_language: Option<&str>) -> Result<Sample, Wrong> {
     let selection = selection_for(config, cfg!(target_os = "macos"));
     selection.validate().map_err(Wrong::Voice)?;
-    let local = selection.model.is_some();
-    let mut sample = start(&selection.prefs, language, voice_language.filter(|_| !local), local.then_some(&selection))?;
-    sample.selection = Some(selection);
+    let prefs = selection.prefs.clone();
+    preview(selection, &prefs, language, voice_language, None)
+}
+
+fn preview(
+    baseline: Selection,
+    prefs: &Prefs,
+    language: &str,
+    voice_language: Option<&str>,
+    inventory: Option<&[Voice]>,
+) -> Result<Sample, Wrong> {
+    let local = baseline.model.is_some();
+    let mut sample = start(prefs, language, voice_language.filter(|_| !local), local.then_some(&baseline), inventory)?;
+    sample.selection = Some(baseline);
     Ok(sample)
 }
 
@@ -182,7 +221,13 @@ fn preview_for(chosen: &Prefs, local: bool) -> Prefs {
     if local { Prefs { pace: chosen.pace, ..Prefs::default() } } else { chosen.clone() }
 }
 
-fn start(chosen: &Prefs, language: &str, voice_language: Option<&str>, local: Option<&Selection>) -> Result<Sample, Wrong> {
+fn start(
+    chosen: &Prefs,
+    language: &str,
+    voice_language: Option<&str>,
+    local: Option<&Selection>,
+    inventory: Option<&[Voice]>,
+) -> Result<Sample, Wrong> {
     // A named preview must never borrow another narrator, even if the
     // inventory changes between opening the menu and pressing Try.
     if local.is_none() && !chosen.voice.is_empty() && voice_language.is_none() {
@@ -202,7 +247,11 @@ fn start(chosen: &Prefs, language: &str, voice_language: Option<&str>, local: Op
                 _selection.apply_model(voice);
                 voice.speak(id, words, language)
             } else {
-                voice.prepare();
+                if let Some(voices) = inventory {
+                    voice.prepare_preview(voices);
+                } else {
+                    voice.prepare();
+                }
                 voice.speak(id, words, voice_language.unwrap_or(language))
             }
         });

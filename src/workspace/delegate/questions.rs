@@ -288,10 +288,18 @@ impl Workspace {
         if crate::assistant_grants::guard::bound(grant, task, &stores.people.read(), &Cards).is_err() {
             return false;
         }
+        if !super::super::assistant_toolbox::worker::current(task, &stores.people.read()) {
+            return false;
+        }
         if let Some(helper) = helper {
             if !self.question_worker(task, helper, cx) {
                 return false;
             }
+            let terminal = &self.panes[&helper].terminal;
+            if terminal.read(cx).assistant_worker.as_ref().is_some_and(|id| id != &task.id) {
+                return false;
+            }
+            terminal.update(cx, |terminal, _| terminal.assistant_worker = Some(task.id.clone()));
             self.task_jump(helper, window, cx);
             return true;
         }
@@ -307,8 +315,10 @@ impl Workspace {
         let Some(entry) = self.assistant_entry(agent) else { return false };
         let Some(resume) = entry.resume_line(session) else { return false };
         let Ok(line) = worker_line(agent, task.executor.model.as_deref(), task.access, resume) else { return false };
+        let Ok((line, _)) = super::super::assistant_toolbox::worker::prepare(task.owner.as_str(), line) else { return false };
         let past = past.clone();
         let Some(opened) = self.resume_found_with(&past, Some(line), true, false, window, cx) else { return false };
+        self.panes[&opened].terminal.update(cx, |terminal, _| terminal.assistant_worker = Some(task.id.clone()));
         self.session.note_parent_pane(opened, parent);
         self.delegate.forget();
         true

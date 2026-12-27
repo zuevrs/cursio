@@ -7,6 +7,8 @@
 
 #[path = "review.rs"]
 pub mod review;
+#[path = "review_policy.rs"]
+pub mod review_policy;
 
 use super::file::{Doc, Found, Loaded};
 use super::id::DecisionId;
@@ -156,7 +158,9 @@ impl Book {
         }
         if state == State::Proposed {
             while self.decisions.iter().filter(|one| mine(one) && one.state == State::Proposed).count() >= MOST_PROPOSED {
-                let Some(oldest) = self.decisions.iter().position(|one| mine(one) && one.state == State::Proposed) else { break };
+                let Some(oldest) = self.decisions.iter().enumerate()
+                    .filter(|(_, one)| mine(one) && one.state == State::Proposed)
+                    .min_by_key(|(_, one)| one.changed.max(one.made)).map(|(index, _)| index) else { break };
                 let gone = self.decisions.remove(oldest);
                 self.marks.retain(|mark| mark.decision != gone.id);
             }
@@ -217,28 +221,6 @@ impl Book {
         one.revision += 1;
         one.changed = now;
         self.dirty = true;
-        Ok(())
-    }
-
-    /// Recompute on opening the card, including after a restart. Only the
-    /// current version can explain what a new conversation will receive.
-    pub fn review(&self, one: &Decision, now: u64) -> review::Review {
-        let reviewed = one.other.get("reviewed_at").and_then(Value::as_u64).unwrap_or_default();
-        let delivered = self.marks.iter().any(|mark| mark.decision == one.id && mark.revision == one.revision);
-        review::status(one.changed.max(one.made), reviewed, delivered, now)
-    }
-
-    /// Acknowledging a reminder changes no words, scope or delivery revision.
-    pub fn reaffirm(&mut self, at: &Anchor, id: &DecisionId, seen: u64, now: u64) -> Result<(), Fault> {
-        let one = self.open_for(at, id, seen)?;
-        if !one.is_accepted() {
-            return Err(Fault::Scope("a proposal needs approval first"));
-        }
-        let reviewed = one.other.get("reviewed_at").and_then(Value::as_u64).unwrap_or_default();
-        if review::due(one.changed.max(one.made), reviewed, now) {
-            one.other.insert("reviewed_at".into(), Value::from(now));
-            self.dirty = true;
-        }
         Ok(())
     }
 

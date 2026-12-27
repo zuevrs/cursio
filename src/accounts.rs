@@ -22,6 +22,9 @@ pub(crate) mod standing;
 
 // Whether a folder is in a project that has an account of its own, as the window reads it: from memory.
 mod kept_belongs;
+mod existing;
+use existing::{Switch, account_folder, require_folder, switch_existing};
+pub use existing::switch_to_offered_in;
 
 // The order a person puts the accounts of an agent in, which the rotation takes them in.
 pub(crate) mod order;
@@ -1035,14 +1038,22 @@ fn use_profile_locked(
         .products
         .get(slug)
         .is_some_and(|ps| ps.profiles.contains_key(profile) || ps.active.as_deref() == Some(profile));
-    if !known && !dir.is_dir() && profile != "default" {
+    if known || dir.is_dir() {
+        require_folder(base, product, profile)?;
+    } else if profile == "default" {
+        account_folder(slug, &base.join(slug))?;
+        ensure_private_dir(&dir)?;
+    } else {
         return Err(format!(
             "profile `{profile}` does not exist for {} (run `cursio account add {slug} {profile}` first)",
             product.name()
         ));
     }
-    ensure_private_dir(&dir)?;
-    let ps = store.products.entry(slug.to_string()).or_default();
+    activate_existing(base, store, product, profile, now)
+}
+
+fn activate_existing(base: &Path, store: &mut Store, product: Product, profile: &str, now: i64) -> Result<ProfileInfo, String> {
+    let ps = store.products.entry(product_slug(product).to_string()).or_default();
     ps.profiles.entry(profile.to_string()).or_default();
     ps.active = Some(profile.to_string());
     save_store_in_a_click(base, store)?;
@@ -1063,23 +1074,6 @@ pub fn use_profile_in(base: &Path, product: Product, profile: &str, now: i64) ->
 /// Switches the active profile for `product` in `accounts_dir()`.
 pub fn use_profile(product: Product, profile: &str) -> Result<ProfileInfo, String> {
     use_profile_in(&accounts_dir(), product, profile, limits::now())
-}
-
-/// The words for a folder of an account that is a link and not a folder: it is left alone, since what it points at is not the accounts' own.
-fn link_words(profile: &str, dir: &Path) -> String {
-    format!("The folder of {profile} is a link, not a folder, so it is left alone: {}", dir.display())
-}
-
-/// What is at the folder of an account, looked at without following a link: `Ok(true)` for a folder, `Ok(false)` for no folder at all (an account that only the store
-/// knows), and an error, in the words of the window, for a link or a file, which an account is not and which are never moved or deleted.
-fn account_folder(profile: &str, dir: &Path) -> Result<bool, String> {
-    match std::fs::symlink_metadata(dir) {
-        Ok(meta) if meta.file_type().is_symlink() => Err(link_words(profile, dir)),
-        Ok(meta) if meta.is_dir() => Ok(true),
-        Ok(_) => Err(format!("{} is a file, not a folder, so it is left alone", dir.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(crate::io_words::cannot("look at", dir.display(), &e)),
-    }
 }
 
 /// Gives the account `from` of `product` the name `to` for the Agents page (`Rename`): its folder moves with what the agent kept in it, and the store follows, which
@@ -1443,7 +1437,8 @@ pub fn set_status_in(
     let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
     let profile = valid_profile_name(profile)?;
     let _lock = lock_store(base)?;
-    let mut store = load_store(base);
+    let mut store = read_store(base)?;
+    require_folder(base, product, profile)?;
     let ps = store.products.entry(product_slug(product).to_string()).or_default();
     let entry = ps.profiles.entry(profile.to_string()).or_default();
     entry.status = status;
@@ -1454,11 +1449,11 @@ pub fn set_status_in(
 
 /// Returns whether automatic profile rotation on rate-limit errors is enabled for `product` in `base`.
 pub fn auto_rotate_in(base: &Path, product: Product) -> bool {
-    let store = load_store(base);
-    store
-        .products
-        .get(product_slug(product))
-        .and_then(|ps| ps.auto_rotate)
+    rotation_enabled(&load_store(base), product)
+}
+
+fn rotation_enabled(store: &Store, product: Product) -> bool {
+    store.products.get(product_slug(product)).and_then(|ps| ps.auto_rotate)
         .unwrap_or(store.auto_rotate)
 }
 
@@ -1506,6 +1501,17 @@ pub fn rotate_on_limit_with_error_in(
     error_message: Option<&str>,
     now: i64,
 ) -> Result<Option<AccountProfile>, String> {
+    rotate_for_limit(base, product, current_profile, error_message, now, false)
+}
+
+fn rotate_for_limit(
+    base: &Path,
+    product: Product,
+    current_profile: &str,
+    error_message: Option<&str>,
+    now: i64,
+    automatic: bool,
+) -> Result<Option<AccountProfile>, String> {
     if env_var(product).is_none() {
         return Ok(None);
     }
@@ -1532,6 +1538,12 @@ pub fn rotate_on_limit_with_error_in(
         }
     };
 
+    if automatic && (!rotation_enabled(&store, product)
+        || store.products.get(slug).and_then(|ps| ps.active.as_deref()) != Some(target.as_str()))
+    {
+        return Ok(None);
+    }
+    require_folder(base, product, &target)?;
     let reset_at = error_message.and_then(|msg| parse_reset_at(msg, now));
     {
         let ps = store.products.entry(slug.to_string()).or_default();
@@ -1548,11 +1560,13 @@ pub fn rotate_on_limit_with_error_in(
         .collect();
     // The account that the limit was met on has just been written off, so it is never the one moved to; the rest are tried as the page says they are (`tried`).
     let from = infos.iter().position(|p| p.profile == target);
-    let next_name = tried::Tried::after(&infos, from, now).next().map(|at| infos[at].profile.clone());
+    let candidates = tried::Tried::after(&infos, from, now);
+    let next_name = candidates.ready.iter().chain(&candidates.close)
+        .map(|&at| &infos[at].profile)
+        .find(|name| require_folder(base, product, name).is_ok())
+        .cloned();
 
     if let Some(ref next) = next_name {
-        let dir = profile_dir_in(base, product, next);
-        let _ = ensure_private_dir(&dir);
         let ps = store.products.entry(slug.to_string()).or_default();
         ps.profiles.entry(next.clone()).or_default();
         ps.active = Some(next.clone());
@@ -1680,19 +1694,22 @@ pub fn on_rate_limit_of_in(
         return None;
     }
     let should_rotate = auto_rotate_in(base, product);
-    let Some(in_use) = profiles.iter().find(|p| p.active) else {
+    let active = profiles.iter().find(|p| p.active);
+    if let Some(ran) = ran_on.and_then(|name| profiles.iter().find(|p| p.profile == name))
+        && !ran.active
+    {
+        return Some(limit_of_account_left(base, product, ran, active, error_message, now));
+    }
+    let Some(in_use) = active else {
         return Some(limit_of_own_login(base, product, &profiles, should_rotate, now));
     };
-    if let Some(ran) = ran_on.filter(|ran| *ran != in_use.profile).and_then(|ran| profiles.iter().find(|p| p.profile == ran)) {
-        return Some(limit_of_account_left(base, product, ran, in_use, error_message, now));
-    }
     let current = in_use.profile.clone();
     let mut not_saved = None;
     // The limit of one model is not the account's: the account is left as it is, its other models work, and a message to another of them is not warned of. Where a rotation is asked for the
     // account that is ready next takes the Thread, which may have the model (`model_limit_of`).
     let next_profile = if model_limit_of(error_message).is_some() {
         match next_available_profile_in(base, product, now).filter(|next| *next != current) {
-            Some(next) if should_rotate => match use_profile_in(base, product, &next, now) {
+            Some(next) if should_rotate => match switch_existing(base, product, &next, now, Switch::Automatic(Some(&current))) {
                 Ok(info) => Some(info),
                 Err(why) => {
                     not_saved = Some(why);
@@ -1703,7 +1720,7 @@ pub fn on_rate_limit_of_in(
             None => None,
         }
     } else if should_rotate {
-        match rotate_on_limit_with_error_in(base, product, &current, Some(error_message), now) {
+        match rotate_for_limit(base, product, &current, Some(error_message), now, true) {
             Ok(next) => next,
             Err(why) => {
                 not_saved = Some(why);
@@ -1712,7 +1729,7 @@ pub fn on_rate_limit_of_in(
         }
     } else {
         let reset_at = parse_reset_at(error_message, now);
-        let _ = set_status_in(base, product, &current, QuotaStatus::Exhausted { reset_at }, now);
+        not_saved = set_status_in(base, product, &current, QuotaStatus::Exhausted { reset_at }, now).err();
         next_available_profile_in(base, product, now).and_then(|next_name| {
             let store = load_store(base);
             (next_name != current).then(|| build_profile_info(base, &store, product, &next_name, now))
@@ -1734,7 +1751,7 @@ pub fn on_rate_limit_of_in(
 /// What a limit comes to where the agent that met it ran on `ran`, which is not the account in use any more (`on_rate_limit_of_in`). The limit is `ran`'s: it is written down against it, with the time
 /// the message gives, or the one it already had where the message has none. Nothing is rotated: the account in use did not meet the limit, so it keeps its place, and the Thread goes on with it at its next
 /// turn (`Engine::account_moved`). The account in use is told as the next one only while it is not out itself.
-fn limit_of_account_left(base: &Path, product: Product, ran: &ProfileInfo, in_use: &ProfileInfo, error_message: &str, now: i64) -> RateLimitOutcome {
+fn limit_of_account_left(base: &Path, product: Product, ran: &ProfileInfo, in_use: Option<&ProfileInfo>, error_message: &str, now: i64) -> RateLimitOutcome {
     let mut not_saved = None;
     if model_limit_of(error_message).is_none() {
         let reset_at = parse_reset_at(error_message, now).or(ran.status.effective(now).reset_at());
@@ -1742,7 +1759,7 @@ fn limit_of_account_left(base: &Path, product: Product, ran: &ProfileInfo, in_us
             not_saved = Some(why);
         }
     }
-    let next_profile = Some(in_use.clone()).filter(|in_use| !in_use.status.is_exhausted(now));
+    let next_profile = in_use.cloned().filter(|in_use| !in_use.status.is_exhausted(now));
     let handoff_env = next_profile.as_ref().map(|p| (p.env_var.clone(), p.dir.clone()));
     RateLimitOutcome { product: product_slug(product).to_string(), exhausted_profile: ran.profile.clone(), next_profile, auto_rotated: false, handoff_env, not_saved }
 }
@@ -1753,7 +1770,7 @@ fn limit_of_account_left(base: &Path, product: Product, ran: &ProfileInfo, in_us
 fn limit_of_own_login(base: &Path, product: Product, profiles: &[ProfileInfo], should_rotate: bool, now: i64) -> RateLimitOutcome {
     let mut not_saved = None;
     let next_profile = match tried::Tried::after(profiles, None, now).next() {
-        Some(at) if should_rotate => match use_profile_in(base, product, &profiles[at].profile, now) {
+        Some(at) if should_rotate => match switch_existing(base, product, &profiles[at].profile, now, Switch::Automatic(None)) {
             Ok(info) => Some(info),
             Err(why) => {
                 not_saved = Some(why);
@@ -1847,20 +1864,6 @@ pub fn another_ready_profile_for_in(base: &Path, product: Product, folder: Optio
 /// Returns another ready profile for `product` in `accounts_dir()`, for a Thread that works in `folder` (`another_ready_profile_for_in`).
 pub fn another_ready_profile_for(product: Product, folder: Option<&Path>) -> Option<ProfileInfo> {
     another_ready_profile_for_in(&accounts_dir(), product, folder, limits::now())
-}
-
-/// `Switch account` at the press, for a Thread that works in `folder`: it switches to `offered`, the account that the button named when it was drawn, and to no other. What was true when the offer was
-/// drawn can be false at the press: the account met its own limit in another Thread since, or the folder's project was given an account of its own. The press then changes nothing and says why. An
-/// account that is still working is switched to even if it is no longer the first in line: the person was told which, and what the order says at the press is for the offer that is drawn next.
-pub fn switch_to_offered_in(base: &Path, product: Product, folder: Option<&Path>, offered: &str, now: i64) -> Result<ProfileInfo, String> {
-    if folder.is_some_and(|folder| project_account_in(base, product, folder).is_some()) {
-        return Err("This project works on an account of its own and stays on it".to_string());
-    }
-    let wanted = list_in(base, Some(product), now).into_iter().find(|info| info.profile == offered).ok_or_else(|| format!("There is no account called {offered}"))?;
-    if wanted.status.is_exhausted(now) {
-        return Err(format!("{offered} has reached its limit since this was offered"));
-    }
-    use_profile_in(base, product, offered, now)
 }
 
 /// `switch_to_offered_in` in `accounts_dir()`.

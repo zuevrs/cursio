@@ -4,7 +4,7 @@ pub(super) fn due(now: u64, changed: u64, kept: Option<u64>, days: u32, redundan
     if kept.is_some_and(|at| at >= changed) {
         return false;
     }
-    redundant || (days != 0 && changed != 0 && now.saturating_sub(changed) >= u64::from(days) * DAY)
+    redundant || crate::assistant_memory::book::review::due(changed, 0, now, days.into())
 }
 
 pub(super) fn wording(key: &str) -> String {
@@ -40,19 +40,19 @@ mod tests {
 }
 
 /// Elapsed time, not midnight. Rebase a future timestamp once after clock correction.
-pub(super) fn needs_scan(previous: Option<(u64, u64)>, now: u64, revision: u64, weekly: bool) -> bool {
-    let interval = if weekly { 7 * DAY } else { DAY };
+pub(super) fn needs_scan(previous: Option<(u64, u64)>, now: u64, revision: u64, days: u32) -> bool {
+    let interval = u64::from(days) * DAY;
     previous.is_none_or(|(time, version)| version != revision || now < time || now - time >= interval)
 }
 
 #[test]
 fn first_open_restart_edit_and_rollback() {
-    assert!(needs_scan(None, 1, 0, false));
+    assert!(needs_scan(None, 1, 0, 1));
     let saved = Some((DAY, 3));
-    assert!(!needs_scan(saved, DAY, 3, false));
-    assert!(!needs_scan(saved, 2 * DAY - 1, 3, false));
-    assert!(needs_scan(saved, 2 * DAY, 3, false));
-    assert!(needs_scan(saved, DAY, 4, false));
-    assert!(needs_scan(saved, 2, 3, false));
-    assert!(!needs_scan(Some((2, 3)), 3, 3, false));
+    assert!(!needs_scan(saved, DAY, 3, 1));
+    assert!(!needs_scan(saved, 2 * DAY - 1, 3, 1));
+    assert!(needs_scan(saved, 2 * DAY, 3, 1));
+    assert!(needs_scan(saved, DAY, 4, 1));
+    assert!(needs_scan(saved, 2, 3, 1));
+    assert!(!needs_scan(Some((2, 3)), 3, 3, 1));
 }

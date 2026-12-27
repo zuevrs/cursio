@@ -260,9 +260,9 @@ impl Notice {
     }
 
     /// The restart did not begin after all.
-    pub(super) fn tried_clear(&mut self) {
-        crate::update_tried::clear();
-        self.tried = None;
+    pub(super) fn tried_clear(&mut self, version: &str) {
+        crate::update_tried::cancel(version);
+        self.tried = crate::update_tried::read();
     }
 }
 
@@ -632,7 +632,7 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| match started {
                 Ok(()) => cx.emit(WorkspaceEvent::Quit),
                 Err(words) => {
-                    this.update.tried_clear();
+                    this.update.tried_clear(&version);
                     crate::open_door::leaving(false);
                     this.update_inside_failed(words, cx);
                 }

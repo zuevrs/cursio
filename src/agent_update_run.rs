@@ -72,6 +72,8 @@ pub struct Way {
     words: Option<Vec<(OsString, OsString)>>,
     /// The line of the person's own that starts a Thread of the agent (`thread_program::line_of`), empty where the card's starts it: what the next Thread runs is asked of this line (`in_place::tied_to_thread`).
     line: Vec<String>,
+    /// The card's last measurement is a constraint, never an executable path.
+    measured: Option<String>,
 }
 
 impl Default for Way {
@@ -84,7 +86,7 @@ impl Way {
     /// The person's own login shell and the ten minutes of `WITHIN`.
     #[cfg(not(test))]
     pub fn system() -> Way {
-        Way { shell: None, path: None, within: WITHIN, later: LATER, words: None, line: Vec::new() }
+        Way { shell: None, path: None, within: WITHIN, later: LATER, words: None, line: Vec::new(), measured: None }
     }
 
     /// The moment to wait before the second reading of a version that a line left as it was (`LATER`).
@@ -95,6 +97,11 @@ impl Way {
     /// The same, for an agent that the person's setup starts by a line of its own (`thread_program::line_of`): what the next Thread runs is asked of that line when an update that took is tied to it.
     pub fn with_line(mut self, line: Vec<String>) -> Way {
         self.line = line;
+        self
+    }
+
+    pub(crate) fn with_measurement(mut self, file: Option<String>) -> Way {
+        self.measured = file;
         self
     }
 
@@ -122,7 +129,7 @@ impl Way {
     /// A shell that a test names, with what goes before the line and the time it has: no rc file of whoever runs the test is read.
     #[cfg(test)]
     pub fn stand_in(shell: &str, flags: &[&'static str], within: Duration) -> Way {
-        Way { shell: Some((PathBuf::from(shell), flags.to_vec())), path: None, within, later: Duration::ZERO, words: Some(Vec::new()), line: Vec::new() }
+        Way { shell: Some((PathBuf::from(shell), flags.to_vec())), path: None, within, later: Duration::ZERO, words: Some(Vec::new()), line: Vec::new(), measured: None }
     }
 
     /// The same, with the environment's words that a test gives (a name and what it holds) in place of the person's.

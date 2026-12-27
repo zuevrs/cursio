@@ -368,6 +368,52 @@ fn a_language_that_is_not_ours_is_told_and_the_move_still_stands() {
 }
 
 #[test]
+fn the_last_running_check_cannot_authorise_a_different_target_of_the_same_version() {
+    let rig = rig("place_changed_at_commit");
+    put_app(&rig.world.system, "Cursio.app", OLD, WIRE);
+    let plan = rig.plan(&rig.world.system, true);
+    let answered = AtomicBool::new(false);
+    let ask = |_: &Path| {
+        answered.store(true, Ordering::SeqCst);
+        Ok(Said { version: VERSION.into(), wire: WIRE })
+    };
+    let moved = rig.world.base.join("saved.app");
+    let in_use = |target: &Path| {
+        if answered.swap(false, Ordering::SeqCst) {
+            std::fs::rename(target, &moved).unwrap();
+            put_app(&rig.world.system, "Cursio.app", OLD, WIRE);
+        }
+        false
+    };
+    let result = rig.go_with(&plan, Agreed::Replace, &rig.programs(Ditto::Copies), &Stand::default(), &in_use, &ask);
+    assert_eq!(result.unwrap_err(), Stop::TargetChanged(plan.target.clone()));
+    assert_eq!(read(&moved).file, plan.replaces.unwrap().file);
+    assert_eq!(rig.version_at(&plan.target).as_deref(), Some(OLD));
+    assert_ne!(read(&moved).file, read(&plan.target).file);
+}
+
+#[test]
+fn replacing_the_checked_program_inside_the_same_bundle_stops_the_move_and_allows_retry() {
+    let rig = rig("place_changed_program");
+    put_app(&rig.world.system, "Cursio.app", OLD, WIRE);
+    let plan = rig.plan(&rig.world.system, true);
+    let original = read(&plan.target);
+    let swap = |program: &Path| {
+        let answer = Ok(Said { version: VERSION.into(), wire: WIRE });
+        std::fs::rename(program, rig.world.base.join("answered")).unwrap();
+        std::fs::write(program, b"another program").unwrap();
+        answer
+    };
+    let result = rig.go_with(&plan, Agreed::Replace, &rig.programs(Ditto::Copies), &Stand::default(), &|_| false, &swap);
+    assert!(matches!(result, Err(Stop::Failed(_))));
+    assert_eq!(read(&plan.target), original);
+    assert!(!previous_of(&rig.root, &plan.target).unwrap().exists());
+    let placed = rig.go(&plan, Agreed::Replace).unwrap();
+    assert_eq!(read(&placed.kept.unwrap()).file, original.file);
+    assert_eq!(rig.version_at(&plan.target).as_deref(), Some(VERSION));
+}
+
+#[test]
 fn a_name_that_is_taken_while_the_copy_is_checked_is_caught_by_the_last_look() {
     let rig = rig("place_taken_during");
     let plan = rig.plan(&rig.world.system, false);

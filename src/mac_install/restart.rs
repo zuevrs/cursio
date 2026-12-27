@@ -94,6 +94,12 @@ fn changed(version: &str) -> String {
 
 pub fn check_restart(root: &Path, app: &Path, version: &str, ours: u32, ask: impl FnOnce(&Path) -> Result<Said, String>) -> Result<(Checked, Verified), String> {
     let _turn = turn(root)?;
+    let (checked, verified) = verify_locked(root, app, version, ours, ask)?;
+    verified.recheck_copy(root)?;
+    Ok((checked, verified))
+}
+
+pub(super) fn verify_locked(root: &Path, app: &Path, version: &str, ours: u32, ask: impl FnOnce(&Path) -> Result<Said, String>) -> Result<(Checked, Verified), String> {
     let mut before = None;
     let checked = super::check_locked(root, app, version, ours, |program| {
         let copy = super::whole_copy(root, app, version).ok_or_else(|| changed(version))?;
@@ -104,9 +110,6 @@ pub fn check_restart(root: &Path, app: &Path, version: &str, ours: u32, ask: imp
         ask(program)
     })?;
     let before = before.ok_or_else(|| changed(version))?;
-    if inspect(root, app, version)? != before {
-        return Err(changed(version));
-    }
     Ok((checked, before))
 }
 
@@ -120,6 +123,13 @@ pub struct Restart {
 }
 
 impl Verified {
+    pub(super) fn recheck_copy(&self, root: &Path) -> Result<(), String> {
+        if self != &inspect(root, &self.app, &self.version)? {
+            return Err(changed(&self.version));
+        }
+        Ok(())
+    }
+
     pub fn replace(&self, root: &Path, app: &Path, version: &str) -> Result<Restart, String> {
         let turn = turn(root)?;
         if self != &inspect(root, app, version)? {

@@ -135,6 +135,7 @@ pub(super) struct Edit {
 
 /// The card while it is open.
 pub(super) struct Card {
+    review_settings: Option<super::assistant_review::Preferences>,
     topics: topic::Topics,
     search: Entity<Field>,
     filter: Filter,
@@ -525,6 +526,7 @@ impl Workspace {
         self.notes_set_lines_aside(cx);
         self.nav.journal_return = None;
         self.assistants.notes.card = Some(Card {
+            review_settings: super::assistant_review::Preferences::for_owner(&id),
             topics: topic::Topics::open(&id),
             id,
             search,
@@ -613,6 +615,7 @@ impl Workspace {
         card.base = base;
         let interrupted = card.topics.retry_pending();
         card.topics.refresh(&owner);
+        card.review_settings = super::assistant_review::Preferences::for_owner(&owner);
         card.book = book;
         card.removing = None;
         card.clearing = None;
@@ -681,6 +684,14 @@ impl Workspace {
         let made = self.notes_change(
             |book, now, snapshot, who, project| {
                 let at = anchor_of(snapshot, who, project)?;
+                // Saving matching text would otherwise approve an unseen proposal,
+                // including its original scope and provenance.
+                let key = crate::assistant_memory::words::key(&crate::assistant_memory::words::clean(&words)?);
+                if let Some(one) = book.of(at.assistant(), at.project()).find(|one|
+                    one.state == State::Proposed && crate::assistant_memory::words::key(&one.text) == key)
+                {
+                    return Err(Fault::Stale { revision: one.revision });
+                }
                 book.save(&at, &words, None, now)
             },
             cx,
@@ -695,11 +706,11 @@ impl Workspace {
     }
 
     /// A press on `Keep` of a proposal: the person says yes to it.
-    pub(super) fn notes_accept(&mut self, id: DecisionId, seen: u64, cx: &mut Context<Self>) {
+    pub(super) fn notes_accept(&mut self, shown: &Decision, cx: &mut Context<Self>) {
         let _ = self.notes_change(
             |book, now, snapshot, who, project| {
                 let at = anchor_of(snapshot, who, project)?;
-                book.accept(&at, &id, seen, now)
+                super::assistant_review::accept_offer(book, &at, shown, snapshot, now)
             },
             cx,
         );
@@ -728,7 +739,21 @@ impl Workspace {
 
     /// Takes a decision away (or dismisses a proposal), and says how many conversations had already been told it: what an agent was told stays in that agent's own history.
     pub(super) fn notes_remove(&mut self, id: DecisionId, seen: u64, cx: &mut Context<Self>) {
-        if let Ok(removed) = self.notes_change(|book, _, _, _, _| book.remove(&id, seen), cx) {
+        // A delayed dismissal must still belong to the displayed assistant
+        // and place. Keep explicit removal available in the unreachable list.
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let Some(shown) = card.book.get(&id) else { return };
+        if shown.owner != card.id || shown.revision != seen || !card.shown().iter().any(|one| one.id == id) {
+            return;
+        }
+        let place = shown.project.clone();
+        if let Ok(removed) = self.notes_change(|book, _, _, who, project| {
+            let one = book.get(&id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+            if &one.owner != who || one.project != place || project.is_some_and(|active| active != &place) {
+                return Err(Fault::Stale { revision: one.revision });
+            }
+            book.remove(&id, seen)
+        }, cx) {
             let words = match (removed.was, removed.given) {
                 (State::Proposed, _) => tr!("Dismissed").to_string(),
                 (State::Retired, _) | (State::Accepted, 0) => tr!("Removed").to_string(),
@@ -1196,7 +1221,11 @@ impl Workspace {
         if card.topics.document.is_some() {
             facts.push(tr_f!("{when} UTC", when = crate::manager_notes::stamp(one.changed.max(one.made), 0)));
         }
-        let review = card.book.review(one, crate::manager_notes::now());
+        let now = crate::manager_notes::now();
+        let review = card.review_settings.as_ref().map_or_else(|| card.book.review(one, now), |prefs| prefs.reminder(&card.book, one, now));
+        let days = card.review_settings.as_ref().map_or(crate::assistant_memory::book::review::DEFAULT_DAYS, |prefs| {
+            if one.state == State::Proposed { prefs.retention(one.project.as_str()).into() } else { prefs.threshold(one.project.as_str()) }
+        });
         if in_reach && one.is_accepted() {
             facts.push(if review.delivered {
                 tr!("Sent this version before. New Threads can receive it again.").to_string()
@@ -1204,11 +1233,15 @@ impl Workspace {
                 tr!("Eligible for new Threads within the context limit. No delivery recorded for this version.").to_string()
             });
             if review.due {
-                facts.push(tr!("Review due after 30 days. Still active.").to_string());
+                facts.push(tr!("Review due. Still active.").to_string());
             }
         }
         if one.state == State::Proposed {
-            facts.push(tr!("Waiting for your yes").to_string());
+            facts.push(if review.due {
+                tr!("Stale proposal. Renewing keeps it pending.").to_string()
+            } else {
+                tr!("Waiting for your yes").to_string()
+            });
         } else if one.required {
             facts.push(tr!("Required").to_string());
         } else {
@@ -1329,8 +1362,17 @@ impl Workspace {
                     }));
             }
             if in_reach && one.state == State::Proposed {
-                let keep = id.clone();
-                acts.push(self.notes_button(format!("assistant-notes-keep-{at}"), tr!("Keep"), widgets::Kind::Primary, cx, move |this, _, cx| this.notes_accept(keep.clone(), seen, cx)));
+                if review.due {
+                    let pending = id.clone();
+                    acts.push(self.notes_button(format!("assistant-notes-renew-{at}"), tr!("Renew proposal"), widgets::Kind::Quiet, cx, move |this, _, cx| {
+                        let _ = this.notes_change(|book, now, snapshot, who, project| {
+                            let anchor = anchor_of(snapshot, who, project)?;
+                            book.renew_proposal(&anchor, &pending, seen, now, days)
+                        }, cx);
+                    }));
+                }
+                let keep = one.clone();
+                acts.push(self.notes_button(format!("assistant-notes-keep-{at}"), tr!("Keep"), widgets::Kind::Primary, cx, move |this, _, cx| this.notes_accept(&keep, cx)));
             }
             if in_reach && card.recovery.is_none() && !one.text.contains('\n') {
                 let edit = id.clone();
@@ -1358,12 +1400,21 @@ impl Workspace {
                     this.notes_choose_agent(Some(rule.clone()), window, cx);
                 }));
             }
+            if in_reach && !review.due && (one.state == State::Proposed || one.is_accepted()) {
+                let current = id.clone();
+                acts.push(self.notes_button(format!("assistant-notes-stale-{at}"), tr!("Mark stale"), widgets::Kind::Quiet, cx, move |this, _, cx| {
+                    let _ = this.notes_change(|book, _, snapshot, who, project| {
+                        let anchor = anchor_of(snapshot, who, project)?;
+                        book.mark_stale(&anchor, &current, seen)
+                    }, cx);
+                }));
+            }
             if in_reach && one.is_accepted() && review.due {
                 let current = id.clone();
                 acts.push(self.notes_button(format!("assistant-notes-review-{at}"), tr!("Still current"), widgets::Kind::Quiet, cx, move |this, _, cx| {
                     let _ = this.notes_change(|book, now, snapshot, who, project| {
                         let anchor = anchor_of(snapshot, who, project)?;
-                        book.reaffirm(&anchor, &current, seen, now)
+                        book.reaffirm_after(&anchor, &current, seen, now, days)
                     }, cx);
                 }));
             }
@@ -1463,6 +1514,14 @@ impl Workspace {
         }
         let manage = card.project().is_some() && card.clearing.is_none() && card.edit.is_none() && card.recovery.is_none()
             && card.removing.is_none() && card.choosing.is_none();
+        let now = crate::manager_notes::now();
+        let expired = |one: &Decision| card.review_settings.as_ref().is_some_and(|prefs| prefs.stale_offer(one, now));
+        if manage && query.is_empty() && card.topics.panel.is_none() {
+            let count = shown.iter().filter(|one| expired(one)).count();
+            if count > 0 {
+                out.push(Self::notes_line(tr_f!("Stale proposals in Proposed: {n}", n = count), theme.warn));
+            }
+        }
         let mut topics = (manage && card.topics.panel.is_none()).then(|| self.topic_tools(card, window, cx));
         if card.clearing.is_none() {
             if let Some(owner) = card.base.get(&card.id).filter(|owner| owner.is_active()) {
@@ -1540,6 +1599,10 @@ impl Workspace {
             let title = one.source.as_ref().filter(|source| !query.is_empty() && !source.title.chars().any(char::is_control)
                 && matches!(way(&card.base, one, ""), Way::Open { .. }) && crate::report::redact(&source.title) == source.title)
                 .map_or("", |source| source.title.as_str());
+            if card.project().is_some() && card.filter == Filter::All && query.is_empty() && expired(one)
+                && !card.edit.as_ref().is_some_and(|edit| edit.id == one.id) {
+                return false;
+            }
             card.edit.as_ref().is_some_and(|edit| edit.id == one.id)
                 || card.filter.matches_topic(one.state == State::Proposed, one.required, &query, &one.text, title,
                     card.project().and_then(|_| card.topics.index.group(&one.id)))

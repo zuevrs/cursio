@@ -175,7 +175,7 @@ impl ChatView {
         let target = self.assistant_page.target.as_ref().map(|target| {
             (target.assistant.as_str(), target.project.as_str(), target.binding.as_deref())
         });
-        if scope.is_none() && target.is_none() && !self.assistant_page.given {
+        if terminal.assistant_worker.is_none() && scope.is_none() && target.is_none() && !self.assistant_page.given {
             return true;
         }
         match key {

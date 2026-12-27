@@ -617,6 +617,10 @@ impl Engine {
         let product = crate::accounts::product_for_command(&self.opts.command, &self.who);
         // The limit is the account's that the agent was begun on: the account in use, or the one the project has, may be another by now (`accounts::on_rate_limit_of_in`, `accounts::note_limit_of_project_in`).
         let ran_on = product.zip(self.account_folder()).and_then(|(product, folder)| crate::accounts::profile_of_folder_in(base, product, &folder));
+        // A watched login that no longer resolves must not charge the newly selected account.
+        if ran_on.is_none() && self.account.as_ref().is_some_and(|watch| watch.verified_selection() != Some(None)) {
+            return false;
+        }
         // A project that works on an account of its own: the limit is that account's and nothing is rotated. The account in use did not run into it, and the project stays on the account it was given.
         let of_project = product.and_then(|product| crate::accounts::note_limit_of_project_in(base, product, self.watched_folder(), ran_on.as_deref(), error_text, now));
         // A limit of one model is told by the model's name; the account is not written off for it (`accounts::model_limit_of`).

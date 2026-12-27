@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Default, PartialEq, Eq)]
-pub(super) struct Groups(BTreeMap<String, u64>, BTreeMap<u64, String>, BTreeMap<u64, u64>);
+pub(super) struct Groups(BTreeMap<String, u64>, BTreeMap<u64, String>, BTreeMap<u64, u64>, BTreeSet<u64>);
 
 #[derive(Clone, Copy)]
 pub(super) enum Target {
@@ -15,6 +15,56 @@ pub(super) enum Target {
 }
 
 impl Groups {
+    pub(super) fn same_layout(&self, other: &Self) -> bool {
+        self.0 == other.0 && self.1 == other.1 && self.2 == other.2
+    }
+
+    // Undo placement while preserving subsequent disclosure changes on surviving groups.
+    pub(super) fn copy_folds(&mut self, before: &Self, after: &Self) {
+        let live = self.occupied();
+        for n in before.3.symmetric_difference(&after.3) {
+            if live.contains(n) {
+                if after.folded(*n) {
+                    self.3.insert(*n);
+                } else {
+                    self.3.remove(n);
+                }
+            }
+        }
+    }
+
+    pub(super) fn folded(&self, n: u64) -> bool {
+        self.3.contains(&n)
+    }
+
+    pub(super) fn closed(&self, mut n: u64) -> bool {
+        loop {
+            if self.folded(n) {
+                return true;
+            }
+            let Some(parent) = self.parent(n) else { return false };
+            n = parent;
+        }
+    }
+
+    pub(super) fn toggle(&mut self, n: u64) -> bool {
+        if !self.occupied().contains(&n) {
+            return false;
+        }
+        // A pinned member can expose a header inside a collapsed ancestor.
+        // Opening that header must also make its children reachable.
+        if self.closed(n) {
+            let mut cursor = Some(n);
+            while let Some(number) = cursor {
+                self.3.remove(&number);
+                cursor = self.parent(number);
+            }
+        } else {
+            self.3.insert(n);
+        }
+        true
+    }
+
     pub(super) fn group(&self, id: &str) -> Option<u64> {
         self.0.get(id).copied()
     }
@@ -96,6 +146,7 @@ impl Groups {
 
     fn prune(&mut self) {
         let live = self.occupied();
+        self.3.retain(|n| live.contains(n));
         self.1.retain(|n, _| live.contains(n));
         self.2.retain(|n, _| live.contains(n));
     }
@@ -156,6 +207,7 @@ impl Groups {
         let mut next = self.clone();
         next.2.remove(&n);
         next.1.remove(&n);
+        next.3.remove(&n);
         next.0.retain(|_, group| {
             if *group != n {
                 return true;
@@ -203,6 +255,13 @@ impl Groups {
         let mut groups = Self::default();
         for row in text.lines() {
             let (id, value) = row.split_once('\t')?;
+            if let Some(key) = id.strip_prefix('!') {
+                let number = key.parse::<u64>().ok()?;
+                if value != "closed" || !groups.3.insert(number) {
+                    return None;
+                }
+                continue;
+            }
             if let Some(key) = id.strip_prefix('>') {
                 let child = key.parse::<u64>().ok()?;
                 let parent = value.parse::<u64>().ok()?;
@@ -224,7 +283,7 @@ impl Groups {
             }
         }
         let live = groups.occupied();
-        if groups.1.keys().chain(groups.2.keys()).any(|n| !live.contains(n)) {
+        if groups.1.keys().chain(groups.2.keys()).chain(groups.3.iter()).any(|n| !live.contains(n)) {
             return None;
         }
         let mut done = BTreeSet::new();
@@ -254,6 +313,9 @@ impl Groups {
         }
         for (number, name) in &self.1 {
             let _ = writeln!(rows, "#{number}\t{name}");
+        }
+        for number in &self.3 {
+            let _ = writeln!(rows, "!{number}\tclosed");
         }
         rows
     }
@@ -368,6 +430,27 @@ mod tests {
         assert!(!g.visible(&active).contains(&4));
         assert!(g.dissolve(2, &active, "Group"));
         assert_eq!(g.parent(4), Some(3));
+    }
+
+    #[test]
+    fn folds_follow_moves_without_overwriting_undo_or_leaking_into_reused_ids() {
+        let active = ids(&["p", "q"]);
+        let mut old = Groups::read("p\t8\nq\t2\n", |_| true).unwrap();
+        let mut moved = old.clone();
+        assert!(moved.move_branch(8, Some(2), &active, "Group"));
+        let mut folded = moved.clone();
+        assert!(folded.toggle(8));
+        assert!(folded.same_layout(&moved));
+        old.copy_folds(&moved, &folded);
+        assert!(old.folded(8));
+        assert_eq!(old.parent(8), None);
+        assert!(folded.dissolve(8, &active, "Group"));
+        assert!(!folded.folded(8));
+        assert!(!folded.toggle(8));
+        assert!(Groups::read(&folded.encode(), |_| true).is_some());
+        for corrupt in ["!8\tclosed", "p\t8\n!8\tclosed\n!8\tclosed", "p\t8\n!8\tunknown"] {
+            assert!(Groups::read(corrupt, |_| true).is_none());
+        }
     }
 
     #[test]

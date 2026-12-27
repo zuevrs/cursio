@@ -180,12 +180,18 @@ impl Workspace {
             .collect();
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
         let zone = crate::zone::Zone::local();
+        // Expired proposals stay recoverable in the review card, without
+        // asking for approval on the overview or displacing active notes.
+        let prefs = super::assistant_review::Preferences::for_owner(&one.id);
+        let active: Vec<_> = decisions.of(&one.id, &tie.project)
+            .filter(|note| !prefs.as_ref().is_some_and(|prefs| prefs.stale_offer(note, now)))
+            .cloned().collect();
         let mut space = page::build(&Facts {
             assistant: one,
             project: &tie.project,
             project_label: pane.and_then(|pane| self.assistant_project_words(pane, cx)).unwrap_or_default(),
             tasks: tasks.all(),
-            decisions: decisions.all(),
+            decisions: &active,
             runs,
             chats: self.space_chats(pane, tie, one, now, cx),
             now,
@@ -200,6 +206,7 @@ impl Workspace {
     fn space_chats(&self, pane: Option<PaneId>, tie: &super::assistants::Of, one: &Assistant, now: u64, cx: &gpui_kit::App) -> Vec<Chat> {
         let live = pane.and_then(|pane| self.panes.get(&pane)).and_then(|held| held.terminal.read(cx).chat());
         let project = pane.and_then(|pane| self.assistant_project_words(pane, cx)).unwrap_or_default();
+        let snapshot = self.assistants_seen().snapshot;
         let mut chats: Vec<Chat> = one
             .bindings
             .iter()
@@ -208,13 +215,29 @@ impl Workspace {
                 let conversation = binding.conversation.as_deref()?;
                 let here = tie.binding.as_ref() == Some(&binding.id);
                 let past = self.assistant_session_row(&binding.who.agent, conversation);
+                // Session names are keyed by provider, so first verify the
+                // binding and its Project before reading a local rename.
+                let scoped = crate::assistants::reopen::eligible(&snapshot, &one.id, binding)
+                    && one.allowed.iter().any(|place| place.project == tie.project
+                        && past.is_none_or(|row| row.cwd == std::path::Path::new(&place.root)));
+                let past = past.filter(|_| scoped);
+                let given = if scoped {
+                    let (key, archived) = self.thread_marks(&binding.who.agent, conversation, past.map(|row| row.at));
+                    // A hidden pane can still own the current draft.
+                    if !here && (archived || past.is_some_and(|row| row.archived)) {
+                        return None;
+                    }
+                    self.session_given(&key)
+                } else {
+                    None
+                };
                 let age = past.and_then(|row| crate::chat_states::cold::age_of(crate::sessions::wall_now(), row.at));
                 let title = live.filter(|log| here && log.session.as_deref() == Some(conversation))
                     .and_then(|log| log.title.as_deref()).map(str::trim).filter(|title| !title.is_empty())
                     .or_else(|| past.map(|row| row.title.trim()).filter(|title| !title.is_empty()));
                 Some(Chat {
                     binding: binding.id.as_str().to_string(),
-                    title: title.unwrap_or_else(|| tr!("Thread")).to_string(),
+                    title: given.unwrap_or_else(|| title.unwrap_or_else(|| tr!("Thread")).to_string()),
                     project: project.clone(),
                     agent: crate::assistants::lines::agent_name(&binding.who.agent),
                     at: age.map(|age| now.saturating_sub(age.as_secs())),
@@ -706,7 +729,7 @@ impl Workspace {
             None => None,
         };
         let previous = self.panes.keys().copied().collect::<std::collections::HashSet<_>>();
-        let Some(line) = super::assistant_toolbox::access::resume(assistant.as_str(), &past, line) else {
+        let Some(line) = super::assistant_toolbox::access::resume(assistant.as_str(), one.talks.model.as_deref(), &past, line) else {
             return self.space_says(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
         };
         if let Some(opened) = self.resume_found_with(&past, line, true, false, window, cx) {

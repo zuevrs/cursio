@@ -42,7 +42,7 @@ pub(crate) fn clear_at(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
 
-/// A window of the build `running` has worked: where the file names that very version, it has done its work.
+/// A failed start and a healthy window can each retire only their own marker.
 pub(crate) fn reached_at(path: &Path, running: &str) {
     if read_at(path).as_deref() == Some(running) {
         clear_at(path);
@@ -61,10 +61,11 @@ pub(crate) fn mark(version: &str) {
     }
 }
 
-/// The restart into the version that was marked did not begin.
-pub(crate) fn clear() {
+/// The attempt to start this particular version failed. A second window
+/// may already have marked a different build while the launcher was open.
+pub(crate) fn cancel(version: &str) {
     if crate::update_check::own_run() {
-        clear_at(&path());
+        reached_at(&path(), version);
     }
 }
 
@@ -108,6 +109,18 @@ mod tests {
     }
 
     #[test]
+    fn a_late_start_error_may_only_retire_the_release_that_failed() {
+        let (_dir, path) = file("cancel-late");
+        let (first, next) = ("1.4.2", "1.5.0");
+        mark_at(&path, first);
+        mark_at(&path, next);
+        reached_at(&path, first);
+        assert!(blocks(read_at(&path).as_deref(), next));
+        reached_at(&path, next);
+        assert!(!blocks(read_at(&path).as_deref(), next));
+    }
+
+    #[test]
     fn a_window_that_worked_takes_out_its_own_version_and_no_other() {
         let (_dir, path) = file("tried-reached");
         mark_at(&path, "0.1.0-alpha.15");
@@ -134,7 +147,7 @@ mod tests {
         // `own_run` is false in a test: nothing that a test does reaches the data folder of the person who runs it.
         assert_eq!(read(), None);
         mark("0.1.0-alpha.15");
-        clear();
+        cancel("0.1.0-alpha.15");
         reached();
     }
 }

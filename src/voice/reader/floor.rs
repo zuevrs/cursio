@@ -65,6 +65,12 @@ impl Speaker for Tracked {
         }
     }
 
+    fn prepare_preview(&mut self, installed: &[crate::voice::turns::Voice]) {
+        if self.refusal.is_none() {
+            self.inner.prepare_preview(installed);
+        }
+    }
+
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
         if let Some(reason) = &self.refusal {
             return Err(reason.clone());

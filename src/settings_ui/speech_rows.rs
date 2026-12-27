@@ -106,7 +106,30 @@ impl SettingsView {
             div().child(named(restore, || "voice-system-restore".to_owned()))
         } else {
             let options = options_of(known.as_deref().unwrap_or_default(), "");
-            div().child(self.choices("voice-speech-voice", options, saved.to_string(), Pick::SpeechVoice, cx))
+            let ids: Vec<_> = options.iter().map(|(_, id)| id.clone()).collect();
+            let current = saved.to_owned();
+            let view = cx.weak_entity();
+            let theme = self.theme;
+            let lead = Rc::new(move |index: usize| -> AnyElement {
+                let Some(id) = ids.get(index).filter(|id| id.as_str() != current.as_str()).cloned() else {
+                    return div().into_any_element();
+                };
+                let view = view.clone();
+                let expected = current.clone();
+                let button = controls::small_button(("voice-audition", index), assets::PLAY, theme)
+                    .tip(tr!("Preview without saving"), None)
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        let _ = view.update(cx, |this, cx| {
+                            if this.config.voice.speech_voice.trim() == expected.as_str() {
+                                this.speech_audition(id.clone(), cx);
+                            }
+                        });
+                    });
+                named(button, move || format!("voice-audition-{index}")).into_any_element()
+            });
+            let menu = self.choices_led("voice-speech-voice", options, saved.to_string(), Pick::SpeechVoice, Some(lead), cx);
+            div().child(if known.is_some() { named(menu, || "voice-audition-ready".to_string()) } else { menu })
         };
         let playing = self.speech.sample.is_some() || self.speech.lookup.is_some();
         let label = if playing { tr!("Stop") } else { tr!("Try") };
@@ -209,16 +232,8 @@ impl SettingsView {
         let config = &self.config.voice;
         let language = self.speech_language();
         if reply_engine(config) == ReplyEngine::System && !config.speech_voice.trim().is_empty() {
-            match sample::Lookup::begin(config, language) {
-                Ok(lookup) => {
-                    self.speech.lookup = Some(lookup);
-                    self.speech.refused = None;
-                    self.speech.asked.set(false);
-                    self.speech_read(cx);
-                    cx.notify();
-                }
-                Err(why) => self.speech_result(Err(why), cx),
-            }
+            let request = sample::Lookup::begin(config, language);
+            self.speech_scan(request, cx);
             return;
         }
         if reply_engine(config) == ReplyEngine::System && self.speech.voices.borrow().is_some() {
@@ -227,6 +242,28 @@ impl SettingsView {
         }
         let result = sample::play_config(config, &language, None);
         self.speech_result(result, cx);
+    }
+
+    fn speech_audition(&mut self, id: String, cx: &mut Context<Self>) {
+        if reply_engine(&self.config.voice) != ReplyEngine::System {
+            return;
+        }
+        self.speech_stop(cx);
+        let lookup = sample::Lookup::audition(&self.config.voice, self.speech_language(), id);
+        self.speech_scan(lookup, cx);
+    }
+
+    fn speech_scan(&mut self, request: Result<sample::Lookup, Wrong>, cx: &mut Context<Self>) {
+        match request {
+            Ok(lookup) => {
+                self.speech.lookup = Some(lookup);
+                self.speech.refused = None;
+                self.speech.asked.set(false);
+                self.speech_read(cx);
+                cx.notify();
+            }
+            Err(why) => self.speech_result(Err(why), cx),
+        }
     }
 
     fn speech_result(&mut self, result: Result<Sample, Wrong>, cx: &mut Context<Self>) {

@@ -169,6 +169,11 @@ pub fn resolve(folder: &Path, raw: &str) -> Result<FileRef, Why> {
         return Err(Why::Outside);
     }
     let inside = real.strip_prefix(folder).map_err(|_| Why::Outside)?;
+    // The preview stores the resolved name as text. A lossy conversion
+    // would let two distinct link destinations share one approval.
+    if inside.to_str().is_none() {
+        return Err(Why::NotAPath);
+    }
     if let Some(why) = named_out(inside) {
         return Err(why);
     }

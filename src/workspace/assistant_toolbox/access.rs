@@ -50,7 +50,7 @@ fn folder() -> std::path::PathBuf {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Policy {
+pub(in crate::workspace) struct Policy {
     pub(super) keys: BTreeSet<String>,
     revision: u64,
 }
@@ -98,23 +98,27 @@ fn load(root: &Path, id: &str) -> Result<Policy, ()> {
     Ok(Policy { keys, revision })
 }
 
-pub(super) fn blocked(id: &str) -> Result<Policy, ()> {
+pub(in crate::workspace) fn blocked(id: &str) -> Result<Policy, ()> {
     load(&folder(), id)
 }
 
 // Apply the ceiling after resolving the assistant, before normal project defaults.
 // The last Cursio scope wins. Never edit adapter arguments or a quoted separator.
-fn restrict_line(policy: Result<Policy, ()>, mut line: String) -> Option<String> {
+fn restrict_line(policy: Result<Policy, ()>, line: String) -> Option<String> {
     if policy.is_ok_and(|policy| !policy.keys.contains(NO_LAUNCH_TOOLS)) {
         return Some(line);
     }
+    insert_option(line, " --tools none")
+}
+
+fn insert_option(mut line: String, option: &str) -> Option<String> {
     crate::agents::acp_command_of(&line)?;
     let mut rest = line.as_str();
     loop {
         let (word, quoted, tail) = crate::agents::first_word(rest)?;
         if !quoted && word == "--" {
             let at = line.len() - rest.len();
-            line.insert_str(at, " --tools none");
+            line.insert_str(at, option);
             return Some(line);
         }
         rest = tail;
@@ -125,16 +129,48 @@ pub(crate) fn launch(id: &str, line: String) -> Option<String> {
     restrict_line(blocked(id), line)
 }
 
-pub(crate) fn resume(id: &str, past: &crate::sessions::Past, line: Option<String>) -> Option<Option<String>> {
+/// A queued worker cannot change its launch scope after ACP has started.
+/// Even a reset followed by another block invalidates the old decision.
+pub(super) fn worker(id: &str, line: String) -> Option<(String, Policy)> {
+    let policy = blocked(id).ok()?;
+    let line = restrict_line(Ok(policy.clone()), line)?;
+    Some((line, policy))
+}
+
+pub(crate) fn resume(id: &str, model: Option<&str>, past: &crate::sessions::Past, line: Option<String>) -> Option<Option<String>> {
     let policy = blocked(id);
-    if policy.as_ref().is_ok_and(|policy| !policy.keys.contains(NO_LAUNCH_TOOLS)) {
+    if model.is_none() && policy.as_ref().is_ok_and(|policy| !policy.keys.contains(NO_LAUNCH_TOOLS)) {
         return Some(line);
     }
-    restrict_line(policy, line.or_else(|| past.product.resume_as_chat(&past.id))?).map(Some)
+    let line = line.or_else(|| past.product.resume_as_chat(&past.id))?;
+    resume_line(policy, model, line).map(Some)
+}
+
+fn resume_line(policy: Result<Policy, ()>, model: Option<&str>, mut line: String) -> Option<String> {
+    if let Some(model) = model {
+        if !super::super::assistant_models::usable(model) {
+            return None;
+        }
+        line = insert_option(line, &format!(" --model {}", crate::agents::quoted(model)))?;
+    }
+    restrict_line(policy, line)
 }
 
 pub(crate) fn permits(id: &str, key: &str) -> bool {
-    valid(key) && blocked(id).is_ok_and(|policy| !policy.keys.contains(key))
+    valid(key) && blocked(id).is_ok_and(|policy| !denied(&policy, key))
+}
+
+// Some adapters advertise a pair but ask with a flattened name (or vice
+// versa). An ambiguous wire spelling cannot prove the call is a different tool.
+pub(super) fn denied(policy: &Policy, key: &str) -> bool {
+    if policy.keys.contains(key) {
+        return true;
+    }
+    let flat = |pair: &str| pair.split_once(" · ").map(|(server, name)| format!("mcp__{server}_{name}"));
+    if let Some(wire) = flat(key) {
+        return policy.keys.contains(&wire);
+    }
+    key.starts_with("mcp__") && policy.keys.iter().any(|pair| flat(pair).as_deref() == Some(key))
 }
 
 // None is the separately confirmed reset. No operation creates a grant.
@@ -184,6 +220,21 @@ pub(super) fn apply(id: &str, expected: &Policy, key: Option<&str>, current: imp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resuming_an_explicit_model_preserves_confinement_and_adapter_options() {
+        let start = r#"cursio acp --resume local-94 --mode review -- driver --model local --tools extra"#;
+        let mut policy = Policy::default();
+        policy.keys.insert(NO_LAUNCH_TOOLS.into());
+        let again = |model| resume_line(Ok(policy.clone()), model, start.into());
+        for model in ["cloud/pro-8", "alternate:compact", "cloud/pro-8"] {
+            let line = again(Some(model)).unwrap();
+            assert_eq!(line, start.replace(" -- driver", &format!(" --model {model} --tools none -- driver")));
+        }
+        assert_eq!(resume_line(Ok(Policy::default()), None, start.into()).as_deref(), Some(start));
+        assert!(again(Some("provider\n--tools all")).is_none());
+        assert!(resume_line(Ok(policy), Some("m"), "cursio acp --name '--'".into()).is_none());
+    }
 
     #[test]
     fn launch_cap_survives_reload_and_reset_restores_the_original_adapter() {
@@ -269,6 +320,22 @@ mod tests {
         assert!(change(&root, "a", &key, true).is_err());
         assert!(load(&root, "a").unwrap().keys.is_empty());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn ambiguous_wire_names_cannot_escape_a_server_block() {
+        let wire = tool("mcp__atlas_map_lookup").unwrap();
+        let pairs = [tool("Tool: atlas/map_lookup").unwrap(), tool("mcp__atlas_map__lookup").unwrap()];
+        let mut policy = Policy::default();
+        for pair in &pairs {
+            policy.keys.insert(pair.clone());
+            assert!(denied(&policy, &wire));
+            assert!(!denied(&policy, "other · lookup"));
+            policy.keys.clear();
+        }
+        policy.keys.insert(wire);
+        assert!(pairs.iter().all(|pair| denied(&policy, pair)));
+        assert!(!denied(&Policy::default(), &pairs[0]));
     }
 
     #[test]

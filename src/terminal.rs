@@ -565,6 +565,8 @@ pub struct Terminal {
     /// Whose work the pane is, where the window knows it before the Thread is made (an assistant and the Project it works in): the Thread keeps its words under keys that carry it
     /// (`ChatView::current_draft_keys`), so that a pane that is given the number of this one after a restart does not find them.
     draft_scope: Option<String>,
+    /// Set only by delegation. A native session id alone cannot establish task ownership.
+    pub(crate) assistant_worker: Option<crate::assistant_tasks::id::OperationId>,
     /// Session ids known to assistants when this Thread opened, including retired bindings.
     /// The provider may announce its id after the first frame.
     assistant_sessions: std::collections::HashSet<String>,
@@ -979,6 +981,7 @@ impl Terminal {
             ran: None,
             resumed_from: None,
             draft_scope: None,
+            assistant_worker: None,
             assistant_sessions: Default::default(),
             assistant_store_unavailable: false,
             chat_command: None,

@@ -7,7 +7,7 @@
 //!
 //! WHAT A PICK WRITES is the value of one of four entries and nothing else: the agent's own choice (no model, so the agent picks), a model that it listed, the model that is set and that the agent does
 //! not list (it stays in the list, lit, so that it can be seen and taken out, as the page of an agent keeps a word that is set and not offered: `agent_page::starts`), and the words that were typed, as the
-//! id to use. An id that was typed or saved is never rewritten, cut or dropped on its way: a model that no list has is as good a choice as one that a list has.
+//! id to use. A live list takes precedence over saved or typed ids.
 
 use crate::chat_options::{ModelRow, providers};
 use crate::chat_ui::model_search::{self, Line};
@@ -54,6 +54,16 @@ pub(super) struct Offer {
 }
 
 impl Offer {
+    /// A saved list is only a hint. Preserve a withdrawn id on the form,
+    /// but do not offer it as a new choice after a live refusal.
+    pub(super) fn available(mut self, agent: &str) -> Self {
+        self.rows.retain(|row| match &row.entry {
+            Entry::Kept { value } | Entry::Typed { value } => offered(agent, value),
+            Entry::Own | Entry::Listed { .. } => true,
+        });
+        self
+    }
+
     /// The row that is lit: where the keys begin when the list opens.
     pub(super) fn lit_at(&self) -> Option<usize> {
         self.rows.iter().position(|row| row.lit)
@@ -80,6 +90,17 @@ fn row_of(value: &str, title: &str, current: bool) -> ModelRow {
     ModelRow { value: value.to_string(), title: title.to_string(), tip: None, thinks: false, group: String::new(), current }
 }
 
+/// A selection has to survive both the saved seat and the launch parser unchanged.
+/// In particular, never turn a provider-supplied option into an ACP flag.
+pub(in crate::workspace) fn usable(id: &str) -> bool {
+    !id.starts_with('-') && !id.contains(" -- ")
+        && crate::assistants::names::line(id, "model", false).is_ok_and(|saved| saved == id)
+}
+
+pub(super) fn offered(agent: &str, model: &str) -> bool {
+    model.is_empty() || (usable(model) && crate::small_jobs::is_listed(agent, model) != Some(false))
+}
+
 /// The list for `query`, where `set` is the model that stands now (the empty word is the agent's own choice).
 ///
 /// With nothing typed the agent's own choice stands first, then the models; the model that is set stays among them, lit, where the agent does not list it. A word typed narrows the models as the
@@ -89,13 +110,13 @@ pub(super) fn offer(source: &Source<'_>, set: &str, query: &str) -> Offer {
     let set = set.trim();
     let typed = query.trim();
     let mut seen = std::collections::HashSet::new();
-    let kept = !set.is_empty() && !source.listed.iter().any(|(value, _)| value == set);
+    let kept = usable(set) && !source.listed.iter().any(|(value, _)| value == set);
     let mut models: Vec<ModelRow> = Vec::with_capacity(source.listed.len() + 1);
     if kept {
         models.push(row_of(set, set, true));
     }
     for (value, name) in source.listed {
-        if value.trim().is_empty() || !seen.insert(value) {
+        if !usable(value) || !seen.insert(value) {
             continue;
         }
         let title = if name.trim().is_empty() { value } else { name };
@@ -123,7 +144,7 @@ pub(super) fn offer(source: &Source<'_>, set: &str, query: &str) -> Offer {
             _ => {}
         }
     }
-    if !typed.is_empty() && !models.iter().any(|row| row.value == typed) {
+    if usable(typed) && !models.iter().any(|row| row.value == typed) {
         rows.push(Row { heading: None, entry: Entry::Typed { value: typed.to_string() }, lit: false });
     }
     let mut notes = Vec::new();
@@ -152,6 +173,18 @@ mod tests {
 
     fn source<'a>(name: &'a str, models: &'a [(String, String)]) -> Source<'a> {
         Source { name, listed: models, ago: None }
+    }
+
+    #[test]
+    fn provider_options_must_round_trip_through_the_seat() {
+        let options = listed(&[("local/v4", "A"), ("--mode", "B"), ("other\r--tools", "C"), (" alias ", "D")]);
+        let card = source("service", &options);
+        for invalid in ["--mode", "a -- b", "other\r--tools"] {
+            assert!(!usable(invalid));
+            assert!(!values(&offer(&card, invalid, invalid)).contains(&invalid));
+        }
+        assert_eq!(values(&offer(&card, "", "")), ["", "local/v4"]);
+        assert!(values(&offer(&card, "", "custom/v5")).contains(&"custom/v5"));
     }
 
     #[test]

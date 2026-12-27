@@ -122,6 +122,7 @@ pub(super) struct Follow {
 /// One update that runs in place (`agent_update_run.rs`): the agent whose card has this key, the version the row showed when `Update` was pressed, and how it stands.
 /// The run is a task that is dropped with the entry; what is said of a run that is over lasts until the row is seen (`Failed`, `NeedsTerminal`) or for a few moments (`Done`).
 pub(super) struct Run {
+    request: std::sync::Arc<()>,
     attempt: Attempt,
     launcher: Vec<String>,
     pub(super) key: &'static str,
@@ -447,6 +448,9 @@ impl Workspace {
         state.begin();
         let (way, dirs, asked) = (self.update.way.clone().with_line(self.agent_thread_line(vendor)), self.update.places(), before);
         let attempt = Attempt::of(&self.update.record, key);
+        let way = way.with_measurement(attempt.file.clone());
+        let request = std::sync::Arc::new(());
+        let reply = request.clone();
         let target = attempt.offered.clone();
         let launcher = way.line().to_vec();
         let task = cx.spawn(async move |this, cx| {
@@ -457,9 +461,9 @@ impl Workspace {
                     None => run::in_place(&way, vendor, line, &dirs, asked.as_deref()),
                 }
             }).await;
-            let _ = this.update(cx, |this, cx| this.agent_update_ran(key, came, cx));
+            let _ = this.update(cx, |this, cx| this.agent_update_ran(key, &reply, came, cx));
         });
-        self.update.runs.push(Run { attempt, launcher, key, state, seen: false, task: Some(task), settle: None, asked_in: Vec::new() });
+        self.update.runs.push(Run { request, attempt, launcher, key, state, seen: false, task: Some(task), settle: None, asked_in: Vec::new() });
         self.agent_update_told(cx);
         cx.notify();
         true
@@ -467,10 +471,10 @@ impl Workspace {
 
     /// The line ended (or was ended) and the version was read again: the row says what it came to. A version that is another one is also what the window keeps from
     /// now on (the row, and the file of the check, so that a start does not show an update that was made); what the end came to is one of the notices too.
-    fn agent_update_ran(&mut self, key: &'static str, came: run::State, cx: &mut Context<Self>) {
+    fn agent_update_ran(&mut self, key: &'static str, request: &std::sync::Arc<()>, came: run::State, cx: &mut Context<Self>) {
         let Some(at) = self.update.runs.iter().position(|run| run.key == key) else { return };
         let run = &self.update.runs[at];
-        if !run.state.is_running() {
+        if !std::sync::Arc::ptr_eq(&run.request, request) || !run.state.is_running() {
             return;
         }
         let came = match came {
@@ -478,7 +482,10 @@ impl Workspace {
             other => other,
         };
         if !self.agent_launcher_matches(key, &run.launcher)
-            || matches!(&came, run::State::Done { now } if !run.attempt.accepts(&self.update.record, key, now))
+            || match &came {
+                run::State::Done { now } => !run.attempt.accepts(&self.update.record, key, now),
+                _ => run.attempt != Attempt::of(&self.update.record, key),
+            }
         {
             let stale = self.update.runs.remove(at);
             for pane in stale.asked_in {
@@ -508,10 +515,11 @@ impl Workspace {
             run::State::Done { now } => {
                 self.agent_update_took(key, now, cx);
                 self.agent_update_noted(key, &Ending::Took { now: now.clone() }, cx);
+                let request = request.clone();
                 let moments = self.update.done_shown;
                 self.update.runs[at].settle = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(moments).await;
-                    let _ = this.update(cx, |this, cx| this.agent_update_settled(key, cx));
+                    let _ = this.update(cx, |this, cx| this.agent_update_settled(key, &request, cx));
                 }));
             }
             _ => self.agent_update_run_noted(key, &came, cx),
@@ -527,6 +535,11 @@ impl Workspace {
                 words.push_str(tr!("Open sessions keep the old version until they restart."));
             }
             self.agent_update_says(pane, key, result, cx);
+        }
+        // A failed command may still have replaced the file. Refresh its
+        // measurement so Retry cannot keep submitting the old pathname.
+        if current && matches!(came, run::State::Failed { .. }) {
+            self.update_reread(cx);
         }
         // A refresh can replace an offer without touching an active task.
         // Discard the old failure only after its requesting Threads were told.
@@ -639,8 +652,8 @@ impl Workspace {
     }
 
     /// The moments that `Done` is said for are over: the row is made again from the record, where an agent that is on the newest is no row, and a list with no row left is put away.
-    fn agent_update_settled(&mut self, key: &'static str, cx: &mut Context<Self>) {
-        let Some(at) = self.update.runs.iter().position(|run| run.key == key && matches!(run.state, run::State::Done { .. })) else { return };
+    fn agent_update_settled(&mut self, key: &'static str, request: &std::sync::Arc<()>, cx: &mut Context<Self>) {
+        let Some(at) = self.update.runs.iter().position(|run| run.key == key && std::sync::Arc::ptr_eq(&run.request, request) && matches!(run.state, run::State::Done { .. })) else { return };
         self.update.runs.remove(at);
         self.update_reread(cx);
         let record = self.update.record.clone();

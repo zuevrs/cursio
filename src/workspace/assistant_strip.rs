@@ -7,7 +7,7 @@
 //! `Install it`) in the ink of a warning, and a press does that thing.
 //!
 //! WHEN IT IS THERE: in every window of this Mac, never in the window of another Computer (the assistants are this Mac's). With none made it is the heading alone, the word and the plus that makes the first
-//! one, so that the way in is where the person looks for it and no room is kept for rows that are not there. With some it has at most `MOST` rows, waiting first, then unread, in name order within each group; the others are behind one line
+//! one, so that the way in is where the person looks for it and no room is kept for rows that are not there. Groups expand in place, keeping questions and active owners visible. The compact ungrouped list has one overflow line
 //! that opens the list. The section is as tall as what is drawn in it (`height`). No other place of the sidebar draws the assistants again.
 
 use super::assistants::{look_of, next_words};
@@ -59,7 +59,6 @@ use conversations::RECENT;
 mod group_menu;
 mod groups;
 mod priority;
-use priority::visible_rows;
 
 fn can_begin(pulse: Pulse) -> bool {
     !matches!(pulse, Pulse::Working | Pulse::Waiting)
@@ -82,11 +81,27 @@ impl Workspace {
         }
         let front = self.assistant_in_front(cx);
         let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
-        let mut drawn = height(lines.len(), self.assistants_can_be_made());
+        let mut drawn = TOP + HEAD + AFTER;
         let mut reveal: Option<(String, usize)> = None;
-        let (ordered, hidden) = self.assistant_strip_order(lines, cx);
-        for (line, group) in ordered {
-            let current = front.as_ref() == Some(&line.id);
+        let groups = std::rc::Rc::new(group_menu::snapshot());
+        let input: Vec<_> = lines.iter().map(|line| (line.id.as_str(), line.pulse)).collect();
+        let selected = lines.iter().position(|line| front.as_ref() == Some(&line.id));
+        let (ordered, hidden) = priority::tree(&groups, &input, selected);
+        let active = std::rc::Rc::new(
+            input.iter().map(|&(id, _)| id.to_owned()).collect::<std::collections::BTreeSet<_>>(),
+        );
+        for entry in ordered {
+            let index = match entry {
+                priority::Row::Header(n, depth, counts) => {
+                    rows.push(self.group_header(groups.clone(), active.clone(), n, depth, counts, cx));
+                    drawn += LINE;
+                    continue;
+                }
+                priority::Row::Member(index) => index,
+            };
+            let line = &lines[index];
+            drawn += ROW;
+            let current = selected == Some(index);
             let mut children = Vec::new();
             let (extra, selected) = self.branch_rows(line, &mut children, live_row, cx);
             drawn += extra;
@@ -97,10 +112,11 @@ impl Workspace {
             if picked {
                 reveal = Some((line.id.as_str().to_owned(), rows.len()));
             }
-            rows.push(self.assistant_row(line, group, picked, cx));
+            rows.push(self.assistant_row(line, groups.group(line.id.as_str()), picked, cx));
             rows.extend(children);
         }
         if let Some(pulse) = hidden {
+            drawn += LINE;
             rows.push(self.assistant_more_row(lines.len(), pulse, cx));
         }
         let branches = &self.assistants.branches;
@@ -135,16 +151,54 @@ impl Workspace {
         Some(probe::named(strip, || "side-assistants".to_string()).into_any_element())
     }
 
-    fn assistant_strip_order<'a>(&self, lines: &'a [Line], cx: &gpui_kit::App) -> (Vec<(&'a Line, Option<u64>)>, Option<Pulse>) {
-        let front = self.assistant_in_front(cx);
-        let groups = group_menu::snapshot();
-        let mut ordered: Vec<_> = lines.iter().collect();
-        ordered.sort_by_key(|line| groups.group(line.id.as_str()).unwrap_or(u64::MAX));
-        let selected = ordered.iter().position(|line| front.as_ref() == Some(&line.id));
-        let (mut visible, hidden) = visible_rows(ordered.iter().map(|line| line.pulse), selected);
-        // Choose by urgency first. Once visible, keep teammates together below unanswered questions.
-        priority::group_rows(&mut visible, |i| (ordered[i].pulse, groups.group(ordered[i].id.as_str())));
-        (visible.into_iter().map(|index| (ordered[index], groups.group(ordered[index].id.as_str()))).collect(), hidden)
+    fn group_header(
+        &self,
+        groups: std::rc::Rc<groups::Groups>,
+        active: std::rc::Rc<std::collections::BTreeSet<String>>,
+        n: u64,
+        depth: usize,
+        counts: [usize; 5],
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let key = format!("assistant-folder-{n}");
+        let closed = groups.closed(n);
+        let icon = if closed { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN };
+        let action = if closed { tr!("Expand") } else { tr!("Show less") };
+        let mut details = vec![action.to_string()];
+        let mut row = div()
+            .id(SharedString::from(key.clone()))
+            .w_full()
+            .flex_none()
+            .h(px(LINE))
+            .flex()
+            .items_center()
+            .pl(px(design::SM * (1 + depth.min(4)) as f32)).pr(px(design::SM))
+            .shaped(Form::Control)
+            .cursor_pointer()
+            .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
+            .child(glyph(icon, controls::ICON_SMALL, theme.text_faint))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text)
+                .child(SharedString::from(groups.title(n, tr!("Group")))));
+        for (pulse, count) in priority::STATES.into_iter().zip(counts) {
+            if count > 0 && pulse != Pulse::Quiet {
+                let state = crate::activity::state_word(look_of(pulse).state());
+                details.push(format!("{state} · {count}"));
+                let badge = div().flex_none().flex().items_center().text_size(px(WORDS)).text_color(theme.text)
+                    .child(self.assistant_mark(pulse, &key))
+                    .child(SharedString::from(count.to_string()));
+                row = row.child(probe::named(badge, || format!("{key}-{pulse:?}-{count}").to_lowercase()));
+            }
+        }
+        let row = row.tooltip(widgets::tip_with(groups.path(n, tr!("Group")), details.join(" · "), theme));
+        let row = row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.toggle_assistant_group(&groups, n, &active, cx);
+        }));
+        let handle = self.assistants.stop_of(&key, cx);
+        let row = controls::key_stop(row, &handle, key.clone(), &theme);
+        let row = probe::named(row, || format!("{key}-{}", if closed { "closed" } else { "open" }));
+        probe::named(row, move || key).into_any_element()
     }
 
     /// The heading: its word at the left and, at the right, the plus that opens the sheet that makes an assistant, over the plus (`open_assistant_sheet_at`). Nothing is made until the sheet is saved.
@@ -379,7 +433,12 @@ impl Workspace {
     }
 
     pub(super) fn begin_conversation(&mut self, pane: PaneId, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.strip_thread(id, cx) != Some(pane) {
+        // A pending pane has a composer but no parent binding for a sibling.
+        // Recheck the focused owner even if the menu was opened before a retry.
+        if self.strip_thread(id, cx) != Some(pane)
+            || !self.tie_of_pane(pane, &self.assistants.store.read(), cx)
+                .is_some_and(|tie| &tie.assistant == id && tie.binding.is_some())
+        {
             self.say_here(tr!("Wait until the assistant is idle and try again.").to_string(), true, cx);
             return;
         }
@@ -391,6 +450,7 @@ impl Workspace {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let (organize, source) = (this.clone(), id.clone());
         let current = self.strip_thread(&id, cx);
+        let parent = current.and_then(|pane| self.space_tie(pane, cx)).and_then(|tie| tie.binding);
         let popup = crate::controls::build_menu(window, cx, Some(240.0), move |menu, _, _| {
             let (notes, notes_id) = (this.clone(), id.clone());
             let (edit, like, put) = (this.clone(), this.clone(), this.clone());
@@ -411,15 +471,21 @@ impl Workspace {
                     }).ok();
                 }));
                 let (owner, assistant) = (this.clone(), id.clone());
+                let parent = parent.clone();
+                let ready = parent.is_some();
                 menu.item(
                     crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(assets::CHAT), ..Default::default() };
-                        probe::named(controls::menu_line(tr!("New Thread"), look, true, theme), || "assistant-menu-new-thread".to_string())
+                        probe::named(controls::menu_line(tr!("New Thread"), look, ready, theme), || "assistant-menu-new-thread".to_string())
                     })
+                    .disabled(!ready)
                     .on_click(move |_, window, cx| {
                         owner.update(cx, |this, cx| {
                             this.close_tab_menu(window, cx);
-                            // The focused pane or its activity can change while the menu is up.
+                            // A retry can rebind the same pane while the menu is up.
+                            if parent.is_none() || this.space_tie(pane, cx).and_then(|tie| tie.binding) != parent {
+                                return this.notice_error(tr!("Search assistants again"), cx);
+                            }
                             this.begin_conversation(pane, &assistant, window, cx);
                         })
                         .ok();
@@ -551,6 +617,7 @@ impl LiveThread {
 type LiveRow<'a> = dyn FnMut(LiveThread, &mut Context<Workspace>) -> Option<(gpui_kit::AnyElement, f32)> + 'a;
 
 struct Item {
+    number: Option<usize>,
     pinned: bool,
     visible: bool,
     live: Option<PaneId>,
@@ -714,6 +781,11 @@ impl Workspace {
             && &owner.assistant == id && &owner.project == project
             && let Some(place) = self.tab_of_pane(pane)
         {
+            if let Some(binding) = owner.binding {
+                // A just-committed pane must also become the restart destination.
+                // Keep this a pane visit even if the saved row is still loading.
+                self.assistant_visited(id, &binding, cx);
+            }
             self.select_tab_at(place, window, cx);
             self.space_conversation(pane, id, cx);
             self.focus_pane(pane, window, cx);
@@ -747,7 +819,7 @@ impl Workspace {
         let home = self.assistant_in_front(cx).as_ref() == Some(&line.id)
             && focused.and_then(|id| self.panes.get(&id)?.chat.as_ref()).is_some_and(|chat| chat.read(cx).space_is_up());
         let mut rows = vec![Item {
-            pinned: false, visible: open, live: None, key: "home".into(), title: tr!("Home").to_string(), detail: String::new(),
+            number: None, pinned: false, visible: open, live: None, key: "home".into(), title: tr!("Home").to_string(), detail: String::new(),
             selected: home, unread: false, action: Action::Home,
         }];
         let now = crate::sessions::wall_now();
@@ -769,7 +841,7 @@ impl Workspace {
             if owner.assistant != line.id || owner.binding.is_some() { continue }
             let Some(held) = self.panes.get(&pane) else { continue };
             threads.push(Item {
-                pinned: false, visible: true, live: Some(pane), key: format!("pending-{pane}"),
+                number: None, pinned: false, visible: true, live: Some(pane), key: format!("pending-{pane}"),
                 title: held.terminal.read(cx).chat().and_then(|chat| chat.title.as_deref())
                     .map(str::trim).filter(|title| !title.is_empty()).unwrap_or(tr!("New Thread")).to_owned(),
                 detail: String::new(),
@@ -830,12 +902,22 @@ impl Workspace {
                 };
             }
             threads.push(Item {
-                pinned: self.thread_pinned(&mark), visible: true, live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
+                number: None, pinned: self.thread_pinned(&mark), visible: true, live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
                 key: binding.id.as_str().to_owned(), title, detail,
                 selected: !home && live.is_some_and(|(id, _)| Some(*id) == focused),
                 unread: live.is_some_and(|(_, pane)| pane.attention),
                 action: Action::Thread(binding.project.clone(), binding.id.as_str().to_owned()),
             });
+        }
+        // Count before folding, otherwise scrolling or closing the branch
+        // changes which of two identically named drafts a number refers to.
+        if !searching {
+            let mut numbers = crate::assistant_space::messages::sibling_numbers(threads.iter().map(|item| {
+                (item.key.as_str(), item.title.as_str())
+            }));
+            for item in &mut threads {
+                item.number = numbers.remove(&item.key);
+            }
         }
         let all = searching || state.all.contains(line.id.as_str());
         let indices = if searching {
@@ -873,7 +955,7 @@ impl Workspace {
         }
         if open && overflow && !searching {
             rows.push(Item {
-                pinned: false, visible: true, live: None, key: "more".into(), title: if all { tr!("Show less") } else { tr!("Show all") }.to_string(),
+                number: None, pinned: false, visible: true, live: None, key: "more".into(), title: if all { tr!("Show less") } else { tr!("Show all") }.to_string(),
                 detail: String::new(), selected: false, unread, action: Action::More,
             });
         }
@@ -889,6 +971,10 @@ impl Workspace {
         let items = self.thread_items(line, cx);
         for item in items {
             let id = line.id.clone();
+            let title = match item.number {
+                Some(number) => crate::assistant_space::messages::numbered_title(number, &item.title),
+                None => item.title.clone(),
+            };
             let native = match (&item.action, item.live) {
                 (Action::Thread(project, _), Some(pane)) | (Action::Pending(project, _), Some(pane)) => {
                     let binding = match &item.action {
@@ -897,7 +983,7 @@ impl Workspace {
                     };
                     let tab = live_row(LiveThread {
                         pane, assistant: id.clone(), project: project.clone(), binding,
-                        visible: item.visible, selected: item.selected, title: item.title.clone(),
+                        visible: item.visible, selected: item.selected, title: title.clone(),
                     }, cx);
                     // A split, pin or stale claim still has its original project controls.
                     if tab.is_none() && !(item.visible
@@ -960,8 +1046,8 @@ impl Workspace {
                 .shaped(Form::Control).cursor_pointer()
                 .map(|row| if item.selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
                 .child(div().w(px(MARK)).flex_none().flex().justify_center().children(item.unread.then(|| widgets::dot(theme.accent, DOT))))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(NAME)).text_color(theme.text).child(SharedString::from(item.title.clone())))
-                .tooltip(widgets::tip_with(item.title.clone(), hint, theme))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(NAME)).text_color(theme.text).child(SharedString::from(title.clone())))
+                .tooltip(widgets::tip_with(title, hint, theme))
                 .child(div().max_w(px(68.0)).truncate().text_size(px(WORDS)).text_color(theme.text_dim).child(SharedString::from(item.detail)))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     cx.stop_propagation();

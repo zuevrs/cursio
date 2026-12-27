@@ -174,3 +174,127 @@ fn one_delayed_poll_adopts_once_and_its_replay_cannot_cut_the_next_assistant() {
     assert_eq!(m.onsets(), 1);
     assert!(m.sent.is_none());
 }
+
+#[test]
+fn changing_inputs_retires_old_levels_without_rebuilding_speakers_mid_reply() {
+    let now = Instant::now();
+    let mut m = listening(now);
+    let voice = reply(&mut m, now);
+    let watch = m.watching().unwrap();
+    let route = |route| Input::Sound(Sound { route, processing: Processing::On, watch: true });
+    assert_eq!(m.step(route(Route::Headphones), now), vec![Effect::Unwatch(watch)]);
+    assert!(m.step(route(Route::Speakers), now).is_empty());
+    assert!(m.step(Input::Interruption(watch), now).is_empty());
+    assert!(m.step(Input::Tick, now).is_empty());
+    assert_eq!(m.talk.as_ref().map(|t| t.id), Some(voice));
+    assert!(m.watching().is_none());
+    assert_eq!(m.cut_in(), super::super::barge::CutIn::Held(Limit::NoWatch));
+    m.step(Input::Spoke { speech: voice, how: Spoke::Finished }, now);
+    let next = now + m.cfg.timing.after_speech;
+    m.step(Input::Tick, next);
+    assert!(m.open_capture().is_some());
+    reply(&mut m, next);
+    assert_ne!(m.watching().unwrap(), watch);
+}
+
+#[test]
+fn a_final_reply_after_playback_uses_the_conversation_window_but_a_partial_can_continue() {
+    let now = Instant::now();
+    let mut m = listening(now);
+    let speech = reply(&mut m, now);
+    m.step(Input::Spoke { speech, how: Spoke::Finished }, now);
+    let at = now + m.cfg.timing.after_speech;
+    m.step(Input::Tick, at);
+    let capture = m.open_capture().unwrap();
+    let words = "−17";
+    m.step(Input::Heard { capture, heard: Heard::Words(words.into()) }, at);
+    let quiet = at + Duration::from_millis(700);
+    assert!(m.step(Input::Tick, quiet).is_empty());
+    assert_eq!(m.phase(), Phase::Listening);
+    m.step(Input::Heard { capture, heard: Heard::Said(words.into()) }, quiet);
+    let by = at + Duration::from_millis(850);
+    let fx = m.step(Input::Tick, by);
+    assert!(fx.iter().any(|e| matches!(e, Effect::Submit { text, .. } if text == words)), "{fx:?}");
+    assert!(m.step(Input::Tick, by + m.cfg.timing.grace).is_empty());
+}
+
+#[test]
+fn a_playback_fragment_cannot_become_the_prefix_of_a_continued_instruction() {
+    let now = Instant::now();
+    let mut m = listening(now);
+    reply(&mut m, now);
+    let watch = m.watching().unwrap();
+    m.step(Input::Interruption(watch), now);
+    let capture = m.open_capture().unwrap();
+    let fragment = m.spoken.as_ref().unwrap().text.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
+    let at = now + Duration::from_secs(1);
+    let fx = m.step(Input::Heard { capture, heard: Heard::Said(fragment) }, at);
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Open { .. })));
+    let late = at + m.cfg.timing.echo_window + m.cfg.timing.grace;
+    let fx = m.step(Input::Tick, late);
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Submit { .. } | Effect::Press { .. })));
+    assert!(m.sent.is_none());
+    m.step(Input::Tick, late);
+    assert_ne!(m.open_capture().unwrap(), capture);
+}
+
+#[test]
+fn a_retracted_offer_allows_one_new_capture_but_cannot_retry_a_failed_input() {
+    let now = Instant::now();
+    let mut m = listening(now);
+    reply(&mut m, now);
+    let watch = m.watching().unwrap();
+    m.step(Input::Interruption(watch), now);
+    let capture = m.open_capture().unwrap();
+    let why = Trouble::NoSpeech.words().unwrap();
+    m.step(Input::OpenFailed { capture, why: why.clone() }, now);
+    let at = now + m.cfg.timing.after_cut;
+    m.step(Input::Tick, at);
+    let next = m.open_capture().unwrap();
+    assert_ne!(next, capture);
+    m.step(Input::OpenFailed { capture: next, why }, at);
+    m.step(Input::Tick, at + m.cfg.timing.grace);
+    assert!(!m.armed);
+    assert!(m.open_capture().is_none());
+}
+
+#[test]
+fn a_local_partial_needs_measured_quiet_and_a_final_before_delivery() {
+    for continues in [true, false] {
+        let start = Instant::now();
+        let mut m = listening(start);
+        let speech = reply(&mut m, start);
+        m.step(Input::Spoke { speech, how: Spoke::Finished }, start);
+        let at = start + m.cfg.timing.after_speech;
+        m.step(Input::Tick, at);
+        let capture = m.open_capture().unwrap();
+        let frame = Duration::from_millis(60);
+        let mut now = at;
+        let mut levels = |m: &mut Machine, sound: &[f32]| {
+            for &level in sound {
+                now += frame;
+                m.step(Input::Heard { capture, heard: Heard::Level(level) }, now);
+            }
+            now
+        };
+        let burst = [0.21, 0.53, 0.32, 0.17, 0.44];
+        let last = levels(&mut m, &burst);
+        m.step(Input::Heard { capture, heard: Heard::Words("Δx".into()) }, last);
+        levels(&mut m, &[0.012; 11]);
+        let by = levels(&mut m, if continues { &burst } else { &[0.014; 5] });
+        let fx = m.step(Input::Tick, by);
+        if continues {
+            assert!(fx.is_empty());
+            assert_eq!(m.phase(), Phase::Listening);
+        } else {
+            assert_eq!(m.phase(), Phase::Pending);
+            let deadline = by + m.snapshot(by).grace_left.unwrap();
+            assert!(deadline < last + m.cfg.timing.end_of_speech);
+            assert!(m.step(Input::Tick, deadline).contains(&Effect::Stop(capture)));
+            assert!(m.sent.is_none());
+            let corrected = "Δy";
+            let fx = m.step(Input::Heard { capture, heard: Heard::Said(corrected.into()) }, deadline);
+            assert!(fx.iter().any(|e| matches!(e, Effect::Submit { text, .. } if text == corrected)));
+        }
+    }
+}

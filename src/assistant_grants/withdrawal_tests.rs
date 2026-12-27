@@ -59,6 +59,35 @@ impl Later {
 }
 
 #[test]
+fn restart_clears_pending_and_approved_handoffs_from_the_previous_allowance() {
+    let rig = Rig::new("restart-reallow");
+    let door = rig.door("before");
+    let pending = offered(&rig, &door, "pending");
+    let approved = offered(&rig, &door, "approved");
+    say_yes(&rig, &door, &approved).unwrap();
+    // Reconfirming the same folder advances its allowance without
+    // changing the assistant's role, project list or withdrawal history.
+    let people = People::at(crate::assistants::file::place_in(&rig.world.top.join("people"))).with_clock(|| 2_000);
+    people.allow_folder(&rig.world.owner, rig.assistant().revision, &rig.world.root).unwrap();
+    let stores = later(&rig, || 3_000);
+    let next = stores.door(&rig, "after");
+    next.restore();
+    assert!(next.pending().is_empty());
+    for old in [&pending, &approved] {
+        assert!(matches!(next.grant_of(&old.operation).unwrap().state, State::Revoked { why: Why::Project, .. }));
+        assert_eq!(work(&rig, &old.operation).outcome, Some(Outcome::Withdrawn));
+        assert!(say_yes(&rig, &next, old).is_err());
+        assert!(next.start(&old.operation, &rig.here()).is_err());
+    }
+    let fresh = Wants::read(&rig, "retry").offer(&rig, &next).unwrap();
+    assert!(next.start(&fresh.operation, &rig.here()).is_err());
+    assert!(rig.agents.seen().is_empty());
+    say_yes(&rig, &next, &fresh).unwrap();
+    thread_of(next.start(&fresh.operation, &rig.here()));
+    assert_eq!(rig.agents.seen().len(), 1);
+}
+
+#[test]
 fn a_project_taken_back_and_allowed_again_gives_back_no_yes_that_was_given_before() {
     let rig = Rig::new("reallow-yes");
     let door = rig.door("run-a");

@@ -46,6 +46,7 @@ pub(super) struct Sounding {
     /// The levels that came together at `beat_at`: a microphone gives them in a beat, the last of them at its end, and they are read as such.
     beat: Vec<f32>,
     beat_at: Option<Instant>,
+    first: Option<Instant>,
     /// The last moment at which a person was taken to be speaking.
     seen: Option<Instant>,
 }
@@ -69,6 +70,7 @@ impl Sounding {
         self.talking.frames(&self.beat, at);
         self.beat.clear();
         if self.talking.speaking(at) {
+            self.first.get_or_insert(at);
             self.seen = Some(at);
         }
     }
@@ -113,14 +115,35 @@ impl Machine {
         let shared = self.attended && cap.lent_from.as_ref().is_some_and(|mark| {
             self.look.as_ref().is_some_and(|look| look.facts.lent_under.as_ref() == Some(mark) && !look.facts.awaits_tool)
         });
-        // Only a call that already spoke back may continue through room tone. Preserve the initial
-        // microphone check, and never let this exception follow a window grant or a pending task.
-        let answered = !self.attended && self.is_conversation() && self.sent.is_none() && self.held.is_none()
-            && self.spoken.as_ref().is_some_and(|speech| !speech.sample)
-            && cap.lent_from.is_none() && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none());
-        self.mode == Mode::HandsFree && (shared || answered) && self.can_listen() && self.edit.is_none() && self.kept.is_none()
+        self.mode == Mode::HandsFree && (shared || self.between_answers(cap)) && self.can_listen() && self.edit.is_none() && self.kept.is_none()
             && !cap.held && !cap.lent_moved && !cap.heard_without_tool && cap.before.is_empty() && cap.words.is_empty() && !cap.evidence.had_words()
             && (live || at.saturating_duration_since(cap.opened) < SETTLE)
+    }
+
+    // Only a call that already spoke back may continue through room tone. Preserve the initial
+    // microphone check, and never let this exception follow a window grant or a pending task.
+    pub(super) fn between_answers(&self, cap: &Cap) -> bool {
+        !self.attended && self.is_conversation() && self.sent.is_none() && self.held.is_none()
+            && self.spoken.as_ref().is_some_and(|speech| !speech.sample)
+            && cap.lent_from.is_none() && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none())
+    }
+
+    // A natural endpoint or a measured short burst followed by live
+    // quiet can finish an answer. Missing levels never prove a pause.
+    pub(super) fn settled_answer(&self, cap: &Cap, text: &str, now: Instant) -> bool {
+        if !self.between_answers(cap) || cap.lent_moved || cap.heard_without_tool || cap.crossed_handoff
+            || cap.held || !cap.before.is_empty() || self.playback_copy(cap.id, text, now)
+        {
+            return false;
+        }
+        let sound = &cap.sound;
+        let short = sound.first.zip(sound.seen).is_some_and(|(first, last)| {
+            last.saturating_duration_since(first) <= self.cfg.timing.end_of_speech
+        });
+        if cap.over {
+            return sound.first.is_none() || short;
+        }
+        short && sound.talking.has_levels(now) && !sound.talking.speaking(now)
     }
 
     /// Whether the end of what was said is not to be taken now, because a person is speaking: their sound is in the levels, and the last words are not so old that the sound is more likely to be no
@@ -191,8 +214,7 @@ impl Machine {
             || cap.stopped.is_some()
             || now.saturating_duration_since(cap.since) < WELL_BEGUN
             || now.saturating_duration_since(cap.opened) >= t.longest
-            || self.is_the_replys_own(&text, now)
-            || self.is_a_sentence_heard_back(&text, now)
+            || self.playback_copy(cap.id, &text, now)
         {
             return;
         }

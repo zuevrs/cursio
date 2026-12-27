@@ -250,6 +250,13 @@ pub struct Install {
     running: Option<(String, crate::update_check::lineage::Origin)>,
 }
 
+fn directory_id(path: &Path) -> io::Result<(u64, u64)> {
+    if !path.symlink_metadata()?.is_dir() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    beside::recovery::identity(path)
+}
+
 fn plain_file(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|meta| meta.is_file())
 }
@@ -490,7 +497,7 @@ impl Install {
     /// else the zip holds at its root (the launcher, the small program, the pointer and the words for the person) is NOT written beside the builds, so no update from a window replaces them.
     /// The zip is read before anything is written: a path in it that leaves its folder or is absolute refuses the whole zip (`unzip::check_names`). It is opened in a folder
     /// of its own beside the builds (`STAGE`), and the folder takes the name of the build only when it is whole, so that a zip that cannot be opened to the end leaves no
-    /// folder of a build, and the folder of its own is removed in every case. A build that is there is never written over (it may be running, and Windows would refuse at
+    /// folder of a build, and only recognised extraction contents are removed. A build that is there is never written over (it may be running, and Windows would refuse at
     /// best): the one that is wanted again is chosen, not put again.
     pub fn stage_zip(&self, version: &str, zip: &Path) -> io::Result<PathBuf> {
         let exe = self.exe(version).ok_or_else(|| invalid(format!("{version:?} cannot be the name of a build's folder")))?;
@@ -519,18 +526,57 @@ impl Install {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
-        std::fs::create_dir(&stage)?;
+        self.unpack(version, &stage, &folder, names, |dir| unzip::extract(zip, dir))?;
+        Ok(exe)
+    }
+
+    fn unpack(
+        &self, version: &str, stage: &Path, folder: &Path, mut names: Vec<String>,
+        extract: impl FnOnce(&Path) -> Result<(), String>,
+    ) -> io::Result<()> {
+        std::fs::create_dir(stage)?;
+        let owner = directory_id(stage)?;
+        let root = directory_id(&self.root)?;
+        let check = |names: &[String]| -> io::Result<()> {
+            if directory_id(&self.root)? != root || directory_id(stage)? != owner {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            unzip::only_what_was_named(stage, names).map_err(io::Error::other)
+        };
         let built = stage.join(version);
-        let done = unzip::extract(zip, &stage)
-            .and_then(|()| unzip::only_what_was_named(&stage, &names))
-            .map_err(io::Error::other)
-            .and_then(|()| match std::fs::metadata(built.join(EXE)) {
-                Ok(meta) if meta.is_file() && meta.len() > 0 => Ok(()),
-                _ => Err(io::Error::other(tr_f!("the zip did not open to a {path}", path = format!("{version}/{EXE}")))),
+        let mut substituted = false;
+        let done = (|| {
+            extract(stage).map_err(io::Error::other)?;
+            check(&names)?;
+            let exe = built.join(EXE);
+            let origin = crate::update_check::lineage::Origin::read(&built, &exe)
+                .filter(|_| exe.metadata().is_ok_and(|meta| meta.len() > 0))
+                .ok_or_else(|| io::Error::other(tr_f!("the zip did not open to a {path}", path = format!("{version}/{EXE}"))))?;
+            names.push(format!("{version}/{STAMP}"));
+            keep(&built)?;
+            // Parking a previous folder can wait on an open handle. Verify the
+            // executable and stage again before placing the new build.
+            self.place(&built, folder, |from, to| {
+                check(&names)?;
+                if !origin.matches(from, &exe) {
+                    substituted = true;
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                crate::os_fs::rename_over(from, to)
             })
-            .and_then(|()| self.publish(&built, &folder));
-        let _ = std::fs::remove_dir_all(&stage);
-        done.map(|()| exe)
+        })();
+        // A stage substituted under the same name can look like a normal
+        // partial build on retry. Protect it from both retry and the age sweep.
+        if directory_id(&self.root).ok() != Some(root) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        if !substituted && check(&names).is_ok() {
+            let _ = std::fs::remove_dir_all(stage);
+        } else if stage.symlink_metadata().is_ok() {
+            let saved = self.recovery_path(&format!("stage-{version}"))?;
+            crate::os_fs::rename_over(stage, saved)?;
+        }
+        done
     }
 
     /// Repeated cuts may leave more than one unrecognised tree. Even a
@@ -550,11 +596,6 @@ impl Install {
 
     /// Finish all fallible writes before publication. A version-shaped folder
     /// may contain someone's files. Set it aside intact and restore it on failure.
-    fn publish(&self, built: &Path, folder: &Path) -> io::Result<()> {
-        keep(built)?;
-        self.place(built, folder, |from, to| crate::os_fs::rename_over(from, to))
-    }
-
     fn place(&self, built: &Path, folder: &Path, publish: impl FnOnce(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
         if !folder.try_exists()? {
             return publish(built, folder);
@@ -563,12 +604,21 @@ impl Install {
         if !folder.symlink_metadata()?.is_dir() || folder.join(EXE).try_exists()? {
             return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
         }
+        let owner = directory_id(folder)?;
         crate::os_fs::rename_over(folder, &parked)?;
+        let original = || directory_id(&parked).ok() == Some(owner);
+        if !original() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         if let Err(error) = publish(built, folder) {
-            crate::os_fs::rename_over(&parked, folder)?;
+            // A delayed refusal cannot restore a substituted tree or displace
+            // an occupant that took the public name during the attempt.
+            if original() && folder.symlink_metadata().is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+                crate::os_fs::rename_over(&parked, folder)?;
+            }
             return Err(error);
         }
-        if release_files_only(&parked) {
+        if original() && release_files_only(&parked) {
             let _ = std::fs::remove_dir_all(parked);
         }
         Ok(())

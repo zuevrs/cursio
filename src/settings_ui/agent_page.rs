@@ -258,6 +258,12 @@ impl SettingsView {
         let read = self.catalogue.health.get(&row.agent.id())?;
         let said = self.catalogue.checked.get(&row.entry.id).and_then(|checked| checked.reply.as_ref());
         let mut found = health::found_for(read, &row.state, said, self.agent_newer(row.entry, stand));
+        // A stored credential may belong to another executable or have expired.
+        if !matches!(row.state, State::Ready | State::NeedsSignIn)
+            && (said.is_some() || !self.agent_signed_in_by_files(row.agent))
+        {
+            found.signed_in = None;
+        }
         if !self.default_program(row.agent) {
             found.place = None;
             found.version = None;
@@ -629,7 +635,14 @@ impl SettingsView {
         // The head is the first thing of the page and goes up with it, as the head of every page does. It has no label: a search does not list it.
         items.push(Item::Block { label: "", #[cfg(test)] words: "", body: self.agent_page_head(row, stand, working, step, cx) });
         items.push(self.agent_tab_scope(row.agent));
-        if let Some(retry) = setup.retry.filter(|_| !matches!(step, Some(Step::Check))) {
+        let retry = setup.retry.or_else(|| {
+            let acp = row.entry.kind == crate::catalogue::Kind::Acp;
+            let unsupported = !stock || row.agent.spec().first_screen.signed_in.command.is_none();
+            let unknown = self.catalogue_status_of(&row.entry.id) == Some(None)
+                || (acp && (unsupported || self.catalogue.checked.contains_key(&row.entry.id)));
+            setup::retry_unknown(stand, acp, unknown, working.is_some())
+        });
+        if let Some(retry) = retry.filter(|_| !matches!(step, Some(Step::Check))) {
             let id = row.entry.id.clone();
             let button = widgets::button("agent-page-recheck", tr!("Check again"), Kind::Secondary, self.theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -813,27 +826,37 @@ impl SettingsView {
     /// never what is in them). The page of the agent says `Signed in. A sign-in was found` then, and the sentence that the word of its line has says that one was found and not confirmed (`list::stand_meaning`).
     pub(in crate::settings_ui) fn agent_signed_in_by_files(&self, agent: welcome::Agent) -> bool {
         let check = agent.spec().first_screen.signed_in;
-        check.command.is_none() && (!check.files.is_empty() || !check.vars.is_empty()) && self.catalogue.health.get(&agent.id()).is_some_and(|found| found.signed_in == Some(true))
+        self.default_program(agent)
+            && check.command.is_none()
+            && (!check.files.is_empty() || !check.vars.is_empty())
+            && self.catalogue.health.get(&agent.id()).is_some_and(|found| found.signed_in == Some(true))
     }
 
-    /// What the door `Sign in` says first of whether the agent is signed in, and nothing where the head already says it. What the agent's own status command said stands first, `Signed in` or
-    /// `Not signed in` (Cursor Agent and Devin have one that their cards say how to read: `firstrun::ask_signed_in`); then, for an agent whose card has no command, a sign-in that its files or
-    /// variables show (`Signed in`, with what showed it), and where nothing says, that Cursio cannot see it. An agent whose command has not answered yet, and Claude Code and Codex (whose
-    /// command is the word of their head), say nothing here, and none says that Cursio cannot see it once the agent has said that it needs the sign-in, for then Cursio is told.
+    /// The head owns a refusal. A file is only evidence for the stock program.
     fn agent_page_sign_in_first(&self, row: &Listed<'_>, stand: Stand) -> Option<(SignInSaid, String)> {
         let (agent, name) = (row.agent, row.agent.title());
         let check = agent.spec().first_screen.signed_in;
         let unseen = || (SignInSaid::Unseen, tr_f!("Cursio cannot see whether {name} is signed in.", name = name));
+        if stand == Stand::SignIn {
+            return None;
+        }
+        let checked = self.catalogue.checked.get(&row.entry.id);
         match self.catalogue_status_of(&row.entry.id) {
-            // The catalogue checks the default program and can answer from files.
-            // A managed profile has its own environment and needs a scoped reply.
-            Some(Some(true)) if super::catalogue_page::account_row::product_of(row.entry).is_some() => Some(unseen()),
-            Some(Some(true)) if check.command.is_some() && stand != Stand::SignIn => Some((SignInSaid::Signed, tr!("Signed in.").to_string())),
-            _ if stand == Stand::SignIn => None,
+            Some(Some(true)) if checked.is_some_and(|result| result.state == State::Ready)
+                || (check.command.is_some() && super::catalogue_page::account_row::product_of(row.entry).is_none()) => {
+                Some((SignInSaid::Signed, tr!("Signed in.").to_string()))
+            }
             Some(Some(false)) => Some((SignInSaid::NotSigned, tr!("Not signed in.").to_string())),
             Some(Some(true)) => Some(unseen()),
             Some(None) => Some(unseen()),
-            None => check.command.is_none().then(unseen),
+            None if checked.is_some_and(|result| {
+                matches!(result.reply.as_ref(), Some(crate::catalogue::Reply::Initialized { not_required: true, .. }))
+            }) => None,
+            None if checked.is_none() && matches!(row.state, State::Found | State::Ready) && self.agent_signed_in_by_files(agent) => {
+                let computer = crate::this_computer::in_a_sentence();
+                Some((SignInSaid::Signed, tr_f!("Signed in. A sign-in of {name} was found on {computer}.", name = name, computer = computer)))
+            }
+            None => (check.command.is_none() || !self.default_program(agent) || checked.is_some()).then(unseen),
         }
     }
 

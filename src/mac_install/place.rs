@@ -121,17 +121,7 @@ fn cancelled(out: &Outside) -> Result<(), Stop> {
 
 /// Reads every fact of the plan again and refuses where one has changed. Nothing is written.
 fn recheck(out: &Outside, plan: &Plan) -> Result<(), Stop> {
-    let now = standing::read(&plan.source.app);
-    if !plan.source.app.is_dir() || now.file != plan.source.file || now.identifier != plan.source.identifier || now.version != plan.source.version {
-        return Err(Stop::SourceChanged);
-    }
-    let own = plan.source.identifier.as_deref().unwrap_or(IDENTIFIER);
     let target = plan.target.clone();
-    match (&plan.replaces, standing::occupant(&target, own)) {
-        (None, None) => {}
-        (Some(was), Some(Occupant::Cursio(is))) if is.file == was.file && is.identifier == was.identifier && is.version == was.version => {}
-        _ => return Err(Stop::TargetChanged(target)),
-    }
     let folder = target.parent().ok_or_else(|| Stop::Failed(tr!("the place has no folder").to_string()))?;
     if folder.is_dir() {
         if !out.places.writable(folder) {
@@ -150,6 +140,18 @@ fn recheck(out: &Outside, plan: &Plan) -> Result<(), Stop> {
         if (out.in_use)(&target) {
             return Err(Stop::InUse(target));
         }
+    }
+    // Permission and running-app queries can take time. Resolve the names
+    // after those calls, including a replacement with the same version.
+    let now = standing::read(&plan.source.app);
+    if !plan.source.app.is_dir() || now.file != plan.source.file || now.identifier != plan.source.identifier || now.version != plan.source.version {
+        return Err(Stop::SourceChanged);
+    }
+    let own = plan.source.identifier.as_deref().unwrap_or(IDENTIFIER);
+    match (&plan.replaces, standing::occupant(&target, own)) {
+        (None, None) => {}
+        (Some(was), Some(Occupant::Cursio(is))) if is.file == was.file && is.identifier == was.identifier && is.version == was.version => {}
+        _ => return Err(Stop::TargetChanged(target)),
     }
     Ok(())
 }
@@ -284,9 +286,12 @@ pub fn carry_out(out: &Outside, plan: &Plan, agreed: Agreed) -> Result<Placed, S
         discard(out.root, &plan.target, &version);
         stop
     };
-    let checked = super::check_locked(out.root, &plan.source.app, &version, out.ours, |program| (out.ask)(program)).map_err(Stop::Failed)?;
-    cancelled(out).map_err(after)?;
-    recheck(out, plan).map_err(after)?;
+    // The stage lock is already held. Bind the answer to the copy on disk
+    // through the final permission and running-app checks.
+    let (checked, verified) = super::restart::verify_locked(out.root, &plan.source.app, &version, out.ours, out.ask).map_err(Stop::Failed)?;
+    let ready = cancelled(out).and_then(|()| recheck(out, plan)).and_then(|()| cancelled(out));
+    verified.recheck_copy(out.root).map_err(Stop::Failed)?;
+    ready.map_err(after)?;
     let kept = commit(out, plan, &version).map_err(after)?;
     if !kept.as_deref().is_some_and(|kept| kept.starts_with(stage_dir(out.root).join(&version))) {
         discard(out.root, &plan.target, &version);

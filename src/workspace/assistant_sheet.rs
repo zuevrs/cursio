@@ -1942,7 +1942,7 @@ impl Workspace {
         let listed = if key.is_empty() { Vec::new() } else { crate::small_jobs::listed(key) };
         let ago = if key.is_empty() { None } else { crate::small_jobs::kept_ago(key, std::time::SystemTime::now()) };
         let query = if sheet.open == Some(stop) { sheet.query.as_str() } else { "" };
-        Some(models::offer(&models::Source { name: &name, listed: &listed, ago }, set, query))
+        Some(models::offer(&models::Source { name: &name, listed: &listed, ago }, set, query).available(key))
     }
 
     /// The keys of an open list of models: the arrows move along its rows and Return takes the row they are on, or puts the list away where it has none.
@@ -1973,6 +1973,11 @@ impl Workspace {
     /// A model was picked for the line `stop`: it is what is written, the list goes away and the keys stay on the line.
     fn assistant_sheet_pick_model(&mut self, stop: Stop, value: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(sheet) = self.assistants.sheet.as_mut() {
+            let Some((agent, _)) = sheet.model_part(stop) else { return };
+            if sheet.open != Some(stop) || !models::offered(agent, value) {
+                cx.notify();
+                return;
+            }
             sheet.set_model(stop, value);
             sheet.open = None;
         }

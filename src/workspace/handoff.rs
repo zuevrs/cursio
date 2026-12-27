@@ -1040,7 +1040,7 @@ impl Workspace {
         files: Vec<String>,
         unsent: String,
         give_back: bool,
-        before_send: impl Fn(&Self, Option<&str>) -> Result<(), String> + 'static,
+        before_send: impl Fn(&Self, &crate::terminal::Terminal) -> Result<(), String> + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1059,7 +1059,7 @@ impl Workspace {
                             Some(log) if log.over => (true, None),
                             // The options that the person chose are still to be asked of an agent that is up (`Terminal::picks_wait`): what is said goes after them.
                             Some(log) if log.ready && !terminal.picks_wait => {
-                                match before_send(this, terminal.session()) {
+                                match before_send(this, terminal) {
                                     Ok(()) => {
                                         let ok = terminal.send_chat(&chat::Input::Say { text: text.clone(), files: files.clone() });
                                         (false, Some(ok))

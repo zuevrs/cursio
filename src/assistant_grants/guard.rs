@@ -97,7 +97,7 @@ fn really_apart(folder: &Path, tree: &Path, project: &Path, ground: &dyn Ground)
 /// The recorded Unix paths must still name themselves, even if a link now leads to a sibling.
 #[cfg(not(windows))]
 fn really_apart(folder: &Path, tree: &Path, project: &Path, ground: &dyn Ground) -> bool {
-    [tree, folder].into_iter().all(|path| ground.real(path).is_ok_and(|real| real == path))
+    [project, tree, folder].into_iter().all(|path| ground.real(path).is_ok_and(|real| real == path))
         && !tree.starts_with(project)
         && !project.starts_with(tree)
 }
@@ -144,12 +144,19 @@ fn is_what_was_shown(grant: &Grant, task: &Operation, people: &Snapshot, request
     if task.access == Access::Edit {
         let place = task.place.as_ref().ok_or(Refused::Changed("the Worktree"))?;
         let root = Path::new(&place.path);
-        crate::assistant_tasks::checkout::belongs(Path::new(preview.folder()), root, request.folder, &place.branch)
-            .ok_or(Refused::Changed("the project or Worktree branch"))?;
+        // Git may answer for the original checkout even after its path
+        // or a subfolder was redirected. Check both sides of the query.
+        let check_checkout = || {
+            crate::assistant_tasks::checkout::belongs(Path::new(preview.folder()), root, request.folder, &place.branch)
+                .ok_or(Refused::Changed("the project or Worktree branch"))
+        };
+        check_checkout()?;
         let revision = crate::worktree::ask_within(root, &["rev-parse", "--verify", "HEAD"], std::time::Duration::from_secs(3));
         if revision.as_deref().ok() != Some(place.commit.as_str()) {
             return Err(Refused::Changed("the Worktree commit"));
         }
+        check_checkout()?;
+        preview.targets_hold().map_err(|(path, why)| Refused::Target { path, why })?;
         preview.targets_in(request.folder).map_err(|(path, why)| Refused::Target { path, why })?;
     }
     let from = people.get(&grant.owner).map_or("an assistant", |one| one.name.as_str());
@@ -211,7 +218,11 @@ impl Starter for GuardedStarter<'_> {
             }
             let now = now.max(self.grants.now());
             grant.covers(current, now)?;
-            rule::reserved(book, &self.people.read(), &grant, now).map_err(Refused::Ended)?;
+            // A personal grant has no rule to revalidate. Check its owner and
+            // project again too, using the same snapshot as the reservation.
+            let people = self.people.read();
+            rule::held_since(&people, &grant.owner, &grant.project, &grant.standing, current.made).map_err(|_| Refused::Standing)?;
+            rule::reserved(book, &people, &grant, now).map_err(Refused::Ended)?;
             book.begin(&task.id, request.key, self.run, now)
         });
         if let Err(refused) = begun {
@@ -291,6 +302,14 @@ fn a_link_cannot_redirect_a_read_or_an_edit_after_approval() {
     symlink(&other, &cwd).unwrap();
     assert!(edit().is_err());
     std::fs::remove_file(&cwd).unwrap();
+    create_dir(&cwd).unwrap();
+    std::fs::rename(&project, root.join("moved")).unwrap();
+    symlink(root.join("moved"), &project).unwrap();
+    assert!(read().is_err() && edit().is_err());
+    std::fs::remove_file(&project).unwrap();
+    std::fs::rename(root.join("moved"), &project).unwrap();
+    assert!(edit().is_ok());
+    remove_dir(&cwd).unwrap();
     remove_dir(&tree).unwrap();
     create_dir(other.join("src")).unwrap();
     symlink(&other, &tree).unwrap();

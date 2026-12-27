@@ -110,3 +110,67 @@ fn a_redirected_build_is_neither_run_nor_removed() {
     assert!(super::beside::check(&install, "v2", 1, |_| panic!("outside the install")).is_err());
     assert_eq!(std::fs::read(path).unwrap(), b"another install");
 }
+
+#[test]
+fn an_interrupted_unpack_preserves_late_files_and_refuses_a_substituted_stage() {
+    let scratch = Scratch::new("win-unpack-owner");
+    scratch.create();
+    let root = scratch.path();
+    let install = Install::at(root);
+    let version = "2.7-beta";
+    let stage = root.join(format!("{STAGE}{version}"));
+    let target = root.join(version);
+    let names = vec![format!("{version}/{EXE}")];
+    let unpack = |dir: &Path| {
+        std::fs::create_dir(dir.join(version)).unwrap();
+        std::fs::write(dir.join(&names[0]), b"candidate").unwrap();
+        Ok(())
+    };
+    let failed = install.unpack(version, &stage, &target, names.clone(), |dir| {
+        std::fs::write(dir.join("notes"), b"keep").unwrap();
+        Err("interrupted".into())
+    });
+    assert!(failed.is_err());
+    let saved = root.join(format!(".recovered-stage-{version}"));
+    assert_eq!(std::fs::read(saved.join("notes")).unwrap(), b"keep");
+    let changed = install.unpack(version, &stage, &target, names.clone(), |dir| {
+        std::fs::rename(dir, root.join("interrupted")).unwrap();
+        std::fs::create_dir(dir).unwrap();
+        unpack(dir)
+    });
+    assert!(changed.is_err());
+    assert!(!target.exists());
+    let other = root.join(format!(".recovered-stage-{version}.1"));
+    let zip = write_zip(root, "retry.zip", &release(version, b"verified"));
+    let exe = install.stage_zip(version, &zip).unwrap();
+    assert_eq!(std::fs::read(&exe).unwrap(), b"verified");
+    assert_eq!(std::fs::read(other.join(&names[0])).unwrap(), b"candidate");
+    assert_eq!(std::fs::read(saved.join("notes")).unwrap(), b"keep");
+    assert!(!stage.exists());
+}
+
+#[test]
+fn a_locked_publication_cannot_restore_another_folder_or_overwrite_a_late_arrival() {
+    let area = Scratch::new("win-publish-owner");
+    let root = area.create();
+    let install = Install::at(root);
+    let built = root.join("incoming");
+    let folder = root.join("v8");
+    let parked = root.join(".recovered-v8");
+    std::fs::create_dir(&built).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("draft"), b"mine").unwrap();
+    let original = beside::recovery::identity(&folder).unwrap();
+    let failed = install.place(&built, &folder, |_, slot| {
+        std::fs::rename(&parked, root.join("elsewhere")).unwrap();
+        std::fs::create_dir(&parked).unwrap();
+        std::fs::create_dir(slot).unwrap();
+        Err(io::ErrorKind::PermissionDenied.into())
+    });
+    assert!(failed.is_err());
+    assert!(folder.is_dir() && parked.is_dir());
+    assert_eq!(beside::recovery::identity(&root.join("elsewhere")).unwrap(), original);
+    assert_eq!(std::fs::read(root.join("elsewhere/draft")).unwrap(), b"mine");
+    install.place(&built, &folder, |from, to| crate::os_fs::rename_over(from, to)).unwrap();
+    assert!(parked.is_dir());
+}

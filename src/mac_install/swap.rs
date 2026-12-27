@@ -107,6 +107,41 @@ pub(super) fn replace_keeping_with(ops: &Ops, root: &Path, app: &Path, version: 
     keeping_locked(ops, root, app, version)
 }
 
+/// Keep files beside the backup out of both the image install's cleanup
+/// and the restart's temporary backup, which can later be swept wholesale.
+fn preserve_neighbours(previous: &Path, backup: &Path) -> io::Result<()> {
+    match previous.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Ok(meta) if meta.is_dir() => {}
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    }
+    let mut saved: Option<PathBuf> = None;
+    for entry in std::fs::read_dir(previous)? {
+        let entry = entry?;
+        if entry.path() == backup && entry.file_type()?.is_dir() {
+            continue;
+        }
+        let folder = match &saved {
+            Some(folder) => folder,
+            None => saved.insert(recovery_folder(previous)?),
+        };
+        super::place::rename_free(&entry.path(), &folder.join(entry.file_name()))?;
+    }
+    Ok(())
+}
+
+fn recovery_folder(previous: &Path) -> io::Result<PathBuf> {
+    for index in 1..=u32::MAX {
+        let path = previous.with_file_name(format!(".recovered-previous.{index}"));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
 pub(super) fn keeping_locked(ops: &Ops, root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
     super::available(root)?;
     if !super::real_folder(app) {
@@ -116,6 +151,8 @@ pub(super) fn keeping_locked(ops: &Ops, root: &Path, app: &Path, version: &str) 
     if super::whole_copy(root, app, version).is_none() {
         return Err(tr_f!("the new build {version} is not in its folder", version = version));
     }
+    let backup = previous_of(root, app).ok_or_else(|| why(&io::ErrorKind::InvalidInput.into()))?;
+    preserve_neighbours(&previous_dir(root), &backup).map_err(|error| why(&error))?;
     let aside = put_aside(root, version).map_err(|error| why(&error))?;
     let replaced = place_copy(ops, root, app, version, true);
     if aside && replaced.is_err() {
@@ -144,8 +181,12 @@ fn place_copy(ops: &Ops, root: &Path, app: &Path, version: &str, keeping: bool) 
         if keeping {
             return Ok(());
         }
-        let _ = std::fs::remove_dir_all(&previous);
-        std::fs::create_dir_all(&previous).map_err(|error| why(&error))
+        preserve_neighbours(&previous, &backup).map_err(|error| why(&error))?;
+        match std::fs::remove_dir_all(&backup) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(why(&error)),
+        }
     };
     // After an exchange the stage holds the running app until its last rename.
     // Record both identities outside the signed bundle before that crash window.
@@ -163,8 +204,7 @@ fn place_copy(ops: &Ops, root: &Path, app: &Path, version: &str, keeping: bool) 
     let result = match (ops.exchange)(&new, app) {
         // The old app is where the new one was: it goes into `previous`, and where that fails it stays where it is, which is still a way back.
         Ok(()) => {
-            let _ = empty();
-            Ok(Replaced { previous: if (ops.rename)(&new, &backup).is_ok() { backup } else { new.clone() } })
+            Ok(Replaced { previous: if empty().is_ok() && (ops.rename)(&new, &backup).is_ok() { backup } else { new.clone() } })
         }
         Err(error) if cannot_exchange(&error) => {
             empty().and_then(|()| two_renames(ops, &new, app, &backup))

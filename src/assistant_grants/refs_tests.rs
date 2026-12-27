@@ -102,6 +102,23 @@ fn a_link_put_where_a_file_was_is_a_swap_and_one_that_leaves_is_outside() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn an_approval_cannot_alias_two_non_text_link_targets() {
+    use std::ffi::OsStr;
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+
+    let world = Setup::new("refs-byte-alias");
+    let link = world.folder.join("document");
+    for bytes in [b"item-\xff", b"item-\xfe"] {
+        let name = OsStr::from_bytes(bytes);
+        std::fs::write(world.folder.join(name), b"sample").unwrap();
+        symlink(name, &link).unwrap();
+        assert_eq!(resolve(&world.folder, "document"), Err(Why::NotAPath));
+        std::fs::remove_file(&link).unwrap();
+    }
+}
+
+#[test]
 fn windows_aliases_are_rejected_before_touching_the_disk() {
     let world = Setup::new("refs-win-alias");
     for path in [r"C:relative", r"C:\src\file", r"\\server\share", r"src\..\file", "src/a:stream", "src/NUL.txt", "src/COM¹", "src/.git./config", "src/.. /file"] {

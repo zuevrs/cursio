@@ -13489,3 +13489,22 @@ Topic · {name}	Тема · {name}
 The topic changed. Review its decisions and try again.	Тема изменилась. Проверьте решения и повторите попытку.
 The worker did not receive the brief. Review the task before trying again.	Исполнитель не получил задание. Проверьте его перед повторной попыткой.
 Checking sign-in…	Проверяем вход…
+Preview without saving	Прослушать без сохранения
+Preview interrupted. Check the audio output and try again	Прослушивание прервано. Проверьте устройство вывода звука и повторите попытку
+Signed in. A sign-in of {name} was found on {computer}.	Вход выполнен. На устройстве ({computer}) найдены признаки входа в {name}.
+The active account changed	Активный аккаунт изменился
+Propose for review	Предложить на рассмотрение
+Review due. Still active.	Пора проверить. Решение действует.
+Stale proposal. Renewing keeps it pending.	Предложение устарело. После продления оно останется на рассмотрении.
+Renew proposal	Продлить предложение
+Mark stale	Отметить устаревшим
+Stale proposals in Proposed: {n}	Устаревших во вкладке «Предложения»: {n}
+Stale proposal	Устаревшее предложение
+Every 14 days	Каждые 14 дней
+Every 30 days	Каждые 30 дней
+Every {n} days	Интервал в днях: {n}
+One day less	На день меньше
+One day more	На день больше
+Mark proposals stale after	Срок актуальности предложений
+After {n} days	Срок в днях: {n}
+90 days	90 дней

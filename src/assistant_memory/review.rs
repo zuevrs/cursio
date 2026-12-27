@@ -1,7 +1,8 @@
-//! Review is local and advisory. A new Thread still gets approved rules even
-//! when the person has not visited the card for a month.
+//! Reminders are computed from persisted timestamps, even after sleep or restart.
+//! Crossing a deadline never changes approval or delivery.
 
-const MONTH: u64 = 30 * 24 * 60 * 60;
+pub const DAY: u64 = 86_400;
+pub const DEFAULT_DAYS: u64 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Review {
@@ -9,14 +10,13 @@ pub struct Review {
     pub due: bool,
 }
 
-pub(super) fn status(changed: u64, reviewed: u64, delivered: bool, now: u64) -> Review {
-    Review { delivered, due: due(changed, reviewed, now) }
+pub(super) fn status(changed: u64, reviewed: u64, delivered: bool, now: u64, days: u64) -> Review {
+    Review { delivered, due: due(changed, reviewed, now, days) }
 }
 
-pub(super) fn due(changed: u64, reviewed: u64, now: u64) -> bool {
-    // Frequent delivery is not evidence that the person still agrees.
+pub fn due(changed: u64, reviewed: u64, now: u64, days: u64) -> bool {
     let last = changed.max(reviewed);
-    now.saturating_sub(last) >= MONTH
+    days != 0 && last != 0 && now.saturating_sub(last) >= days.saturating_mul(DAY)
 }
 
 #[cfg(test)]
@@ -26,11 +26,24 @@ mod tests {
     #[test]
     fn review_follows_the_person_even_when_delivery_is_frequent() {
         let start = 100;
-        let due = start + MONTH;
-        assert!(!status(start, 0, false, due - 1).due);
-        assert_eq!(status(start, 0, true, due), Review { due: true, delivered: true });
-        assert!(!status(start, due, false, due).due);
-        assert!(!status(start, due, false, 0).due);
-        assert!(status(start, due, false, due + MONTH).due);
+        let deadline = start + DEFAULT_DAYS * DAY;
+        assert!(!status(start, 0, false, deadline - 1, DEFAULT_DAYS).due);
+        assert_eq!(status(start, 0, true, deadline, DEFAULT_DAYS), Review { due: true, delivered: true });
+        assert!(!status(start, deadline, false, deadline, DEFAULT_DAYS).due);
+        assert!(!status(start, deadline, false, 0, DEFAULT_DAYS).due);
+        assert!(status(start, deadline, false, deadline + DEFAULT_DAYS * DAY, DEFAULT_DAYS).due);
+    }
+
+    #[test]
+    fn edits_and_reviews_restart_the_selected_period() {
+        for days in [1, 13, 57, 365] {
+            for (changed, reviewed) in [(912, 59), (1, 912)] {
+                let end = 912 + days * DAY;
+                assert!(!due(changed, reviewed, end - 1, days));
+                assert!(due(changed, reviewed, end, days));
+                assert!(due(changed, reviewed, u64::MAX, days));
+            }
+        }
+        assert!(!due(0, u64::MAX, 42, 7));
     }
 }

@@ -24,7 +24,7 @@ pub(super) fn binding(install: &Install, source: &str) -> io::Result<String> {
     Ok(format!("restart-1 {volume} {root} {disk} {file} {source}"))
 }
 
-pub(super) fn identity(path: &std::path::Path) -> io::Result<(u64, u64)> {
+pub(in crate::win_install) fn identity(path: &std::path::Path) -> io::Result<(u64, u64)> {
     #[cfg(windows)]
     let id = crate::os_query::file_identity(path);
     #[cfg(unix)]

@@ -187,7 +187,7 @@ pub(super) enum Act {
     Front(PaneId),
     /// The agent goes back to the conversation that the assistant's tie names, in the Project's folder. Where the agent is one that the person wrote as an entry of their own, `line` is the way back
     /// that the entry makes (`catalogue::Entry::resume_line`) and the only one that is run; none is the agent's own way (`Product::resume_pane`).
-    Resume { id: AssistantId, binding: BindingId, name: String, past: crate::sessions::Past, line: Option<String> },
+    Resume { id: AssistantId, binding: BindingId, name: String, model: Option<String>, past: crate::sessions::Past, line: Option<String> },
     /// A new conversation begins with the agent that it talks with (and its model where it has one), in the Project's folder.
     Begin { name: String, id: AssistantId, entry: catalogue::Entry, line: String, cleared: Cleared, talks: Seat },
     /// It was put away: it is brought back, and nothing opens.
@@ -780,7 +780,16 @@ impl Workspace {
             && waiting.resume.is_none() && waiting.parent.as_ref() == Some(&parent) && waiting.cleared.project == tie.project
             && self.panes.get(&waiting.pane).is_some_and(|pane| waiting.accepts(pane.terminal.read(cx)))) {
             let target = waiting.pane;
-            self.assistant_do(Act::Front(target), window, cx);
+            // Reuse the unsent child directly. Front opens Home and takes
+            // the keyboard away from the composer.
+            if matches!(self.go_to_pane(target, window, cx), Said::Went) {
+                if let Some(waiting) = self.assistants.pending.iter_mut().find(|waiting| waiting.pane == target) {
+                    waiting.retry = None;
+                }
+                self.assistant_thread_told(target, cx);
+                self.space_conversation(target, id, cx);
+                self.focus_pane(target, window, cx);
+            }
             return;
         }
         let health = self.assistant_health_of(&who.agent);
@@ -890,7 +899,7 @@ impl Workspace {
                 Act::Repair { words, id, next: blocked.next, key }
             }
             Opening::Stopped(other) => Act::Refuse(refused_words(&other, &one.name, &lines::agent_name(&key))),
-            Opening::Resume { cleared, conversation, binding, .. } => {
+            Opening::Resume { cleared, conversation, binding, talks } => {
                 let matching = snapshot.sole_holder_of(&conversation).is_some_and(|(owner, tied)| {
                     owner.id == id && tied.id == binding && crate::assistants::reopen::eligible(&snapshot, &id, tied)
                 });
@@ -928,7 +937,7 @@ impl Workspace {
                             archived: false,
                             named: true,
                         };
-                        Act::Resume { id, binding, name: one.name.clone(), past, line }
+                        Act::Resume { id, binding, name: one.name.clone(), model: talks.model, past, line }
                     }
                     None => Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name)),
                 }
@@ -1012,9 +1021,9 @@ impl Workspace {
                 said
             }
             Act::Refuse(words) => self.assistant_cannot(words, cx),
-            Act::Resume { id, binding, name, past, line } => {
+            Act::Resume { id, binding, name, model, past, line } => {
                 let blank = self.blank_tab_in_front(cx);
-                let Some(line) = super::assistant_toolbox::access::resume(id.as_str(), &past, line) else {
+                let Some(line) = super::assistant_toolbox::access::resume(id.as_str(), model.as_deref(), &past, line) else {
                     return self.assistant_cannot(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
                 };
                 match self.resume_found_with(&past, line, true, false, window, cx) {

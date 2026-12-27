@@ -226,20 +226,24 @@ use crate::screen::attended_host::station;
 struct WindowCall {
     thread: String,
     call: u64,
+    generation: u64,
+    release_on_drop: bool,
+    grant: Option<(u64, u64)>,
     mark: Option<String>,
     until: Instant,
 }
 
 impl WindowCall {
     fn current(&self) -> bool {
-        share::with(|ui| ui.call_of(&self.thread)) == Some(self.call)
+        share::with(|ui| ui.call_window(&self.thread, self.call) == Some(self.generation)
+            && self.grant.is_none_or(|key| ui.voice_grant(&self.thread, self.call) == Some(key)))
             && self.mark.as_ref().is_none_or(|m| station::tool_wait_of(Agent::Codex.key(), &self.thread).1.as_ref() == Some(m))
     }
 }
 
 impl Drop for WindowCall {
     fn drop(&mut self) {
-        if let Some(request) = share::with(|ui| ui.finish_call_share(&self.thread, self.call)) {
+        if self.release_on_drop && let Some(request) = share::with(|ui| ui.release_window(&self.thread, self.call, self.generation)) {
             share::send(request);
         }
     }
@@ -443,14 +447,20 @@ impl Shell {
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
         let Some(command) = direct.offer.take() else { return };
-        if !share::with(|ui| ui.bind_window_call(&thread, &command, seat.number)) {
+        let Some(generation) = share::with(|ui| {
+            if !ui.bind_window_call(&thread, &command, seat.number) { return None }
+            ui.call_window(&thread, seat.number)
+        }) else {
             self.window_lost(now, cx);
             return;
-        }
+        };
         direct.checking = None;
         direct.context = None;
         direct.checked = None;
-        direct.control = Some(WindowCall { thread: thread.clone(), call: seat.number, mark: None, until: now + Duration::from_secs(4) });
+        direct.control = Some(WindowCall {
+            thread: thread.clone(), call: seat.number, generation, release_on_drop: true,
+            grant: None, mark: None, until: now + Duration::from_secs(4),
+        });
         direct.stage = Stage::Connecting;
         direct.preset = self.config.voice.subscription_voice.clone().into();
         direct.preset.has_access = Some(|| !matches!(crate::speech::standing().microphone,
@@ -495,6 +505,7 @@ impl Shell {
     }
 
     fn window_lost(&mut self, now: Instant, cx: &mut Context<Self>) -> bool {
+        if crate::codex_bridge::subscription::assignment::tracing() { println!("Voice detached window"); }
         if let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) {
             direct.fail();
             direct.tasks.clear(seat, cx);
@@ -509,52 +520,68 @@ impl Shell {
     pub(super) fn direct_tick(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.call_carry_follows(window, cx);
         if !self.direct_here(window,cx) {
+            if crate::codex_bridge::subscription::assignment::tracing() {
+                let reason = if !self.config.voice.enabled || self.voice.has_the_microphone() { "device" }
+                    else if !self.call_in_front(window, cx) { "focus" } else { "binding" };
+                println!("Voice detached {reason}");
+            }
             self.end_call(window,cx);
             return false;
         }
         let owner = self.call_thread_in_front(cx);
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return false };
         if owner.is_none() || (direct.recipient.is_some() && direct.recipient != owner) {
+            if crate::codex_bridge::subscription::assignment::tracing() { println!("Voice detached recipient"); }
             self.end_call(window, cx);
             return false;
         }
-        // A call may acquire a window after audio starts, but only through
-        // the picker of this call and an explicit switch under its own grant.
+        // A window can leave an established audio call. Retire only the
+        // old command route, including pending work, before accepting another.
+        if let Some(channel) = &direct.channel && let Some(control) = &mut direct.control && !control.current() {
+            channel.detach_window();
+            control.release_on_drop = false;
+            direct.control = None;
+            direct.tasks.clear(seat, cx);
+        }
         if direct.stage == Stage::Listening && direct.control.is_none()
             && let Some(thread) = owner.clone()
-            && share::with(|ui| ui.call_of(&thread) == Some(seat.number) && ui.handed_to(&thread)
-                && ui.live().is_some_and(|live| live.reach == share::Reach::Work && live.listening
-                    && live.paused.is_none() && !live.scope.is_display()))
+            && let Some(grant) = share::with(|ui| ui.voice_grant(&thread, seat.number))
         {
-            direct.control = Some(WindowCall { thread, call: seat.number, mark: None, until: now });
+            direct.control = Some(WindowCall {
+                thread, call: seat.number, generation: grant.0, release_on_drop: true, grant: Some(grant), mark: None, until: now,
+            });
         }
         if let Some(control) = &mut direct.control {
-            let handed = share::with(|ui| ui.handed_to(&control.thread) && ui.live().is_some_and(|live|
-                live.reach == share::Reach::Work && live.listening && live.paused.is_none() && !live.scope.is_display()));
-            if !control.current() || (!handed && (direct.channel.is_some() || now >= control.until)) {
+            let grant = share::with(|ui| ui.voice_grant(&control.thread, control.call));
+            if direct.channel.is_none() && (!control.current() || now >= control.until) {
                 return self.window_lost(now, cx);
             }
-            if handed && control.mark.is_none() {
-                let owner = control.thread.clone();
-                let Some(mark) = station::tool_wait_of(Agent::Codex.key(), &owner).1 else {
-                    return self.window_lost(now, cx);
-                };
-                control.mark = Some(mark.clone());
-                let (task, inbox) = mpsc::sync_channel(1);
+            if let Some(key) = grant.filter(|key| key.0 == control.generation) && control.mark.is_none() {
+                // A missing station cannot route a window request back to a Thread.
                 direct.tasks.waiting = None;
                 direct.tasks.incoming = None;
-                direct.tasks.window = Some(inbox);
-                let action = WindowPress {
-                    task: Some(task),
-                    used: Vec::new(),
-                    parse: crate::voice::turns::exact_order,
-                    apply: Box::new(move |title, stop| station::voice_press(&owner, &mark, title, stop)),
-                };
-                if let Some(channel) = direct.channel.as_ref() {
-                    if !channel.attach(action) { direct.fail(); }
-                } else {
-                    direct.channel = Preview::for_window_with_voice(&direct.preset, action);
-                    if direct.channel.is_none() { direct.fail(); }
+                if let Some(mark) = station::tool_wait_of(Agent::Codex.key(), &control.thread).1 {
+                    let owner = control.thread.clone();
+                    control.grant = Some(key);
+                    let call = control.call;
+                    control.mark = Some(mark.clone());
+                    let (task, inbox) = mpsc::sync_channel(1);
+                    direct.tasks.window = Some(inbox);
+                    let action = WindowPress {
+                        task: Some(task),
+                        used: Vec::new(),
+                        parse: crate::voice::turns::exact_order,
+                        apply: Box::new(move |title, stop| {
+                            if !share::with(|ui| ui.voice_grant(&owner, call) == Some(key)) { return None }
+                            station::voice_press(&owner, &mark, title, stop)
+                        }),
+                    };
+                    if let Some(channel) = direct.channel.as_ref() {
+                        if !channel.attach(action) { direct.fail(); }
+                    } else {
+                        direct.channel = Preview::for_window_with_voice(&direct.preset, action);
+                        if direct.channel.is_none() { direct.fail(); }
+                    }
                 }
             }
         }

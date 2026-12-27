@@ -11,6 +11,13 @@ use crate::assistant_memory::record::Source;
 use crate::assistants::agent::Part;
 use crate::chat::{ChatLog, Item};
 
+#[derive(Clone, Copy)]
+enum AnswerAction {
+    Save,
+    Propose,
+    Cancel,
+}
+
 pub(super) struct Turn {
     of: Of,
     session: String,
@@ -122,11 +129,14 @@ impl Workspace {
                 continue;
             }
             let cancel = choice.clone();
+            let proposal = choice.clone();
             out.push(Self::notes_line(tr!("Assistant reply").to_string(), self.theme.text_dim));
             out.push(Self::notes_line(text, self.theme.text));
             out.push(div().flex().flex_wrap().gap(px(crate::design::XS))
                 .child(self.notes_button(format!("assistant-answer-save-{shown}"), tr!("Save decision"), widgets::Kind::Secondary, cx,
                     move |this, _, cx| this.choose_answer(pane, &choice, true, cx)))
+                .child(self.notes_button(format!("assistant-answer-propose-{shown}"), tr!("Propose for review"), widgets::Kind::Secondary, cx,
+                    move |this, _, cx| this.act_on_answer(pane, &proposal, AnswerAction::Propose, cx)))
                 .child(self.notes_button(format!("assistant-answer-cancel-{shown}"), tr!("Cancel"), widgets::Kind::Secondary, cx,
                     move |this, _, cx| this.choose_answer(pane, &cancel, false, cx)))
                 .into_any_element());
@@ -135,6 +145,10 @@ impl Workspace {
     }
 
     pub(super) fn choose_answer(&mut self, pane: PaneId, press: &Choice, save: bool, cx: &mut Context<Self>) {
+        self.act_on_answer(pane, press, if save { AnswerAction::Save } else { AnswerAction::Cancel }, cx);
+    }
+
+    fn act_on_answer(&mut self, pane: PaneId, press: &Choice, action: AnswerAction, cx: &mut Context<Self>) {
         let Some(turn) = self.assistants.notes.turns.get(&pane) else { return };
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
         if card.id != turn.of.assistant || card.project() != Some(&turn.of.project)
@@ -144,7 +158,7 @@ impl Workspace {
         }
         let Some((text, message, reply)) = self.checked_answer(pane, turn, cx) else { return };
         if !turn.request.matches(press, &reply) { return; }
-        if save {
+        if !matches!(action, AnswerAction::Cancel) {
             let session = turn.session.clone();
             let agent = turn.of.agent.clone();
             let revision = turn.revision;
@@ -167,7 +181,12 @@ impl Workspace {
                     host: String::new(), agent, thread: session, message: Some(message),
                     task: None, title: title.clone(), at: now,
                 };
-                crate::assistant_memory::source::save_reply(book, &at, &text, from, now, &prompt, &reply)
+                use crate::assistant_memory::source;
+                if matches!(action, AnswerAction::Propose) {
+                    source::propose_reply(book, &at, &text, from, now, &prompt, &reply)
+                } else {
+                    source::save_reply(book, &at, &text, from, now, &prompt, &reply)
+                }
             }, cx);
             if made.is_err() { return; }
         }

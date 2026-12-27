@@ -182,3 +182,28 @@ fn retry_after_a_lost_switch_reply_reopens_only_the_selected_installation() {
     assert_eq!(roll_back(&fresh, &mut |_| {}).unwrap().build, "old");
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_concurrent_switch_during_the_active_probe_invalidates_even_a_no_op() {
+    let root = std::env::temp_dir().join(format!("cursio-active-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let dir = quote(root.to_str().unwrap());
+    let ssh = Local::default();
+    let job = Job { ssh: &ssh, host: "local", dir: &dir };
+    let platform = look(&job).unwrap().platform.unwrap();
+    let candidate = root.join("candidate");
+    let install = |build: &str| update(&job, &platform, &candidate, &[], build, &mut |_| {});
+    fs::write(&candidate, "#!/bin/sh\necho stable\n").unwrap();
+    install("stable").unwrap();
+    fs::write(&candidate, "#!/bin/sh\necho pending\n").unwrap();
+    install("pending").unwrap();
+    let active = root.join("cursio-pending");
+    fs::write(&active, "#!/bin/sh\ncase $0 in */current) ln -s cursio-stable replacement && mv -f replacement current || exit 1;; esac\necho pending\n").unwrap();
+    assert!(install("pending").is_err());
+    assert_eq!(look(&job).unwrap().current_build(), Some("stable"));
+    fs::write(&active, "#!/bin/sh\necho pending\n").unwrap();
+    fs::remove_file(&candidate).unwrap();
+    assert!(!install("pending").unwrap().sent);
+    assert!(install("pending").unwrap().nothing);
+    fs::remove_dir_all(root).unwrap();
+}

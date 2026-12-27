@@ -309,3 +309,75 @@ fn a_fresh_device_scan_can_recover_but_cannot_replace_a_later_request() {
     assert_eq!(script.narrators(), [&config.speech_voice, "", &config.speech_voice]);
     floor::configure(&Default::default());
 }
+
+#[test]
+fn menu_auditions_use_fresh_tokens_without_committing_or_borrowing_a_different_profile() {
+    use crate::voice::turns::{Grade, Voice};
+    let script = Script::default();
+    floor_with(&script);
+    let mut profile = crate::config::VoiceConfig::default();
+    profile.piper_disabled = true;
+    profile.speech_voice = "saved".into();
+    floor::configure(&profile);
+    let saved = preferences();
+    let candidate = Voice {
+        id: r"Vendor\Narrators\Álvaro.12".into(), name: "Reader".into(), language: "pt_BR".into(),
+        grade: Grade::Compact, preferred: false, skip: false,
+    };
+    let request = || Lookup::audition(&profile, "fr".into(), candidate.id.clone()).unwrap();
+    let installed = std::slice::from_ref(&candidate);
+    let first = request().finish(&profile, "fr", installed).unwrap().unwrap();
+    assert!(first.matches_config(&profile));
+    assert_eq!(preferences(), saved);
+    assert_eq!(script.narrators(), [candidate.id.as_str()]);
+    assert_eq!(script.languages(), [candidate.language.as_str()]);
+    let mut other = profile.clone();
+    other.speech_voice = candidate.id.clone();
+    assert!(!first.matches_config(&other));
+    assert!(request().finish(&other, "fr", installed).is_none());
+    let mut replaced = candidate.clone();
+    replaced.id.push_str(".new");
+    assert!(matches!(request().finish(&profile, "fr", &[replaced]), Some(Err(Wrong::Voice(NoVoice::Unavailable)))));
+    assert!(!first.is_over());
+    for invalid in [" ", "device\nname", "token\0suffix"] {
+        assert!(Lookup::audition(&profile, "fr".into(), invalid.into()).is_err());
+    }
+    let pending = request();
+    floor::call_begins();
+    assert!(first.is_over());
+    assert!(matches!(Lookup::audition(&profile, "fr".into(), candidate.id.clone()), Err(Wrong::Busy)));
+    floor::call_ends();
+    assert!(pending.finish(&profile, "fr", installed).is_none());
+    let retry = request().finish(&profile, "fr", installed).unwrap().unwrap();
+    drop(first);
+    assert!(!retry.is_over());
+    let system = Lookup::audition(&profile, "fr".into(), String::new()).unwrap().finish(&profile, "fr", installed).unwrap().unwrap();
+    drop(retry);
+    assert!(!system.is_over());
+    assert_eq!(script.narrators(), [candidate.id.as_str(), candidate.id.as_str(), ""]);
+    assert_eq!(preferences(), saved);
+    assert_eq!(profile.speech_voice, saved.voice);
+    drop(system);
+    floor::configure(&Default::default());
+}
+
+
+#[test]
+fn an_output_cut_releases_the_speaker_and_a_late_cut_cannot_end_a_retry() {
+    let script = Script::default();
+    floor_with(&script);
+    let play_again = || play(&Prefs::default(), "es", None).unwrap();
+    let interrupted = play_again();
+    let old = script.live().unwrap();
+    script.cut_from_outside();
+    assert!(matches!(interrupted.poll(), Err(Wrong::Voice(NoVoice::Failed(_)))));
+    assert!(!floor::with(|floor| floor.is_held()));
+    assert!(interrupted.is_over());
+    let retry = play_again();
+    script.tell_late(old, Spoke::Cut);
+    drop(interrupted);
+    assert!(!retry.is_over());
+    script.finish();
+    assert!(retry.is_over());
+    assert!(retry.is_over());
+}

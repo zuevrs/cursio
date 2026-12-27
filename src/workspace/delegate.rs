@@ -1614,12 +1614,14 @@ impl Workspace {
             let _ = back.send(Err(Failed::Unknown(tr!("This start is being made already").to_string())));
             return;
         }
-        let Some((owner, approved, digest, made)) = self.delegate.stores.tasks.read().get(&job.id).filter(|task| {
+        let Some((owner, approved, digest)) = self.delegate.stores.tasks.read().get(&job.id).filter(|task| {
             task.phase == Phase::Waiting && task.has_start_claim() && task.child.is_none()
                 && crate::assistant_availability::current(task.owner.as_str(), task.made)
+                && task.access == job.access && super::assistant_toolbox::worker::location(task, &job.folder)
+                && super::assistant_toolbox::worker::current(task, &self.delegate.stores.people.read())
                 && executor::matches(&task.executor, &job.agent, job.model.as_deref())
                 && task.start.as_ref().is_some_and(|mark| mark.key == job.key && mark.run == self.delegate.run)
-        }).map(|task| (task.owner.clone(), task.executor.clone(), task.digest.clone(), task.made)) else {
+        }).map(|task| (task.owner.clone(), task.executor.clone(), task.digest.clone())) else {
             let _ = back.send(Err(nothing(tr!("This task is unavailable").to_string())));
             return;
         };
@@ -1638,6 +1640,10 @@ impl Workspace {
                 return;
             }
         };
+        let Ok((line, policy)) = super::assistant_toolbox::worker::prepare(owner.as_str(), line) else {
+            let _ = back.send(Err(nothing(tr!("The assistant tool restrictions did not take effect").to_string())));
+            return;
+        };
         let Ok(memory) = checked_memory(&self.delegate.stores.grants, &*self.assistants.keeper, &job.id, Some(&job.key)) else {
             let _ = back.send(Err(nothing(refused_words(&changed_decision()))));
             return;
@@ -1646,31 +1652,38 @@ impl Workspace {
             let _ = back.send(Err(nothing(tr!("The Thread could not be opened").to_string())));
             return;
         };
-        // Only delegate_note_started registers a helper. A refused launch leaves a diagnostic tab, not a second worker on retry.
-        if let Some(selected) = memory {
-            let (id, key) = (job.id.clone(), job.key.clone());
-            let check = move |this: &Self, native: Option<&str>| -> Result<(), String> {
-                let tasks = this.delegate.stores.tasks.read();
-                let Some(task) = tasks.get(&id).filter(|task| {
-                    crate::assistant_tasks::dispatch::awaiting_prompt(task, &digest, &key, &this.delegate.run, native)
-                        && task.owner == selected.owner && task.project == selected.project
-                        && crate::assistant_availability::current(task.owner.as_str(), task.made) && task.executor == approved
-                }) else { return Err(tr!("This task is unavailable").to_string()) };
-                this.recheck_executor(&task.owner, &approved)?;
+        let (id, key) = (job.id.clone(), job.key.clone());
+        self.panes[&pane].terminal.update(cx, |terminal, _| terminal.assistant_worker = Some(id.clone()));
+        // A task without carried notes has the same authority checks as a task with notes.
+        let check = move |this: &Self, terminal: &crate::terminal::Terminal| -> Result<(), String> {
+            let tasks = this.delegate.stores.tasks.read();
+            let people = this.delegate.stores.people.read();
+            let unavailable = || tr!("This task is unavailable").to_string();
+            let task = tasks.get(&id).filter(|task| {
+                crate::assistant_tasks::dispatch::awaiting_prompt(task, &digest, &key, &this.delegate.run, terminal.session())
+                    && task.owner == owner && task.executor == approved
+                    && terminal.assistant_worker.as_ref() == Some(&id)
+                    && terminal.chat().and_then(|log| log.folder()).is_some_and(|cwd| super::assistant_toolbox::worker::location(task, &cwd))
+                    && Self::assistant_provider(terminal) == Some(approved.agent.as_str())
+                    && super::assistant_toolbox::worker::model_matches(terminal, approved.model.as_deref())
+                    && super::assistant_toolbox::worker::current(task, &people)
+                    && super::assistant_toolbox::access::blocked(owner.as_str()).as_ref() == Ok(&policy)
+            }).ok_or_else(unavailable)?;
+            this.recheck_executor(&owner, &approved)?;
+            if !super::assistant_toolbox::worker::authorized(task, &people, &this.delegate.stores.grants, Some((&key, &this.delegate.run))) {
+                return Err(unavailable());
+            }
+            if let Some(selected) = &memory {
+                if task.owner != selected.owner || task.project != selected.project {
+                    return Err(unavailable());
+                }
                 let now = this.delegate_offered(&selected.owner, &selected.project).map(|offer| offer.rows);
-                carry::hold(&selected.carried, &now).map_err(|_| refused_words(&changed_decision()))
-            };
-            let unsent = tr!("The worker did not receive the brief. Review the task before trying again.").to_string();
-            self.say_when_up_or_give_back(pane, job.first_message, Vec::new(), unsent, false, check, window, cx);
-        } else {
-            // The bot may have been paused while its worker was starting.
-            let check = move |_: &Self, _: Option<&str>| {
-                crate::assistant_availability::current(owner.as_str(), made)
-                    .then_some(()).ok_or_else(|| tr!("This task is unavailable").to_string())
-            };
-            let unsent = job.first_message.clone();
-            self.say_when_up_or_give_back(pane, job.first_message, Vec::new(), unsent, false, check, window, cx);
-        }
+                carry::hold(&selected.carried, &now).map_err(|_| refused_words(&changed_decision()))?;
+            }
+            Ok(())
+        };
+        let unsent = tr!("The worker did not receive the brief. Review the task before trying again.").to_string();
+        self.say_when_up_or_give_back(pane, job.first_message, Vec::new(), unsent, false, check, window, cx);
         self.delegate.starting.push(Starting { id: job.id, key: job.key, agent: job.agent, pane, back, since: Instant::now() });
         self.delegate_watch(window, cx);
         cx.notify();

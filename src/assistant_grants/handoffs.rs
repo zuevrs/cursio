@@ -289,7 +289,6 @@ impl Handoffs<'_> {
         if self.starter.computer() != task.host || here.account != task.account {
             return Err(Refused::Changed("the Computer or account"));
         }
-        let people = self.people.read();
         let given = self.grants.change(|book, now| {
             let grant = book.grant_for(operation)?.clone();
             match grant.state {
@@ -297,8 +296,9 @@ impl Handoffs<'_> {
                 State::Uncertain { .. } => return Err(Refused::Uncertain),
                 _ => {}
             }
-            guard::bound(&grant, &task, &people, self.confinement)?;
-            let one = people.get(&grant.owner).ok_or(Refused::Standing)?;
+            guard::bound(&grant, &task, &self.people.read(), self.confinement)?;
+            let people = self.people.read();
+            let one = rule::held_since(&people, &grant.owner, &grant.project, &grant.standing, task.made).map_err(|_| Refused::Standing)?;
             book.approve(operation, seen, By::Person, &rule::standing_of(one), now)
         });
         let given = self.logged(operation, given)?;
@@ -387,15 +387,22 @@ impl Handoffs<'_> {
     /// Takes back what no longer holds: a yes that nothing was started under and a rule, of an assistant that was changed, a project that was taken away, or a tie that was closed or replaced.
     /// What ran out is let go of in the same write, and the tasks that waited for a yes that has ended go with it. Says how many it took back (not how many ran out).
     pub fn refresh(&self) -> usize {
-        let people = self.people.read();
         let ended = self.grants.change(|book, now| {
+            let tasks = self.tasks.read();
+            let people = self.people.read();
             let rules: Vec<(RuleId, Why)> = book.rules().iter().filter(|one| one.is_active()).filter_map(|one| rule::health(&people, one).err().map(|why| (one.id.clone(), why))).collect();
             let yeses: Vec<(GrantId, Why)> = book
                 .grants()
                 .iter()
                 .filter(|one| matches!(one.state, State::Offered | State::Given))
                 .filter_map(|one| {
-                    let held = rule::held(&people, &one.owner, &one.project, &one.standing);
+                    // The same folder can have been taken back and allowed
+                    // again while the window was closed. Dispatch checks
+                    // when the task was made, even for an unchanged profile.
+                    let held = match tasks.get(&one.operation) {
+                        Some(task) => rule::held_since(&people, &one.owner, &one.project, &one.standing, task.made),
+                        None => rule::held(&people, &one.owner, &one.project, &one.standing),
+                    };
                     held.and_then(|_| rule::reserved(book, &people, one, now)).err().map(|why| (one.id.clone(), why))
                 })
                 .collect();

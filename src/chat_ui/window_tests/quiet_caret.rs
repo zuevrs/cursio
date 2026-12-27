@@ -104,3 +104,57 @@ fn a_saved_draft_comes_back_to_the_field_and_the_keyboard_stays_where_it_was(cx:
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn dropped_rows_keep_the_reply_selection_and_their_own_picture_order(cx: &mut TestAppContext) {
+    use crate::inline_media;
+    let (_guard, handle, terminal, view) = chat_window(cx, true, running_with_one_waiting());
+    let reply = "草稿 ⚙";
+    let selected = "草".len().."草稿".len();
+    cx.update_window(handle, |_, window, cx| {
+        super::format_keys::say(&view, reply, selected.clone(), window, cx);
+    }).unwrap();
+    let dir = crate::testkit::scratch::fresh("returned-row-media");
+    let paths = ["left.png", "right.png"].map(|name| {
+        let path = dir.join(name);
+        std::fs::write(&path, [137, 80, 78, 71]).unwrap();
+        path.to_string_lossy().into_owned()
+    });
+    let removed = dir.join("removed.md");
+    let missing = removed.to_string_lossy().into_owned();
+    let events = paths.iter().map(|path| Event::QueueDropped {
+        part: None, texts: vec![inline_media::label(1)], files: vec![vec![path.clone()]],
+    }).chain(std::iter::once(Event::QueueDropped {
+        part: None, texts: vec![String::new()], files: vec![vec![missing.clone()]],
+    })).collect();
+    let elsewhere = keyboard_elsewhere(cx, handle);
+    the_program_says(cx, handle, &terminal, events);
+    the_program_says(cx, handle, &terminal, vec![Event::Working { doing: None, secs: 0 }]);
+    cx.update_window(handle, |_, window, cx| {
+        let view = view.read(cx);
+        assert_eq!(view.composer.read(cx).selected_range(), selected);
+        assert_eq!(window.focused(cx), Some(elsewhere.clone()));
+        assert!(view.is_missing(&missing));
+        assert!(view.first_refusal().is_some());
+        let places = view.placed_chips(cx);
+        assert_eq!(places.iter().map(|place| place.path.clone()).collect::<Vec<_>>(), paths);
+        assert!(view.draft(cx).starts_with(reply));
+    }).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            assert!(view.refuses_missing(cx));
+            std::fs::write(&removed, b"restored").unwrap();
+            assert!(!view.refuses_missing(cx));
+            let carry = view.carry_over(cx);
+            view.restore_after_restart(carry, None, window, cx);
+            let original = view.draft(cx);
+            let waiting = vec![("λ".to_string(), Vec::new())];
+            view.take_back_waiting(&waiting, window, cx);
+            let now = view.draft(cx);
+            let range = view.composer.read(cx).selected_range();
+            assert_eq!(&now[range], &reply[selected.clone()]);
+            assert!(now.ends_with(&original));
+            assert_eq!(view.placed_chips(cx).len(), paths.len());
+        });
+    }).unwrap();
+}

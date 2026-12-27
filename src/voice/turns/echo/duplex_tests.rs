@@ -79,8 +79,13 @@ fn processed_playback_hands_one_continuing_phrase_to_the_thread() {
     m.step(Input::WatchLevels { capture: watch, levels }, at(5900));
     assert_eq!(m.watching(), Some(watch));
 
+    // A cumulative decoder can replay its own prefix before adding
+    // the interruption. The adopted final belongs to the person alone.
+    let playback = format!("{reply} {reply}");
+    sink.unbounded_send(Heard::Words(playback.clone())).unwrap();
+    assert!(mic.poll().is_empty());
     let answer = "Измени масштаб";
-    sink.unbounded_send(Heard::Words(format!("{reply} {answer}"))).unwrap();
+    sink.unbounded_send(Heard::Words(format!("{playback} {answer}"))).unwrap();
     let offer = mic.poll();
     assert_eq!(offer, vec![MicEvent::Interruption(watch)]);
     let MicEvent::Interruption(source) = offer[0] else { unreachable!() };
@@ -94,7 +99,7 @@ fn processed_playback_hands_one_continuing_phrase_to_the_thread() {
     mic.adopt(watch, id, preroll, "", true).unwrap();
     assert!(m.step(Input::Spoke { speech, how: Spoke::Finished }, at(5980)).is_empty());
     let last = format!("{answer} графика");
-    sink.unbounded_send(Heard::Said(format!("{reply} {last}"))).unwrap();
+    sink.unbounded_send(Heard::Said(format!("{playback} {last}"))).unwrap();
     let mut effects = Vec::new();
     for event in mic.poll() {
         let MicEvent::Heard(capture, heard) = event else { panic!("unexpected event {event:?}") };

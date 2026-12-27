@@ -44,11 +44,41 @@ pub(super) fn missing_location(index: usize) -> Vec<Row> {
     ]
 }
 
+pub(super) fn file_page(name: &str) -> Page {
+    let file = Path::new(name);
+    let folder = Folder { relative: file.parent().map(Path::to_path_buf).unwrap_or_default(), ..Folder::default() };
+    Page::File(folder, file.file_name().unwrap_or_default().to_string_lossy().into_owned(), 0)
+}
+
+pub(super) fn open_at(index: usize, name: &str, request: &Page) -> Page {
+    let file = file_page(name);
+    let page = match request {
+        Page::Linked(_, line) => Page::Linked(Box::new(file), *line),
+        _ => file,
+    };
+    Page::OpenAt(index, Box::new(page))
+}
+
+pub(super) fn confirm_switch(index: usize, file: Page, root: &str) -> Vec<Row> {
+    let label = format!("{} · {}", tr!("Switch folder…"), crate::graphemes::middle(root, 52));
+    vec![
+        button(&label, "open-location", Page::OpenAt(index, Box::new(file))),
+        button(tr!("Switch folder…"), "locations", Page::Locations),
+        button(tr!("Manage projects…"), "project", Page::Project),
+    ]
+}
+
 pub(super) fn unavailable(retry: Page) -> Vec<Row> {
     let mut out = vec![
         note(tr!("This file or folder is no longer available."), "missing"),
         button(tr!("Retry"), "retry", retry.clone()),
     ];
+    if let Page::Browse(folder) = retry.origin()
+        && !folder.query.is_empty()
+    {
+        out.push(button(tr!("Find a file"), "find", Page::Find(folder.clone())));
+        out.push(button(tr!("All files"), "clear", Page::Browse(Folder { query: String::new(), offset: 0, ..folder.clone() })));
+    }
     // Keep an exact retry even when several levels disappeared. Back
     // walks up within this scope or returns to the same sealed result.
     let back = match retry.origin() {
@@ -210,6 +240,71 @@ mod tests {
 
     fn pick(rows: Vec<Row>, key: &str) -> Page {
         rows.into_iter().find(|row| row.1 == key).unwrap().2.unwrap()
+    }
+
+    #[test]
+    fn attached_link_keeps_its_grant_and_line_through_recovery() {
+        let temp = std::env::temp_dir().join(format!("files-attached-{}", std::process::id()));
+        std::fs::create_dir(&temp).unwrap();
+        let base = crate::os_fs::canonical(&temp).unwrap();
+        let current = base.join("local");
+        let attached = base.join("remote-name");
+        let outsider = base.join("separate");
+        let nested = attached.join("chapter");
+        let file = nested.join("report.txt");
+        for root in [&current, &attached, &outsider] {
+            std::fs::create_dir_all(root.join("chapter")).unwrap();
+            std::fs::write(root.join("chapter/report.txt"), root.file_name().unwrap().to_str().unwrap()).unwrap();
+        }
+        let roots = [current.as_path(), attached.as_path()];
+        let denied = outsider.join("chapter/report.txt");
+        for target in [&denied, &current.join("chapter/report.txt"), &attached.join("../separate/chapter/report.txt")] {
+            assert!(reference::attached(target, 0, roots.into_iter()).is_none());
+        }
+        assert!(reference::attached(&file, 0, [current.as_path()].into_iter()).is_none());
+        assert!(reference::attached(&file, 0, roots.into_iter().chain([nested.as_path()])).is_none());
+        let request = Page::Linked(Box::new(Page::Handoff(file.clone())), 17);
+        let (index, name) = reference::attached(&file, 0, roots.into_iter()).unwrap();
+        let Page::OpenAt(index, file_page) = open_at(index, name, &request) else { panic!() };
+        let menu = confirm_switch(index, *file_page, roots[index].to_str().unwrap());
+        let Page::OpenAt(at, page) = pick(menu, "open-location") else { panic!() };
+        let dir = path::Directory::project(roots[at]).unwrap();
+        let mut action = *page;
+        for revision in ["corrected", "reopened"] {
+            let Page::Linked(inner, 17) = &action else { panic!() };
+            let Page::File(folder, leaf, _) = inner.as_ref() else { panic!() };
+            let relative = folder.relative.join(leaf);
+            assert_eq!(dir.path().join(&relative), file);
+            std::fs::remove_file(&file).unwrap();
+            std::fs::hard_link(&denied, &file).unwrap();
+            assert!(reference::inspect(&dir, relative.to_str().unwrap()).is_none());
+            std::fs::remove_file(&file).unwrap();
+            assert!(reference::inspect(&dir, relative.to_str().unwrap()).is_none());
+            action = pick(unavailable(action), "retry");
+            std::fs::write(&file, revision).unwrap();
+            assert!(matches!(reference::inspect(&dir, relative.to_str().unwrap()), Some(Preview::Text(t)) if t == revision));
+        }
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn rejected_search_can_be_corrected_without_leaving_the_folder() {
+        let temp = std::env::temp_dir().join(format!("files-correction-{}", std::process::id()));
+        std::fs::create_dir_all(temp.join("draft")).unwrap();
+        let base = crate::os_fs::canonical(&temp).unwrap();
+        let dir = path::Directory::project(&base).unwrap();
+        std::fs::write(base.join("draft/proposal"), "draft").unwrap();
+        let mut folder = Folder { relative: "draft".into(), ..Folder::default() };
+        for query in ["a\nb".to_string(), "λ".repeat(3000)] {
+            folder.query = query;
+            assert!(browse(&dir, folder.clone()).is_none());
+            let failed = || unavailable(Page::Browse(folder.clone()));
+            assert!(matches!(pick(failed(), "find"), Page::Find(edit) if edit.query == folder.query));
+            let Page::Browse(clear) = pick(failed(), "clear") else { panic!() };
+            assert_eq!(clear.relative, folder.relative);
+            assert!(matches!(pick(browse(&dir, clear).unwrap(), "file-0"), Page::File(_, _, _)));
+        }
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

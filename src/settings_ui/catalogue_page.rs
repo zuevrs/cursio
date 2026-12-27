@@ -73,6 +73,7 @@ pub(super) struct CataloguePage {
     /// own folders reach), but never twice at once and not within `SHELL_AGAIN` of the last answer.
     shell_at: Option<std::time::Instant>,
     shell_busy: bool,
+    shell_retry: bool,
     /// When the computer was last looked at for what is installed, so that the ends of several commands in a row make one look (`LOOK_AGAIN`).
     looked_at: Option<std::time::Instant>,
     /// A test's own list is in (`catalogue_stand_in`): the page opened again must not read this computer over it.
@@ -83,6 +84,8 @@ pub(super) struct CataloguePage {
     /// card reads. An agent that was not asked (its card has no such command, or it is not here) has no entry. Asked when the page is shown, when the window comes back to the front
     /// and when a command ends in a pane; never twice at once (`catalogue_ask_status`).
     statuses: HashMap<String, Option<bool>>,
+    // A check completed after the current batch began, by agent.
+    newer_checks: HashSet<String>,
     status_at: Option<std::time::Instant>,
     status_read: StatusRead,
     login_epoch: std::rc::Rc<()>,
@@ -163,11 +166,13 @@ impl CataloguePage {
             by_shell: HashSet::new(),
             shell_at: None,
             shell_busy: false,
+            shell_retry: false,
             looked_at: None,
             #[cfg(all(test, feature = "offscreen"))]
             stood_in: false,
             _shell: None,
             statuses: HashMap::new(),
+            newer_checks: HashSet::new(),
             status_at: None,
             status_read: StatusRead::Idle,
             login_epoch: std::rc::Rc::new(()),
@@ -285,6 +290,9 @@ impl SettingsView {
 
     pub(super) fn catalogue_retry_discovery(&mut self, id: &str, cx: &mut Context<Self>) {
         self.catalogue.ran.remove(id);
+        // An installation can finish while the first search is still running.
+        self.catalogue.shell_at = None;
+        self.catalogue.shell_retry = self.catalogue.shell_busy;
         self.catalogue_look_again(cx);
     }
 
@@ -307,19 +315,24 @@ impl SettingsView {
         self.catalogue.copied = None;
         self.catalogue.command = false;
         self.catalogue_ask_shell(cx);
-        let signing = SIGNING.lock().map(|mut signing| std::mem::take(&mut *signing)).unwrap_or_default();
-        let returning = signing.into_iter().filter_map(|(entry, project)| {
-            (self.front.as_ref().map(|front| &front.root) == project.as_ref()
-                && self.catalogue.entry(&entry.id) == Some(&entry)).then_some(entry.id)
-        }).collect::<Vec<_>>();
+        let returning = SIGNING.lock().map(|mut pending| {
+            crate::agent_page::login::returning(&mut *pending, self.front.as_ref().map(|front| &front.root), |entry| {
+                self.catalogue.entry(&entry.id) == Some(entry)
+            })
+        }).unwrap_or_default();
+        for entry in &returning {
+            catalogue::forget_login(entry);
+            self.catalogue.checked.remove(&entry.id);
+            self.catalogue.statuses.remove(&entry.id);
+        }
         self.catalogue_ask_status(!returning.is_empty(), cx);
         self.catalogue_ask_runs(cx);
         self.catalogue_ask_bad(cx);
         self.catalogue_ask_health(cx);
         self.heard_ask(cx);
         self.fetch_watch(cx);
-        for id in returning {
-            self.catalogue_check(&id, cx);
+        for entry in returning {
+            self.catalogue_check(&entry.id, cx);
         }
         cx.notify();
     }
@@ -400,12 +413,17 @@ impl SettingsView {
         }
         // What the folders do not have: a name that the shell found before is asked again, and one that is gone from it is gone from the list.
         let dirs = agents::search_dirs_within();
+        let before: HashMap<_, _> = self.catalogue.merged.entries.iter()
+            .filter(|entry| self.catalogue.by_shell.contains(&entry.needs))
+            .map(|entry| (entry.id.clone(), agents::find(&entry.needs, &dirs)))
+            .collect();
         let wanted: HashSet<String> = self
             .catalogue
             .merged
             .entries
             .iter()
-            .filter(|entry| catalogue::probe(entry, &dirs, &HashSet::new()) == State::NotFound)
+            .filter(|entry| self.catalogue.by_shell.contains(&entry.needs)
+                || catalogue::probe(entry, &dirs, &HashSet::new()) == State::NotFound)
             .map(|entry| entry.needs.clone())
             .collect();
         let wanted: Vec<String> = wanted.into_iter().collect();
@@ -414,12 +432,32 @@ impl SettingsView {
             let has = cx.background_executor().spawn(async move { agents::ask_login_shell_patiently(&wanted) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.catalogue.shell_busy = false;
+                if std::mem::take(&mut this.catalogue.shell_retry) {
+                    this.catalogue_ask_shell(cx);
+                    return;
+                }
                 this.catalogue.shell_at = Some(std::time::Instant::now());
                 // A shell that was not done in time, twice, is no word that its programs are gone: what it said before stays, with what it said now added.
                 let found = has.over(&this.catalogue.by_shell);
-                if found != this.catalogue.by_shell {
+                let dirs = agents::search_dirs_within();
+                let mut changed = found != this.catalogue.by_shell;
+                for entry in &this.catalogue.merged.entries {
+                    let seen = catalogue::probe(entry, &dirs, &found);
+                    let moved = before.get(&entry.id).is_some_and(|was| *was != agents::find(&entry.needs, &dirs));
+                    if moved || this.catalogue.seen.get(&entry.id) != Some(&seen) {
+                        this.catalogue.ran.remove(&entry.id);
+                        this.catalogue.statuses.remove(&entry.id);
+                        this.catalogue.bad.remove(&entry.id);
+                        catalogue::forget_login(entry);
+                        changed = true;
+                    }
+                }
+                if changed {
                     this.catalogue.by_shell = found;
                     this.catalogue.refresh(&this.config);
+                    this.catalogue.status_at = None;
+                    this.catalogue_ask_status(false, cx);
+                    this.catalogue_ask_runs(cx);
                     cx.notify();
                 }
             });
@@ -514,6 +552,7 @@ impl SettingsView {
         if asks.is_empty() {
             return;
         }
+        self.catalogue.newer_checks.clear();
         self.catalogue.status_read = StatusRead::Running;
         let base = self.accounts_base();
         let project = self.front.as_ref().map(|front| front.root.clone());
@@ -542,7 +581,9 @@ impl SettingsView {
                     return;
                 }
                 let dirs = agents::search_dirs_within();
-                let said = said.into_iter().map(|(id, program, managed, answer)| {
+                let said = said.into_iter()
+                    .filter(|(id, ..)| !this.catalogue.newer_checks.contains(id))
+                    .map(|(id, program, managed, answer)| {
                     let present = this.catalogue.entry(&id)
                         .filter(|entry| !entry.own && this.catalogue.seen.get(&entry.id).is_some_and(|state| *state != State::NotFound))
                         .and_then(|entry| crate::vendors::by_name(&entry.name))
@@ -563,6 +604,22 @@ impl SettingsView {
             let Some(entry) = self.catalogue.entry(&id) else { continue };
             if crate::vendors::by_name(&entry.name).is_some_and(|card| self.config.program_of(card.spec().key).is_some_and(|line| catalogue::program_words(line).is_ok())) {
                 continue;
+            }
+            // A default CLI must not undo the selected adapter's refusal.
+            // A fresh scoped Check or a return from Sign in clears it.
+            if self.catalogue.checked.get(&id).is_some_and(crate::agent_page::login::refused) {
+                changed |= self.catalogue.statuses.insert(id, Some(false)) != Some(Some(false));
+                continue;
+            }
+            // A live refusal or a lost answer cannot renew an old login.
+            if self.catalogue.checked.get(&id).is_some_and(|old| match &old.state {
+                State::Ready => says != Some(true),
+                State::NeedsSignIn => says != Some(false),
+                _ => false,
+            }) {
+                catalogue::forget_login(entry);
+                self.catalogue.checked.remove(&id);
+                changed = true;
             }
             changed |= self.catalogue.statuses.insert(id, says) != Some(says);
         }
@@ -746,21 +803,27 @@ impl SettingsView {
                         if !matches() {
                             return None;
                         }
-                        let signed_here = profile.is_none() && card.is_some_and(|(binary, check)| {
-                            if check.command.is_none() {
-                                return catalogue::signed_in_evidence(&entry, crate::procinfo::home().as_deref());
-                            }
-                            agents::find(binary, &dirs)
-                                .and_then(|path| live_status(&path, &check, status_command)) == Some(true)
+                        use crate::agent_page::login::Login;
+                        let command = card.filter(|(_, check)| profile.is_none() && check.command.is_some());
+                        let cli = std::cell::OnceCell::new();
+                        let login = Login::probe(command, |(binary, check)| {
+                            let path = agents::find(binary, &dirs)?;
+                            cli.set((binary, Program::at(&path)?)).ok()?;
+                            live_status(&path, &check, status_command)
                         });
                         if !matches() {
                             return None;
                         }
                         let asked = std::cell::OnceCell::new();
-                        let checked = catalogue::check(&entry, &dirs, &by_shell, signed_here, &|launch| {
+                        // A file can outlive a logout. Only the live probe
+                        // or the selected adapter may confirm this check.
+                        // A shell function has no local executable identity.
+                        // Leave it available for an interactive launch only.
+                        let direct = HashSet::new();
+                        let mut checked = catalogue::check(&entry, &dirs, &by_shell, false, &|launch| {
                             asked.get_or_init(|| Program::at(&launch.program));
                             crate::agent_page::setup::check_local(
-                                launch.launcher.is_some(),
+                                launch.launcher.is_some() || catalogue::launch_of(&entry, &dirs, &direct).is_err(),
                                 || catalogue::Reply::Unstarted(tr!("Select a local agent program to check it.").to_string()),
                                 || catalogue::talk_in(launch, launch.within(), profile.as_ref().map(|(key, dir)| (*key, dir.as_path()))),
                             )
@@ -771,24 +834,36 @@ impl SettingsView {
                                 return None;
                             }
                         }
-                        matches().then_some((checked, profile.is_none()))
+                        if let Some((binary, original)) = cli.into_inner() {
+                            let latest = agents::find(binary, &agents::search_dirs())?;
+                            if !original.still_at(&latest) {
+                                return None;
+                            }
+                        }
+                        let status = login.resolve(&mut checked);
+                        matches().then_some((checked, profile.is_none(), status))
                     }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.catalogue.checking.remove(&own);
-                if let Some((checked, default_login)) = checked
+                if let Some((checked, default_login, status)) = checked
                     && this.front.as_ref().map(|front| &front.root) == asked_in.as_ref()
                     && this.catalogue.entry(&own) == Some(&entry)
                     && this.catalogue.seen.get(&own).is_some_and(|seen| *seen != State::NotFound)
                     && std::rc::Rc::ptr_eq(&started, &this.catalogue.login_epoch)
                 {
                     // An older status must not override this scoped handshake.
+                    this.catalogue.newer_checks.insert(own.clone());
                     this.catalogue.statuses.remove(&own);
+                    if let Some(answer) = status {
+                        this.catalogue.statuses.insert(own.clone(), answer);
+                    }
                     if default_login {
                         catalogue::remember(&entry, &checked);
                     }
                     this.catalogue.checked.insert(own.clone(), checked);
+                    this.agent_page_ask(cx);
                 }
                 this.catalogue.tasks.remove(&own);
                 while this.catalogue.tasks.len() < MOST_CONCURRENT_CHECKS {
@@ -819,14 +894,18 @@ impl SettingsView {
         if self.catalogue_state(id) == State::NotFound {
             return;
         }
-        let ways = self.catalogue.checked.get(id).map(|checked| checked.ways.clone()).unwrap_or_default();
+        let ways = self.catalogue.checked.get(id).map(|checked| checked.ways.as_slice()).unwrap_or_default();
         let Some(entry) = self.catalogue.entry(id) else { return };
-        let line = entry.sign_in_line(&ways);
+        let line = entry.sign_in_line(crate::agent_page::login::terminal_method(ways));
         if let Ok(mut signing) = SIGNING.lock() {
             let project = self.front.as_ref().map(|front| front.root.clone());
             signing.retain(|(known, folder)| known.id != id || *folder != project);
             signing.push((entry.clone(), project));
         }
+        catalogue::forget_login(entry);
+        self.catalogue.checked.remove(id);
+        self.catalogue.statuses.remove(id);
+        self.catalogue.newer_checks.insert(id.to_owned());
         cx.emit(SettingsEvent::StartChat(line));
     }
 

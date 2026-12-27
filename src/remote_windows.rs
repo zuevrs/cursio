@@ -332,27 +332,37 @@ fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::The
          \x20   try {{ Remove-Item -LiteralPath (Join-Path $p 'cursio.exe') -Force; Remove-Item -LiteralPath $p -Recurse -Force }} catch {{}}\n\
          \x20 }}\n"
     );
+    // Require one pointer line, the one start_script reads. The build probe can
+    // outlive another switch, including on an already-current retry.
+    script.push_str("  function LinkValue($n) {\n\
+                     \x20   $f = Join-Path $r $n\n\
+                     \x20   if (Test-Path -LiteralPath $f) { $v = @(Get-Content -LiteralPath $f); if ($v.Count -ne 1) { exit 1 }; return $v[0].Trim() }\n\
+                     \x20   return ''\n\
+                     \x20 }\n\
+                     \x20 function Active { if ((LinkValue 'current') -cne $b) { exit 1 } }\n");
     if let Some(there) = snapshot {
         let stale = crate::remote_update::STALE;
         if let Some(platform) = &there.platform {
             let arch = literal(&platform.arch)?;
             script.push_str(&format!("  if (($env:PROCESSOR_ARCHITECTURE -replace '^AMD64$', 'x86_64' -replace '^ARM64$', 'aarch64') -ne {arch}) {{ exit {stale} }}\n"));
         }
-        for (link, target) in [("current", &there.current), ("previous", &there.previous)] {
-            let expected = folder_of(target.as_deref().unwrap_or(""))?;
-            script.push_str(&format!(
-                "  $f = Join-Path $r '{link}'\n  $v = if (Test-Path -LiteralPath $f) {{ (Get-Content -LiteralPath $f -TotalCount 1).Trim() }} else {{ '' }}\n  if ($v -cne {expected}) {{ exit {stale} }}\n"
-            ));
-        }
+        let current = folder_of(there.current.as_deref().unwrap_or(""))?;
+        let previous = folder_of(there.previous.as_deref().unwrap_or(""))?;
+        script.push_str(&format!(
+            "  function Check {{ if ((LinkValue 'current') -cne {current} -or (LinkValue 'previous') -cne {previous}) {{ exit {stale} }} }}\n  Check\n"
+        ));
     }
     script.push_str(&format!(
         "  $s = Said $e\n\
          \x20 if ($s -cne $b) {{ [Console]::Error.WriteLine($s); exit {NOT_THE_BUILD} }}\n"
     ));
-    let verify = "  $active = [IO.File]::ReadAllText((Join-Path $r 'current')).Trim()\n\
-                  \x20 if ($active -cne $b) { exit 1 }\n\
+    if snapshot.is_some() {
+        script.push_str("  Check\n");
+    }
+    let verify = "  Active\n\
                   \x20 $actual = Said $e\n\
                   \x20 if ($actual -cne $b) { exit 1 }\n\
+                  \x20 Active\n\
                   \x20 [Console]::WriteLine($actual)\n";
     if plan.nothing {
         script.push_str(verify);

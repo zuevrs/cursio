@@ -264,7 +264,7 @@ impl ChatView {
             self.files.iter().map(|f| PathBuf::from(&f.path)).collect(),
             recall,
             self.held.clone(),
-            draft_stash::PutAside(self.stash.clone()),
+            draft_stash::PutAside(self.stash.clone(), Some(self.composer.read(cx).selected_range())),
         )
     }
 
@@ -297,7 +297,11 @@ impl ChatView {
             let here: Vec<PathBuf> = files.iter().zip(&paths).filter(|(_, path)| !gone.contains(*path)).map(|(file, _)| file.clone()).collect();
             let from = self.files.len();
             self.attach(&here, cx);
-            self.keep_gone_pictures(&paths, &gone, from);
+            // The new agent may refuse a file the previous one accepted.
+            // Retain every unclaimed path, including non-image attachments.
+            if self.local {
+                self.keep_gone_pictures(&paths, &paths, from);
+            }
         }
         let on_top_of_prior = prior_draft.is_some();
         self.composer.update(cx, |input, cx| {
@@ -312,6 +316,13 @@ impl ChatView {
         // Words that came in over the draft that was put aside (an arrow of a message took them back) are an edit that Undo gives the old draft back from: their chips are written into them after.
         if on_top_of_prior {
             self.write_chips_over(&chips, window, cx);
+        }
+        // A caller can substitute another draft during handoff. Only
+        // restore byte offsets that are valid in the resulting field.
+        if let Some(selected) = put_aside.1
+            && self.composer.read(cx).value().get(selected.clone()).is_some()
+        {
+            self.composer.update(cx, |input, cx| input.set_selected_range(selected, cx));
         }
         self.empty = draft.trim().is_empty();
         self.sync(cx);
