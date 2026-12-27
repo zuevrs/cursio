@@ -989,7 +989,11 @@ impl Controller {
         // A provider step can reveal a different set of controls. Keep the
         // policy's refusals and require one reviewed direction even on Allow.
         let mut review = None;
-        if (self.live_window || cfg!(all(windows, feature = "windows-automation"))) && let Intent::Work(Action::Scroll(lines)) = &intent {
+        #[cfg(target_os = "macos")]
+        let review_scroll = self.live_window;
+        #[cfg(not(target_os = "macos"))]
+        let review_scroll = cfg!(all(windows, feature = "windows-automation"));
+        if review_scroll && let Intent::Work(Action::Scroll(lines)) = &intent {
             if target.secure || (cfg!(windows) && target.rect.is_none()) {
                 return Refusal::new(Code::Denied, "look again for a visible scroll control").into();
             }
