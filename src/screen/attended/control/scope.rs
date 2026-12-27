@@ -99,7 +99,7 @@ impl Controller {
         LIST_TURN.with(|slot| slot.replace(Some(id.clone())));
         let _bound = PinnedTurn;
         if guided {
-            return self.suggest_steps(thread, &id, adviser.take()?, &mut call);
+            return self.suggest_steps(thread, &id, &turn, adviser.take()?, &mut call);
         }
         for index in 0..8 {
             if cancelled.load(std::sync::atomic::Ordering::Acquire) { return None }

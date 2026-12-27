@@ -34,7 +34,7 @@ fn current<'a>(desk: &'a Desk, thread: &str, id: &Arc<AtomicBool>, index: usize)
 }
 
 impl Controller {
-    pub(super) fn suggest_steps(&self, thread: &str, id: &Arc<AtomicBool>,
+    pub(super) fn suggest_steps(&self, thread: &str, id: &Arc<AtomicBool>, turn: &DelegatedTurn,
         advise: &mut dyn FnMut(&[String], &[String]) -> Option<usize>, call: &mut impl FnMut(&Value) -> Value,
     ) -> Option<SpokenResult> {
         let mut used = Vec::<String>::new();
@@ -109,6 +109,9 @@ impl Controller {
                 std::thread::sleep(Duration::from_millis(40));
             }
             let result = call(&json!({"op":"act","button":label}));
+            if let Some(prefix) = turn.covered_after() {
+                return (prefix == index).then_some(SpokenResult::Covered(prefix as u8));
+            }
             if observed_change(&result).is_none() { return None }
             {
                 let mut desk = self.desk.locked();
