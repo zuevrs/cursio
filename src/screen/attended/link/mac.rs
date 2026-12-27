@@ -167,6 +167,9 @@ fn asked(request: &Request, host: &Host, seat: Option<&Seat>) -> Result<Value, R
     }
     if let Some(action) = &request.action {
         if matches!(action, Action::Type(_) | Action::Scroll(-1 | 1)) {
+            if matches!(action, Action::Scroll(_)) && host.caller == Caller::Agent && recipient.is_none() {
+                return Err(Refusal::new(Code::Denied, "scroll needs the current agent"));
+            }
             if request.op != Op::Act { return Err(Refusal::new(Code::Failed, "a control change needs an act")) }
             let Some(lease) = &host.lease else { return Err(Refusal::new(Code::NoLease, "look again")) };
             if host.caller == Caller::Bot || lease.scope != Scope::Window || lease.authority != super::super::Authority::Do
@@ -308,7 +311,9 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
             } || acted["verified"] != true
             || acted["replay"] != false || acted["element"].as_object().is_none_or(|element| target_of(element, false) != *target)
         {
-            return no(Code::Failed, "the control change could not be confirmed");
+            let mut stopped = Response::no(Code::Failed, "the control change could not be confirmed");
+            stopped.evidence = Some(json!({"sent":true,"verified":false}));
+            return stopped.to_value();
         }
     }
     let default_reason = if matches!(&request.action, Some(Action::Type(_))) { "field value confirmed" } else { done_words(request.op) };
