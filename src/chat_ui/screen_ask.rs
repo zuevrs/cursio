@@ -1,6 +1,6 @@
 //! What a share that goes on asks of the person, and what it says once it is over, in words: the question about the agent's next step (let it work in the window, a step that needs a yes of its
 //! own, a step that only the person takes by hand) and the plain statement that the agent can no longer see what it was shown. The Thread's card (`screen_card.rs`) and the strip over the screen
-//! (`screen_strip.rs`) say them with these words, so that a person is told the same thing in both and answers either.
+//! (`screen_strip.rs`) say them with these words, with the same action and target. A step requiring the floating panel is answered there.
 
 use super::screen_card::scope_words;
 use crate::screen::attended_ui as share;
@@ -23,6 +23,10 @@ pub(super) fn step_words(target: &share::Target) -> String {
 /// The same for an action and an element that are known apart.
 pub(super) fn step_text(action: &str, label: &str) -> String {
     let (action, label) = (action.trim(), label.trim());
+    if action == "type" && !label.is_empty() {
+        // The label names the destination. It is never the requested value.
+        return tr_f!("enter text in “{label}”", label = label);
+    }
     match (action.is_empty(), label.is_empty()) {
         (true, true) => tr!("a step in the window").to_string(),
         (false, true) => action.to_string(),

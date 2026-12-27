@@ -13566,3 +13566,6 @@ finish the pending Git operation in Worktree {}, then retry	завершите �
 check the folder, branch and index of Worktree {} before retrying	перед повторной попыткой проверьте папку, ветку и индекс рабочего дерева {}
 Enter the spoken text in the focused field	Ввести продиктованный текст в активное поле
 Remove credentials before saving this decision.	Перед сохранением решения удалите данные для входа.
+Review this step in the floating bar	Подтвердите или отклоните шаг на плавающей панели
+Next step for {agent} — {step}	Следующий шаг для {agent} — {step}
+enter text in “{label}”	ввести текст в поле «{label}»

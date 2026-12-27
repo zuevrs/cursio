@@ -91,6 +91,12 @@ pub(crate) fn begin(thread: &str, lease: &str, window: &str, generation: &str) -
     INTERLOCK.review()
 }
 
+/// The floating panel alone can receive an answer without taking focus
+/// away from the shared window. Never offer a second approval in the Thread.
+pub(crate) fn awaiting_panel_answer() -> bool {
+    INTERLOCK.in_review()
+}
+
 pub(crate) fn position(rect: Option<(f64, f64, f64, f64)>) {
     INTERLOCK.place(rect)
 }

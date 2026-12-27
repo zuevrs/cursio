@@ -108,6 +108,13 @@ fn picture_view(picture: &share::Picture, theme: Theme) -> AnyElement {
 /// The card that asks the person about the agent's next step, or for the right to work: what the step is, and the two answers, which are the person's own yes or no. The Voice screen puts the same
 /// card under its picture (`voice_screen`).
 pub(super) fn asking_card(theme: Theme, ask: share::Ask, agent: &str, cx: &mut Context<ChatView>) -> FootCard {
+    #[cfg(target_os = "macos")]
+    if matches!(&ask.kind, share::AskKind::Target) && crate::screen::attended_mac::review::awaiting_panel_answer() {
+        // Activating the Thread takes the keyboard away from the reviewed
+        // control. Only the nonactivating strip owns this confirmation.
+        return FootCard::new(theme, "chat-screen-card", Sign::Info, tr!("Review this step in the floating bar"))
+            .said(tr_f!("Next step for {agent} — {step}", agent = agent, step = screen_ask::step_words(&ask.target)));
+    }
     let said = screen_ask::question(&ask, agent);
     let id = ask.id;
     let (no, yes) = if said.by_hand { (tr!("Skip"), tr!("Done")) } else { (tr!("Don't allow"), tr!("Allow")) };

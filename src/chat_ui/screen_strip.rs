@@ -305,7 +305,7 @@ impl Render for Strip {
     }
 }
 
-/// The question under the strip, with its answers: the Thread's card says the same words (`screen_card.rs`), and either answers.
+/// The question under the strip, with its answers: the Thread names the same step. During a guarded review only this panel can answer it.
 fn ask_card(ask: &share::Ask, agent: &str, theme: Theme, cx: &mut Context<Strip>) -> impl IntoElement {
     let said = screen_ask::question(ask, agent);
     let id = ask.id;
