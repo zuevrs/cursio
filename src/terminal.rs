@@ -573,6 +573,8 @@ pub struct Terminal {
     assistant_store_unavailable: bool,
     /// The command that starts a fresh conversation of the agent in this pane, when the pane was started as a chat.
     chat_command: Option<String>,
+    /// Same-server attachment only. Never use a layout line to spawn a process.
+    pub(crate) attached_thread: Option<(String, String, String)>,
     /// The command line that was given to `spawn` when the pane was made, before it is sent to the server.
     initial_command: Option<String>,
     /// Held back from starting on the server until its stagger turn comes (`workspace/carry_on`).
@@ -985,6 +987,7 @@ impl Terminal {
             assistant_sessions: Default::default(),
             assistant_store_unavailable: false,
             chat_command: None,
+            attached_thread: None,
             initial_command: None,
             hold_launch: false,
             lazy_launch: false,
@@ -1576,6 +1579,7 @@ impl Terminal {
         self.chat = Some(original.log);
         self.thread_identity = original.identity;
         self.across = original.across;
+        self.attached_thread = None;
         self.chat_command = None;
         self.initial_command = None;
         self.agent_session = None;

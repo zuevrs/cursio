@@ -32,14 +32,43 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 impl Workspace {
     pub(super) fn restore_thread_tools(&self, action: &mut WhatToDo, saved: &SavedAgent, cwd: Option<&Path>) {
-        let Some(started) = saved.command.as_deref().filter(|_| saved.chat) else { return };
-        let command = match action {
-            WhatToDo::Chat { command, .. } | WhatToDo::Blank { command, .. } | WhatToDo::Fresh { command, .. } => command,
+        if !saved.chat { return }
+        let (command, label) = match action {
+            WhatToDo::Chat { command, label, .. } | WhatToDo::Blank { command, label } | WhatToDo::Fresh { command, label, .. } => (command, label),
             _ => return,
         };
-        let limit = self.tools_for_line(cwd, command);
-        crate::agents::cap_restored_tools(started, command, limit);
+        let started = saved.command.as_deref();
+        if let Some(line) = started {
+            let limit = self.tools_for_line(cwd, command);
+            crate::agents::cap_restored_tools(line, command, limit);
+        }
+        // A cold start also goes through line_for_new_pane. Only subtract
+        // here: never choose an owner from a session id or undo a denial by
+        // filtering out a second, archived claim.
+        if self.machine.is_some() { return }
+        let Some(session) = saved.session.as_deref() else { return };
+        let people = self.assistants.store.read();
+        let restrict = !crate::assistants::opening::readable(&people) || people.all().iter().any(|one| {
+            one.bindings.iter().any(|tie| tie.conversation.as_deref() == Some(session))
+                && (started.and_then(crate::agents::saved_tools_scope).is_none()
+                    || !super::assistant_toolbox::access::blocked(one.id.as_str()).is_ok_and(|policy| !policy.blocks_launch_tools()))
+        });
+        if restrict && !lock_restored_tools(command) {
+            *action = WhatToDo::GuessOnly {
+                label: label.clone(),
+                note: tr!("Tool restrictions could not be applied. Reopen this Thread from the assistant.").to_string(),
+            };
+        }
     }
+}
+
+fn lock_restored_tools(line: &mut String) -> bool {
+    let Some((_, scope)) = crate::agents::verified_chat_options(line) else { return false };
+    if scope == Some("none") { return true }
+    let Some(capped) = super::assistant_toolbox::access::without_tools(line.clone()) else { return false };
+    if crate::agents::saved_tools_scope(&capped) != Some("none") { return false }
+    *line = capped;
+    true
 }
 
 /// Delay between staggered agent launches after a restart.
@@ -481,23 +510,82 @@ pub(crate) fn fork_in_place_line(chat_command: Option<&str>, who: &str, session:
     }
 }
 
-// A provider's local index can be empty even after it successfully loaded a
-// conversation. Only the provider can refuse that exact conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RestartBlock {
+    Changed,
+    Owner,
+    Draft,
+    Question,
+    LaunchDenied,
+    Model,
+    Login,
+    Busy,
+    Resume(&'static str),
+    Loading,
+    Duplicate,
+    History,
+    Access,
+    Enable,
+    Install,
+    SignIn,
+    Repair,
+    Agent,
+    Missing,
+    Adapter,
+    Tools,
+    Policy,
+    NoTools,
+    Ceiling,
+}
+
 enum ThreadReturn {
     Ordinary,
     Refuse,
     Assistant { line: String, folder: PathBuf, session: String },
 }
 
+// A layout may supply a ceiling for an existing engine only. It cannot
+// identify a conversation or provide a command for a new process.
+fn matching_attachment<'a>(attachment: Option<&'a (String, String, String)>, live: bool, session: &str,
+    agent: &str, reported: Option<&str>, record: Option<&str>) -> Option<&'a str> {
+    let (provider, original, line) = attachment?;
+    if !live || agent.is_empty() || session.is_empty() || reported != Some(session) || original != session || provider != agent
+        || record != Some(line.as_str()) {
+        return None;
+    }
+    Some(line.trim_end_matches(['\r', '\n']))
+}
+
+pub(super) fn assistant_restart_command<'a>(terminal: &'a crate::terminal::Terminal, session: &str, live: bool) -> Option<&'a str> {
+    if let Some(line) = terminal.chat_command() {
+        return Some(line);
+    }
+    let log = terminal.chat()?;
+    let provider = Product::named(&log.who).map_or(log.who.as_str(), |product| product.name());
+    matching_attachment(terminal.attached_thread.as_ref(), live && log.ready, session, provider,
+        log.session.as_deref(), terminal.record_line())
+}
+
 fn assistant_return_line(recorded: &str, current: &str, session: &str) -> Option<String> {
     // Never switch adapters on retry, even between two entries for the same
     // vendor. Keep the adapter's own flags on its side of the separator.
-    if crate::agents::acp_command_of(recorded)? != crate::agents::acp_command_of(current)?
+    if crate::agents::verified_chat_options(recorded)?.0 != crate::agents::verified_chat_options(current)?.0
         || session.trim() != session || !crate::sessions::valid_session_id(session)
     {
         return None;
     }
     resume_in_place_line(Some(current), "", Some(session))
+}
+
+fn limited_assistant_return(saved: &str, current: &str, session: &str, limit: crate::config::ChatTools) -> Result<String, RestartBlock> {
+    let mut line = assistant_return_line(saved, current, session).ok_or(RestartBlock::Adapter)?;
+    if crate::agents::saved_tools_scope(saved).is_some() {
+        crate::agents::cap_restored_tools(saved, &mut line, limit);
+        return Ok(line);
+    }
+    // An omitted level starts ACP without tools. Pin that absence before
+    // line_for_new_pane can inject today's defaults.
+    super::assistant_toolbox::access::without_tools(line).ok_or(RestartBlock::Tools)
 }
 
 fn return_words(items: &[crate::chat::Item]) -> Vec<crate::chat::PreviewRow> {
@@ -518,49 +606,69 @@ mod assistant_resume_tests;
 
 impl Workspace {
     fn thread_return(&self, id: PaneId, asked: Option<&str>, cx: &gpui_kit::App) -> ThreadReturn {
-        self.checked_thread_return(id, asked, false, cx)
+        self.checked_thread_return(id, asked, false, None, cx).unwrap_or(ThreadReturn::Refuse)
     }
 
-    pub(super) fn assistant_return_scope(&self, pane: PaneId, session: &str, live: bool, cx: &gpui_kit::App) -> Option<String> {
-        let ThreadReturn::Assistant { line, .. } = self.checked_thread_return(pane, Some(session), live, cx) else { return None };
-        Some(crate::agents::saved_tools_scope(&line).unwrap_or("none").to_owned())
+    pub(super) fn assistant_return_scope(
+        &self, pane: PaneId, session: &str, live: bool,
+        target: &crate::chat_ui::assistant_command::Target, policy: &super::assistant_toolbox::access::Policy,
+        cx: &gpui_kit::App) -> Result<(String, String), RestartBlock> {
+        let ThreadReturn::Assistant { line, .. } = self.checked_thread_return(pane, Some(session), live, Some((target, policy)), cx)? else {
+            return Err(RestartBlock::Owner);
+        };
+        let scope = crate::agents::verified_chat_options(&line).ok_or(RestartBlock::Tools)?.1.unwrap_or("none");
+        Ok((scope.to_owned(), line))
     }
 
-    fn checked_thread_return(&self, id: PaneId, asked: Option<&str>, live: bool, cx: &gpui_kit::App) -> ThreadReturn {
-        use crate::assistants::agent::{Facts, Part};
+    fn checked_thread_return(&self, id: PaneId, asked: Option<&str>, live: bool,
+        reviewed: Option<(&crate::chat_ui::assistant_command::Target, &super::assistant_toolbox::access::Policy)>,
+        cx: &gpui_kit::App,
+    ) -> Result<ThreadReturn, RestartBlock> {
+        use crate::assistants::agent::{Facts, Next, Part};
         use crate::assistants::binding::Identity;
-        use crate::assistants::permit::Ask;
+        use crate::assistants::permit::{Ask, Refused};
         use ThreadReturn::*;
 
-        let Some(pane) = self.panes.get(&id) else { return Refuse };
-        if self.machine.is_some() { return Ordinary }
+        let pane = self.panes.get(&id).ok_or(RestartBlock::Changed)?;
+        if self.machine.is_some() { return Ok(Ordinary) }
         let terminal = pane.terminal.read(cx);
         let known = terminal.session();
         let snapshot = self.assistants.store.read();
         let claimed = |session: &str| snapshot.all().iter().any(|one| one.bindings.iter()
             .any(|tie| tie.conversation.as_deref() == Some(session)));
         if !crate::assistants::opening::readable(&snapshot) || self.assistant_waits_for_tie(id) {
-            return Refuse;
+            return Err(RestartBlock::Owner);
         }
         if !known.is_some_and(claimed) && !asked.is_some_and(claimed) && terminal.draft_scope().is_none() {
-            return Ordinary;
+            return Ok(Ordinary);
         }
-        let Some(session) = known else { return Refuse };
-        if asked.is_some_and(|target| target != session) || !self.single_local_session(session, live, cx) {
-            return Refuse;
+        let Some(session) = known else { return Err(RestartBlock::Owner) };
+        if asked.is_some_and(|target| target != session) {
+            return Err(RestartBlock::Changed);
         }
-        let Some(owner) = self.tie_of_pane(id, &snapshot, cx) else { return Refuse };
+        if live && Self::session_at_work(terminal) != Some(session) {
+            return Err(RestartBlock::Changed);
+        }
+        if !self.single_local_session(session, live, cx) {
+            return Err(RestartBlock::Duplicate);
+        }
+        let Some(owner) = self.tie_of_pane(id, &snapshot, cx) else { return Err(RestartBlock::Owner) };
         let scope = format!("{}:{}", owner.assistant.as_str(), owner.project.as_str());
         if terminal.draft_scope().is_some_and(|prior| prior != scope.as_str()) {
-            return Refuse;
+            return Err(RestartBlock::Owner);
         }
-        let Some(binding) = owner.binding else { return Refuse };
-        let Some(one) = snapshot.get(&owner.assistant) else { return Refuse };
-        let Some(folder) = terminal.chat().and_then(|log| log.folder()) else { return Refuse };
+        let Some(binding) = owner.binding else { return Err(RestartBlock::Owner) };
+        if let Some((target, _)) = reviewed
+            && (owner.assistant.as_str() != target.assistant || owner.project.as_str() != target.project
+                || target.binding.as_deref() != Some(binding.as_str())) {
+            return Err(RestartBlock::Owner);
+        }
+        let Some(one) = snapshot.get(&owner.assistant) else { return Err(RestartBlock::Owner) };
+        let Some(folder) = terminal.chat().and_then(|log| log.folder()) else { return Err(RestartBlock::Owner) };
         if !self.assistant_resume_row(&owner.agent, session).is_ok_and(|row| row.is_none_or(|past| {
             !past.archived && one.check_use("", &past.cwd).is_ok_and(|clear| clear.project == owner.project)
         })) {
-            return Refuse;
+            return Err(RestartBlock::History);
         }
         let health = self.assistant_health_of(&owner.agent);
         let facts = match &health {
@@ -568,18 +676,33 @@ impl Workspace {
             None => Facts::default(),
         };
         let who = Identity { host: String::new(), agent: owner.agent.clone(), account: String::new() };
-        let Ok(permit) = snapshot.permit(&Ask {
+        let permit = snapshot.permit(&Ask {
             assistant: &owner.assistant, part: Part::Talks, folder: &folder, who: &who, binding: Some(&binding), facts: &facts,
-        }) else { return Refuse };
+        }).map_err(|reason| match reason {
+            Refused::Agent(stop) => match stop.next {
+                Next::PickAgent => RestartBlock::Agent,
+                Next::TurnOn => RestartBlock::Enable,
+                Next::Install => RestartBlock::Install,
+                Next::SignIn => RestartBlock::SignIn,
+                Next::Repair => RestartBlock::Repair,
+                Next::PickModel => RestartBlock::Model,
+            },
+            Refused::OtherAgent { .. } => RestartBlock::Agent,
+            Refused::Place(_) => RestartBlock::Access,
+            Refused::Assistant(_) | Refused::Binding(_) => RestartBlock::Owner,
+        })?;
         let folder = permit.cleared.folder.clone();
-        let Some(entry) = self.assistant_entry(&owner.agent) else { return Refuse };
-        let Some(saved) = terminal.chat_command() else { return Refuse };
+        let entry = self.assistant_entry(&owner.agent).ok_or(RestartBlock::Agent)?;
+        let saved = assistant_restart_command(terminal, session, live).ok_or(RestartBlock::Missing)?;
         let current = self.assistant_launch_line(&entry, &one.talks);
-        let Some(mut line) = assistant_return_line(saved, &current, session) else { return Refuse };
-        // Apply the bot's ceiling last so a former grant cannot override a new denial.
-        crate::agents::cap_restored_tools(saved, &mut line, self.tools_for_line(Some(&folder), saved));
-        let Some(line) = super::assistant_toolbox::access::launch(one.id.as_str(), line) else { return Refuse };
-        Assistant { line, folder, session: session.to_owned() }
+        let limit = self.tools_for_line(Some(&folder), saved);
+        let line = limited_assistant_return(saved, &current, session, limit)?;
+        // Apply the assistant's block last so a former grant cannot override a new denial.
+        let line = match reviewed {
+            Some((_, policy)) => super::assistant_toolbox::access::restrict_line(Ok(policy.clone()), line),
+            None => super::assistant_toolbox::access::launch(one.id.as_str(), line),
+        }.ok_or(RestartBlock::Tools)?;
+        Ok(Assistant { line, folder, session: session.to_owned() })
     }
 
     fn unbound_launch(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
@@ -1060,6 +1183,13 @@ pub(super) fn restore_held(terminal: &mut crate::terminal::Terminal, saved: &Sav
 /// without this the layout that the window saves next says the agent had none, and a start after the server is lost has no adapter to run for a custom agent's Thread (`decide_under`).
 pub(super) fn keep_line_of(terminal: &mut crate::terminal::Terminal, saved: &SavedAgent) {
     if let Some(line) = saved.command.as_deref().filter(|_| saved.chat) {
+        // Only the local same-server, unreplaced pane reaches this hook.
+        // Pin the original record separately from chat_command: a layout is
+        // never a command to run or a reason to resume an ended assistant.
+        if let Some(session) = saved.session.as_deref().filter(|id| crate::sessions::valid_session_id(id))
+            && !saved.agent.is_empty() && crate::agents::verified_chat_options(line).is_some() {
+            terminal.attached_thread = Some((saved.agent.clone(), session.to_owned(), line.to_owned()));
+        }
         terminal.keep_record_line(line.to_string());
     }
 }

@@ -63,6 +63,12 @@ pub(in crate::workspace) struct Policy {
     revision: u64,
 }
 
+impl Policy {
+    pub(in crate::workspace) fn blocks_launch_tools(&self) -> bool {
+        self.keys.contains(NO_LAUNCH_TOOLS)
+    }
+}
+
 fn regular(path: &Path) -> Result<bool, ()> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() => Ok(true),
@@ -112,10 +118,14 @@ pub(in crate::workspace) fn blocked(id: &str) -> Result<Policy, ()> {
 
 // Apply the ceiling after resolving the assistant, before normal project defaults.
 // The last Cursio scope wins. Never edit adapter arguments or a quoted separator.
-fn restrict_line(policy: Result<Policy, ()>, line: String) -> Option<String> {
-    if policy.is_ok_and(|policy| !policy.keys.contains(NO_LAUNCH_TOOLS)) {
+pub(in crate::workspace) fn restrict_line(policy: Result<Policy, ()>, line: String) -> Option<String> {
+    if policy.is_ok_and(|policy| !policy.blocks_launch_tools()) {
         return Some(line);
     }
+    without_tools(line)
+}
+
+pub(in crate::workspace) fn without_tools(line: String) -> Option<String> {
     insert_option(line, " --tools none")
 }
 

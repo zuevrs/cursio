@@ -13538,3 +13538,26 @@ Check Thread activity, Project access and tool permissions before retrying.	Пр
 This Thread started without tools. Check permissions before starting a new Thread.	Этот Тред запущен без инструментов. Проверьте права перед созданием нового Треда.
 Read-only Threads cannot delegate	В Треде с доступом только для чтения нельзя поручать задачи
 Worktree vs. {base} · {count}	Рабочее дерево относительно {base} · {count}
+Reopen settings in the Thread you want to restart.	Снова откройте настройки в Треде, который хотите перезапустить.
+Reopen this Thread from its assistant and check Project access.	Откройте этот Тред из списка ассистента и проверьте доступ к Проекту.
+Reopen this Thread from the assistant to verify its draft and Project.	Снова откройте этот Тред из списка ассистента, чтобы проверить черновик и Проект.
+Answer the pending request in this Thread before restarting.	Ответьте на ожидающий запрос в Треде перед перезапуском.
+Tools are disabled at launch. Review Tools in this Thread.	При запуске инструменты отключены. Проверьте раздел «Инструменты в этом Треде».
+Check that the Thread uses the model selected in the assistant’s settings.	Проверьте, что в Треде выбрана модель из настроек ассистента.
+Finish pending requests and wait for the Thread queue to clear.	Завершите ожидающие запросы и дождитесь, пока очередь Треда опустеет.
+Finish signing in to the agent and try again.	Завершите вход в агент и повторите попытку.
+Wait for the agent to finish opening this Thread.	Дождитесь, пока агент откроет этот Тред.
+Check for another open copy of this Thread in all windows.	Проверьте, не открыт ли этот Тред ещё в одном окне.
+Check the saved session’s Project and archive status in Sessions.	В разделе «Сессии» проверьте Проект сохранённой сессии и убедитесь, что она не в архиве.
+Check that the assistant’s agent is installed and enabled in Settings.	Проверьте в настройках, что агент ассистента установлен и включён.
+The original launch could not be verified. Reopen this Thread from the assistant.	Не удалось проверить исходные параметры запуска. Снова откройте этот Тред из списка ассистента.
+The adapter could not be matched. Check the original agent command in Settings.	Не удалось подтвердить совпадение адаптеров. Проверьте исходную команду запуска агента в настройках.
+Check the assistant’s tool restrictions before retrying.	Проверьте ограничения инструментов ассистента и повторите попытку.
+Tool permissions could not be read. Reopen the assistant’s settings.	Не удалось прочитать права на инструменты. Снова откройте настройки ассистента.
+Tool access changed. Check Project and assistant permissions before reopening this Thread.	Доступ к инструментам изменился. Проверьте права Проекта и ассистента, затем снова откройте этот Тред.
+This Thread will resume without tools	Этот Тред возобновится без инструментов
+Check that the assistant can still use this folder on this Computer.	Проверьте, что ассистенту по-прежнему доступна эта папка на этом Компьютере.
+Enable the agent in Settings before restarting this Thread.	Перед перезапуском этого Треда включите агента в настройках.
+Install the selected agent on this Computer before restarting.	Перед перезапуском установите выбранного агента на этом Компьютере.
+Sign in to the selected agent before restarting this Thread.	Перед перезапуском этого Треда войдите в аккаунт выбранного агента.
+Repair the agent or its adapter in Settings, then try again.	Исправьте неполадки агента или его адаптера в настройках и повторите попытку.

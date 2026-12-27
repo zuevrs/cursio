@@ -1,9 +1,67 @@
+#[test]
+fn a_cold_launch_denial_is_last_and_survives_recovery_without_changing_the_driver() {
+    let mut line = "cursio acp --tools browser --resume preserved -- driver --tools all".to_owned();
+    assert!(super::lock_restored_tools(&mut line));
+    assert_eq!(crate::agents::saved_tools_scope(&line), Some("none"));
+    assert!(line.ends_with(" -- driver --tools all"));
+    let capped = line.clone();
+    assert!(super::lock_restored_tools(&mut line));
+    assert_eq!(line, capped);
+    let mut broken = "cursio acp --name -- --tools all -- other".to_owned();
+    assert!(!super::lock_restored_tools(&mut broken));
+}
+
+#[test]
+fn return_rebuilds_only_the_current_command_with_the_recorded_ceiling() {
+    use crate::config::ChatTools;
+    use crate::agents::{saved_tools_scope, acp_command_of};
+    let current = r#""$CURSIO_BIN" acp --name "Field" --model current -- driver --region east --tools all"#;
+    for (prior, limit, expected) in [
+        ("--tools all --tools browser,git", ChatTools::Read, "read,browser,git"),
+        ("--tools plugins", ChatTools::Panes, "none"),
+        ("--tools all", ChatTools::None, "none"),
+        ("--tools none", ChatTools::All, "none"),
+        ("", ChatTools::All, "none"),
+    ] {
+        let saved = current.replace("--model current", prior);
+        let next = super::limited_assistant_return(&saved, current, "r19", limit).unwrap();
+        assert_eq!(saved_tools_scope(&next), Some(expected));
+        assert_eq!(acp_command_of(&next), acp_command_of(current));
+        assert!(next.contains(" --model current --resume r19 "));
+        let again = super::limited_assistant_return(&next, current, "r19", ChatTools::All).unwrap();
+        assert_eq!(saved_tools_scope(&again), Some(expected));
+        assert!(super::limited_assistant_return(&next, &current.replace("east", "west"), "r19", limit).is_err());
+    }
+}
+
+#[test]
+fn a_reattached_engine_cannot_lend_its_record_to_another_thread_or_a_replacement() {
+    use super::matching_attachment;
+    let saved = ("one".to_string(), "active".to_string(), "line".to_string());
+    let same = |live, session, agent, current, line| {
+        matching_attachment(Some(&saved), live, session, agent, current, line)
+    };
+    assert_eq!(same(true, "active", "one", Some("active"), Some("line")), Some("line"));
+    assert_eq!(same(false, "active", "one", Some("active"), Some("line")), None);
+    assert_eq!(same(true, "active", "two", Some("active"), Some("line")), None);
+    assert_eq!(same(true, "active", "one", None, Some("line")), None);
+    assert_eq!(same(true, "active", "one", Some("sibling"), Some("line")), None);
+    assert_eq!(same(true, "sibling", "one", Some("sibling"), Some("line")), None);
+    assert_eq!(same(true, "active", "one", Some("active"), Some("other")), None);
+    assert_eq!(matching_attachment(None, true, "active", "one", Some("active"), Some("line")), None);
+}
+
 use super::{assistant_return_line, return_words};
 
 #[test]
 fn retry_uses_only_the_verified_adapter_and_exact_session() {
     let saved = r#""$CURSIO_BIN" acp --name "Claude Code" --tools none -- '/var/agent dir/a' --resume adapter"#;
     let current = saved.replace("--tools none", "--model deep");
+    // Updating the Cursio launcher does not authorize changing the adapter.
+    let earlier = saved.replace(r#""$CURSIO_BIN""#, r#""/var/previous build/cursio""#);
+    let line = super::assistant_return_line(&earlier, &current, "thread_91").unwrap();
+    assert!(!line.contains("previous build"));
+    assert!(super::assistant_return_line(&earlier, &current.replace("--resume adapter", "--resume other"), "thread_91").is_none());
     for id in ["ref_9", "conv-782"] {
         let line = assistant_return_line(saved, &current, id).expect("same adapter");
         assert_eq!(crate::agents::acp_command_of(&line), crate::agents::acp_command_of(saved));

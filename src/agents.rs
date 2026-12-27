@@ -432,20 +432,48 @@ pub(crate) fn cap_restored_tools(saved: &str, command: &mut String, limit: ChatT
     }
 }
 
+/// Verify the boundary again before using a saved line as a ceiling. A
+/// label may contain a separator or consume a word that looks like a flag.
+/// Do not parse the adapter's words as permissions.
+pub(crate) fn verified_chat_options(command: &str) -> Option<(&str, Option<&str>)> {
+    let adapter = acp_command_of(command)?;
+    let mut rest = command;
+    loop {
+        let (word, quoted, after) = first_word(rest)?;
+        rest = after;
+        if quoted || !is_assignment(word) { break }
+    }
+    rest = first_word(rest)?.2;
+    let mut options = Vec::new();
+    let mut values = Vec::new();
+    loop {
+        let (word, quoted, after) = first_word(rest)?;
+        if !quoted && word == "--" {
+            if after.trim() != adapter { return None }
+            break;
+        }
+        options.push(word.to_owned());
+        values.push(word);
+        rest = after;
+    }
+    // A synthetic separator ensures it was not consumed as an option value.
+    options.push("--".to_string());
+    let walked = crate::acp::walk_options(&options);
+    if !walked.dashed || walked.agent_at != options.len() { return None }
+    let mut at = 0;
+    let mut scope = None;
+    for (flag, value) in walked.own {
+        if flag == "--tools" {
+            scope = Some(if value.is_some() { values[at + 1] } else { "none" });
+        }
+        at += 1 + usize::from(value.is_some());
+    }
+    Some((adapter, scope))
+}
+
 pub(crate) fn saved_tools_scope(saved: &str) -> Option<&str> {
     acp_command_of(saved)?;
-    let mut rest = saved;
-    let mut scope = None;
-    while let Some((word, quoted, tail)) = first_word(rest) {
-        rest = tail;
-        if !quoted && word == "--" { break }
-        if word == "--tools" {
-            let Some((value, _, after)) = first_word(rest) else { scope = Some("none"); break };
-            scope = Some(value);
-            rest = after;
-        }
-    }
-    scope
+    verified_chat_options(saved).map_or(Some("none"), |(_, scope)| scope)
 }
 
 /// The session that a chat line forks and the message that it forks at (`--fork ID` and `--fork-point POINT` among Cursio's own words, the last of each as `cursio acp` takes it), or none for a

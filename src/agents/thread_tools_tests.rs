@@ -92,3 +92,23 @@ fn restoring_a_thread_can_narrow_its_tools_but_cannot_grant_new_ones() {
     #[cfg(target_os = "macos")]
     assert_eq!(again("--tools attended", Panes), "attended");
 }
+
+#[test]
+fn labels_and_adapter_options_never_supply_a_saved_grant() {
+    for name in [r#""two --tools all words""#, "--tools", "'--tools'"] {
+        let line = format!("cursio acp --name {name} -- driver --tools all");
+        assert_eq!(saved_tools_scope(&line), None);
+        let line = format!("cursio acp --name {name} --tools all --tools 'read,git' -- driver --tools all");
+        assert_eq!(saved_tools_scope(&line), Some("read,git"));
+    }
+    for line in [
+        "cursio acp --name 'a -- b' --tools all -- different",
+        "cursio acp --name -- --tools all -- driver",
+        "cursio acp --tools -- driver",
+        "cursio acp --tools 'missing -- driver",
+        "cursio acp bare --tools all -- driver",
+    ] {
+        assert!(verified_chat_options(line).is_none());
+        assert_eq!(saved_tools_scope(line), Some("none"));
+    }
+}
