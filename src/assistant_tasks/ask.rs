@@ -261,7 +261,6 @@ impl Book {
 
     /// After recovery a retry shares the request and sequence. A delayed
     /// callback from the old process must not complete or reopen the retry.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn check_answer_send(&self, id: &OperationId, request: &str, seq: u32, run: &str, digest: &str) -> Result<(), Fault> {
         let one = self.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
         let live = one.live_ask(request).ok_or(Fault::NoQuestion)?;
