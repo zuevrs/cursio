@@ -101,6 +101,34 @@ pub(super) fn answer_ok(text: &str) -> Result<(), Fault> {
     Ok(())
 }
 
+#[cfg(any(test, not(feature = "gui")))]
+impl Book {
+    /// After recovery a retry shares the request and sequence. A delayed
+    /// callback from the old process must not complete or reopen the retry.
+    pub(super) fn check_answer_send(&self, id: &OperationId, request: &str, seq: u32, run: &str, digest: &str) -> Result<(), Fault> {
+        let one = self.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+        let live = one.live_ask(request).ok_or(Fault::NoQuestion)?;
+        if live.seq == seq && matches!(&live.state, AskState::Sending { run: mark, digest: have, .. } if mark == run && have == digest) {
+            Ok(())
+        } else {
+            Err(Fault::StaleQuestion)
+        }
+    }
+
+    /// The Thread has the answer. The task goes on when nothing else is waited for. The same news again changes nothing.
+    pub(super) fn answered(&mut self, id: &OperationId, request: &str, seq: u32, now: u64) -> Result<(), Fault> {
+        let at = self.slot(id)?;
+        let slot = self.ask_slot(at, request, seq)?;
+        let (by, digest) = match &self.operations[at].asks[slot].state {
+            AskState::Answered { .. } => return Ok(()),
+            AskState::Sending { by, digest, .. } | AskState::Unproven { by, digest, .. } => (by.clone(), digest.clone()),
+            _ => return Err(Fault::Choice("that question was not being answered")),
+        };
+        self.op_mut(at).asks[slot].state = AskState::Answered { at: now, by, digest };
+        self.resume(at, now)
+    }
+}
+
 impl Book {
     /// A native id can recur across providers. Even an exact provider match
     /// is ambiguous if two operations claim the same conversation.
@@ -257,32 +285,6 @@ impl Book {
         one.asks[slot].state = AskState::Sending { at: now, by: by.to_string(), run: run.to_string(), digest: digest.to_string() };
         one.changed = now;
         Ok(AnswerClaim::Send { key: id.answer_key(seq) })
-    }
-
-    /// After recovery a retry shares the request and sequence. A delayed
-    /// callback from the old process must not complete or reopen the retry.
-    pub(super) fn check_answer_send(&self, id: &OperationId, request: &str, seq: u32, run: &str, digest: &str) -> Result<(), Fault> {
-        let one = self.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
-        let live = one.live_ask(request).ok_or(Fault::NoQuestion)?;
-        if live.seq == seq && matches!(&live.state, AskState::Sending { run: mark, digest: have, .. } if mark == run && have == digest) {
-            Ok(())
-        } else {
-            Err(Fault::StaleQuestion)
-        }
-    }
-
-    /// The Thread has the answer. The task goes on when nothing else is waited for. The same news again changes nothing.
-    #[cfg(any(test, not(feature = "gui")))]
-    pub(super) fn answered(&mut self, id: &OperationId, request: &str, seq: u32, now: u64) -> Result<(), Fault> {
-        let at = self.slot(id)?;
-        let slot = self.ask_slot(at, request, seq)?;
-        let (by, digest) = match &self.operations[at].asks[slot].state {
-            AskState::Answered { .. } => return Ok(()),
-            AskState::Sending { by, digest, .. } | AskState::Unproven { by, digest, .. } => (by.clone(), digest.clone()),
-            _ => return Err(Fault::Choice("that question was not being answered")),
-        };
-        self.op_mut(at).asks[slot].state = AskState::Answered { at: now, by, digest };
-        self.resume(at, now)
     }
 
     /// The door refused the answer, for certain: the question is open as it was, with a note of why.
