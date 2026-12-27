@@ -166,3 +166,37 @@ fn the_saved_charge_cannot_be_attached_to_a_wider_request_or_another_account() {
     wider.actions = super::super::scope::Actions::of(crate::assistant_tasks::record::Access::Edit);
     assert!(check(&wider).is_err());
 }
+
+#[test]
+fn a_saved_summary_cannot_hide_files_from_a_words_only_rule_after_restart() {
+    use super::super::scope::Material;
+
+    let rig = Rig::new("reservation-material");
+    let door = rig.door("initial");
+    let rule = with_rule(&rig, &door, LAST);
+    let mut request = Wants::read(&rig, "review-source");
+    request.files.push("src/lib.rs".into());
+    let pending = request.offer(&rig, &door).unwrap();
+    assert!(pending.by_rule.is_none());
+
+    rig.world.grants.change(|book, _| {
+        let row = book.grants.iter_mut().find(|one| one.id == pending.grant).unwrap();
+        assert_eq!(row.shown.as_ref().unwrap().material(), Material::Files);
+        row.material = Material::Words;
+        book.dirty = true;
+        Ok(())
+    }).unwrap();
+
+    let restarted = rig.door("reopened");
+    assert!(rig.world.grants.change(|book, now| book.use_rule(&rule, &pending.operation, now)).is_err());
+    assert_eq!(restarted.inspect(&rule).unwrap().used, 0);
+    assert_eq!(restarted.grant_of(&pending.operation).unwrap().state, State::Offered);
+    assert!(restarted.start(&pending.operation, &rig.here()).is_err());
+    assert!(rig.agents.seen().is_empty());
+
+    let fresh = offered(&rig, &restarted, "review-words");
+    assert_eq!(fresh.by_rule, Some(rule.clone()));
+    restarted.revoke_rule(&rule).unwrap();
+    assert!(rig.door("again").start(&fresh.operation, &rig.here()).is_err());
+    assert!(rig.agents.seen().is_empty());
+}

@@ -461,6 +461,25 @@ impl Book {
         self.finish(operation, &key, how, now);
     }
 
+    /// A saved summary cannot widen a personal approval or understate what a standing rule would send.
+    /// After a successful start only the access and its actions can still be compared.
+    fn check_scope(grant: &Grant) -> Result<(), Refused> {
+        if grant.actions != super::scope::Actions::of(grant.access) {
+            return Err(Refused::Changed("what the task may do"));
+        }
+        let Some(shown) = &grant.shown else {
+            return if matches!(grant.state, State::Started { .. }) { Ok(()) } else { Err(Refused::Changed("what you were shown")) };
+        };
+        if !shown.intact() || shown.digest() != grant.preview || shown.brief_digest() != grant.brief
+            || shown.recipient() != &grant.owner || shown.project() != &grant.project || shown.folder() != grant.folder
+            || shown.executor() != &grant.executor || shown.host() != grant.host || shown.account() != grant.account
+            || shown.access() != grant.access || shown.material() != grant.material
+        {
+            return Err(Refused::Changed("what you were shown"));
+        }
+        Ok(())
+    }
+
     /// Check eligibility before creating or replacing a working binding.
     pub(super) fn rule_source(&self, from: &GrantId, bounds: Bounds) -> Result<&Grant, Refused> {
         let grant = self.grant(from).ok_or(Refused::NoGrant)?;
@@ -473,6 +492,7 @@ impl Book {
         if !matches!(grant.state, State::Given | State::Starting { .. } | State::Started { .. }) {
             return Err(Refused::Rule("a rule is made from a yes that is in use: this one was not given, or ended"));
         }
+        Self::check_scope(grant)?;
         // What the assistant decided goes along only where a person was shown it for this very task, so no rule is made from a yes that took some along, and none that exists covers one (`fits`).
         if grant.material > Material::Files {
             return Err(Refused::Rule("a task that takes the assistant's decisions along is asked for each time, so no rule is made from it"));
@@ -558,7 +578,7 @@ impl Book {
         if rule.host != grant.host || rule.account != grant.account || rule.executor != grant.executor {
             return Err(Refused::Rule("the rule is for another Computer, account, agent or model"));
         }
-        if rule.folder.is_empty() || rule.folder != grant.folder || grant.shown.as_ref().is_none_or(|shown| shown.folder() != rule.folder) {
+        if rule.folder.is_empty() || rule.folder != grant.folder {
             return Err(Refused::Changed("the folder"));
         }
         if rule.class != grant.class {
@@ -567,10 +587,12 @@ impl Book {
         if !rule.actions.covers(grant.actions) {
             return Err(Refused::Rule("the task would be allowed to do more than the rule allows"));
         }
-        if grant.shown.as_ref().is_some_and(|shown| shown.passages().iter().any(|part| part.source == super::packet::PERSONALITY_SOURCE)) {
+        Self::check_scope(grant)?;
+        let shown = grant.shown.as_ref().ok_or(Refused::Changed("what you were shown"))?;
+        if shown.passages().iter().any(|part| part.source == super::packet::PERSONALITY_SOURCE) {
             return Err(Refused::Rule("sharing personality requires confirmation for this task"));
         }
-        if rule.material < grant.material {
+        if rule.material > Material::Files || rule.material < grant.material {
             return Err(Refused::Rule("more would go along with the task than the rule allows"));
         }
         if rule.standing != grant.standing {
