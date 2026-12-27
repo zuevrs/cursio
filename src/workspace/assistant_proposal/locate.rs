@@ -26,6 +26,13 @@ pub(super) fn locate(items: &[Item], history: usize, prompt: &str, reply: &str) 
     found
 }
 
+/// Resolve the user row only after validating the corresponding speech.
+pub(super) fn question(items: &[Item], answer: usize, prompt: &str) -> Option<usize> {
+    let at = items.get(..answer)?.iter().rposition(|row| matches!(row, Item::User { queued: false, .. }))?;
+    let Item::User { text, files, .. } = &items[at] else { return None };
+    (files.is_empty() && fingerprint(text) == prompt).then_some(at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,6 +48,9 @@ mod tests {
         assert_eq!(find(&rows, 2), None);
         rows.push(end(How::Fine));
         assert_eq!(find(&rows, 2), Some(4));
+        assert_eq!(question(&rows, 4, &fingerprint("Δ?")), Some(2));
+        assert_eq!(question(&rows, 4, &fingerprint("different")), None);
+        assert_eq!(question(&rows, usize::MAX, &fingerprint("Δ?")), None);
         rows.pop();
         rows.push(end(How::Failed));
         assert_eq!(find(&rows, 2), None);

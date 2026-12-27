@@ -1,4 +1,4 @@
-//! Keep a short answer in the live transcript until its owner chooses it.
+//! Keep the choice of a short message or answer in the live transcript until its owner chooses it.
 //! Neither completing a turn nor opening Decisions writes to memory.
 
 use crate::assistants::request::{Choice, Request};
@@ -16,6 +16,7 @@ enum AnswerAction {
     Save,
     Propose,
     Cancel,
+    Review,
 }
 
 pub(super) struct Turn {
@@ -26,6 +27,8 @@ pub(super) struct Turn {
     replays: u32,
     fingerprint: String,
     pub(super) request: Request,
+    preference: Request,
+    reviewing: bool,
 }
 
 fn suggestion(reply: &str) -> Option<String> {
@@ -40,14 +43,23 @@ fn suggestion(reply: &str) -> Option<String> {
 }
 
 mod answer;
+mod preference;
+pub(super) use preference::Reviewed;
 mod locate;
 mod return_to;
 pub(crate) use return_to::Destination;
 pub(super) mod provenance;
 use answer::completed;
 
+struct Candidates {
+    user: Option<String>,
+    assistant: Option<String>,
+    message: u32,
+    reply: String,
+}
+
 impl Turn {
-    fn answer(&self, log: &ChatLog) -> Option<(String, u32, String)> {
+    fn answer(&self, log: &ChatLog) -> Option<Candidates> {
         if log.previewing() || log.over || log.working.is_some() || log.replays != self.replays || log.history > self.at
             || log.session.as_ref() != Some(&self.session)
         {
@@ -58,13 +70,32 @@ impl Turn {
             return None;
         }
         let reply = completed(&log.items[self.at + 1..])?;
-        if text.contains(reply.trim()) {
-            return None;
-        }
-        let words = suggestion(reply)?;
+        if reply.trim().is_empty() { return None; }
+        let user = preference::statement(text);
+        let assistant = if text.contains(reply.trim()) { None } else { suggestion(reply) };
+        if user.is_none() && assistant.is_none() { return None; }
         let message = log.items.iter().take(self.at + 1).filter(|row| matches!(row, Item::User { queued: false, .. })).count();
-        Some((words, u32::try_from(message).ok()?, fingerprint(reply)))
+        Some(Candidates { user, assistant, message: u32::try_from(message).ok()?, reply: fingerprint(reply) })
     }
+}
+
+fn recorded(book: &Book, owner: &AssistantId, project: &ProjectId, text: &str) -> bool {
+    let key = words::key(text);
+    book.of(owner, project).any(|one| {
+        words::key(&one.text) == key || (one.source.is_some() && one.before.iter().any(|old| words::key(&old.text) == key))
+    })
+}
+
+fn unavailable(book: &Book, reviewed: &Reviewed, owner: &AssistantId, project: &ProjectId, text: &str) -> bool {
+    reviewed.contains(owner.as_str(), project.as_str(), &fingerprint(&words::key(text)))
+        || recorded(book, owner, project, text)
+}
+
+/// Only an exact match to the original message changes the source jump.
+/// The pair still has to resolve to a unique, authorized turn.
+pub(super) fn user_source(one: &crate::assistant_memory::record::Decision) -> bool {
+    let original = one.before.last().map_or(one.text.as_str(), |old| old.text.as_str());
+    matches!(crate::assistant_memory::source::fingerprints(one), Ok(Some((prompt, _))) if fingerprint(original) == prompt)
 }
 
 impl Workspace {
@@ -83,20 +114,28 @@ impl Workspace {
         if of.binding.is_none() || !of.host.is_empty() || one.talks.agent != of.agent || log.replays != replays {
             return;
         }
-        self.assistants.notes.turns.insert(pane, Turn { of, session: session.to_owned(), revision: one.revision, at, replays, fingerprint: fingerprint.to_owned(), request: Request::default() });
+        self.assistants.notes.turns.insert(pane, Turn {
+            of, session: session.to_owned(), revision: one.revision, at, replays, fingerprint: fingerprint.to_owned(),
+            request: Request::default(), preference: Request::default(), reviewing: false,
+        });
     }
 
     pub(super) fn assistant_reply(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         // A failed or interrupted turn consumes the watch too. No later event can reuse it.
         let Some(mut turn) = self.assistants.notes.turns.remove(&pane) else { return };
-        if turn.request.choice().is_some() { return; }
-        let Some((_, _, reply)) = self.checked_answer(pane, &turn, cx) else { return };
-        turn.request.finish(reply);
+        if turn.request.choice().is_some() || turn.preference.choice().is_some() { return; }
+        let Some(candidate) = self.checked_answer(pane, &turn, cx) else { return };
+        if candidate.user.is_some() {
+            turn.preference.finish(candidate.reply.clone());
+        }
+        if candidate.assistant.is_some() {
+            turn.request.finish(candidate.reply);
+        }
         self.assistants.notes.turns.insert(pane, turn);
         cx.notify();
     }
 
-    fn checked_answer(&self, pane: PaneId, turn: &Turn, cx: &Context<Self>) -> Option<(String, u32, String)> {
+    fn checked_answer(&self, pane: PaneId, turn: &Turn, cx: &Context<Self>) -> Option<Candidates> {
         let log = self.panes.get(&pane)?.terminal.read(cx).chat()?;
         let answer = turn.answer(log)?;
         let base = self.assistants.store.read();
@@ -106,7 +145,8 @@ impl Workspace {
         let (one, binding) = base.sole_holder_of(&turn.session)?;
         // ACP shortens the home folder to ~ in the greeting. Check the actual local folder against the current grant.
         let folder = log.folder()?;
-        if binding.part != Part::Talks || one.revision != turn.revision || one.talks.agent != turn.of.agent
+        if one.id != turn.of.assistant || binding.project != turn.of.project || turn.of.binding.as_ref() != Some(&binding.id)
+            || binding.part != Part::Talks || one.revision != turn.revision || one.talks.agent != turn.of.agent
             || !one.check_use("", &folder).is_ok_and(|clear| clear.project == turn.of.project)
         {
             return None;
@@ -118,13 +158,43 @@ impl Workspace {
         out: &mut Vec<gpui_kit::AnyElement>, cx: &mut Context<Self>)
     {
         let mut shown = 0;
+        let mut messages = 0;
+        let mut seen = std::collections::HashSet::new();
+        let notes = &self.assistants.notes;
         for (&pane, turn) in &self.assistants.notes.turns {
-            if &turn.of.assistant != id || &turn.of.project != project { continue; }
+            if &turn.of.assistant != id || &turn.of.project != project
+                || (turn.request.choice().is_none() && turn.preference.choice().is_none())
+            {
+                continue;
+            }
+            let Some(Candidates { user, assistant, reply, .. }) = self.checked_answer(pane, turn, cx) else { continue };
+            if let Some(text) = user
+                && let Some(choice) = turn.preference.choice()
+                && turn.preference.matches(&choice, &reply)
+                && !unavailable(book, &notes.reviewed, id, project, &text)
+                && seen.insert(words::key(&text))
+            {
+                if turn.reviewing {
+                    let cancel = choice.clone();
+                    out.push(Self::notes_line(tr!("Your message").to_string(), self.theme.text_dim));
+                    out.push(self.notes_words(&text, format!("assistant-preference-message-{messages}")));
+                    out.push(div().flex().flex_wrap().gap(px(crate::design::XS))
+                        .child(self.notes_button(format!("assistant-preference-propose-{messages}"), tr!("Propose for review"), widgets::Kind::Secondary, cx,
+                            move |this, _, cx| this.act_on_answer(pane, &choice, AnswerAction::Propose, cx)))
+                        .child(self.notes_button(format!("assistant-preference-cancel-{messages}"), tr!("Cancel"), widgets::Kind::Quiet, cx,
+                            move |this, _, cx| this.choose_answer(pane, &cancel, false, cx)))
+                        .into_any_element());
+                } else {
+                    out.push(self.notes_button(format!("assistant-preference-review-{messages}"), tr!("Review my message"), widgets::Kind::Quiet, cx,
+                        move |this, _, cx| this.act_on_answer(pane, &choice, AnswerAction::Review, cx)));
+                }
+                messages += 1;
+            }
             let Some(choice) = turn.request.choice() else { continue };
-            let Some((text, _, reply)) = self.checked_answer(pane, turn, cx) else { continue };
+            let Some(text) = assistant else { continue };
             let key = words::key(&text);
             if !turn.request.matches(&choice, &reply)
-                || book.of(id, project).any(|one| words::key(&one.text) == key)
+                || unavailable(book, &notes.reviewed, id, project, &text) || !seen.insert(key)
             {
                 continue;
             }
@@ -152,12 +222,31 @@ impl Workspace {
         let Some(turn) = self.assistants.notes.turns.get(&pane) else { return };
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
         if card.id != turn.of.assistant || card.project() != Some(&turn.of.project)
-            || card.view != super::assistant_notes::View::Decisions
+            || card.edit.is_some() || card.view != super::assistant_notes::View::Decisions
         {
             return;
         }
-        let Some((text, message, reply)) = self.checked_answer(pane, turn, cx) else { return };
-        if !turn.request.matches(press, &reply) { return; }
+        let Some(Candidates { user, assistant, message, reply }) = self.checked_answer(pane, turn, cx) else { return };
+        let own = turn.preference.matches(press, &reply);
+        let text = if own && !matches!(action, AnswerAction::Save) {
+            user
+        } else if turn.request.matches(press, &reply) {
+            assistant
+        } else {
+            None
+        };
+        let Some(text) = text else { return };
+        let owner = turn.of.assistant.clone();
+        let place = turn.of.project.clone();
+        if unavailable(&card.book, &self.assistants.notes.reviewed, &owner, &place, &text) { return; }
+        if matches!(action, AnswerAction::Review) {
+            if own && let Some(live) = self.assistants.notes.turns.get_mut(&pane) {
+                live.reviewing = true;
+                cx.notify();
+            }
+            return;
+        }
+        if own && !turn.reviewing { return; }
         if !matches!(action, AnswerAction::Cancel) {
             let session = turn.session.clone();
             let agent = turn.of.agent.clone();
@@ -177,6 +266,9 @@ impl Workspace {
                 {
                     return Err(crate::assistant_memory::Fault::Scope(tr!("That assistant is not there any more")));
                 }
+                if recorded(book, who, &project_id, &text) {
+                    return Err(crate::assistant_memory::Fault::Stale { revision: book.revision() });
+                }
                 let from = Source {
                     host: String::new(), agent, thread: session, message: Some(message),
                     task: None, title: title.clone(), at: now,
@@ -190,7 +282,14 @@ impl Workspace {
             }, cx);
             if made.is_err() { return; }
         }
-        self.assistants.notes.turns.remove(&pane);
+        self.assistants.notes.reviewed.remember(owner.as_str(), place.as_str(), fingerprint(&words::key(&text)));
+        if matches!(action, AnswerAction::Cancel) && own {
+            if let Some(live) = self.assistants.notes.turns.get_mut(&pane) {
+                live.preference = Request::default();
+            }
+        } else {
+            self.assistants.notes.turns.remove(&pane);
+        }
         cx.notify();
     }
 }

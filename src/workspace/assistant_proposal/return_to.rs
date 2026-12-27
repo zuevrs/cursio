@@ -44,7 +44,11 @@ impl Destination {
         }
         let ix = super::locate::locate(&log.items, log.history, &self.prompt, &self.reply)?;
         let author = crate::vendors::by_name(log.author_of(ix))?;
-        (author.spec().key == self.agent && log.author_of(ix) == log.who).then_some(ix)
+        if author.spec().key != self.agent || log.author_of(ix) != log.who { return None; }
+        if super::user_source(one) {
+            return super::locate::question(&log.items, ix, &self.prompt);
+        }
+        Some(ix)
     }
 }
 

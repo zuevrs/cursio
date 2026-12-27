@@ -288,6 +288,7 @@ impl Unsaved {
 pub(super) struct Notes {
     /// Where the decisions are kept: a test says another place.
     pub(super) memory: Memory,
+    pub(super) reviewed: super::assistant_proposal::Reviewed,
     pub(super) turns: std::collections::HashMap<PaneId, super::assistant_proposal::Turn>,
     /// Where the card asks what wakes the assistant and what became of it: the files of the triggers and the tasks of this computer (`delegate/wake.rs`); a test says another.
     pub(super) wake: Rc<dyn Wake>,
@@ -313,6 +314,7 @@ impl Notes {
         let look = Rc::new(Look::default());
         Notes {
             memory: Memory::here(),
+            reviewed: Default::default(),
             turns: Default::default(),
             wake: Rc::new(Engine::here(look.clone())),
             look,
@@ -1191,7 +1193,7 @@ impl Workspace {
     }
 
     /// The words of a decision, each of its lines on a line of its own.
-    fn notes_words(&self, text: &str, id: String) -> gpui_kit::AnyElement {
+    pub(super) fn notes_words(&self, text: &str, id: String) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let lines: Vec<gpui_kit::AnyElement> =
             text.split('\n').map(|row| div().child(SharedString::from(if row.is_empty() { " ".to_string() } else { row.to_string() })).into_any_element()).collect();
@@ -1287,6 +1289,7 @@ impl Workspace {
                 .unwrap_or_else(|| tr!("a Thread")).to_string();
             let words = tr_f!("From {title}", title = title);
             let jump = match message {
+                Some(number) if super::assistant_proposal::user_source(one) => tr_f!("Open message {n}", n = number),
                 _ if matches!(crate::assistant_memory::source::fingerprints(one), Ok(Some(_))) => tr!("Open reply").to_string(),
                 Some(number) => tr_f!("Open message {n}", n = number),
                 None => tr!("Open Thread").to_string(),
@@ -1507,13 +1510,11 @@ impl Workspace {
         }
         let shown = card.shown();
         let query = card.search.read(cx).text().trim().to_lowercase();
-        if query.is_empty() && card.clearing.is_none() && card.edit.is_none()
-            && let Some(project) = card.project()
-        {
-            self.answer_choices(&card.id, project, &card.book, &mut out, cx);
-        }
         let manage = card.project().is_some() && card.clearing.is_none() && card.edit.is_none() && card.recovery.is_none()
             && card.removing.is_none() && card.choosing.is_none();
+        if manage && query.is_empty() && card.topics.panel.is_none() && let Some(project) = card.project() {
+            self.answer_choices(&card.id, project, &card.book, &mut out, cx);
+        }
         let now = crate::manager_notes::now();
         let expired = |one: &Decision| card.review_settings.as_ref().is_some_and(|prefs| prefs.stale_offer(one, now));
         if manage && query.is_empty() && card.topics.panel.is_none() {
