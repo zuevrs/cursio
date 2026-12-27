@@ -91,6 +91,10 @@ impl Controller {
                     let pending = desk.slate.pending.as_ref().is_some_and(|p| p.id == question);
                     let ticket = desk.slate.ticket.as_ref().is_some_and(|t| t.id == question);
                     if !live.is_some_and(|l| l.frame.as_ref() == Some(&frame)) || started.elapsed().as_millis() >= APPROVAL_MS as u128 {
+                        if trace {
+                            println!("Window review invalidated {}", if live.is_none() { "lease" }
+                                else if started.elapsed().as_millis() >= APPROVAL_MS as u128 { "timeout" } else { "frame" });
+                        }
                         if pending { desk.slate.withdraw(thread, &mut desk.outbox); }
                         if ticket { desk.slate.ticket = None; }
                         drop(lock);
@@ -98,6 +102,7 @@ impl Controller {
                         return None
                     }
                     if !pending {
+                        if trace { println!("Window review {}", if ticket { "answered" } else { "withdrawn" }); }
                         let lease = live?;
                         if !desk.slate.ticket.as_ref().is_some_and(|t| t.id == question && t.lease == lease.id
                             && t.frame == frame && t.fingerprint == approval::suggestion(&question)) { return None }

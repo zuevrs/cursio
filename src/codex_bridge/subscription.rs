@@ -791,6 +791,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     current(stop)?;
     let probe_input = Capture::default();
     let input = ui.map_or(&probe_input, |(_, _, _, input)| input);
+    let mut suppressed = false;
     let mut muted = input.requested.load(Ordering::Acquire);
     host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
     current(stop)?;
@@ -860,6 +861,13 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                     } else {
                         event(&v,thread)?;
                         if dialogue.interrupts(&v, thread, session, &mut delivery) {
+                            if probe.is_some() && dispatch.holding_window() {
+                                println!("Window interrupted {}", match v["method"].as_str() {
+                                    Some("thread/realtime/itemAdded") => "onset",
+                                    Some("thread/realtime/transcript/delta") => "speech",
+                                    _ => "final",
+                                });
+                            }
                             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
                             if ui.is_none() && v["method"] == "thread/realtime/itemAdded" {
                                 signals = Signals::default();
@@ -925,6 +933,14 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             }
         }
         host.until = deadline.unwrap_or_else(|| Instant::now() + SECOND * 2).min(Instant::now() + SECOND * 2);
+        // A handoff can leave speculative speech queued on the peer. Flush
+        // it at the output, keeping the mic open for a real interruption.
+        if dispatch.holding_window() && !suppressed {
+            current(stop)?;
+            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":true}}),"audioControlsApplied", stop)?;
+            suppressed = true;
+            if probe.is_some() { println!("Window speaker held"); }
+        }
         let state = host.exchange(json!({"type":"inspectAudio"}),"audioState", stop)?;
         let audio = &state["state"];
         let mic = audio["microphonePeak"].as_u64().ok_or("Missing microphone level")?;
@@ -947,7 +963,14 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             if dispatch.busy() { println!("Voice receipt {}", hold.unwrap_or("ready")); }
             receipt_wait = hold;
         }
-        if hold.is_none() && let Some(result) = dispatch.ready_result(true) {
+        let reply = if hold.is_none() { dispatch.ready_result(true) } else { None };
+        if suppressed && !dispatch.holding_window() {
+            current(stop)?;
+            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
+            suppressed = false;
+            if probe.is_some() { println!("Window speaker released"); }
+        }
+        if let Some(result) = reply {
             current(stop)?;
             waiting = true;
             speech_id += 2;
@@ -959,7 +982,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         // including when either one ends before the other.
         let grant = playback.grant(dispatch.reading);
         input.apply(manual, grant, &mut muted, |gate| {
-            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":gate,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
+            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":gate,"speakerSuppressed":suppressed}}),"audioControlsApplied", stop)?;
             Ok::<(), &'static str>(())
         })?;
         // Permission for local playback is independent of the person's mute switch.

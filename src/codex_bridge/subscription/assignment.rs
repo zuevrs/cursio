@@ -115,6 +115,8 @@ impl Dispatch {
 
     pub(super) fn busy(&self) -> bool { self.pending.is_some() }
 
+    pub(super) fn holding_window(&self) -> bool { self.pending.as_ref().is_some_and(|job| job.window) }
+
     #[cfg(test)]
     fn submit(&mut self, line: &str, window: Option<&WindowPress>) -> bool {
         self.route(line, window, false)
@@ -325,6 +327,27 @@ mod tests {
         let fresh = receive.try_recv().unwrap();
         fresh.answer.send(Status::Replied).unwrap();
         assert!(d.result().is_some() && d.result().is_none());
+    }
+
+    #[test]
+    fn only_a_live_window_request_holds_remote_audio_until_receipt_or_interruption() {
+        let (send, receive) = mpsc::sync_channel(1);
+        let w = WindowPress { used: vec![], parse: |_| None, apply: Box::new(|_,_| panic!()), task: Some(send.clone()) };
+        let mut d = Dispatch::default();
+        d.thread = Some(send);
+        assert!(d.route("Choose an icon", Some(&w), true));
+        let req = receive.try_recv().unwrap();
+        assert!(d.holding_window());
+        req.answer.send(Status::Window(Some(1))).unwrap();
+        assert!(d.ready_result(false).is_none() && d.holding_window());
+        assert!(d.ready_result(true).is_some() && !d.holding_window());
+        assert!(d.route("Pick a theme", Some(&w), true));
+        let req = receive.try_recv().unwrap();
+        assert!(d.holding_window());
+        d.interrupt();
+        assert!(!d.holding_window() && !req.current(Instant::now()));
+        assert!(d.route("List the tests", None, true));
+        assert!(d.busy() && !d.holding_window());
     }
 
     #[test]
