@@ -426,14 +426,28 @@ impl Workspace {
                     this.plugin_view_file(&provider, path, window, cx);
                 }
                 ChatEvent::FollowItem(origin) => {
-                    if this.tabs.get(this.active).is_some_and(|tab| tab.focused == id)
-                        && this.panes.get(&id).is_some_and(|pane| pane.shows_chat())
-                        && this.delegate_follow_here(id, origin, cx)
-                    {
-                        source.update(cx, |chat, cx| chat.draft_follow(origin, window, cx));
-                    } else {
-                        this.say_here(tr!("This Thread is unavailable. Reopen it and try again.").to_string(), true, cx);
-                    }
+                    // Resolving a pending offer in draft_follow reads the workspace. Leave
+                    // this update first, then check both the original view and the receipt.
+                    let workspace = cx.entity().downgrade();
+                    let view = source.downgrade();
+                    let origin = origin.clone();
+                    window.defer(cx, move |window, cx| {
+                        let (Some(workspace), Some(view)) = (workspace.upgrade(), view.upgrade()) else { return };
+                        let here = workspace.read(cx);
+                        if !here.tabs.get(here.active).is_some_and(|tab| tab.focused == id)
+                            || !here.panes.get(&id).is_some_and(|pane| pane.shows_chat()
+                                && pane.chat.as_ref().is_some_and(|chat| chat.entity_id() == view.entity_id()))
+                        {
+                            return;
+                        }
+                        if !here.delegate_follow_here(id, &origin, cx) {
+                            workspace.update(cx, |here, cx| {
+                                here.say_here(tr!("This Thread is unavailable. Reopen it and try again.").to_string(), true, cx);
+                            });
+                            return;
+                        }
+                        view.update(cx, |chat, cx| chat.draft_follow(&origin, window, cx));
+                    });
                 }
                 // The roster over the field, of the panes this chat started: go to one, stop one, answer one that asks.
                 ChatEvent::FamilyOpen(pane) => {
