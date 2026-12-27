@@ -542,9 +542,33 @@ impl Miss {
     }
 }
 
+/// Never let curl truncate a stale target when removing it failed.
+fn discard(path: &Path) -> Result<(), Failure> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(Failure::Disk(io_words::why(&error))),
+    }
+}
+
+/// Windows path metadata does not give the hard link count. Resume into an independent file
+/// so an append never modifies another name of the old partial download.
+fn detach_part(path: &Path, cap: u64) -> Result<(), Failure> {
+    crate::atomic_file::write_quick_in_parts(path, crate::atomic_file::Mode::Usual, |to| {
+        let mut from = std::fs::File::open(path)?.take(cap);
+        std::io::copy(&mut from, to).map(drop)
+    })
+    .map_err(|error| Failure::Disk(io_words::why(&error)))
+}
+
 /// Fetches `url` into `to`: the place is found first (`resolve`), then ONE request that follows nothing. A failure of the road is asked again twice (`transport::asked`); the big file is gone on with
 /// from what `to` holds, as often as it grew (`transport::taken_up`), and a file that is there from a run that was killed is where the first try begins.
 fn get(tools: &Tools, url: &str, to: &Path, piece: Piece, cap: u64) -> Result<(), Failure> {
+    if matches!(piece, Piece::Small) || !usable(to, cap) {
+        discard(to)?;
+    } else if cfg!(windows) {
+        detach_part(to, cap)?;
+    }
     let mut once = |resume: bool| -> Result<(), Miss> {
         let place = match resolve(tools, url) {
             Reached::Place(place) => place,
@@ -873,7 +897,6 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
     };
 
     // The sum first: it is a line, and a release that has none is not worth the dmg. It is never resumed.
-    let _ = std::fs::remove_file(&sum_part);
     if let Err(failure) = get(tools, &file_url(tools.origin, repo, &tag, &format!("{name}.sha256")), &sum_part, Piece::Small, MOST_SUM_BYTES) {
         return fail(failure);
     }
@@ -884,9 +907,6 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
         Err(failure) => return fail(failure),
     };
     // The file, from where a killed download stopped when it left a `.part`, and from where a try that stopped on the road left it (`get`).
-    if !usable(&part, tools.most_bytes) {
-        let _ = std::fs::remove_file(&part);
-    }
     if let Err(failure) = get(tools, &file_url(tools.origin, repo, &tag, &name), &part, Piece::File, tools.most_bytes) {
         return fail(failure);
     }
@@ -1036,7 +1056,8 @@ impl Standing {
 pub fn standing(record: &Record, installed: &str, root: &Path) -> Standing {
     let Some(newest) = record.newer_than(installed) else { return Standing::Nothing };
     let Some(tag) = tag_for(newest) else { return Standing::Nothing };
-    if record.download_failed != tag && record.downloaded == tag
+    if record.download_failed != tag
+        && record.downloaded == tag
         && let Some(path) = whole_file(root, newest)
     {
         return Standing::Whole(path);
