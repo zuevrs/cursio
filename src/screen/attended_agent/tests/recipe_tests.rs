@@ -100,17 +100,16 @@ fn a_step_that_the_new_build_cannot_find_is_refused_and_not_guessed() {
 }
 
 #[test]
-fn an_element_with_no_name_is_left_out_of_a_recipe_and_counted() {
+fn an_unnamed_step_blocks_export_of_the_suffix() {
     let rig = Rig::new();
     *held(&rig.desk.root) = json!({ "id": "r", "role": "window", "name": "W", "children": [
         { "id": "u1", "role": "button" },
         { "id": "b1", "role": "button", "name": "Save" },
     ] });
     do_acts(&rig, &[(json!({ "id": "u1" }), json!({ "kind": "press" })), (json!({ "id": "b1" }), json!({ "kind": "press" }))]);
-    let made = recipe(&rig);
-    assert_eq!(made["steps"].as_array().map(Vec::len), Some(1));
-    assert_eq!(made["unnamed"], 1);
-    assert_eq!(made["steps"][0]["selector"], json!({ "role": "button", "name": "Save" }));
+    let answer = rig.call(json!({ "op": "replay" }));
+    assert_eq!(code(&answer), "unverified");
+    assert!(answer["evidence"].get("recipe").is_none());
 }
 
 #[test]
@@ -133,15 +132,12 @@ fn a_bot_may_ask_for_a_recipe_and_there_is_none_to_make() {
 }
 
 #[test]
-fn steps_past_the_most_are_let_go_oldest_first_and_counted() {
+fn a_recording_that_lost_its_prefix_cannot_be_exported() {
     let rig = Rig::new();
     let mut acts = vec![(json!({ "id": "b3" }), json!({ "kind": "press" })); 3];
     acts.extend(vec![(json!({ "id": "b1" }), json!({ "kind": "press" })); MOST_STEPS]);
     do_acts(&rig, &acts);
-    let made = recipe(&rig);
-    let steps = made["steps"].as_array().cloned().unwrap_or_default();
-    assert_eq!(steps.len(), MOST_STEPS);
-    assert_eq!(made["let_go"], 3);
-    assert!(steps.iter().all(|step| step["selector"]["name"] == "Save"), "the first three, which were Cancel, are the ones that went");
-    assert_eq!(steps[0]["n"], 1, "the steps are numbered again from the ones that are left");
+    let answer = rig.call(json!({ "op": "replay" }));
+    assert_eq!(code(&answer), "unverified");
+    assert!(answer["evidence"].get("recipe").is_none());
 }

@@ -29,29 +29,41 @@ pub(super) struct Step {
 #[derive(Debug, Default)]
 pub(super) struct Journal {
     steps: Vec<Step>,
-    /// Steps that were not kept because the element has no name.
+    /// Missing or unsafe steps poison the whole sequence.
     unnamed: u32,
     /// Steps that were let go of because there were too many.
     let_go: u32,
 }
 
 impl Journal {
+    /// The platform may have applied the action before reporting a failure.
+    pub(super) fn gap(&mut self) {
+        self.unnamed = self.unnamed.saturating_add(1);
+    }
+
     /// Keeps a step that was done to `node` (`alike` is which of its likes it was, where it had some).
     pub(super) fn note(&mut self, node: &Node, alike: Option<usize>, action: &Action) {
-        if node.name.is_empty() {
-            self.unnamed += 1;
+        if node.name.trim().is_empty() || node.role.trim().is_empty() || node.protected
+            || action.value.as_ref().is_some_and(|text| text.chars().count() > MOST_VALUE)
+        {
+            self.gap();
             return;
         }
         if self.steps.len() >= MOST_STEPS {
             self.steps.remove(0);
-            self.let_go += 1;
+            self.let_go = self.let_go.saturating_add(1);
         }
-        let value = action.value.as_ref().map(|value| crate::graphemes::head(value, MOST_VALUE).to_string());
+        let value = action.value.clone();
         self.steps.push(Step { role: node.role.clone(), name: node.name.clone(), index: alike, kind: action.kind, value });
     }
 
     pub(super) fn is_empty(&self) -> bool {
         self.steps.is_empty()
+    }
+
+    /// A suffix can depend on a discarded step, including an approval.
+    pub(super) fn complete(&self) -> bool {
+        self.unnamed == 0 && self.let_go == 0 && !self.steps.is_empty()
     }
 
     /// The recipe, as the agent is given it: each step has a selector that can be said as it stands (`role`, `name`, and `index` where it is needed) and the action.

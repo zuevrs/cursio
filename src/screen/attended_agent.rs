@@ -457,6 +457,8 @@ impl Attended {
                 };
                 if said["ok"] == true {
                     held.journal.note(&node, alike, action);
+                } else {
+                    held.journal.gap();
                 }
                 let before = held.frames.of(frame, request.window.as_deref(), request.generation.as_deref()).ok().cloned();
                 // A preview begun before the action finished cannot authorize the next step.
@@ -490,6 +492,9 @@ impl Attended {
         };
         if held.journal.is_empty() {
             return reply::refusal(&Refused::new("nothing_done", "nothing was carried out in this Thread yet: there is nothing to make a recipe of"));
+        }
+        if !held.journal.complete() {
+            return reply::refusal(&Refused::new("unverified", "the recording cannot be replayed safely; inspect the window and give the full steps"));
         }
         held.invalidate(&self.bindings);
         let mut evidence = Map::new();

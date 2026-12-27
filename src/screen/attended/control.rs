@@ -14,7 +14,7 @@ mod scope;
 pub(crate) use scope::SpokenResult;
 pub(super) use delegation::Delegation;
 pub(crate) use delegation::DelegatedTurn;
-mod replay;
+pub(super) mod replay;
 mod signal;
 mod spoken;
 
@@ -398,6 +398,7 @@ impl Controller {
             bundle: bundle.map(str::to_owned),
             replaying: None,
             replay_from: 0,
+            replay_screen: None,
             granted_ms: now,
             expires_ms: now.saturating_add(ttl),
             pause: None,
@@ -1043,7 +1044,7 @@ impl Controller {
                 };
                 if done.ok {
                     if let (WorkSource::Live, Intent::Work(action), Some(selector)) = (source, &intent, &request.selector) {
-                        self.keep_step(&lease, selector, &target, action);
+                        self.keep_step(&lease, selector, &target, action, after.as_ref());
                     }
                     let thread = asker.thread.clone();
                     let came = after.as_ref().map(|after| after.came());

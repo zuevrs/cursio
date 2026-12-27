@@ -206,21 +206,32 @@ fn replay_saved(rig: &Rig, grant: &Grant) -> Value {
 }
 
 #[test]
-fn the_last_step_of_a_replay_gets_a_bounded_check_after_it_and_the_tree_stays_local() {
-    let (rig, grant, frame) = lent(Fake::new("Fixture"));
+fn each_replay_step_gets_a_bounded_check_and_the_tree_stays_local() {
+    let (rig, grant, frame) = lent(Fake::new("Fixture").with_element(Element::new("button", "Stored")));
     let clicked = rig.click(THREAD, &grant, &frame, "Save");
     assert_ne!(status(&clicked), "none", "{clicked}");
     let frame = rig.look(THREAD, &grant)["frame"].clone();
-    assert_eq!(rig.click(THREAD, &grant, &frame, "Save")["ok"], true);
+    assert_eq!(rig.click(THREAD, &grant, &frame, "Stored")["ok"], true);
     rig.fake.recreate();
     assert_eq!(code(&rig.look(THREAD, &grant)), "window_gone");
     let fresh = rig.grant_for(THREAD, Authority::Do, 600_000);
-    saying_saved_after_a_press(&rig);
+    let fake = rig.fake.clone();
+    fake.without("Stored");
+    fake.without("Save");
+    fake.add(Element::new("button", "Save"));
+    rig.fake.after("act", move || {
+        if fake.clicks().last().is_some_and(|name| name == "Save") {
+            fake.without("Save");
+            fake.add(Element::new("button", "Stored"));
+        } else {
+            fake.without("Stored");
+            fake.add(Element::new("button", "Filed"));
+        }
+    });
     let before = rig.fake.ops().len();
     let replayed = replay_saved(&rig, &fresh);
     assert_eq!(replayed["ok"], true, "{replayed}");
-    // The next step already starts with a look. The final step now has its own check too.
-    assert_eq!(rig.fake.ops().split_off(before), ["preview", "preview", "act", "preview", "preview", "act", "preview", "preview", "preview"]);
+    assert_eq!(rig.fake.ops().split_off(before), ["preview", "preview", "act", "preview", "preview", "preview", "act", "preview"]);
     assert_eq!(status(&replayed), "changed", "{replayed}");
     assert_eq!(replayed["evidence"]["replayed"], 2);
     assert!(replayed["tree"].is_null());

@@ -118,6 +118,7 @@ pub(super) struct Lease {
     /// One replay at a time. Only saved steps resume, and only under this grant.
     pub replaying: Option<u64>,
     pub replay_from: usize,
+    pub replay_screen: Option<Vec<super::control::replay::Control>>,
     pub granted_ms: u64,
     pub expires_ms: u64,
     pub pause: Option<Pause>,
@@ -162,6 +163,7 @@ impl Lease {
 pub(super) struct Recipe {
     pub origin: Option<(String, Option<String>)>,
     pub steps: Vec<Step>,
+    pub effects: BTreeMap<usize, (super::control::replay::Control, super::control::replay::Control)>,
     /// Too long to keep, or a step whose element has no name to find it by: it is not offered for a replay.
     pub broken: bool,
 }
