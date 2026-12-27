@@ -15,7 +15,7 @@ fn observed_change(reply: &Value) -> Option<Value> {
     let data: Value = serde_json::from_str(text).ok()?;
     let facts = &data["evidence"];
     (data["ok"] == true && facts["next"] == "check_goal" && facts["result"]["status"] == "changed"
-        && matches!(facts["result"]["effect"].as_str(), Some("disabled" | "replaced"))).then_some(data)
+        && matches!(facts["result"]["effect"].as_str(), Some("disabled" | "replaced" | "page_changed"))).then_some(data)
 }
 
 // A named press does its own preview before submitting the act. When an

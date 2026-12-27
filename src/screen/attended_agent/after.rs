@@ -176,6 +176,13 @@ pub(super) fn consistent(receipt: &Frame, fresh: &Frame, result: &Value) -> bool
     {
         return false;
     }
+    if result["effect"] == "page_changed" {
+        // A different page has no corresponding button to fall back on.
+        // Require a second complete observation, including non-button roles.
+        let signature = |node: &Node| (node.parent, node.enabled, node.protected);
+        return fresh.nodes.len() == receipt.nodes.len() && receipt.nodes.iter().zip(&fresh.nodes)
+            .all(|(a, b)| a.role == b.role && a.name == b.name && a.label == b.label && signature(a) == signature(b));
+    }
     loop {
         match (previous.next(), current.next()) {
             (None, None) => return true,
@@ -236,7 +243,12 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     let effect = if !changed {
         "unchanged"
     } else if request.action.as_ref().is_some_and(|action| action.kind == Kind::Press) {
-        press_effect(before, &after, node, &mut out)
+        let effect = press_effect(before, &after, node, &mut out);
+        if effect == "unverified" && page_transition(before, &after, node) {
+            "page_changed"
+        } else {
+            effect
+        }
     } else {
         "unverified"
     };
@@ -264,6 +276,43 @@ fn button(node: &Node) -> bool {
 
 fn unique_button(frame: &Frame, candidate: &Node) -> bool {
     frame.nodes.iter().filter(|other| button(other) && same(&other.name, &candidate.name)).count() == 1
+}
+
+// A wizard can replace a whole set of alternatives. No old selector
+// survives that change. Never infer it from a lone disappearing control,
+// reordering, unrelated text, a partial tree or another window. An
+// independent preview must still agree before the caller may continue.
+fn page_transition(before: &Frame, after: &Frame, pressed: &Node) -> bool {
+    if !button(pressed) || !pressed.enabled || pressed.protected || pressed.name.trim().is_empty()
+        || before.partial || after.partial || before.window != after.window || before.generation != after.generation
+        || before.scope != after.scope || before.id == after.id || !unique_button(before, pressed) {
+        return false;
+    }
+    let peer = |frame: &Frame, node: &Node| context(frame, node).eq(context(before, pressed));
+    let mut removed = 0;
+    for (frame, leaving) in [(before, true), (after, false)] {
+        let mut group = None;
+        for b in frame.nodes.iter().filter(|n| button(n) && peer(frame, n)) {
+            // Two groups can have identical names. Do not pool their choices.
+            if b.protected || !b.enabled || b.name.trim().is_empty() || !unique_button(frame, b)
+                || group.replace(b.parent).is_some_and(|parent| parent != b.parent) {
+                return false;
+            }
+            if leaving {
+                removed += 1;
+                if after.nodes.iter().any(|other| button(other) && same(&b.name, &other.name)) { return false }
+            } else if before.nodes.iter().any(|other| button(other) && same(&b.name, &other.name)) { return false }
+        }
+    }
+    let mut rest = after.nodes.iter().filter(|n| button(n) && !peer(after, n));
+    for old in before.nodes.iter().filter(|n| button(n) && !peer(before, n)) {
+        let Some(new) = rest.next() else { return false };
+        if old.name != new.name || old.role != new.role || old.enabled != new.enabled || old.protected != new.protected
+            || !context(before, old).eq(context(after, new)) { return false }
+    }
+    if removed < 2 || rest.next().is_some() { return false }
+    // Disappearance alone could be an intermediate loading state.
+    after.nodes.iter().any(|n| peer(after, n) && n.label.is_some() && !before.nodes.iter().any(|old| old.label == n.label))
 }
 
 // Compare the entire button sequence, ignoring unrelated text. A single
@@ -409,6 +458,42 @@ fn find<'a>(drawn: &'a Value, id: &str) -> Option<&'a Value> {
 mod tests {
     use super::*;
     use super::super::request::{Scope, read};
+
+    #[test]
+    fn a_changed_page_requires_the_whole_group_and_a_stable_second_read() {
+        let page = |id: &str, names: &[&str]| {
+            let mut items = vec![json!({"id":"note","role":"AXStaticText","name":"Options"})];
+            for (i, name) in names.iter().enumerate() {
+                items.push(json!({"id":format!("choice-{i}"),"role":"AXButton","name":name,"enabled":true}));
+            }
+            let raw = json!({"frame":id,"generation":"visit","window":"desk","root":{"id":"r","role":"window","children":items}});
+            scope(&raw, Some("desk"), "visit", Scope::Window).unwrap()
+        };
+        let (before, _) = page("a", &["Weekly", "Monthly", "Quarterly"]);
+        let pressed = before.nodes.iter().find(|n| n.name == "Weekly").unwrap();
+        let (mut next, _) = page("b", &["North", "South"]);
+        assert!(!page_transition(&before, &next, pressed));
+        next.nodes[1].label = Some("Direction".into());
+        assert!(page_transition(&before, &next, pressed));
+        let (mut fresh, _) = page("c", &["North", "South"]);
+        let effect = json!({"effect":"page_changed"});
+        assert!(!consistent(&next, &fresh, &effect));
+        fresh.nodes[1].label = next.nodes[1].label.clone();
+        assert!(consistent(&next, &fresh, &effect));
+        let (other, _) = page("d", &["North", "West"]);
+        assert!(!consistent(&next, &other, &effect));
+        for names in [&["Weekly","Daily"][..], &["New","New"], &["Monthly","Quarterly","Daily"]] {
+            let (mut different, _) = page("e", names);
+            different.nodes[1].label = next.nodes[1].label.clone();
+            assert!(!page_transition(&before, &different, pressed));
+        }
+        let (mut done, _) = page("f", &[]);
+        assert!(!page_transition(&before, &done, pressed));
+        done.nodes[1].label = Some("Complete".into());
+        assert!(page_transition(&next, &done, next.nodes.iter().find(|n| button(n)).unwrap()));
+        done.partial = true;
+        assert!(!page_transition(&before, &done, pressed));
+    }
 
     #[test]
     fn only_the_pressed_control_may_recover_on_the_same_window() {

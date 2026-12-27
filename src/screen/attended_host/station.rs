@@ -273,7 +273,7 @@ impl Station {
                     Some(c @ ("occluded" | "failed")) => c,
                     Some(c @ ("malformed" | "stale" | "bad_request" | "denied" | "paused" | "no_match"
                         | "scope" | "no_lease" | "not_connected" | "ambiguous" | "view_only" | "unsupported"
-                        | "wrong_frame" | "missing" | "pending" | "unconfirmed" | "lost" | "busy")) => c,
+                        | "wrong_frame" | "missing" | "pending" | "unverified" | "unconfirmed" | "lost" | "busy")) => c,
                     _ => "other",
                 };
                 println!("Window refused {mode} {name}");

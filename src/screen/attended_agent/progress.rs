@@ -62,7 +62,8 @@ impl Attended {
         };
         let mut result = observation.result;
         let mut preview = Value::Null;
-        if request.return_observation && next == "check_goal" && result["status"] == "changed" {
+        let confirm = request.return_observation || result["effect"] == "page_changed";
+        if confirm && next == "check_goal" && result["status"] == "changed" {
             let look = Request {
                 op: Op::Preview, frame: None, selector: None, action: None,
                 image: None, return_observation: false, ..request.clone()
@@ -76,12 +77,12 @@ impl Attended {
         if held.ticket != ticket {
             result = json!({"status":"unverified"});
             next = "stop_unverified";
-        } else if request.return_observation && next != "stop_unverified" {
+        } else if confirm && next != "stop_unverified" {
             let fresh = preview.pointer("/tree/frame").and_then(Value::as_str)
                 .filter(|id| !held.progress.observations.contains(*id) || observation.frame.as_ref().is_some_and(|receipt| receipt.id == *id))
                 .and_then(|id| held.frames_for(request).ok()?.of(id, request.window.as_deref(), request.generation.as_deref()).ok());
             if fresh.zip(observation.frame.as_ref()).is_some_and(|(tree, receipt)| after::consistent(receipt, tree, &result)) {
-                said["tree"] = preview["tree"].take();
+                if request.return_observation { said["tree"] = preview["tree"].take(); }
             } else {
                 // A failed continuation must not forward a stale replacement.
                 if next == "check_goal" {
@@ -115,7 +116,7 @@ fn disposition(observation: &after::Observation) -> &'static str {
     if observation.dispatch_only {
         return "dispatch_only";
     }
-    if result["status"] == "changed" && !matches!(result["effect"].as_str(), Some("disabled" | "replaced")) {
+    if result["status"] == "changed" && !matches!(result["effect"].as_str(), Some("disabled" | "replaced" | "page_changed")) {
         return "stop_unverified";
     }
     next(result["status"].as_str(), result.get("why").is_some() || result.get("partial").is_some())

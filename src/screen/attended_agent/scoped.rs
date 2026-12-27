@@ -48,6 +48,8 @@ pub(super) struct Node {
     pub id: String,
     pub role: String,
     pub name: String,
+    /// Only the public text of a static label, for reconciling a changed page.
+    pub label: Option<String>,
     pub enabled: bool,
     /// Its value was not given, and the agent does not type into it.
     pub protected: bool,
@@ -301,7 +303,9 @@ fn walk(raw: &Value, depth: usize, parent: Option<usize>, state: &mut Walk) -> O
     let enabled = map.get("enabled").and_then(Value::as_bool).unwrap_or(true);
     let focused = map.get("focused").and_then(Value::as_bool) == Some(true);
     let at = state.nodes.len();
-    state.nodes.push(Node { parent, id: id.clone(), role: role.clone(), name: name.clone(), enabled, protected });
+    let label = (!protected && ["AXStaticText", "StaticText", "text", "label", "status"].iter().any(|r| same(&role, r)))
+        .then(|| value.clone().unwrap_or_else(|| name.clone())).filter(|text| !text.trim().is_empty());
+    state.nodes.push(Node { parent, id: id.clone(), role: role.clone(), name: name.clone(), label, enabled, protected });
 
     let mut shown = Map::new();
     shown.insert("id".into(), id.into());
