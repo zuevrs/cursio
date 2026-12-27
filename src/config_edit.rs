@@ -992,6 +992,8 @@ pub enum Pick {
     PiperVoice(String),
     PiperDisabled(bool),
     SpeechService(bool),
+    ConversationEndpoint(u16, String),
+    WindowEndpoint(u16, String),
     /// How fast replies are read aloud (`voice.speech_rate`).
     SpeechRate(config::SpeechRate),
     /// How the wave button begins the next spoken conversation, hands-free or hold to talk (`voice.call_mode`): the way that the person chose last, from the menu of the wave, the gear of the strip or Settings.
@@ -1035,7 +1037,13 @@ fn tidy(number: f32) -> f64 {
 impl Pick {
     pub fn changes(&self) -> Vec<Change> {
         let one = |table, key, value| vec![Change::Set { table, key, value }];
+        let endpoint = |port_key, model_key, port: u16, model: &str| vec![
+            Change::Set { table: "voice", key: port_key, value: Setting::Int(i64::from(port)) },
+            Change::Set { table: "voice", key: model_key, value: Setting::Text(model.to_owned()) },
+        ];
         match self {
+            Pick::ConversationEndpoint(port, model) => endpoint("conversation_port", "conversation_model", *port, model),
+            Pick::WindowEndpoint(port, model) => endpoint("window_port", "window_model", *port, model),
             Pick::Theme(choice) => one("", "theme", Setting::Text(choice.word().to_string())),
             Pick::InterfaceStyle(style) => vec![
                 Change::Set { table: "", key: "interface_style", value: Setting::Text(style.word().to_string()) },
@@ -3136,6 +3144,25 @@ mod tests {
         assert!(!Config::parse(&text).unwrap().terminal.copy_on_select);
         assert!(!install::backup_path(&path).exists(), "there was nothing to keep");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn voice_endpoints_round_trip_independently() {
+        let start = "# keep\n[voice]\nrealtime_port = 24001\nwindow_model = \"unfinished\"\n[font]\nsize = 15\n";
+        let mut text = start.to_string();
+        for (pick, conversation, window) in [
+            (Pick::ConversationEndpoint(34821, "a/\"b\"".into()), (34821, "a/\"b\""), (0, "unfinished")),
+            (Pick::WindowEndpoint(40907, "c#d".into()), (34821, "a/\"b\""), (40907, "c#d")),
+            (Pick::ConversationEndpoint(0, String::new()), (0, ""), (40907, "c#d")),
+            (Pick::WindowEndpoint(0, String::new()), (0, ""), (0, "")),
+        ] {
+            text = apply(&text, &pick.changes()).unwrap();
+            let voice = Config::parse(&text).unwrap().voice;
+            assert_eq!((voice.conversation_port, voice.conversation_model.as_str()), conversation);
+            assert_eq!((voice.window_port, voice.window_model.as_str()), window);
+            assert_eq!(voice.realtime_port, 24001);
+            assert!(text.contains("# keep") && text.contains("[font]\nsize = 15"));
+        }
     }
 
     #[test]

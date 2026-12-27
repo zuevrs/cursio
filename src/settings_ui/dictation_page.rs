@@ -107,6 +107,7 @@ impl SettingsView {
             let more = self.dictation_more(window, cx);
             items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
         }
+        if cfg!(any(target_os = "macos", windows)) { items.extend(self.voice_model_rows(window, cx)); }
         items
     }
 

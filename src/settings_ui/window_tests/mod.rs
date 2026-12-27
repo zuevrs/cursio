@@ -878,6 +878,8 @@ mod diagnostics_storage;
 
 // Settings, Dictation: the block `Words that send` (b3379).
 mod send_words_row;
+#[cfg(any(target_os = "macos", windows))]
+mod voice_models;
 // The switch `Keep palette text` of the Keyboard page (b3632): off until the file says `palette_keeps_text = true`, and a press picks the other end.
 mod palette_keeps_text_row;
 // The switch `Panes in palette` of the Keyboard page: off until the file says `palette_panes = true`, and a press picks the other end.

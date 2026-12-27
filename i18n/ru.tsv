@@ -13520,3 +13520,14 @@ Refresh checks this account only if it’s active for this project. If sign-in f
 {} reports {}. The requested version is {}.	{} сообщает версию {}. Запрошена версия {}.
 Uncover the button and ask in the Thread	Покажите кнопку и повторите просьбу в Треде.
 Button out of view. I stopped. Uncover it and ask again in the Thread.	Кнопка не видна. Я остановился. Освободите её и повторите просьбу в Треде.
+Conversation port	Порт разговора
+Controlled window port	Порт управления окном
+Conversation model	Модель разговора
+Controlled window model	Модель управления окном
+Local port	Локальный порт
+Model ID	Идентификатор модели
+A local server gets spoken questions and the last exchange as text and may forward them	Локальный сервер получает текст вопросов и последнего обмена репликами и может переслать их
+A local server may forward the spoken task as text and current and past button labels	Локальный сервер может переслать текст задания и подписи текущих и ранее нажатых кнопок
+Enter a port from 1 to 65535	Введите порт от 1 до 65535
+{status} · Use only a trusted server on 127.0.0.1	{status} · Используйте только доверенный сервер на 127.0.0.1
+Enter a model ID of up to 256 bytes without control characters	Введите идентификатор модели до 256 байт без управляющих символов

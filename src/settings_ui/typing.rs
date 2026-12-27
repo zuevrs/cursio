@@ -33,6 +33,7 @@ impl SettingsView {
         all.extend(self.catalogue.texts.fields());
         all.extend(self.worktree_commands.fields());
         all.extend(self.voice_terms.fields());
+        all.extend(self.voice_models.fields());
         #[cfg(target_os = "macos")]
         all.extend(self.voice_download.fields());
         all.extend(self.schedules.form.fields());

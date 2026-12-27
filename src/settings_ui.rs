@@ -170,6 +170,7 @@ mod ssh_agent_block;
 mod computer_looks_rows;
 // The Dictation page's block `Words that send` (`voice.send_words`, b3379).
 mod send_words_row;
+mod voice_models;
 // The Dictation page's block `Corrected words` (`[[voice_term]]`): the list of what a person put right in dictated words, to change, take out and undo.
 pub(crate) mod voice_terms_page;
 #[cfg(target_os = "macos")]
@@ -1622,6 +1623,7 @@ pub struct SettingsView {
     send_words: Entity<Field>,
     /// The list of corrected words on the Dictation page (`voice_terms_page.rs`): its search, the two fields of the line that is open and the way back from the last change.
     voice_terms: voice_terms_page::Terms,
+    voice_models: voice_models::Models,
     subscription_watch: std::cell::OnceCell<Task<()>>,
     subscription_review: Option<crate::codex_bridge::presets::Review>,
     #[cfg(target_os = "macos")]
@@ -1872,6 +1874,7 @@ impl SettingsView {
             _keys_filter_changes: keys_filter_changes,
             send_words,
             voice_terms,
+            voice_models: voice_models::Models::new(config, theme, window, cx),
             subscription_watch: Default::default(),
             subscription_review: None,
             #[cfg(target_os = "macos")]
@@ -2650,6 +2653,12 @@ impl SettingsView {
             out.push_str(&line);
         }
         out.push_str(&format!("  voice send words: {:?}\n", self.config.voice.send_words));
+        for (name, port, model) in [
+            ("conversation", self.config.voice.conversation_port, &self.config.voice.conversation_model),
+            ("window", self.config.voice.window_port, &self.config.voice.window_model),
+        ] {
+            out.push_str(&format!("  voice {name}: port={port} model_bytes={}\n", model.len()));
+        }
         out.push_str(&self.voice_terms_describe(cx));
         // How long the person's instructions are in the file, never the words: a dump is read by scripts and pasted into reports.
         out.push_str(&format!("  custom instructions: {} letters\n", config::instructions_of(&self.config.custom_instructions).chars().count()));
@@ -3274,7 +3283,7 @@ impl SettingsView {
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
         let in_selection = self.selection.has_keyboard(window, cx);
-        let in_fields = self.fields.has_keyboard(window, cx);
+        let in_fields = self.fields.has_keyboard(window, cx) || self.voice_models.has_keyboard(window, cx);
         #[cfg(target_os = "macos")]
         let in_fields = in_fields || self.voice_download.has_keyboard(window, cx);
         let in_library = self.library_has_keyboard(window, cx);
@@ -5318,6 +5327,10 @@ impl SettingsView {
                         entries.push((tr!(dictation_page::KEEP_TITLE), tr!(dictation_page::KEEP_ABOUT).to_string(), dictation_page::KEEP_WORDS, Some(dictation_page::MORE_ID)));
                     }
                 }
+                if cfg!(any(target_os = "macos", windows)) {
+                    entries.extend([tr!(voice_models::CONVERSATION), tr!(voice_models::QUESTIONS), tr!(voice_models::WINDOW), tr!(voice_models::BUTTONS)]
+                        .map(|title| (title, String::new(), voice_models::WORDS, None)));
+                }
                 entries
             }
             Page::Projects => self.projects_searchable(),
@@ -6295,6 +6308,7 @@ impl Render for SettingsView {
         crate::frame_log::count("settings");
         probe::forget();
         let theme = self.theme;
+        self.voice_models.sync(&self.config.voice, window, cx);
         self.note_keyboard(window, cx);
         self.arrival_ring(window);
         self.take_up_scope_on_projects(window, cx);
