@@ -506,6 +506,7 @@ fn return_requires_the_current_approval_and_retries_after_local_conflicts(cx: &m
     }
     use crate::assistant_tasks::evidence::saved::Proof;
     use super::super::super::evidence::{record_review, decide, destination};
+    let receipt = |cx: &mut TestAppContext, task: &crate::assistant_tasks::record::Operation| cx.update(|cx| world.ws.read(cx).home_report(task));
     let ended = task_of(&world, &op);
     assert!(!decide(&world.stores, &ended, None, Some("unapproved")));
     assert!(record_review(&world.stores, &ended, true));
@@ -522,6 +523,8 @@ fn return_requires_the_current_approval_and_retries_after_local_conflicts(cx: &m
     let preview = target.plan().unwrap();
     let mut foreign = approved.clone();
     foreign.account = "different-account".into();
+    let pending = receipt(cx, &approved).unwrap();
+    assert!(receipt(cx, &foreign).is_none());
     let apply = |shown| decide(&world.stores, shown, None, Some(&preview.fingerprint));
     assert!(!apply(&foreign));
     std::fs::write(&path, &mine).unwrap();
@@ -532,5 +535,32 @@ fn return_requires_the_current_approval_and_retries_after_local_conflicts(cx: &m
     assert!(!apply(&approved));
     let after = task_of(&world, &op);
     assert!(proof.returned(&after));
+    assert_ne!(receipt(cx, &after).unwrap(), pending);
+    assert_eq!(receipt(cx, &task_of(&world, &op)), receipt(cx, &after));
     assert_eq!(std::fs::read(&path).unwrap(), std::fs::read(tree.join("src/lib.rs")).unwrap());
+}
+
+#[gpui_kit::test]
+fn an_untouched_worker_reports_its_own_empty_diff_even_with_local_edits(cx: &mut TestAppContext) {
+    let (world, _file) = lab(cx, "empty-receipt");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    change_line(&world.root, "src/lib.rs", 2, "local revision");
+    let status = git(&world.root, &["status", "--porcelain"]).unwrap();
+    assert!(!status.is_empty());
+    let op = begin_edit(cx, &world, "Inspect the current implementation");
+    edit_session(cx, &world, CHILD, &op);
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_ended_for_test(&op, "Finished", window, cx));
+    for _ in 0..8 {
+        settle(cx, world.handle);
+    }
+    use crate::assistant_tasks::evidence::saved::Proof;
+    use super::super::super::evidence::record_review;
+    let ended = task_of(&world, &op);
+    let proof = Proof::read(&ended).unwrap();
+    assert!(proof.has_snapshot() && !proof.partial && proof.files == 0 && proof.paths.is_empty());
+    assert!(!record_review(&world.stores, &ended, true));
+    assert_eq!(task_of(&world, &op), ended);
+    assert_eq!(git(&world.root, &["status", "--porcelain"]).unwrap(), status);
 }

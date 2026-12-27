@@ -13537,3 +13537,4 @@ Thread changed. Review it again.	Тред изменился. Проверьте
 Check Thread activity, Project access and tool permissions before retrying.	Проверьте активность Треда, доступ к Проекту и права на инструменты. Затем повторите попытку.
 This Thread started without tools. Check permissions before starting a new Thread.	Этот Тред запущен без инструментов. Проверьте права перед созданием нового Треда.
 Read-only Threads cannot delegate	В Треде с доступом только для чтения нельзя поручать задачи
+Worktree vs. {base} · {count}	Рабочее дерево относительно {base} · {count}

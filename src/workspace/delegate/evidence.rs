@@ -30,6 +30,8 @@ use std::collections::BTreeMap;
 
 #[path = "evidence_scope.rs"]
 mod scope;
+#[path = "receipt.rs"]
+mod receipt;
 
 use crate::gitops::return_edits;
 
@@ -506,13 +508,12 @@ fn recorded_result(task: &Operation) -> Option<String> {
         return Some(format!("{} · {}\n{said}", tr!("Changes unverified"), tr!("No checks recorded")));
     };
     let checks = check_counts(proof.checks);
-    let changes = if proof.has_snapshot() && !proof.partial {
-        let files = proof.files;
-        tr_n!(files, "{n} file changed", "{n} files changed").to_string()
-    } else {
-        tr!("Changes unverified").to_string()
-    };
-    Some(format!("{} · {changes} · {checks}\n{said}", tr!("When the task ended")))
+    let changes = receipt::changes(task, &proof, false);
+    let mut line = format!("{} · {changes} · {checks}", tr!("When the task ended"));
+    if proof.returned(task) {
+        line.push_str(&format!("\n{} · {}", tr!("Earlier result"), tr!("Applied to Project")));
+    }
+    Some(format!("{line}\n{said}"))
 }
 
 impl Workspace {
@@ -595,16 +596,17 @@ impl Workspace {
                 let original_tree = task.tree.is_some() && WorktreeId::of_task(&task) == task.tree;
                 let same = original_tree && proof.matches(&result);
                 let files = proof.files;
-                let changed = match &result.summary.standing {
-                    Standing::Unavailable { .. } => tr!("Changed files unavailable").to_string(),
-                    Standing::Unproven => tr!("Changes unverified").to_string(),
-                    _ if same => tr_n!(files, "{n} file changed", "{n} files changed").to_string(),
-                    _ if proof.has_snapshot() && !proof.partial => tr_n!(files, "{n} file changed · Stale result", "{n} files changed · Stale result").to_string(),
-                    _ => tr!("Changes unverified").to_string(),
-                };
                 let report = task.report.as_ref()?;
                 let (_, said) = row_words(report.kind, &report.text, report.cut);
-                let mut lines = vec![saved_checks(proof.checks, same), changed, said];
+                let mut lines = vec![saved_checks(proof.checks, same), receipt::changes(&task, &proof, !same)];
+                // A missing checkout prevents a live comparison. Keep the
+                // historical count, without exposing saved names or actions.
+                match &result.summary.standing {
+                    Standing::Unavailable { .. } => lines.push(tr!("Changed files unavailable").to_string()),
+                    Standing::Unproven if proof.has_snapshot() => lines.push(tr!("Changes unverified").to_string()),
+                    _ => {}
+                }
+                lines.push(said);
                 let paths = review_paths(&task, &result);
                 if files != proof.paths.len() || proof.partial || paths.len() != result.summary.files.files
                     || result.summary.gaps.contains(&Gap::Partly) {
@@ -641,7 +643,8 @@ impl Workspace {
                 }
                 let mut patch = None;
                 if proof.returned(&task) {
-                    lines.push(tr!("Applied to Project").to_string());
+                    let applied = tr!("Applied to Project");
+                    lines.push(if same { applied.to_string() } else { format!("{} · {applied}", tr!("Earlier result")) });
                 } else if can_review && proof.reviewed(&task) == Some(true) {
                     if let Some(place) = &task.place {
                         let origin = crate::report::redact(&place.from);
