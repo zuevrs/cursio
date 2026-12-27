@@ -289,9 +289,10 @@ impl Workspace {
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.read(cx)) else { return false };
         let Some((agent, session)) = Self::assistant_provider(terminal).zip(terminal.session()) else { return false };
         let Some(log) = terminal.chat() else { return false };
-        let model = log.settings.iter().find(|setting| setting.category == "model" || setting.id == "model");
+        let model = super::super::assistant_toolbox::worker::reported_model(terminal);
         let target = (task.executor.agent.as_str(), child.native.as_str(), task.executor.model.as_deref());
-        same_worker(target, (agent, session, model.map(|setting| setting.current.as_str()))) && !log.over
+        same_worker(target, (agent, session, model)) && !log.over
+            && log.folder().is_some_and(|cwd| super::super::assistant_toolbox::worker::location(task, &cwd))
     }
 
     /// Only the live ACP request accepts input. A restored title never

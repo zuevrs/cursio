@@ -64,6 +64,17 @@ impl Offer {
         self
     }
 
+    // A provider can refresh the list between a key press and Return.
+    // The empty id is an explicit choice too. A missing row has no target.
+    pub(super) fn pick(&self, at: usize) -> Option<String> {
+        self.rows.get(at).map(|row| row.entry.value().to_owned())
+    }
+
+    pub(super) fn position_of(&self, pick: Option<&str>) -> Option<usize> {
+        let value = pick?;
+        self.rows.iter().position(|row| row.entry.value() == value)
+    }
+
     /// The row that is lit: where the keys begin when the list opens.
     pub(super) fn lit_at(&self) -> Option<usize> {
         self.rows.iter().position(|row| row.lit)
@@ -185,6 +196,21 @@ mod tests {
         }
         assert_eq!(values(&offer(&card, "", "")), ["", "local/v4"]);
         assert!(values(&offer(&card, "", "custom/v5")).contains(&"custom/v5"));
+    }
+
+    #[test]
+    fn refresh_never_turns_a_pick_into_a_neighbour_or_default() {
+        let menu = |ids: &[(&str, &str)]| offer(&source("service", &listed(ids)), "", "");
+        let before = menu(&[("a/light", "Light"), ("b/light", "Light")]);
+        let pick = before.pick(values(&before).iter().position(|id| *id == "a/light").unwrap());
+        for after in [menu(&[]), menu(&[("b/light", "Light")])] {
+            assert_eq!(after.position_of(pick.as_deref()), None);
+            assert_eq!(after.position_of(None), None);
+        }
+        let restored = menu(&[("b/light", "Light"), ("a/light", "New")]);
+        let at = restored.position_of(pick.as_deref()).unwrap();
+        assert_eq!(restored.pick(at), pick);
+        assert_eq!(restored.pick(restored.position_of(Some("")).unwrap()).as_deref(), Some(""));
     }
 
     #[test]

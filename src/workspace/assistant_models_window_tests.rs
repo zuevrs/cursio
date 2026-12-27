@@ -417,6 +417,18 @@ fn the_saved_worker_retries_the_same_card_after_a_list_change(cx: &mut TestAppCo
     };
     let task = |cx: &mut TestAppContext| ws.read_with(cx, |ws, _| ws.delegate_tasks_for_test());
     let saved = task(cx).pop().expect("a durable operation");
+    // First send may race the write of the native child. The conversation
+    // and another project must stay out of reach, even with a valid card.
+    ws.read_with(cx, |ws, _| {
+        use super::assistant_toolbox::worker;
+        let book = ws.delegate.stores.tasks.read();
+        let people = store.read();
+        let here = std::path::Path::new(&saved.folder);
+        assert!(worker::location(&saved, here));
+        assert!(!worker::location(&saved, &here.join("elsewhere")));
+        assert!(!worker::exclusive(&saved, &saved.caller.thread, &people, &book));
+        assert!(worker::exclusive(&saved, "new-session", &people, &book));
+    });
     let recheck = |cx: &mut TestAppContext| ws.read_with(cx, |ws, _| ws.recheck_executor(&saved.owner, &saved.executor));
     assert!(recheck(cx).is_ok());
     // Both models are available. An edit during the worker's wait still
@@ -463,8 +475,59 @@ fn the_saved_worker_retries_the_same_card_after_a_list_change(cx: &mut TestAppCo
     let tasks = task(cx);
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].id.as_str(), op.as_str());
+    ws.read_with(cx, |ws, _| {
+        use super::assistant_toolbox::worker;
+        let book = ws.delegate.stores.tasks.read();
+        let people = store.read();
+        let running = book.get(&saved.id).unwrap();
+        let native = &running.child.as_ref().unwrap().native;
+        assert!(worker::exclusive(running, native, &people, &book));
+        assert!(!worker::exclusive(running, &format!("{native}-other"), &people, &book));
+        assert_eq!(people.get(&id).unwrap().talks, bot.talks);
+    });
     assert!(tasks[0].child.is_some());
     assert_eq!(tasks[0].executor.agent, "codex");
     assert_eq!(tasks[0].executor.model.as_deref(), Some(work));
     assert_eq!(store.read().get(&id).unwrap().works, bot.works);
+}
+
+#[gpui_kit::test]
+fn refreshing_a_worker_menu_cannot_redirect_return_or_clear_a_saved_choice(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "model-refresh", &[(BASE, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude", "codex"]);
+    let root = project_folder("model-refresh");
+    let talks = seat_with("claude", "north/chat");
+    let works = seat_with("codex", "west/fast");
+    let draft = Draft { talks: talks.clone(), works: Some(works.clone()), ..of_project("Review", &root.to_string_lossy()) };
+    let id = store.create(draft).unwrap();
+    changed(cx, &ws);
+    let open = |cx: &mut TestAppContext| {
+        with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
+        arrived(cx, handle, "assistant-sheet");
+        click(cx, handle, "assistant-sheet", "assistant-sheet-works-model");
+    };
+    crate::small_jobs::seen("codex", listing(&[("west/fast", "Fast"), ("east/fast", "Fast")]));
+    open(cx);
+    crate::small_jobs::seen("codex", listing(&[("east/fast", "Fast")]));
+    press_key(cx, handle, "enter");
+    assert_eq!(held(cx, &ws), Some(("north/chat".into(), "west/fast".into())));
+    click(cx, handle, "assistant-sheet", "assistant-sheet-works-model");
+    // Opening again with no live match must not select the agent default.
+    press_key(cx, handle, "enter");
+    assert_eq!(held(cx, &ws), Some(("north/chat".into(), "west/fast".into())));
+    click(cx, handle, "assistant-sheet", "assistant-sheet-works-model");
+    type_in_sheet(cx, handle, &ws, "east/fast");
+    crate::small_jobs::seen("codex", listing(&[("west/fast", "Fast"), ("east/fast", "Fast")]));
+    press_key(cx, handle, "enter");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-save");
+    let saved = store.read();
+    let one = saved.get(&id).unwrap();
+    assert_eq!(one.talks, talks);
+    assert_eq!(one.works, Some(seat_with("codex", "east/fast")));
+    open(cx);
+    press_key(cx, handle, "enter");
+    assert_eq!(held(cx, &ws), Some(("north/chat".into(), "east/fast".into())));
+    click(cx, handle, "assistant-sheet", "assistant-sheet-cancel");
 }

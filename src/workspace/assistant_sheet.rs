@@ -156,7 +156,7 @@ pub(super) struct Sheet {
     /// What narrows the list of models that is open: the text of `search`, kept here so that a change is told from the field being made empty again.
     query: String,
     /// The row of the list of models that the keys are on.
-    pick: usize,
+    pick: Option<String>,
     /// How the list of models is scrolled, so that the row that the keys are on is in sight.
     scroll: ScrollHandle,
     folder_scroll: ScrollHandle,
@@ -773,7 +773,7 @@ impl Workspace {
             rules,
             search,
             query: String::new(),
-            pick: 0,
+            pick: None,
             scroll: ScrollHandle::new(),
             folder_scroll: ScrollHandle::new(),
             other_folder: false,
@@ -826,8 +826,9 @@ impl Workspace {
                             models::Entry::Typed { .. } => None,
                             entry => Some(entry.value()),
                         });
-                        sheet.pick = draft::initial_pick(ids, &sheet.query);
-                        sheet.scroll.scroll_to_item(offer.child_of(sheet.pick));
+                        let at = draft::initial_pick(ids, &sheet.query);
+                        sheet.pick = offer.pick(at);
+                        sheet.scroll.scroll_to_item(offer.child_of(at));
                     }
                 }
                 cx.notify();
@@ -1395,7 +1396,7 @@ impl Workspace {
         let (Some(offer), Some(sheet)) = (self.assistant_model_offer(stop), self.assistants.sheet.as_ref()) else { return div().into_any_element() };
         let name: &'static str = if stop == Stop::Model { "assistant-sheet-model-list" } else { "assistant-sheet-works-model-list" };
         let mut rows: Vec<gpui_kit::AnyElement> = Vec::with_capacity(offer.rows.len() + offer.notes.len() + 2);
-        let at = sheet.pick.min(offer.rows.len().saturating_sub(1));
+        let at = offer.position_of(sheet.pick.as_deref());
         for (place, row) in offer.rows.iter().enumerate() {
             if let Some(heading) = &row.heading {
                 rows.push(div().w_full().h(px(controls::ROW)).px(px(design::SM)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(heading.clone())).into_any_element());
@@ -1414,7 +1415,7 @@ impl Workspace {
                 None,
                 word,
                 row.lit,
-                place == at,
+                Some(place) == at,
                 move |this, window, cx| this.assistant_sheet_pick_model(stop, &value, window, cx),
                 cx,
             ));
@@ -1925,10 +1926,12 @@ impl Workspace {
                 let search = sheet.search.clone();
                 search.update(cx, |field, cx| field.clear(window, cx));
             }
-            let at = self.assistant_model_offer(stop).and_then(|offer| offer.lit_at().map(|at| (at, offer.child_of(at)))).unwrap_or((0, 0));
-            if let Some(sheet) = self.assistants.sheet.as_mut() {
-                sheet.pick = at.0;
-                sheet.scroll.scroll_to_item(at.1);
+            if let Some(offer) = self.assistant_model_offer(stop)
+                && let Some(sheet) = self.assistants.sheet.as_mut()
+            {
+                let at = offer.lit_at();
+                sheet.pick = at.and_then(|index| offer.pick(index));
+                sheet.scroll.scroll_to_item(offer.child_of(at.unwrap_or(0)));
             }
         }
         self.assistant_sheet_go(stop, window, cx);
@@ -1950,14 +1953,20 @@ impl Workspace {
         let Some(offer) = self.assistant_model_offer(stop) else { return };
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
         let last = offer.rows.len().saturating_sub(1);
-        let at = sheet.pick.min(last);
+        let at = offer.position_of(sheet.pick.as_deref());
         match key {
             "down" | "up" => {
-                sheet.pick = if key == "down" { (at + 1).min(last) } else { at.saturating_sub(1) };
-                sheet.scroll.scroll_to_item(offer.child_of(sheet.pick));
+                let next = match (at, key) {
+                    (Some(row), "down") => (row + 1).min(last),
+                    (Some(row), _) => row.saturating_sub(1),
+                    (None, "down") => 0,
+                    (None, _) => last,
+                };
+                sheet.pick = offer.pick(next);
+                sheet.scroll.scroll_to_item(offer.child_of(next));
                 cx.notify();
             }
-            _ => match offer.rows.get(at) {
+            _ => match at.and_then(|index| offer.rows.get(index)) {
                 Some(row) => {
                     let value = row.entry.value().to_string();
                     self.assistant_sheet_pick_model(stop, &value, window, cx);

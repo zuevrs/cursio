@@ -1666,6 +1666,7 @@ impl Workspace {
                     && terminal.chat().and_then(|log| log.folder()).is_some_and(|cwd| super::assistant_toolbox::worker::location(task, &cwd))
                     && Self::assistant_provider(terminal) == Some(approved.agent.as_str())
                     && super::assistant_toolbox::worker::model_matches(terminal, approved.model.as_deref())
+                    && terminal.session().is_some_and(|session| super::assistant_toolbox::worker::exclusive(task, session, &people, &tasks))
                     && super::assistant_toolbox::worker::current(task, &people)
                     && super::assistant_toolbox::access::blocked(owner.as_str()).as_ref() == Ok(&policy)
             }).ok_or_else(unavailable)?;

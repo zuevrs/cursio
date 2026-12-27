@@ -7,14 +7,19 @@ use super::{Workspace, access};
 
 pub(in crate::workspace) fn model_matches(terminal: &Terminal, requested: Option<&str>) -> bool {
     let Some(model) = requested else { return true };
-    let Some(log) = terminal.chat() else { return false };
-    let values = log.settings.iter().filter(|setting| setting.category == "model" || setting.id == "model")
-        .map(|setting| setting.current.as_str());
-    confirmed(model, values)
+    reported_model(terminal) == Some(model)
 }
 
-fn confirmed<'a>(model: &str, mut reported: impl Iterator<Item = &'a str>) -> bool {
-    super::super::assistant_models::usable(model) && reported.next() == Some(model) && reported.next().is_none()
+pub(in crate::workspace) fn reported_model(terminal: &Terminal) -> Option<&str> {
+    let log = terminal.chat()?;
+    let values = log.settings.iter().filter(|setting| setting.category == "model" || setting.id == "model")
+        .map(|setting| setting.current.as_str());
+    single_model(values)
+}
+
+fn single_model<'a>(mut reported: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let value = reported.next()?;
+    (reported.next().is_none() && super::super::assistant_models::usable(value)).then_some(value)
 }
 
 pub(in crate::workspace) fn current(task: &Operation, people: &crate::assistants::snapshot::Snapshot) -> bool {
@@ -43,6 +48,45 @@ pub(in crate::workspace) fn location(task: &Operation, folder: &std::path::Path)
     folder == std::path::Path::new(cwd)
 }
 
+/// The first message can be ready before dispatch records the child.
+/// A missing or ambiguous holder is not evidence that a session is free.
+pub(in crate::workspace) fn exclusive(
+    task: &Operation,
+    session: &str,
+    people: &crate::assistants::snapshot::Snapshot,
+    tasks: &crate::assistant_tasks::book::Book,
+) -> bool {
+    use crate::assistant_tasks::file::Found;
+    if !matches!(tasks.found(), Found::Read) || !tasks.unread().is_empty()
+        || !crate::assistants::binding::valid_session(session) || session == task.caller.thread
+        || task.child.as_ref().is_some_and(|child| child.native != session)
+        || tasks.all().iter().any(|other| other.id != task.id && other.host == task.host
+            && other.child.as_ref().is_some_and(|child| child.native == session))
+    {
+        return false;
+    }
+    for one in people.all() {
+        for binding in &one.bindings {
+            if binding.conversation.as_deref() == Some(session) {
+                return false;
+            }
+            for given in &binding.tasks {
+                if given.id != task.id.as_str() && given.native.as_deref() != Some(session) {
+                    continue;
+                }
+                if given.id != task.id.as_str() || given.native.as_deref() != Some(session)
+                    || one.id != task.owner || binding.project != task.project || binding.part != Part::Works
+                    || !binding.is_active() || binding.who.agent != task.executor.agent
+                    || binding.who.host != task.host || binding.who.account != task.account
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 pub(super) fn owner(terminal: &Terminal, id: &crate::assistant_tasks::id::OperationId) -> Option<String> {
     use crate::assistant_tasks::phase::Phase;
     let session = terminal.session()?;
@@ -51,13 +95,10 @@ pub(super) fn owner(terminal: &Terminal, id: &crate::assistant_tasks::id::Operat
     let tasks = crate::assistant_tasks::store::Tasks::here().read();
     let task = tasks.get(id)?;
     let people = crate::assistants::store::Store::here().read();
-    if !matches!(tasks.found(), crate::assistant_tasks::file::Found::Read) || !tasks.unread().is_empty()
-        || !matches!(task.phase, Phase::Running | Phase::NeedsAnswer) || task.stopping.is_some()
-        || task.executor.agent != provider || task.child.as_ref()?.native != session
+    if !matches!(task.phase, Phase::Running | Phase::NeedsAnswer) || task.stopping.is_some()
+        || task.executor.agent != provider || task.child.is_none() || !exclusive(task, session, &people, &tasks)
         || !location(task, &folder) || !model_matches(terminal, task.executor.model.as_deref())
-        || !current(task, &people) || people.sole_holder_of(session).is_some()
-        || tasks.all().iter().any(|other| other.id != task.id && other.host.is_empty()
-            && other.executor.agent == provider && other.child.as_ref().is_some_and(|child| child.native == session))
+        || !current(task, &people)
     {
         return None;
     }
@@ -101,12 +142,14 @@ mod tests {
     #[test]
     fn only_a_single_exact_report_can_release_a_pinned_model() {
         let expected = "provider/compact";
-        assert!(!confirmed(expected, std::iter::empty()));
+        assert_eq!(single_model(std::iter::empty()), None);
+        assert_eq!(single_model([expected, expected].into_iter()), None);
+        assert_eq!(single_model(["--mode"].into_iter()), None);
         for other in ["compact", "provider/Compact", "another/compact", ""] {
-            assert!(!confirmed(expected, [other].into_iter()));
-            assert!(!confirmed(expected, [expected, other].into_iter()));
-            assert!(!confirmed(expected, [other, expected].into_iter()));
-            assert!(confirmed(expected, [expected].into_iter()));
+            assert_ne!(single_model([other].into_iter()), Some(expected));
+            assert_eq!(single_model([expected, other].into_iter()), None);
+            assert_eq!(single_model([other, expected].into_iter()), None);
+            assert_eq!(single_model([expected].into_iter()), Some(expected));
         }
     }
 }

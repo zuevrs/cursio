@@ -26,7 +26,7 @@ fn check(
     // A cached menu or a partial probe cannot rule out a custom id. Only
     // a Thread of the selected agent can contradict an explicit choice.
     if let Some(model) = &seat.model
-        && listed(&seat.agent, model) == Some(false)
+        && (!super::super::assistant_models::usable(model) || listed(&seat.agent, model) == Some(false))
     {
         let why = crate::assistants::agent::Why::ModelNotOffered { model: model.clone() };
         return Err(super::super::assistants::why_words(&why, &seat.agent));
@@ -88,6 +88,10 @@ mod tests {
             assert!(!matches(&approved, &seat.agent, other));
             let changed = Seat { model: other.map(str::to_owned), ..seat.clone() };
             assert!(check(&changed, Some(&approved), &facts, |_, _| unreachable!()).is_err());
+        }
+        for id in ["", "--mode", "route -- option", "route\nextra"] {
+            let invalid = Seat { model: Some(id.to_owned()), ..seat.clone() };
+            assert!(check(&invalid, None, &facts, |_, _| Some(true)).is_err());
         }
         assert!(retry(&Facts::default(), Some(true)).is_err());
         assert!(retry(&Facts { switched_off: true, ..facts }, Some(true)).is_err());
