@@ -137,7 +137,11 @@ impl Controller {
             if used.iter().any(|s| s.to_lowercase() == label) { return stop() }
             let question = (self.ids)("approval");
             #[cfg(target_os = "macos")]
-            let review = crate::screen::attended_mac::review::begin(thread, &lease_id, &window, &generation);
+            let review = if self.live_window {
+                let held = crate::screen::attended_mac::review::begin(thread, &lease_id, &window, &generation);
+                if trace { println!("Window interlock {}", if held.is_some() { "held" } else { "unavailable" }); }
+                Some(held?)
+            } else { None };
             {
                 let mut lock = self.desk.locked();
                 let desk = &mut *lock;
@@ -190,7 +194,10 @@ impl Controller {
                 std::thread::sleep(Duration::from_millis(40));
             }
             #[cfg(target_os = "macos")]
-            if review.is_some_and(|hold| !hold.answered()) { return None }
+            if review.is_some_and(|hold| !hold.answered()) {
+                if trace { println!("Window interlock interrupted"); }
+                return None
+            }
             let result = call(&json!({"op":"act","button":label}));
             if let Some(prefix) = turn.covered_after() {
                 return (prefix == index).then_some(SpokenResult::Covered(prefix as u8));

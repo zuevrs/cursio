@@ -80,8 +80,11 @@ impl Drop for Review<'_> {
 }
 
 pub(crate) fn begin(thread: &str, lease: &str, window: &str, generation: &str) -> Option<Review<'static>> {
-    // Serialize with outstanding actions, without holding the session over UI.
-    let session = SESSION.try_lock().ok()?;
+    // This runs on the handoff worker, outside the controller lock. The
+    // foreground observer can own the session briefly between two steps.
+    // Wait for its observation, then verify the exact grant before publishing
+    // any question. Drop the session lock before waiting for input.
+    let session = SESSION.lock().ok()?;
     let armed = session.armed.as_ref()?;
     if !armed.acts || armed.display.is_some() || armed.grant.thread != thread || armed.grant.lease != lease
         || armed.window != window || armed.generation != generation { return None }
@@ -117,6 +120,24 @@ mod tests {
         assert!(wait.answered());
         assert!(!lock.in_review());
         assert_eq!(lock.read().0, State::Running);
+    }
+
+    #[test]
+    fn each_review_needs_a_fresh_panel_and_one_answer_even_when_the_pointer_stays_put() {
+        let lock = running();
+        for _ in 0..4 {
+            let wait = lock.review().unwrap();
+            assert!(lock.review().is_none());
+            assert!(!lock.reviewing_pointer(Some((30., 40.))));
+            lock.place(Some((15., 32., 40., 20.)));
+            assert!(lock.reviewing_pointer(Some((30., 40.))));
+            assert!(wait.answered());
+            assert!(!lock.in_review());
+        }
+        let wait = lock.review().unwrap();
+        lock.stop();
+        assert!(!wait.answered());
+        assert_eq!(lock.read().0, State::Idle);
     }
 
     #[test]

@@ -355,7 +355,14 @@ impl Live {
             let relay = mac.clone();
             move |call: &Value| platform.windows_action(call).unwrap_or_else(|| relay.handle(call))
         };
-        let controller = Arc::new(Controller::new(Arc::new(backend)).with_guard(policy));
+        let controller = Controller::new(Arc::new(backend)).with_guard(policy);
+        #[cfg(target_os = "macos")]
+        let controller = {
+            let mut controller = controller;
+            controller.live_window = true;
+            controller
+        };
+        let controller = Arc::new(controller);
         install(controller.clone()).map_err(|_| Refusal::new(Code::Busy, "window control is already open"))?;
         let door = Arc::new(Door::new(controller.clone()));
         agent.connect(door.clone());

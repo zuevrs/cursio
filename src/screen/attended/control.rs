@@ -59,6 +59,9 @@ pub struct Grant {
 pub struct Controller {
     /// The backend that knows the window: the Mac's, Windows', or a fake. None: nothing is wired and everything is refused.
     adapter: Option<Arc<dyn Adapter>>,
+    /// An installed local host must bind a pointer review to the live window.
+    #[cfg(target_os = "macos")]
+    pub(super) live_window: bool,
     /// The policy. None: nothing is done, only looked at.
     guard: Option<Arc<dyn Adapter>>,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
@@ -160,6 +163,8 @@ impl Controller {
     fn build(adapter: Option<Arc<dyn Adapter>>) -> Controller {
         Controller {
             adapter,
+            #[cfg(target_os = "macos")]
+            live_window: false,
             guard: None,
             clock: Arc::new(wall_ms),
             ids: Arc::new(random_id),
