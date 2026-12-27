@@ -5,40 +5,14 @@ use crate::assistant_hand::{Passage, Request, Scope, Target};
 
 pub(crate) const NAMES: [&str; 2] = ["assistant_hand", "assistant_status"];
 
-pub(super) struct Session {
-    pinned: Mutex<Option<Scope>>,
-    lookup: Box<dyn Fn(u32) -> Option<Scope> + Send + Sync>,
-}
-
-impl Default for Session {
-    fn default() -> Self {
-        Self { pinned: Mutex::default(), lookup: Box::new(Scope::here) }
-    }
-}
+mod catalog;
+pub(super) use catalog::Session;
+pub(crate) use catalog::Watch;
 
 impl Session {
-    fn observe_live(&self, pane: u32) -> Option<Scope> {
-        let current = (self.lookup)(pane)?;
-        let mut pinned = locked(&self.pinned);
-        if !Scope::pin(&mut pinned, current) { return None }
-        pinned.clone()
-    }
-
     pub(super) fn discover(&self, pane: u32) -> Vec<Tool> {
-        let Some(live) = self.observe_live(pane) else { return Vec::new() };
-        tools(None).into_iter().filter(|tool| live.offered.iter().any(|name| name == tool.name)).collect()
-    }
-
-    pub(super) fn target(&self, pane: u32, name: &str) -> Result<Target, String> {
-        if locked(&self.pinned).is_none() {
-            return Err("List the tools in the assistant's Thread first".into());
-        }
-        let live = self.observe_live(pane).ok_or("The assistant or Project changed. Reopen the original Thread.")?;
-        if !live.offered.iter().any(|allowed| allowed == name) {
-            return Err("The user has blocked this tool for this assistant".into());
-        }
-        let binding = live.binding.ok_or("Wait for this Thread to connect, then retry the same request.")?;
-        Ok(Target { assistant: live.assistant, binding })
+        let visible = self.list(pane);
+        tools(None).into_iter().filter(|tool| visible.allows(tool.name)).collect()
     }
 }
 
@@ -136,6 +110,43 @@ mod tests {
             "jsonrpc":"2.0", "id":2, "method":"tools/call", "params":{"name": name, "arguments":args}
         }), &Cancel::default()).unwrap();
         response["result"]["isError"] == false
+    }
+
+    #[test]
+    fn observing_a_late_binding_never_grants_a_call_or_retargets_a_thread() {
+        let pane = 86;
+        let live = Arc::new(Mutex::new(None::<Scope>));
+        let current = live.clone();
+        let server = Server::new(&Options::default(), Box::new(Arc::new(Boundary::default())))
+            .in_pane(Some(pane)).with_assistant_lookup(move |_| locked(&current).clone());
+        let session = server.assistant.as_ref().unwrap();
+        let mut watch = Watch::default();
+        assert!(offered(&server).is_empty());
+        let original = Scope {
+            assistant: AssistantId::fresh(|_| false).unwrap(),
+            project: ProjectId::of("", std::path::Path::new("root")),
+            binding: Some(BindingId::fresh(|_| false).unwrap()),
+            offered: NAMES.map(str::to_owned).to_vec(),
+        };
+        *locked(&live) = Some(original.clone());
+        assert!(server.assistant_changed(&mut watch));
+        assert!(session.target(pane, NAMES[0]).is_err());
+        assert_eq!(offered(&server).len(), NAMES.len());
+        let mut reordered = original.clone();
+        reordered.offered.reverse();
+        reordered.offered.push("unrelated".into());
+        *locked(&live) = Some(reordered);
+        assert!(!server.assistant_changed(&mut watch));
+        let mut replaced = original.clone();
+        replaced.binding = Some(BindingId::fresh(|id| original.binding.as_ref() == Some(id)).unwrap());
+        *locked(&live) = Some(replaced);
+        assert!(server.assistant_changed(&mut watch));
+        assert!(session.target(pane, NAMES[0]).is_err());
+        assert!(offered(&server).is_empty());
+        *locked(&live) = Some(original.clone());
+        assert!(server.assistant_changed(&mut watch));
+        assert_eq!(session.target(pane, NAMES[0]).unwrap().assistant, original.assistant);
+        assert!(!server.assistant_changed(&mut watch));
     }
 
     #[test]

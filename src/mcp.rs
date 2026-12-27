@@ -3763,6 +3763,20 @@ impl Server {
         changed
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_assistant_lookup(mut self, lookup: impl Fn(u32) -> Option<crate::assistant_hand::Scope> + Send + Sync + 'static) -> Self {
+        self.assistant.as_mut().unwrap().lookup = Box::new(lookup);
+        self
+    }
+
+    pub(crate) fn watches_assistant(&self) -> bool {
+        self.assistant.is_some() && self.pane.is_some()
+    }
+
+    pub(crate) fn assistant_changed(&self, watch: &mut assistant::Watch) -> bool {
+        self.assistant.as_ref().zip(self.pane).is_some_and(|(session, pane)| session.changed(pane, watch))
+    }
+
     /// The same, as if it were run in this pane (none: in no pane), whatever the environment says.
     pub fn in_pane(mut self, pane: Option<u32>) -> Server {
         if self.pane != pane {
@@ -4517,12 +4531,26 @@ const MOST_CALLS: usize = 32;
 pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Write + Send>, grace: Duration) {
     let out = Arc::new(Out { to: Mutex::new(output), log: Log::from_env() });
     let working = Arc::new(Working::default());
-    // The end of the input is told to the watcher of the window by closing this: it is the watcher's sleep, so it wakes the moment the server ends and not a look later.
+    // A slow scope lookup must not delay a window revocation. Both watches
+    // wake on EOF, including when no further request comes from the client.
     let (stop, stopped) = mpsc::channel::<()>();
-    // A client is told when a window is lent to the Thread and when it is taken back, as soon as that is so and not at its next call: a window is lent while an agent waits for its person.
     if server.has_window() {
         let (server, out) = (Arc::clone(server), Arc::clone(&out));
         std::thread::spawn(move || watch_window(&server, &out, &stopped));
+    }
+    let (stop_assistant, assistant_stopped) = mpsc::channel::<()>();
+    if server.watches_assistant() {
+        let (server, out) = (Arc::clone(server), Arc::clone(&out));
+        std::thread::spawn(move || {
+            let mut watch = assistant::Watch::default();
+            while let Err(mpsc::RecvTimeoutError::Timeout) = assistant_stopped.recv_timeout(ASSISTANT_LOOK_EVERY) {
+                if server.assistant_changed(&mut watch)
+                    && matches!(assistant_stopped.try_recv(), Err(mpsc::TryRecvError::Empty))
+                {
+                    out.say(&json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" }));
+                }
+            }
+        });
     }
     let mut bytes = Vec::new();
     loop {
@@ -4599,8 +4627,13 @@ pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Writ
         }
     }
     drop(stop);
+    drop(stop_assistant);
     working.finish(grace);
 }
+
+// Every writable pane can become an assistant. Do not query each idle
+// pane at the much higher rate reserved for a window on loan.
+const ASSISTANT_LOOK_EVERY: Duration = Duration::from_secs(2);
 
 /// How often the tool of a window is looked at while a server waits for the next line: often enough that a client is told of the person's Go, or Stop, within a quarter of a second, so that the words
 /// that the person says next find the tool in the agent's list (the first step of a turn that begins before the client has the tool is made without it), and seldom enough that the window's process, which is asked
@@ -5979,6 +6012,47 @@ mod tests {
             assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "waited for {what}");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn stdio_refreshes_the_idle_thread_without_a_window_or_an_incoming_ping() {
+        use crate::assistant_hand::Scope;
+        use crate::assistants::id::{AssistantId, BindingId, ProjectId};
+
+        let live = Arc::new(Mutex::new(None::<Scope>));
+        let current = live.clone();
+        let server = server_of(&Fake::saying("[]")).in_pane(Some(51))
+            .with_assistant_lookup(move |_| locked(&current).clone());
+        let sink = Sink::default();
+        let output = sink.clone();
+        let (send, lines) = mpsc::channel();
+        let serving = std::thread::spawn(move || {
+            let input = std::io::BufReader::new(Arrives { lines, held: Vec::new(), at: 0 });
+            serve(&Arc::new(server), input, Box::new(output), Duration::ZERO);
+        });
+        let list = |id| {
+            send.send(json!({"jsonrpc":"2.0","id":id,"method":"tools/list"}).to_string()).unwrap();
+            until("catalog", || sink.lines().iter().any(|message| message["id"] == id));
+            let reply = sink.lines().into_iter().find(|message| message["id"] == id).unwrap();
+            reply["result"]["tools"].as_array().unwrap().iter()
+                .filter(|tool| tool["name"].as_str().is_some_and(|name| assistant::NAMES.contains(&name))).count()
+        };
+        let notices = || sink.lines().iter().filter(|message| message["method"] == "notifications/tools/list_changed").count();
+        assert_eq!(list(1), 0);
+        *locked(&live) = Some(Scope {
+            assistant: AssistantId::fresh(|_| false).unwrap(),
+            project: ProjectId::of("", Path::new("source")),
+            binding: Some(BindingId::fresh(|_| false).unwrap()),
+            offered: assistant::NAMES.map(str::to_owned).to_vec(),
+        });
+        until("assistant connected", || notices() > 0);
+        assert_eq!(list(2), assistant::NAMES.len());
+        let before = notices();
+        *locked(&live) = None;
+        until("assistant disconnected", || notices() > before);
+        assert_eq!(list(3), 0);
+        drop(send);
+        serving.join().unwrap();
     }
 
     #[test]

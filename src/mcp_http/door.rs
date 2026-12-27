@@ -345,20 +345,25 @@ pub(crate) fn open_with(wish: Wish, runner: Box<dyn Runner>, limits: Limits) -> 
 /// The same, with the tool of a lent window put to `window`.
 pub(crate) fn open_with_window(wish: Wish, runner: Box<dyn Runner>, limits: Limits, window: Option<Arc<dyn Lent>>) -> Result<Door, String> {
     let options = Options::parse(&wish.args)?;
+    let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker).with_hold(Some(limits.hold));
+    open_server(server, limits, window)
+}
+
+pub(super) fn open_server(server: Server, limits: Limits, window: Option<Arc<dyn Lent>>) -> Result<Door, String> {
     let key = make_key().ok_or(NO_RANDOM_NUMBERS)?;
     let listener = listen_on_loopback().map_err(|error| crate::io_words::why(&error))?;
     let address = listener.local_addr().map_err(|error| crate::io_words::why(&error))?;
     let closed = Arc::new(AtomicBool::new(false));
     // The window's process knows the Thread by its pane and not by its session, so a connection that this door took and that speaks after the door was shut, and after the window was lent to the
     // Thread's next session, would be given what was lent to that one: the door asks for the window only while it is open (`mcp::window::held_until`).
-    let events_id = if window.is_some() {
+    let events_id = if window.is_some() || server.watches_assistant() {
         let mut bytes = [0u8; 16];
         crate::os_fs::random_bytes(&mut bytes).ok_or(NO_RANDOM_NUMBERS)?;
         Some(u128::from_be_bytes(bytes).to_string())
     } else { None };
     let window = window.map(|window| held_until(Arc::clone(&closed), window));
     // What `initialize` says of `tools.listChanged` is so here: a client that opens the stream of events (`stream_notices`) is told when the list changes, and one that does not asks for the list again.
-    let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker).with_hold(Some(limits.hold)).with_window(window);
+    let server = server.with_window(window);
     let shared = Arc::new(Shared {
         events_id,
         wake_catalog: Mutex::new(None),
@@ -564,6 +569,7 @@ fn stream_notices(stream: &mut TcpStream, shared: &Shared) {
         return;
     }
     let mut watch = shared.server.watch_window();
+    let mut assistant = Default::default();
     let mut wake = false;
     let (mut looked, mut said) = (Instant::now(), Instant::now());
     loop {
@@ -584,7 +590,11 @@ fn stream_notices(stream: &mut TcpStream, shared: &Shared) {
         if looked.elapsed() >= shared.limits.watch_every {
             looked = Instant::now();
             // The window is asked of only while the door is open, and what it says is told only if the door is still open when it is said.
-            if shared.server.window_moved(&mut watch) && !shared.is_closed() {
+            // A relist covers both tools. Do not delay a lease change for
+            // another IPC round trip, or query a closed Thread after a wait.
+            let changed = shared.server.window_moved(&mut watch)
+                || (!shared.is_closed() && shared.server.assistant_changed(&mut assistant));
+            if changed && !shared.is_closed() {
                 if !wire::event(stream, LIST_CHANGED) {
                     break;
                 }

@@ -234,3 +234,85 @@ fn the_window_door_advertises_the_session_needed_for_list_changes() {
     assert_eq!(list("different-session").status, 404);
     assert!(!is_listed(&door));
 }
+
+#[test]
+fn assistant_catalog_tracks_the_original_thread_across_stream_reconnect_and_policy_changes() {
+    use crate::assistant_hand::Scope;
+    use crate::assistants::id::{AssistantId, BindingId, ProjectId};
+    use crate::mcp::{Options, Server, assistant::NAMES};
+    use std::sync::Mutex;
+
+    let pane = 74;
+    let live = Arc::new(Mutex::new(None::<Scope>));
+    let source = live.clone();
+    let runner = Recorder::new();
+    let server = Server::new(&Options::parse(&wish().args).unwrap(), Box::new(runner.clone()))
+        .in_pane(Some(pane))
+        .with_assistant_lookup(move |id| {
+            assert_eq!(id, pane);
+            source.lock().unwrap().clone()
+        });
+    let limits = Limits { watch_every: Duration::from_millis(20), ..Limits::default() };
+    let door = match crate::mcp_http::door::open_server(server, limits, None) {
+        Ok(door) => door,
+        Err(error) if error.contains("permission") => {
+            println!("SKIPPED: loopback unavailable ({error})");
+            return;
+        }
+        Err(error) => panic!("{error}"),
+    };
+    let (wake, wait) = std::sync::mpsc::channel();
+    door.wake_after_notice(move || { let _ = wake.send(()); });
+    let reply = post(&door, &json!({"jsonrpc":"2.0","id":9,"method":"initialize","params":{
+        "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"stand-in","version":"0"}
+    }}));
+    let mut headers = usual(&door);
+    headers.push(("Mcp-Session-Id".into(), reply.header("mcp-session-id").unwrap().to_owned()));
+    headers.push(("Accept".into(), "text/event-stream".into()));
+    let names = || {
+        let response = post(&door, &listing()).json();
+        response["result"]["tools"].as_array().unwrap().iter()
+            .filter_map(|tool| tool["name"].as_str()).filter(|name| NAMES.contains(name))
+            .map(str::to_owned).collect::<Vec<_>>()
+    };
+    let set = |scope| *live.lock().unwrap() = scope;
+    assert!(names().is_empty());
+    let mut original = Scope {
+        assistant: AssistantId::fresh(|_| false).unwrap(),
+        project: ProjectId::of("", std::path::Path::new("source")),
+        binding: None,
+        offered: NAMES.map(str::to_owned).to_vec(),
+    };
+    set(Some(original.clone()));
+    let mut events = super::kit::stream_with(&door, &headers);
+    assert_eq!(events.next_event(told_within()), Some(list_changed()));
+    wait.recv_timeout(told_within()).unwrap();
+    assert!(door.take_notice());
+    assert!(!door.take_notice());
+    assert_eq!(names(), original.offered);
+    original.binding = Some(BindingId::fresh(|_| false).unwrap());
+    set(Some(original.clone()));
+    assert_eq!(events.next_event(told_within()), Some(list_changed()));
+    assert_eq!(names(), original.offered);
+    let mut reduced = original.clone();
+    reduced.offered.remove(0);
+    set(Some(reduced.clone()));
+    assert_eq!(events.next_event(told_within()), Some(list_changed()));
+    drop(events);
+    let mut events = super::kit::stream_with(&door, &headers);
+    assert_eq!(events.next_event(told_within()), Some(list_changed()));
+    assert_eq!(names(), reduced.offered);
+    assert_eq!(events.next_event(Duration::from_millis(400)), None);
+    set(None);
+    assert_eq!(events.next_event(told_within()), Some(list_changed()));
+    assert!(names().is_empty());
+    let mut other = original.clone();
+    other.assistant = AssistantId::fresh(|id| id == &original.assistant).unwrap();
+    set(Some(other));
+    assert!(names().is_empty());
+    assert_eq!(events.next_event(Duration::from_millis(400)), None);
+    set(Some(original.clone()));
+    assert_eq!(events.next_event(told_within()), Some(list_changed()));
+    assert_eq!(names(), original.offered);
+    assert!(runner.calls().is_empty());
+}
