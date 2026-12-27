@@ -282,3 +282,31 @@ fn a_late_scope_refusal_belongs_to_the_approval_that_made_the_claim() {
     assert!(book.get(&id).unwrap().is_enabled());
     assert_eq!(book.receipt(&id, grant.n).unwrap().stage, Stage::Skipped);
 }
+
+#[test]
+fn alternating_edits_keep_their_own_retry_delays_across_restart() {
+    use super::super::fixtures::Reply;
+
+    let rig = Rig::new("alternating-refusals");
+    let id = rig.trigger(r#"on file_changed "resources/*.ini" debounce 5s"#);
+    rig.run(|process| rig.arm(process, &id, T0));
+    rig.sight.files("base");
+    rig.run(|process| process.driver.step(T0 + 5));
+    rig.agents.script([Reply::Nothing("launch refused"); 2]);
+    let before = rig.agents.asked();
+    for (offset, change) in [(12, "first"), (26, "second"), (39, "first")] {
+        rig.sight.files(change);
+        rig.run(|process| {
+            assert!(process.driver.step(T0 + offset).woke.is_empty());
+            process.driver.step(T0 + offset + 5);
+        });
+    }
+    assert_eq!(rig.agents.asked(), before + 2);
+    let retry = T0 + 17 + super::TROUBLE_BACKOFF;
+    rig.run(|process| {
+        assert!(process.driver.step(retry).woke.is_empty());
+        assert!(matches!(process.driver.step(retry + 5).woke.as_slice(), [(_, Woke::Started { .. })]));
+    });
+    rig.run(|process| assert!(process.driver.step(retry + 17).woke.is_empty()));
+    assert_eq!(rig.agents.asked(), before + 3);
+}

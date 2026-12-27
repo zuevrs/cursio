@@ -175,7 +175,8 @@ fn waits_of(one: &Trigger, now: i64) -> Waits {
             };
             let handled = match one.state {
                 State::Enabled { since } => super::driver::clock::boundary(since, one.cursor.handled),
-                _ => now,
+                // Resume and enable keep a consumed tick even after rollback.
+                _ => super::driver::clock::boundary(now, one.cursor.handled),
             };
             let first = event::next_due(&spec, &zone, handled, now);
             let mut next: Vec<i64> = first.into_iter().collect();

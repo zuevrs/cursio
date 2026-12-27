@@ -295,13 +295,13 @@ impl<'a> Driver<'a> {
         let Some(period) = Activation::read(assistant) else { return };
         let activation = period.baseline().map(serde_json::Value::from);
         let rebase = one.other.get(FILE_ACTIVATION) != activation.as_ref();
-        let mut cache = {
+        let (ticket, mut cache) = {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
-            if !mind.begin(one.revision, now) {
+            let Some(ticket) = mind.begin(one.revision, now) else {
                 return;
-            }
-            std::mem::take(&mut mind.cache)
+            };
+            (ticket, std::mem::take(&mut mind.cache))
         };
         let seen = match self.door.place(one) {
             Ok(()) => {
@@ -309,7 +309,7 @@ impl<'a> Driver<'a> {
                 self.eyes.look(Path::new(&one.folder), glob, &mut cache)
             }
             Err(barred) => {
-                if self.lock().mind(&one.id).complete(one.revision, now, false) {
+                if self.lock().mind(&one.id).complete(ticket, now, false) {
                     self.blocked_watch(one, &barred, matches!(&barred, Barred::Trouble(_)), now, out);
                 }
                 return;
@@ -317,7 +317,7 @@ impl<'a> Driver<'a> {
         };
         // Do not attribute a scan spanning a pause to either active period.
         if !period.holds(assistant) {
-            self.lock().mind(&one.id).complete(one.revision, now, false);
+            self.lock().mind(&one.id).complete(ticket, now, false);
             return;
         }
         let baseline = one.cursor.baseline.as_deref().filter(|_| !rebase);
@@ -325,7 +325,7 @@ impl<'a> Driver<'a> {
         let (fingerprint, news, ready) = {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
-            if !mind.complete(one.revision, now, seen.is_ok()) {
+            if !mind.complete(ticket, now, seen.is_ok()) {
                 return;
             }
             mind.cache = cache;
@@ -347,18 +347,8 @@ impl<'a> Driver<'a> {
                 false
             } else {
                 // A quota hold leaves the change pending. A run in another window consumes it.
-                let last_run = book.receipts().iter().rev().find(|line| {
-                    line.trigger == one.id && line.cause == Cause::Files && line.stage != Stage::Skipped
-                });
-                // Another window or a restart has no copy of our in-memory
-                // retry timer. The refusal and fingerprint survive together.
-                let cooling = last_run.is_some_and(|line| {
-                    line.n > one.cursor.counted_from && line.task.is_none() && line.native.is_none()
-                        && matches!(line.stage, Stage::Failed | Stage::Offline)
-                        && line.key == event::files_key(&fingerprint)
-                        && line.settled.is_some_and(|at| event::retry_pending(at, now, TROUBLE_BACKOFF))
-                });
-                !cooling && mind.stable(&fingerprint, now, debounce, baseline, last_run.map(|line| line.n))
+                let (last_run, cooling) = scan::recent_runs(book.receipts(), one, &fingerprint, now);
+                !cooling && mind.stable(&fingerprint, now, debounce, baseline, last_run)
             };
             (fingerprint, news, ready)
         };
@@ -401,15 +391,17 @@ impl<'a> Driver<'a> {
         {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
-            match &woke {
-                Woke::Started { .. } => mind.rearm(now),
-                Woke::Held(_) => mind.next_look = now.saturating_add(HELD_BACKOFF),
-                Woke::Refused { barred: Barred::NotStarted(_) | Barred::Trouble(_), .. } => {
-                    mind.pending = None;
-                    mind.next_look = now.saturating_add(TROUBLE_BACKOFF);
+            if mind.latest(ticket) {
+                match &woke {
+                    Woke::Started { .. } => mind.rearm(now),
+                    Woke::Held(_) => mind.next_look = now.saturating_add(HELD_BACKOFF),
+                    Woke::Refused { barred: Barred::NotStarted(_) | Barred::Trouble(_), .. } => {
+                        mind.pending = None;
+                        mind.next_look = now.saturating_add(TROUBLE_BACKOFF);
+                    }
+                    Woke::Quiet(_) | Woke::Trouble(_) => {}
+                    _ => mind.pending = None,
                 }
-                Woke::Quiet(_) | Woke::Trouble(_) => {}
-                _ => mind.pending = None,
             }
         }
         out.woke.push((one.id.clone(), woke));

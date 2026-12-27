@@ -231,3 +231,21 @@ fn a_failed_trial_requires_a_new_success_before_activation() {
     rig.run(|process| process.driver.enable(&id, T0 + 20)).unwrap();
     assert_eq!(rig.agents.asked(), 2);
 }
+
+#[test]
+fn preview_after_rollback_matches_the_first_tick_after_resume() {
+    let rig = Rig::new("preview-rollback");
+    let id = rig.trigger("every 43m");
+    let interval = 43 * 60;
+    let due = T0 + interval;
+    rig.run(|process| {
+        rig.arm(process, &id, T0);
+        assert!(matches!(process.driver.step(due).woke.as_slice(), [(_, Woke::Started { .. })]));
+        process.driver.pause(&id, due + 4).unwrap();
+    });
+    let earlier = due - 713;
+    let expected = due + interval;
+    assert_eq!(next_of(&shown(&rig, &id, earlier))[0], expected);
+    rig.run(|process| process.driver.resume(&id, earlier)).unwrap();
+    assert_eq!(next_of(&shown(&rig, &id, earlier))[0], expected);
+}

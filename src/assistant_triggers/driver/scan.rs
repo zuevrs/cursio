@@ -1,4 +1,23 @@
 use super::{Cache, LOOK_EVERY, Looked, STEP_GAP, TROUBLE_BACKOFF, event};
+use super::super::record::{Cause, Receipt, Stage, Trigger};
+
+/// Any intervening run invalidates the quiet period, but only a refusal of
+/// this particular change sets its retry time. Both facts survive restart.
+pub(super) fn recent_runs(lines: &[Receipt], one: &Trigger, fingerprint: &str, now: i64) -> (Option<u64>, bool) {
+    let mut runs = lines.iter().rev().filter(|line| {
+        line.trigger == one.id && line.assistant == one.assistant && line.cause == Cause::Files && line.stage != Stage::Skipped
+    });
+    let Some(last) = runs.next() else { return (None, false) };
+    let key = event::files_key(fingerprint);
+    let matching = std::iter::once(last).chain(runs)
+        .take_while(|line| line.n > one.cursor.counted_from)
+        .find(|line| line.key == key);
+    let cooling = matching.is_some_and(|line| {
+        line.task.is_none() && line.native.is_none() && matches!(line.stage, Stage::Failed | Stage::Offline)
+            && line.settled.is_some_and(|at| event::retry_pending(at, now, TROUBLE_BACKOFF))
+    });
+    (Some(last.n), cooling)
+}
 
 #[derive(Default)]
 pub(super) struct Mind {
@@ -6,7 +25,8 @@ pub(super) struct Mind {
     pub(super) next_look: i64,
     /// The moment of the last step that came to look at this trigger: a moment before it is a clock that went back.
     stepped: i64,
-    scanning: Option<i64>,
+    generation: u64,
+    scanning: Option<u64>,
     pub(super) cache: Cache,
     /// A fingerprint that differs from the baseline, and since when it has been seen: a change counts once it stays as it is for `debounce`.
     pub(super) pending: Option<(String, i64)>,
@@ -16,9 +36,9 @@ pub(super) struct Mind {
 }
 
 impl Mind {
-    pub(super) fn begin(&mut self, revision: u64, now: i64) -> bool {
+    pub(super) fn begin(&mut self, revision: u64, now: i64) -> Option<u64> {
         if self.revision != revision {
-            *self = Self { revision, ..Self::default() };
+            *self = Self { revision, generation: self.generation, ..Self::default() };
         }
         if now < self.stepped {
             self.next_look = now;
@@ -30,11 +50,19 @@ impl Mind {
         }
         self.stepped = now;
         if now < self.next_look {
-            return false;
+            return None;
         }
-        self.scanning = Some(now);
+        // The same wall second can recur after rollback while an older scan is still reading.
+        self.generation = self.generation.wrapping_add(1);
+        self.scanning = Some(self.generation);
         self.next_look = now.saturating_add(LOOK_EVERY);
-        true
+        self.scanning
+    }
+
+    // Launch preflight runs outside the memory lock. A newer observation
+    // owns its own backoff and must not inherit the older launch result.
+    pub(super) fn latest(&self, ticket: u64) -> bool {
+        self.generation == ticket
     }
 
     // After committing a baseline, the next poll belongs to the new run.
@@ -56,8 +84,8 @@ impl Mind {
     }
 
     // A slow scan may finish after another scan or a resume.
-    pub(super) fn complete(&mut self, revision: u64, now: i64, readable: bool) -> bool {
-        if self.revision != revision || self.scanning != Some(now) {
+    pub(super) fn complete(&mut self, ticket: u64, now: i64, readable: bool) -> bool {
+        if self.scanning != Some(ticket) {
             return false;
         }
         self.scanning = None;
@@ -77,13 +105,13 @@ mod tests {
     #[test]
     fn rearming_allows_an_immediate_observation_but_never_skips_debounce() {
         let mut mind = Mind::default();
-        assert!(mind.begin(1, 200));
-        assert!(mind.complete(1, 200, true));
+        let ticket = mind.begin(1, 200).unwrap();
+        assert!(mind.complete(ticket, 200, true));
         mind.rearm(200);
-        assert!(mind.begin(1, 201));
-        assert!(mind.complete(1, 201, true));
+        let ticket = mind.begin(1, 201).unwrap();
+        assert!(mind.complete(ticket, 201, true));
         assert!(!mind.stable("second", 201, 15, Some("first"), Some(1)));
-        assert!(!mind.begin(1, 202));
+        assert!(mind.begin(1, 202).is_none());
         assert!(mind.stable("second", 216, 15, Some("first"), Some(1)));
     }
 
@@ -91,8 +119,8 @@ mod tests {
     fn only_observed_quiet_on_the_same_run_counts() {
         let mut watch = Mind::default();
         let mut ready = |now, run| {
-            assert!(watch.begin(3, now));
-            assert!(watch.complete(3, now, true));
+            let ticket = watch.begin(3, now).unwrap();
+            assert!(watch.complete(ticket, now, true));
             watch.stable("new", now, STEP_GAP, Some("base"), run)
         };
         let start = 100;
@@ -109,28 +137,43 @@ mod tests {
     fn unreadable_files_break_debounce_only_for_the_affected_watch() {
         let mut first = Mind::default();
         let mut second = Mind::default();
+        let a = first.begin(1, 10).unwrap();
+        let b = second.begin(1, 10).unwrap();
         for watch in [&mut first, &mut second] {
-            assert!(watch.begin(1, 10));
             watch.pending = Some(("changed".into(), 5));
         }
-        assert!(first.complete(1, 10, false));
-        assert!(second.complete(1, 10, true));
+        assert!(first.complete(a, 10, false));
+        assert!(second.complete(b, 10, true));
         assert!(first.pending.is_none());
         assert!(second.pending.is_some());
-        assert!(!first.begin(1, 10 + TROUBLE_BACKOFF - 1));
-        assert!(first.begin(1, 10 + TROUBLE_BACKOFF));
+        assert!(first.begin(1, 10 + TROUBLE_BACKOFF - 1).is_none());
+        first.begin(1, 10 + TROUBLE_BACKOFF).unwrap();
+    }
+
+    #[test]
+    fn rollback_cannot_let_an_old_scan_consume_the_new_result() {
+        let mut watch = Mind::default();
+        let slow = watch.begin(7, 105).unwrap();
+        let earlier = watch.begin(7, 99).unwrap();
+        let fresh = watch.begin(7, 105).unwrap();
+        assert!(!watch.latest(slow));
+        assert!(watch.latest(fresh));
+        assert!(!watch.complete(slow, 105, false));
+        assert!(!watch.complete(earlier, 99, true));
+        assert!(watch.complete(fresh, 105, true));
+        assert!(!watch.complete(fresh, 105, true));
     }
 
     #[test]
     fn late_failure_cannot_delay_a_new_watch_or_a_newer_scan() {
         let mut watch = Mind::default();
-        assert!(watch.begin(1, 10));
-        assert!(watch.begin(2, 11));
-        assert!(!watch.complete(1, 10, false));
-        assert!(watch.begin(2, 11 + LOOK_EVERY));
-        assert!(!watch.complete(2, 11, false));
-        assert!(watch.complete(2, 11 + LOOK_EVERY, true));
-        assert!(!watch.complete(2, 11 + LOOK_EVERY, true));
-        assert!(watch.begin(2, 9));
+        let old = watch.begin(1, 10).unwrap();
+        let previous = watch.begin(2, 11).unwrap();
+        assert!(!watch.complete(old, 10, false));
+        let ticket = watch.begin(2, 11 + LOOK_EVERY).unwrap();
+        assert!(!watch.complete(previous, 11, false));
+        assert!(watch.complete(ticket, 11 + LOOK_EVERY, true));
+        assert!(!watch.complete(ticket, 11 + LOOK_EVERY, true));
+        watch.begin(2, 9).unwrap();
     }
 }
