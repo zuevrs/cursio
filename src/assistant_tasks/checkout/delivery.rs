@@ -124,3 +124,46 @@ fn a_late_checkout_change_rolls_back_only_our_writes_before_retry() {
     assert_eq!(fs::read(project.join("local")).unwrap(), b"my buffer");
     assert_eq!(git(project, &["diff", "--cached", "--name-only"]), "local");
 }
+
+#[test]
+fn retry_requires_the_projects_own_index_and_a_finished_git_operation() {
+    let pair = Pair::new();
+    git(&pair.project, &["worktree", "add", "-qb", "destination", "../destination"]);
+    git(&pair.project, &["worktree", "add", "-qb", "peer", "../peer"]);
+    let project = pair.project.with_file_name("destination");
+    let peer = pair.project.with_file_name("peer");
+    let dot = project.join(".git");
+    let original = fs::read(&dot).unwrap();
+    let admin = pointer(&dot).unwrap();
+    let allowed = || scoped(&project, &pair.worker, &pair.worker, "task", &pair.base, false);
+    fs::write(pair.worker.join("edit"), "proposed").unwrap();
+    fs::write(peer.join("local"), "peer only").unwrap();
+    git(&peer, &["add", "local"]);
+    let paths = [String::from("edit")];
+    let target = Target { project: &project, worker: &pair.worker, branch: "destination", base: &pair.base, paths: &paths };
+    assert!(allowed());
+    let press = target.review().unwrap().fingerprint;
+    fs::copy(peer.join(".git"), &dot).unwrap();
+    assert!(!allowed());
+    fs::write(&dot, original).unwrap();
+    assert!(allowed());
+    let worker_lock = pointer(&pair.worker.join(".git")).unwrap().join("index.lock");
+    fs::write(&worker_lock, "worker staging").unwrap();
+    assert!(!target.apply(&press, allowed));
+    assert_eq!(fs::read(project.join("edit")).unwrap(), b"edit");
+    fs::remove_file(worker_lock).unwrap();
+    let lock = admin.join("index.lock");
+    assert!(!target.apply(&press, || {
+        if fs::read(project.join("edit")).unwrap() == b"proposed" {
+            fs::write(&lock, "pending index").unwrap();
+        }
+        allowed()
+    }));
+    assert_eq!(fs::read(project.join("edit")).unwrap(), b"edit");
+    assert_eq!(fs::read(&lock).unwrap(), b"pending index");
+    fs::remove_file(lock).unwrap();
+    let next = target.review().unwrap().fingerprint;
+    assert!(target.apply(&next, allowed));
+    assert_eq!(git(&peer, &["show", ":local"]), "peer only");
+    assert_eq!(git(&project, &["show", ":local"]), "local");
+}

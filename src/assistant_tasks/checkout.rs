@@ -38,6 +38,22 @@ fn repository(folder: &Path) -> Option<(PathBuf, PathBuf)> {
     None
 }
 
+// A copied gitfile can point at a sibling with the same base and common
+// directory. Its index belongs only to the folder registered by Git.
+fn private_admin(dot: &Path) -> Option<PathBuf> {
+    let admin = pointer(dot)?;
+    let back = note(&admin.join("gitdir"))?;
+    let registered = admin.join(back.trim_end_matches(['\r', '\n']));
+    (registered.canonicalize().ok()? == dot.canonicalize().ok()?).then_some(admin)
+}
+
+// A checkout or reset can have prepared a new index while HEAD and all
+// reviewed bytes still match. Leave the lock and the pending index to Git.
+fn available_index(admin: &Path) -> bool {
+    admin.join("index").symlink_metadata().is_ok_and(|meta| meta.is_file())
+        && admin.join("index.lock").symlink_metadata().is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 // Require the same project subfolder in the task checkout. A nested
 // repository at the saved cwd would receive commands intended for its parent.
 pub(crate) fn belongs(project: &Path, root: &Path, cwd: &Path, branch: &str) -> Option<()> {
@@ -47,10 +63,16 @@ pub(crate) fn belongs(project: &Path, root: &Path, cwd: &Path, branch: &str) -> 
     // Git permits a forced second checkout of the project's branch.
     // Compare the private HEADs even when both currently name the same commit.
     let dot = top.join(".git");
-    let owner = if dot.is_dir() { dot } else { pointer(&dot)? };
+    let owner = if dot.is_dir() {
+        dot
+    } else {
+        let admin = private_admin(&dot)?;
+        if admin.parent()? != expected.join("worktrees") { return None }
+        admin
+    };
     // Git treats a missing index as empty. A redirected index can instead
     // show another checkout's staged changes as this task's own files.
-    if !owner.join("index").symlink_metadata().ok()?.is_file() {
+    if !available_index(&owner) {
         return None;
     }
     let head = note(&owner.join("HEAD"))?;
@@ -81,12 +103,8 @@ pub(super) fn linked(root: &Path, cwd: &Path, branch: &str) -> Option<()> {
         return None;
     }
     let dot = root.join(".git");
-    let admin = pointer(&dot)?;
-    if !admin.join("index").symlink_metadata().ok()?.is_file() {
-        return None;
-    }
-    let back = note(&admin.join("gitdir"))?;
-    if admin.join(back.trim_end_matches(['\r', '\n'])).canonicalize().ok()? != dot.canonicalize().ok()? {
+    let admin = private_admin(&dot)?;
+    if !available_index(&admin) {
         return None;
     }
     let head = note(&admin.join("HEAD"))?;
