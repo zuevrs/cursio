@@ -148,7 +148,8 @@ impl SettingsView {
                         Err(problem) => {
                             editor.refused = true;
                             let field = if problem == Invalid::Port { &editor.port } else { &editor.model };
-                            window.focus(&field.read(cx).focus, cx);
+                            let focus = field.read(cx).focus.clone();
+                            window.focus(&focus, cx);
                             cx.notify();
                         }
                     }
