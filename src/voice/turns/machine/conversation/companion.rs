@@ -81,7 +81,7 @@ impl Model {
         std::thread::Builder::new().name("voice-call".into()).spawn(move || {
             for job in jobs {
                 let start = Instant::now();
-                let answer = request(port, &job).and_then(|line| speak(&line));
+                let answer = request(port, &job, Reply::Speech).and_then(|line| speak(&line));
                 info!("voice conversation: queue_ms={} request_ms={} answered={}",
                     start.saturating_duration_since(job.until - WAIT).as_millis(), start.elapsed().as_millis(), answer.is_some());
                 let _ = job.send.send(answer);
@@ -107,8 +107,11 @@ impl Model {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Reply { Speech, Suggestion }
+
 // Ask the local server to close the connection after this reply. No proxy lookup, redirects or retry.
-fn request(port: u16, job: &Job) -> Option<String> {
+fn request(port: u16, job: &Job, kind: Reply) -> Option<String> {
     let deadline = job.until;
     let body = &job.body;
     if deadline <= Instant::now() || job.active.lock().ok()?.canceled { return None }
@@ -129,12 +132,12 @@ fn request(port: u16, job: &Job) -> Option<String> {
     loop {
         socket.set_read_timeout(Some(deadline.checked_duration_since(Instant::now())?)).ok()?;
         let n = socket.read(&mut buf).ok()?;
-        if n == 0 { return decode(&bytes) }
+        if n == 0 { return response(&bytes, kind, true) }
         if bytes.len() + n > LIMIT { return None }
         bytes.extend_from_slice(&buf[..n]);
         // A terminal stream event is conclusive even if the router keeps the connection open.
         if buf[..n].contains(&b'\n') || buf[..n].contains(&b'}') {
-            if let Some(reply) = decode(&bytes) { return Some(reply) }
+            if let Some(reply) = response(&bytes, kind, false) { return Some(reply) }
         }
     }
 }
@@ -156,7 +159,13 @@ fn chunks(mut data: &[u8], events: bool) -> Option<Vec<u8>> {
     }
 }
 
+#[cfg(test)]
 fn decode(bytes: &[u8]) -> Option<String> {
+    response(bytes, Reply::Speech, true)
+}
+
+fn response(bytes: &[u8], kind: Reply, eof: bool) -> Option<String> {
+    let suggestion = matches!(kind, Reply::Suggestion);
     let end = bytes.windows(4).position(|w| w.starts_with(b"\r\n\r\n"))?;
     let headers = std::str::from_utf8(&bytes[..end]).ok()?;
     let data = &bytes[end + 4..];
@@ -175,8 +184,14 @@ fn decode(bytes: &[u8]) -> Option<String> {
     let events = headers.lines().skip(1).filter_map(|line| line.split_once(':')).any(|(key, value)| {
         key.eq_ignore_ascii_case("content-type") && value.split(';').next().is_some_and(|s| s.trim().eq_ignore_ascii_case("text/event-stream"))
     });
-    let joined = if chunked { Some(chunks(data, events)?) } else { None };
+    let joined = if chunked { Some(chunks(data, events && !suggestion)?) } else { None };
     let data = joined.as_deref().unwrap_or(data);
+    if suggestion {
+        // A numeric prefix can itself be a valid choice. Wait for the whole
+        // HTTP message before treating any fragment as an instruction.
+        if !chunked && length.is_none() && !eof { return None }
+        return suggestion_reply(std::str::from_utf8(data).ok()?, events);
+    }
     if events { return streamed(std::str::from_utf8(data).ok()?) }
     let body: Value = serde_json::from_slice(data).ok()?;
     if body.pointer("/choices/0/message/tool_calls").is_some_and(|v| !v.is_null()) { return None }
@@ -203,20 +218,66 @@ fn streamed(data: &str) -> Option<String> {
     None
 }
 
+fn suggestion_reply(data: &str, events: bool) -> Option<String> {
+    let mut answer = String::new();
+    let mut stopped = false;
+    let mut done = false;
+    for line in data.split_inclusive(|c| events && c == '\n') {
+        if events && !line.ends_with('\n') { return None }
+        let raw = if events {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with(':') { continue }
+            let raw = line.strip_prefix("data:")?.trim();
+            if done { return None }
+            if raw == "[DONE]" && stopped {
+                done = true;
+                continue;
+            }
+            raw
+        } else { line };
+        let body: Value = serde_json::from_str(raw).ok()?;
+        if !body["error"].is_null() { return None }
+        let choices = body["choices"].as_array()?;
+        if events && stopped && choices.is_empty() && body["usage"].is_object() { continue }
+        let [choice] = choices.as_slice() else { return None };
+        if stopped || choice.get(if events { "message" } else { "delta" }).is_some() { return None }
+        if choice.get("index").is_some_and(|v| v != 0) { return None }
+        let message = if events { &choice["delta"] } else { &choice["message"] };
+        if !message.is_object() || message.get("role").is_some_and(|v| v != "assistant")
+            || ["tool_calls", "function_call", "refusal"].iter().any(|key| !message[*key].is_null()) { return None }
+        if !message["content"].is_null() { answer.push_str(message["content"].as_str()?) }
+        if !choice["finish_reason"].is_null() {
+            if choice["finish_reason"] != "stop" { return None }
+            stopped = true;
+        }
+    }
+    stopped.then(|| answer.trim().to_owned())
+}
+
 // This endpoint must be configured separately from spoken Q&A. Never add
 // a screen image, conversation context, agent tools or endpoint credentials.
 pub(crate) fn suggest_button(port: u16, model: &str, task: &str, used: &[String], choices: &[String]) -> Option<usize> {
     let model = model.trim();
-    if port == 0 || model.is_empty() || model.len() > 256 || choices.is_empty() || choices.len() > 32 { return None }
+    if port == 0 || model.is_empty() || model.len() > 256 { return None }
+    let body = suggestion_body(model, task, used, choices)?;
+    let (send, _) = mpsc::sync_channel(1);
+    let job = Job { send, body, active: Arc::new(Mutex::new(Active::default())), until: Instant::now() + WAIT };
+    let answer = request(port, &job, Reply::Suggestion)?;
+    choice_index(&answer, choices.len())
+}
+
+fn suggestion_body(model: &str, task: &str, used: &[String], choices: &[String]) -> Option<String> {
+    if task.trim().is_empty() || choices.is_empty() || choices.len() > 32 { return None }
+    for labels in [used, choices] {
+        let mut distinct = std::collections::HashSet::new();
+        if labels.iter().any(|label| label.is_empty() || label.trim() != label || label.len() > 96
+            || label.contains(char::is_control) || !distinct.insert(label.to_lowercase())) { return None }
+    }
     let instruction = include_str!("suggest_button.txt").trim();
     let buttons: Vec<_> = choices.iter().enumerate().map(|(i, label)| json!([i + 1, label])).collect();
     let data = json!({"task": task, "already_pressed": used, "available_buttons": buttons});
-    let body = payload(model, vec![json!({"role":"system","content":instruction}),
-        json!({"role":"user","content":data.to_string()})]).to_string();
-    let (send, _) = mpsc::sync_channel(1);
-    let job = Job { send, body, active: Arc::new(Mutex::new(Active::default())), until: Instant::now() + WAIT };
-    let answer = request(port, &job)?;
-    choice_index(&answer, choices.len())
+    Some(payload(model, vec![json!({"role":"system","content":instruction}),
+        json!({"role":"user","content":data.to_string()})]).to_string())
 }
 
 fn choice_index(raw: &str, count: usize) -> Option<usize> {
@@ -269,6 +330,52 @@ pub(super) fn question(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn advice_is_limited_to_the_current_task_press_history_and_numbered_titles() {
+        let used = vec!["Mix".to_owned()];
+        let labels = vec!["Line break".to_owned(), "Curves".to_owned()];
+        let task = "Prepare a smooth contour";
+        let raw = suggestion_body("local", task, &used, &labels).unwrap();
+        let body: Value = serde_json::from_str(&raw).unwrap();
+        let messages = body["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2);
+        let sent: Value = serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(sent, json!({"task":task,"already_pressed":used,"available_buttons":[[1,labels[0]],[2,labels[1]]]}));
+        assert!(suggestion_body("local", task, &used, &["x".into(), "X".into()]).is_none());
+        assert!(suggestion_body("local", task, &["a\nb".into()], &labels).is_none());
+    }
+
+    #[test]
+    fn only_one_finished_text_choice_can_select_a_button() {
+        let good = json!({"index":0,"message":{"content":"2"},"finish_reason":"stop"});
+        let reply = |body: Value| suggestion_reply(&body.to_string(), false);
+        assert_eq!(reply(json!({"choices":[good]})).as_deref(), Some("2"));
+        assert!(reply(json!({"choices":[good,good]})).is_none());
+        for reason in [json!(null), json!("length"), json!(true), json!("tool_calls")] {
+            let mut choice = good.clone();
+            choice["finish_reason"] = reason;
+            assert!(reply(json!({"choices":[choice]})).is_none());
+        }
+        for key in ["function_call", "tool_calls", "refusal"] {
+            let mut choice = good.clone();
+            choice["message"][key] = json!({});
+            assert!(reply(json!({"choices":[choice]})).is_none());
+        }
+        let event = |delta: Value, end: Value| format!("data: {}\n\n", json!({"choices":[{"delta":delta,"finish_reason":end}]}));
+        let digits = event(json!({"content":"1"}), Value::Null);
+        let end = event(json!({"content":"3"}), json!("stop"));
+        let stream = format!("{digits}{end}data: [DONE]\n\n");
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let mut frame = format!("{header}{:x}\r\n{stream}\r\n", stream.len());
+        assert!(response(frame.as_bytes(), Reply::Suggestion, false).is_none());
+        frame.push_str("0\r\n\r\n");
+        assert_eq!(response(frame.as_bytes(), Reply::Suggestion, false).as_deref(), Some("13"));
+        for bad in [digits.clone(), format!("{digits}{end}{end}"), format!("{stream}{digits}"),
+            format!("{digits}{}{end}", event(json!({"content":[1]}), Value::Null))] {
+            assert!(suggestion_reply(&bad, true).is_none());
+        }
+    }
+
     #[test]
     fn flash_has_a_short_voice_turn_without_changing_other_backends() {
         let messages = vec![json!({"role":"user","content":"Distance?"})];

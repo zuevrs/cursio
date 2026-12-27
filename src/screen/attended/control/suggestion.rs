@@ -3,27 +3,66 @@
 //! this caller only. Normal risk checks still apply to every named press.
 use super::*;
 
-fn options(tree: &Value) -> Option<Vec<Target>> {
+fn options(tree: &Value) -> Option<Vec<(&str, Target)>> {
     let mut list = Vec::new();
     let mut names = std::collections::HashSet::new();
-    let mut todo = vec![tree];
-    while let Some(node) = todo.pop() {
+    let mut handles = std::collections::HashSet::new();
+    let mut todo = vec![(tree, true)];
+    while let Some((node, visible)) = todo.pop() {
         let map = node.as_object()?;
-        if map.get("omitted").is_some_and(|n| n.as_u64() != Some(0))
-            || map.get("truncated").is_some_and(|v| v != false) { return None }
-        if ["protected", "secure"].iter().any(|key| map.get(*key).is_some_and(|v| v != false)) { continue }
-        if let Some(children) = node.get("children") { todo.extend(children.as_array()?.iter().rev()) }
+        if map.get("omitted").is_some_and(|v| v != 0)
+            || ["partial", "truncated"].iter().any(|key| map.get(*key).is_some_and(|v| v != false)) { return None }
+        let handle = match map.get("ref") {
+            Some(value) => {
+                let key = value.as_str()?;
+                if key.trim().is_empty() || !handles.insert(key) { return None }
+                Some(key)
+            }
+            None => None,
+        };
+        let visible = visible && ["protected", "secure"].iter().all(|key| map.get(*key).is_none_or(|v| v == false))
+            && map.get("enabled").is_none_or(|v| v == true);
+        if let Some(children) = node.get("children") {
+            todo.extend(children.as_array()?.iter().rev().map(|child| (child, visible)));
+        }
         if !node["role"].as_str().is_some_and(button) { continue }
         let Some(name) = node["name"].as_str().filter(|s| !s.trim().is_empty()) else { continue };
-        if !names.insert(name.to_lowercase()) { return None }
-        if name.len() > 96 || name.trim() != name || name.contains(char::is_control)
-            || node.get("enabled").is_some_and(|v| v != true)
-            || node["ref"].as_str().is_none_or(str::is_empty) { continue }
-        let target = Target::of(node);
-        list.push(target);
+        // Named dispatch matches even an unavailable sibling after trimming.
+        if !names.insert(name.trim().to_lowercase()) { return None }
+        if !visible || name.len() > 96 || name.trim() != name || name.contains(char::is_control) { continue }
+        let Some(key) = handle else { continue };
+        list.push((key, Target::of(node)));
         if list.len() > 32 { return None }
     }
     Some(list)
+}
+
+// The adapter can hide additional controls, including secret-looking
+// labels and descendants of secure fields. It can only narrow the host list.
+fn scoped_titles(reply: &Value, frame: &str, window: &str, generation: &str) -> Option<std::collections::HashMap<String, String>> {
+    let [part] = reply.get("content")?.as_array()?.as_slice() else { return None };
+    if part["type"] != "text" { return None }
+    let body: Value = serde_json::from_str(part["text"].as_str()?).ok()?;
+    let tree = &body["tree"];
+    if body["ok"] != true || tree["frame"] != frame || tree["truncated"] != false
+        || tree["scope"] != "window" || tree["window"] != window || tree["generation"] != generation { return None }
+    let mut titles = std::collections::HashMap::new();
+    let mut nodes = vec![(&tree["root"], true)];
+    while let Some((node, visible)) = nodes.pop() {
+        let map = node.as_object()?;
+        if map.get("omitted").is_some_and(|v| v != 0) { return None }
+        let visible = visible && map.get("protected").is_none_or(|v| v == false)
+            && map.get("enabled").is_none_or(|v| v == true);
+        if let Some(children) = node.get("children") {
+            nodes.extend(children.as_array()?.iter().map(|child| (child, visible)));
+        }
+        if visible && node["role"].as_str().is_some_and(button) {
+            let key = node["id"].as_str()?;
+            let Some(name) = node.get("name") else { continue };
+            if titles.insert(key.to_owned(), name.as_str()?.to_owned()).is_some() { return None }
+        }
+    }
+    Some(titles)
 }
 
 fn current<'a>(desk: &'a Desk, thread: &str, id: &Arc<AtomicBool>, index: usize) -> Option<&'a Lease> {
@@ -39,26 +78,61 @@ impl Controller {
     ) -> Option<SpokenResult> {
         let mut used = Vec::<String>::new();
         let trace = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
-        for index in 0..8 {
+        const MAX_PRESSES: usize = 8;
+        loop {
+            let index = used.len();
             let stop = || Some(SpokenResult::NeedsTitle(index as u8));
-            if call(&json!({"op":"preview"}))["isError"] != false { return None }
-            let (mut targets, frame) = {
+            let (lease_id, window, generation, before) = {
                 let mut desk = self.desk.locked();
                 desk.expire(self.now());
                 let live = current(&desk, thread, id, index)?;
                 if desk.slate.pending.is_some() || desk.slate.ticket.is_some() { return None }
-                (options(&live.seen.as_ref()?.tree)?, live.frame.clone()?)
+                (live.id.clone(), live.window.clone(), live.generation.clone(), live.used.clone())
             };
-            let names: Vec<_> = targets.iter().map(|t| t.name.clone()).collect();
-            if trace { println!("Window options {}", names.len()); }
-            if names.is_empty() {
-                return if index > 0 { Some(SpokenResult::Pressed(index as u8)) } else { stop() }
+            let preview = call(&json!({"op":"preview"}));
+            if preview["isError"] != false { return stop() }
+            let seen = {
+                let mut desk = self.desk.locked();
+                desk.expire(self.now());
+                let live = current(&desk, thread, id, index)?;
+                if desk.slate.pending.is_some() || desk.slate.ticket.is_some() { return None }
+                if live.id != lease_id || live.window != window || live.generation != generation { return None }
+                // A direct controller look may return just its acknowledgement.
+                // Never reuse a cached observation on a no-op callback.
+                if live.used == before { return stop() }
+                live.seen.clone()?
+            };
+            let frame = seen.frame.clone();
+            let Some(mut targets) = options(&seen.tree) else { return stop() };
+            if preview.get("content").is_some() {
+                let Some(public) = scoped_titles(&preview, &frame, &window, &generation) else { return stop() };
+                targets.retain(|(key, target)| public.get(*key) == Some(&target.name));
+            } else if preview.as_object()?.len() != 1 {
+                return stop()
             }
+            let unchanged = |live: &Lease| live.id == lease_id && live.window == window && live.generation == generation
+                && live.frame.as_ref() == Some(&frame) && live.seen.as_ref() == Some(&seen);
+            {
+                let mut desk = self.desk.locked();
+                desk.expire(self.now());
+                if desk.slate.pending.is_some() || desk.slate.ticket.is_some()
+                    || !unchanged(current(&desk, thread, id, index)?) { return stop() }
+            }
+            let names: Vec<_> = targets.iter().map(|(_, t)| t.name.clone()).collect();
+            if trace { println!("Window options {}", names.len()); }
+            if names.is_empty() { return stop() }
             // No lock over inference, user review or the adapter.
             let Some(number) = advise(&used, &names) else { return stop() };
-            if number == 0 && index > 0 { return Some(SpokenResult::Pressed(index as u8)) }
-            if number == 0 || number > targets.len() { return stop() }
-            let target = targets.swap_remove(number - 1);
+            // Completion also belongs to this turn and this ordered observation.
+            if number == 0 && index > 0 {
+                let mut desk = self.desk.locked();
+                desk.expire(self.now());
+                let live = current(&desk, thread, id, index)?;
+                if desk.slate.pending.is_some() || desk.slate.ticket.is_some() || !unchanged(live) { return stop() }
+                return Some(SpokenResult::Pressed(index as u8))
+            }
+            if index >= MAX_PRESSES || number == 0 || number > targets.len() { return stop() }
+            let (_, target) = targets.swap_remove(number - 1);
             let label = target.name.to_lowercase();
             if used.iter().any(|s| s.to_lowercase() == label) { return stop() }
             let question = (self.ids)("approval");
@@ -68,7 +142,7 @@ impl Controller {
                 let now = self.now();
                 desk.expire(now);
                 let live = current(desk, thread, id, index)?;
-                if live.frame.as_ref() != Some(&frame) || desk.slate.pending.is_some() || desk.slate.ticket.is_some()
+                if !unchanged(live) || desk.slate.pending.is_some() || desk.slate.ticket.is_some()
                     || desk.slate.declined.as_ref().is_some_and(|no| no.frame == frame && no.lease == live.id) {
                     return None
                 }
@@ -90,7 +164,7 @@ impl Controller {
                     let live = current(desk, thread, id, index);
                     let pending = desk.slate.pending.as_ref().is_some_and(|p| p.id == question);
                     let ticket = desk.slate.ticket.as_ref().is_some_and(|t| t.id == question);
-                    if !live.is_some_and(|l| l.frame.as_ref() == Some(&frame)) || started.elapsed().as_millis() >= APPROVAL_MS as u128 {
+                    if !live.is_some_and(unchanged) || started.elapsed().as_millis() >= APPROVAL_MS as u128 {
                         if trace {
                             println!("Window review invalidated {}", if live.is_none() { "lease" }
                                 else if started.elapsed().as_millis() >= APPROVAL_MS as u128 { "timeout" } else { "frame" });
@@ -126,21 +200,61 @@ impl Controller {
             used.push(names[number - 1].clone());
             if trace { println!("Window change verified {}", used.len()); }
         }
-        Some(SpokenResult::Pressed(used.len() as u8))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adviser_cannot_recover_protected_or_old_titles_from_the_host_tree() {
+        let root = json!({"children":[{"role":"AXButton","id":"slot","name":"Panel","protected":true},
+            {"role":"button","id":"child","name":"Inspect","value":"unrelated"}]});
+        let preview = |tree: Value| json!({"content":[{"type":"text","text":json!({"ok":true,"tree":tree}).to_string()}]});
+        let tree = json!({"root":root,"scope":"window","frame":"f","window":"w","generation":"g","truncated":false});
+        let reply = preview(tree.clone());
+        let safe = scoped_titles(&reply, "f", "w", "g").unwrap();
+        assert_eq!(safe.len(), 1);
+        assert_eq!(safe["child"], "Inspect");
+        assert!(scoped_titles(&reply, "next", "w", "g").is_none());
+        assert!(scoped_titles(&reply, "f", "other", "g").is_none());
+        assert!(scoped_titles(&reply, "f", "w", "old").is_none());
+        let mut cut = tree;
+        cut["truncated"] = true.into();
+        assert!(scoped_titles(&preview(cut), "f", "w", "g").is_none());
+    }
+
+    #[test]
+    fn only_unique_addressable_titles_in_tree_order_can_be_numbered() {
+        let first = json!({"role":"Button","name":"Découpe","ref":"a"});
+        let second = json!({"role":"AXButton","name":"Blend","ref":"b"});
+        let tree = json!({"children":[{"children":[first]},second]});
+        let targets = options(&tree).unwrap();
+        assert_eq!(targets.iter().map(|(_, t)| t.name.as_str()).collect::<Vec<_>>(), ["Découpe", "Blend"]);
+        for sibling in [
+            json!({"role":"button","name":" DÉCOUPE ","ref":"c","enabled":false}),
+            json!({"role":"button","name":"découpe"}),
+            json!({"role":"entry","ref":"a"}),
+            json!({"children":{},"secure":true}),
+            json!({"omitted":1}),
+        ] {
+            assert!(options(&json!({"children":[first,sibling]})).is_none());
+        }
+        for key in ["secure", "protected", "enabled"] {
+            let branch = json!({(key):"invalid","children":[first]});
+            assert!(options(&branch).unwrap().is_empty());
+        }
+    }
+
     #[test]
     fn proposals_never_include_inputs_values_disabled_controls_or_protected_children() {
         let button = json!({"role":"AXButton","ref":"a","name":"Autumn","value":"private","enabled":true});
         let tree = json!({"children":[button,{"role":"entry","name":"Alias","value":"private"},
-            {"protected":true,"children":[button]}, {"role":"Button","ref":"q","enabled":false,"name":"Pause"}]});
+            {"protected":true,"children":[{"role":"button","name":"Secret","ref":"b"}]}, {"role":"Button","ref":"q","enabled":false,"name":"Pause"}]});
         let choices = options(&tree).unwrap();
         assert_eq!(choices.len(), 1);
-        assert_eq!(choices[0].name, "Autumn");
+        assert_eq!(choices[0].1.name, "Autumn");
         assert!(options(&json!({"children":[button,button]})).is_none());
         assert!(options(&json!({"children":[button],"truncated":true})).is_none());
     }
