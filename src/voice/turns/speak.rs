@@ -838,7 +838,7 @@ mod mac {
                 return Ok(());
             }
             if let Some(local) = self.local.clone() {
-                self.reading = Some(local.start(id, text, prefs.pace)?);
+                self.reading = Some(local.start_for(id, text, prefs.pace, language)?);
                 return Ok(());
             }
             let destination = destination::Destination::capture();

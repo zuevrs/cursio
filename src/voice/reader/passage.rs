@@ -15,7 +15,7 @@ use crate::voice::turns::{closes_fence, is_log_line, is_rule, is_table_row, lang
 /// the voice could take it up again.
 const PIECE_MOST: usize = 260;
 
-/// How many letters a piece has at least: a shorter one (`Yes.`) is said with the one after it, when both fit.
+/// Join a shorter piece to the next when both fit and use the same language.
 const PIECE_LEAST: usize = 24;
 
 /// How many letters of the beginning of a selection are looked for in the units: enough to tell two paragraphs apart, few enough to be found when the
@@ -262,8 +262,8 @@ impl Passage {
             // The language of a paragraph that shows its own, and the reply's where it does not: a sentence of a few words in Cyrillic with no letter of its own
             // is said in the voice that the rest of its paragraph has.
             let language = language_of(&one.words, &self.language).unwrap_or_else(|| self.language.clone());
-            for text in cut_pieces(&one.words) {
-                pieces.push(Piece { unit: at, text, language: language.clone() });
+            for (text, tag) in cut_pieces(&one.words, &language) {
+                pieces.push(Piece { unit: at, text, language: tag });
             }
         }
         pieces
@@ -377,7 +377,8 @@ fn unit_of(done: Open, left_out: &mut LeftOut) -> Option<Unit> {
                 return None;
             }
             let key = folded(&drawn);
-            Some(Unit { kind: done.kind, left: None, key, words: with_stop(drawn) })
+            let words = if drawn.ends_with(is_wide_stop) { drawn } else { with_stop(drawn) };
+            Some(Unit { kind: done.kind, left: None, key, words })
         }
     }
 }
@@ -425,8 +426,12 @@ fn summary_of(line: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.to_string())
 }
 
+fn is_wide_stop(c: char) -> bool {
+    matches!(c, '。' | '！' | '？')
+}
+
 fn is_stop(c: char) -> bool {
-    matches!(c, '.' | '!' | '?' | '\u{2026}' | '\u{3002}' | '\u{FF01}' | '\u{FF1F}')
+    matches!(c, '.' | '!' | '?' | '\u{2026}') || is_wide_stop(c)
 }
 
 /// Whether the word before a full stop is one that a sentence goes on after (`Dr. Smith`): a short list that a person who writes in English or Russian meets
@@ -441,7 +446,7 @@ fn abbreviation(before: &str) -> bool {
 
 /// The sentences of `words`, each as the voice is given it: cut after a full stop, a question mark, an exclamation mark or an ellipsis that a space follows
 /// and a new sentence begins after, then the long ones cut again and the short ones joined to the next.
-fn cut_pieces(words: &str) -> Vec<String> {
+fn cut_pieces(words: &str, hint: &str) -> Vec<(String, String)> {
     let chars: Vec<(usize, char)> = words.char_indices().collect();
     let mut sentences: Vec<&str> = Vec::new();
     let (mut start, mut at) = (0usize, 0usize);
@@ -465,7 +470,7 @@ fn cut_pieces(words: &str) -> Vec<String> {
                 let plain_stop = c == '.' && !chars[at + 1..end].iter().any(|(_, c)| is_stop(*c));
                 !(plain_stop && (after.is_some_and(char::is_lowercase) || abbreviation(&words[start..byte])))
             }
-            Some(_) => false,
+            Some(_) => is_wide_stop(c),
         };
         if ends {
             let sentence = words[start..stop_at].trim();
@@ -485,25 +490,22 @@ fn cut_pieces(words: &str) -> Vec<String> {
     for sentence in sentences {
         cut.extend(split_long(sentence));
     }
-    // Short ones are said with the one after them.
-    let mut joined: Vec<String> = Vec::new();
-    let mut carry: Option<String> = None;
+    // Both desktop adapters pick one installed voice per utterance. Keep a
+    // missing language confined to its own sentence, even in a short reply.
+    let mut joined: Vec<(String, String)> = Vec::new();
     for piece in cut {
-        let piece = match carry.take() {
-            Some(short) if short.chars().count() + 1 + piece.chars().count() <= PIECE_MOST => format!("{short} {piece}"),
-            Some(short) => {
-                joined.push(short);
-                piece
-            }
-            None => piece,
-        };
-        if piece.chars().count() < PIECE_LEAST {
-            carry = Some(piece);
+        let tag = language_of(&piece, hint).unwrap_or_else(|| hint.to_string());
+        if let Some((short, previous)) = joined.last_mut()
+            && *previous == tag
+            && short.chars().count() < PIECE_LEAST
+            && short.chars().count() + 1 + piece.chars().count() <= PIECE_MOST
+        {
+            short.push(' ');
+            short.push_str(&piece);
         } else {
-            joined.push(piece);
+            joined.push((piece, tag));
         }
     }
-    joined.extend(carry);
     joined
 }
 

@@ -33,11 +33,18 @@ impl Source {
         (!binary.is_empty() || !model.is_empty()).then(|| Self { binary: binary.into(), model: model.into() })
     }
 
+    #[cfg(test)]
     fn command(&self, pace: Pace) -> Option<(Command, u32)> {
+        self.command_for(pace, None).ok()
+    }
+
+    fn command_for(&self, pace: Pace, wanted: Option<&str>) -> Result<(Command, u32), Chunk> {
         if !piper_program(&self.binary) || !piper_model(&self.model) {
-            return None;
+            return Err(Chunk::Missing);
         }
-        let rate = sample_rate(&self.model.with_extension("onnx.json"))?;
+        let (rate, data) = model_info(&self.model.with_extension("onnx.json")).ok_or(Chunk::Missing)?;
+        let code = data.get("language").and_then(|language| language.get("code")).map(|code| code.as_str().unwrap_or_default());
+        crate::voice::reader::output::check_pack_language(code, wanted).map_err(Chunk::Refused)?;
         let mut command = fenced(&self.binary);
         command.arg("--model").arg(&self.model).arg("--output-raw");
         let length = match pace {
@@ -48,10 +55,16 @@ impl Source {
         if let Some(scale) = length {
             command.args(["--length-scale", scale]);
         }
-        Some((command, rate))
+        Ok((command, rate))
     }
 
-    pub(super) fn start(self, id: SpeechId, text: &str, pace: Pace) -> Result<Reply, NoVoice> {
+    #[cfg(test)]
+    fn start(self, id: SpeechId, text: &str, pace: Pace) -> Result<Reply, NoVoice> {
+        self.start_for(id, text, pace, "")
+    }
+
+    pub(super) fn start_for(self, id: SpeechId, text: &str, pace: Pace, hint: &str) -> Result<Reply, NoVoice> {
+        let wanted = super::language_of(text, hint);
         let line = line(text).ok_or_else(|| NoVoice::Failed(
             tr!("Try a shorter passage with Piper").to_string()
         ))?;
@@ -62,9 +75,12 @@ impl Source {
         let start = Instant::now();
         std::thread::Builder::new().name("call-voice".into()).spawn(move || {
             if stopped.load(Ordering::Acquire) { return; }
-            let Some((command, rate)) = self.command(pace) else {
-                let _ = send.try_send(Chunk::Missing);
-                return;
+            let (command, rate) = match self.command_for(pace, wanted.as_deref()) {
+                Ok(pair) => pair,
+                Err(reason) => {
+                    let _ = send.try_send(reason);
+                    return;
+                }
             };
             let complete = pump(command, line, &stopped, start, |bytes| {
                 send.try_send(Chunk::Pcm(rate, bytes.to_vec())).is_ok()
@@ -102,11 +118,15 @@ pub(crate) fn piper_model(path: &Path) -> bool {
 }
 
 pub(crate) fn sample_rate(path: &Path) -> Option<u32> {
+    model_info(path).map(|(rate, _)| rate)
+}
+
+fn model_info(path: &Path) -> Option<(u32, serde_json::Value)> {
     if !local_file(path) || path.metadata().ok()?.len() > 1_048_576 { return None; }
     let file = std::fs::File::open(path).ok()?;
     let data: serde_json::Value = serde_json::from_reader(std::io::BufReader::new(file.take(1_048_576))).ok()?;
     let rate = u32::try_from(data["audio"]["sample_rate"].as_u64()?).ok()?;
-    (8_000..=48_000).contains(&rate).then_some(rate)
+    (8_000..=48_000).contains(&rate).then_some((rate, data))
 }
 
 fn fenced(binary: &Path) -> Command {
@@ -177,6 +197,7 @@ fn pump(mut command: Command, line: Vec<u8>, cancel: &AtomicBool, start: Instant
 }
 
 enum Chunk {
+    Refused(NoVoice),
     Missing,
     Pcm(u32, Vec<u8>),
     End,
@@ -214,6 +235,7 @@ impl Reply {
                     if !output.push(&bytes) { return failed(); }
                     if first { self.began = Some(Instant::now()); }
                 }
+                Ok(Chunk::Refused(no)) => return Some(Spoke::Failed(no)),
                 Ok(Chunk::Missing) => return Some(Spoke::Failed(NoVoice::Failed(
                     tr!("Check the Piper executable, .onnx model and .onnx.json file, then try again").to_string()
                 ))),

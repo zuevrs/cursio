@@ -227,3 +227,14 @@ fn a_replayed_reply_keeps_both_selection_positions_but_reads_to_one_boundary() {
     let changed = format!("{reply}\n\n{reply} More follows.");
     assert_eq!(said(&changed, 0), [once.clone(), said(&format!("{reply} More follows."), 0)].concat());
 }
+
+#[test]
+fn adjacent_sentences_without_spaces_keep_voice_boundaries_and_selection() {
+    let source = "A separate introduction.\n\n完了しました。다음 단계를 시작합니다！続けますか？";
+    let passage = Passage::of(source, "en-GB");
+    let unit = passage.locate("다음 단계를 시작합니다", None).unwrap();
+    let pieces = passage.pieces_from(unit);
+    assert_eq!(pieces.iter().map(|piece| piece.language.as_str()).collect::<Vec<_>>(), ["ja", "ko", "ja"]);
+    assert!(pieces.iter().all(|piece| piece.unit == unit));
+    assert_eq!(pieces.iter().map(|piece| piece.text.as_str()).collect::<String>(), source.lines().last().unwrap());
+}

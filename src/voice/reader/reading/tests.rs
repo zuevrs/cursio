@@ -238,3 +238,27 @@ fn an_accepted_piece_that_never_sounded_is_not_a_success() {
         assert_eq!(passage.stage(), &Stage::Over(End::Failed(Why::Voice(missing))));
     }
 }
+
+#[test]
+fn a_missing_voice_inside_a_paragraph_skips_only_its_sentence() {
+    let script = Script::default();
+    script.lacks("ru");
+    let mut voice = script.voice();
+    let mut passage = reading("Ready? Готово! The next step is to review the changes.");
+    passage.begin(&mut voice);
+    assert_eq!(script.said(), ["Ready?"]);
+    script.finish();
+    passage.tick(&mut voice);
+    assert_eq!(script.said(), ["Ready?", "The next step is to review the changes."]);
+    script.finish();
+    passage.tick(&mut voice);
+    assert_eq!(passage.stage(), &Stage::Over(End::Done { skipped: vec!["ru".into()] }));
+
+    let restored = Script::default();
+    let mut retry = reading("Ready? Готово!");
+    let mut device = restored.voice();
+    retry.begin(&mut device);
+    restored.finish();
+    retry.tick(&mut device);
+    assert_eq!(restored.languages(), ["en", "ru"]);
+}

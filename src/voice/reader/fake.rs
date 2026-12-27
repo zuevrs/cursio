@@ -113,10 +113,11 @@ impl Speaker for Fake {
         if log.unavailable {
             return Err(NoVoice::Unavailable);
         }
-        // The voice follows the text: a text in Cyrillic is Russian whatever the hint says, which is all that these tests need of it.
-        let tag = if text.chars().any(|c| ('\u{400}'..='\u{4FF}').contains(&c)) { "ru" } else { language.get(..2).unwrap_or("en") };
-        if log.lacking.iter().any(|lacking| tag.starts_with(lacking.as_str())) {
-            return Err(NoVoice::Language(tag.to_string()));
+        if !log.lacking.is_empty()
+            && let Some(tag) = crate::voice::turns::language_of(text, language)
+            && log.lacking.iter().any(|lacking| tag.starts_with(lacking.as_str()))
+        {
+            return Err(NoVoice::Language(tag));
         }
         if let Some(old) = log.live.take() {
             log.ended.push((old, Spoke::Cut));

@@ -42,6 +42,27 @@ pub(crate) fn system() -> Box<dyn Speaker> {
     system_voice()
 }
 
+/// A pack can declare a locale in its sidecar. A saved model with no such
+/// metadata still works. Never infer its language from the file name or an
+/// unrelated installed narrator. The worker checks this before starting Piper.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn check_pack_language(code: Option<&str>, wanted: Option<&str>) -> Result<(), crate::voice::turns::NoVoice> {
+    let (Some(code), Some(wanted)) = (code, wanted) else { return Ok(()) };
+    let mut parts = code.split(['-', '_']);
+    let model = parts.next().unwrap_or_default();
+    if (2..=3).contains(&model.len())
+        && model.bytes().all(|c| c.is_ascii_alphabetic())
+        && !model.eq_ignore_ascii_case("und")
+        && parts.all(|part| (1..=8).contains(&part.len()) && part.bytes().all(|c| c.is_ascii_alphanumeric()))
+        && wanted.split(['-', '_']).next().is_some_and(|tag| tag.eq_ignore_ascii_case(model))
+    {
+        return Ok(());
+    }
+    Err(crate::voice::turns::NoVoice::Failed(
+        tr!("Choose a Piper model for this language or select System in Dictation").to_string()
+    ))
+}
+
 #[cfg(test)]
 pub(crate) mod contract_tests;
 
@@ -49,6 +70,18 @@ pub(crate) mod contract_tests;
 mod tests {
     use super::*;
     use crate::voice::reader::fake::Script;
+
+    #[test]
+    fn a_declared_pack_language_is_checked_again_on_retry() {
+        let wanted = Some("pt-PT");
+        for declared in ["es_ES", "und", "", "ptx", "pt\0_BR", "pt,es", "pt_../de", "pt--BR", "pt_XX\0"] {
+            assert!(check_pack_language(Some(declared), wanted).is_err());
+        }
+        assert!(check_pack_language(Some("PT_br"), wanted).is_ok());
+        assert!(check_pack_language(Some("pt"), Some("pt-AO")).is_ok());
+        assert!(check_pack_language(None, wanted).is_ok());
+        assert!(check_pack_language(Some("ja_JP"), None).is_ok());
+    }
 
     #[test]
     fn the_stand_in_of_the_tests_keeps_every_promise_of_a_voice() {
