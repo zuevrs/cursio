@@ -102,6 +102,7 @@ pub(super) struct Dispatch {
     approval_reported: bool,
     pending: Option<Pending>,
     status_id: Option<u64>,
+    speech_deadline: Option<Instant>,
 }
 
 impl Dispatch {
@@ -146,6 +147,7 @@ impl Dispatch {
 
     pub(super) fn interrupt(&mut self) {
         self.status_id = None;
+        self.speech_deadline = None;
         self.reading = false;
         self.muted.store(false, Ordering::Release);
         if let Some(pending) = self.pending.take() {
@@ -157,6 +159,22 @@ impl Dispatch {
     // can duplicate audio, and retrying the request can repeat a real action.
     pub(super) fn sent(&mut self, id: u64) {
         self.status_id = Some(id);
+        self.await_speech(Instant::now());
+    }
+
+    pub(super) fn await_speech(&mut self, now: Instant) {
+        self.speech_deadline = Some(now + connection::TRANSPORT);
+    }
+
+    // An append acknowledgement can be lost independently of playback.
+    // Retire only the RPC barrier. Audio, microphone and cancellation gates
+    // still apply, and a late acknowledgement cannot match a new speech id.
+    pub(super) fn expire_speech(&mut self, waiting: &mut bool, now: Instant) {
+        if *waiting && self.speech_deadline.is_some_and(|end| now >= end) {
+            *waiting = false;
+            self.status_id = None;
+            self.speech_deadline = None;
+        }
     }
 
     pub(super) fn rejected(&mut self, id: u64, waiting: &mut bool) -> bool {

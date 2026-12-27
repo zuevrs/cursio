@@ -65,8 +65,10 @@ impl Dialogue {
     }
 
     fn retire(&mut self) {
-        self.order = SpokenOrder::default();
-        if let Some(line) = self.final_line.take() {
+        // An interrupted stream can still deliver its final during the
+        // correction. Retain the same bounded replay marker as for a final.
+        let order = std::mem::take(&mut self.order);
+        if let Some(line) = self.final_line.take().or_else(|| (!order.words.is_empty()).then_some(order.words)) {
             if self.recent.len() == connection::BACKLOG { self.recent.pop_front(); }
             self.recent.push_back(self.fingerprints.hash_one(comparable(&line)));
         }
@@ -126,7 +128,18 @@ impl Dialogue {
                 if self.order.words.is_empty() { return None }
                 // A delayed final from an earlier stream must not replace
                 // the words of a different utterance already in progress.
-                if !text.trim().is_empty() && comparable(text) != comparable(&self.order.words) { return None }
+                if !text.trim().is_empty() {
+                    let final_key = comparable(text);
+                    if final_key != comparable(&self.order.words) {
+                        // Only a known replay may leave this stream open.
+                        // A revision closes it without authorizing the prefix
+                        // through a later empty final or delayed delegation.
+                        if !self.recent.contains(&self.fingerprints.hash_one(final_key)) {
+                            self.retire();
+                        }
+                        return None
+                    }
+                }
                 let line = self.order.complete(frame, thread, session)?;
                 if line.trim().is_empty() || line.len() > 512 {
                     self.retire();
@@ -184,6 +197,90 @@ mod tests {
             assert_eq!(step(live.clone()), Some((line.to_owned(), true)));
             assert!(step(live).is_none());
         }
+    }
+
+    #[test]
+    fn revised_final_cannot_leave_a_prefix_armed_through_an_empty_close() {
+        let mut dialogue = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut step = |v| dialogue.observe(&v, "t", "s", &mut dispatch, &mut None, &None);
+        let prefix = "Organize the archive";
+        let revision = "Organize the archive by month";
+        for frame in [delta(prefix), delegate(31, prefix), done(revision), done(""), delegate(32, prefix)] {
+            assert!(step(frame).is_none());
+        }
+        assert!(step(delta(revision)).is_none());
+        assert!(step(done(revision)).is_none());
+        assert_eq!(step(delegate(33, revision)), Some((revision.to_owned(), true)));
+    }
+
+    #[test]
+    fn speech_onset_retires_an_unfinished_stream_before_its_late_final() {
+        let mut dialogue = Dialogue::default();
+        let mut delivery = Delivery::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut interrupt = Interrupt::default();
+        let onset = json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{
+            "type":"input_audio_buffer.speech_started","item_id":"new-segment"}}});
+        let prefix = "Group the entries";
+        let follow = "Preserve the current grouping";
+        let mut step = |v| {
+            if dialogue.interrupts(&v, "t", "s", &mut delivery) {
+                dialogue.silence(&mut interrupt, &mut dispatch, &mut None, &mut false);
+            }
+            dialogue.observe(&v, "t", "s", &mut dispatch, &mut None, &None)
+        };
+        for frame in [delta(prefix), delegate(70, prefix), onset, delta(follow), done(prefix),
+            delegate(71, prefix), done(follow)] {
+            assert!(step(frame).is_none());
+        }
+        assert_eq!(step(delegate(72, follow)), Some((follow.to_owned(), true)));
+    }
+
+    #[test]
+    fn a_correction_during_a_step_keeps_the_attempt_and_reports_only_the_new_work() {
+        let mut dialogue = Dialogue::default();
+        let mut delivery = Delivery::default();
+        let mut interrupt = Interrupt::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut waiting = false;
+        let mut next = None;
+        let stop = AtomicBool::new(false);
+        let (send, inbox) = mpsc::sync_channel(1);
+        let (applied, actions) = mpsc::channel();
+        let mut window = Some(WindowPress {
+            used: vec![], task: Some(send),
+            parse: |line| line.strip_prefix("press button ").map(str::to_owned),
+            apply: Box::new(move |name, _| { applied.send(name.to_owned()).unwrap(); Some(true) }),
+        });
+        let original = "Press button Birch then button Elm then button Ash";
+        let correction = "Keep the remaining selections unchanged";
+        let mut step = |v: Value, next: &mut Option<sequence::Next>, dispatch: &mut assignment::Dispatch| {
+            if dialogue.interrupts(&v, "t", "s", &mut delivery) {
+                dialogue.silence(&mut interrupt, dispatch, next, &mut waiting);
+            }
+            if let Some((line, handoff)) = dialogue.observe(&v, "t", "s", dispatch, next, &window) {
+                assert!(route_order(&line, "t", &mut window, &stop, next, dispatch, handoff).is_none());
+            }
+        };
+        step(delta(original), &mut next, &mut dispatch);
+        step(done(original), &mut next, &mut dispatch);
+        assert!(next.is_some());
+        assert!(actions.try_recv().is_ok());
+        for frame in [delta(correction), done(original), delegate(61, original), done(correction),
+            delegate(62, correction), done(original), delegate(63, correction)] {
+            step(frame, &mut next, &mut dispatch);
+            assert!(next.is_none());
+        }
+        let current = inbox.try_recv().unwrap();
+        assert_eq!(current.words, correction);
+        current.answer.send(assignment::Status::WindowTitle(0)).unwrap();
+        assert!(dispatch.ready_result(false).is_none());
+        assert_eq!(dispatch.ready_result(true), Some(assignment::Status::WindowTitle(0).speech(false)));
+        assert!(dispatch.ready_result(true).is_none());
+        step(delta(original), &mut next, &mut dispatch);
+        step(done(original), &mut next, &mut dispatch);
+        assert!(next.is_none() && actions.try_recv().is_err() && inbox.try_recv().is_err());
     }
 
     #[test]

@@ -889,6 +889,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         }
         // Under sustained traffic yield to audio inspection and Stop, but never
         // advance a grant or another click ahead of a queued interruption.
+        dispatch.expire_speech(&mut waiting, Instant::now());
         if drained && next.as_ref().is_some_and(sequence::Next::ready) && !waiting && interrupt.outstanding.is_empty()
             && deadline.is_none_or(|limit| Instant::now() < limit)
             && let Some(result) = sequence::Next::advance(&mut next, &mut press, stop) {
@@ -896,6 +897,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             waiting = true;
             speech_id += 2;
             server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
+            dispatch.await_speech(Instant::now());
             println!("Window result sent");
         }
         // Drain events received before the grant, then accept only a new turn.
@@ -917,6 +919,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                 current(stop)?;
                 speech_id += 2;
                 server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
+                dispatch.await_speech(Instant::now());
                 println!("Window result sent");
             }
         }

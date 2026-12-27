@@ -102,3 +102,38 @@ fn overlap_and_failed_append_release_only_the_matching_request() {
     }
     assert!(!waiting);
 }
+
+#[test]
+fn lost_approval_ack_releases_the_reader_once_and_late_audio_still_preempts_it() {
+    use super::super::super::live::media::Playback;
+    let (send, inbox) = mpsc::sync_channel(1);
+    let mut dispatch = Dispatch::default();
+    dispatch.thread = Some(send);
+    assert!(dispatch.route("Check the outstanding revisions", None, true));
+    let request = inbox.try_recv().unwrap();
+    request.answer.send(Status::Approval).unwrap();
+    assert_eq!(dispatch.ready_result(true), Some(Status::Approval.speech(false)));
+    let mut waiting = true;
+    dispatch.sent(102);
+    let now = Instant::now();
+    request.answer.send(Status::Local).unwrap();
+    dispatch.expire_speech(&mut waiting, now);
+    assert!(waiting && !dispatch.reading);
+    let end = now + connection::TRANSPORT;
+    dispatch.expire_speech(&mut waiting, end);
+    assert!(!waiting);
+    assert!(!dispatch.rejected(102, &mut waiting));
+    let mut playback = Playback::default();
+    assert!(!playback.sample(end, 500, 0, false));
+    assert!(!playback.grant(true));
+    for n in 1..=4 {
+        assert!(!playback.sample(end + Duration::from_millis(150 * n), 0, 0, false));
+    }
+    assert!(playback.grant(true));
+    assert!(dispatch.ready_result(true).is_none() && dispatch.reading);
+    assert!(playback.sample(end + Duration::from_millis(650), 500, 0, dispatch.reading));
+    dispatch.interrupt();
+    assert!(request.cancelled.load(Ordering::Acquire) && !dispatch.busy());
+    assert!(request.answer.try_send(Status::Spoken).is_err());
+    assert!(inbox.try_recv().is_err());
+}
