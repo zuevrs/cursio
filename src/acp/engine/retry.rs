@@ -670,9 +670,37 @@ impl Again {
         self.provider_waited = true;
     }
 
+    fn limit(&self) -> u32 {
+        if self.receipt.reopened() { 1 } else { TRIES }
+    }
+
+    pub(super) fn session_opened(&mut self, reopened: bool) {
+        self.receipt.opened(reopened);
+    }
+
+    pub(super) fn question(&mut self) {
+        if self.saying.is_some() {
+            self.receipt.interaction();
+        }
+    }
+
+    pub(super) fn unread(&mut self, line: &str) {
+        if self.saying.is_some() {
+            self.receipt.unread(line);
+        }
+    }
+
     /// Keep the replay boundary and previous reply across sends.
     pub(super) fn begin(&mut self, saying: &Saying) {
-        *self = Again { by: self.by, pace: self.pace, reply_turns: std::mem::take(&mut self.reply_turns), saying: Some(saying.clone()), ..Again::default() };
+        self.receipt.begin();
+        *self = Again {
+            receipt: std::mem::take(&mut self.receipt),
+            by: self.by,
+            pace: self.pace,
+            reply_turns: std::mem::take(&mut self.reply_turns),
+            saying: Some(saying.clone()),
+            ..Again::default()
+        };
     }
 
     /// The turn is over for good.
@@ -746,6 +774,14 @@ impl Engine {
     pub(super) fn note_what_agent_did(&mut self, message: &Message) {
         if !matches!(self.phase, Phase::Turn(_)) || !is_work(message) {
             return;
+        }
+        // A request can be handled without a card. Tool execution can also
+        // arrive during backoff, after the original refusal was classified.
+        if matches!(message, Message::Request { .. })
+            || matches!(message, Message::Notice { method, params } if method == "session/update"
+                && matches!(params["update"]["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")))
+        {
+            self.again.receipt.interaction();
         }
         // What comes after the adapter's last word that its tries are over is what the tries were for (`failed.rs`, b739).
         self.adapter.tries_over = false;
@@ -836,13 +872,13 @@ impl Engine {
             return None;
         }
         if self.cancelling.is_none() && result.as_ref().is_err_and(|failure| {
-            self.again.provider_waited || self.again.receipt.visible() || response_lost(failure)
+            self.again.provider_waited || self.again.receipt.blocks_replay() || response_lost(failure)
         }) {
             self.warn_uncertain(out);
             self.again.finish();
             return Some(result);
         }
-        if self.replay_blocked() {
+        if self.replay_blocked() || self.again.receipt.exhausted() {
             self.again.finish();
             return Some(result);
         }
@@ -898,8 +934,9 @@ impl Engine {
             Pace::Held | Pace::Off => (None, after.as_secs()),
         };
         self.again.waiting = Some(Wait { until, failure, told, attempt, busy: false });
-        self.window(out, chat::Event::Retrying { attempt, of: TRIES, left: Some(told) });
-        let shown = self.look.dim(&format!("  {why}; trying again in {} ({attempt} of {TRIES}), Ctrl-C stops", crate::elapsed::span_fine(told)));
+        let of = self.again.limit();
+        self.window(out, chat::Event::Retrying { attempt, of, left: Some(told) });
+        let shown = self.look.dim(&format!("  {why}; trying again in {} ({attempt} of {of}), Ctrl-C stops", crate::elapsed::span_fine(told)));
         self.note(out, &shown);
         None
     }
@@ -920,24 +957,25 @@ impl Engine {
 
     /// Check again at dispatch because turn metadata can arrive after the error.
     fn replay_blocked(&self) -> bool {
-        self.agent_turn_id.is_some() || self.again.provider_waited || self.adapter.tries_over || self.cancelling.is_some()
+        self.agent_turn_id.is_some() || self.again.receipt.blocks_replay() || self.again.provider_waited || self.adapter.tries_over || self.cancelling.is_some()
     }
 
     /// Time passes: a wait tells a window how long is left when the whole seconds change, and the turn is sent again when it is over.
     pub(super) fn again_tick(&mut self, out: &mut Vec<Out>) {
         if self.again.waiting.is_some() && self.replay_blocked() {
-            if self.again.provider_waited && self.cancelling.is_none() {
+            if (self.again.provider_waited || self.again.receipt.blocks_replay()) && self.cancelling.is_none() {
                 self.warn_uncertain(out);
             }
             return self.end_wait(out);
         }
+        let of = self.again.limit();
         let Some(wait) = self.again.waiting.as_mut() else { return };
         let Some(until) = wait.until else { return };
         if self.now < until {
             let left = seconds_up(until - self.now);
             if left != wait.told && !wait.busy {
                 wait.told = left;
-                let event = chat::Event::Retrying { attempt: wait.attempt, of: TRIES, left: Some(left) };
+                let event = chat::Event::Retrying { attempt: wait.attempt, of, left: Some(left) };
                 self.window(out, event);
             }
             return;
@@ -964,14 +1002,14 @@ impl Engine {
         if !busy {
             self.again.tried = attempt;
         }
-        self.again.receipt = receipt::Receipt::default();
+        self.again.receipt.resent();
         self.again.did = false;
         self.again.did_here = false;
         let id = self.next_id();
         self.enter(Phase::Turn(id));
         self.agent_turn_id = None;
         if !busy {
-            self.window(out, chat::Event::Retrying { attempt, of: TRIES, left: None });
+            self.window(out, chat::Event::Retrying { attempt, of: self.again.limit(), left: None });
         }
         self.own_log_sent();
         out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));

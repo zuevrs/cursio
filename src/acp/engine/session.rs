@@ -1117,6 +1117,7 @@ impl Engine {
         if self.opts.auth.is_none() {
             self.signed_in = false;
         }
+        self.again.session_opened(self.waking || self.opts.resume.is_some());
         self.recovered_login(out);
         // A session is up: whoever came back from the agent's own screen is signed in (`still_signed_out`).
         self.back_from_screen = false;

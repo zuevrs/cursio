@@ -1502,6 +1502,14 @@ impl Engine {
             .or_else(|| opts.command.first().map(|program| base_name(program)))
             .unwrap_or_default();
         let folder_was_there = opts.cwd.is_dir();
+        // A restored window may still deliver a click on the previous
+        // process's first card. RPC ids and session ids can both repeat.
+        let ask_ids = if let Some(session) = &opts.resume {
+            use std::hash::{BuildHasher, RandomState};
+            RandomState::new().hash_one(session) >> 12
+        } else {
+            0
+        };
         let mut engine = Engine {
             opts,
             look,
@@ -1541,7 +1549,7 @@ impl Engine {
             width,
             in_thought: false,
             chat,
-            ask_ids: 0,
+            ask_ids,
             answer_files: None,
             settings: Vec::new(),
             commands: Vec::new(),
@@ -1738,6 +1746,7 @@ impl Engine {
         }
         // A line of the history that the agent printed broken while it replays the session is counted, and said once when the replay is over (`waits.rs`).
         if let Ev::Noise(line) = &ev {
+            self.again.unread(line);
             self.unread_in_replay(line);
         }
         match ev {
@@ -1865,6 +1874,7 @@ impl Engine {
 
     /// What a window knows a question by.
     fn next_ask(&mut self) -> u64 {
+        self.again.question();
         self.ask_ids += 1;
         self.ask_ids
     }

@@ -3,6 +3,9 @@
 pub(super) struct Receipt {
     visible: bool,
     warned: bool,
+    uncertain: bool,
+    reopened: bool,
+    retried: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,6 +15,43 @@ pub(super) enum Loss {
 }
 
 impl Receipt {
+    pub(super) fn opened(&mut self, reopened: bool) {
+        self.reopened = reopened;
+    }
+
+    pub(super) fn begin(&mut self) {
+        *self = Self { reopened: self.reopened, ..Self::default() };
+    }
+
+    pub(super) fn resent(&mut self) {
+        *self = Self { reopened: self.reopened, retried: true, ..Self::default() };
+    }
+
+    pub(super) fn reopened(&self) -> bool {
+        self.reopened
+    }
+
+    // Busy and service refusals share the same recovery budget.
+    pub(super) fn exhausted(&self) -> bool {
+        self.reopened && self.retried
+    }
+
+    // A card can already be answered by the time the adapter reports a
+    // refusal. Keep the boundary even when the pending list is empty.
+    pub(super) fn interaction(&mut self) {
+        self.uncertain = true;
+    }
+
+    // Only unparsed stdout arrives here. A broken object may have carried
+    // a request or result. Never reconstruct it or retain the payload.
+    pub(super) fn unread(&mut self, line: &str) {
+        self.uncertain |= line.trim_start().starts_with(['{', '[']);
+    }
+
+    pub(super) fn blocks_replay(&self) -> bool {
+        self.uncertain || self.visible
+    }
+
     pub(super) fn visible(&self) -> bool {
         self.visible
     }
@@ -149,6 +189,39 @@ mod tests {
         }
         for other in [Some("branch/δ2"), None] {
             assert!(chunk_turn(session, [sender, chunk, (Some(other), None)]).is_err());
+        }
+    }
+
+    #[test]
+    fn only_a_fresh_send_can_clear_uncertainty() {
+        for line in [" {", "\t[", r#"{"id":7,"result":{"content":"#, r#"{"method":"session/request_permission""#] {
+            let mut receipt = Receipt::default();
+            receipt.unread(line);
+            receipt.unread("adapter starting");
+            assert!(receipt.blocks_replay());
+            assert!(!receipt.visible());
+            receipt.begin();
+            receipt.unread("waiting for input");
+            assert!(!receipt.blocks_replay());
+            receipt.interaction();
+            assert!(receipt.blocks_replay());
+        }
+    }
+
+    #[test]
+    fn one_recovery_send_per_reopened_first_turn() {
+        let mut receipt = Receipt::default();
+        for reopened in [true, false, true] {
+            receipt.opened(reopened);
+            receipt.begin();
+            assert!(!receipt.exhausted());
+            receipt.resent();
+            assert_eq!(receipt.exhausted(), reopened);
+            assert_eq!(receipt.reopened(), reopened);
+            receipt = Receipt::default();
+            receipt.begin();
+            receipt.resent();
+            assert!(!receipt.exhausted());
         }
     }
 

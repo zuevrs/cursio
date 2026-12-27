@@ -27,6 +27,28 @@ fn retry_pipe_peer() {
             "session/prompt" => {
                 assert_eq!(params["sessionId"], "pipe-session");
                 match params["prompt"][0]["text"].as_str().unwrap() {
+                    "permission-eof" | "question-eof" => {
+                        use crate::acp::tests::{ALLOW_OR_NOT, cursor_asks, permission_request, two_questions};
+                        let mut card = if params["prompt"][0]["text"] == "permission-eof" {
+                            permission_request(431, "inspect", &ALLOW_OR_NOT)
+                        } else {
+                            cursor_asks(431, two_questions())
+                        };
+                        card["params"]["sessionId"] = params["sessionId"].clone();
+                        println!("{card}");
+                        print!(r#"{{"jsonrpc":"2.0","id":{id},"result":{{"stopReason":"end"#);
+                        std::io::stdout().flush().unwrap();
+                        return;
+                    }
+                    "torn" | "occupied" => {
+                        if params["prompt"][0]["text"] == "torn" {
+                            println!(r#"{{"jsonrpc":"2.0","method":"session/update","params":{{"#);
+                        }
+                        println!("{}", json!({"jsonrpc":"2.0","id":id,"error":{
+                            "code":-32003,"message":"Session busy","data":{"reason":"session_busy"}
+                        }}));
+                        continue;
+                    }
                     "wrapped" => {
                         println!("{}", json!({"jsonrpc":"2.0","id":id,"error":{
                             "code":-32003,"message":"Session busy",
@@ -97,7 +119,14 @@ impl Peer {
             // libtest can prefix the first reply with its test name.
             let line = line.unwrap();
             if let Some(start) = line.find('{') {
-                let reply: Value = serde_json::from_str(&line[start..]).unwrap();
+                let Ok(reply) = serde_json::from_str::<Value>(&line[start..]) else {
+                    talk.ev(crate::acp::cli::event_of(line[start..].to_string(), false));
+                    continue;
+                };
+                if reply.get("method").is_some() && reply.get("id").is_some() {
+                    talk.hears(reply);
+                    continue;
+                }
                 if reply["method"] == "session/update" {
                     talk.hears(reply);
                     continue;
@@ -445,4 +474,97 @@ fn retry_pipe_wrapped_transport_loss_overrides_busy() {
     assert_eq!(prompts_sent(&talk), ["wrapped"]);
     assert_eq!(talk.engine.queued_words(), ["follow-up"]);
     peer.finish();
+}
+
+#[test]
+fn retry_pipe_pending_card_and_torn_result_end_at_the_old_connection() {
+    use crate::acp::tests::ask_of;
+
+    for prompt in ["permission-eof", "question-eof"] {
+        let mut talk = Talk::new(Options { command: vec!["/opt/fake/claude".into(), "--acp".into()], ..chatty() });
+        let mut peer = Peer::start();
+        talk.ev(Ev::Start);
+        peer.exchange(&mut talk);
+        peer.exchange(&mut talk);
+        say(&mut talk, prompt);
+        let before = talk.sent.len();
+        peer.exchange(&mut talk);
+        peer.finish();
+        let events = talk.heard();
+        let (card, ..) = ask_of(&events);
+        assert!(events.iter().any(|event| matches!(event, chat::Event::Answered { id, ok: false, .. } if *id == card)));
+        assert!(talk.asks_is_empty());
+        assert_eq!(talk.sent.len(), before);
+        assert!(talk.exit.is_some());
+
+        let mut back = Talk::new(Options { command: talk.engine.opts.command.clone(), resume: Some("pipe-session".into()), ..chatty() });
+        let mut peer = Peer::start();
+        back.ev(Ev::Start);
+        peer.exchange(&mut back);
+        assert_eq!(back.sent.last().unwrap()["method"], "session/load");
+        peer.exchange(&mut back);
+        let start = back.sent.len();
+        back.says(chat::Input::Answer { ask: card, choice: Some(0) });
+        assert_eq!(back.sent.len(), start);
+        assert!(prompts_sent(&back).is_empty());
+        say(&mut back, "occupied");
+        for attempt in 0..2 {
+            peer.exchange(&mut back);
+            assert_eq!(back.engine.waits_to_retry(), attempt == 0);
+            back.later(Duration::from_secs(120));
+            back.ev(Ev::Tick);
+        }
+        assert_eq!(prompts_sent(&back), ["occupied", "occupied"]);
+        say(&mut back, "review");
+        peer.exchange(&mut back);
+        assert!(back.engine.is_at_rest());
+        back.heard();
+        say(&mut back, "new inspection");
+        let mut next = crate::acp::tests::permission_request(431, "different-call", &crate::acp::tests::ALLOW_OR_NOT);
+        next["params"]["sessionId"] = json!("pipe-session");
+        back.hears(next);
+        let (current, ..) = ask_of(&back.heard());
+        assert_ne!(card, current);
+        let sent = back.sent.len();
+        back.says(chat::Input::Answer { ask: card, choice: Some(0) });
+        assert_eq!(back.sent.len(), sent);
+        assert!(!back.asks_is_empty());
+        back.says(chat::Input::Answer { ask: current, choice: None });
+        assert!(back.asks_is_empty());
+        assert_eq!(back.sent.last().unwrap()["id"], 431);
+        peer.finish();
+    }
+}
+
+#[test]
+fn retry_pipe_evidence_before_and_after_refusal_prevents_dispatch() {
+    use crate::acp::tests::{ALLOW_OR_NOT, cursor_asks, permission_request, two_questions};
+
+    for prompt in ["torn", "permission", "question", "tool"] {
+        let mut talk = Talk::new(chatty());
+        let mut peer = Peer::start();
+        talk.ev(Ev::Start);
+        peer.exchange(&mut talk);
+        peer.exchange(&mut talk);
+        say(&mut talk, if prompt == "torn" { prompt } else { "occupied" });
+        peer.exchange(&mut talk);
+        assert_eq!(talk.engine.waits_to_retry(), prompt != "torn");
+        match prompt {
+            "permission" => {
+                let mut request = permission_request(53, "inspect", &ALLOW_OR_NOT);
+                request["params"]["sessionId"] = json!("pipe-session");
+                talk.hears(request);
+            }
+            "question" => talk.hears(cursor_asks(84, two_questions())),
+            "tool" => talk.hears(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"pipe-session",
+                "update":{"sessionUpdate":"tool_call","toolCallId":"task","kind":"execute","status":"in_progress"}}})),
+            _ => {}
+        }
+        talk.later(Duration::from_secs(120));
+        talk.ev(Ev::Tick);
+        talk.ev(Ev::Tick);
+        assert_eq!(prompts_sent(&talk).len(), 1);
+        assert!(!talk.engine.waits_to_retry());
+        peer.finish();
+    }
 }
