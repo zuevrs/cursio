@@ -42,7 +42,7 @@ fn permitted(root: &Path, home: &Path, cleared: bool) -> bool {
         if metadata(root).is_none_or(|dir| dir.uid() != owner.uid()) { return false }
     }
     metadata(&root.join(".git")).is_some_and(|git| git.is_dir())
-        && metadata(&root.join(".git/HEAD")).is_some_and(|head| head.is_file())
+        && metadata(&root.join(".git").join("HEAD")).is_some_and(|head| head.is_file())
         && HOME_FOLDERS.iter().chain([".ssh", ".config", "NTUSER.DAT"].iter()).all(|name| {
             root.join(name).symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
         })
