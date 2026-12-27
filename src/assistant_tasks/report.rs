@@ -203,8 +203,7 @@ impl Dispatcher<'_> {
         // A closed parent can reopen long after the worker finished. Leave
         // the result owed until its own checkout can be verified again.
         let saved = self.task(id)?;
-        let round = id.report_key(saved.round);
-        if key.is_some_and(|expected| expected != round) {
+        if key.is_some_and(|expected| expected != id.report_key(saved.round)) {
             return Err(Fault::NotClaimed(id.clone()).into());
         }
         // A restart may outlive either the original conversation or its
@@ -212,16 +211,24 @@ impl Dispatcher<'_> {
         if saved.delivery == Delivery::Owed && !self.return_allowed(&saved) {
             return Ok(Told::Waiting { why: "the original conversation cannot receive this result".into() });
         }
+        self.deliver_saved(&saved)
+    }
+
+    /// The caller has checked access for this snapshot. The claim below
+    /// compares it with the locked record before sending any words.
+    fn deliver_saved(&self, saved: &Operation) -> Result<Told, Refused> {
+        let id = &saved.id;
+        let round = id.report_key(saved.round);
         if saved.delivery == Delivery::Owed && saved.access == Access::Edit
             && saved.host.is_empty() && saved.outcome == Some(super::phase::Outcome::Done)
-            && (self.verified_return(&saved).is_none() || !super::evidence::saved::unchanged(&saved))
+            && (self.verified_return(saved).is_none() || !super::evidence::saved::unchanged(saved))
         {
             return Err(Refused::Isolation("the task result could not be verified".into()));
         }
         let (claim, mark) = match self.tasks.change(|book, now| {
             book.check_report(id, &round)?;
             let current = book.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
-            if current.delivery == Delivery::Owed && current != &saved {
+            if current.delivery == Delivery::Owed && current != saved {
                 return Err(Fault::NotClaimed(id.clone()));
             }
             let claim = book.claim_delivery(id, self.run, now)?;
@@ -281,12 +288,13 @@ impl Dispatcher<'_> {
             // The same provider session can be rebound. A refusal for the
             // previous holder must not defer the current holder's result.
             let address = (&task.caller, &task.owner, &task.project, &task.account);
-            if closed.contains(&address) {
+            // A missing folder or a stale worker link affects only this
+            // result. Only a refusal from the parent closes the address.
+            if closed.contains(&address) || !self.return_allowed(task) || super::deliver::worker_report(task).is_none() {
                 sweep.waiting.push(id);
                 continue;
             }
-            let key = id.report_key(task.round);
-            match self.deliver_for(&id, Some(&key)) {
+            match self.deliver_saved(task) {
                 Ok(Told::Delivered { .. }) => sweep.delivered.push(id),
                 Ok(Told::Waiting { .. }) => {
                     closed.push(address);
@@ -463,4 +471,56 @@ mod capture_tests {
         assert_eq!(std::fs::read(rig.world.root.join("README.md")).unwrap(), original);
     }
 
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+    use crate::assistant_tasks::dispatch::Dispatched;
+    use crate::assistant_tasks::fakes::Rig;
+    use crate::assistant_tasks::fixtures::{Case, case, inside, parent};
+
+    #[test]
+    fn a_missing_folder_defers_only_its_own_result_across_restart() {
+        let rig = Rig::new("independent-replay");
+        let folder = inside(&rig.world, "temporary");
+        let start = |thread, path, press| {
+            let id = rig.waiting_as(&Case { caller: parent(thread), folder: path, ..case(&rig.world, press) });
+            let Dispatched::Started { .. } = rig.dispatcher("before").dispatch(&id, &rig.here()).unwrap() else {
+                panic!("worker did not start");
+            };
+            id
+        };
+        let held = start("side", folder.clone(), "inspect");
+        let ready = start("side", rig.world.root.clone(), "review");
+        let other = start("main", rig.world.root.clone(), "check");
+        rig.world.tasks.change(|book, now| {
+            book.finish(&held, Ending::Done, "private", now, None)?;
+            book.finish(&ready, Ending::Failed, "interrupted", now, None)?;
+            book.finish(&other, Ending::Done, "complete", now, None)?;
+            book.claim_delivery(&ready, "before", now)?;
+            Ok(())
+        }).unwrap();
+        std::fs::remove_dir(&folder).unwrap();
+        rig.parent.close("main", true);
+        let next = rig.dispatcher("after");
+        next.restore_window().unwrap();
+        let pass = next.deliver_owed().unwrap();
+        assert_eq!(pass.delivered, vec![ready.clone()]);
+        assert_eq!(rig.op(&held).delivery, Delivery::Owed);
+        assert_eq!(rig.op(&other).delivery, Delivery::Owed);
+        let heard = rig.parent.heard();
+        assert_eq!(heard.len(), 1);
+        assert_eq!((&heard[0].task, heard[0].to.as_str(), heard[0].kind), (&ready, "side", Kind::Blocker));
+
+        rig.parent.close("main", false);
+        assert_eq!(next.deliver_owed().unwrap().delivered, vec![other.clone()]);
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(next.deliver_owed().unwrap().delivered, vec![held.clone()]);
+        assert_eq!(next.deliver_owed().unwrap(), Sweep::default());
+        let rows = rig.parent.heard();
+        assert_eq!(rows.len(), 3);
+        assert_eq!((&rows[1].task, rows[1].to.as_str()), (&other, "main"));
+        assert_eq!((&rows[2].task, rows[2].to.as_str()), (&held, "side"));
+    }
 }
