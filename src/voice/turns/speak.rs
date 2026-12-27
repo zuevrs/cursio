@@ -611,6 +611,7 @@ mod inventory {
         }
     }
 
+    #[cfg(test)]
     #[test]
     fn a_late_inventory_cannot_restore_a_removed_selection() {
         use super::{Grade, Prefs, Voice, choose_for};
