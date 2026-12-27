@@ -31,7 +31,7 @@ impl Workspace {
         let key = tie.binding?;
         let binding = one.bindings.iter().find(|b| b.id == key)?;
         let session = binding.conversation.as_deref()?;
-        let past = self.assistant_session_row(&binding.who.agent, session);
+        let past = self.assistant_resume_row(&binding.who.agent, session).ok()?;
         let (mark, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
         let title = self.session_given(&mark).or_else(|| {
             self.panes.get(&pane)?.terminal.read(cx).chat()?.title.clone()
@@ -103,13 +103,15 @@ impl Workspace {
             return None;
         }
         let session = binding.conversation.as_deref()?;
-        let past = self.assistant_session_row(&binding.who.agent, session);
+        let past = self.assistant_resume_row(&binding.who.agent, session).ok()?;
         let folder = one.allowed.iter().find(|f| f.project == binding.project)?;
         if past.is_some_and(|p| p.archived || p.cwd != std::path::Path::new(&folder.root)) {
             return None;
         }
         let local = self.strip_holder(binding, session, &folder.root, cx).ok()?;
-        if self.assistant_holder(session, &binding.who.agent, cx) != Ok(local) {
+        // A stopped local tab can still be renamed or restored. A running
+        // copy elsewhere or an ambiguous claim must block the edit.
+        if !search::can_edit(local, self.assistant_holder(session, &binding.who.agent, cx)) {
             return None;
         }
         let (key, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
@@ -154,7 +156,10 @@ impl Workspace {
                             return this.notice_error(tr!("Search assistants again"), cx);
                         };
                         if rename {
-                            let Some(state) = target.state() else { return this.notice_error(tr!("Search assistants again"), cx) };
+                            let Some(ticket) = target.state() else {
+                                return this.notice_error(tr!("Search assistants again"), cx);
+                            };
+                            let state = search::edit_state(&ticket, this.session_given(&key).as_deref());
                             let ask = crate::palette::Ask {
                                 what: RENAME, state, hint: tr!("Name it").to_owned(), preset: target.title.clone(),
                             };
@@ -175,7 +180,12 @@ impl Workspace {
     pub(in crate::workspace) fn assistant_thread_answered(&mut self, what: &str, state: &str, text: &str, cx: &mut Context<Self>) -> bool {
         if what != RENAME { return false }
         let key = self.assistant_destinations(cx).into_iter().filter_map(|row| row.target())
-            .find(|target| target.state().as_deref() == Some(state)).and_then(|target| self.checked_mark(&target, cx));
+            .find_map(|target| {
+                let ticket = target.state()?;
+                if !state.starts_with(&ticket) { return None }
+                let key = self.checked_mark(&target, cx)?;
+                (search::edit_state(&ticket, self.session_given(&key).as_deref()) == state).then_some(key)
+            });
         if let Some(key) = key {
             self.edit_thread_marks(&key, Some(text), false, cx);
             cx.notify();

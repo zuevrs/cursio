@@ -240,6 +240,12 @@ pub fn visible(count: usize, all: bool, selected: Option<usize>) -> Vec<usize> {
     indices
 }
 
+// A manually marked current pane stays unread until the reader leaves it.
+// Its selected slot already keeps it visible.
+pub fn next_unread(mut rows: impl Iterator<Item = (bool, bool)>) -> Option<usize> {
+    rows.position(|(selected, unread)| unread && !selected)
+}
+
 /// Keep the current Thread and an actionable unread row in a folded list.
 /// Preserve time order and leave overflow reachable for all other results.
 pub fn recent_indices(count: usize, all: bool, selected: Option<usize>, unread: Option<usize>) -> Vec<usize> {
@@ -649,6 +655,21 @@ mod tests {
             assert!(budget(room, 100.0) > 0.0 && budget(room, 100.0) < room);
             assert!(budget(room, 100.0) <= budget(room + 1.0, 100.0));
         }
+    }
+
+    #[test]
+    fn marking_the_current_pane_does_not_hide_other_activity() {
+        let mut activity = vec![(false, false); RECENT + 4];
+        let other = activity.len() - 1;
+        activity[0] = (true, true);
+        activity[other].1 = true;
+        let next = |rows: &[(bool, bool)]| next_unread(rows.iter().copied());
+        let rows = projection(activity.len(), true, false, Some(0), next(&activity));
+        assert!(rows.contains(&0) && rows.contains(&other));
+        activity[other].1 = false;
+        assert_eq!(next(&activity), None);
+        activity[0].0 = false;
+        assert_eq!(next(&activity), Some(0));
     }
 
     #[test]

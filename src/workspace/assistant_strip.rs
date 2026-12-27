@@ -774,11 +774,21 @@ impl Workspace {
         probe::named(toggle, move || name).into_any_element()
     }
 
+    // Before a session exists the launch record still names the original
+    // Project. Check the actual composer folder before showing or visiting it.
+    fn pending_folder_matches(
+        &self, pane: PaneId, one: &crate::assistants::record::Assistant, project: &ProjectId, cx: &gpui_kit::App,
+    ) -> bool {
+        self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()?.folder())
+            .is_some_and(|folder| one.check_use("", &folder).is_ok_and(|clear| &clear.project == project))
+    }
+
     fn visit_pending(&mut self, id: &AssistantId, project: &ProjectId, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         // The first reply can commit the conversation between painting and pressing.
         let snapshot = self.assistants.store.read();
         if let Some(owner) = self.tie_of_pane(pane, &snapshot, cx)
-            && &owner.assistant == id && &owner.project == project
+            && search::same_place(id, project, &owner.assistant, &owner.project)
+            && (owner.binding.is_some() || snapshot.get(id).is_some_and(|one| self.pending_folder_matches(pane, one, project, cx)))
             && let Some(place) = self.tab_of_pane(pane)
         {
             if let Some(binding) = owner.binding {
@@ -789,12 +799,14 @@ impl Workspace {
             self.select_tab_at(place, window, cx);
             self.space_conversation(pane, id, cx);
             self.focus_pane(pane, window, cx);
+        } else {
+            self.notice_error(tr!("Search assistants again"), cx);
         }
     }
 
     fn strip_holder(
         &self, binding: &crate::assistants::binding::Binding, session: &str, root: &str, cx: &gpui_kit::App,
-    ) -> Result<Option<PaneId>, ()> {
+    ) -> Result<Option<(PaneId, bool)>, ()> {
         // A stopped Thread is still a tab. Keep it under its assistant without
         // making it eligible for sending or claiming that its agent is running.
         search::display_holder(self.panes.iter().filter_map(|(id, pane)| {
@@ -802,7 +814,8 @@ impl Workspace {
             if terminal.session().map(str::trim) != Some(session) { return None }
             let matches = !self.assistant_waits_for_tie(*id) && Self::assistant_agent_matches(terminal, &binding.who.agent)
                 && terminal.chat().and_then(|chat| chat.folder()).is_some_and(|path| path == std::path::Path::new(root));
-            Some((*id, matches, Self::session_at_work(terminal).is_some()))
+            let running = Self::session_at_work(terminal).is_some();
+            Some(((*id, running), matches, running))
         }))
     }
 
@@ -837,7 +850,11 @@ impl Workspace {
         for &pane in self.panes.keys() {
             if !self.assistant_waits_for_tie(pane) || self.tab_of_pane(pane).is_none() { continue }
             let Some(owner) = self.tie_of_pane(pane, &snapshot, cx) else { continue };
-            if owner.assistant != line.id || owner.binding.is_some() { continue }
+            if owner.assistant != line.id || owner.binding.is_some()
+                || !self.pending_folder_matches(pane, one, &owner.project, cx)
+            {
+                continue;
+            }
             let Some(held) = self.panes.get(&pane) else { continue };
             threads.push(Item {
                 number: None, pinned: false, visible: true, live: Some(pane), key: format!("pending-{pane}"),
@@ -859,7 +876,7 @@ impl Workspace {
             {
                 continue;
             }
-            let past = self.assistant_session_row(&binding.who.agent, session);
+            let Ok(past) = self.assistant_resume_row(&binding.who.agent, session) else { continue };
             if past.is_some_and(|row| row.archived) || !crate::assistants::reopen::eligible(&snapshot, &line.id, binding) {
                 continue;
             }
@@ -867,7 +884,7 @@ impl Workspace {
                 continue;
             }
             let Ok(holder) = self.strip_holder(binding, session, &folder.root, cx) else { continue };
-            let live = holder.and_then(|id| self.panes.get_key_value(&id));
+            let live = holder.and_then(|(id, _)| self.panes.get_key_value(&id));
             let (mark, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
             if archived && !searching {
                 // Leave an open pane in its Project, with its draft intact.
@@ -940,7 +957,7 @@ impl Workspace {
             list.sync_pins(&keys[..threads.partition_point(|item| item.pinned)]);
             list.indices(&keys, open, all,
                 threads.iter().position(|item| item.selected),
-                threads.iter().position(|item| item.unread))
+                conversations::next_unread(threads.iter().map(|item| (item.selected, item.unread))))
         };
         let overflow = threads.len() > RECENT;
         let unread = open && !all && threads.iter().enumerate().any(|(i, item)| item.unread && !indices.contains(&i));
@@ -1172,7 +1189,7 @@ impl Workspace {
                 let Some(binding) = one.bindings.iter().find(|b| b.id.as_str() == key && b.project == project) else { continue };
                 let context = format!("#{} · {} · {}", binding.generation, line.name, item.detail);
                 let Some(session) = binding.conversation.as_deref() else { continue };
-                let past = self.assistant_session_row(&binding.who.agent, session);
+                let Ok(past) = self.assistant_resume_row(&binding.who.agent, session) else { continue };
                 let (_, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
                 let context = if archived { format!("{} · {context}", tr!("Archived")) } else { context };
                 let list = if archived { &mut folded } else { &mut threads };
@@ -1228,13 +1245,6 @@ impl Workspace {
             return;
         }
         if let Some((project, pane)) = &row.pending {
-            if !self.tie_of_pane(*pane, &snapshot, cx).is_some_and(|tie| {
-                search::same_place(&row.assistant, project, &tie.assistant, &tie.project)
-            })
-                || self.tab_of_pane(*pane).is_none()
-            {
-                return self.notice_error(tr!("Search assistants again"), cx);
-            }
             return self.visit_pending(&row.assistant, project, *pane, window, cx);
         }
         if let Some(binding) = &row.thread {

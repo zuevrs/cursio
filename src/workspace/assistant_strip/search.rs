@@ -32,6 +32,17 @@ pub(super) fn display_holder<T>(claims: impl Iterator<Item = (T, bool, bool)>) -
     Ok(stopped)
 }
 
+pub(super) fn can_edit<T: Eq>(display: Option<(T, bool)>, running: Result<Option<T>, ()>) -> bool {
+    let expected = display.and_then(|(pane, live)| live.then_some(pane));
+    running == Ok(expected)
+}
+
+// Manual names live outside the assistant revision. A second edit while
+// the palette is open must not silently replace the newer name.
+pub(super) fn edit_state(ticket: &str, name: Option<&str>) -> String {
+    format!("{ticket}\t{}", name.unwrap_or_default())
+}
+
 /// A stale row cannot fall back to another conversation of the same assistant.
 pub(super) fn current<T>(seen: u64, revision: Option<u64>, target: Option<&T>, eligible: impl FnOnce(&T) -> bool) -> bool {
     revision == Some(seen) && target.is_none_or(eligible)
@@ -55,6 +66,31 @@ pub(super) fn ticket(owner: &str, revision: u64, binding: &str, generation: u64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn metadata_edits_follow_reconnects_and_reject_foreign_windows() {
+        let stopped = ((21, false), true, false);
+        let resumed = ((34, true), true, true);
+        let local = display_holder([stopped].into_iter()).unwrap();
+        assert!(can_edit(local, Ok(None)));
+        assert!(!can_edit(local, Ok(Some(34))));
+        assert!(!can_edit(local, Err(())));
+        let restored = display_holder([stopped, resumed].into_iter()).unwrap();
+        assert!(can_edit(restored, Ok(Some(34))));
+        assert!(!can_edit(restored, Ok(Some(21))));
+        assert!(!can_edit(restored, Ok(None)));
+        assert!(can_edit(None::<(u32, bool)>, Ok(None)));
+    }
+
+    #[test]
+    fn rename_after_a_sibling_edit_requires_the_original_manual_name() {
+        let saved = ticket("north", 17, "leaf", 9, "session", false).unwrap();
+        let blank = edit_state(&saved, None);
+        let renamed = edit_state(&saved, Some("Δ\twest"));
+        assert_ne!(blank, renamed);
+        assert_ne!(renamed, edit_state(&saved, Some("Δ")));
+        assert_eq!(renamed, edit_state(&saved, Some("Δ\twest")));
+    }
 
     #[test]
     fn stopped_thread_stays_nested_until_replaced_by_a_live_holder() {
