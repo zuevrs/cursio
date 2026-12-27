@@ -113,25 +113,27 @@ impl Workspace {
         Some((pane, task.clone()))
     }
 
-    /// Rebuild an Open from a restored row, never from the incoming pane.
-    pub(crate) fn restored_task_banner(&self, banner: &assistant_notifications::Banner, cx: &gpui_kit::App)
+    /// A click can precede row restoration or outlive eviction from Notices.
+    /// Resolve only live local bindings and recheck the operation in the task book.
+    pub(crate) fn restored_assistant_banner(&self, banner: &assistant_notifications::Banner, cx: &gpui_kit::App)
         -> Option<(PaneId, crate::notify::address::Anchor)> {
-        let tasks = self.notice_tasks();
-        for (row, route) in &self.notices_list.task_routes {
-            let Some(task) = tasks.get(&route.id) else { continue };
-            let Some(binding) = task.caller.binding.as_ref() else { continue };
-            if self.notices_list.list.get(*row).is_none()
-                || !banner.points_to(route, task.owner.as_str(), binding.as_str())
-                || !self.current_task_notice(route, task) { continue }
-            let (pane, _) = self.task_destination(task, cx)?;
-            let mut anchor = self.banner_anchor(pane, cx)?;
-            let recipient = anchor.recipient.as_mut()?;
-            if anchor.thread.as_deref() != Some(task.caller.thread.as_str())
-                || recipient.assistant != task.owner.as_str() || recipient.binding != binding.as_str() { return None }
-            recipient.task = Some(route.clone());
-            return Some((pane, anchor));
-        }
-        None
+        let Some(route) = &banner.recipient.task else {
+            return self.panes.keys().filter_map(|&pane| {
+                if self.is_a_task_thread(pane) { return None }
+                let anchor = self.banner_anchor(pane, cx)?;
+                if !banner.opens_thread(anchor.thread.as_deref(), anchor.recipient.as_ref()) { return None }
+                Some((pane, anchor))
+            }).min_by_key(|(pane, _)| *pane);
+        };
+        let (pane, task) = self.routed_task(route, cx)?;
+        let binding = task.caller.binding.as_ref()?;
+        if !banner.points_to(route, task.owner.as_str(), binding.as_str()) { return None }
+        let mut anchor = self.banner_anchor(pane, cx)?;
+        let recipient = anchor.recipient.as_mut()?;
+        if anchor.thread.as_deref() != Some(task.caller.thread.as_str())
+            || recipient.assistant != task.owner.as_str() || recipient.binding != binding.as_str() { return None }
+        recipient.task = Some(route.clone());
+        Some((pane, anchor))
     }
 
     pub(super) fn reveal_task_report(&mut self, pane: PaneId, task: Operation, cx: &mut Context<Self>) {

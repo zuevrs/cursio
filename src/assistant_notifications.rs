@@ -142,9 +142,19 @@ impl Delivery {
     }
 
     pub(crate) fn acknowledge(&self) {
-        if self.unread() {
-            let _ = crate::atomic_file::write(&self.receipt(), b"0", crate::atomic_file::PRIVATE);
+        let path = self.receipt();
+        // A row can be shown while storage is unavailable. If it has
+        // recovered by the time the person reads it, persist that read too.
+        match std::fs::read(&path).as_deref() {
+            Ok(b"1") => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // If another window just claimed it, acknowledge its bit.
+                if !matches!(crate::atomic_file::write_new(&path, b"0", crate::atomic_file::PRIVATE), Ok(false))
+                    || !self.unread() { return }
+            }
+            _ => return,
         }
+        let _ = crate::atomic_file::write(&path, b"0", crate::atomic_file::PRIVATE);
     }
 
     /// The first window owns interruption. On storage failure keep the
@@ -187,7 +197,16 @@ impl Delivery {
     pub(crate) fn resume(&self, posting: Posting) -> Posting {
         match posting {
             Posting::Fresh if !self.unread() => Posting::Seen,
-            Posting::Restore if std::fs::read(self.receipt()).as_deref().is_ok_and(|bytes| bytes == b"0") => Posting::Seen,
+            Posting::Restore => match std::fs::read(self.receipt()).as_deref() {
+                Ok(b"0") => Posting::Seen,
+                // Retry a failed worker write when the window receives it.
+                // Recovery never acquires the right to interrupt again.
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => match self.claim(false) {
+                    Posting::Seen => Posting::Seen,
+                    _ => Posting::Restore,
+                },
+                _ => Posting::Restore,
+            },
             _ => posting,
         }
     }
@@ -221,10 +240,10 @@ impl Recipient {
     }
 }
 
-/// Keep the last local task banner per pane across process restarts. The
+/// Keep the last local assistant banner per pane across process restarts. The
 /// pane indexes a receipt only. Never use it as the destination of a tap.
 pub(crate) struct Banner {
-    target: String,
+    pub(crate) recipient: Recipient,
 }
 
 fn session() -> &'static str {
@@ -240,29 +259,31 @@ impl Banner {
     /// Preserve the existing decimal bound-name protocol. A clock sequence
     /// alone is guessable when there is no longer a live ledger.
     pub(crate) fn issue(tag: &str, pane: u32, recipient: &Recipient) -> Option<String> {
-        let task = recipient.task.as_ref()?;
-        if !task.unread() { return None }
+        // A binding owns exactly one conversation for its lifetime. Keep
+        // neither the provider session nor any project path in this file.
+        crate::assistants::id::AssistantId::parse(&recipient.assistant)?;
+        crate::assistants::id::BindingId::parse(&recipient.binding)?;
+        let mut target = format!("{}/{}", recipient.assistant, recipient.binding);
+        if let Some(task) = &recipient.task {
+            if !task.unread() { return None }
+            let result = match task.event {
+                Milestone::Completed => "completed",
+                Milestone::Blocked => "blocked",
+                Milestone::Failed => "failed",
+                Milestone::Review => "review",
+                Milestone::Permission(_) | Milestone::Assigned => return None,
+            };
+            target = format!("{target}/{}/{}/{result}", task.id.as_str(), task.round);
+        } else {
+            target.push_str("/thread");
+        }
         let nonce = crate::assistant_tasks::id::OperationId::fresh(|_| false)?;
         let (_, digits) = nonce.as_str().rsplit_once('-')?;
         let number = u128::from_str_radix(digits, 16).ok()?;
         let name = format!("{tag}#r{number}");
-        let target = Self::target(task, &recipient.assistant, &recipient.binding)?;
         let bytes = format!("{}\n{name}\n{target}", session());
         crate::atomic_file::write(&banner_file(pane), bytes.as_bytes(), crate::atomic_file::PRIVATE).ok()?;
         Some(name)
-    }
-
-    fn target(task: &Delivery, assistant: &str, binding: &str) -> Option<String> {
-        // Terminal events share one row but a changed outcome cannot
-        // inherit an older tap. Requests use the existing live ask ledger.
-        let result = match task.event {
-            Milestone::Completed => "completed",
-            Milestone::Blocked => "blocked",
-            Milestone::Failed => "failed",
-            Milestone::Review => "review",
-            Milestone::Permission(_) | Milestone::Assigned => return None,
-        };
-        Some(format!("{assistant}/{binding}/{}/{}/{result}", task.id.as_str(), task.round))
     }
 
     pub(crate) fn previous(name: &str, pane: u32) -> Option<Self> {
@@ -276,11 +297,41 @@ impl Banner {
         if origin.is_empty() || origin == run || saved != name { return None }
         let (_, digits) = saved.rsplit_once("#r")?;
         if digits.parse::<u128>().ok()?.to_string() != digits { return None }
-        Some(Self { target: target.to_owned() })
+        let mut parts = target.split('/');
+        let assistant = crate::assistants::id::AssistantId::parse(parts.next()?)?;
+        let binding = crate::assistants::id::BindingId::parse(parts.next()?)?;
+        let key = parts.next()?;
+        let task = if key == "thread" {
+            None
+        } else {
+            let id = crate::assistant_tasks::id::OperationId::parse(key)?;
+            let attempt = parts.next()?;
+            let round = attempt.parse::<u32>().ok()?;
+            if round.to_string() != attempt { return None }
+            let event = match parts.next()? {
+                "completed" => Milestone::Completed,
+                "blocked" => Milestone::Blocked,
+                "failed" => Milestone::Failed,
+                "review" => Milestone::Review,
+                _ => return None,
+            };
+            Some(Delivery { id, round, event })
+        };
+        if parts.next().is_some() { return None }
+        Some(Self { recipient: Recipient {
+            assistant: assistant.as_str().to_owned(),
+            binding: binding.as_str().to_owned(),
+            task,
+        } })
+    }
+
+    pub(crate) fn opens_thread(&self, thread: Option<&str>, current: Option<&Recipient>) -> bool {
+        self.recipient.task.is_none() && thread.is_some_and(|id| !id.is_empty()) && current == Some(&self.recipient)
     }
 
     pub(crate) fn points_to(&self, route: &Delivery, assistant: &str, binding: &str) -> bool {
-        Self::target(route, assistant, binding).as_ref() == Some(&self.target) && route.unread()
+        self.recipient.assistant == assistant && self.recipient.binding == binding
+            && self.recipient.task.as_ref() == Some(route) && route.unread()
     }
 }
 
@@ -332,11 +383,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn thread_restart_uses_the_live_binding_and_rejects_a_replaced_banner() {
+        use crate::assistants::id::{AssistantId, BindingId};
+        let mut to = Recipient {
+            assistant: AssistantId::fresh(|_| false).unwrap().as_str().into(),
+            binding: BindingId::fresh(|_| false).unwrap().as_str().into(),
+            task: None,
+        };
+        let pane = 724;
+        let name = Banner::issue("local", pane, &to).unwrap();
+        let bytes = std::fs::read_to_string(banner_file(pane)).unwrap();
+        assert!(Banner::previous(&name, pane).is_none());
+        let restored = Banner::verify(&name, &bytes, "restart").unwrap();
+        assert!(restored.opens_thread(Some("session"), Some(&to)));
+        assert!(!restored.opens_thread(None, Some(&to)));
+        assert!(!restored.opens_thread(Some(""), Some(&to)));
+        assert!(!restored.opens_thread(Some("session"), None));
+        assert!(Banner::verify(&name, &format!("{bytes}/extra"), "restart").is_none());
+        assert!(Banner::verify(&name, bytes.rsplit_once('/').unwrap().0, "restart").is_none());
+        let sibling = BindingId::fresh(|id| id.as_str() == to.binding).unwrap();
+        to.binding = sibling.as_str().into();
+        assert!(!restored.opens_thread(Some("session"), Some(&to)));
+        let second = Banner::issue("local", pane, &to).unwrap();
+        let latest = std::fs::read_to_string(banner_file(pane)).unwrap();
+        assert!(Banner::verify(&name, &latest, "restart").is_none());
+        let current = Banner::verify(&second, &latest, "restart").unwrap();
+        to.assistant = AssistantId::fresh(|id| id.as_str() == to.assistant).unwrap().as_str().into();
+        assert!(!current.opens_thread(Some("session"), Some(&to)));
+        to.binding.push_str("/../");
+        assert!(Banner::issue("local", pane, &to).is_none());
+    }
+
+    #[test]
     fn only_a_saved_unread_banner_can_cross_a_restart() {
         use crate::assistant_tasks::id::OperationId;
         let id = OperationId::fresh(|_| false).unwrap();
         let (route, _) = Delivery::reserve(&id, 3, Milestone::Blocked);
-        let recipient = Recipient { assistant: "owner".into(), binding: "origin".into(), task: Some(route.clone()) };
+        let assistant = crate::assistants::id::AssistantId::fresh(|_| false).unwrap();
+        let binding = crate::assistants::id::BindingId::fresh(|_| false).unwrap();
+        let (owner, origin) = (assistant.as_str(), binding.as_str());
+        let recipient = Recipient { assistant: owner.into(), binding: origin.into(), task: Some(route.clone()) };
         let pane = 513;
         let name = Banner::issue("local", pane, &recipient).unwrap();
         let bytes = std::fs::read_to_string(banner_file(pane)).unwrap();
@@ -344,13 +430,16 @@ mod tests {
         assert!(Banner::verify(&format!("{name}0"), &bytes, "new").is_none());
         assert!(Banner::verify(&name, "?", "new").is_none());
         let banner = Banner::verify(&name, &bytes, "new").unwrap();
-        assert!(banner.points_to(&route, "owner", "origin"));
-        assert!(!banner.points_to(&route, "other", "origin"));
-        assert!(!banner.points_to(&route, "owner", "other"));
-        assert!(!banner.points_to(&Delivery { round: 4, ..route.clone() }, "owner", "origin"));
-        assert!(!banner.points_to(&Delivery { event: Milestone::Failed, ..route.clone() }, "owner", "origin"));
+        assert!(banner.points_to(&route, owner, origin));
+        assert!(!banner.opens_thread(Some("session"), Some(&recipient)));
+        assert!(Banner::verify(&name, &bytes.replace("/blocked", "/unknown"), "new").is_none());
+        assert!(Banner::verify(&name, &bytes.replace("/blocked", "/blocked/extra"), "new").is_none());
+        assert!(!banner.points_to(&route, "other", origin));
+        assert!(!banner.points_to(&route, owner, "other"));
+        assert!(!banner.points_to(&Delivery { round: 4, ..route.clone() }, owner, origin));
+        assert!(!banner.points_to(&Delivery { event: Milestone::Failed, ..route.clone() }, owner, origin));
         route.acknowledge();
-        assert!(!banner.points_to(&route, "owner", "origin"));
+        assert!(!banner.points_to(&route, owner, origin));
         assert!(Banner::issue("local", pane, &recipient).is_none());
     }
 
@@ -408,6 +497,28 @@ mod tests {
         route.round += 1;
         crate::atomic_file::write(&route.receipt(), b"?", crate::atomic_file::PRIVATE).unwrap();
         assert!(!route.recover_unread(true));
+    }
+
+    #[test]
+    fn reading_a_fallback_row_after_storage_recovers_survives_replay() {
+        use crate::assistant_tasks::id::OperationId;
+        let id = OperationId::fresh(|_| false).unwrap();
+        let route = Delivery { id, round: 1, event: Milestone::Failed };
+        let folder = route.receipt().parent().unwrap().to_owned();
+        assert!(crate::atomic_file::write_new(&folder, b"x", crate::atomic_file::PRIVATE).unwrap());
+        assert_eq!(route.claim(false), Posting::Restore);
+        assert!(!route.unread());
+        std::fs::remove_file(folder).unwrap();
+        let pending = Delivery { round: 2, ..route.clone() };
+        assert_eq!(pending.resume(Posting::Restore), Posting::Restore);
+        assert!(pending.unread());
+        assert_eq!(pending.claim(false), Posting::Restore);
+        route.acknowledge();
+        assert!(!route.recover_unread(true));
+        assert_eq!(route.claim(false), Posting::Seen);
+        pending.acknowledge();
+        assert_eq!(pending.resume(Posting::Restore), Posting::Seen);
+        assert_eq!(Delivery { round: 3, ..route }.claim(false), Posting::Fresh);
     }
 
     #[test]

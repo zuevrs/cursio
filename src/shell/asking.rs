@@ -160,7 +160,14 @@ impl Shell {
             if notify::address::lost_banner(name, action_id) {
                 if let Some((None, old)) = notify::untag(name)
                     && let Some(banner) = crate::assistant_notifications::Banner::previous(name, old)
-                    && let Some((pane, anchor)) = self.local().read(cx).restored_task_banner(&banner, cx)
+                    && let Some((pane, anchor)) = {
+                        let workspace = self.local();
+                        let local = workspace.read(cx);
+                        local.restored_assistant_banner(&banner, cx).or_else(|| {
+                            local.agent_window_workspaces().into_iter()
+                                .find_map(|ws| ws.read(cx).restored_assistant_banner(&banner, cx))
+                        })
+                    }
                 {
                     self.reveal_pane_as(&None, pane, Some(&anchor), window, cx);
                     return;
