@@ -299,3 +299,38 @@ fn a_task_that_may_not_be_looked_at_is_not_matched_counted_or_read() {
     // And nothing says that there is something: the same as if there never was.
     assert_eq!(found.said, Said::NoAssistants);
 }
+
+#[test]
+fn unsearchable_input_does_not_list_assignments_and_can_be_corrected() {
+    let mut world = World::new("find-symbols");
+    let folder = world.folder("module");
+    let owner = world.personal("Rowan", &[&folder]);
+    let task = world.add(Spec::new(&owner, &folder).title("Measure latency"));
+    for typed in ["...", "＠", "#module **", "@Rowan /"] {
+        let found = world.find(typed);
+        assert!(found.hits.is_empty());
+        assert_eq!(found.said, Said::TooShort);
+    }
+    assert_eq!(tasks_of(&world.find("#module")), vec![task.to_string()]);
+    assert_eq!(tasks_of(&world.find("@Rowan latency")), vec![task.to_string()]);
+}
+
+#[test]
+fn a_withheld_answer_cannot_resurface_through_the_index_or_displace_a_public_reply() {
+    let mut world = World::new("find-private-answer");
+    let folder = world.folder("build");
+    let owner = world.personal("Rowan", &[&folder]);
+    let hidden = "Verification code for the amber checkpoint";
+    let task = world.add(Spec::new(&owner, &folder).title("Run checks").child("local-review").report(hidden));
+    let threads = index(vec![thread(Product::Claude, "local-review", &[
+        (Who::You, "Run checks"), (Who::Agent, hidden), (Who::Agent, "Checkpoint completed"),
+    ])]);
+    for source in [None, Some(&threads)] {
+        assert!(world.library_find("amber", source).hits.is_empty());
+    }
+    let found = world.library_find("checkpoint", Some(&threads));
+    let hit = hit_of(&found, &task);
+    let Source::Message(message) = &hit.source else { panic!() };
+    assert_eq!(message.nth, 1);
+    assert!(!hit.sentence.contains("amber"));
+}

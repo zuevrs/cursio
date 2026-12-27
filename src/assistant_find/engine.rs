@@ -129,7 +129,7 @@ impl Ctx<'_> {
 }
 
 /// The places of the record of a task that say the words: what is in the file of the tasks, whatever the Thread says.
-fn of_record<'a>(ctx: &mut Ctx<'_>, op: &'a Operation, into: &mut Vec<Cand<'a>>) {
+fn of_record<'a>(ctx: &mut Ctx<'_>, op: &'a Operation, answer: Option<&'a str>, into: &mut Vec<Cand<'a>>) {
     let mut say = |ctx: &mut Ctx<'_>, part: Part, text: &'a str| {
         ctx.read(text);
         if let Some(exact) = tally(ctx.words, text) {
@@ -149,8 +149,8 @@ fn of_record<'a>(ctx: &mut Ctx<'_>, op: &'a Operation, into: &mut Vec<Cand<'a>>)
             say(ctx, Part::Assignment, text);
         }
     }
-    if let Some(report) = &op.report {
-        say(ctx, Part::Answer, &report.text);
+    if let Some(text) = answer {
+        say(ctx, Part::Answer, text);
     }
 }
 
@@ -173,14 +173,40 @@ fn of_thread<'a>(ctx: &mut Ctx<'a>, place: usize, into: &mut Vec<Cand<'a>>) {
     if let Some(brief) = record.messages.first().filter(|said| said.who == Who::You) {
         first = 1;
         ctx.read(&brief.text);
-        if let Some(exact) = tally(ctx.words, &brief.text) {
+        if let Some(exact) = tally(ctx.words, &brief.text)
+            && visible_message(&brief.text)
+        {
             into.push(Cand { part: Part::Assignment, exact, who: None, text: &brief.text, at: Some((place, 0, 0)) });
         }
     }
     let looking = ctx.looking.as_ref().expect("checked above");
-    if let Some(found) = index.best_in(place, first, looking, &mut ctx.looked) {
+    let Some(found) = index.best_in(place, first, looking, &mut ctx.looked) else { return };
+    if visible_message(found.text) {
         into.push(Cand { part: Part::Reply, exact: found.exact, who: Some(found.who), text: found.text, at: Some((place, found.message, found.nth)) });
+        return;
     }
+    // A hidden reply can outrank an earlier public prefix match. Scan once
+    // on this exceptional path, counting even hidden occurrences for the jump.
+    let mut nth = 0;
+    let mut best: Option<Cand<'a>> = None;
+    for (message, said) in record.messages.iter().enumerate() {
+        ctx.looked += 1;
+        let Some(exact) = tally(ctx.words, &said.text) else { continue };
+        if message >= first && best.as_ref().is_none_or(|old| exact > old.exact) && visible_message(&said.text) {
+            best = Some(Cand { part: Part::Reply, exact, who: Some(said.who), text: &said.text, at: Some((place, message, nth)) });
+            if exact == ctx.words.list().len() {
+                break;
+            }
+        }
+        nth += 1;
+    }
+    into.extend(best);
+}
+
+fn visible_message(text: &str) -> bool {
+    // The preview normalizes line endings. Whitespace alone must not
+    // prevent a jump to the unchanged original.
+    super::history::searchable_report(text).lines().eq(text.lines())
 }
 
 /// The name of the last folder of a path, or the whole path where it has none.
@@ -380,7 +406,9 @@ pub fn search(gated: &Gated, index: Option<&Index>, query: &Query, limits: &Limi
             _ => {}
         }
         let mut cands = Vec::new();
-        of_record(&mut ctx, view.op, &mut cands);
+        // Match before cutting the excerpt, using the same disclosure rules as History.
+        let answer = view.op.report.as_ref().map(|report| super::history::searchable_report(&report.text));
+        of_record(&mut ctx, view.op, answer.as_deref(), &mut cands);
         if let Some(place) = place {
             of_thread(&mut ctx, place, &mut cands);
         }

@@ -189,7 +189,7 @@ impl Query {
             }
         }
         query.words = Words::parse(&text);
-        if query.words.is_none() && text.chars().any(char::is_alphanumeric) && query.said == Said::Nothing {
+        if query.words.is_none() && !text.trim().is_empty() && query.said == Said::Nothing {
             query.said = Said::TooShort;
         }
         query
