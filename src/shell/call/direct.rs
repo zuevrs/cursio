@@ -415,7 +415,7 @@ impl Shell {
     /// A changed grant first drops the old command. Only the explicit press can bind it.
     pub(in crate::shell) fn follow_window_offer(&mut self, cx: &mut Context<Self>) {
         if !self.talk.direct.as_ref().is_some_and(|direct| direct.stage == Stage::Offer) { return }
-        let offered = self.call_thread_in_front(cx).and_then(|thread| share::with(|ui| ui.work_and_front(&thread)));
+        let offered = self.call_thread_in_front(cx).and_then(|thread| share::with(|ui| ui.window_call_offer(&thread)));
         let Some(direct) = self.talk.direct.as_mut() else { return };
         if direct.offer == offered { return }
         direct.offer = if direct.offer.is_some() { None } else { offered };
@@ -426,7 +426,7 @@ impl Shell {
         if let Some(thread) = self.call_thread_in_front(cx)
             && let Some(direct) = self.talk.direct.as_mut()
         {
-            direct.offer = share::with(|ui| ui.work_and_front(&thread));
+            direct.offer = share::with(|ui| ui.window_call_offer(&thread));
             direct.thread = Some(thread);
         }
         if let (Some(direct), Some(seat)) = (&mut self.talk.direct, &self.talk.seat)

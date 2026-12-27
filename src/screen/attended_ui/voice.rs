@@ -123,9 +123,16 @@ pub enum Command {
 impl Ui {
     #[allow(dead_code)]
     pub(crate) fn bind_window_call(&mut self, thread: &str, command: &Command, id: u64) -> bool {
-        if self.call.is_some() || self.work_and_front(thread).as_ref() != Some(command) { return false }
+        if self.window_call_offer(thread).as_ref() != Some(command) { return false }
         self.call = Some(id);
         true
+    }
+
+    /// An input event can pause a window between choosing it and opening
+    /// the call picker. Only an explicit combined press can resume it.
+    pub(crate) fn window_call_offer(&self, thread: &str) -> Option<Command> {
+        if self.call.is_some() { return None }
+        self.work_and_front(thread).or_else(|| self.front_and_resume(thread))
     }
 
     /// One explicit action for the Thread's own unpaused window. The ordinary access action never switches apps.

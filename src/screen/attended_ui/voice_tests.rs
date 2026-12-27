@@ -661,6 +661,26 @@ fn returning_to_audio_retires_window_commands_even_between_call_ticks() {
 }
 
 #[test]
+fn only_the_current_pause_can_join_an_independent_window_to_voice() {
+    let mut ui = going(notes());
+    ui.strip_is(true);
+    ui.apply(Event::Reach(Reach::Work));
+    ui.apply(Event::Paused(PauseWhy::Typing));
+    let prior = ui.window_call_offer(THREAD).unwrap();
+    assert!(matches!(prior, Command::FrontAndResume { .. }));
+    assert!(!ui.bind_window_call("elsewhere", &prior, 76));
+    ui.apply(Event::Resumed);
+    assert!(!ui.bind_window_call(THREAD, &prior, 76));
+    ui.apply(Event::Paused(PauseWhy::Typing));
+    let current = ui.window_call_offer(THREAD).unwrap();
+    assert!(!ui.bind_window_call(THREAD, &prior, 76));
+    assert!(ui.bind_window_call(THREAD, &current, 76));
+    assert!(ui.voice_grant(THREAD, 76).is_none());
+    assert!(matches!(ui.command(THREAD, current).unwrap(), Some(Request::FrontAndResume { .. })));
+    assert!(ui.window_call_offer(THREAD).is_none());
+}
+
+#[test]
 fn an_independent_share_only_joins_via_the_current_window_offer() {
     let mut ui = going(notes());
     ui.strip_is(true);
