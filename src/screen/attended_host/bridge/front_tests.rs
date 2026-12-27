@@ -643,3 +643,19 @@ fn a_paused_window_alone_is_not_a_resume_press() {
     run_all(&scene.queue);
     assert_eq!(scene.held(), None);
 }
+
+#[test]
+fn a_new_hold_cancels_the_queued_switch_but_a_fresh_switch_can_recover_while_held() {
+    let scene = scene(false);
+    scene.look();
+    let mark = scene.machine.said().len();
+    assert!(scene.press(ui::Intent::Front));
+    scene.live.controller().signal(Signal::ManualInput);
+    run_all(&scene.queue);
+    assert!(!scene.told_since(mark).iter().any(|entry| entry == "bring_forward"));
+    assert_eq!(scene.held(), Some(Pause::Manual));
+    assert!(scene.press(ui::Intent::Front));
+    run_all(&scene.queue);
+    assert!(scene.handed());
+    assert_eq!(scene.held(), Some(Pause::Manual));
+}

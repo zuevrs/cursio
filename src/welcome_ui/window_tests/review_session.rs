@@ -60,6 +60,11 @@ fn expiry_during_review_then_removal_and_return_keep_the_same_selection(cx: &mut
     go_on(cx, handle, &view, "welcome-review-open");
     cx.run_until_parked();
     assert!(matches!(state(cx), Under::NeedsSignIn(agent) if agent == chosen));
+    let unknown = Probe::Answered { version: None, signed_in: None };
+    check_again(cx, handle, &view, chosen, unknown);
+    assert!(is_drawn(cx, handle, "welcome-sign-in-unknown"));
+    assert!(!is_drawn(cx, handle, "welcome-sign-in-confirmed"));
+    assert!(is_drawn(cx, handle, "welcome-recheck"));
     check_again(cx, handle, &view, chosen, signed(true));
     assert!(matches!(state(cx), Under::Served(agent) if agent == chosen));
     assert!(is_drawn(cx, handle, "welcome-sign-in-confirmed"));

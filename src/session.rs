@@ -529,6 +529,17 @@ impl Sink {
         }
     }
 
+    /// The server retires a pane's key at Over. A link can lose that
+    /// last frame, in which case the next attach reports the end. Only a
+    /// sink that previously held the server's key can make this transition.
+    fn key_withdrawn(&self) {
+        let mut chatter = lock(&self.chatter);
+        if chatter.key.take().is_some() {
+            chatter.ended = true;
+            self.proxy.send(Incoming::Chat(serde_json::to_string(&chat::Event::Over).expect(chat::OVER_IS_JSON)));
+        }
+    }
+
     /// Whether the server has told the key of this pane and the conversation is not over: the pane runs a Thread, whose program is there to be asked.
     pub(crate) fn knows_chat_key(&self) -> bool {
         lock(&self.chatter).key.is_some()
@@ -3416,6 +3427,8 @@ fn listen_until_broken(shared: &Arc<Shared>, reader: &mut BufReader<UnixStream>,
                     // The key of a chat pane, from the server itself: what its conversation is heard by.
                     if let Some(key) = chat {
                         sink.hold_key(key);
+                    } else {
+                        sink.key_withdrawn();
                     }
                     sink.proxy.send(Incoming::Info { process, cwd, status, ports, password });
                     if let Some(front) = front {
@@ -4624,6 +4637,41 @@ mod tests {
         until_told(&mut third_rx);
         third.feed(&printed(&format!("1;{HELLO}")));
         assert_eq!(passed_on(&mut third_rx), (vec![], vec![]));
+    }
+
+    #[test]
+    fn attaching_after_the_link_missed_over_closes_only_the_previously_keyed_sink() {
+        let server = fake(53);
+        let session = server.session(Duration::from_secs(2));
+        let (sink, mut rx) = looked_at(&session, 5);
+        server.say(&info_with(5, None));
+        until_told(&mut rx);
+        assert!(passed_on(&mut rx).0.is_empty());
+        server.say(&info_with(5, Some(KEY)));
+        until_told(&mut rx);
+        sink.feed(&printed(&format!("{KEY};{HELLO}")));
+        assert_eq!(passed_on(&mut rx).0, [HELLO]);
+        server.say(&info_with(5, None));
+        let within = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+        loop {
+            assert!(Instant::now() < within);
+            match rx.try_recv() {
+                Ok(Incoming::Chat(words)) => {
+                    assert!(chat::is_over(&words));
+                    break;
+                }
+                Ok(Incoming::Info { .. }) => panic!("a retired key left the Thread open"),
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        until_told(&mut rx);
+        assert!(!sink.knows_chat_key());
+        for key in [None, Some(KEY), Some(OTHER_KEY)] {
+            server.say(&info_with(5, key));
+            until_told(&mut rx);
+            assert!(!sink.knows_chat_key());
+        }
     }
 
     #[cfg(feature = "offscreen")]

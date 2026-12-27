@@ -1317,7 +1317,11 @@ impl Terminal {
         if matches!(event, chat::Event::Over) {
             self.thread_identity.interrupted = self.chat.as_ref().is_some_and(|log| log.working.is_some());
         }
-        self.thread_identity.hear(&event, self.chat.as_ref().and_then(|log| log.session.as_deref()));
+        let current = self.chat.as_ref().filter(|log| match &event {
+            chat::Event::Hello { who, cwd, .. } => log.who == *who && log.cwd == *cwd,
+            _ => true,
+        });
+        self.thread_identity.hear(&event, current.and_then(|log| log.session.as_deref()));
         self.tap.hear(&event);
         // A Thread that rests and is told something that is not its beat is the one whose agent is never let go of for being quiet (`workspace::asleep_watch`): the log says what it was told, by the
         // kind of the telling and nothing of what it said.
@@ -2456,6 +2460,11 @@ impl Terminal {
         let prev_session = self.agent_session.clone();
         let prev_agent = self.agent_name.clone();
         self.agent_session = status.as_ref().and_then(|status| status.session.clone());
+        // Once a screen reports its own session, clearing that report must
+        // not expose a launch target from an earlier program in this pane.
+        if self.chat.is_none() && self.agent_session.is_some() {
+            self.resumed_from = None;
+        }
         if self.agent_session.is_some() {
             self.resuming_until = None;
             self.carry_on_pending = None;

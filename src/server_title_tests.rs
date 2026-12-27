@@ -203,3 +203,24 @@ fn a_word_with_nothing_in_it_still_clears_the_pane_and_a_word_with_a_task_still_
     seat.say(nothing());
     assert_eq!(seat.status(), None);
 }
+
+#[test]
+fn a_new_owner_cannot_inherit_the_previous_session_even_on_an_identical_end() {
+    let seat = seat();
+    seat.say(word(AgentState::Working, None, None, None));
+    let replace = |mut request: Request| {
+        if let Request::Status { agent, session, .. } = &mut request {
+            *agent = Some("another".into());
+            *session = None;
+        }
+        request
+    };
+    seat.say(replace(name("next")));
+    assert_eq!(seat.status().unwrap().session, None);
+    seat.say(word(AgentState::Done, None, None, None));
+    assert!(seat.status().unwrap().session.is_some());
+    seat.say(replace(word(AgentState::Done, None, None, None)));
+    let status = seat.status().unwrap();
+    assert_eq!(status.agent.as_deref(), Some("another"));
+    assert_eq!(status.session, None);
+}

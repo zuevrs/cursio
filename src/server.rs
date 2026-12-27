@@ -3669,6 +3669,9 @@ impl Server {
         let task = said.task.as_deref().and_then(wire::tidy_task);
         let step = said.activity.as_deref().and_then(wire::tidy_message);
         let agent = said.agent.as_deref().and_then(wire::tidy_name_of_agent);
+        let owner_changed = agent.as_ref().is_some_and(|name| {
+            inner.status.as_ref().and_then(|before| before.agent.as_ref()).is_some_and(|old| old != name)
+        });
         // A new task is a new turn: what was done in the last one is not
         // what is being done.
         if task.is_some() {
@@ -3708,8 +3711,8 @@ impl Server {
             activity: (!inner.trail.is_empty()).then(|| inner.trail.join(" \u{b7} ")),
             agent: agent.or_else(|| inner.status.as_ref().and_then(|before| before.agent.clone())),
             subagents: helpers,
-            // The session stays as it was said, for as long as the agent says anything.
-            session: said.session.clone().or_else(|| inner.status.as_ref().and_then(|before| before.session.clone())),
+            // A report without an id can continue this agent's turn only.
+            session: said.session.clone().or_else(|| inner.status.as_ref().filter(|_| !owner_changed).and_then(|before| before.session.clone())),
             doing,
         });
         if status.is_none() {
@@ -3772,11 +3775,13 @@ impl Server {
             // Not news of the agent, and maybe of its helpers: a step that a
             // helper took says the agent is at work, and who else is. Nor of what it does, when a call began or ended: the
             // serial stays, and the windows are told what it does now.
-            if before.subagents == now.subagents && before.doing == now.doing {
+            if before.subagents == now.subagents && before.doing == now.doing && before.agent == now.agent && before.session == now.session {
                 return;
             }
             before.subagents = now.subagents;
             before.doing = now.doing;
+            before.agent = now.agent;
+            before.session = now.session;
             inner.last_status_at = Some(Instant::now());
         } else {
             return;
@@ -4315,6 +4320,9 @@ impl Server {
         }
         status.task = Some(task);
         if let Some(agent) = agent {
+            if status.agent.as_ref().is_some_and(|before| *before != agent) {
+                status.session = None;
+            }
             status.agent = Some(agent);
         }
         if let Some(session) = said.session {

@@ -80,9 +80,23 @@ mod tests {
             assert_eq!(identity.session(true, Some(id), None, launch), Some(id));
             assert!(identity.confirmed(true, Some(id), id));
             assert!(!identity.confirmed(true, Some(id), "previous"));
+            identity.hear(&hello("another", true, Some(id)), None);
+            assert!(!identity.confirmed(true, Some(id), id));
             identity.hear(&hello("another", true, None), Some(id));
             assert_eq!(identity.session(true, None, hook, launch), None);
             assert!(!identity.confirmed(true, Some(id), id));
+        }
+    }
+
+    #[test]
+    fn history_and_a_launch_request_are_not_acknowledgements() {
+        let mut identity = Identity::default();
+        for id in ["valid-11", "--command", "two words", "../escape", ""] {
+            identity.hear(&Event::Reset, Some("before"));
+            identity.hear(&hello("isolated", true, Some(id)), None);
+            assert!(!identity.confirmed(true, Some(id), id));
+            identity.hear(&Event::Resumed { loaded: false, told: 0 }, Some(id));
+            assert_eq!(identity.confirmed(true, Some(id), id), crate::sessions::valid_session_id(id));
         }
     }
 
