@@ -284,6 +284,35 @@ fn a_late_scope_refusal_belongs_to_the_approval_that_made_the_claim() {
 }
 
 #[test]
+fn a_refused_launch_does_not_hide_the_next_edit_in_the_same_window() {
+    use super::super::fixtures::Reply;
+
+    let rig = Rig::new("watch-new-content");
+    let id = rig.trigger(r#"on file_changed "lib/**/*.ts" debounce 10s"#);
+    rig.run(|process| {
+        rig.arm(process, &id, T0);
+        let driver = &process.driver;
+        rig.sight.files("initial");
+        driver.step(T0 + 5);
+        rig.agents.script([Reply::Nothing("launch declined")]);
+        let before = rig.agents.asked();
+        rig.sight.files("first");
+        assert!(driver.step(T0 + 12).woke.is_empty());
+        assert!(matches!(driver.step(T0 + 22).woke.as_slice(), [(_, Woke::Refused { n: Some(_), .. })]));
+        assert!(rig.receipt(&id, 2).task.is_none());
+        assert!(driver.step(T0 + 27).woke.is_empty());
+        assert!(driver.step(T0 + 37).woke.is_empty());
+        rig.sight.files("revised");
+        assert!(driver.step(T0 + 42).woke.is_empty());
+        assert_eq!(driver.step(T0 + 52).woke, vec![(id.clone(), Woke::Started { n: 3 })]);
+        rig.end(&rig.task_of(&id, 3), How::Done("checked"));
+        assert!(driver.step(T0 + 60).woke.is_empty());
+        assert_eq!(rig.agents.asked(), before + 2);
+    });
+    rig.run(|process| assert!(process.driver.step(T0 + 100).woke.is_empty()));
+}
+
+#[test]
 fn alternating_edits_keep_their_own_retry_delays_across_restart() {
     use super::super::fixtures::Reply;
 

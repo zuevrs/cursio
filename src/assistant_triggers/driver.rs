@@ -395,7 +395,9 @@ impl<'a> Driver<'a> {
                 match &woke {
                     Woke::Started { .. } => mind.rearm(now),
                     Woke::Held(_) => mind.next_look = now.saturating_add(HELD_BACKOFF),
-                    Woke::Refused { barred: Barred::NotStarted(_) | Barred::Trouble(_), .. } => {
+                    // A definite non-start already has a durable retry delay in
+                    // recent_runs. Keep observing other edits during that delay.
+                    Woke::Refused { barred: Barred::Trouble(_), .. } => {
                         mind.pending = None;
                         mind.next_look = now.saturating_add(TROUBLE_BACKOFF);
                     }
