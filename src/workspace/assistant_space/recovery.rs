@@ -22,10 +22,114 @@ pub(super) fn ended_source(people: &Snapshot, owner: &AssistantId, project: &Pro
     }))
 }
 
+#[path = "reissue.rs"]
+mod reissue;
+
 impl Workspace {
+    fn can_reissue(&self, pane: PaneId, task: &Operation, cx: &gpui_kit::App) -> bool {
+        if !reissue::eligible(task) || !self.delegate_may_read(&task.id)
+            || self.assistant_task_destination(task, true, cx) != Some(pane)
+        {
+            return false;
+        }
+        if self.delegate.stores.tasks.read().all().iter().any(|other| reissue::needs_review(task, &other.press)) {
+            return false;
+        }
+        task.child.is_some() && self.helper_absent(task, cx)
+    }
+
+    // Resolve the old receipt before offer_with can reject an ended operation.
+    // Only a new request can enter the preview flow, even after a lost reply.
+    pub(in crate::workspace) fn reissue_review(&self, pane: PaneId, owner: &AssistantId, caller: &Caller,
+        press: &str, cx: &gpui_kit::App) -> Result<bool, String> {
+        let book = self.delegate.stores.tasks.read();
+        if let Some(old) = book.by_press(press) {
+            if !reissue::same_source((&old.owner, &old.caller), (owner, caller)) {
+                return Err(tr!("This request key is unavailable").to_string());
+            }
+            // The same pending card can still be read using its original key.
+            // Its preview and approval are checked again by the grant store.
+            if matches!(old.phase, crate::assistant_tasks::phase::Phase::Proposed | crate::assistant_tasks::phase::Phase::Waiting)
+                && old.start.is_none()
+            {
+                return Ok(true);
+            }
+            if self.can_reissue(pane, old, cx) {
+                return Err(tr!("This request ended. Open it in Tasks in the original Thread and copy a new request key for review.").to_string());
+            }
+            if old.is_active() || old.phase == crate::assistant_tasks::phase::Phase::Interrupted
+                || matches!(old.outcome, Some(crate::assistant_tasks::phase::Outcome::Failed
+                    | crate::assistant_tasks::phase::Outcome::Stopped | crate::assistant_tasks::phase::Outcome::Dropped))
+            {
+                return Err(tr!("Check the existing task in the original Thread before requesting more work.").to_string());
+            }
+        }
+        // Ordinary handoffs need no history scan. Scoped tool requests
+        // arrive as a digest and are compared against recorded identities.
+        if !reissue::candidate(press) {
+            return Ok(false);
+        }
+        for old in book.all() {
+            if reissue::needs_review(old, press) {
+                if !reissue::same_source((&old.owner, &old.caller), (owner, caller)) || !self.can_reissue(pane, old, cx) {
+                    return Err(tr!("Reopen the task to check its current state and access").to_string());
+                }
+                return Ok(true);
+            }
+        }
+        if press.starts_with("reissue-") {
+            return Err(tr!("This request key is unavailable").to_string());
+        }
+        Ok(false)
+    }
+
+    fn reissue_menu(&mut self, pane: PaneId, task: &Operation, window: &mut Window, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        let here = cx.entity().downgrade();
+        let at = window.mouse_position();
+        let seen = task.clone();
+        let popup = controls::build_menu(window, cx, Some(360.0), move |menu, _, _| {
+            let seen = seen.clone();
+            let source = seen.clone();
+            let source_here = here.clone();
+            menu.item(controls::menu_item(move |_, _| {
+                probe::named(controls::menu_line(tr!("Open original Thread"), Default::default(), true, theme),
+                    || "task-reissue-source".to_string())
+            }).on_click(move |_, window, cx| {
+                source_here.update(cx, |this, cx| {
+                    this.close_tab_menu(window, cx);
+                    if this.assistant_task_destination(&source, true, cx) == Some(pane) {
+                        this.visit_task_source(&source, window, cx);
+                    } else {
+                        this.space_says(tr!("Reopen the task to check its current state and access").to_string(), cx);
+                    }
+                }).ok();
+            })).item(controls::menu_item(move |_, _| {
+                probe::named(controls::menu_line(tr!("Copy a new request key for review"), Default::default(), true, theme),
+                    || "task-copy-new-press".to_string())
+            }).on_click(move |_, window, cx| {
+                here.update(cx, |this, cx| {
+                    this.close_tab_menu(window, cx);
+                    if this.can_reissue(pane, &seen, cx) {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(reissue::fresh_press(&seen)));
+                        this.space_leave(pane, cx);
+                        this.space_says(tr!("Ask for a new handoff in this Thread using the copied key as press. Review the new card before starting.").to_string(), cx);
+                    } else {
+                        this.space_says(tr!("Reopen the task to check its current state and access").to_string(), cx);
+                    }
+                }).ok();
+            }))
+        });
+        self.show_tab_menu("assistant-task-review", None, at, popup, window, cx);
+    }
+
     // Recovery records an observation. It never calls the starter or sends a cancel.
     pub(super) fn task_review(&mut self, pane: PaneId, task: &Operation, window: &mut Window, cx: &mut Context<Self>) -> bool {
         use crate::assistant_tasks::recover::Decision;
+        if self.can_reissue(pane, task, cx) {
+            self.reissue_menu(pane, task, window, cx);
+            return true;
+        }
         let rows = if Decision::Review.available(task) {
             vec![
                 (Decision::Review, "task-review-start", tr!("I verified it never started. Review again")),

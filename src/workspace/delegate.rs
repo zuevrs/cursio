@@ -1072,6 +1072,7 @@ impl Workspace {
             None => self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).cwd.clone()).ok_or_else(|| tr!("This Thread has no folder, so there is no Project to hand work over in").to_string())?,
         };
         let base = proposal.press.clone().unwrap_or_else(|| format!("hand-{}", crate::assistant_tasks::id::run_token()));
+        let review = self.reissue_review(pane, &owner, &caller, &base, cx)?;
         let mut items = Vec::new();
         for (at, (source, text)) in proposal.passages.iter().enumerate() {
             items.push(Piece { id: format!("p{at}"), kind: DelegateKind::Passage, label: source.clone(), text: text.clone(), out: false });
@@ -1111,7 +1112,7 @@ impl Workspace {
         }
         self.delegate.extras.insert(op.clone(), extra);
         cx.notify();
-        if made.by_rule && !proposal.spoken {
+        if made.by_rule && !proposal.spoken && !review {
             self.delegate_begin(&op, window, cx);
             return Ok(Proposed::Begun { op });
         }
