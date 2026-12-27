@@ -38,7 +38,7 @@ impl Workspace {
         self.caller_pane(people, &task.owner, &task.project, &task.caller, cx)
     }
 
-    pub(super) fn assistant_task_destination(&self, task: &Operation, source: bool, cx: &gpui_kit::App) -> Option<PaneId> {
+    pub(in crate::workspace) fn assistant_task_destination(&self, task: &Operation, source: bool, cx: &gpui_kit::App) -> Option<PaneId> {
         if self.machine.is_some() || !task.host.is_empty() || !task.account.is_empty() || !task.caller.host.is_empty() {
             return None;
         }
