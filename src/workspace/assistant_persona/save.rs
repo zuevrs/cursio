@@ -7,6 +7,13 @@ pub(crate) fn preview(role: &str, rules: &str) -> Result<(String, String), Fault
     Ok((names::line(role, "role", true)?, names::conversation_rules(rules)?))
 }
 
+// A syntactically valid store may have been edited outside the sheet.
+// Only send fields that the same editor would accept without rewriting.
+pub(crate) fn reviewed_fields(one: &super::record::Assistant) -> Option<(&str, &str)> {
+    let (role, rules) = preview(&one.role, &one.conversation_rules).ok()?;
+    (one.role == role && one.conversation_rules == rules).then_some((&one.role, &one.conversation_rules))
+}
+
 #[cfg(test)]
 pub(crate) fn save(store: &Store, id: &AssistantId, seen: u64, role: String, rules: &str) -> Result<u64, Fault> {
     let snapshot = store.read();
@@ -49,6 +56,57 @@ pub(crate) fn commit(
 mod tests {
     use super::*;
     use crate::assistants::fixtures::{personal, place, store_at};
+
+    #[test]
+    fn line_separators_cannot_change_the_reviewed_text_at_dispatch() {
+        for separator in ['\u{2028}', '\u{2029}'] {
+            let broken = format!("north{separator}south");
+            assert!(preview(&broken, "").is_err());
+            assert!(preview("", &broken).is_err());
+        }
+        assert!(preview("", "東 西").is_ok());
+    }
+
+    #[test]
+    fn externally_modified_instructions_require_repair_before_use() {
+        let store = store_at(&place("persona-repair"));
+        let id = store.create(personal("Osprey")).unwrap();
+        let initial = store.read();
+        let seen = initial.get(&id).unwrap().revision;
+        store.change(|snapshot, _| {
+            snapshot.open_for_change(&id, seen)?.conversation_rules = "x\u{2067}y".into();
+            Ok(())
+        }).unwrap();
+        let broken = store.read();
+        let one = broken.get(&id).unwrap();
+        assert!(reviewed_fields(one).is_none());
+        commit(&store, one, one.role.clone(), "").unwrap();
+        let repaired = store.read();
+        let current = repaired.get(&id).unwrap();
+        assert_eq!(reviewed_fields(current), Some((current.role.as_str(), "")));
+    }
+
+    #[test]
+    fn rename_keeps_private_rules_but_a_new_copy_starts_without_them() {
+        let path = place("persona-rename");
+        let store = store_at(&path);
+        let id = store.create(personal("Ibis")).unwrap();
+        let initial = store.read();
+        let seen = initial.get(&id).unwrap().revision;
+        let revision = save(&store, &id, seen, "Observer".into(), "Cite timestamps").unwrap();
+        let prior = store.read();
+        let opened = prior.get(&id).unwrap();
+        store.rename(&id, "Tern", revision).unwrap();
+        assert!(matches!(commit(&store, opened, String::new(), ""), Err(Fault::Stale { .. })));
+        let reopened = store_at(&path).read();
+        let renamed = reopened.get(&id).unwrap();
+        assert!(same_owner(opened, renamed));
+        assert_eq!(renamed.conversation_rules, opened.conversation_rules);
+        let copy = crate::assistants::derive::like(renamed, None);
+        assert_eq!(copy.role, renamed.role);
+        assert!(copy.conversation_rules.is_empty());
+        assert!(copy.folders.is_empty());
+    }
 
     #[test]
     fn retry_cannot_retarget_another_owner_or_computer() {

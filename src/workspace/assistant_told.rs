@@ -75,11 +75,12 @@ impl Workspace {
         let words = book().context(snapshot, &of.using(key));
         if words.held_back.is_some() { return None }
         // A rule typed for the assistant is not something learned from a Project. Only the latter is marked as told.
-        let note = crate::acp::standing_note_for(&one.name, &one.role, &one.conversation_rules, &words.text);
+        let (role, rules) = crate::assistants::persona_save::reviewed_fields(one).unwrap_or_default();
+        let note = crate::acp::standing_note_for(&one.name, role, rules, &words.text);
         let profile = (
             profile_key([
                 of.assistant.as_str(), of.project.as_str(), &of.host, &of.agent, &of.account,
-                &one.name, &one.role, &one.conversation_rules,
+                &one.name, role, rules,
             ]),
             of.binding.as_ref().map(|id| id.as_str().to_owned()),
         );

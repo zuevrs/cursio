@@ -21,6 +21,12 @@ impl<T: Eq> Previous<T> {
 }
 
 impl Original {
+    // A second Escape confirms only the exact draft the user was warned about.
+    pub(super) fn needs_confirmation(&self, role: &str, rules: &str, warned: Option<&Self>) -> bool {
+        let matches = |values: &Self| values.role == role && values.rules == rules;
+        !matches(self) && !warned.is_some_and(matches)
+    }
+
     pub(super) fn still_reviewed<T: Eq>(&self, owner: &T, revision: u64, current: &T, seen: u64, preview: Option<&Self>) -> bool {
         owner == current && revision == seen && preview == Some(self)
     }
@@ -45,6 +51,17 @@ impl Original {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escape_protects_cleared_fields_and_rearms_after_more_typing() {
+        let saved = Original { name: "V".into(), role: "a".into(), rules: "b".into() };
+        let cleared = Original { rules: String::new(), ..saved.clone() };
+        assert!(!saved.needs_confirmation(&saved.role, &saved.rules, None));
+        assert!(saved.needs_confirmation(&saved.role, "", None));
+        assert!(!saved.needs_confirmation(&saved.role, "", Some(&cleared)));
+        assert!(saved.needs_confirmation("", "", Some(&cleared)));
+        assert!(saved.needs_confirmation(&saved.role, "c", Some(&cleared)));
+    }
 
     #[test]
     fn undo_requires_the_committed_fields_even_after_a_file_restore() {

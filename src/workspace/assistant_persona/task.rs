@@ -4,11 +4,12 @@ use crate::assistant_grants::packet::{MOST_PASSAGE, MOST_PASSAGES, PERSONALITY_S
 use crate::assistants::record::Assistant;
 
 fn instructions(one: &Assistant) -> Option<String> {
-    if one.role.trim().is_empty() && one.conversation_rules.trim().is_empty() {
+    let (role, rules) = crate::assistants::persona_save::reviewed_fields(one)?;
+    if role.is_empty() && rules.is_empty() {
         return None;
     }
     // Same bounded formatter as a Thread. No decisions, logs or parent messages.
-    let text = crate::acp::standing_note_for(&one.name, &one.role, &one.conversation_rules, "");
+    let text = crate::acp::standing_note_for(&one.name, role, rules, "");
     (text.len() <= MOST_PASSAGE && crate::report::redact(&text) == text).then_some(text)
 }
 

@@ -123,7 +123,7 @@ fn line_up_to(raw: &str, what: &'static str, may_be_empty: bool, limit: usize) -
     if text.is_empty() && !may_be_empty {
         return Err(Fault::Text(format!("the {what} is empty")));
     }
-    if text.chars().any(char::is_control) {
+    if text.chars().any(char::is_control) || text.contains(['\u{2028}', '\u{2029}']) {
         return Err(Fault::Text(format!("the {what} has to be on one line")));
     }
     if has_hidden(&text) {
