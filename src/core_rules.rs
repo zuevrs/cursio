@@ -161,7 +161,7 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/assistant_grants/confine.rs", Kind::Gate,       3, TASK_DOORS),
     ("src/assistant_grants/guard.rs",  Kind::Gate,       3, TASK_DOORS),
     ("src/assistant_grants/handoffs.rs", Kind::Gate,      14, TASK_DOORS),
-    ("src/assistant_grants/packet.rs", Kind::Gate,       3, TASK_DOORS),
+    ("src/assistant_grants/packet.rs", Kind::Gate,       1, TASK_DOORS),
     ("src/assistant_grants/record.rs", Kind::Gate,       2, TASK_DOORS),
     ("src/assistant_grants/scope.rs",  Kind::Gate,       1, TASK_DOORS),
     // One gate less here and no row for `src/assistants/store.rs`, the fact of a deliberate change: the look at what a helper changed and ran (`evidence`) is built into the app, so its module and the question of whether an assistant may still be used in a folder stand in every build.
