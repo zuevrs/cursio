@@ -74,7 +74,7 @@ fn current<'a>(desk: &'a Desk, thread: &str, id: &Arc<AtomicBool>, index: usize)
 
 impl Controller {
     pub(super) fn suggest_steps(&self, thread: &str, id: &Arc<AtomicBool>, turn: &DelegatedTurn,
-        advise: &mut dyn FnMut(&[String], &[String]) -> Option<usize>, call: &mut impl FnMut(&Value) -> Value,
+        advise: &mut dyn FnMut(&[String], &[String]) -> Option<(usize, bool)>, call: &mut impl FnMut(&Value) -> Value,
     ) -> Option<SpokenResult> {
         let mut used = Vec::<String>::new();
         let trace = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
@@ -122,9 +122,9 @@ impl Controller {
             if trace { println!("Window options {}", names.len()); }
             if names.is_empty() { return stop() }
             // No lock over inference, user review or the adapter.
-            let Some(number) = advise(&used, &names) else { return stop() };
+            let Some((number, last)) = advise(&used, &names) else { return stop() };
             // Completion also belongs to this turn and this ordered observation.
-            if number == 0 && index > 0 {
+            if number == 0 && last && index > 0 {
                 let mut desk = self.desk.locked();
                 desk.expire(self.now());
                 let live = current(&desk, thread, id, index)?;
@@ -199,6 +199,9 @@ impl Controller {
             }
             used.push(names[number - 1].clone());
             if trace { println!("Window change verified {}", used.len()); }
+            // Stop only after the observed effect and the current lease agree.
+            // Do not offer an extra action on the resulting screen.
+            if last { return Some(SpokenResult::Pressed(used.len() as u8)) }
         }
     }
 }

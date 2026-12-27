@@ -256,7 +256,7 @@ fn suggestion_reply(data: &str, events: bool) -> Option<String> {
 
 // This endpoint must be configured separately from spoken Q&A. Never add
 // a screen image, conversation context, agent tools or endpoint credentials.
-pub(crate) fn suggest_button(port: u16, model: &str, task: &str, used: &[String], choices: &[String]) -> Option<usize> {
+pub(crate) fn suggest_button(port: u16, model: &str, task: &str, used: &[String], choices: &[String]) -> Option<(usize, bool)> {
     let model = model.trim();
     if port == 0 || model.is_empty() || model.len() > 256 { return None }
     let body = suggestion_body(model, task, used, choices)?;
@@ -280,19 +280,30 @@ fn suggestion_body(model: &str, task: &str, used: &[String], choices: &[String])
         json!({"role":"user","content":data.to_string()})]).to_string())
 }
 
-fn choice_index(raw: &str, count: usize) -> Option<usize> {
-    let i = raw.parse::<usize>().ok()?;
-    (i <= count && raw == i.to_string()).then_some(i)
+// The model can propose ending the loop, never attest that a press worked.
+// A typed envelope rejects repeated fields, extra actions and coercions.
+fn choice_index(raw: &str, count: usize) -> Option<(usize, bool)> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Choice { button: usize, last: bool }
+    if !raw.starts_with('{') || raw.len() > 96 { return None }
+    let Choice { button, last } = serde_json::from_str(raw).ok()?;
+    (button <= count && (button > 0 || last)).then_some((button, last))
 }
 
 #[cfg(test)]
 #[test]
 fn the_button_adviser_can_only_return_a_single_index() {
-    for s in ["-1", "3", "2.", "1;2", "02", "+1", "**2**", "1 and 2", "<think>2</think>"] {
+    for s in ["-1", "3", "2.", "1;2", "02", "+1", "**2**", "1 and 2", "<think>2</think>",
+        "0", "2", "[1,true]", r#"{"button":2}"#, r#"{"button":1,"button":2,"last":true}"#,
+        r#"{"button":0,"last":false}"#, r#"{"button":3,"last":true}"#, r#"{"button":2,"last":1}"#,
+        r#"{"button":1,"last":true,"other":2}"#, r#"{"button":1,"last":false} 2"#] {
         assert_eq!(choice_index(s, 2), None);
     }
-    assert_eq!(choice_index("0", 2), Some(0));
-    assert_eq!(choice_index("2", 2), Some(2));
+    // The protocol now states whether this would be the last press.
+    assert_eq!(choice_index(r#"{"button":0,"last":true}"#, 2), Some((0, true)));
+    assert_eq!(choice_index(r#"{"button":2,"last":false}"#, 2), Some((2, false)));
+    assert_eq!(choice_index(r#"{"last":true,"button":1}"#, 2), Some((1, true)));
 }
 
 fn speak(reply: &str) -> Option<String> {

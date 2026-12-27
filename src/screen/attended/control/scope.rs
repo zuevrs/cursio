@@ -77,7 +77,7 @@ impl Controller {
 
     pub(crate) fn follow_window_goal(
         &self, thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>,
-        mut adviser: Option<&mut dyn FnMut(&[String], &[String]) -> Option<usize>>,
+        mut adviser: Option<&mut dyn FnMut(&[String], &[String]) -> Option<(usize, bool)>>,
         mut call: impl FnMut(&Value) -> Value,
     ) -> Option<SpokenResult> {
         if LIST_TURN.with(|slot| slot.borrow().is_some()) { return None }
