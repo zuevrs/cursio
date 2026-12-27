@@ -580,8 +580,15 @@ pub(super) fn marks_over(cx: &App) -> Option<(Frame, f64)> {
 fn fit_strip(opened: &Opened, asking: bool, displays_moved: bool, cx: &mut App) {
     let Ok(Some(native)) = opened.handle.update(cx, |_, window, _| Native::of(window)) else { return };
     let Some(now) = native.frame() else { return };
-    let frees: Vec<Frame> = displays_now().iter().map(|display| display.free).collect();
-    if let Some(frame) = strip_frame(&now, asking, displays_moved, &frees) {
+    let screens = displays_now();
+    let frees: Vec<Frame> = screens.iter().map(|display| display.free).collect();
+    let next = strip_frame(&now, asking, displays_moved, &frees);
+    #[cfg(target_os = "macos")]
+    crate::screen::attended_mac::review::position(asking.then(|| {
+        let frame = next.as_ref().unwrap_or(&now);
+        (frame.x, crate::quick_terminal::ceiling(&screens) - frame.y - frame.h, frame.w, frame.h)
+    }));
+    if let Some(frame) = next {
         cx.spawn(async move |_| native.show(&Look { frame, shapes: Vec::new(), parts: None })).detach();
     }
 }

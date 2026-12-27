@@ -136,6 +136,8 @@ impl Controller {
             let label = target.name.to_lowercase();
             if used.iter().any(|s| s.to_lowercase() == label) { return stop() }
             let question = (self.ids)("approval");
+            #[cfg(target_os = "macos")]
+            let review = crate::screen::attended_mac::review::begin(thread, &lease_id, &window, &generation);
             {
                 let mut lock = self.desk.locked();
                 let desk = &mut *lock;
@@ -187,6 +189,8 @@ impl Controller {
                 }
                 std::thread::sleep(Duration::from_millis(40));
             }
+            #[cfg(target_os = "macos")]
+            if review.is_some_and(|hold| !hold.answered()) { return None }
             let result = call(&json!({"op":"act","button":label}));
             if let Some(prefix) = turn.covered_after() {
                 return (prefix == index).then_some(SpokenResult::Covered(prefix as u8));

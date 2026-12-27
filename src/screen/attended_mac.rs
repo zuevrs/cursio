@@ -86,6 +86,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 mod capture;
+pub(crate) mod review;
 mod target;
 mod settle;
 
@@ -580,6 +581,7 @@ struct Interlock {
 }
 
 struct Cell {
+    review: Option<review::Held>,
     state: State,
     /// Counts every change of the lease; a look at the window (`frame`) and an action that was begun belong to one number of it, and
     /// a pause, a stop or a take-over makes both old.
@@ -611,7 +613,7 @@ struct Making {
 
 impl Interlock {
     fn new() -> Interlock {
-        Interlock { cell: Mutex::new(Cell { state: State::Idle, epoch: 0, may_resume: false, since_ms: 0, escaped: false, making: None }) }
+        Interlock { cell: Mutex::new(Cell { review: None, state: State::Idle, epoch: 0, may_resume: false, since_ms: 0, escaped: false, making: None }) }
     }
 
     fn cell(&self) -> MutexGuard<'_, Cell> {
@@ -2934,6 +2936,7 @@ fn at_dispatch(mac: &impl Mac, armed: &Armed, window: &Window, seen: &Look, entr
 fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: bool) -> Result<Value, Refusal> {
     let interlock = session.interlock.clone();
     let armed = gate(session, mac, request, true)?;
+    if interlock.in_review() { return Err(Refusal::Paused(Why::Asked)) }
     let (selector, action) = match (&request.selector, request.action) {
         (Some(selector), Some(action)) => (selector, action),
         _ => return Err(Refusal::BadRequest("an act needs a `selector` and an `action`".into())),
@@ -3478,7 +3481,15 @@ mod listen {
                 interlock.pause(Why::Manual);
             } else if let Some(input) = input_of(kind, event) {
                 let mut takeover = takeover.lock().unwrap_or_else(PoisonError::into_inner);
-                if takeover.hear(input, clock_ms(), interlock) == Heard::Revoked {
+                let reviewing = match kind {
+                    CGEventType::MouseMoved => interlock.reviewing_pointer(None),
+                    CGEventType::LeftMouseDown => {
+                        let pt = event.location();
+                        interlock.reviewing_pointer(Some((pt.x, pt.y)))
+                    }
+                    _ => false,
+                };
+                if !reviewing && takeover.hear(input, clock_ms(), interlock) == Heard::Revoked {
                     // Taken back for good: nothing more is listened to, and the host has to ask again for anything new.
                     alive.store(false, Ordering::Release);
                 }
