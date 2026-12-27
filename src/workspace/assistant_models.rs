@@ -101,11 +101,53 @@ fn row_of(value: &str, title: &str, current: bool) -> ModelRow {
     ModelRow { value: value.to_string(), title: title.to_string(), tip: None, thinks: false, group: String::new(), current }
 }
 
+// Apply the Thread menu's address and credential exclusions to assistant rows too.
+fn safe_for_menu(text: &str) -> bool {
+    !text.contains("://") && !text.split(|ch: char| ch.is_whitespace() || "/\\:@,=".contains(ch)).any(crate::report::is_key_shape)
+}
+
+fn provider_title<'a>(value: &'a str, name: &'a str) -> &'a str {
+    let name = name.trim();
+    if crate::assistants::names::line(name, "model", false).is_ok() && safe_for_menu(name) {
+        name
+    } else {
+        value
+    }
+}
+
+// The closed seat has no provider heading. Resolve labels against the full
+// catalogue before filtering so a search and a reopen show the same identity.
+pub(super) fn titles(listed: &[(String, String)]) -> std::collections::HashMap<&str, &str> {
+    let mut labels = std::collections::HashMap::with_capacity(listed.len());
+    let mut owners = std::collections::HashMap::with_capacity(listed.len());
+    for (value, name) in listed {
+        if labels.contains_key(value.as_str()) || !usable(value) {
+            continue;
+        }
+        let title = provider_title(value, name);
+        labels.insert(value.as_str(), title);
+        // Reserve ids too, so a fallback cannot impersonate a different row.
+        for word in [title, value.as_str()] {
+            let owner = owners.entry(crate::assistants::names::typed_key(word)).or_insert(Some(value.as_str()));
+            if *owner != Some(value.as_str()) {
+                *owner = None;
+            }
+        }
+    }
+    for (&value, title) in &mut labels {
+        if owners.get(&crate::assistants::names::typed_key(title)) == Some(&None) {
+            *title = value;
+        }
+    }
+    labels
+}
+
 /// A selection has to survive both the saved seat and the launch parser unchanged.
 /// In particular, never turn a provider-supplied option into an ACP flag.
 pub(in crate::workspace) fn usable(id: &str) -> bool {
     !id.starts_with('-') && !id.contains(" -- ")
         && crate::assistants::names::line(id, "model", false).is_ok_and(|saved| saved == id)
+        && safe_for_menu(id)
 }
 
 pub(super) fn offered(agent: &str, model: &str) -> bool {
@@ -121,17 +163,17 @@ pub(super) fn offer(source: &Source<'_>, set: &str, query: &str) -> Offer {
     let set = set.trim();
     let typed = query.trim();
     let mut seen = std::collections::HashSet::new();
-    let kept = usable(set) && !source.listed.iter().any(|(value, _)| value == set);
+    let labels = titles(source.listed);
+    let kept = usable(set) && !labels.contains_key(set);
     let mut models: Vec<ModelRow> = Vec::with_capacity(source.listed.len() + 1);
     if kept {
         models.push(row_of(set, set, true));
     }
     for (value, name) in source.listed {
-        if !usable(value) || !seen.insert(value) {
+        if !labels.contains_key(value.as_str()) || !seen.insert(value) {
             continue;
         }
-        let title = if name.trim().is_empty() { value } else { name };
-        models.push(row_of(value, title, !set.is_empty() && value == set));
+        models.push(row_of(value, provider_title(value, name), !set.is_empty() && value == set));
     }
     let models = providers::grouped(models, source.name);
     // A long list draws its first rows and the model that is set (`model_search::capped`): the list says how many it left out, and what is typed finds them.
@@ -148,7 +190,7 @@ pub(super) fn offer(source: &Source<'_>, set: &str, query: &str) -> Offer {
                 let entry = if kept && row.value == set {
                     Entry::Kept { value: row.value.clone() }
                 } else {
-                    Entry::Listed { value: row.value.clone(), title: row.title.clone() }
+                    Entry::Listed { value: row.value.clone(), title: labels[row.value.as_str()].to_owned() }
                 };
                 rows.push(Row { heading: heading.take(), entry, lit: row.current });
             }
@@ -187,6 +229,45 @@ mod tests {
     }
 
     #[test]
+    fn aliases_are_distinct_before_and_after_filtering_and_catalogue_changes() {
+        let mut catalogue = listed(&[("west/r", "Rapid"), ("east/s", " rapid "), ("north/t", "west/r"), ("local", "Reader")]);
+        for _ in 0..2 {
+            let labels = titles(&catalogue);
+            assert_eq!(labels["local"], "Reader");
+            let filtered = offer(&source("service", &catalogue), "", "rapid");
+            assert!(values(&filtered).contains(&"west/r") && values(&filtered).contains(&"east/s"));
+            for id in ["west/r", "east/s", "north/t"] {
+                assert_eq!(labels[id], id);
+                let menu = offer(&source("service", &catalogue), id, id);
+                let at = menu.lit_at().unwrap();
+                assert_eq!(menu.pick(at).as_deref(), Some(id));
+                assert!(matches!(&menu.rows[at].entry, Entry::Listed { title, .. } if title == id));
+            }
+            catalogue.reverse();
+        }
+        catalogue.retain(|(id, _)| id == "west/r");
+        assert_eq!(titles(&catalogue)["west/r"], "Rapid");
+    }
+
+    #[test]
+    fn untrusted_labels_fall_back_to_the_id_and_unsafe_routes_cannot_be_retyped() {
+        let catalogue = listed(&[("plain", "left\u{202e}right"), ("next", "https://invalid.example"), ("https://invalid.example", "Other")]);
+        let labels = titles(&catalogue);
+        assert_eq!(labels["plain"], "plain");
+        assert_eq!(labels["next"], "next");
+        let bad = &catalogue[2].0;
+        assert!(!labels.contains_key(bad.as_str()));
+        assert!(offer(&source("service", &catalogue), bad, bad).rows.is_empty());
+        assert!(!offered("service", bad));
+        let reopened = offer(&source("service", &catalogue), bad, "");
+        assert!(reopened.lit_at().is_none());
+        assert!(reopened.position_of(Some(bad)).is_none());
+        let own = reopened.position_of(Some("")).unwrap();
+        assert_eq!(reopened.pick(own).as_deref(), Some(""));
+        assert_eq!(values(&reopened), ["", "plain", "next"]);
+    }
+
+    #[test]
     fn provider_options_must_round_trip_through_the_seat() {
         let options = listed(&[("local/v4", "A"), ("--mode", "B"), ("other\r--tools", "C"), (" alias ", "D")]);
         let card = source("service", &options);
@@ -216,11 +297,16 @@ mod tests {
     #[test]
     fn repeated_ids_have_one_keyboard_target_per_agent() {
         for agent in ["claude", "codex", "claude"] {
-            let models = listed(&[("", ""), ("x", agent), ("x", "duplicate"), ("y", agent)]);
+            let models = listed(&[("", ""), ("x", agent), ("x", "duplicate"), ("y", agent), ("z", "Distinct"), ("z", "again")]);
             let choices = offer(&source(agent, &models), "x", "");
-            assert_eq!(values(&choices), ["", "x", "y"]);
+            assert_eq!(values(&choices), ["", "x", "y", "z"]);
             assert_eq!(choices.rows.iter().filter(|row| row.lit).count(), 1);
-            assert!(matches!(&choices.rows[1].entry, Entry::Listed { title, .. } if title == agent));
+            // Shared display names now fall back to the distinct ids. The first title of a unique model still wins.
+            for row in &choices.rows {
+                if let Entry::Listed { value, title } = &row.entry {
+                    assert_eq!(title.as_str(), if value == "z" { "Distinct" } else { value.as_str() });
+                }
+            }
         }
     }
 

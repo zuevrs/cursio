@@ -1376,8 +1376,9 @@ impl Workspace {
         } else {
             // What the agent called it where a list says it, else the id as it was written.
             let listed = if key.is_empty() { Vec::new() } else { crate::small_jobs::listed(key) };
-            match listed.iter().find(|(value, _)| value == set) {
-                Some((_, name)) if !name.trim().is_empty() => (name.clone(), theme.text),
+            match models::titles(&listed).get(set) {
+                Some(name) => ((*name).to_owned(), theme.text),
+                None if !models::usable(set) => (tr!("Choose a model").to_string(), theme.warn),
                 None if !listed.is_empty() => (format!("{} · {set}", tr!("Not in its list")), theme.warn),
                 _ => (set.to_string(), theme.text),
             }
