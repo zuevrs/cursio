@@ -7,9 +7,10 @@
 
 use super::record::{Decision, Source};
 use crate::assistants::binding::{Binding, Ended};
-use crate::assistants::id::AssistantId;
+use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::record::Assistant;
 use crate::assistants::snapshot::Snapshot;
+use crate::chat_restart::fork_at::fingerprint;
 
 /// What may be done with the place a decision came from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,6 +133,34 @@ fn owner_of_task<'a>(assistants: &'a Snapshot, task: &str) -> Option<(&'a Assist
 // The extension map round-trips through old readers and through edit/undo.
 pub(super) const TURN: &str = "reply_fingerprints";
 
+// Undo history is bounded. Keep the original side and comparison key even
+// after the oldest wording is gone, without keeping another copy of the text.
+const ORIGINAL_KEY: &str = "turn_wording_hash";
+const USER_MESSAGE: &str = "turn_user_message";
+
+pub(crate) fn user_source(one: &Decision) -> bool {
+    let Ok(Some((prompt, _))) = fingerprints(one) else { return false };
+    if let Some(side) = one.other.get(USER_MESSAGE) {
+        return side.as_bool() == Some(true);
+    }
+    // Legacy decisions predate the explicit side.
+    let original = one.before.last().map_or(one.text.as_str(), |old| old.text.as_str());
+    fingerprint(original) == prompt
+}
+
+/// The chooser and the locked write must agree, including after another
+/// window corrects a suggestion while this window still shows its old words.
+pub(crate) fn recorded(book: &super::book::Book, owner: &AssistantId, project: &ProjectId, text: &str) -> Option<u64> {
+    let key = super::words::key(text);
+    let digest = fingerprint(&key);
+    book.of(owner, project).find(|one| {
+        super::words::key(&one.text) == key || (one.source.is_some() && (
+            one.other.get(ORIGINAL_KEY).and_then(serde_json::Value::as_str) == Some(digest.as_str())
+                || one.before.iter().any(|old| super::words::key(&old.text) == key)
+        ))
+    }).map(|one| one.revision)
+}
+
 pub(crate) fn save_reply(
     book: &mut super::book::Book,
     at: &super::scope::Anchor,
@@ -160,6 +189,10 @@ pub(crate) fn propose_reply(
     record_reply(book, at, words, from, now, prompt, reply, true)
 }
 
+fn valid_hash(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn record_reply(
     book: &mut super::book::Book,
     at: &super::scope::Anchor,
@@ -170,13 +203,13 @@ fn record_reply(
     reply: &str,
     pending: bool,
 ) -> Result<super::id::DecisionId, super::Fault> {
-    if ![prompt, reply].iter().all(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())) {
+    if from.task.is_some() || from.message.is_none() || !valid_hash(prompt) || !valid_hash(reply) {
         return Err(super::Fault::Scope("the original turn is unavailable"));
     }
     // A concurrent save must not attach this turn to a different decision.
-    let key = super::words::key(&super::words::clean(words)?);
-    if let Some(one) = book.of(at.assistant(), at.project()).find(|one| super::words::key(&one.text) == key) {
-        return Err(super::Fault::Stale { revision: one.revision });
+    let text = super::words::clean(words)?;
+    if let Some(revision) = recorded(book, at.assistant(), at.project(), &text) {
+        return Err(super::Fault::Stale { revision });
     }
     let id = if pending {
         book.put_forward(at, words, Some(from), now)?
@@ -185,12 +218,19 @@ fn record_reply(
     };
     let one = book.decisions.iter_mut().find(|one| one.id == id).ok_or(super::Fault::NoId)?;
     one.other.insert(TURN.into(), serde_json::Value::String(format!("{prompt}{reply}")));
+    one.other.insert(ORIGINAL_KEY.into(), serde_json::Value::String(fingerprint(&super::words::key(&text))));
+    one.other.insert(USER_MESSAGE.into(), serde_json::Value::Bool(fingerprint(&text) == prompt));
     Ok(id)
 }
 
 /// Missing means a legacy link. A damaged fingerprint must never downgrade to
 /// a positional jump.
 pub(crate) fn fingerprints(one: &Decision) -> Result<Option<(&str, &str)>, ()> {
+    match (one.other.get(ORIGINAL_KEY), one.other.get(USER_MESSAGE)) {
+        (None, None) => {}
+        (Some(key), Some(side)) if side.is_boolean() && key.as_str().is_some_and(valid_hash) && one.other.contains_key(TURN) => {}
+        _ => return Err(()),
+    }
     let Some(value) = one.other.get(TURN) else { return Ok(None) };
     let pair = value.as_str().ok_or(())?;
     if pair.len() != 128 || !pair.bytes().all(|b| b.is_ascii_hexdigit()) {

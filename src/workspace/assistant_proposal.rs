@@ -79,23 +79,15 @@ impl Turn {
     }
 }
 
-fn recorded(book: &Book, owner: &AssistantId, project: &ProjectId, text: &str) -> bool {
-    let key = words::key(text);
-    book.of(owner, project).any(|one| {
-        words::key(&one.text) == key || (one.source.is_some() && one.before.iter().any(|old| words::key(&old.text) == key))
-    })
-}
-
 fn unavailable(book: &Book, reviewed: &Reviewed, owner: &AssistantId, project: &ProjectId, text: &str) -> bool {
     reviewed.contains(owner.as_str(), project.as_str(), &fingerprint(&words::key(text)))
-        || recorded(book, owner, project, text)
+        || crate::assistant_memory::source::recorded(book, owner, project, text).is_some()
 }
 
 /// Only an exact match to the original message changes the source jump.
 /// The pair still has to resolve to a unique, authorized turn.
 pub(super) fn user_source(one: &crate::assistant_memory::record::Decision) -> bool {
-    let original = one.before.last().map_or(one.text.as_str(), |old| old.text.as_str());
-    matches!(crate::assistant_memory::source::fingerprints(one), Ok(Some((prompt, _))) if fingerprint(original) == prompt)
+    crate::assistant_memory::source::user_source(one)
 }
 
 impl Workspace {
@@ -265,9 +257,6 @@ impl Workspace {
                     && one.revision == revision && binding.part == Part::Talks && one.talks.agent == agent)
                 {
                     return Err(crate::assistant_memory::Fault::Scope(tr!("That assistant is not there any more")));
-                }
-                if recorded(book, who, &project_id, &text) {
-                    return Err(crate::assistant_memory::Fault::Stale { revision: book.revision() });
                 }
                 let from = Source {
                     host: String::new(), agent, thread: session, message: Some(message),

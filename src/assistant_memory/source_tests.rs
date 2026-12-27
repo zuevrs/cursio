@@ -159,3 +159,52 @@ fn a_linked_task_cannot_be_redirected_through_history_or_a_decision() {
     }
     assert!(matches!(way_of(&world.all, &world.mira, Some(&origin), ""), Way::Open { .. }));
 }
+
+#[test]
+fn replay_after_history_rollover_keeps_the_edited_offer_and_its_author() {
+    use super::source::{propose_reply, recorded, save_reply, user_source};
+    use crate::chat_restart::fork_at::fingerprint;
+
+    let world = people();
+    let at = world.anchor(&world.mira, &world.app);
+    let path = super::fixtures::place("turn-rollover");
+    let memory = super::fixtures::memory_at(&path);
+    let input = "Preserve row identifiers";
+    let answer = "Sort sections by priority";
+    let prompt = fingerprint(input);
+    let reply = fingerprint(answer);
+    let propose = |book: &mut super::book::Book, now| {
+        propose_reply(book, &at, input, source("audit"), now, &prompt, &reply)
+    };
+    let mut missing = source("audit");
+    missing.message = None;
+    assert!(memory.change(|book, now| propose_reply(book, &at, input, missing, now, &prompt, &reply)).is_err());
+    assert!(memory.read().all().is_empty());
+    let id = memory.change(propose).unwrap();
+    let first = memory.read().get(&id).unwrap().clone();
+    for seen in 1..=super::MOST_EARLIER as u64 + 1 {
+        memory.change(|book, now| book.edit(&at, &id, seen, &format!("Column group {seen}"), now)).unwrap();
+    }
+    let loaded = super::fixtures::memory_at(&path).read();
+    let shown = loaded.get(&id).unwrap();
+    assert!(shown.before.iter().all(|old| old.text != input));
+    assert!(user_source(shown));
+    let mut damaged = shown.clone();
+    damaged.other.remove(super::source::TURN);
+    assert!(super::source::fingerprints(&damaged).is_err());
+    assert!(!user_source(&damaged));
+    assert_eq!(shown.source, first.source);
+    assert_eq!(recorded(&loaded, &world.mira, &world.app, input), Some(shown.revision));
+    assert_eq!(recorded(&loaded, &world.ola, &world.app, input), None);
+    assert_eq!(recorded(&loaded, &world.mira, &world.other_app, input), None);
+    assert!(memory.change(propose).is_err());
+    assert!(memory.change(|book, now| save_reply(book, &at, " preserve  ROW identifiers ", source("elsewhere"), now, &prompt, &reply)).is_err());
+    assert!(memory.change(|book, now| book.accept(&at, &id, first.revision, now)).is_err());
+    assert_eq!(memory.read().all(), loaded.all());
+    let other = memory.change(|book, now| propose_reply(book, &at, answer, source("audit"), now, &prompt, &reply)).unwrap();
+    assert!(!user_source(memory.read().get(&other).unwrap()));
+    memory.change(|book, now| book.accept(&at, &id, shown.revision, now)).unwrap();
+    let current = memory.read();
+    assert!(current.get(&id).unwrap().is_accepted());
+    assert!(!current.get(&other).unwrap().is_accepted());
+}

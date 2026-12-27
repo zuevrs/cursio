@@ -457,6 +457,18 @@ fn offer_approval_checks_the_original_session_and_only_live_versions_reach_work(
     assert!(memory.change(propose).is_err());
     assert!(memory.read().context(&world.all, &first).items.is_empty());
     let shown = memory.read().get(&id).unwrap().clone();
+    assert!(approval::current_offer(&memory.read(), &at, &shown));
+    assert!(approval::available_origin(&world.all, &shown));
+    let mut edited = memory.read();
+    edited.edit(&at, &id, shown.revision, "Group traces by component", 22).unwrap();
+    assert!(!approval::current_offer(&edited, &at, &shown));
+    assert!(accept_offer(&mut edited, &at, &shown, &world.all, 23).is_err());
+    let refreshed = edited.get(&id).unwrap().clone();
+    assert!(!refreshed.is_accepted());
+    assert_eq!(refreshed.source, shown.source);
+    assert!(approval::current_offer(&edited, &at, &refreshed));
+    accept_offer(&mut edited, &at, &refreshed, &world.all, 24).unwrap();
+    assert!(edited.get(&id).unwrap().is_accepted());
     let wrong = world.anchor(&world.ola, &world.other_app);
     assert!(memory.change(|book, now| accept_offer(book, &wrong, &shown, &world.all, now)).is_err());
     let mut changed = shown.clone();
@@ -465,6 +477,7 @@ fn offer_approval_checks_the_original_session_and_only_live_versions_reach_work(
     let mut replaced = world.all.clone();
     replaced.bind(&world.mira, crate::assistants::agent::Part::Talks, &world.app,
         &crate::testkit::assistant_memory::on("alternate"), 12).unwrap();
+    assert!(!approval::available_origin(&replaced, &shown));
     assert!(memory.change(|book, now| accept_offer(book, &at, &shown, &replaced, now)).is_err());
     assert_eq!(memory.read().get(&id), Some(&shown));
     memory.change(|book, now| accept_offer(book, &at, &shown, &world.all, now)).unwrap();

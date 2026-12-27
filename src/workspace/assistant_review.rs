@@ -93,9 +93,7 @@ fn resolve_offer(book: &mut Book, snapshot: &crate::assistants::snapshot::Snapsh
     if matches!(action, Action::Accept(_)) {
         return accept_offer(book, at, one, snapshot, now);
     }
-    if !readable(book) || !offered(one) || &one.owner != at.assistant() || &one.project != at.project()
-        || book.get(&one.id) != Some(one) || one.revision >= u64::MAX - 1 || book.revision() >= u64::MAX - 1
-    {
+    if !approval::current_offer(book, at, one) {
         return Err(stale());
     }
     match action {
@@ -406,10 +404,14 @@ impl Workspace {
                 return;
             }
             Action::AskOffer(i) if card.offers.get(i).is_some() && card.selected.is_none() && !card.batch.confirming => {
-                card.asking = Some(Action::Offer(i));
-                self.review = Some(card);
-                cx.notify();
-                return;
+                let book = memory.inspect();
+                if approval::current_offer(&book, &at, &card.offers[i]) && card.same_topics(&book, &at) {
+                    card.asking = Some(Action::Offer(i));
+                    self.review = Some(card);
+                    cx.notify();
+                    return;
+                }
+                Err(())
             }
             Action::Accept(i) | Action::Reject(i) | Action::DelayOffer(i) | Action::Renew(i) | Action::FlagOffer(i) => {
                 memory.change(|book, now| {

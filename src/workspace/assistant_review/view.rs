@@ -103,6 +103,7 @@ impl Workspace {
         };
         let can_open = |one: &Decision| approval::linked(&owners.snapshot, one);
         let location = |one: &Decision| location(card, one, can_open(one));
+        let offer_location = |one: &Decision| format!("v{} · {}", one.revision, location(one));
         let facts = |row: &Candidate| facts_of(row, card, can_open(&row.note));
         let mut body = Vec::new();
         let mut foot = Vec::new();
@@ -113,7 +114,7 @@ impl Workspace {
         } else if let Some(Action::Offer(i)) = card.asking {
             let one = card.offers.get(i)?;
             body.push(Self::notes_line(tr!("Use this proposal for future work?").to_string(), theme.text));
-            body.push(Self::notes_line(location(one), theme.text_dim));
+            body.push(Self::notes_line(offer_location(one), theme.text_dim));
             body.push(decision_text(one));
             foot.push(button("back", tr!("Back"), false, Action::Back));
             if can_open(one) {
@@ -121,7 +122,11 @@ impl Workspace {
             }
             if flaggable(one) {
                 foot.push(button("reject", tr!("Reject"), false, Action::Reject(i)));
-                foot.push(button("accept", tr!("Accept"), true, Action::Accept(i)));
+                if approval::available_origin(&owners.snapshot, one) {
+                    foot.push(button("accept", tr!("Accept"), true, Action::Accept(i)));
+                } else {
+                    foot.push(button("reload", tr!("Reload"), true, Action::Reload));
+                }
             }
             if card.prefs.stale_offer(one, card.now) {
                 body.push(Self::notes_line(tr!("Stale proposal. Renewing keeps it pending.").to_string(), theme.warn));
@@ -229,7 +234,7 @@ impl Workspace {
             if offers.peek().is_some() {
                 body.push(Self::notes_line(tr!("Proposals").to_string(), theme.text));
                 for (i, one) in offers {
-                    body.push(Self::notes_line(location(one), theme.text_dim));
+                    body.push(Self::notes_line(offer_location(one), theme.text_dim));
                     body.push(decision_text(one));
                     if card.prefs.stale_offer(one, card.now) {
                         body.push(Self::notes_line(tr!("Stale proposal").to_string(), theme.warn));
