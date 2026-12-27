@@ -12068,8 +12068,10 @@ The work was not begun: {why}	Работа не начата: {why}
 {agent} is not an agent that Cursio knows	{agent} — не агент, известный Cursio
 That Thread is not open here	Этот Тред здесь не открыт
 The Thread that handed it over is not open here	Тред, который передал работу, здесь не открыт
-The agent ended before it said that the Thread was there	Агент завершился раньше, чем сообщил, что Тред создан
-The Thread did not say that it was there in time	Тред не сообщил вовремя, что он создан
+The task or its Worktree changed before the worker could start	Задача или её рабочее дерево изменились до начала работы
+The worker did not confirm the selected agent and model	Исполнитель не подтвердил выбранного агента и модель
+The worker opened a different folder	Исполнитель открыл другую папку
+This Thread is already in use	Этот Тред уже занят
 The window is closed	Окно закрыто
 The window did not say that the Thread was there	Окно не сообщило, что Тред создан
 The window did not say that the Thread was stopped	Окно не сообщило, что Тред остановлен
@@ -13484,7 +13486,7 @@ Piper requires macOS. Select System to use installed voices	Для Piper нуж�
 Can’t read memory topics. Reload before adding decisions.	Не удалось прочитать темы памяти. Обновите данные перед добавлением решений.
 Topic · {name}	Тема · {name}
 The topic changed. Review its decisions and try again.	Тема изменилась. Проверьте решения и повторите попытку.
-The worker did not receive the brief. Review the task before trying again.	Исполнитель не получил задание. Проверьте его перед повторной попыткой.
+The worker did not confirm the brief. Review the task before trying again.	Исполнитель не подтвердил получение задания. Проверьте его перед повторной попыткой.
 Checking sign-in…	Проверяем вход…
 Preview without saving	Прослушать без сохранения
 Preview interrupted. Check the audio output and try again	Прослушивание прервано. Проверьте устройство вывода звука и повторите попытку
