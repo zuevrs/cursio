@@ -4,12 +4,18 @@
 use super::*;
 use crate::screen::attended::{WindowChoice, spoken_text};
 
+#[path = "suggestion/block.rs"]
+mod block;
+
 // The model sees only the existing public button list and the spoken task.
 // Locate the keyboard receiver independently in both projections of this frame.
 // Never guess a field by index, move focus or replace existing text.
 fn receiver<'a>(tree: &'a Value, key: &str) -> Option<(&'a str, Target)> {
     let mut walk = vec![(tree, true)];
     let mut found = None;
+    // Focus can move between two identical empty fields while a button is
+    // being reviewed. Such a label cannot identify the original receiver.
+    let mut fields = std::collections::HashMap::new();
     while let Some((node, visible)) = walk.pop() {
         let map = node.as_object()?;
         if map.get("omitted").is_some_and(|v| v != 0)
@@ -19,7 +25,11 @@ fn receiver<'a>(tree: &'a Value, key: &str) -> Option<(&'a str, Target)> {
         if let Some(children) = map.get("children") {
             walk.extend(children.as_array()?.iter().map(|child| (child, visible)));
         }
-        if !matches!(node["role"].as_str(), Some("AXTextField" | "AXTextArea" | "Edit")) || node["focused"] != true { continue }
+        if !matches!(node["role"].as_str(), Some("AXTextField" | "AXTextArea" | "Edit")) { continue }
+        if let Some(name) = node["name"].as_str() {
+            *fields.entry(name.trim().to_lowercase()).or_insert(0usize) += 1;
+        }
+        if node["focused"] != true { continue }
         let name = node["name"].as_str()?;
         if found.is_some() || !visible || name.trim().is_empty() || name.len() > 96 || name.contains(char::is_control)
             || map.get("value").is_some_and(|v| v != "") { return None }
@@ -27,7 +37,7 @@ fn receiver<'a>(tree: &'a Value, key: &str) -> Option<(&'a str, Target)> {
         if id.trim() != id { return None }
         found = Some((id, Target::of(node)));
     }
-    found.filter(|(id, _)| !id.is_empty())
+    found.filter(|(id, target)| !id.is_empty() && fields.get(&target.name.trim().to_lowercase()) == Some(&1))
 }
 
 fn options(tree: &Value) -> Option<Vec<(&str, Target)>> {
@@ -109,7 +119,9 @@ impl Controller {
     ) -> Option<SpokenResult> {
         let mut used: Vec<Option<String>> = Vec::new();
         let trace = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
-        const MAX_STEPS: usize = 8;
+        let mut remaining = std::collections::VecDeque::<block::Proposal>::new();
+        let mut completes = false;
+        let mut origin = None;
         loop {
             let index = used.len();
             let stop = || Some(SpokenResult::NeedsTitle(index as u8));
@@ -120,6 +132,12 @@ impl Controller {
                 if desk.slate.pending.is_some() || desk.slate.ticket.is_some() { return None }
                 (live.id.clone(), live.window.clone(), live.generation.clone(), live.used.clone())
             };
+            let scope = (&lease_id, &window, &generation);
+            if let Some((lease, owner, build)) = &origin {
+                if scope != (lease, owner, build) { return None }
+            } else {
+                origin = Some((lease_id.clone(), window.clone(), generation.clone()));
+            }
             let preview = call(&json!({"op":"preview"}));
             if preview["isError"] != false { return stop() }
             let seen = {
@@ -159,7 +177,22 @@ impl Controller {
             if trace { println!("Window options {}", names.len()); }
             if names.is_empty() && field.is_none() { return stop() }
             // No lock over inference, user review or the adapter.
-            let Some((choice, last)) = advise(&used, &names) else { return stop() };
+            let choice = if let Some(next) = remaining.pop_front() {
+                let Some(action) = next.resolve(&targets, field.as_ref()) else { return stop() };
+                action
+            } else {
+                let Some((choice, last)) = advise(&used, &names) else { return stop() };
+                completes = last;
+                if let WindowChoice::Block(steps) = choice {
+                    let Some(queue) = block::bind(steps, words, &used, &targets, field.as_ref()) else { return stop() };
+                    remaining = queue;
+                    let Some(action) = remaining.pop_front()?.resolve(&targets, field.as_ref()) else { return stop() };
+                    action
+                } else {
+                    choice
+                }
+            };
+            let last = completes && remaining.is_empty();
             // Completion also belongs to this turn and this ordered observation.
             if choice == WindowChoice::Finish && last && index > 0 {
                 let mut desk = self.desk.locked();
@@ -168,7 +201,7 @@ impl Controller {
                 if desk.slate.pending.is_some() || desk.slate.ticket.is_some() || !unchanged(live) { return stop() }
                 return Some(SpokenResult::Pressed(index as u8))
             }
-            if index >= MAX_STEPS { return stop() }
+            if index >= WindowChoice::MAX_TURN { return stop() }
             let (target, entry, args, title) = match choice {
                 WindowChoice::Press(n) if (1..=targets.len()).contains(&n) => {
                     let (_, target) = targets.swap_remove(n - 1);
@@ -331,6 +364,10 @@ mod tests {
             changed[key] = value;
             assert!(receiver(&changed, "ref").is_none());
         }
+        let mut sibling = field.clone();
+        sibling["focused"] = false.into();
+        sibling["ref"] = "other".into();
+        assert!(receiver(&json!({"children":[field, sibling]}), "ref").is_none());
         for tree in [json!({"children":[field, field]}), json!({"children":[field],"truncated":true}),
             json!({"children":[field],"protected":true})] {
             assert!(receiver(&tree, "ref").is_none());
@@ -350,5 +387,65 @@ mod tests {
         assert_eq!(choices[0].1.name, "Autumn");
         assert!(options(&json!({"children":[button,button]})).is_none());
         assert!(options(&json!({"children":[button],"truncated":true})).is_none());
+    }
+}
+
+#[test]
+fn one_inference_still_requires_a_new_decision_after_every_verified_change() {
+    use crate::screen::attended::{fake::{Element, Fake}, rig::Rig};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use WindowChoice::{Block, Press};
+
+    let owner = "operator";
+    for interrupt in [true, false] {
+        let mut app = Fake::new("Palette");
+        let titles = ["Amber", "Quartz", "Spruce"];
+        for title in titles { app = app.with_element(Element::new("button", title)); }
+        let rig = Rig::over(app);
+        let grant = rig.grant(owner, Authority::Do);
+        let mark = crate::screen::attended_agent::mcp::mark_of(&grant.lease);
+        let weak = Arc::downgrade(&rig.controller);
+        let reviews = Arc::new(AtomicUsize::new(0));
+        let count = reviews.clone();
+        rig.controller.subscribe(move |event| {
+            if let Event::Approval { id, .. } = event {
+                let controller = weak.upgrade().unwrap();
+                if count.fetch_add(1, Ordering::SeqCst) == 1 && interrupt {
+                    controller.decline(owner, id).unwrap();
+                } else {
+                    controller.approve(owner, id).unwrap();
+                }
+            }
+        });
+        let mut previews = 0;
+        let result = rig.controller.follow_window_goal(owner, &mark, "Adjust the palette for printing",
+            Arc::new(AtomicBool::new(false)), Some(&mut |used, names| {
+                assert!(used.is_empty());
+                let steps = titles.iter().rev().map(|title| Press(names.iter().position(|name| name == *title).unwrap() + 1));
+                Some((Block(steps.collect()), true))
+            }), |args| {
+                if args["op"] == "preview" {
+                    previews += 1;
+                    assert_eq!(rig.look(owner, &grant)["ok"], true);
+                    return json!({"isError":false});
+                }
+                rig.controller.delegated_call(owner, args, || {
+                    let seen = rig.look(owner, &grant);
+                    let title = args["button"].as_str().unwrap();
+                    assert_eq!(rig.click(owner, &grant, &seen["frame"], title)["ok"], true);
+                    let data = json!({"ok":true,"evidence":{"next":"check_goal","result":{"status":"changed","effect":"disabled"}}});
+                    json!({"isError":false,"content":[{"type":"text","text":data.to_string()}]})
+                })
+            });
+        assert_eq!(reviews.load(Ordering::SeqCst), previews);
+        if interrupt {
+            assert_eq!(previews, 2);
+            assert_eq!(rig.fake.clicks(), ["spruce"]);
+            assert!(result.is_none());
+        } else {
+            assert_eq!(previews, 3);
+            assert_eq!(rig.fake.clicks(), ["spruce", "quartz", "amber"]);
+            assert_eq!(result, Some(SpokenResult::Pressed(3)));
+        }
     }
 }

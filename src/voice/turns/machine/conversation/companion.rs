@@ -268,7 +268,7 @@ pub(crate) fn suggest_step(port: u16, model: &str, task: &str, used: &[Option<St
 }
 
 fn suggestion_body(model: &str, task: &str, used: &[Option<String>], choices: &[String]) -> Option<String> {
-    if task.trim().is_empty() || choices.len() > 32 || used.len() > 8 { return None }
+    if task.trim().is_empty() || choices.len() > 32 || used.len() > WindowChoice::MAX_TURN { return None }
     let pressed: Vec<_> = used.iter().flatten().cloned().collect();
     for labels in [pressed.as_slice(), choices] {
         let mut distinct = std::collections::HashSet::new();
@@ -292,11 +292,35 @@ fn choice(raw: &str, count: usize, task: &str) -> Option<(WindowChoice, bool)> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields, untagged)]
     enum Choice {
+        Block { steps: Vec<Step>, last: bool },
         Button { button: usize, last: bool },
         Entry { type_text: String, last: bool },
     }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields, untagged)]
+    enum Step {
+        Press { button: usize },
+        Type { type_text: String },
+    }
     if !raw.starts_with('{') || raw.len() > 2048 { return None }
     match serde_json::from_str(raw).ok()? {
+        Choice::Block { steps, last } if (1..=WindowChoice::MAX_BLOCK).contains(&steps.len()) => {
+            let mut actions = Vec::with_capacity(steps.len());
+            let mut entered = false;
+            for step in steps {
+                let action = match step {
+                    Step::Press { button } if (1..=count).contains(&button) => WindowChoice::Press(button),
+                    Step::Type { type_text } if !entered && crate::screen::attended::spoken_text(task, &type_text) => {
+                        entered = true;
+                        WindowChoice::TypeText(type_text)
+                    }
+                    _ => return None,
+                };
+                if actions.contains(&action) { return None }
+                actions.push(action);
+            }
+            Some((WindowChoice::Block(actions), last))
+        }
         Choice::Button { button: 0, last: true } => Some((WindowChoice::Finish, true)),
         Choice::Button { button, last } if (1..=count).contains(&button) => Some((WindowChoice::Press(button), last)),
         Choice::Entry { type_text, last } if crate::screen::attended::spoken_text(task, &type_text) =>
@@ -322,6 +346,27 @@ fn each_proposal_needs_one_visible_choice_or_literal_spoken_text() {
     assert_eq!(parse(r#"{"last":true,"button":1}"#), Some((WindowChoice::Press(1), true)));
     assert_eq!(parse(r#"{"type_text":"Northern Lights","last":false}"#),
         Some((WindowChoice::TypeText("Northern Lights".to_owned()), false)));
+}
+
+#[test]
+fn a_block_is_validated_in_full_before_review() {
+    let parse = |s| choice(s, 5, "Add ‘Lumière’ to the collection");
+    assert_eq!(parse(r#"{"steps":[{"button":4},{"type_text":"Lumière"},{"button":2}],"last":false}"#),
+        Some((WindowChoice::Block(vec![WindowChoice::Press(4), WindowChoice::TypeText("Lumière".into()),
+            WindowChoice::Press(2)]), false)));
+    for raw in [
+        r#"{"steps":[],"last":true}"#,
+        r#"{"steps":[{"button":1},{"button":2},{"button":3},{"button":4}],"last":false}"#,
+        r#"{"steps":[{"button":1},{"button":0}],"last":true}"#,
+        r#"{"steps":[{"button":1},{"button":6}],"last":true}"#,
+        r#"{"steps":[{"button":1},{"button":1}],"last":true}"#,
+        r#"{"steps":[{"button":2,"button":3}],"last":true}"#,
+        r#"{"steps":[{"button":1,"type_text":"Add"}],"last":true}"#,
+        r#"{"steps":[{"type_text":"Add"},{"type_text":"to"}],"last":true}"#,
+        r#"{"steps":[{"button":1},{"type_text":"fabricated"}],"last":true}"#,
+        r#"{"steps":[{"button":1,"last":true}],"last":false}"#,
+        r#"{"steps":[{"button":1}],"last":true,"button":2}"#,
+    ] { assert!(parse(raw).is_none()); }
 }
 
 fn speak(reply: &str) -> Option<String> {

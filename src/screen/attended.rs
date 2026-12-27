@@ -254,7 +254,13 @@ pub(crate) use control::{DelegatedTurn, SpokenResult};
 pub(crate) enum WindowChoice {
     Press(usize),
     TypeText(String),
+    Block(Vec<WindowChoice>),
     Finish,
+}
+
+impl WindowChoice {
+    pub(crate) const MAX_BLOCK: usize = 3;
+    pub(crate) const MAX_TURN: usize = 8;
 }
 
 impl std::fmt::Debug for WindowChoice {
@@ -262,6 +268,7 @@ impl std::fmt::Debug for WindowChoice {
         match self {
             Self::Press(n) => f.debug_tuple("Press").field(n).finish(),
             Self::TypeText(_) => f.write_str("TypeText(..)"),
+            Self::Block(steps) => f.debug_tuple("Block").field(&steps.len()).finish(),
             Self::Finish => f.write_str("Finish"),
         }
     }
