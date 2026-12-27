@@ -106,8 +106,9 @@ impl Duplex {
                 Heard::Words(words) | Heard::Said(words) => {
                     self.latest = super::echo::independent(words, &self.reply).then_some(heard);
                 }
-                Heard::Failed(why) => return Some(MicEvent::Heard(input.id, Heard::Failed(why.clone()))),
-                Heard::Access(_) => return Some(MicEvent::Heard(input.id, Heard::Failed(String::new()))),
+                Heard::Failed(_) | Heard::Access(_) => {
+                    return Some(MicEvent::Heard(input.id, Heard::Failed(String::new())));
+                }
             }
         }
         if let Some(why) = input.ear.lost() {

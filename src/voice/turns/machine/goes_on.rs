@@ -122,7 +122,7 @@ impl Machine {
 
     // Only a call that already spoke back may continue through room tone. Preserve the initial
     // microphone check, and never let this exception follow a window grant or a pending task.
-    pub(super) fn between_answers(&self, cap: &Cap) -> bool {
+    fn between_answers(&self, cap: &Cap) -> bool {
         !self.attended && self.is_conversation() && self.sent.is_none() && self.held.is_none()
             && self.spoken.as_ref().is_some_and(|speech| !speech.sample)
             && cap.lent_from.is_none() && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none())
@@ -131,8 +131,8 @@ impl Machine {
     // A natural endpoint or a measured short burst followed by live
     // quiet can finish an answer. Missing levels never prove a pause.
     pub(super) fn settled_answer(&self, cap: &Cap, text: &str, now: Instant) -> bool {
-        if !self.between_answers(cap) || cap.lent_moved || cap.heard_without_tool || cap.crossed_handoff
-            || cap.held || !cap.before.is_empty() || self.playback_copy(cap.id, text, now)
+        if cap.held || cap.lent_moved || cap.heard_without_tool || cap.crossed_handoff
+            || !cap.before.is_empty() || !self.between_answers(cap)
         {
             return false;
         }
@@ -140,10 +140,12 @@ impl Machine {
         let short = sound.first.zip(sound.seen).is_some_and(|(first, last)| {
             last.saturating_duration_since(first) <= self.cfg.timing.end_of_speech
         });
-        if cap.over {
-            return sound.first.is_none() || short;
-        }
-        short && sound.talking.has_levels(now) && !sound.talking.speaking(now)
+        let settled = if cap.over {
+            sound.first.is_none() || short
+        } else {
+            short && sound.talking.has_levels(now) && !sound.talking.speaking(now)
+        };
+        settled && !self.playback_copy(cap.id, text, now)
     }
 
     /// Whether the end of what was said is not to be taken now, because a person is speaking: their sound is in the levels, and the last words are not so old that the sound is more likely to be no

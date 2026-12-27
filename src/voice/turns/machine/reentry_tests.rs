@@ -194,7 +194,12 @@ fn changing_inputs_retires_old_levels_without_rebuilding_speakers_mid_reply() {
     m.step(Input::Tick, next);
     assert!(m.open_capture().is_some());
     reply(&mut m, next);
-    assert_ne!(m.watching().unwrap(), watch);
+    let fresh = m.watching().unwrap();
+    assert_ne!(fresh, watch);
+    assert_eq!(m.step(Input::MicTaken(true), next), vec![Effect::Unwatch(fresh)]);
+    assert!(m.step(Input::MicTaken(false), next).is_empty());
+    assert!(m.step(Input::Interruption(fresh), next).is_empty());
+    assert_eq!(m.phase(), Phase::Speaking);
 }
 
 #[test]
