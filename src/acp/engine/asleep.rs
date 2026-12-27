@@ -478,6 +478,48 @@ mod transport_tests {
     }
 
     #[test]
+    fn a_rejected_load_cannot_release_input_while_waiting_for_its_replacement() {
+        let mut talk = Talk::new(Options { resume: Some("atlas".into()), ..chatty() });
+        up_with(&mut talk, json!({"loadSession":true}));
+        let old = last_id(&talk);
+        talk.says(chat::Input::Say { text: "measure".into(), files: Vec::new() });
+        talk.hears(json!({"jsonrpc":"2.0","id":old,"error":{"code":-32600,"message":"session is in use"}}));
+        assert!(talk.engine.retry_at.is_some());
+        talk.hears(json!({"jsonrpc":"2.0","id":old,"result":{}}));
+        talk.hears(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"session not found"}}));
+        assert!(prompts_sent(&talk).is_empty());
+        assert_eq!(talk.engine.queued_words(), ["measure"]);
+        talk.later(HELD_RETRY_AFTER);
+        talk.ev(Ev::Tick);
+        let fresh = last_id(&talk);
+        assert_ne!(old, fresh);
+        assert_eq!(talk.sent.last().unwrap()["params"]["sessionId"], "atlas");
+        talk.hears(json!({"jsonrpc":"2.0","id":old,"result":{"sessionId":"other"}}));
+        assert!(prompts_sent(&talk).is_empty());
+        talk.hears(json!({"jsonrpc":"2.0","id":fresh,"result":{}}));
+        talk.settle();
+        assert_eq!(prompts_sent(&talk), ["measure"]);
+        assert_eq!(talk.sent.last().unwrap()["params"]["sessionId"], "atlas");
+        assert!(!talk.sent_methods().iter().any(|method| method == "session/new"));
+    }
+
+    #[test]
+    fn missing_session_cannot_be_retried_by_a_duplicate_error() {
+        let mut talk = Talk::new(Options { resume: Some("absent".into()), ..chatty() });
+        up_with(&mut talk, json!({"loadSession":true}));
+        let load = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":load,"error":{"code":-32602,"message":"session not found"}}));
+        assert!(talk.engine.stays);
+        let sent = talk.sent.len();
+        talk.hears(json!({"jsonrpc":"2.0","id":load,"error":{"code":-32600,"message":"locked by another process"}}));
+        talk.later(HELD_RETRY_AFTER);
+        talk.ev(Ev::Tick);
+        assert_eq!(talk.sent.len(), sent);
+        assert!(talk.engine.stays);
+        assert!(talk.engine.retry_at.is_none());
+    }
+
+    #[test]
     fn late_replay_cannot_take_the_first_chunk_of_a_fresh_send() {
         let mut back = Talk::new(Options { resume: Some("s1".into()), ..chatty() });
         up_with(&mut back, json!({"loadSession":true}));
@@ -493,6 +535,10 @@ mod transport_tests {
         assert!(prompts_sent(&back).is_empty());
         back.heard();
         send(&mut back, "resume work");
+        for id in [load, u64::MAX] {
+            back.hears(json!({"jsonrpc":"2.0","id":id,"result":{"turnId":"previous"}}));
+            assert!(back.engine.agent_turn_id.is_none());
+        }
         let mut thought = chunk("previous", "late thought");
         thought["sessionUpdate"] = json!("agent_thought_chunk");
         back.update(thought);

@@ -179,6 +179,11 @@ impl Engine {
             }
             return;
         }
+        // The rejected request still names the phase until the retry timer
+        // issues a new id. It no longer owns a reply, including a null-id error.
+        if self.stays || self.retry_at.is_some() {
+            return;
+        }
         match (self.phase, result) {
             (Phase::Init(mine), Ok(result)) if mine == id => self.initialized(result, out),
             (Phase::Init(mine), Err(failure)) if mine == id => {
@@ -192,11 +197,8 @@ impl Engine {
             (Phase::Session(mine), Err(failure)) if mine == id && self.swap.is_some() => self.swap_not_opened(failure, out),
             (Phase::Session(mine), Err(failure)) if mine == id => self.session_failed(failure, out),
             (Phase::Turn(mine), result) if mine == id => self.turn_over(result, out),
-            (Phase::Turn(_), Ok(result)) => {
-                if let Some(turn_id) = text(&result, "turnId").map(str::trim).filter(|s| !s.is_empty()) {
-                    self.agent_turn_id = Some(turn_id.to_string());
-                }
-            }
+            // Only a tracked steer (above) or a session update can identify
+            // the active turn. Late load and prompt replies belong to neither.
             _ => {}
         }
     }
