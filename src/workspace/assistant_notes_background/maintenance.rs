@@ -119,12 +119,12 @@ mod tests {
         let one = view.get(&key).unwrap();
         assert!(!prefs.stale_offer(one, end - 1));
         assert!(prefs.stale_offer(one, end));
-        memory.change(|book, _| resolve_offer(book, &at, one, Action::Renew(0), &prefs, &path, end)).unwrap();
-        assert!(memory.change(|book, _| resolve_offer(book, &at, one, Action::Accept(0), &prefs, &path, end)).is_err());
+        memory.change(|book, _| resolve_offer(book, &snapshot, &at, one, Action::Renew(0), &prefs, &path, end)).unwrap();
+        assert!(memory.change(|book, _| resolve_offer(book, &snapshot, &at, one, Action::Accept(0), &prefs, &path, end)).is_err());
         let next = memory.read();
         let fresh = next.get(&key).unwrap();
         assert!(offered(fresh) && !prefs.stale_offer(fresh, end));
-        memory.change(|book, _| resolve_offer(book, &at, fresh, Action::Reject(0), &prefs, &path, end)).unwrap();
+        memory.change(|book, _| resolve_offer(book, &snapshot, &at, fresh, Action::Reject(0), &prefs, &path, end)).unwrap();
         assert!(memory.read().get(&key).is_none());
     }
 }
