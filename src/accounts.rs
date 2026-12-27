@@ -162,7 +162,7 @@ impl QuotaStatus {
     /// Infers a quota / rate-limit status change from an agent error or status message.
     pub fn from_error_message(message: &str, now: i64) -> Option<QuotaStatus> {
         // A limit of one model (`You've hit your Opus limit`) is not the account's: the other models of it work, and it is not written off for all of them.
-        if model_limit_of(message).is_some() {
+        if login_failure::expired(message) || model_limit_of(message).is_some() {
             return None;
         }
         if is_rate_limit_error(message) {
@@ -635,6 +635,16 @@ struct StoredProfile {
     exhausted_at: Option<i64>,
 }
 
+impl StoredProfile {
+    // A cached reading can precede a refusal in the same clock tick.
+    // Only a strictly newer reading can lift a live refusal.
+    fn accepts_reading(&self, seen_at: i64, now: i64) -> bool {
+        let Some(kept) = self.updated_at else { return true };
+        let current = self.status.effective_since(self.exhausted_at.or(self.updated_at), now);
+        limits::told_no_earlier(seen_at, kept, now) && (seen_at != kept || !current.is_exhausted(now))
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct ProductStore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -925,11 +935,10 @@ fn build_profile(base: &Path, store: &Store, product: Product, profile: &str, no
     let active = ps.and_then(|p| p.active.as_deref()) == Some(profile);
     let stored = ps.and_then(|p| p.profiles.get(profile));
     let dir = profile_dir_in(base, product, profile);
-    let probed = probe_profile_limits(&dir, product, now);
+    let present = require_folder(base, product, profile).is_ok();
+    let probed = present.then(|| probe_profile_limits(&dir, product, now)).flatten();
 
-    // The reading in the folder stands where it was told no earlier than what the store kept, by the clock now: a time that no clock could have told yet (the clock stepped back since one of them was written) is
-    // not the later one (`limits::told_no_earlier`), as it is not for the feed, so that a limit or a reading that the old clock stamped does not keep out what the clock tells next.
-    let folder_is_later = |told: &Limits| stored.is_none_or(|s| s.updated_at.is_none_or(|kept| limits::told_no_earlier(told.seen_at, kept, now)));
+    let folder_is_later = |told: &Limits| stored.is_none_or(|s| s.accepts_reading(told.seen_at, now));
     let (five_hour, week, month, status, seen_at) = match (stored, probed) {
         (_, Some(p)) if folder_is_later(&p) => (p.five_hour, p.week, p.month, QuotaStatus::from_limits(&p, now), p.seen_at),
         (Some(s), _) => {
@@ -949,7 +958,7 @@ fn build_profile(base: &Path, store: &Store, product: Product, profile: &str, no
             let (week, month) = kept_long_window(seven, now);
             (five, week, month, status, s.updated_at.unwrap_or(now))
         }
-        (None, _) => (None, None, None, probe_profile_error(&dir, now).unwrap_or(QuotaStatus::Ok), now),
+        (None, _) => (None, None, None, present.then(|| probe_profile_error(&dir, now)).flatten().unwrap_or_default(), now),
     };
 
     let pct_of = |w: Option<Window>| -> Option<u8> {
@@ -1303,7 +1312,11 @@ pub(crate) fn profile_matches(base: &Path, product: Product, folder: Option<&Pat
         return false;
     }
     let selected = folder.and_then(|folder| project_account_of(base, &store, product, folder)).or_else(|| settings.active.clone());
-    selected.map(|name| profile_dir_in(base, product, &name)).as_deref() == expected
+    match selected {
+        Some(name) => expected.is_some_and(|path| profile_dir_in(base, product, &name) == path)
+            && require_folder(base, product, &name).is_ok(),
+        None => expected.is_none(),
+    }
 }
 
 /// `active_env_for_in` in `accounts_dir()`.
@@ -1325,6 +1338,9 @@ pub fn project_account_in(base: &Path, product: Product, folder: &Path) -> Optio
 /// its other models.
 pub fn note_limit_of_project_in(base: &Path, product: Product, folder: Option<&Path>, ran_on: Option<&str>, error_message: &str, now: i64) -> Option<(String, Option<String>)> {
     env_var(product)?;
+    if login_failure::expired(error_message) {
+        return None;
+    }
     let account = project_account_in(base, product, folder?)?;
     if ran_on != Some(account.as_str()) {
         return None;
@@ -1512,7 +1528,7 @@ fn rotate_for_limit(
     now: i64,
     automatic: bool,
 ) -> Result<Option<AccountProfile>, String> {
-    if env_var(product).is_none() {
+    if env_var(product).is_none() || error_message.is_some_and(login_failure::expired) {
         return Ok(None);
     }
     // An invalid name cannot request a switch, even when the store is unavailable.
@@ -1560,11 +1576,8 @@ fn rotate_for_limit(
         .collect();
     // The account that the limit was met on has just been written off, so it is never the one moved to; the rest are tried as the page says they are (`tried`).
     let from = infos.iter().position(|p| p.profile == target);
-    let candidates = tried::Tried::after(&infos, from, now);
-    let next_name = candidates.ready.iter().chain(&candidates.close)
-        .map(|&at| &infos[at].profile)
-        .find(|name| require_folder(base, product, name).is_ok())
-        .cloned();
+    let next_name = tried::Tried::after(&infos, from, now).available(base, product, &infos)
+        .map(|at| infos[at].profile.clone());
 
     if let Some(ref next) = next_name {
         let ps = store.products.entry(slug.to_string()).or_default();
@@ -1759,7 +1772,7 @@ fn limit_of_account_left(base: &Path, product: Product, ran: &ProfileInfo, in_us
             not_saved = Some(why);
         }
     }
-    let next_profile = in_use.cloned().filter(|in_use| !in_use.status.is_exhausted(now));
+    let next_profile = in_use.filter(|p| !p.status.is_exhausted(now) && require_folder(base, product, &p.profile).is_ok()).cloned();
     let handoff_env = next_profile.as_ref().map(|p| (p.env_var.clone(), p.dir.clone()));
     RateLimitOutcome { product: product_slug(product).to_string(), exhausted_profile: ran.profile.clone(), next_profile, auto_rotated: false, handoff_env, not_saved }
 }
@@ -1769,7 +1782,7 @@ fn limit_of_account_left(base: &Path, product: Product, ran: &ProfileInfo, in_us
 /// the rotation is on the agent moves to it. The login that met the limit is `default`, as the note of a limit that no account could be found for has it.
 fn limit_of_own_login(base: &Path, product: Product, profiles: &[ProfileInfo], should_rotate: bool, now: i64) -> RateLimitOutcome {
     let mut not_saved = None;
-    let next_profile = match tried::Tried::after(profiles, None, now).next() {
+    let next_profile = match tried::Tried::after(profiles, None, now).available(base, product, profiles) {
         Some(at) if should_rotate => match switch_existing(base, product, &profiles[at].profile, now, Switch::Automatic(None)) {
             Ok(info) => Some(info),
             Err(why) => {
@@ -1822,7 +1835,8 @@ fn next_available_for_profiles(profiles: &[ProfileInfo], now: i64) -> Option<Str
 /// active profile last). Profiles with `QuotaStatus::Ok` are preferred over `QuotaStatus::Warning`;
 /// profiles that are `QuotaStatus::Exhausted` at `now` are skipped.
 pub fn next_available_profile_in(base: &Path, product: Product, now: i64) -> Option<String> {
-    let profiles = list_in(base, Some(product), now);
+    let mut profiles = list_in(base, Some(product), now);
+    profiles.retain(|p| require_folder(base, product, &p.profile).is_ok());
     next_available_for_profiles(&profiles, now)
 }
 
@@ -1841,11 +1855,11 @@ pub fn another_ready_profile_in(base: &Path, product: Product, now: i64) -> Opti
     }
     // The one the page marks as next in line (`standing`): the same answer, from the same place.
     let in_use = profiles.iter().position(|p| p.active);
-    if let Some(next) = tried::Tried::after(&profiles, in_use, now).next() {
+    if let Some(next) = tried::Tried::after(&profiles, in_use, now).available(base, product, &profiles) {
         return Some(profiles[next].clone());
     }
     if profiles.iter().any(|p| p.status.is_exhausted(now))
-        && let Some(active) = profiles.iter().find(|p| p.active && !p.status.is_exhausted(now))
+        && let Some(active) = profiles.iter().find(|p| p.active && !p.status.is_exhausted(now) && require_folder(base, product, &p.profile).is_ok())
     {
         return Some(active.clone());
     }

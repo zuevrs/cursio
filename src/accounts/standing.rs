@@ -41,9 +41,17 @@ pub struct Standing {
 /// the one in use first, then the ready ones in the order the rotation tries them, then those close to their limit, then those that are out (their windows reset in time, and then they are ready again:
 /// `QuotaStatus::effective`).
 pub(crate) fn placed(profiles: &[ProfileInfo], now: i64, put: bool) -> Vec<(usize, Place, Option<Skip>)> {
+    place_with(profiles, now, put, Tried::next)
+}
+
+pub(crate) fn placed_in(base: &Path, product: Product, profiles: &[ProfileInfo], now: i64, put: bool) -> Vec<(usize, Place, Option<Skip>)> {
+    place_with(profiles, now, put, |tried| tried.available(base, product, profiles))
+}
+
+fn place_with(profiles: &[ProfileInfo], now: i64, put: bool, choose: impl FnOnce(&Tried) -> Option<usize>) -> Vec<(usize, Place, Option<Skip>)> {
     let in_use = profiles.iter().position(|profile| profile.active);
     let tried = Tried::after(profiles, in_use, now);
-    let next = tried.next();
+    let next = choose(&tried);
     let order: Vec<usize> = if put {
         (0..profiles.len()).collect()
     } else {
@@ -53,7 +61,8 @@ pub(crate) fn placed(profiles: &[ProfileInfo], now: i64, put: bool) -> Vec<(usiz
         .into_iter()
         .map(|at| {
             let place = if Some(at) == in_use { Place::InUse } else if Some(at) == next { Place::Next } else { Place::Later };
-            (at, place, tried.skip_of(at, profiles, now))
+            let skip = if place == Place::Next { None } else { tried.skip_of(at, profiles, now) };
+            (at, place, skip)
         })
         .collect()
 }
@@ -74,7 +83,7 @@ pub fn standings_in(base: &Path, product: Product, now: i64, offset: i64) -> Vec
         profile_names_in(base, &store, product).iter().map(|name| build_profile(base, &store, product, name, now)).collect();
     let infos: Vec<ProfileInfo> = built.iter().map(|(info, _)| info.clone()).collect();
     let put = store.products.get(product_slug(product)).is_some_and(|ps| !ps.order.is_empty());
-    placed(&infos, now, put)
+    placed_in(base, product, &infos, now, put)
         .into_iter()
         .map(|(at, place, skip)| {
             let (info, told) = &built[at];

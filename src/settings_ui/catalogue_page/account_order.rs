@@ -40,7 +40,7 @@ impl SettingsView {
         -> Vec<(usize, accounts::standing::Place, Option<accounts::tried::Skip>)>
     {
         let custom = accounts::order::is_ordered_in(&self.catalogue.accounts.base, product);
-        accounts::standing::placed(infos, now, custom)
+        accounts::standing::placed_in(&self.catalogue.accounts.base, product, infos, now, custom)
     }
 
     fn accounts_shown(&self, product: Product, infos: &[accounts::ProfileInfo]) -> Vec<String> {

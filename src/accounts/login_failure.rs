@@ -2,7 +2,12 @@
 pub(crate) fn expired(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     let mut words = lower.split(|ch: char| !ch.is_alphanumeric() && ch != '_');
-    words.any(lower_code) || [
+    // A provider can refuse refresh after a change of identity without a
+    // machine code. A retry alone, or a request to choose a login, is insufficient.
+    let rejected_refresh = lower.contains("access token") && lower.contains("refresh")
+        && (lower.contains("another account") || lower.contains("different account"))
+        && lower.contains("sign in again");
+    words.any(lower_code) || rejected_refresh || [
         "access token has expired",
         "access token expired",
         "oauth token expired",
@@ -67,6 +72,15 @@ pub(super) fn quota_exhausted(lower: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refresh_for_a_displaced_identity_stops_retries() {
+        let refusal = "Access token refresh refused after switching to a different account. Sign in again.";
+        assert!(expired(refusal));
+        assert!(!incidental_auth(&format!("HTTP 429: {refusal}")));
+        assert!(!expired("Access token refresh timed out while opening a different account"));
+        assert!(!expired("Sign in again with another account"));
+    }
 
     #[test]
     fn a_failed_connection_does_not_spend_the_working_accounts_quota() {

@@ -10,6 +10,8 @@ fn link_words(profile: &str, dir: &Path) -> String {
 pub(super) fn account_folder(profile: &str, dir: &Path) -> Result<bool, String> {
     match std::fs::symlink_metadata(dir) {
         Ok(meta) if meta.file_type().is_symlink() => Err(link_words(profile, dir)),
+        #[cfg(windows)]
+        Ok(meta) if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 => Err(link_words(profile, dir)),
         Ok(meta) if meta.is_dir() => Ok(true),
         Ok(_) => Err(format!("{} is a file, not a folder, so it is left alone", dir.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -80,6 +82,81 @@ mod tests {
     use crate::atomic_file::kit;
 
     #[test]
+    fn a_restart_rechecks_the_selection_and_the_folder_before_accepting_a_login() {
+        let base = kit::folder("login-restart-selection");
+        let product = Product::Codex;
+        let now = 1_848_297_101;
+        let first = add_in(&base, product, "birch", now).unwrap();
+        let other = add_in(&base, product, "maple", now).unwrap();
+        let separate = add_in(&base, Product::Claude, "birch", now).unwrap();
+        let current = |path: &Path| profile_matches(&base, product, None, Some(path));
+        assert!(current(&first.dir));
+        use_profile_in(&base, product, "maple", now).unwrap();
+        assert!(!current(&first.dir));
+        assert!(!current(&separate.dir));
+        assert!(current(&other.dir));
+        let away = base.join("parked");
+        std::fs::rename(&other.dir, &away).unwrap();
+        assert!(!current(&other.dir));
+        assert!(!profile_matches(&base, product, None, None));
+        assert!(profile_matches(&base, Product::Claude, None, Some(&separate.dir)));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&away, &other.dir).unwrap();
+            assert!(!current(&other.dir));
+            std::fs::remove_file(&other.dir).unwrap();
+        }
+        std::fs::rename(&away, &other.dir).unwrap();
+        assert!(current(&other.dir));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_delayed_availability_read_cannot_reopen_a_refused_offer_in_the_same_tick() {
+        let base = kit::folder("login-limits-tie");
+        let product = Product::Claude;
+        let now = 1_847_321_087;
+        add_in(&base, product, "elm", now).unwrap();
+        let next = add_in(&base, product, "pine", now).unwrap();
+        let file = next.dir.join("claude-limits.json");
+        let tell = |when| {
+            let reading = serde_json::json!({
+                "rate_limits": { "five_hour": { "used_percentage": 31.0, "resets_at": now + 900 } },
+                "seen_at": when
+            });
+            std::fs::write(&file, reading.to_string()).unwrap();
+        };
+        tell(now);
+        assert!(another_ready_profile_in(&base, product, now).is_some());
+        set_status_in(&base, product, "pine", QuotaStatus::Exhausted { reset_at: Some(now + 83) }, now).unwrap();
+        assert!(switch_to_offered_in(&base, product, None, "pine", now).is_err());
+        assert!(another_ready_profile_in(&base, product, now + 2).is_none());
+        tell(now + 3);
+        assert_eq!(switch_to_offered_in(&base, product, None, "pine", now + 3).unwrap().dir, next.dir);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn refresh_failure_does_not_spend_a_project_or_rotate_a_login() {
+        let base = kit::folder("refresh-project");
+        let product = Product::Claude;
+        let now = 1_849_234_191;
+        let project = base.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        add_in(&base, product, "river", now).unwrap();
+        add_in(&base, product, "brook", now).unwrap();
+        use_for_project_in(&base, product, &project, Some("brook")).unwrap();
+        let failure = "refresh_token_reused (HTTP 429, quota warning)";
+        assert_eq!(QuotaStatus::from_error_message(failure, now), None);
+        assert!(note_limit_of_project_in(&base, product, Some(&project), Some("brook"), failure, now).is_none());
+        assert!(rotate_on_limit_with_error_in(&base, product, "river", Some(failure), now).unwrap().is_none());
+        assert!(list_in(&base, Some(product), now).iter().all(|p| p.status == QuotaStatus::Ok));
+        assert_eq!(active_profile_in(&base, product, now).unwrap().profile, "river");
+        assert!(rotate_on_limit_with_error_in(&base, product, "river", Some("HTTP 429"), now + 1).unwrap().is_some());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn a_missing_offer_stays_missing_until_restored_and_a_late_result_cannot_register_it() {
         let base = kit::folder("offer-disappears");
         let product = Product::Claude;
@@ -91,6 +168,8 @@ mod tests {
         std::fs::rename(&other.dir, &away).unwrap();
         let switch = || switch_to_offered_in(&base, product, None, "west", now);
         assert!(switch().is_err());
+        assert!(another_ready_profile_in(&base, product, now).is_none());
+        assert!(!standing::standings_in(&base, product, now, 0).iter().any(|row| row.place == standing::Place::Next));
         assert!(use_profile_in(&base, product, "west", now).is_err());
         assert!(!other.dir.exists());
         assert_eq!(active_profile_in(&base, product, now).unwrap().profile, "north");

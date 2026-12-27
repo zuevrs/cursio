@@ -49,6 +49,13 @@ impl Tried {
         sorted
     }
 
+    /// A stored name can outlive its directory. Keep it visible for repair,
+    /// but never hand it to a new process or let it hide a working fallback.
+    pub(crate) fn available(&self, base: &Path, product: Product, profiles: &[ProfileInfo]) -> Option<usize> {
+        self.ready.iter().chain(&self.close).copied()
+            .find(|&at| require_folder(base, product, &profiles[at].profile).is_ok())
+    }
+
     /// The account the rotation moves to: the first that is ready, or failing that the first that is close to its limit; never one that is out.
     pub(crate) fn next(&self) -> Option<usize> {
         self.ready.first().or_else(|| self.close.first()).copied()
