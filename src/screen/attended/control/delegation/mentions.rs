@@ -126,7 +126,14 @@ fn targets(body: &str) -> Option<Vec<Target>> {
         let tail = tail.trim_start();
         let comma = tail.strip_prefix(',');
         let tail = comma.unwrap_or(tail).trim_start();
-        rest = after_link(tail).or_else(|| comma.map(|_| tail))?;
+        // Dictation can punctuate a pause after an explicit connector.
+        // A dash alone never creates an action or splits a title. Keep it
+        // in the original body for the overlapping label check.
+        rest = if let Some(after) = after_link(tail) {
+            after.strip_prefix(['—', '–']).and_then(|s| s.strip_prefix(' ')).map(str::trim_start).unwrap_or(after)
+        } else {
+            comma.map(|_| tail)?
+        };
         let word = rest.split_whitespace().next()?;
         if action(word) { rest = rest[word.len()..].trim_start() }
         if rest.is_empty() { return None }
@@ -136,10 +143,17 @@ fn targets(body: &str) -> Option<Vec<Target>> {
 
 impl Mentions {
     pub(super) fn from_request(line: &str) -> Option<Self> {
+        // Never put screen titles or any part of the utterance in the probe.
+        let refused = |stage: &'static str| {
+            if std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some() {
+                println!("Window parse {stage}");
+            }
+            None
+        };
         if line.len() > 512 || line.contains(char::is_control) { return None }
-        let text = line.trim().to_lowercase();
+        let text = line.trim().to_lowercase().replace(['\u{a0}', '\u{202f}'], " ");
         let text = text.trim_end_matches(['.', '!']);
-        let request = request_body(text)?;
+        let Some(request) = request_body(text) else { return refused("boundary") };
         let mut full = text.split(|c: char| !c.is_alphanumeric());
         // Never allow a negative, a choice, an explanation or conditional
         // instructions to become an order by dropping the surrounding words.
@@ -148,7 +162,7 @@ impl Mentions {
             "unless" | "if" | "either" | "except" | "without" | "instead" | "before" | "how" | "whether" |
             "не" | "нет" | "ни" | "ли" | "либо" | "или" | "если" | "кроме" | "вместо" | "никогда" | "как" |
             "отмена" | "отмени" | "стоп" | "без" | "пропусти" | "нельзя" | "объясни" | "почему"
-        )) { return None }
+        )) { return refused("condition") }
         let mut rest = request;
         loop {
             let word = rest.split([' ', ',']).next()?;
@@ -158,12 +172,14 @@ impl Mentions {
                 "please" | "first" | "in" | "on" | "the" | "this" | "that" | "window" | "selected" |
                 "shared" | "current" | "active" | "here" | "now" | "пожалуйста" | "сначала" | "теперь" | "в" | "на" |
                 "окне" | "этом" | "текущем" | "открытом" | "выбранном" | "здесь" | "сейчас"
-            ) { return None }
+            ) { return refused("intent") }
             rest = rest.strip_prefix(',').unwrap_or(rest).trim_start();
         }
-        let body = rest.strip_prefix(' ')?.trim_start();
+        let Some(after) = rest.strip_prefix(' ') else { return refused("separator") };
+        let body = after.trim_start();
         let offset = request.len() - body.len();
-        Some(Self { body: text[offset..].to_owned(), titles: targets(body)?, first: 0 })
+        let Some(titles) = targets(body) else { return refused("targets") };
+        Some(Self { body: text[offset..].to_owned(), titles, first: 0 })
     }
 
     // Only the next whole title is eligible. A shorter control on a new
@@ -174,6 +190,9 @@ impl Mentions {
         let mut found = false;
         for label in labels {
             let name = label.to_lowercase();
+            // A distinct label with the same spacing after transcription
+            // is not evidence that the speaker meant the plain version.
+            if name.contains(['\u{a0}', '\u{202f}']) && name.replace(['\u{a0}', '\u{202f}'], " ") == next.name { return None }
             if name == next.name {
                 if found { return None }
                 found = true;
@@ -230,6 +249,31 @@ mod tests {
         for s in ["Pick Arthur", "Choose Art-Blue", "Pick Salt then Art"] {
             assert!(Mentions::from_request(s).unwrap().first_visible(["Art"].into_iter()).is_none());
         }
+    }
+
+    #[test]
+    fn pauses_between_a_connector_and_a_title_are_not_part_of_the_control_name() {
+        for line in [
+            "Выберите «Вход», а после него — «Мои проекты».",
+            "Выбери Вход и затем – Мои проекты",
+            "Select Вход then — Мои проекты",
+            "Choose Вход and after that\u{a0}—\u{a0}Мои проекты",
+        ] {
+            let mut plan = Mentions::from_request(line).expect(line);
+            assert!(plan.spend("Вход"));
+            assert!(plan.first_visible(["Проекты"].into_iter()).is_none());
+            assert!(plan.spend("Мои проекты"));
+            assert!(plan.exhausted());
+        }
+        for line in ["Select Alpha — Beta", "Select Alpha then —", "Select Alpha then — do not press Beta",
+            "Выбери Запрос, затем — если можно Удалить", "Select Alpha then — — Beta", "Select Alpha then —Beta"] {
+            assert!(Mentions::from_request(line).is_none(), "{line}");
+        }
+        let mut plan = Mentions::from_request("Click Green then — Start").unwrap();
+        assert!(plan.spend("Green"));
+        assert!(plan.first_visible(["Start", "— Start"].into_iter()).is_none());
+        let plan = Mentions::from_request("Pick Blue Ridge").unwrap();
+        assert!(plan.first_visible(["Blue Ridge", "Blue\u{a0}Ridge"].into_iter()).is_none());
     }
 
     #[test]
