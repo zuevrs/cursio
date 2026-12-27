@@ -24,8 +24,8 @@ pub(super) fn step_words(target: &share::Target) -> String {
 pub(super) fn step_text(action: &str, label: &str) -> String {
     let (action, label) = (action.trim(), label.trim());
     let action = match action {
-        "scroll up" => tr!("scroll up"),
-        "scroll down" => tr!("scroll down"),
+        "scroll_up" => tr!("scroll up"),
+        "scroll_down" => tr!("scroll down"),
         other => other,
     };
     if action == "type" && !label.is_empty() {

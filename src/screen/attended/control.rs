@@ -994,8 +994,8 @@ impl Controller {
                 return Refusal::new(Code::Denied, "look again for a visible scroll control").into();
             }
             let step = match *lines {
-                -1 => "scroll up",
-                1 => "scroll down",
+                -1 => "scroll_up",
+                1 => "scroll_down",
                 _ => return Refusal::new(Code::BadRequest, "one scroll step at a time").into(),
             };
             review = Some(step);
