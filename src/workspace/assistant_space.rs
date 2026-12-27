@@ -14,6 +14,8 @@
 
 use super::*;
 mod recovery;
+mod restart;
+mod restart_gate;
 mod rejoin;
 pub(super) mod run_history;
 mod run_links;
@@ -375,6 +377,7 @@ impl Workspace {
             SpaceAct::Files => self.assistant_files(pane, window, cx),
             SpaceAct::ShareRole => self.assistant_share(pane, window, cx),
             SpaceAct::Computer => self.assistant_computer(pane, window, cx),
+            SpaceAct::Restart(target, session) => self.review_restart(pane, target, session, window, cx),
             SpaceAct::Toolbox => self.assistant_toolbox(pane, window, cx),
             SpaceAct::Manage(agent, kind) => self.assistant_manage(pane, agent, kind, cx),
             SpaceAct::ReviewMemory => self.assistant_review(pane, window, cx),

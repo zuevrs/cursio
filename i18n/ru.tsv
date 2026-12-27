@@ -13531,3 +13531,9 @@ A local server may forward the spoken task as text and current and past button l
 Enter a port from 1 to 65535	Введите порт от 1 до 65535
 {status} · Use only a trusted server on 127.0.0.1	{status} · Используйте только доверенный сервер на 127.0.0.1
 Enter a model ID of up to 256 bytes without control characters	Введите идентификатор модели до 256 байт без управляющих символов
+Reload tools with existing access	Обновить инструменты с текущими правами
+Restart agent in this Thread	Перезапустить агента в этом Треде
+Thread changed. Review it again.	Тред изменился. Проверьте его ещё раз.
+Check Thread activity, Project access and tool permissions before retrying.	Проверьте активность Треда, доступ к Проекту и права на инструменты. Затем повторите попытку.
+This Thread started without tools. Check permissions before starting a new Thread.	Этот Тред запущен без инструментов. Проверьте права перед созданием нового Треда.
+Read-only Threads cannot delegate	В Треде с доступом только для чтения нельзя поручать задачи

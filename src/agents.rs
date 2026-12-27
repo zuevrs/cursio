@@ -426,6 +426,14 @@ fn tools_scope_of(command: &str) -> Option<&str> {
 /// Cursio count, never the adapter's own flags or words in a quoted label.
 pub(crate) fn cap_restored_tools(saved: &str, command: &mut String, limit: ChatTools) {
     if acp_command_of(saved).is_none() || acp_command_of(command).is_none() { return }
+    if let Some(spec) = saved_tools_scope(saved) && let Some(at) = command.find(" -- ") {
+        let level = crate::acp::restored_scope(spec, limit);
+        command.insert_str(at, &format!(" --tools {level}"));
+    }
+}
+
+pub(crate) fn saved_tools_scope(saved: &str) -> Option<&str> {
+    acp_command_of(saved)?;
     let mut rest = saved;
     let mut scope = None;
     while let Some((word, quoted, tail)) = first_word(rest) {
@@ -437,10 +445,7 @@ pub(crate) fn cap_restored_tools(saved: &str, command: &mut String, limit: ChatT
             rest = after;
         }
     }
-    if let Some(spec) = scope && let Some(at) = command.find(" -- ") {
-        let level = crate::acp::restored_scope(spec, limit);
-        command.insert_str(at, &format!(" --tools {level}"));
-    }
+    scope
 }
 
 /// The session that a chat line forks and the message that it forks at (`--fork ID` and `--fork-point POINT` among Cursio's own words, the last of each as `cursio acp` takes it), or none for a

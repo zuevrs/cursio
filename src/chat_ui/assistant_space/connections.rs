@@ -10,6 +10,7 @@ pub(super) use state::activation;
 #[derive(Clone, Copy)]
 pub(super) enum Door {
     Toolbox,
+    Restart,
     Manage(Option<Kind>),
     Notifications,
     Account,
@@ -100,6 +101,11 @@ impl ChatView {
                     cx.notify();
                 }
             }
+            Door::Restart => {
+                if self.local && let (Some(target), Some(session)) = (&page.target, &page.session) {
+                    cx.emit(ChatEvent::AssistantSpace(Act::Restart(target.clone(), session.clone())));
+                }
+            }
             Door::Toolbox if self.local => cx.emit(ChatEvent::AssistantSpace(Act::Toolbox)),
             Door::Toolbox => cx.notify(),
             Door::Notifications => cx.emit(ChatEvent::AssistantSpace(Act::Notifications)),
@@ -124,12 +130,13 @@ impl ChatView {
             Door::Manage(Some(Kind::Skills)) => assets::BOOK,
             Door::Manage(Some(_)) => assets::TERMINAL,
             Door::Manage(None) => assets::WRENCH,
+            Door::Restart => assets::RELOAD,
             Door::Thread => assets::BOT,
             Door::Notifications => assets::BELL,
             Door::Account => assets::SETTINGS,
             Door::Toolbox => assets::PLUG,
         };
-        let report = matches!(door, Door::Toolbox);
+        let report = matches!(door, Door::Toolbox | Door::Restart);
         let page = ConnectionPage {
             assistant: self.assistant_page.preferences.as_ref().map(|prefs| prefs.id.clone()).unwrap_or_default(),
             target: self.assistant_page.target.clone(),
@@ -237,6 +244,13 @@ impl ChatView {
 
             thread.push(self.connection_line(tr!("Tools in this Thread"), detail.join("\n"),
                 ("assistant-space-toolbox", Door::Toolbox), cx));
+        }
+        // Old adapters can have no matching vendor card. The binding, not
+        // the display name or reported inventory, determines eligibility.
+        if self.local && self.assistant_page.target.is_some() && self.terminal.read(cx).session().is_some() {
+            thread.push(self.connection_line(tr!("Restart agent"),
+                tr!("Reload tools with existing access").to_owned(),
+                ("assistant-space-restart", Door::Restart), cx));
         }
         if agent.is_some() && !self.local {
             sections.push(named(div().w_full().flex_none().text_size(px(WORDS)).text_color(dim(theme))

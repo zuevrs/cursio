@@ -62,6 +62,7 @@ pub enum Act {
     ShareRole,
     Computer,
     Toolbox,
+    Restart(assistant_command::Target, String),
     Manage(crate::vendors::VendorId, Option<crate::vendors::customize::Kind>),
     ReviewMemory,
     /// A line was pressed: the window reads the records again and goes where the line leads.

@@ -518,6 +518,15 @@ mod assistant_resume_tests;
 
 impl Workspace {
     fn thread_return(&self, id: PaneId, asked: Option<&str>, cx: &gpui_kit::App) -> ThreadReturn {
+        self.checked_thread_return(id, asked, false, cx)
+    }
+
+    pub(super) fn assistant_return_scope(&self, pane: PaneId, session: &str, live: bool, cx: &gpui_kit::App) -> Option<String> {
+        let ThreadReturn::Assistant { line, .. } = self.checked_thread_return(pane, Some(session), live, cx) else { return None };
+        Some(crate::agents::saved_tools_scope(&line).unwrap_or("none").to_owned())
+    }
+
+    fn checked_thread_return(&self, id: PaneId, asked: Option<&str>, live: bool, cx: &gpui_kit::App) -> ThreadReturn {
         use crate::assistants::agent::{Facts, Part};
         use crate::assistants::binding::Identity;
         use crate::assistants::permit::Ask;
@@ -537,7 +546,7 @@ impl Workspace {
             return Ordinary;
         }
         let Some(session) = known else { return Refuse };
-        if asked.is_some_and(|target| target != session) || !self.single_local_session(session, false, cx) {
+        if asked.is_some_and(|target| target != session) || !self.single_local_session(session, live, cx) {
             return Refuse;
         }
         let Some(owner) = self.tie_of_pane(id, &snapshot, cx) else { return Refuse };
