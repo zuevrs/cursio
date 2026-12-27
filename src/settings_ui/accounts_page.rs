@@ -219,7 +219,7 @@ impl SettingsView {
                 // selected when the adapter was asked. Reopening Settings
                 // may recover a default answer from the process cache.
                 let mut changed_login = false;
-                for &product in accounts::PRODUCTS {
+                for product in accounts::PRODUCTS {
                     // Removing the final row removes the product from read_all.
                     let prior = this.accounts_page.selected.get(&product).copied().unwrap_or_default();
                     let selected = selections.get(&product).copied().unwrap_or_default();

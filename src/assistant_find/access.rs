@@ -339,7 +339,6 @@ fn judge(people: &Snapshot, op: &Operation, ground: &dyn Ground, memo: &mut Memo
 
 /// History already has the two snapshots. Share the palette's verdict and
 /// cache folder and account checks only for the lifetime of this page build.
-#[cfg(feature = "gui")]
 pub(crate) fn history_gate<'a>(
     people: &'a Snapshot,
     book: &Book,

@@ -15,9 +15,8 @@
 
 pub mod access;
 pub mod engine;
-#[cfg(feature = "gui")]
 pub(crate) mod history;
-#[cfg(all(test, feature = "gui"))]
+#[cfg(test)]
 mod page_tests;
 pub mod library;
 pub mod query;

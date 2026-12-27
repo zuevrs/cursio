@@ -170,7 +170,7 @@ pub(crate) fn permits(id: &str, key: &str) -> bool {
 
 // Some adapters advertise a pair but ask with a flattened name (or vice
 // versa). An ambiguous wire spelling cannot prove the call is a different tool.
-pub(super) fn denied(policy: &Policy, key: &str) -> bool {
+pub(in crate::workspace) fn denied(policy: &Policy, key: &str) -> bool {
     if policy.keys.contains(key) {
         return true;
     }

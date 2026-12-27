@@ -13392,7 +13392,6 @@ Source Thread	Исходный Тред
 Result Thread	Тред с результатом
 This Thread is unavailable. Reopen it and try again.	Тред недоступен. Откройте его заново и повторите попытку.
 Sign-in recovery pending	Вход ещё не восстановлен
-After sign-in, choose Reconnect now in the original Thread. Refresh only updates limits. If sign-in failed, choose Sign in again.	После входа нажмите «Переподключить сейчас» в исходном Треде. Кнопка «Перезапросить» обновляет только лимиты. Если войти не удалось, нажмите «Войти снова».
 Remove this Automation	Удалить эту Автоматизацию
 Check {path} in both folders for local or staged edits, links and file permissions, then refresh.	Проверьте локальные изменения, индекс, ссылки и права на файл {path} в обеих папках, затем обновите результат.
 Compare the Project with the Worktree before retrying. Check for .cursio-* backups next to edited files, then refresh.	Перед повтором сравните проект с рабочим деревом. Проверьте, остались ли рядом с файлами резервные копии .cursio-*, затем обновите результат.
@@ -13519,5 +13518,3 @@ The saved profile has invalid text. Review and save both fields to use it again.
 Choose a Piper model for this language or select System in Dictation	Выберите модель Piper для этого языка или системный голос в разделе «Диктовка»
 Refresh checks this account only if it’s active for this project. If sign-in failed, choose Sign in again. Then choose Reconnect now in the original Thread.	Кнопка «Перезапросить» проверяет этот аккаунт, только если он активен для проекта. Если войти не удалось, нажмите «Войти снова». Затем нажмите «Переподключить сейчас» в исходном Треде.
 {} reports {}. The requested version is {}.	{} сообщает версию {}. Запрошена версия {}.
-Propose a task	Предложить задачу
-Check a delegated task	Проверить переданную задачу
