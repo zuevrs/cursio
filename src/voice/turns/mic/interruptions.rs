@@ -158,6 +158,7 @@ fn a_final_arriving_between_poll_and_adopt_supersedes_the_partial() {
     }
 }
 
+#[cfg(test)]
 #[test]
 fn withdrawal_during_handover_is_quiet_only_on_a_verified_watch() {
     let mut mic = mic();

@@ -55,7 +55,7 @@ mod context_rules_tests;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 #[cfg(test)]
 mod topic_roundtrip;
 #[cfg(test)]

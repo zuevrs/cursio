@@ -428,14 +428,14 @@ fn unknown_schedule_fields_survive_a_failed_scan_and_manual_recovery() {
 
 #[test]
 fn offer_approval_checks_the_original_session_and_only_live_versions_reach_work() {
-    use crate::assistant_memory::fixtures::{people, source, work, work_of};
+    use crate::testkit::assistant_memory::{people, source, work, work_of};
     let mut world = people();
     let binding = world.conversation_of_mira("origin", "work");
     world.all.attach_task(&world.mira, &binding, "pending", None, 6).unwrap();
     let at = world.anchor(&world.mira, &world.app);
     let memory = Memory::at(fixtures::place("review-source"));
     let sibling = world.all.bind(&world.ola, crate::assistants::agent::Part::Talks, &world.other_app,
-        &crate::assistant_memory::fixtures::on("work"), 8).unwrap();
+        &crate::testkit::assistant_memory::on("work"), 8).unwrap();
     world.all.attach_conversation(&world.ola, &sibling, "restricted").unwrap();
     world.all.attach_task(&world.ola, &sibling, "running", Some("private-child"), 9).unwrap();
     for thread in ["origin", "restricted", "private-child"] {
@@ -464,7 +464,7 @@ fn offer_approval_checks_the_original_session_and_only_live_versions_reach_work(
     assert!(memory.change(|book, now| accept_offer(book, &at, &changed, &world.all, now)).is_err());
     let mut replaced = world.all.clone();
     replaced.bind(&world.mira, crate::assistants::agent::Part::Talks, &world.app,
-        &crate::assistant_memory::fixtures::on("alternate"), 12).unwrap();
+        &crate::testkit::assistant_memory::on("alternate"), 12).unwrap();
     assert!(memory.change(|book, now| accept_offer(book, &at, &shown, &replaced, now)).is_err());
     assert_eq!(memory.read().get(&id), Some(&shown));
     memory.change(|book, now| accept_offer(book, &at, &shown, &world.all, now)).unwrap();

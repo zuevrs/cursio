@@ -50,7 +50,7 @@ pub(super) fn switch_existing(
     if let Switch::Automatic(owner) = source
         && (owner != active || !rotation_enabled(&store, product))
     {
-        return Err("The active account changed".to_string());
+        return Err(tr!("The active account changed").to_string());
     }
     if !profile_names_in(base, &store, product).iter().any(|name| name == offered) {
         return Err(format!("There is no account called {offered}"));

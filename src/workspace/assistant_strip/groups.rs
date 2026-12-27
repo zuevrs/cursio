@@ -14,6 +14,8 @@ pub(super) enum Target {
     Remove,
 }
 
+const CLOSED: &str = "closed";
+
 impl Groups {
     pub(super) fn same_layout(&self, other: &Self) -> bool {
         self.0 == other.0 && self.1 == other.1 && self.2 == other.2
@@ -257,7 +259,7 @@ impl Groups {
             let (id, value) = row.split_once('\t')?;
             if let Some(key) = id.strip_prefix('!') {
                 let number = key.parse::<u64>().ok()?;
-                if value != "closed" || !groups.3.insert(number) {
+                if value != CLOSED || !groups.3.insert(number) {
                     return None;
                 }
                 continue;
@@ -315,7 +317,7 @@ impl Groups {
             let _ = writeln!(rows, "#{number}\t{name}");
         }
         for number in &self.3 {
-            let _ = writeln!(rows, "!{number}\tclosed");
+            let _ = writeln!(rows, "!{number}\t{CLOSED}");
         }
         rows
     }

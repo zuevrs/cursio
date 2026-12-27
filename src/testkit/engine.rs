@@ -44,6 +44,9 @@ pub(crate) mod assistants {
 pub(crate) mod atomic_file {
     pub(crate) use crate::atomic_file::kit;
 }
+pub(crate) mod assistant_memory {
+    pub(crate) use crate::assistant_memory::fixtures::{on, people, source, work, work_of};
+}
 pub(crate) mod assistant_find {
     pub(crate) use crate::assistant_find::fixtures;
 }
