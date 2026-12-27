@@ -14,6 +14,19 @@ fn observed_change(reply: &Value) -> Option<Value> {
         && matches!(facts["result"]["effect"].as_str(), Some("disabled" | "replaced"))).then_some(data)
 }
 
+// A named press does its own preview before submitting the act. When an
+// older list resumes after that preview it must still be checked against
+// its original turn, even if a typed message has since cleared the fence.
+// The adapter calls the controller synchronously on the calling thread.
+thread_local! {
+    static LIST_TURN: std::cell::RefCell<Option<Arc<AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+struct PinnedTurn;
+impl Drop for PinnedTurn {
+    fn drop(&mut self) { LIST_TURN.with(|slot| slot.take()); }
+}
+
 impl Controller {
     /// Called only by the host, before delivering the final user transcript.
     /// No grant at admission means a text-only turn, including if a window
@@ -37,6 +50,45 @@ impl Controller {
         let (plan, turn) = Delegation::new(desk.epoch, cancelled, if mark.is_some() { words } else { "" });
         desk.delegated.insert(thread.to_owned(), plan);
         Some(turn)
+    }
+
+    /// Run every step through the same checks as a single agent action.
+    /// No lock is held over an adapter call or while the owner decides.
+    pub(in crate::screen::attended) fn press_list(&self, thread: &str, lease: &str, labels: &[String],
+        mut call: impl FnMut(&Value) -> Value) -> Option<Value> {
+        let now = self.now();
+        let id = {
+            let mut desk = self.desk.locked();
+            desk.expire(now);
+            let held = desk.lease.as_ref()?;
+            if held.thread != thread || held.id != lease || held.pause.is_some() || desk.slate.pending.is_some() { return None }
+            let plan = desk.delegated.get(thread)?;
+            if !plan.accepts_list(desk.epoch, labels) { return None }
+            plan.identity().clone()
+        };
+        if LIST_TURN.with(|slot| slot.borrow().is_some()) { return None }
+        LIST_TURN.with(|slot| slot.replace(Some(id.clone())));
+        let _bound = PinnedTurn;
+        let mut last = None;
+        for (index, label) in labels.iter().enumerate() {
+            let current = {
+                let desk = self.desk.locked();
+                desk.delegated.get(thread).is_some_and(|p| Arc::ptr_eq(&id, p.identity())
+                    && p.dispatched() == index && p.pending(desk.epoch))
+                    && desk.lease.as_ref().is_some_and(|l| l.id == lease && l.pause.is_none())
+                    && desk.slate.pending.is_none()
+            };
+            if !current { return None }
+            let args = json!({"op":"act","button":label});
+            let value = self.delegated_call(thread, &args, || call(&args));
+            if observed_change(&value).is_none() {
+                // Includes the terminal stop returned when the last receipt
+                // completes the turn, a pending approval and unverified effects.
+                return Some(value);
+            }
+            last = Some(value);
+        }
+        last
     }
 
     /// Named presses can fail in the agent adapter's preview before there is
@@ -87,8 +139,10 @@ impl Controller {
     // borrow a later turn's plan, including a return to ordinary work.
     pub(super) fn spoken_step<'a>(&'a self, asker: &'a Asker, request: &Request) -> SpokenStep<'a> {
         let id = if request.op == Op::Act {
-            let desk = self.desk.locked();
-            desk.delegated.get(&asker.thread).filter(|_| !direct(&desk)).map(|plan| plan.identity().clone())
+            LIST_TURN.with(|slot| slot.borrow().clone()).or_else(|| {
+                let desk = self.desk.locked();
+                desk.delegated.get(&asker.thread).filter(|_| !direct(&desk)).map(|plan| plan.identity().clone())
+            })
         } else {
             None
         };

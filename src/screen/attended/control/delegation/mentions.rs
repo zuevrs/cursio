@@ -1,7 +1,7 @@
 //! Bound a delegated UI action to what the person actually named. This
 //! never runs a command. It intersects a V3 handoff with the current
 //! accessibility tree, in addition to the ordinary lease and policy.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Mentions {
     words: Vec<String>,
     first: usize,

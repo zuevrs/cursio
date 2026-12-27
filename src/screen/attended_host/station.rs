@@ -230,10 +230,22 @@ impl Station {
         let live = self.task.locked().as_ref().filter(|task| {
             task.thread == sender && task.blocks.load(Ordering::SeqCst) == 0 && known.as_ref().is_some_and(|facts| Arc::ptr_eq(facts, &task.facts))
         }).map(|task| task.live.clone());
-        match live {
+        // A probe can distinguish model and transport time from local
+        // execution without logging the utterance, title, tree or result.
+        let timing = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").map(|_| std::time::Instant::now());
+        let kind = match arguments["op"].as_str() {
+            Some("preview") => "preview",
+            Some("act") if arguments.get("buttons").is_some() => "list",
+            Some("act") => "act",
+            _ => "other",
+        };
+        if timing.is_some() { println!("Window tool {kind} begin"); }
+        let result = match live {
             Some(live) => live.call(sender, arguments),
             None => closed(),
-        }
+        };
+        if let Some(start) = timing { println!("Window tool {kind} {} ms", start.elapsed().as_millis()); }
+        result
     }
 
     /// The server of `thread`'s agent says that it listed the tool for its client, as the answer to the client's own list, under the yes that `name` names. It is noted only when that is the yes that the

@@ -150,3 +150,49 @@ fn the_same_frame_delivered_concurrently_spends_the_click_once() {
     assert_eq!(rig.fake.clicks(), ["Save"]);
     assert!(!press(&rig, &grant, "Delete"));
 }
+
+#[test]
+fn a_list_stops_on_uncertainty_and_cannot_move_to_the_next_turn() {
+    for replace in [false, true] {
+        let rig = Rig::new();
+        let grant = rig.grant(OWNER, Authority::Do);
+        let turn = start(&rig, &grant, "Select Save and Delete");
+        let titles = ["Save".to_string(), "Delete".to_string()];
+        let mut next = None;
+        let mut requests = Vec::new();
+        let answer = rig.controller.press_list(OWNER, &grant.lease, &titles, |step| {
+            let name = step["button"].as_str().unwrap();
+            requests.push(name.to_string());
+            assert!(press(&rig, &grant, name));
+            if replace {
+                rig.controller.agent_works(OWNER, false);
+                rig.controller.talked(OWNER);
+                next = Some(start(&rig, &grant, "Press button Delete"));
+                assert!(!press(&rig, &grant, "Delete"));
+            }
+            json!({"isError":false,"content":[{"type":"text","text":"{}"}]})
+        });
+        assert!(answer.is_some());
+        assert_eq!(requests, ["Save"]);
+        assert_eq!(rig.fake.clicks(), ["Save"]);
+        assert!(turn.report().is_none());
+    }
+}
+
+#[test]
+fn verified_actions_finish_one_spoken_list_and_do_not_replay() {
+    let rig = Rig::over(Fake::new("Fixture").with_element(Element::new("button", "Night")).with_element(Element::new("button", "Day")));
+    let grant = rig.grant(OWNER, Authority::Do);
+    let titles = ["Night".to_string(), "Day".to_string()];
+    assert!(rig.controller.press_list(OWNER, &grant.lease, &titles, |_| unreachable!()).is_none());
+    let turn = start(&rig, &grant, "Choose Night then Day");
+    let reply = rig.controller.press_list(OWNER, &grant.lease, &titles, |step| {
+        assert!(press(&rig, &grant, step["button"].as_str().unwrap()));
+        let body = json!({"ok":true,"evidence":{"next":"check_goal","result":{"status":"changed","effect":"replaced"}}});
+        json!({"isError":false,"content":[{"type":"text","text":body.to_string()}]})
+    });
+    assert!(reply.is_some());
+    assert!(turn.report().is_some());
+    assert_eq!(rig.fake.clicks(), ["Night", "Day"]);
+    assert!(rig.controller.press_list(OWNER, &grant.lease, &titles, |_| unreachable!()).is_none());
+}

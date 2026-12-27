@@ -64,6 +64,27 @@ impl Delegation {
         self.live(epoch) && (!self.remaining.is_empty() || self.mentions.is_some())
     }
 
+    /// One plan from the agent must describe the entire, untouched order.
+    /// This dry run cannot replace a live lookup. A title in the proposal
+    /// says nothing about whether the corresponding control is available.
+    pub(super) fn accepts_list(&self, epoch: u64, labels: &[String]) -> bool {
+        if self.refused || self.sent != 0 || !self.live(epoch) || !(2..=8).contains(&labels.len()) { return false }
+        let mut distinct = std::collections::HashSet::new();
+        if labels.iter().any(|label| label.is_empty() || label.trim() != label
+            || label.chars().any(char::is_control) || !distinct.insert(label.to_lowercase())) { return false }
+        if let Some(mut pending) = self.mentions.clone() {
+            for name in labels {
+                if pending.first_visible(labels.iter().map(String::as_str)).as_deref() != Some(&name.to_lowercase())
+                    || !pending.spend(name) {
+                    return false;
+                }
+            }
+            pending.exhausted()
+        } else {
+            self.remaining.iter().cloned().eq(labels.iter().map(|name| name.to_lowercase()))
+        }
+    }
+
     pub(super) fn expected<'a>(&self, epoch: u64, labels: impl Iterator<Item = &'a str>) -> Option<String> {
         if !self.live(epoch) { return None }
         self.next(epoch).map(str::to_owned).or_else(|| self.mentions.as_ref()?.first_visible(labels))
@@ -239,5 +260,41 @@ mod tests {
         let (mut retry, _turn) = Delegation::new(19, cancel.clone(), "Press button Ångström");
         std::thread::spawn(move || cancel.store(true, Ordering::Release)).join().unwrap();
         assert!(!retry.consume(19, "ångström"));
+    }
+}
+
+#[cfg(test)]
+mod list_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_complete_unspent_order_matches_an_agent_proposal() {
+        for request in ["Please select Coast, then North Bay and then Hills.", "Press buttons Coast, «North Bay» and Hills."] {
+            let stop = Arc::new(AtomicBool::new(false));
+            let (mut order, _turn) = Delegation::new(42, stop.clone(), request);
+            let labels = ["Coast".to_string(), "North Bay".to_string(), "Hills".to_string()];
+            assert!(order.accepts_list(42, &labels));
+            assert!(!order.accepts_list(43, &labels));
+            assert!(!order.accepts_list(42, &labels[1..]));
+            assert!(!order.accepts_list(42, &labels[..2]));
+            for wrong in [["Coast", "Hills", "North Bay"], ["Coast", "North", "Hills"], ["Coast", "coast", "Hills"],
+                ["Coast", "North Bay", "Other"]] {
+                assert!(!order.accepts_list(42, &wrong.map(str::to_string)));
+            }
+            assert!(order.consume(42, "coast"));
+            assert!(!order.accepts_list(42, &labels[1..]));
+            let (cancelled, _other) = Delegation::new(42, stop.clone(), request);
+            stop.store(true, Ordering::Release);
+            assert!(!cancelled.accepts_list(42, &labels));
+        }
+    }
+
+    #[test]
+    fn advice_and_alternatives_do_not_authorize_an_action_list() {
+        for words in ["", "Which should I choose: Cotton or Silk?", "Do not select Cotton and Silk",
+            "Choose Cotton then Silk if available", "Select Cotton or Silk", "Select Cotton twice then Silk"] {
+            let (order, _turn) = Delegation::new(42, Arc::new(AtomicBool::new(false)), words);
+            assert!(!order.accepts_list(42, &["Cotton".to_string(), "Silk".to_string()]), "{words}");
+        }
     }
 }

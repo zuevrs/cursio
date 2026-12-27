@@ -926,6 +926,23 @@ impl Live {
             return refused(Code::NoLease, "no window is lent to this Thread: ask the person to share one, and look when they have");
         };
         let window = (facts.scope == Scope::Window).then_some(facts.window.as_str());
+        if let Some(list) = arguments.get("buttons") {
+            if facts.scope != Scope::Window || facts.authority != Authority::Do || facts.paused {
+                return refused(Code::Denied, "this window is not ready for control");
+            }
+            let Some(items) = list.as_array().filter(|items| (2..=8).contains(&items.len())
+                && arguments["op"] == "act" && arguments.as_object().is_some_and(|o| o.len() == 2)) else {
+                return refused(Code::BadRequest, "give only act and a list of distinct button titles");
+            };
+            let Some(labels) = items.iter().map(|name| name.as_str()
+                .filter(|s| s.chars().count() < crate::screen::tree::MOST_ELEMENT_TEXT).map(str::to_owned))
+                .collect::<Option<Vec<_>>>() else {
+                return refused(Code::BadRequest, "expected short button titles");
+            };
+            return self.controller.press_list(thread, &facts.id, &labels, |step| {
+                self.agent.call(thread, &facts.id, window, &facts.generation, step)
+            }).unwrap_or_else(|| refused(Code::Denied, "the spoken list is unavailable or has changed; stop and check the window"));
+        }
         self.controller.delegated_call(thread, arguments, || {
             self.agent.call(thread, &facts.id, window, &facts.generation, arguments)
         })
