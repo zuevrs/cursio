@@ -275,16 +275,18 @@ fn receipt(tasks: &Tasks, press: &str, answer: &str, target: Option<&Target>, js
     if answer != task.id.as_str() || target.is_some_and(|want| !want.matches(task.owner.as_str(), &task.caller)) {
         return false;
     }
-    say_task(task.id.as_str(), assistant_hand::standing(task.phase, task.outcome), press, json);
-    true
-}
-
-fn say_task(task: &str, state: &str, press: &str, json: bool) {
+    let phase = assistant_hand::observed_phase(task);
+    let state = assistant_hand::standing(phase, task.outcome);
     if json {
-        println!("{}", serde_json::json!({ "task": task, "state": state, "press": press }));
+        let step = assistant_hand::progress(phase, task.round);
+        println!("{}", serde_json::json!({
+            "task": task.id.as_str(), "state": state, "press": press,
+            "phase": step.phase, "round": step.round, "next_action": step.next_action,
+        }));
     } else {
-        println!("task: {task}\nstate: {state}\npress: {press}");
+        println!("task: {}\nstate: {state}\npress: {press}", task.id.as_str());
     }
+    true
 }
 
 fn status_args(words: &[String]) -> Option<(&str, bool)> {
