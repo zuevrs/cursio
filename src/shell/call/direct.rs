@@ -280,6 +280,7 @@ pub(super) struct Direct {
     thread: Option<String>,
     thread_tasks: bool,
     local_intro: Option<Intro>,
+    pub(super) scoped: bool,
     offer: Option<share::Command>,
     control: Option<WindowCall>,
     owner: Binding,
@@ -313,7 +314,7 @@ impl Direct {
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { preset: Default::default(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), thread: None, thread_tasks: false, local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { preset: Default::default(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), thread: None, thread_tasks: false, local_intro: None, scoped: false, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
     pub(super) fn restore_local(self, seat: &mut Seat) {
@@ -325,7 +326,7 @@ impl Direct {
     }
 
     pub(super) fn what(&self, call: u64) -> What {
-        What::Direct { call, mic: self.channel.as_ref().map(Preview::mic).unwrap_or_default(), stage: self.stage, window: self.stage == Stage::Offer && self.offer.is_some(), history: self.stage == Stage::Offer && self.context.is_some() }
+        What::Direct { scoped: self.scoped, call, mic: self.channel.as_ref().map(Preview::mic).unwrap_or_default(), stage: self.stage, window: self.stage == Stage::Offer && self.offer.is_some(), history: self.stage == Stage::Offer && self.context.is_some() }
     }
 
     pub(super) fn voice_settings_available(&self) -> bool {
@@ -415,9 +416,11 @@ impl Shell {
     /// A changed grant first drops the old command. Only the explicit press can bind it.
     pub(in crate::shell) fn follow_window_offer(&mut self, cx: &mut Context<Self>) {
         if !self.talk.direct.as_ref().is_some_and(|direct| direct.stage == Stage::Offer) { return }
-        let offered = self.call_thread_in_front(cx).and_then(|thread| share::with(|ui| ui.window_call_offer(&thread)));
+        let (offered, scoped) = self.call_thread_in_front(cx).map(|thread| share::with(|ui|
+            (ui.window_call_offer(&thread), ui.scopes_voice_work(&thread)))).unwrap_or_default();
         let Some(direct) = self.talk.direct.as_mut() else { return };
-        if direct.offer == offered { return }
+        if direct.offer == offered && (!scoped || direct.scoped) { return }
+        direct.scoped |= scoped;
         direct.offer = if direct.offer.is_some() { None } else { offered };
         self.call_refresh(self.call_clock(), cx);
     }
@@ -426,6 +429,7 @@ impl Shell {
         if let Some(thread) = self.call_thread_in_front(cx)
             && let Some(direct) = self.talk.direct.as_mut()
         {
+            direct.scoped = share::with(|ui| ui.scopes_voice_work(&thread));
             direct.offer = share::with(|ui| ui.window_call_offer(&thread));
             direct.thread = Some(thread);
         }
@@ -523,6 +527,10 @@ impl Shell {
         let now = self.call_clock();
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
+        if tasks && (direct.scoped || share::with(|ui| ui.scopes_voice_work(&thread))) {
+            self.window_lost(now, cx);
+            return;
+        }
         direct.stage = Stage::Connecting;
         direct.preset = self.config.voice.subscription_voice.clone().into();
         direct.preset.has_access = Some(|| !matches!(crate::speech::standing().microphone,
@@ -570,6 +578,18 @@ impl Shell {
             return false;
         };
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return false };
+        // A share may begin while a Thread request is queued or history is
+        // being confirmed. Retire that route before polling either inbox.
+        if direct.thread_tasks && share::with(|ui| ui.scopes_voice_work(&thread)) {
+            if direct.channel.is_none() { return self.window_lost(now, cx) }
+            if let Some(channel) = &direct.channel { channel.detach_window(); }
+            direct.tasks.clear(seat, cx);
+            direct.thread_tasks = false;
+            direct.context = None;
+            direct.checking = None;
+            direct.checked = None;
+            direct.scoped = true;
+        }
         // A window can leave an established audio call. Retire only the
         // old command route, including pending work, before accepting another.
         if let Some(channel) = &direct.channel && let Some(control) = &mut direct.control

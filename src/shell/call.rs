@@ -1138,7 +1138,7 @@ impl Shell {
                 CallPanelEvent::DirectWindow => return self.direct_window(window, cx),
                 CallPanelEvent::Direct => return self.direct_begin(false, false, window, cx),
                 CallPanelEvent::DirectWithHistory => return self.direct_begin(true, true, window, cx),
-                CallPanelEvent::Begin if !direct.busy() => {
+                CallPanelEvent::Begin if !direct.busy() && !direct.scoped => {
                     if let (Some(call), Some(seat)) = (self.talk.direct.take(), self.talk.seat.as_mut()) {
                         call.restore_local(seat);
                     }

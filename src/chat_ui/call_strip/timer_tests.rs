@@ -82,7 +82,7 @@ fn the_codex_preview_requires_its_own_press_and_can_end_while_connecting() {
     use crate::codex_bridge::subscription::Stage;
     let mut m = call("Codex", "one", Phase::Idle, None);
     for stage in [Stage::Offer, Stage::Connecting, Stage::Listening, Stage::Failed, Stage::AccountChanged, Stage::Ended] {
-        m.what = What::Direct { mic: Default::default(), call: 9, stage, history: false, window: false };
+        m.what = What::Direct { scoped: false, mic: Default::default(), call: 9, stage, history: false, window: false };
         let card = plan(&m, 420.);
         let has = |event| card.ways.iter().any(|button| button.event.as_ref() == Some(&event));
         assert_eq!(has(CallPanelEvent::Direct), stage == Stage::Offer);
@@ -101,7 +101,7 @@ fn retry_explains_the_specific_resource_that_must_be_restored() {
     let mut m = call("Codex", "one", Phase::Idle, None);
     let mut causes = std::collections::HashSet::new();
     for stage in [Stage::DeviceUnavailable, Stage::VoiceUnavailable, Stage::AccountChanged, Stage::WindowLost, Stage::Failed] {
-        m.what = What::Direct { mic: Default::default(), call: 9, stage, history: false, window: false };
+        m.what = What::Direct { scoped: false, mic: Default::default(), call: 9, stage, history: false, window: false };
         let card = plan(&m, 420.);
         assert!(card.ways.iter().any(|button| button.event == Some(CallPanelEvent::Retry)));
         assert!(!card.said.is_empty() && causes.insert(card.said.to_string()));
@@ -115,7 +115,7 @@ fn the_microphone_and_consent_belong_to_one_attempt() {
     let mut m = call("Codex", "one", Phase::Idle, None);
     let mut token = None;
     for id in [42, 43] {
-        m.what = What::Direct { call: id, mic: Mic::default(), stage: Stage::Offer, history: true, window: true };
+        m.what = What::Direct { scoped: false, call: id, mic: Mic::default(), stage: Stage::Offer, history: true, window: true };
         let offer = direct_stamp(&m);
         assert_ne!(token, offer);
         token = offer;
@@ -125,14 +125,14 @@ fn the_microphone_and_consent_belong_to_one_attempt() {
         assert!(!has(&card, CallPanelEvent::DirectWithHistory) && !has(&card, CallPanelEvent::DirectTask));
         for requested in [false, true, false] {
             let mic = Mic { requested, applied: requested, ..Mic::default() };
-            m.what = What::Direct { call: id, mic, stage: Stage::Listening, history: false, window: false };
+            m.what = What::Direct { scoped: false, call: id, mic, stage: Stage::Listening, history: false, window: false };
             let active = plan(&m, 320.);
             assert_eq!(active.live, !requested);
             assert!(has(&active, CallPanelEvent::DirectMute { call: id, muted: !requested }));
             assert!(has(&active, CallPanelEvent::End));
             assert!(!has(&active, CallPanelEvent::Send));
         }
-        m.what = What::Direct { call: id, mic: Mic::default(), stage: Stage::Failed, history: false, window: false };
+        m.what = What::Direct { scoped: false, call: id, mic: Mic::default(), stage: Stage::Failed, history: false, window: false };
         let stopped = plan(&m, 320.);
         assert!(has(&stopped, CallPanelEvent::Retry));
         assert!(!has(&stopped, CallPanelEvent::Direct));

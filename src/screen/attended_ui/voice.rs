@@ -128,6 +128,11 @@ impl Ui {
         true
     }
 
+    /// A paused or starting share still scopes spoken work to this window.
+    pub(crate) fn scopes_voice_work(&self, thread: &str) -> bool {
+        self.is_of(thread) && matches!(self.step(), Step::Preview(_) | Step::Starting(_) | Step::Live(_))
+    }
+
     /// An input event can pause a window between choosing it and opening
     /// the call picker. Only an explicit combined press can resume it.
     pub(crate) fn window_call_offer(&self, thread: &str) -> Option<Command> {

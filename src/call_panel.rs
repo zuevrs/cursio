@@ -138,7 +138,7 @@ pub enum What {
     /// A conversation that is going.
     Call { snapshot: Box<Snapshot> },
     #[cfg(target_os = "macos")]
-    Direct { call: u64, mic: crate::codex_bridge::subscription::Mic, stage: crate::codex_bridge::subscription::Stage, history: bool, window: bool },
+    Direct { scoped: bool, call: u64, mic: crate::codex_bridge::subscription::Mic, stage: crate::codex_bridge::subscription::Stage, history: bool, window: bool },
 }
 
 // ---- the words of the strip ---------------------------------------------------------------------------------------------------

@@ -413,7 +413,7 @@ fn intro_note(model: &Model, place: Where, language: &str, hands_free: bool) -> 
 pub(super) fn plan(model: &Model, width: f32) -> Plan {
     match &model.what {
         #[cfg(target_os = "macos")]
-        What::Direct { call, stage, history, window, mic } => {
+        What::Direct { call, stage, history, window, mic, scoped } => {
             use crate::codex_bridge::subscription::Stage;
             let action = direct::action(*stage, *mic, *history, *window);
             let live = *stage == Stage::Listening && !mic.applied && !mic.requested;
@@ -422,7 +422,9 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
             let mut ways = Vec::new();
             if matches!(action, direct::Action::Offer { .. } | direct::Action::Retry | direct::Action::Close) {
                 ways.push(Pressing { probe: "call-not-now", label: tr!("Close"), event: Some(CallPanelEvent::Close), main: false, danger: false });
-                ways.push(Pressing { probe: "call-local", label: tr!("Talk in Thread"), event: Some(CallPanelEvent::Begin), main: false, danger: false });
+                if !scoped {
+                    ways.push(Pressing { probe: "call-local", label: tr!("Talk in Thread"), event: Some(CallPanelEvent::Begin), main: false, danger: false });
+                }
             }
             if action == direct::Action::Retry {
                 ways.push(Pressing { probe: "call-retry", label: tr!("Try again"), event: Some(CallPanelEvent::Retry), main: true, danger: false });
@@ -431,10 +433,10 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 ways.push(Pressing { probe: "call-codex", label: tr!("Audio only"), event: Some(CallPanelEvent::Direct), main: true, danger: false });
                 if window {
                     ways.push(Pressing { probe: "call-codex-window", label: tr!("Allow control and talk"), event: Some(CallPanelEvent::DirectWindow), main: false, danger: false });
-                } else if history {
+                } else if history && !scoped {
                     ways.push(Pressing { probe: "call-codex-history", label: tr!("With history"), event: Some(CallPanelEvent::DirectWithHistory), main: false, danger: false });
                 }
-                if !window {
+                if !window && !scoped {
                     ways.push(Pressing { probe: "call-codex-task", label: tr!("Talk with agent"), event: Some(CallPanelEvent::DirectTask), main: false, danger: false });
                 }
             }
@@ -456,6 +458,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
             };
             let said = match stage {
                 Stage::Offer if *window => tr!("Codex receives audio. Allow control also lets this Thread operate the selected window and share task status."),
+                Stage::Offer if *scoped => tr!("Only audio is available. Close and reopen the call when the window is ready."),
                 Stage::Offer if *history => tr!("Codex receives audio. Talk with agent sends tasks to this Thread. With history also shares up to 6 messages."),
                 Stage::Offer => tr!("Codex receives audio. Talk with agent also sends tasks to this Thread."),
                 Stage::WindowLost => tr!("Window control ended. Choose the window again to allow control."),

@@ -666,11 +666,15 @@ fn only_the_current_pause_can_join_an_independent_window_to_voice() {
     ui.strip_is(true);
     ui.apply(Event::Reach(Reach::Work));
     ui.apply(Event::Paused(PauseWhy::Typing));
+    assert!(ui.scopes_voice_work(THREAD));
+    assert!(!ui.scopes_voice_work("another"));
     let prior = ui.window_call_offer(THREAD).unwrap();
     assert!(matches!(prior, Command::FrontAndResume { .. }));
     assert!(!ui.bind_window_call("elsewhere", &prior, 76));
     ui.apply(Event::Resumed);
     assert!(!ui.bind_window_call(THREAD, &prior, 76));
+    assert!(ui.scopes_voice_work(THREAD));
+    assert!(ui.window_call_offer(THREAD).is_none());
     ui.apply(Event::Paused(PauseWhy::Typing));
     let current = ui.window_call_offer(THREAD).unwrap();
     assert!(!ui.bind_window_call(THREAD, &prior, 76));
