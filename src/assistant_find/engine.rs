@@ -156,7 +156,7 @@ fn of_record<'a>(ctx: &mut Ctx<'_>, op: &'a Operation, answer: Option<&'a str>, 
 
 /// The places of the Thread of a task that say the words: its first message is what the assistant asked for, and the best of the others is a reply. Only a Thread that the index has, whose file
 /// is still there, and that holds every word somewhere is read at all.
-fn of_thread<'a>(ctx: &mut Ctx<'a>, place: usize, into: &mut Vec<Cand<'a>>) {
+fn of_thread<'a, 'idx: 'a>(ctx: &mut Ctx<'idx>, place: usize, into: &mut Vec<Cand<'a>>) {
     let (Some(index), Some(looking)) = (ctx.index, ctx.looking.as_ref()) else { return };
     if !index.may_say(place, looking) {
         return;
