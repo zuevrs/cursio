@@ -45,6 +45,7 @@ use serde::{Deserialize, Serialize};
 mod anchor;
 mod assess;
 mod blocks;
+pub(crate) fn private_path(path: &str) -> bool { blocks::private_path(path) }
 mod changes;
 mod check;
 mod claim;

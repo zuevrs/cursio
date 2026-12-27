@@ -113,8 +113,7 @@ impl Workspace {
             }
             path::Directory::personal(home.parent()?.parent()?, &place.root, tie.assistant.as_str())?
         } else {
-            if !path::allowed(&place.root) { return None }
-            path::Directory::project(&place.folder)?
+            path::Directory::cleared(&place)?
         };
         let personal = folder.personal_folder();
         if people.all().iter().any(|person| person.allowed.iter().any(|other| {
@@ -200,7 +199,7 @@ impl Workspace {
                 return (crate::assistants::store::owner_of_home(&grant.root).as_ref() == Some(&one.id))
                     .then(|| tr!("Personal files").to_owned());
             }
-            path::allowed(Path::new(&grant.root)).then(|| crate::graphemes::middle(&grant.root, 52))
+            path::location(Path::new(&grant.root)).then(|| crate::graphemes::middle(&grant.root, 52))
         }));
         self.files_menu_rows(pane, Some(scope), rows, window, cx);
     }
@@ -275,7 +274,10 @@ impl Workspace {
                     let roots = one.allowed.iter().map(|grant| Path::new(&grant.root));
                     let (index, name) = reference::attached(&target, scope.current, roots)?;
                     let root = &one.allowed[index].root;
-                    if !path::allowed(Path::new(root)) || crate::assistants::store::is_home(root) { return None }
+                    let place = people.clear(&one.id, "", Path::new(root)).ok()?;
+                    if place.project != one.allowed[index].project || place.root != Path::new(root) || !path::granted(&place) {
+                        return None;
+                    }
                     Some(rows::open_at(index, name, &request))
                 }).await.unwrap_or(page)
             } else {

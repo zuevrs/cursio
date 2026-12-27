@@ -3,18 +3,58 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 const LIMIT: u64 = 128 * 1024;
+const HOME_FOLDERS: &[&str] = &["Desktop", "Documents", "Downloads", "Library", "Pictures", "Music", "Movies", "AppData"];
 
 pub(crate) fn allowed(root: &Path) -> bool {
-    root.is_absolute() && root.parent().is_some()
-        && !root.iter().any(|part| part.eq_ignore_ascii_case("assistant-homes"))
-        && !crate::procinfo::home().is_some_and(|home| {
-            let home = crate::os_fs::canonical(&home).unwrap_or(home);
-            home.starts_with(root) || home.parent() == root.parent()
-                || root.strip_prefix(&home).is_ok_and(|below| below.iter().any(|name| name.to_string_lossy().starts_with('.')))
-                ||
-                ["Desktop", "Documents", "Downloads", "Library", "Pictures", "Music", "Movies", "AppData"]
-                    .iter().any(|name| root == home.join(name))
+    current_home().is_some_and(|home| permitted(root, &home, false))
+}
+
+// For the menu only. Opening the location always requires a fresh clearance.
+pub(crate) fn location(root: &Path) -> bool {
+    current_home().is_some_and(|home| permitted(root, &home, true))
+}
+
+fn current_home() -> Option<PathBuf> {
+    let home = crate::procinfo::home()?;
+    crate::os_fs::canonical(&home).ok()
+}
+
+fn permitted(root: &Path, home: &Path, cleared: bool) -> bool {
+    if !root.is_absolute() || root.parent().is_none() || home.starts_with(root)
+        || root.iter().any(|part| part.eq_ignore_ascii_case("assistant-homes"))
+        || root.strip_prefix(home).is_ok_and(|below| below.iter().any(|name| name.to_string_lossy().starts_with('.')))
+        || HOME_FOLDERS.iter().any(|name| root == home.join(name))
+    {
+        return false;
+    }
+    if root.parent() != home.parent() { return true }
+    // A sibling can be another person's home. Only a live, exact grant
+    // for a repository can qualify. Never infer authority from Git alone.
+    if !cleared || !root.file_name().and_then(|leaf| leaf.to_str()).is_some_and(visible)
+        || !metadata(root).is_some_and(|dir| dir.is_dir()) || crate::os_fs::canonical(root).ok().as_deref() != Some(root)
+    {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Some(owner) = metadata(home) else { return false };
+        if metadata(root).is_none_or(|dir| dir.uid() != owner.uid()) { return false }
+    }
+    metadata(&root.join(".git")).is_some_and(|git| git.is_dir())
+        && metadata(&root.join(".git/HEAD")).is_some_and(|head| head.is_file())
+        && HOME_FOLDERS.iter().chain([".ssh", ".config", "NTUSER.DAT"].iter()).all(|name| {
+            root.join(name).symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
         })
+}
+
+pub(crate) fn granted(place: &crate::assistants::boundary::Cleared) -> bool {
+    let Some(home) = current_home() else { return false };
+    let Ok(relative) = place.folder.strip_prefix(&place.root) else { return false };
+    permitted(&place.root, &home, true)
+        && (place.folder == place.root || permitted(&place.folder, &home, false))
+        && (place.root.parent() != home.parent()
+            || relative.iter().all(|part| part.to_str().is_some_and(visible)))
 }
 
 /// Only the exact stored home can cross the hidden application directory.
@@ -35,6 +75,11 @@ impl Directory {
     pub(crate) fn project(root: &Path) -> Option<Self> {
         if !allowed(root) { return None }
         Some(Self(root.to_owned(), directory_id(root)?))
+    }
+
+    pub(crate) fn cleared(place: &crate::assistants::boundary::Cleared) -> Option<Self> {
+        if !granted(place) { return None }
+        Some(Self(place.folder.clone(), directory_id(&place.folder)?))
     }
 
     pub(crate) fn personal(base: &Path, root: &Path, owner: &str) -> Option<Self> {
@@ -101,7 +146,11 @@ fn visible_leaf(name: &str) -> bool {
 }
 
 fn visible(name: &str) -> bool {
-    if name.is_empty() || name.starts_with('.') || name.contains([':', '/', '\\']) { return false }
+    if name.is_empty() || name.starts_with('.') || name.contains([':', '/', '\\'])
+        || crate::assistant_tasks::evidence::private_path(name)
+    {
+        return false;
+    }
     let lower = name.to_ascii_lowercase();
     let stem = lower.split('.').next().unwrap_or_default();
     !matches!(stem, "credentials" | "secrets" | "id_rsa" | "id_ed25519" | "id_ecdsa" | "id_dsa" | "memory")
@@ -277,6 +326,44 @@ mod tests {
     }
 
     #[test]
+    fn only_a_cleared_repository_can_open_beside_home() {
+        let Fixture(ref base) = Fixture::new("beside");
+        let home = base.join("person");
+        let _pin = crate::procinfo::pin_home_in_test(home.clone());
+        let project = base.join("orchard");
+        fs::create_dir(&home).unwrap();
+        fs::create_dir(&project).unwrap();
+        for broad in [base, &home, &home.join("Downloads"), &home.join(".local/data"), &base.join("assistant-homes")] {
+            assert!(!permitted(broad, &home, true));
+        }
+        assert!(!location(&project));
+        fs::create_dir(project.join(".git")).unwrap();
+        fs::write(project.join(".git/HEAD"), "ref: refs/heads/trunk\n").unwrap();
+        for _ in 0..2 {
+            assert!(Directory::project(&project).is_none());
+            let place = crate::assistants::boundary::Cleared {
+                project: crate::assistants::id::ProjectId::of("", &project),
+                root: project.clone(), folder: project.clone(),
+            };
+            let dir = Directory::cleared(&place).unwrap();
+            fs::write(project.join("summary"), "checked").unwrap();
+            assert!(matches!(dir.inspect("summary"), Some(Preview::Text(text)) if text == "checked"));
+            assert!(Directory::cleared(&crate::assistants::boundary::Cleared {
+                folder: project.join(".git"), ..place.clone()
+            }).is_none());
+            fs::create_dir(project.join(".ssh")).unwrap();
+            assert!(Directory::cleared(&place).is_none());
+            fs::remove_dir(project.join(".ssh")).unwrap();
+        }
+        #[cfg(unix)]
+        {
+            fs::rename(project.join(".git"), base.join("admin")).unwrap();
+            std::os::unix::fs::symlink(base.join("admin"), project.join(".git")).unwrap();
+            assert!(!permitted(&project, &home, true));
+        }
+    }
+
+    #[test]
     fn direct_lookup_rechecks_hidden_components_links_and_replaced_roots() {
         let Fixture(ref base) = Fixture::new("lookup");
         let project = base.join("project");
@@ -287,7 +374,10 @@ mod tests {
         fs::write(outside.join("log"), "other").unwrap();
         let dir = Directory::project(&project).unwrap();
         let find = |name| dir.find(Path::new(""), name).unwrap().entries;
-        for name in [".private/log", "data/session.key", "data/credentials.json", "data/MEMORY.md"] {
+        for name in [
+            ".private/log", "data/session.key", "data/credentials.json", "data/MEMORY.md",
+            "data/secret.json", "data/archive.keystore", "data/id_ed25519_backup",
+        ] {
             fs::write(project.join(name), "restricted").unwrap();
             assert!(find(name).is_empty());
             assert!(dir.inspect(name).is_none());
