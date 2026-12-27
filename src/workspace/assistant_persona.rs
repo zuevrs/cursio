@@ -9,7 +9,7 @@ use crate::design::{self, card};
 use crate::field::Field;
 use crate::keymap::modes;
 
-type Owner = (AssistantId, u64, String, crate::assistants::record::Scope);
+type Owner = (AssistantId, u64, String, crate::assistants::record::Scope, Option<u64>);
 pub(super) type Previous = recovery::Previous<Owner>;
 
 pub(super) struct Persona {
@@ -33,7 +33,7 @@ impl From<&crate::assistants::record::Assistant> for Original {
 
 impl Persona {
     fn owner(&self) -> Owner {
-        (self.id.clone(), self.opened.made, self.opened.host.clone(), self.opened.scope.clone())
+        (self.id.clone(), self.opened.made, self.opened.host.clone(), self.opened.scope.clone(), self.opened.restored_revision)
     }
 
     fn can_restore(&self, previous: &Previous, cx: &gpui_kit::App) -> bool {
@@ -122,11 +122,11 @@ impl Workspace {
         cx.notify();
     }
 
-    fn save_persona(&mut self, id: &AssistantId, seen: u64, reviewed: &Original, window: &mut Window, cx: &mut Context<Self>) {
+    fn save_persona(&mut self, owner: &Owner, seen: u64, reviewed: &Original, window: &mut Window, cx: &mut Context<Self>) {
         // A delayed press must only commit the values that were on that button's frame.
         if self.machine.is_some() { return }
         let Some(form) = self.assistants.persona.as_mut().filter(|form| {
-            reviewed.still_reviewed(id, seen, &form.id, form.opened.revision, form.preview.as_ref())
+            reviewed.still_reviewed(owner, seen, &form.owner(), form.opened.revision, form.preview.as_ref())
         }) else { return };
         let Some(mut draft) = form.preview.take() else { return };
         let result = crate::assistants::persona_save::commit(&self.assistants.store, &form.opened, draft.role.clone(), &draft.rules);
@@ -195,17 +195,24 @@ impl Workspace {
             } else {
                 tr!("Applies on the next message in each Thread across all allowed Projects. This grants no access.")
             })]));
+        // Names can repeat across Projects. Keep the owning folder visible during review too.
+        if let Some(project) = form.opened.scope.project()
+            && let Some(place) = form.opened.allowed.iter().find(|place| &place.project == project)
+        {
+            let folder = crate::graphemes::on_one_line(&place.root).into_owned();
+            body = body.child(probe::named(card::sub(theme.text_dim).child(SharedString::from(folder)), || "persona-project".into()));
+        }
         if form.preview.is_none() {
             body = body.child(card::sub(theme.text_dim).child(tr!("Use Decisions for Project instructions. Keep passwords and keys out.")));
         }
         if self.assistants.previous_persona.as_ref().is_some_and(|previous| form.can_restore(previous, cx)) {
-            let owner = form.id.clone();
+            let owner = form.owner();
             let seen = form.opened.revision;
             let previous = widgets::button("persona-previous", tr!("Review previous version"), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     let Some(form) = this.assistants.persona.as_ref() else { return };
                     let Some(previous) = this.assistants.previous_persona.as_ref() else { return };
-                    if owner != form.id || seen != form.opened.revision || !form.can_restore(previous, cx) {
+                    if owner != form.owner() || seen != form.opened.revision || !form.can_restore(previous, cx) {
                         return;
                     }
                     form.role.update(cx, |field, cx| field.preset(&previous.values.role, window, cx));
@@ -276,13 +283,18 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.persona_review(false, window, cx)));
             actions.push(probe::named(back, || "persona-back".into()).into_any_element());
         }
+        let editor = form.role.entity_id();
         let reviewed = form.preview.clone();
-        let owner = form.id.clone();
+        let owner = form.owner();
         let seen = form.opened.revision;
         let review = reviewed.is_some();
         let (id, label) = if review { ("persona-save", tr!("Save")) } else { ("persona-review", tr!("Review changes")) };
         let next = widgets::button(id, label, widgets::Kind::Primary, theme)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                // Closing and reopening can reuse both the revision and the reviewed text.
+                if this.assistants.persona.as_ref().is_none_or(|current| current.role.entity_id() != editor) {
+                    return;
+                }
                 if let Some(values) = &reviewed {
                     this.save_persona(&owner, seen, values, window, cx);
                 } else {

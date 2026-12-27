@@ -12,8 +12,14 @@ fn instructions(one: &Assistant) -> Option<String> {
     (text.len() <= MOST_PASSAGE && crate::report::redact(&text) == text).then_some(text)
 }
 
+// A reopened offer has positional ids. An excluded profile must only be
+// offered again through the live grant check, never from that cached row.
+pub(super) fn profile_passage(item: &Piece) -> bool {
+    item.kind == DelegateKind::Passage && item.label == PERSONALITY_SOURCE
+}
+
 pub(super) fn matches_profile(one: &Assistant, item: &Piece) -> bool {
-    item.label == PERSONALITY_SOURCE && instructions(one).as_deref() == Some(item.text.as_str())
+    profile_passage(item) && instructions(one).as_deref() == Some(item.text.as_str())
 }
 
 impl Workspace {
@@ -38,5 +44,27 @@ impl Workspace {
             text,
             out: true,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restored_profile_rows_are_distinct_from_files_and_ordinary_passages() {
+        let mut row = Piece {
+            id: "p12".into(),
+            kind: DelegateKind::Passage,
+            label: PERSONALITY_SOURCE.into(),
+            text: String::new(),
+            out: true,
+        };
+        assert!(profile_passage(&row));
+        row.kind = DelegateKind::File;
+        assert!(!profile_passage(&row));
+        row.kind = DelegateKind::Passage;
+        row.label.push_str(" reference");
+        assert!(!profile_passage(&row));
     }
 }

@@ -19,6 +19,7 @@ pub(crate) fn save(store: &Store, id: &AssistantId, seen: u64, role: String, rul
 
 pub(crate) fn same_owner(before: &super::record::Assistant, current: &super::record::Assistant) -> bool {
     before.id == current.id && before.made == current.made && before.host == current.host && before.scope == current.scope
+        && before.restored_revision == current.restored_revision
 }
 
 // A restored or manually edited record can reuse a revision. Compare the
@@ -67,6 +68,24 @@ mod tests {
         changed.clone_from(one);
         changed.made = one.made.wrapping_add(1);
         assert!(!same_owner(one, &changed));
+    }
+
+    #[test]
+    fn restoring_an_archived_assistant_requires_reopening_before_retry() {
+        let store = store_at(&place("persona-archive"));
+        let id = store.create(personal("Cedar")).unwrap();
+        let initial = store.read();
+        let opened = initial.get(&id).unwrap();
+        store.archive(&id, opened.revision).unwrap();
+        let archived = store.read();
+        store.restore(&id, archived.get(&id).unwrap().revision, None).unwrap();
+        let current = store.read();
+        let restored = current.get(&id).unwrap();
+        assert!(!same_owner(opened, restored));
+        assert!(matches!(commit(&store, opened, String::new(), "pending"), Err(Fault::Stale { .. })));
+        assert_eq!(store.read().get(&id), Some(restored));
+        commit(&store, restored, String::new(), "new draft").unwrap();
+        assert_eq!(store.read().get(&id).unwrap().conversation_rules, "new draft");
     }
 
     #[test]

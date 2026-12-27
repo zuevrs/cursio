@@ -876,7 +876,7 @@ impl Workspace {
                     .items
                     .iter()
                     .filter(|item| {
-                        if item.out && item.id.starts_with("persona-") {
+                        if item.out && personality::profile_passage(item) {
                             return false; // Use only the freshly checked suggestion below.
                         }
                         if item.out {
@@ -1248,11 +1248,11 @@ impl Workspace {
         }
         // A stale re-preview must drop the old profile even when the offer
         // was restored from durable passages with positional row ids.
-        if extra.items.iter().any(|item| !item.out && item.label == crate::assistant_grants::packet::PERSONALITY_SOURCE) {
+        if extra.items.iter().any(|item| !item.out && personality::profile_passage(item)) {
             let people = self.delegate.stores.people.read();
             let current = people.get(&extra.owner).filter(|one| one.is_active());
             extra.items.retain(|item| {
-                item.label != crate::assistant_grants::packet::PERSONALITY_SOURCE
+                !personality::profile_passage(item)
                     || current.is_some_and(|one| personality::matches_profile(one, item))
             });
         }
@@ -1336,6 +1336,10 @@ impl Workspace {
             extra.items.push(current);
         }
         let Some(item) = extra.items.iter_mut().find(|item| item.id == piece) else { return };
+        // An excluded positional row cannot bypass the current offer and digest check.
+        if !out && item.out && personality::profile_passage(item) && !piece.starts_with("persona-") {
+            return;
+        }
         item.out = out;
         self.delegate_again(&op, extra, None, cx);
         cx.notify();
