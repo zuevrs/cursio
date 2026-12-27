@@ -82,7 +82,20 @@ pub(super) struct Seen {
     sign_outs: HashMap<PathBuf, sign_out::Step>,
 }
 
+impl Recovery {
+    // The worker can finish before Dismiss but deliver its reply afterwards.
+    pub(in crate::settings_ui) fn pending(&self, view: &SettingsView) -> bool {
+        view.accounts_page.sign_in.get(&self.folder) == Some(&(self.product, self.attempt))
+            && !view.accounts_page.stale.contains(&self.folder)
+            && self.attempt.current(&self.folder, Profile::at(Some(&self.folder)))
+    }
+}
+
 impl Seen {
+    pub(super) fn uses_default_login(&self, product: Product) -> bool {
+        self.selected.get(&product).copied().unwrap_or_default() == Profile::Default
+    }
+
     /// Whether the timer that reads again is running, which it does while the page is the open one.
     pub(super) fn is_polling(&self) -> bool {
         self.polling.is_some()
@@ -205,14 +218,18 @@ impl SettingsView {
                 // A catalogue answer is local to the account that was
                 // selected when the adapter was asked. Reopening Settings
                 // may recover a default answer from the process cache.
-                for (&product, &selected) in &selections {
+                let mut changed_login = false;
+                for &product in accounts::PRODUCTS {
+                    // Removing the final row removes the product from read_all.
                     let prior = this.accounts_page.selected.get(&product).copied().unwrap_or_default();
+                    let selected = selections.get(&product).copied().unwrap_or_default();
                     if prior != selected {
-                        this.catalogue.invalidate_login(product);
+                        this.catalogue.selection_changed(product, selected);
+                        changed_login = true;
                     }
                 }
                 this.accounts_page.selected = selections;
-                if this.accounts_page.read.as_ref() != Some(&read) || this.accounts_page.sign_in != pending
+                if changed_login || this.accounts_page.read.as_ref() != Some(&read) || this.accounts_page.sign_in != pending
                     || this.accounts_page.stale != stale || this.accounts_page.identities != identities
                 {
                     // A confirmation and the result of a previous logout
@@ -645,8 +662,9 @@ impl SettingsView {
         }));
         let place = place_words(place).map(|words| named(card_kit::tail_word(&theme, words), { let name = format!("accounts-place-{at}"); move || name }));
         // The buttons keep to the right edge where they stand beside the name and where they wrap under a name too long for the line (the auto margin takes the room that the name leaves).
-        // This check updates limits. Only the original Thread can confirm a reconnect.
-        let retry = returning.map(|attempt| {
+        // Only the active account can also check its adapter. The Thread
+        // that reported the refusal still needs an explicit reconnect.
+        let retry = returning.filter(|_| !stale).map(|attempt| {
             let name = format!("accounts-refresh-{at}");
             let folder = info.dir.clone();
             named(
@@ -673,6 +691,10 @@ impl SettingsView {
                         }
                         let profiles = this.account_names(product);
                         let entries = this.catalogue_entries().iter().filter_map(|entry| {
+                            // A custom entry can share the built-in agent's name.
+                            if entry.own {
+                                return None;
+                            }
                             let of = account_row::product_of(entry)?;
                             Some((of.spec().id, entry.id.as_str()))
                         });
@@ -756,7 +778,7 @@ impl SettingsView {
                 Some(note(format!("{target} — {why}"), theme.warn, format!("accounts-stale-{at}")))
             } else {
                 let instruction = if attempt.runs { tr!("Complete sign-in in the new tab.") } else { tr!("In the new tab press Return, then type /login.") };
-                let after = tr!("After sign-in, choose Reconnect now in the original Thread. Refresh only updates limits. If sign-in failed, choose Sign in again.");
+                let after = tr!("Refresh checks this account only if it’s active for this project. If sign-in failed, choose Sign in again. Then choose Reconnect now in the original Thread.");
                 Some(note(format!("{target} — {instruction} {after}"), theme.text_dim, format!("accounts-return-{at}")))
             }
         } else {

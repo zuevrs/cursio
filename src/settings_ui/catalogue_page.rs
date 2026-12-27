@@ -24,12 +24,14 @@ pub(super) mod agent_page;
 pub(super) mod card;
 pub(super) mod find;
 pub(super) mod health;
+mod login_check;
 pub(super) mod more;
 pub(super) mod profiles_card;
 pub(super) mod rows;
 
 use crate::agents::recovery::login::{StatusRead, current_status};
 use crate::agents::recovery::login::installation::{Profile, Program, live_status};
+use login_check::LoginCheck;
 
 const MOST_CONCURRENT_CHECKS: usize = 4;
 
@@ -44,7 +46,8 @@ pub(super) const AGENT_LIST_WORDS: &str = "agents list catalogue set up setup yo
 
 /// The agents that Sign in was pressed for. The sign-in is gone through in a tab, away from the settings, so the next time the
 /// page is opened each of them is asked again, which is how the chip learns that it is done.
-static SIGNING: Mutex<Vec<(Entry, Option<std::path::PathBuf>)>> = Mutex::new(Vec::new());
+type PendingLogin = ((Entry, LoginCheck), Option<std::path::PathBuf>);
+static SIGNING: Mutex<Vec<PendingLogin>> = Mutex::new(Vec::new());
 
 /// How soon the person's shell is asked again after its last answer: a login shell reads every startup file the person has, which takes seconds for some.
 const SHELL_AGAIN: std::time::Duration = std::time::Duration::from_secs(10);
@@ -98,8 +101,9 @@ pub(super) struct CataloguePage {
     _runs: Option<Task<()>>,
     /// What Check learned, by id; and the ids that are being asked now.
     checked: HashMap<String, catalogue::Checked>,
-    checking: HashSet<String>,
-    queued: VecDeque<String>,
+    checked_profile: HashMap<String, Profile>,
+    checking: HashMap<String, LoginCheck>,
+    queued: VecDeque<(Entry, Option<super::accounts_page::Recovery>)>,
     tasks: HashMap<String, Task<()>>,
     /// The agents whose program says a version that its card knows not to work, by id, with the card's words for it (`known_bad`, A3); and the look
     /// at their programs that is under way.
@@ -181,7 +185,8 @@ impl CataloguePage {
             runs_busy: false,
             _runs: None,
             checked: HashMap::new(),
-            checking: HashSet::new(),
+            checked_profile: HashMap::new(),
+            checking: HashMap::new(),
             queued: VecDeque::new(),
             tasks: HashMap::new(),
             bad: HashMap::new(),
@@ -226,6 +231,7 @@ impl CataloguePage {
         // A program that is not here has no answer kept for it: the file that is put there next is asked afresh, and not taken for the one that ran.
         rows::forget_what_is_gone(&mut self.ran, &self.seen);
         self.statuses.retain(|id, _| self.seen.get(id).is_some_and(|state| *state != State::NotFound));
+        self.checked_profile.clear();
         self.checked = self
             .merged
             .entries
@@ -254,14 +260,40 @@ impl CataloguePage {
     }
 
     pub(super) fn invalidate_login(&mut self, product: crate::sessions::Product) {
-        self.login_epoch = std::rc::Rc::new(());
-        // A batch already running must discard its pre-login reply.
-        let _ = self.status_read.request(true);
-        for entry in self.merged.entries.iter().filter(|entry| account_row::product_of(entry) == Some(product)) {
-            self.statuses.remove(&entry.id);
-            self.checked.remove(&entry.id);
-            catalogue::forget_login(entry);
+        self.clear_product(product, None);
+    }
+
+    pub(super) fn selection_changed(&mut self, product: crate::sessions::Product, selected: Profile) {
+        self.clear_product(product, Some(selected));
+    }
+
+    fn clear_product(&mut self, product: crate::sessions::Product, selected: Option<Profile>) {
+        // The first account snapshot may arrive after the return handshake.
+        // Keep only an answer already scoped to the observed selection.
+        let entries: Vec<_> = self.merged.entries.iter()
+            .filter(|entry| account_row::product_of(entry) == Some(product))
+            .cloned()
+            .collect();
+        for entry in entries {
+            if let Some(profile) = selected
+                && (self.checking.get(&entry.id).is_some_and(|check| check.selected(profile))
+                    || self.checked_profile.get(&entry.id) == Some(&profile))
+            {
+                continue;
+            }
+            self.forget_session(&entry);
         }
+    }
+
+    fn forget_session(&mut self, entry: &Entry) {
+        if let Some(check) = self.checking.get(&entry.id) {
+            check.cancel();
+        }
+        self.newer_checks.insert(entry.id.clone());
+        self.statuses.insert(entry.id.clone(), None);
+        self.checked.remove(&entry.id);
+        self.checked_profile.remove(&entry.id);
+        catalogue::forget_login(entry);
     }
 
     pub(super) fn account_program(&self, product: crate::sessions::Product) -> &[String] {
@@ -306,7 +338,7 @@ impl SettingsView {
         #[cfg(not(all(test, feature = "offscreen")))]
         let tests_own = false;
         if !tests_own {
-            self.catalogue.refresh(&self.config);
+            self.catalogue_refresh();
         }
         self.catalogue.looked_at = Some(std::time::Instant::now());
         self.catalogue.accounts.base = crate::accounts::accounts_dir();
@@ -316,14 +348,12 @@ impl SettingsView {
         self.catalogue.command = false;
         self.catalogue_ask_shell(cx);
         let returning = SIGNING.lock().map(|mut pending| {
-            crate::agent_page::login::returning(&mut *pending, self.front.as_ref().map(|front| &front.root), |entry| {
+            crate::agent_page::login::returning(&mut *pending, self.front.as_ref().map(|front| &front.root), |(entry, _)| {
                 self.catalogue.entry(&entry.id) == Some(entry)
             })
         }).unwrap_or_default();
-        for entry in &returning {
-            catalogue::forget_login(entry);
-            self.catalogue.checked.remove(&entry.id);
-            self.catalogue.statuses.remove(&entry.id);
+        for (entry, _) in &returning {
+            self.catalogue.forget_session(entry);
         }
         self.catalogue_ask_status(!returning.is_empty(), cx);
         self.catalogue_ask_runs(cx);
@@ -331,8 +361,8 @@ impl SettingsView {
         self.catalogue_ask_health(cx);
         self.heard_ask(cx);
         self.fetch_watch(cx);
-        for entry in returning {
-            self.catalogue_check(&entry.id, cx);
+        for (entry, login) in returning {
+            self.catalogue_check_for(&entry.id, None, login, cx);
         }
         cx.notify();
     }
@@ -360,6 +390,17 @@ impl SettingsView {
     /// The file says this now: a new agent is in the list, one that was taken out is not.
     pub(super) fn catalogue_refresh(&mut self) {
         self.catalogue.refresh(&self.config);
+        // A shell discovery or a focus change can reload the process cache
+        // without changing the account snapshot. That cache is default-only.
+        let scoped: Vec<_> = self.catalogue_entries().iter()
+            .filter(|entry| self.catalogue.checked.contains_key(&entry.id) || self.catalogue.statuses.get(&entry.id) == Some(&Some(true)))
+            .filter(|entry| self.login_folder(entry).is_some())
+            .map(|entry| entry.id.clone())
+            .collect();
+        for id in scoped {
+            self.catalogue.checked.remove(&id);
+            self.catalogue.statuses.insert(id, None);
+        }
     }
 
     /// The agents of the catalogue as the Agents page has them now, for a page that offers some of them too (the chips of the form of an
@@ -454,7 +495,7 @@ impl SettingsView {
                 }
                 if changed {
                     this.catalogue.by_shell = found;
-                    this.catalogue.refresh(&this.config);
+                    this.catalogue_refresh();
                     this.catalogue.status_at = None;
                     this.catalogue_ask_status(false, cx);
                     this.catalogue_ask_runs(cx);
@@ -474,7 +515,7 @@ impl SettingsView {
         #[cfg(not(all(test, feature = "offscreen")))]
         let tests_own = false;
         if !tests_own {
-            self.catalogue.refresh(&self.config);
+            self.catalogue_refresh();
         }
         self.catalogue.looked_at = Some(std::time::Instant::now());
         self.catalogue_ask_shell(cx);
@@ -605,6 +646,11 @@ impl SettingsView {
             if crate::vendors::by_name(&entry.name).is_some_and(|card| self.config.program_of(card.spec().key).is_some_and(|line| catalogue::program_words(line).is_ok())) {
                 continue;
             }
+            // A background success cannot finish a pending Check, even if
+            // the selected program subsequently times out or is replaced.
+            if says == Some(true) && self.catalogue_busy(&id) {
+                continue;
+            }
             // A default CLI must not undo the selected adapter's refusal.
             // A fresh scoped Check or a return from Sign in clears it.
             if self.catalogue.checked.get(&id).is_some_and(crate::agent_page::login::refused) {
@@ -618,6 +664,7 @@ impl SettingsView {
                 _ => false,
             }) {
                 catalogue::forget_login(entry);
+                self.catalogue.checked_profile.remove(&id);
                 self.catalogue.checked.remove(&id);
                 changed = true;
             }
@@ -742,27 +789,47 @@ impl SettingsView {
     /// was signed in to through Cursio, when the page is next opened). Concurrent background checks are capped at
     /// `MOST_CONCURRENT_CHECKS`.
     pub(super) fn catalogue_check(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.catalogue_check_for(id, None, cx);
+        let Some(entry) = self.catalogue.entry(id) else { return };
+        self.catalogue_check_for(id, None, self.login_target(entry), cx);
     }
 
     pub(super) fn catalogue_check_account(&mut self, id: &str, recovery: super::accounts_page::Recovery, cx: &mut Context<Self>) {
-        self.catalogue_check_for(id, Some(recovery), cx);
+        let Some(entry) = self.catalogue.entry(id) else { return };
+        self.catalogue_check_for(id, Some(recovery), self.login_target(entry), cx);
     }
 
-    fn catalogue_check_for(&mut self, id: &str, recovery: Option<super::accounts_page::Recovery>, cx: &mut Context<Self>) {
+    fn login_target(&self, entry: &Entry) -> LoginCheck {
+        let project = self.front.as_ref().map(|front| front.root.clone());
+        LoginCheck::new(project, self.login_folder(entry))
+    }
+
+    fn login_folder(&self, entry: &Entry) -> Option<std::path::PathBuf> {
+        let project = self.front.as_ref().map(|front| front.root.as_path());
+        let product = account_row::product_of(entry)?;
+        crate::accounts::active_env_kept(&self.accounts_base(), product, project).map(|(_, dir)| dir)
+    }
+
+    fn catalogue_check_for(
+        &mut self, id: &str, recovery: Option<super::accounts_page::Recovery>, login: LoginCheck, cx: &mut Context<Self>,
+    ) {
         let Some(entry) = self.catalogue.entry(id).cloned() else { return };
-        if entry.kind != catalogue::Kind::Acp || self.catalogue.checking.contains(id) || self.catalogue.seen.get(id) == Some(&State::NotFound) {
+        if entry.kind != catalogue::Kind::Acp || self.catalogue.seen.get(id) == Some(&State::NotFound)
+            || self.catalogue.checking.get(id).is_some_and(LoginCheck::current)
+        {
             return;
         }
-        // A queue of bare ids would lose the selected login.
-        if recovery.is_some() && self.catalogue.tasks.len() >= MOST_CONCURRENT_CHECKS {
-            return;
+        // A cancelled recheck cannot leave a previous Ready on the card or
+        // in the process cache used by the next launch.
+        if self.catalogue.checked.get(id).is_some_and(|checked| checked.state == State::Ready)
+            || self.catalogue.statuses.get(id) == Some(&Some(true))
+        {
+            self.catalogue.forget_session(&entry);
         }
-        self.catalogue.checking.insert(id.to_string());
-        if self.catalogue.tasks.len() >= MOST_CONCURRENT_CHECKS {
-            if !self.catalogue.queued.iter().any(|q| q == id) {
-                self.catalogue.queued.push_back(id.to_string());
-            }
+        self.catalogue.newer_checks.insert(id.to_owned());
+        self.catalogue.checking.insert(id.to_string(), login);
+        self.catalogue.queued.retain(|(old, _)| old.id != id);
+        if self.catalogue.tasks.len() >= MOST_CONCURRENT_CHECKS || self.catalogue.tasks.contains_key(id) {
+            self.catalogue.queued.push_back((entry, recovery));
             cx.notify();
             return;
         }
@@ -771,6 +838,7 @@ impl SettingsView {
 
     fn catalogue_spawn_check(&mut self, entry: Entry, recovery: Option<super::accounts_page::Recovery>, cx: &mut Context<Self>) {
         let id = entry.id.clone();
+        let Some(login_check) = self.catalogue.checking.get(&id).cloned() else { return };
         let by_shell = self.catalogue.by_shell.clone();
         // A custom adapter may use a different installation. Only ask
         // the built-in CLI on an explicit check of its default login.
@@ -781,7 +849,7 @@ impl SettingsView {
         let started = self.catalogue.login_epoch.clone();
         let base = self.accounts_base();
         let product = account_row::product_of(&entry);
-        let project = self.front.as_ref().map(|front| front.root.clone());
+        let project = login_check.project.clone();
         let asked_in = project.clone();
         let task = cx.spawn(async move |this, cx| {
             let checked = cx
@@ -791,15 +859,17 @@ impl SettingsView {
                     async move {
                         // The folders that programs are looked for in are named, and a sign of the agent on this Mac is looked for, here and not on the thread that draws the window: a home or a folder
                         // on a share that is gone holds each look for half a minute and more, and the press that began this check must not wait for it.
+                        if !login_check.current() {
+                            return None;
+                        }
                         let dirs = agents::search_dirs();
                         let profile = product.and_then(|of| crate::accounts::active_env_for_in(&base, of, project.as_deref(), 0));
                         let folder = profile.as_ref().map(|(_, dir)| dir.as_path());
-                        let original = Profile::at(folder);
-                        let matches = || original.matches(folder)
+                        let matches = || login_check.accepts(folder)
                             && recovery.as_ref().is_none_or(|row| row.matches(&base, product, folder))
                             && product.is_none_or(|of| {
-                            crate::accounts::profile_matches(&base, of, project.as_deref(), folder)
-                        });
+                                crate::accounts::profile_matches(&base, of, project.as_deref(), folder)
+                            });
                         if !matches() {
                             return None;
                         }
@@ -841,17 +911,21 @@ impl SettingsView {
                             }
                         }
                         let status = login.resolve(&mut checked);
-                        matches().then_some((checked, profile.is_none(), status))
+                        matches().then_some((checked, profile.is_none(), status, recovery))
                     }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.catalogue.checking.remove(&own);
-                if let Some((checked, default_login, status)) = checked
+                let still_waiting = !this.catalogue.queued.iter().any(|(next, _)| next.id == own);
+                if still_waiting
+                    && let Some(check) = this.catalogue.checking.remove(&own)
+                    && let Some((checked, default_login, status, recovery)) = checked
+                    && recovery.as_ref().is_none_or(|row| row.pending(this))
                     && this.front.as_ref().map(|front| &front.root) == asked_in.as_ref()
                     && this.catalogue.entry(&own) == Some(&entry)
                     && this.catalogue.seen.get(&own).is_some_and(|seen| *seen != State::NotFound)
                     && std::rc::Rc::ptr_eq(&started, &this.catalogue.login_epoch)
+                    && check.accepts(this.login_folder(&entry).as_deref())
                 {
                     // An older status must not override this scoped handshake.
                     this.catalogue.newer_checks.insert(own.clone());
@@ -862,16 +936,24 @@ impl SettingsView {
                     if default_login {
                         catalogue::remember(&entry, &checked);
                     }
+                    this.catalogue.checked_profile.insert(own.clone(), check.identity);
                     this.catalogue.checked.insert(own.clone(), checked);
                     this.agent_page_ask(cx);
                 }
                 this.catalogue.tasks.remove(&own);
+                // A retry can wait behind its own cancelled worker. Keep the
+                // concurrency limit and never run two probes for the same id.
                 while this.catalogue.tasks.len() < MOST_CONCURRENT_CHECKS {
-                    let Some(next_id) = this.catalogue.queued.pop_front() else { break };
-                    if let Some(next_entry) = this.catalogue.entry(&next_id).cloned() {
-                        this.catalogue_spawn_check(next_entry, None, cx);
+                    let Some(at) = this.catalogue.queued.iter().position(|(next, _)| !this.catalogue.tasks.contains_key(&next.id)) else { break };
+                    let Some((next, recovery)) = this.catalogue.queued.remove(at) else { break };
+                    if this.catalogue.entry(&next.id) == Some(&next)
+                        && this.catalogue.checking.get(&next.id).is_some_and(|check| {
+                            check.current() && check.project.as_ref() == this.front.as_ref().map(|front| &front.root)
+                        })
+                    {
+                        this.catalogue_spawn_check(next, recovery, cx);
                     } else {
-                        this.catalogue.checking.remove(&next_id);
+                        this.catalogue.checking.remove(&next.id);
                     }
                 }
                 cx.notify();
@@ -897,15 +979,14 @@ impl SettingsView {
         let ways = self.catalogue.checked.get(id).map(|checked| checked.ways.as_slice()).unwrap_or_default();
         let Some(entry) = self.catalogue.entry(id) else { return };
         let line = entry.sign_in_line(crate::agent_page::login::terminal_method(ways));
+        let entry = entry.clone();
+        let login = self.login_target(&entry);
         if let Ok(mut signing) = SIGNING.lock() {
-            let project = self.front.as_ref().map(|front| front.root.clone());
-            signing.retain(|(known, folder)| known.id != id || *folder != project);
-            signing.push((entry.clone(), project));
+            signing.retain(|((known, _), folder)| known.id != id || *folder != login.project);
+            let project = login.project.clone();
+            signing.push(((entry.clone(), login), project));
         }
-        catalogue::forget_login(entry);
-        self.catalogue.checked.remove(id);
-        self.catalogue.statuses.remove(id);
-        self.catalogue.newer_checks.insert(id.to_owned());
+        self.catalogue.forget_session(&entry);
         cx.emit(SettingsEvent::StartChat(line));
     }
 
@@ -938,7 +1019,7 @@ impl SettingsView {
                 self.config
                     .own_acp
                     .retain(|one| !one.name.eq_ignore_ascii_case(&name) && catalogue::slug(&one.name) != id);
-                self.catalogue.refresh(&self.config);
+                self.catalogue_refresh();
                 self.pick(Pick::ForgetAcpAgent(name), cx);
             }
         } else {
@@ -1006,7 +1087,7 @@ impl SettingsView {
             Ok(own) => {
                 self.catalogue_close_form(window, cx);
                 self.config.own_acp.push(own.clone());
-                self.catalogue.refresh(&self.config);
+                self.catalogue_refresh();
                 self.pick(Pick::AddAcpAgent { name: own.name, command: own.command, args: own.args, env: own.env }, cx);
             }
         }
@@ -1224,7 +1305,7 @@ impl SettingsView {
         let default = page.merged.entries.iter().find(|entry| self.catalogue_is_default(entry)).map(|entry| entry.id.clone());
         let mut out = format!("  catalogue: {} agents, {} of your own, default {}\n", page.merged.entries.len(), own, default.unwrap_or_else(|| "none".to_string()));
         for entry in &page.merged.entries {
-            let busy = page.checking.contains(&entry.id);
+            let busy = page.checking.get(&entry.id).is_some_and(LoginCheck::current);
             let state = self.catalogue_state(&entry.id);
             let word = agents_page::status_of(&state, busy);
             out.push_str(&format!(
@@ -1297,7 +1378,7 @@ impl SettingsView {
 
     /// Whether Check is asking this agent now.
     pub(super) fn catalogue_busy(&self, id: &str) -> bool {
-        self.catalogue.checking.contains(id)
+        self.catalogue.checking.get(id).is_some_and(LoginCheck::current)
     }
 
     /// What is on the page above the fold: the page of one agent (`agent_page`), with what went wrong in reading the catalogue over it, and the two cards of named starts and

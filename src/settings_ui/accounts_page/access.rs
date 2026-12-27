@@ -31,12 +31,14 @@ pub(super) fn refresh_id<'a, 'b, T: Eq + Copy>(
     vendor: T,
     folder: &Path,
     live: impl Iterator<Item = &'a Path>,
-    mut entries: impl Iterator<Item = (T, &'b str)>,
+    entries: impl Iterator<Item = (T, &'b str)>,
 ) -> Option<&'b str> {
     if !target(card, vendor, folder, live) {
         return None;
     }
-    entries.find(|(of, _)| *of == vendor).map(|(_, id)| id)
+    let mut matching = entries.filter(|(of, _)| *of == vendor);
+    let (_, id) = matching.next()?;
+    matching.next().is_none().then_some(id)
 }
 
 #[cfg(test)]
@@ -53,6 +55,9 @@ mod tests {
         assert_eq!(check(Some(1), &both[..1]), None);
         assert_eq!(check(Some(2), &both), None);
         assert_eq!(check(None, &both), None);
+        for duplicate in [[(1, "first"), (1, "second")], [(1, "second"), (1, "first")]] {
+            assert_eq!(check(Some(1), &duplicate), None);
+        }
         for _ in 0..2 {
             assert_eq!(check(Some(1), &both), Some("selected"));
         }

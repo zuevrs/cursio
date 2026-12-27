@@ -20,6 +20,9 @@ use crate::sessions::Product;
 pub(super) struct Sight {
     /// The agent, as its Thread names it (`ChatLog::who`).
     pub(super) who: String,
+    // Only the launch's own report can scope a reply. The project may
+    // have rotated since this Thread started.
+    account: Option<String>,
     /// How many things the agent has said or done in the Thread: more than at the last look is the agent speaking.
     pub(super) signs: usize,
     /// The newest sign of the agent in the Thread is the card that says it is not signed in, whether a way was chosen on it or not, or the sign-in goes on at the agent's own screen.
@@ -34,7 +37,16 @@ pub(super) fn sight_of(log: &chat::ChatLog) -> Option<Sight> {
     }
     // Asked of the rows once for as long as they stand as they are: a Thread that went to its file answers without being read back (`Rows::memo`, `chat::sign_in_signs`).
     let (signs, card_is_last) = log.items.memo(chat::filed_rows::SIGN_IN, chat::sign_in_signs::of_rows);
-    Some(Sight { who: who.to_string(), signs, asking: card_is_last || log.login })
+    let account = log.account_told().filter(|name| !name.is_empty());
+    let asking = card_is_last || log.login;
+    // A replay of the preceding session or a truncated profile name is
+    // not evidence of recovery. Keep a live refusal visible.
+    let known = !log.awaiting_declaration && account.is_none_or(crate::vendors::session_actions::Said::full_account_name);
+    if !known && !asking {
+        return None;
+    }
+    let account = account.filter(|_| known).map(str::to_owned);
+    Some(Sight { who: who.to_string(), account, signs, asking })
 }
 
 /// What a pane's Thread says of its agent's sign-in, with what the agent's own screen said: where the screen refused the account (`sign_in_refused`) and the Thread is not up, the agent is asking
@@ -58,6 +70,7 @@ fn same_name(one: &str, other: &str) -> bool {
 #[derive(Clone, Debug)]
 struct Asked {
     who: String,
+    account: Option<String>,
     at: Instant,
 }
 
@@ -65,6 +78,7 @@ struct Asked {
 #[derive(Clone, Debug)]
 struct Seen {
     who: String,
+    account: Option<String>,
     signs: usize,
 }
 
@@ -88,9 +102,9 @@ impl Memory {
         let spoke = self.take_in(pane, sight.as_ref());
         let Some(sight) = sight else { return };
         if sight.asking {
-            self.ask(&sight.who, now);
+            self.ask(&sight.who, sight.account.as_deref(), now);
         } else if spoke {
-            self.clear(&sight.who);
+            self.clear(&sight.who, sight.account.as_deref());
         }
     }
 
@@ -99,11 +113,11 @@ impl Memory {
         let spoke: Vec<bool> = panes.iter().map(|(pane, sight)| self.take_in(*pane, sight.as_ref())).collect();
         for ((_, sight), spoke) in panes.iter().zip(spoke) {
             if let Some(sight) = sight.as_ref().filter(|sight| spoke && !sight.asking) {
-                self.clear(&sight.who);
+                self.clear(&sight.who, sight.account.as_deref());
             }
         }
         for sight in panes.iter().filter_map(|(_, sight)| sight.as_ref()).filter(|sight| sight.asking) {
-            self.ask(&sight.who, now);
+            self.ask(&sight.who, sight.account.as_deref(), now);
         }
     }
 
@@ -115,7 +129,18 @@ impl Memory {
     /// The agents that asked to sign in and have not been cleared, by the names their Threads told. `ready_since` says whether a check made after the time (the last time a Thread of
     /// the agent was seen asking) found the agent ready: that check is newer than the card and takes it back.
     pub(super) fn asked(&self, ready_since: impl Fn(&str, Instant) -> bool) -> Vec<String> {
-        self.asked.iter().filter(|asked| !ready_since(&asked.who, asked.at)).map(|asked| asked.who.clone()).collect()
+        // The catalogue remembers only the default login. It cannot
+        // confirm a managed profile, even with a newer timestamp.
+        let mut names: Vec<String> = Vec::new();
+        for asked in &self.asked {
+            if asked.account.is_none() && ready_since(&asked.who, asked.at) {
+                continue;
+            }
+            if !names.iter().any(|name| same_name(name, &asked.who)) {
+                names.push(asked.who.clone());
+            }
+        }
+        names
     }
 
     /// Notes what a pane's Thread says, and whether its agent said or did more than at the last look of the same Thread. The first look of a pane is its beginning and says no.
@@ -124,20 +149,20 @@ impl Memory {
             self.seen.remove(&pane);
             return false;
         };
-        let spoke = self.seen.get(&pane).is_some_and(|seen| same_name(&seen.who, &sight.who) && sight.signs > seen.signs);
-        self.seen.insert(pane, Seen { who: sight.who.clone(), signs: sight.signs });
+        let spoke = self.seen.get(&pane).is_some_and(|seen| seen.account == sight.account && same_name(&seen.who, &sight.who) && sight.signs > seen.signs);
+        self.seen.insert(pane, Seen { who: sight.who.clone(), account: sight.account.clone(), signs: sight.signs });
         spoke
     }
 
-    fn ask(&mut self, who: &str, now: Instant) {
-        match self.asked.iter_mut().find(|asked| same_name(&asked.who, who)) {
+    fn ask(&mut self, who: &str, account: Option<&str>, now: Instant) {
+        match self.asked.iter_mut().find(|asked| asked.account.as_deref() == account && same_name(&asked.who, who)) {
             Some(asked) => asked.at = now,
-            None => self.asked.push(Asked { who: who.to_string(), at: now }),
+            None => self.asked.push(Asked { who: who.to_string(), account: account.map(str::to_owned), at: now }),
         }
     }
 
-    fn clear(&mut self, who: &str) {
-        self.asked.retain(|asked| !same_name(&asked.who, who));
+    fn clear(&mut self, who: &str, account: Option<&str>) {
+        self.asked.retain(|asked| asked.account.as_deref() != account || !same_name(&asked.who, who));
     }
 }
 
@@ -177,11 +202,35 @@ impl Workspace {
     /// The agent's own screen in a pane that is let go of printed the refusal of the account (`sign_in_refused`): the agent asked to sign in and did not get it, and the Thread that comes back
     /// has no card yet to say so.
     pub(super) fn refused_at_screen(&self, who: &str) {
-        self.sign_ins.borrow_mut().ask(who, Instant::now());
+        self.sign_ins.borrow_mut().ask(who, None, Instant::now());
     }
 
     /// The same without looking at the panes, for what is drawn at every frame (the page's lit agent): the panes tell the memory when they change.
     pub(super) fn signed_out_names(&self, entries: &[catalogue::Entry]) -> Vec<String> {
         self.sign_ins.borrow().asked(|who, since| entries.iter().any(|entry| same_agent(entry, who) && catalogue::found_ready_since(entry, since)))
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn a_reply_and_a_default_check_cannot_confirm_a_different_profile() {
+        let now = Instant::now();
+        let mut memory = Memory::default();
+        let sight = |who: &str, account: &str, signs, asking| {
+            Some(Sight { who: who.into(), account: Some(account.into()), signs, asking })
+        };
+        let agent = "adapter-a";
+        memory.look(1, sight(agent, "night", 0, true), now);
+        memory.look(1, sight(agent, "day", 1, false), now);
+        memory.look(1, sight(agent, "day", 2, false), now);
+        memory.look(2, sight("adapter-b", "night", 0, false), now);
+        memory.look(2, sight("adapter-b", "night", 1, false), now);
+        assert_eq!(memory.asked(|_, _| true), [agent]);
+        memory.look(3, sight(agent, "night", 0, false), now);
+        memory.look(3, sight(agent, "night", 1, false), now);
+        assert!(memory.asked(|_, _| false).is_empty());
     }
 }

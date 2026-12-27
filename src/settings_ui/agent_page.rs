@@ -826,7 +826,9 @@ impl SettingsView {
     /// never what is in them). The page of the agent says `Signed in. A sign-in was found` then, and the sentence that the word of its line has says that one was found and not confirmed (`list::stand_meaning`).
     pub(in crate::settings_ui) fn agent_signed_in_by_files(&self, agent: welcome::Agent) -> bool {
         let check = agent.spec().first_screen.signed_in;
+        // The stock file scan has no evidence about a project override.
         self.default_program(agent)
+            && crate::accounts::product_named(agent.title()).is_none_or(|product| self.accounts_page.uses_default_login(product))
             && check.command.is_none()
             && (!check.files.is_empty() || !check.vars.is_empty())
             && self.catalogue.health.get(&agent.id()).is_some_and(|found| found.signed_in == Some(true))
