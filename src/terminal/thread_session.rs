@@ -5,17 +5,35 @@ use crate::chat::{Event, Hearing, Next};
 
 /// A program that said Over has already given up its transport key. It
 /// cannot answer Resend, even if a window was waiting for a replay.
-pub(super) fn receive(hearing: &mut Hearing, event: &Event) -> Next {
+pub(super) fn receive(hearing: &mut Hearing, event: &Event, awake: bool) -> Next {
     if matches!(event, Event::Over) {
         return Next::Take;
     }
-    hearing.hear(event)
+    let next = hearing.hear(event);
+    // window_resend sends the latest Hello before the last sleep flag.
+    // A live wake always follows Asleep(true), including an explicit restart.
+    if next == Next::Take && awake && matches!(event, Event::Asleep { on: false }) {
+        return Next::Skip;
+    }
+    next
+}
+
+#[derive(Default, PartialEq)]
+enum Wake {
+    #[default]
+    None,
+    Sleeping,
+    Requested,
+    Replay,
+    Opening,
+    Loading,
 }
 
 #[derive(Default)]
 pub(super) struct Identity {
     pub(super) announced: bool,
     returned: bool,
+    wake: Wake,
     pub(super) interrupted: bool,
 }
 
@@ -24,12 +42,35 @@ impl Identity {
         match event {
             Event::Reset => {
                 self.announced |= current.is_some();
+                self.wake = Wake::Replay;
                 self.returned = false;
                 self.interrupted = false;
             }
+            // A replay during a load reverses the order of the wake flag
+            // and the opening Hello. Both must precede the ready Hello.
+            Event::Over => self.wake = Wake::None,
+            Event::Asleep { on: true } => self.wake = Wake::Sleeping,
+            Event::Asleep { on: false } => {
+                self.wake = match self.wake {
+                    Wake::Sleeping => Wake::Requested,
+                    Wake::Opening => Wake::Loading,
+                    _ => Wake::None,
+                };
+            }
             Event::Hello { ready, session, .. } => {
                 self.announced = true;
-                if !*ready || current != session.as_deref() {
+                let same = current.is_some() && current == session.as_deref();
+                // Engine::woke reports a successful load without Resumed.
+                // Terminal also checks the agent and folder in current.
+                if *ready && same && self.wake == Wake::Loading {
+                    self.returned = true;
+                }
+                self.wake = match self.wake {
+                    Wake::Requested if !*ready && same => Wake::Loading,
+                    Wake::Replay if !*ready && session.is_some() => Wake::Opening,
+                    _ => Wake::None,
+                };
+                if !*ready || !same {
                     self.returned = false;
                     self.interrupted = false;
                 }
@@ -101,13 +142,65 @@ mod tests {
     }
 
     #[test]
+    fn a_wake_load_is_bound_to_both_hellos_and_one_transport() {
+        let mut identity = Identity::default();
+        let session = "branch_8";
+        let id = Some(session);
+        let opening = hello("worker", false, id);
+        let ready = hello("worker", true, id);
+        for _ in 0..2 {
+            identity.hear(&Event::Reset, None);
+            identity.hear(&ready, None);
+            identity.hear(&Event::Said { text: "message".into(), fresh: true }, id);
+            assert!(!identity.confirmed(true, id, session));
+            identity.hear(&Event::Asleep { on: true }, id);
+            identity.hear(&Event::Asleep { on: false }, id);
+            identity.hear(&opening, id);
+            assert!(!identity.confirmed(false, id, session));
+            identity.hear(&ready, id);
+            assert!(identity.confirmed(true, id, session));
+            assert!(!identity.confirmed(true, id, "unrelated"));
+        }
+        for boundary in [Event::Reset, Event::Over, Event::Asleep { on: true }, hello("other", true, id)] {
+            identity.hear(&Event::Asleep { on: true }, id);
+            identity.hear(&Event::Asleep { on: false }, id);
+            identity.hear(&opening, id);
+            identity.hear(&boundary, None);
+            identity.hear(&ready, id);
+            assert!(!identity.confirmed(true, id, session));
+        }
+        identity.hear(&Event::Reset, id);
+        identity.hear(&opening, None);
+        identity.hear(&Event::Asleep { on: false }, id);
+        identity.hear(&ready, None);
+        assert!(!identity.confirmed(true, id, session));
+        identity.hear(&Event::Reset, id);
+        identity.hear(&opening, None);
+        identity.hear(&Event::Asleep { on: false }, id);
+        identity.hear(&ready, id);
+        assert!(identity.confirmed(true, id, session));
+    }
+
+    #[test]
+    fn a_replayed_wake_flag_cannot_reopen_a_ready_thread() {
+        let mut hearing = Hearing::default();
+        let wake = Event::Asleep { on: false };
+        assert_eq!(receive(&mut hearing, &wake, true), Next::Ask);
+        assert_eq!(receive(&mut hearing, &Event::Reset, false), Next::Take);
+        assert_eq!(receive(&mut hearing, &hello("worker", true, Some("return_3")), false), Next::Take);
+        assert_eq!(receive(&mut hearing, &wake, true), Next::Skip);
+        assert_eq!(receive(&mut hearing, &Event::Asleep { on: true }, true), Next::Take);
+        assert_eq!(receive(&mut hearing, &wake, false), Next::Take);
+    }
+
+    #[test]
     fn ending_while_waiting_for_history_never_asks_a_dead_program() {
         let mut hearing = Hearing::default();
-        assert_eq!(receive(&mut hearing, &Event::Over), Next::Take);
+        assert_eq!(receive(&mut hearing, &Event::Over, false), Next::Take);
         let mut hearing = Hearing::default();
-        assert_eq!(receive(&mut hearing, &hello("worker", false, None)), Next::Take);
+        assert_eq!(receive(&mut hearing, &hello("worker", false, None), false), Next::Take);
         assert!(hearing.reconnected());
-        assert_eq!(receive(&mut hearing, &Event::Beat), Next::Skip);
-        assert_eq!(receive(&mut hearing, &Event::Over), Next::Take);
+        assert_eq!(receive(&mut hearing, &Event::Beat, false), Next::Skip);
+        assert_eq!(receive(&mut hearing, &Event::Over, false), Next::Take);
     }
 }

@@ -184,3 +184,40 @@ fn a_replacement_does_not_inherit_the_launch_or_a_hook(cx: &mut TestAppContext) 
         assert_eq!(term.session(), None);
     }));
 }
+
+#[gpui_kit::test]
+fn a_restored_thread_stays_available_after_wake_and_replay(cx: &mut TestAppContext) {
+    let (_session, terminal, _) = pane(93, cx);
+    let id = "thread_82";
+    let hello = |ready| Event::Hello { who: "worker".into(), cwd: "/project".into(), ready, session: Some(id.into()) };
+    cx.update(|cx| terminal.update(cx, |term, _| term.resumes(id.into())));
+    let check = |cx: &mut TestAppContext, live: bool, confirmed: bool| {
+        cx.update(|cx| {
+            let term = terminal.read(cx);
+            let log = term.chat().unwrap();
+            assert_eq!(log.ready && !log.asleep && !log.waking && !log.over, live);
+            assert_eq!(term.resumed_from(), Some(id));
+            assert_eq!(term.confirmed_return(id), confirmed);
+        });
+    };
+    arrive(cx, &terminal, &[hello(false), hello(true), Event::Resumed { loaded: false, told: 0 }]);
+    check(cx, true, true);
+    for _ in 0..2 {
+        arrive(cx, &terminal, &[Event::Asleep { on: true }, Event::Asleep { on: false }, hello(false)]);
+        check(cx, false, false);
+        arrive(cx, &terminal, &[hello(true)]);
+        check(cx, true, true);
+        cx.update(|cx| terminal.update(cx, |term, _| assert!(term.chat_hearing.reconnected())));
+        arrive(cx, &terminal, &[hello(true), Event::Reset, hello(true), Event::Asleep { on: false },
+            Event::Resumed { loaded: false, told: 0 }]);
+        check(cx, true, true);
+    }
+    // The replay ring can lose its oldest rows, including Resumed. A
+    // completed sleep flag alone cannot identify which load it belonged to.
+    arrive(cx, &terminal, &[Event::Reset, hello(true), Event::Asleep { on: false }]);
+    check(cx, true, false);
+    arrive(cx, &terminal, &[Event::Reset, hello(false), Event::Asleep { on: false }]);
+    check(cx, false, false);
+    arrive(cx, &terminal, &[hello(true)]);
+    check(cx, true, true);
+}

@@ -1306,7 +1306,8 @@ impl Terminal {
         if matches!(event, chat::Event::Beat) {
             self.activity.output(Instant::now());
         }
-        match thread_session::receive(&mut self.chat_hearing, &event) {
+        let awake = self.chat.as_ref().is_some_and(|log| log.ready && !log.asleep && !log.waking);
+        match thread_session::receive(&mut self.chat_hearing, &event, awake) {
             chat::Next::Skip => return false,
             // It was here before this window: it is asked to say all of it again. It has spoken all the same, and if it ends before it answers the pane is no start that
             // did not happen (`thread_not_started`).
