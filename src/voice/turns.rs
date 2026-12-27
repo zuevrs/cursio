@@ -54,6 +54,7 @@ mod evidence;
 mod ids;
 mod limits;
 mod machine;
+pub(crate) use machine::suggest_button;
 mod message;
 mod mic;
 mod news;

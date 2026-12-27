@@ -19,6 +19,12 @@ pub const APPROVAL_MS: u64 = 60_000;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Fingerprint(String);
 
+// Separate namespace. A suggested action must never spend a policy ticket
+// or authorize an unrelated renewal, even on an identical screen.
+pub(super) fn suggestion(id: &str) -> Fingerprint {
+    Fingerprint(format!("suggestion:{id}"))
+}
+
 impl std::fmt::Debug for Fingerprint {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         out.write_str("Fingerprint(..)")

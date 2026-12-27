@@ -1,5 +1,7 @@
 #[path = "scope_receipt.rs"]
 mod receipt;
+#[path = "suggestion.rs"]
+mod suggestion;
 use super::*;
 use std::sync::atomic::AtomicBool;
 
@@ -67,24 +69,37 @@ impl Controller {
     /// appear after a previous step. No user text is ever run as a shell task.
     pub(crate) fn follow_spoken_controls(
         &self, thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>,
+        call: impl FnMut(&Value) -> Value,
+    ) -> Option<SpokenResult> {
+        self.follow_window_goal(thread, mark, words, cancelled, None, call)
+    }
+
+    pub(crate) fn follow_window_goal(
+        &self, thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>,
+        mut adviser: Option<&mut dyn FnMut(&[String], &[String]) -> Option<usize>>,
         mut call: impl FnMut(&Value) -> Value,
     ) -> Option<SpokenResult> {
         if LIST_TURN.with(|slot| slot.borrow().is_some()) { return None }
         let turn = self.delegate_voice(thread, Some(mark), words, cancelled.clone())?;
-        let id = {
-            let desk = self.desk.locked();
-            let plan = desk.delegated.get(thread)?;
+        let (id, guided) = {
+            let mut desk = self.desk.locked();
+            let epoch = desk.epoch;
+            let plan = desk.delegated.get_mut(thread)?;
             if !turn.owns(plan.identity()) { return None }
-            if !plan.pending(desk.epoch) {
+            let guided = adviser.is_some() && plan.begin_advice(epoch);
+            if !plan.pending(epoch) {
                 if std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some() {
                     println!("Window order unavailable");
                 }
                 return None
             }
-            plan.identity().clone()
+            (plan.identity().clone(), guided)
         };
         LIST_TURN.with(|slot| slot.replace(Some(id.clone())));
         let _bound = PinnedTurn;
+        if guided {
+            return self.suggest_steps(thread, &id, adviser.take()?, &mut call);
+        }
         for index in 0..8 {
             if cancelled.load(std::sync::atomic::Ordering::Acquire) { return None }
             let seen = call(&json!({"op":"preview"}));
@@ -245,6 +260,7 @@ impl SpokenStep<'_> {
             return if self.id.is_none() { Ok(()) } else { Err(outside()) };
         };
         if !self.id.as_ref().is_some_and(|id| Arc::ptr_eq(id, plan.identity())) { return Err(outside()) }
+        if !plan.permitted_here(lease.frame.as_deref()) { return Err(outside()) }
         let expected = plan.expected(epoch, names.into_iter()).ok_or_else(outside)?;
         drop(desk);
         let target = Target::of(facts);

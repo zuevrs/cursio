@@ -157,10 +157,18 @@ impl Tasks {
                 return;
             }
             let owner = thread.to_owned();
+            let port = config.window_port;
+            let model = config.window_model.clone();
             self.control = Some(WindowTurn(request.cancelled.clone()));
             cx.background_executor().spawn(async move {
                 let result = if request.current(Instant::now()) {
-                    station::window_handoff(&owner, &mark, &request.words, request.cancelled.clone())
+                    let mut advise = |used: &[String], choices: &[String]| {
+                        if request.cancelled.load(Ordering::Acquire) { return None }
+                        crate::voice::turns::suggest_button(port, &model, &request.words, used, choices)
+                    };
+                    let planner: Option<&mut dyn FnMut(&[String], &[String]) -> Option<usize>> =
+                        if port > 0 && !model.trim().is_empty() { Some(&mut advise) } else { None };
+                    station::window_handoff(&owner, &mark, &request.words, request.cancelled.clone(), planner)
                 } else { None };
                 if !request.cancelled.load(Ordering::Acquire) {
                     use crate::screen::attended::SpokenResult;

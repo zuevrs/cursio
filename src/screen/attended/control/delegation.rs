@@ -16,6 +16,8 @@ pub(crate) struct Delegation {
     sent: usize,
     observed: usize,
     refused: bool,
+    advising: bool,
+    reviewed: Option<(String, std::thread::ThreadId)>,
     receipt: Arc<AtomicUsize>,
 }
 
@@ -57,7 +59,7 @@ impl Delegation {
         let turn = DelegatedTurn { closed: closed.clone(), receipt: receipt.clone(), russian };
         let remaining = orders(words).unwrap_or_default();
         let mentions = if remaining.is_empty() { Mentions::from_request(words) } else { None };
-        (Self { epoch, cancelled, closed, remaining, mentions, sent: 0, observed: 0, refused: false, receipt }, turn)
+        (Self { epoch, cancelled, closed, remaining, mentions, sent: 0, observed: 0, refused: false, advising: false, reviewed: None, receipt }, turn)
     }
 
     fn live(&self, epoch: u64) -> bool {
@@ -65,7 +67,28 @@ impl Delegation {
     }
 
     pub(super) fn pending(&self, epoch: u64) -> bool {
-        self.live(epoch) && (!self.remaining.is_empty() || self.mentions.is_some())
+        !self.refused && self.live(epoch) && (self.advising || !self.remaining.is_empty() || self.mentions.is_some())
+    }
+
+    pub(super) fn begin_advice(&mut self, epoch: u64) -> bool {
+        if self.refused || self.pending(epoch) || !self.live(epoch) || self.sent != 0 { return false }
+        self.advising = true;
+        true
+    }
+
+    pub(super) fn reviewing(&self, epoch: u64, index: usize) -> bool {
+        self.advising && self.remaining.is_empty() && self.ready_for(epoch, index)
+    }
+
+    pub(super) fn reviewed_button(&mut self, label: String, frame: String) {
+        self.reviewed = Some((frame, std::thread::current().id()));
+        self.remaining.push_back(label);
+    }
+
+    pub(super) fn permitted_here(&self, frame: Option<&str>) -> bool {
+        !self.advising || self.reviewed.as_ref().is_some_and(|(seen, worker)| {
+            frame == Some(seen.as_str()) && *worker == std::thread::current().id()
+        })
     }
 
     /// One plan from the agent must describe the entire, untouched order.
@@ -119,6 +142,10 @@ impl Delegation {
     pub(super) fn observed(&mut self, epoch: u64, before: usize) -> bool {
         if self.refused || !self.live(epoch) || self.observed != before || self.sent != before + 1 { return false }
         self.observed += 1;
+        if self.advising {
+            self.reviewed = None;
+            return false;
+        }
         if !self.remaining.is_empty() || self.mentions.as_ref().is_some_and(|m| !m.exhausted()) { return false }
         self.receipt.store(self.observed, Ordering::Release);
         true
