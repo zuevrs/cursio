@@ -51,14 +51,14 @@ pub(crate) fn confirmed_thread(socket: &Path, profile: Option<&Path>) -> Option<
     exchange(socket, profile, None)
 }
 
-/// Ask only this private connection to consult its own Cursio catalog. No reply is evidence of access.
-pub(crate) fn refresh_catalog(socket: &Path, profile: Option<&Path>, expected: &ConfirmedThread) -> bool {
-    exchange(socket, profile, Some(expected)).is_some_and(|reply| {
+/// Wait off the engine thread. The result describes discovery only and never grants access.
+pub(crate) fn refresh_catalog(socket: &Path, profile: Option<&Path>, expected: &ConfirmedThread, offered: Option<[bool; crate::mcp::assistant::NAMES.len()]>) -> bool {
+    exchange(socket, profile, Some((expected, offered))).is_some_and(|reply| {
         reply.thread_id == expected.thread_id && reply.generation == expected.generation
     })
 }
 
-fn exchange(socket: &Path, profile: Option<&Path>, refresh: Option<&ConfirmedThread>) -> Option<ConfirmedThread> {
+fn exchange(socket: &Path, profile: Option<&Path>, refresh: Option<(&ConfirmedThread, Option<[bool; crate::mcp::assistant::NAMES.len()]>)>) -> Option<ConfirmedThread> {
     if !crate::peer::own_socket(socket) {
         return None;
     }
@@ -66,13 +66,13 @@ fn exchange(socket: &Path, profile: Option<&Path>, refresh: Option<&ConfirmedThr
     if !crate::peer::same_user(&stream) {
         return None;
     }
-    stream.set_read_timeout(Some(WITHIN)).ok()?;
+    stream.set_read_timeout(Some(if refresh.is_some() { Duration::from_secs(5) } else { WITHIN })).ok()?;
     stream.set_write_timeout(Some(WITHIN)).ok()?;
     let id = nonce()?;
     let home = profile_of(&id, profile)?;
     let mut request = json!({"method": QUERY, "id": id, "home": home});
-    if let Some(owner) = refresh {
-        request["catalog"] = json!({"threadId":owner.thread_id, "generation":owner.generation});
+    if let Some((owner, offered)) = refresh {
+        request["catalog"] = json!({"threadId":owner.thread_id, "generation":owner.generation, "offered":offered});
     }
     writeln!(stream, "{request}").ok()?;
     stream.flush().ok()?;
@@ -278,18 +278,51 @@ impl Owner {
 
 const CATALOG_PREFIX: &str = "cursio:catalog:";
 
+pub(super) struct CatalogRead {
+    wire: Value,
+    request: String,
+    generation: String,
+    offered: Option<[bool; crate::mcp::assistant::NAMES.len()]>,
+    reply: UnixStream,
+    started: Instant,
+}
+
+/// A named, thread-scoped status read can return an error or the previous catalog after a failed refresh.
+fn listed(value: &Value, offered: Option<[bool; crate::mcp::assistant::NAMES.len()]>) -> bool {
+    let Some(rows) = value["result"]["data"].as_array() else { return false };
+    let [row] = rows.as_slice() else { return false };
+    if value.get("error").is_some() || !value["result"]["nextCursor"].is_null()
+        || row["name"] != crate::mcp_setup::NAME || !row["toolsError"].is_null()
+        || (!row["runtimeStatus"].is_null() && row["runtimeStatus"] != "connected") {
+        return false;
+    }
+    let Some(tools) = row["tools"].as_object() else { return false };
+    offered.is_none_or(|names| crate::mcp::assistant::NAMES.map(|name| tools.contains_key(name)) == names)
+}
+
 pub(super) fn catalog_reply(active: &Mutex<ActiveTurn>, line: &str) -> bool {
     if !line.contains(CATALOG_PREFIX) { return false }
     let Ok(value) = serde_json::from_str::<Value>(line) else { return false };
     if value.get("method").is_some() { return false }
     let mut state = active.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(at) = state.catalog_queries.iter().position(|id| id == &value["id"]) else { return false };
-    state.catalog_queries.swap_remove(at);
+    let Some(at) = state.catalog_queries.iter().position(|read| read.wire == value["id"]) else {
+        // Late replies to expired private reads must not reach the ACP adapter.
+        return value["id"].as_str().and_then(|id| id.strip_prefix(CATALOG_PREFIX))
+            .is_some_and(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()));
+    };
+    let mut read = state.catalog_queries.swap_remove(at);
+    let owner = state.owner.as_ref().and_then(|owner| owner.current.as_ref());
+    let Some(owner) = owner.filter(|owner| owner.generation == read.generation) else { return true };
+    let answer = json!({"id":read.request, "result":{"threadId":owner.thread_id,"generation":owner.generation,"history":owner.history}});
+    drop(state);
+    if listed(&value, read.offered) && read.reply.set_write_timeout(Some(WITHIN)).is_ok() {
+        let _ = writeln!(read.reply, "{answer}");
+    }
     true
 }
 
 /// Consume this method locally even on a shared relay. Only the private relay can ask its server for a catalog.
-pub(super) fn answer(active: &Mutex<ActiveTurn>, line: &str, ended: &AtomicBool, out: &Out) -> Option<Value> {
+pub(super) fn answer(active: &Mutex<ActiveTurn>, line: &str, ended: &AtomicBool, out: &Out, socket: &UnixStream) -> Option<Value> {
     let request: Value = serde_json::from_str(line).ok()?;
     if request["method"] != QUERY {
         return None;
@@ -307,17 +340,22 @@ pub(super) fn answer(active: &Mutex<ActiveTurn>, line: &str, ended: &AtomicBool,
             return Some(Value::Null);
         };
         // Never fall back to a global list. A stale request, a busy relay or a refused status read cannot mark the lease ready.
+        let generation = owner.generation.clone();
+        let thread = owner.thread_id.clone();
+        let Ok(offered) = serde_json::from_value(expected["offered"].clone()) else { return Some(Value::Null) };
+        let Ok(reply) = socket.try_clone() else { return Some(Value::Null) };
+        active.catalog_queries.retain(|read| read.started.elapsed() < Duration::from_secs(5));
         if active.catalog_queries.len() >= 4 { return Some(Value::Null) }
         let Some(token) = nonce() else { return Some(Value::Null) };
         let wire = json!(format!("{CATALOG_PREFIX}{token}"));
         let read = json!({"id":wire,"method":"mcpServerStatus/list","params":{
-            "threadId":owner.thread_id, "serverName":crate::mcp_setup::NAME, "detail":"toolsAndAuthOnly"
+            "threadId":thread, "serverName":crate::mcp_setup::NAME, "detail":"toolsAndAuthOnly"
         }});
-        active.catalog_queries.push(wire);
+        active.catalog_queries.push(CatalogRead { wire, request: id.into(), generation, offered, reply, started: Instant::now() });
         if out.send(&read.to_string()).is_err() {
             active.catalog_queries.pop();
-            return Some(Value::Null);
         }
+        return Some(Value::Null);
     }
     Some(json!({"id":id, "result":result}))
 }
@@ -440,6 +478,25 @@ mod tests {
         assert!(command.get_envs().any(|(name, value)| name == "CODEX_CONFIG" && value == Some(std::ffi::OsStr::new("{}"))));
     }
 
+    #[test]
+    fn a_failed_or_stale_inventory_is_not_a_refreshed_assistant_catalog() {
+        let mut response = json!({"result":{"data":[{"name":"cursio","tools":{"assistant_status":{}}}]}});
+        let expected = Some([true, true]);
+        assert!(!listed(&response, expected));
+        response["result"]["data"][0]["tools"]["assistant_hand"] = json!({});
+        assert!(listed(&response, expected));
+        assert!(!listed(&response, Some([false, false])));
+        for status in ["starting", "disabled", "failed"] {
+            response["result"]["data"][0]["runtimeStatus"] = json!(status);
+            assert!(!listed(&response, expected));
+        }
+        response["result"]["data"][0]["runtimeStatus"] = json!("connected");
+        assert!(listed(&response, expected));
+        response["result"]["data"][0]["toolsError"] = json!("no connection");
+        assert!(!listed(&response, expected));
+        assert!(!listed(&json!({"error":{"code":-1}}), None));
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_private_socket_confirms_locally_and_refreshes_only_the_named_catalog() {
@@ -479,17 +536,20 @@ mod tests {
             let found = confirmed_thread(&path, profile);
             assert_eq!(found.as_ref().map(|t| t.thread_id.as_str()), private.then_some("real"));
             let mut first = ConfirmedThread { thread_id:"real".into(), history:false, generation:"0".repeat(32) };
-            refresh_catalog(&path, profile, &first);
+            assert!(!refresh_catalog(&path, profile, &first, None));
             if let Some(owner) = found {
                 first = owner;
-                refresh_catalog(&path, Some(&path), &first);
-                refresh_catalog(&path, profile, &first);
+                assert!(!refresh_catalog(&path, Some(&path), &first, None));
+                let (query, owner, home) = (path.clone(), first.clone(), profile.map(Path::to_owned));
+                let inventory = std::thread::spawn(move || refresh_catalog(&query, home.as_deref(), &owner, Some([true, false])));
                 let mut line = String::new();
                 io::BufReader::new(&daemon).read_line(&mut line).unwrap();
                 let call: Value = serde_json::from_str(&line).unwrap();
                 assert_eq!(call["method"], "mcpServerStatus/list");
                 assert_eq!(call["params"], json!({"threadId":"real","serverName":"cursio","detail":"toolsAndAuthOnly"}));
-                writeln!(daemon, "{}", json!({"id":call["id"], "result":{"data":[]}})).unwrap();
+                assert!(!inventory.is_finished());
+                writeln!(daemon, "{}", json!({"id":call["id"], "result":{"data":[{"name":"cursio","tools":{"assistant_hand":{}}}]}})).unwrap();
+                assert!(inventory.join().unwrap());
                 // The catalog reply is private. The adapter receives only the next notification.
                 crossed(&mut daemon, &client, json!({"method":"test/next"}));
             }
@@ -497,7 +557,7 @@ mod tests {
             assert!(confirmed_thread(&path, profile).is_none());
             crossed(&mut daemon, &client, result(2, "another"));
             assert_eq!(confirmed_thread(&path, profile).is_some(), private);
-            refresh_catalog(&path, profile, &first);
+            assert!(!refresh_catalog(&path, profile, &first, None));
             crossed(&mut daemon, &client, json!({"method":"account/updated","params":{}}));
             assert!(confirmed_thread(&path, profile).is_none());
             crossed(&mut client, &daemon, json!({"method":"thread/list","id":3,"params":{}}));

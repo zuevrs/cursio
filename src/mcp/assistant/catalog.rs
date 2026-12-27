@@ -38,6 +38,13 @@ pub(crate) struct Watch {
     told: Visible,
 }
 
+impl Watch {
+    /// Schema presence in the last notification. This says nothing about permission to call a tool.
+    pub(crate) fn offered(&self) -> Option<[bool; NAMES.len()]> {
+        (self.generation != 0).then_some(self.told.allowed)
+    }
+}
+
 pub(in crate::mcp) struct Session {
     state: Mutex<State>,
     pub(in crate::mcp) lookup: Box<dyn Fn(u32) -> Option<Scope> + Send + Sync>,

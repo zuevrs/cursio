@@ -31,6 +31,7 @@ pub(super) struct Doorway {
     door: Option<crate::mcp_http::Door>,
     /// A list change can precede the matching thread/resume reply on the private relay.
     catalog_retry: Option<(Duration, u8)>,
+    catalog_read: Option<std::sync::mpsc::Receiver<bool>>,
     /// The agent said in `initialize` that it takes a tool server at an address, or said nothing of one and its card says that it takes one all the same.
     takes_an_address: bool,
     /// The tools are given as an address: the card says so, or a program was refused by an agent that takes an address.
@@ -64,6 +65,7 @@ impl Doorway {
     pub(super) fn shut(&mut self) {
         self.door = None;
         self.catalog_retry = None;
+        self.catalog_read = None;
     }
 
     /// Forgets what the old process said: the one that is begun again says it anew.
@@ -223,10 +225,37 @@ impl Engine {
             return;
         }
         let changed = self.doorway.door.as_ref().is_some_and(crate::mcp_http::Door::take_notice);
-        // The relay can reject even a confirmed owner between the two socket exchanges.
+        // Only a reply to the latest notice on this door can end the retries.
+        if let Some(read) = self.doorway.catalog_read.take().filter(|_| !changed) {
+            match read.try_recv() {
+                Ok(true) => {
+                    self.doorway.catalog_retry = None;
+                    return;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.doorway.catalog_read = Some(read);
+                    return;
+                }
+                _ => {}
+            }
+        }
         self.doorway.catalog_retry = catalog::refresh(self.doorway.catalog_retry, self.now, changed, || {
-            self.codex_thread_for(self.runs, profile, || crate::codex_bridge::confirmed_thread(socket, profile))
-                .is_some_and(|owner| crate::codex_bridge::refresh_catalog(socket, profile, &owner))
+            let Some(owner) = self.codex_thread_for(self.runs, profile, || crate::codex_bridge::confirmed_thread(socket, profile)) else {
+                return false;
+            };
+            let offered = self.doorway.door.as_ref().and_then(crate::mcp_http::Door::assistant_notice);
+            let (socket, home, wake) = (socket.to_owned(), profile.map(std::path::Path::to_owned), self.events.clone());
+            let (send, read) = std::sync::mpsc::channel();
+            if std::thread::Builder::new().name("codex inventory".into()).spawn(move || {
+                let listed = crate::codex_bridge::refresh_catalog(&socket, home.as_deref(), &owner, offered);
+                if send.send(listed).is_ok() && let Some(tx) = wake {
+                    let _ = tx.send(Ev::Tick);
+                }
+            }).is_ok() {
+                self.doorway.catalog_read = Some(read);
+            }
+            // Reserve a retry until the status read confirms the new inventory.
+            false
         });
     }
 

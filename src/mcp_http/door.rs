@@ -177,6 +177,7 @@ struct Shared {
     /// Wake a client that consumes invalidations only on the next catalog read.
     wake_catalog: Mutex<Option<Box<dyn Fn() + Send>>>,
     catalog_changed: AtomicBool,
+    assistant_notice: Mutex<Option<[bool; crate::mcp::assistant::NAMES.len()]>>,
     server: Server,
     address: SocketAddr,
     /// Who may use the door: its name, and the key that was made for it.
@@ -252,6 +253,10 @@ impl Door {
 
     pub(crate) fn wake_after_notice(&self, wake: impl Fn() + Send + 'static) {
         *locked(&self.shared.wake_catalog) = Some(Box::new(wake));
+    }
+
+    pub(crate) fn assistant_notice(&self) -> Option<[bool; crate::mcp::assistant::NAMES.len()]> {
+        *locked(&self.shared.assistant_notice)
     }
 
     pub(crate) fn take_notice(&self) -> bool {
@@ -368,6 +373,7 @@ pub(super) fn open_server(server: Server, limits: Limits, window: Option<Arc<dyn
         events_id,
         wake_catalog: Mutex::new(None),
         catalog_changed: AtomicBool::new(false),
+        assistant_notice: Mutex::new(None),
         server,
         address,
         access: Access::new(key, address.port()),
@@ -592,9 +598,11 @@ fn stream_notices(stream: &mut TcpStream, shared: &Shared) {
             // The window is asked of only while the door is open, and what it says is told only if the door is still open when it is said.
             // A relist covers both tools. Do not delay a lease change for
             // another IPC round trip, or query a closed Thread after a wait.
-            let changed = shared.server.window_moved(&mut watch)
-                || (!shared.is_closed() && shared.server.assistant_changed(&mut assistant));
-            if changed && !shared.is_closed() {
+            let window_changed = shared.server.window_moved(&mut watch);
+            if (window_changed || (!shared.is_closed() && shared.server.assistant_changed(&mut assistant))) && !shared.is_closed() {
+                if !window_changed {
+                    *locked(&shared.assistant_notice) = assistant.offered();
+                }
                 if !wire::event(stream, LIST_CHANGED) {
                     break;
                 }

@@ -1150,7 +1150,7 @@ struct ActiveTurn {
     /// The adapter and ACP count independently. Give a side request its own wire id and translate only its answer.
     steer_serial: u64,
     /// Replies to private inventory reads never reach the adapter, even after the Thread was changed.
-    catalog_queries: Vec<Value>,
+    catalog_queries: Vec<owner::CatalogRead>,
     steer_replies: Vec<(Value, Value, UnixStream)>,
     /// The threads that the server called ephemeral, which nothing is followed from.
     ephemeral: Vec<String>,
@@ -1390,9 +1390,11 @@ fn pump_on(
                             }
                             continue;
                         }
-                        if let Some(answer) = owner::answer(&steer_active, line.trim(), &steer_flag, &steer_out) {
-                            let mut reply = reply_copy;
-                            let _ = writeln!(reply, "{answer}");
+                        if let Some(answer) = owner::answer(&steer_active, line.trim(), &steer_flag, &steer_out, &reply_copy) {
+                            if !answer.is_null() {
+                                let mut reply = reply_copy;
+                                let _ = writeln!(reply, "{answer}");
+                            }
                             continue;
                         }
                         let forwarded = note_client_line(&steer_active, line.trim(), Some(reply_copy));
