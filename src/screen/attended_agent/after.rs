@@ -41,15 +41,27 @@ pub(super) fn same_share(said: &Value, request: &Request) -> bool {
                 || (request.scope == super::Scope::Display && request.window.is_none()))
             && tree["generation"].is_string() && tree["generation"].as_str() == request.generation.as_deref()
     });
-    agrees(said, "window", request.window.as_deref()) && agrees(&evidence["result"], "window", request.window.as_deref())
-        && (details || agrees(evidence, "window", request.window.as_deref()))
-        && [said, evidence, &evidence["result"]].into_iter().all(|part| {
+    if said.get("evidence").is_some_and(|part| !part.is_object())
+        || evidence.get("result").is_some_and(|part| !part.is_object())
+        || !agrees(said, "window", request.window.as_deref())
+        || !agrees(&evidence["result"], "window", request.window.as_deref())
+        || !(details || agrees(evidence, "window", request.window.as_deref()))
+        || [said, evidence, tree].iter().any(|part| part.get("code").is_some())
+        || request.action.is_none() && evidence.get("result").is_some()
+    {
+        return false;
+    }
+    // The tree's own generation and window are checked by scope, which
+    // preserves the core's reported status even when comparison fails.
+    [said, evidence, &evidence["result"]].into_iter().all(|part| {
         agrees(part, "generation", request.generation.as_deref())
             && (said.get("tree").is_none() || agrees(part, "frame", tree["frame"].as_str()))
-            && (request.action.is_some() || part.get("code").is_none())
     }) && [said, evidence, &evidence["result"], tree].into_iter().all(|part| {
         agrees(part, "thread", Some(&request.thread)) && agrees(part, "lease", request.lease.as_deref())
             && agrees(part, "scope", Some(request.scope.word()))
+            && agrees(part, "state", Some("running"))
+            && part.get("ok").is_none_or(|ok| ok == true)
+            && part.get("error").is_none()
             && ["partial", "truncated"].iter().all(|key| part.get(*key).is_none_or(|flag| flag == false))
             && part.get("verified").is_none_or(|flag| flag == true)
     })
@@ -57,7 +69,7 @@ pub(super) fn same_share(said: &Value, request: &Request) -> bool {
 
 fn matches_request(said: &Value, request: &Request) -> bool {
     let evidence = &said["evidence"];
-    same_share(said, request) && said.get("code").is_none() && evidence.get("code").is_none()
+    same_share(said, request)
         && evidence.get("sent").is_none_or(|sent| sent == true)
         && evidence.get("done").is_none_or(|done| request.action.as_ref().is_some_and(|action| done == action.kind.word()))
 }
@@ -91,7 +103,10 @@ pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: 
     match told.and_then(|result| result.get("status")).and_then(Value::as_str) {
         Some(status @ ("changed" | "unchanged")) => {
             let result = &said["evidence"]["result"];
-            if result.get("why").is_some() || result.get("code").is_some() {
+            if result.get("why").is_some() || result.get("code").is_some()
+                || request.action.as_ref().is_some_and(|action| action.kind == Kind::Press)
+                    && said["evidence"].get("target").is_some_and(|target| !dispatch_target(target, node))
+            {
                 return Observation::unknown();
             }
             out.insert("status".into(), status.into());
@@ -128,14 +143,25 @@ pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: 
     observation
 }
 
+// The native link describes the dispatched element in the original frame.
+// Its handle cannot identify the replacement in the subsequent tree.
+fn dispatch_target(target: &Value, node: &Node) -> bool {
+    target.is_object()
+        && ["ref", "id"].iter().all(|key| target.get(*key).is_none_or(|id| id == node.id.as_str()))
+        && target.get("role").is_none_or(|role| role == node.role.as_str())
+        && target.get("name").is_none_or(|name| name == node.name.as_str())
+        && target.get("enabled").is_none_or(|enabled| enabled == node.enabled)
+        && ["secure", "protected"].iter().all(|key| target.get(*key).is_none_or(|flag| flag == false))
+}
+
 // A flattened sequence can stay identical while a control moves to another
 // group. Compare the enclosing roles and labels, never their transient ids.
-fn context<'a>(frame: &'a Frame, node: &Node) -> impl Iterator<Item = (&'a str, &'a str)> {
+fn context<'a>(frame: &'a Frame, node: &Node) -> impl Iterator<Item = (&'a str, &'a str, bool, bool)> {
     let mut parent = node.parent;
     std::iter::from_fn(move || {
         let ancestor = frame.nodes.get(parent?)?;
         parent = ancestor.parent;
-        Some((ancestor.role.as_str(), ancestor.name.as_str()))
+        Some((ancestor.role.as_str(), ancestor.name.as_str(), ancestor.enabled, ancestor.protected))
     })
 }
 

@@ -91,6 +91,11 @@ impl Attended {
             }
         }
         if matches!(next, "stop" | "stop_unverified") {
+            // Dispatch metadata may describe the wrong control or contain
+            // unscoped native text. Keep the delivery fact and scoped result.
+            if let Some(evidence) = said["evidence"].as_object_mut() {
+                evidence.remove("target");
+            }
             held.progress.stop();
             if held.ticket == ticket {
                 held.invalidate(&self.bindings);

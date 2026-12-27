@@ -9,6 +9,109 @@ fn act(frame: &str, selector: Value) -> Value {
     json!({"op":"act","frame":frame,"selector":selector,"action":{"kind":"press"},"return_observation":true})
 }
 
+// Shapes at link/agent.rs after handle translation. The Mac describes the
+// application on reads. Windows can send just the resolved target on dispatch.
+fn native_chain(role: &'static str, damage: impl Fn(&mut Value) + Send + Sync + 'static) -> (Rig, Value, bool) {
+    let rig = Rig::new();
+    let name = format!("{role}-{}", rig.host.generation);
+    let mut root = json!({"id":"1","role":"AXWindow","children":[
+        {"id":"8","role":role,"name":name,"enabled":true},
+        {"id":"9","role":"AXSecureTextField","secure":true,"children":[
+            {"id":"10","role":"AXStaticText","name":"masked-child","value":"protected-sample"}
+        ]}
+    ]});
+    let mac = role == "AXButton";
+    if !mac {
+        root = json!({"id":"root","role":"Window","children":[
+            {"id":"27","role":"Edit","secure":true,"value":"protected-sample"},
+            {"id":"34","role":"Button","name":name,"enabled":true,"focused":true}
+        ]});
+    }
+    let at = usize::from(!mac);
+    let pressed = root["children"][at].clone();
+    let mut receipt = root.clone();
+    if mac {
+        receipt["children"][at]["enabled"] = false.into();
+    } else {
+        receipt["children"][at]["name"] = format!("{}-β", pressed["name"].as_str().unwrap()).into();
+    }
+    *held(&rig.desk.root) = root;
+    let inner = rig.desk.core();
+    let sent = std::sync::atomic::AtomicBool::new(false);
+    rig.attended.connect(move |request: &Value| {
+        let mut reply = inner.ask(request);
+        let dispatched = request["op"] == "act";
+        if dispatched {
+            assert!(!sent.swap(true, std::sync::atomic::Ordering::SeqCst));
+            assert_eq!(request["selector"]["id"], pressed["id"]);
+            reply["tree"] = json!({"frame":"snapshot-k","window":request["window"],"generation":request["generation"],"root":receipt});
+            reply["evidence"] = json!({"target":{"ref":pressed["id"],"name":pressed["name"],"role":role,
+                "enabled":true,"secure":false},"result":{"status":"changed"}});
+        } else if request["op"] == "preview" && sent.load(std::sync::atomic::Ordering::SeqCst) {
+            reply["tree"]["root"] = receipt.clone();
+            if mac {
+                reply["tree"]["root"]["children"][at] = json!({"id":"23","role":role,"name":"Σ-91","enabled":true});
+            }
+        }
+        reply["evidence"]["state"] = "running".into();
+        if mac && !dispatched {
+            reply["evidence"]["window"] = json!({"app":"Σ","title":reply["tree"]["frame"]});
+        }
+        if dispatched {
+            damage(&mut reply);
+        }
+        reply
+    });
+    let (frame, preview) = rig.look();
+    assert!(!preview.to_string().contains("protected-sample"));
+    assert!(!preview.to_string().contains("masked-child"));
+    let (reply, failed) = rig.call_error(act(&frame, json!({"id":preview["root"]["children"][at]["id"]})));
+    (rig, reply, failed)
+}
+
+#[test]
+fn native_receipts_and_the_following_read_keep_separate_targets() {
+    for (role, effect) in [("AXButton", "disabled"), ("Button", "replaced")] {
+        let (rig, reply, failed) = native_chain(role, |_| {});
+        assert!(!failed, "{reply}");
+        assert_eq!(reply["evidence"]["result"]["effect"], effect);
+        assert_eq!(reply["evidence"]["next"], "check_goal");
+        assert!(!reply.to_string().contains("protected-sample"));
+        assert!(!reply.to_string().contains("masked-child"));
+        assert_eq!(rig.desk.asked("act").len(), 1);
+        assert_eq!(rig.desk.asked("preview").len(), 2);
+        assert_eq!(rig.attended.counts().observed, 1);
+    }
+}
+
+#[test]
+fn contradictory_dispatch_or_incomplete_read_cannot_release_another_press() {
+    for role in ["Button", "AXButton"] {
+        for (path, key, value) in [
+            ("/evidence/target", "ref", json!("unrelated")),
+            ("/evidence/target", "secure", json!(true)),
+            ("/evidence/target", "name", json!("unrelated")),
+            ("/evidence", "state", json!("paused")),
+            ("/evidence/result", "ok", json!(false)),
+            ("/evidence/result", "window", json!("foreign")),
+            ("/tree", "code", json!("stale")),
+            ("/tree", "window", json!("unbound")),
+            ("/tree/root", "partial", json!(true)),
+            ("/tree/root/children/0", "partial", json!(true)),
+        ] {
+            let (rig, reply, failed) = native_chain(role, move |answer| {
+                answer.pointer_mut(path).unwrap()[key] = value.clone();
+            });
+            assert!(failed && reply.get("tree").is_none(), "{reply}");
+            assert!(reply["evidence"].get("target").is_none());
+            assert_eq!(reply["evidence"]["next"], "stop_unverified");
+            assert_eq!(rig.attended.counts().observed, 0);
+            assert_eq!(rig.desk.asked("preview").len(), 1);
+            assert_eq!(rig.desk.asked("act").len(), 1);
+        }
+    }
+}
+
 // Separate the core's observation during the transition from the next ordinary tool preview.
 fn delayed(extra: Value, edit: impl FnOnce(&mut Value)) -> (Rig, Value, bool) {
     let rig = Rig::new();
@@ -61,11 +164,14 @@ fn a_delayed_successor_uses_its_own_frame_and_approval() {
 
 #[test]
 fn native_window_details_are_not_the_window_id_or_a_substitute_for_it() {
-    let details = json!({"app":"Editor","title":"Notes"});
+    let details = json!({"app":std::module_path!(),"title":format!("{} · {}", kit::GENERATION, kit::THREAD)});
+    let mut conflicting = details.clone();
+    conflicting["id"] = "other".into();
     for (window, description, accepted) in [
         (kit::WINDOW, details.clone(), true),
         ("other", details.clone(), false),
-        (kit::WINDOW, json!({"app":"Editor","title":"Notes","id":"other"}), false),
+        (kit::WINDOW, conflicting, false),
+        (kit::WINDOW, json!({"app":7,"title":kit::WINDOW}), false),
         (kit::WINDOW, json!("other"), false),
     ] {
         let rig = Rig::new();
@@ -89,11 +195,27 @@ fn a_contradicted_preview_cannot_authorize_a_step() {
     for fault in [
         json!({"verified":false}), json!({"evidence":{"partial":true}}), json!({"frame":"during"}),
         json!({"thread":"elsewhere"}), json!({"scope":"display"}), json!({"evidence":{"code":"paused"}}),
+        json!({"evidence":{"state":"paused"}}), json!({"evidence":{"result":{"status":"unverified"}}}),
+        json!({"evidence":{"error":"interrupted"}}), json!({"evidence":{"ok":false}}),
     ] {
         let (rig, answer, failed) = delayed(fault, |_| {});
         assert!(failed && answer.get("tree").is_none(), "{answer}");
         assert_eq!(rig.attended.frames_of(kit::THREAD), 0);
         assert_eq!(rig.attended.counts().observed, 0);
+    }
+}
+
+#[test]
+fn a_partial_or_disabled_container_cannot_offer_a_delayed_successor() {
+    for (field, flag) in [("partial", true), ("enabled", false)] {
+        let (rig, reply, failed) = delayed(json!({}), |root| {
+            root[field] = flag.into();
+            root["children"][0]["name"] = "χ-78".into();
+        });
+        assert!(failed && reply.get("tree").is_none(), "{reply}");
+        assert_eq!(rig.attended.frames_of(kit::THREAD), 0);
+        assert_eq!(rig.attended.counts().observed, 0);
+        assert_eq!(rig.desk.asked("act").len(), 1);
     }
 }
 

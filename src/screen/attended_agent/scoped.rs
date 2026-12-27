@@ -257,7 +257,8 @@ struct Walk {
 fn walk(raw: &Value, depth: usize, parent: Option<usize>, state: &mut Walk) -> Option<Value> {
     let map = raw.as_object()?;
     state.truncated |= map.get("omitted").is_some_and(|count| count.as_u64() != Some(0))
-        || map.get("truncated").is_some_and(|flag| flag != false);
+        || map.get("truncated").is_some_and(|flag| flag != false)
+        || map.get("partial").is_some_and(|flag| flag != false);
     if state.nodes.len() >= MOST_TREE_ELEMENTS {
         state.truncated = true;
         return None;
@@ -265,6 +266,7 @@ fn walk(raw: &Value, depth: usize, parent: Option<usize>, state: &mut Walk) -> O
     // Missing flags are optional. A malformed flag cannot establish that
     // a control is enabled, that its text is public or that a press disabled it.
     if ["enabled", "secure", "protected", "focused"].iter().any(|key| map.get(*key).is_some_and(|flag| !flag.is_boolean()))
+        || ["role", "name"].iter().any(|key| map.get(*key).is_some_and(|text| !text.is_string()))
         || map.get("children").is_some_and(|children| !children.is_array())
     {
         state.malformed = true;
@@ -291,8 +293,10 @@ fn walk(raw: &Value, depth: usize, parent: Option<usize>, state: &mut Walk) -> O
     // The name of an element can be a secret as much as its value is (a line of a terminal, the title of a link). It is looked at as it was said, before it was cut,
     // and then not given at all: the element is protected, and has no name for a recipe or a selector to carry on.
     let named_by_a_secret = looks_secret(map.get("name").and_then(Value::as_str).unwrap_or(""));
-    let protected = marked || is_secure_role(&role) || by_label || named_by_a_secret || value.as_deref().is_some_and(looks_secret);
-    let name = if named_by_a_secret { String::new() } else { name };
+    // Native controls can expose their text again as a child of a secure field.
+    let inherited = parent.is_some_and(|at| state.nodes[at].protected);
+    let protected = inherited || marked || is_secure_role(&role) || by_label || named_by_a_secret || value.as_deref().is_some_and(looks_secret);
+    let name = if inherited || named_by_a_secret { String::new() } else { name };
     let value = value.filter(|_| !protected).map(|text| clean(&text, MOST_ELEMENT_TEXT)).filter(|text| !text.is_empty());
     let enabled = map.get("enabled").and_then(Value::as_bool).unwrap_or(true);
     let focused = map.get("focused").and_then(Value::as_bool) == Some(true);
