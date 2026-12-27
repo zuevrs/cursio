@@ -1,6 +1,7 @@
 //! One opt-in loopback socket per locally recognized question. Only its PCM
 //! and the last fully played exchange in this conversation may be uploaded.
 //! Playback and cancellation are local, regardless of bridge responsiveness.
+mod pcm;
 mod stream;
 mod session;
 
@@ -288,7 +289,7 @@ fn output(link: &mut Link, active: &Mutex<Active>, until: Instant, send: mpsc::S
                 let _ = draining?.recv_timeout(limit.saturating_duration_since(Instant::now()));
                 return Some(())
             };
-            if stream.cuts_output(&event) {
+            if stream.stop_playback(&event) {
                 active.lock().ok()?.stopped = Some(Spoke::Cut);
                 return None
             }
@@ -358,6 +359,7 @@ impl Playing {
             let mut pcm = Vec::new();
             for _ in 0..16 {
                 match self.reply.events.try_recv() {
+                    Ok(Packet::Audio(data)) if pcm.is_empty() => pcm = data,
                     Ok(Packet::Audio(data)) => pcm.extend(data),
                     Ok(Packet::Done(text, hold)) => { self.done = Some((text, hold)); break }
                     Err(mpsc::TryRecvError::Empty) => break,

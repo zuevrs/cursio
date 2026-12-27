@@ -97,6 +97,9 @@ impl Playback {
         // A late remote frame preempts a running reader. Revoking capture
         // alone would let the system voice continue over the new answer.
         if reading && !self.quiet {
+            // The competing speaker already stopped the reader. Its next
+            // grant must not mute a simultaneous, continuing mic onset.
+            self.interrupted = mic > 80;
             self.onset = None;
             return true;
         }
@@ -171,6 +174,22 @@ mod tests {
         assert!(p.sample(at(1840), 0, 400, true));
         assert!(!p.grant(false));
         assert!(!p.sample(at(1920), 0, 400, false));
+    }
+
+    #[test]
+    fn simultaneous_onset_keeps_capture_open_through_remote_silence() {
+        let mut reader = Playback::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for ms in [0, 170, 340, 510] { reader.sample(at(ms), 0, 0, false); }
+        assert!(reader.grant(true));
+        assert!(reader.sample(at(610), 210, 360, true));
+        for ms in [710, 860, 1030, 1190] {
+            assert!(!reader.sample(at(ms), 0, 360, false));
+            assert!(!reader.grant(true));
+        }
+        reader.sample(at(1270), 0, 0, false);
+        assert!(reader.grant(true));
     }
 
     #[test]

@@ -10,6 +10,7 @@ pub(super) struct Stream {
     declared: Option<String>,
     item: Option<String>,
     content: u64,
+    frames: super::pcm::Frames,
     bytes: usize,
     audio_done: bool,
     transcript: Option<String>,
@@ -80,7 +81,12 @@ impl Stream {
     // never turn a stop into permission to continue playing buffered sound.
     pub(super) fn cuts_output(&self, event: &Value) -> bool {
         match event["type"].as_str() {
-            Some("input_audio_buffer.speech_started") => true,
+            Some("input_audio_buffer.speech_started" | "output_audio_buffer.cleared") => true,
+            Some("conversation.item.truncated" | "conversation.item.deleted") => {
+                self.item.as_deref().or(self.declared.as_deref()).is_some_and(|current| {
+                    identifier(&event["item_id"]).is_none_or(|id| id == current)
+                })
+            }
             // One local authorization bought one response. A replacement
             // retires the old audio but cannot authorize a second player.
             Some("response.created") => self.response.is_some()
@@ -88,6 +94,18 @@ impl Stream {
             _ if terminal(event) == Some(Terminal::Cut) => !self.foreign_response(event),
             _ => super::session::tool_event(event),
         }
+    }
+
+    pub(super) fn stop_playback(&mut self, event: &Value) -> bool {
+        if !self.cuts_output(event) { return false }
+        // The bridge already edited this item. A second truncate could
+        // target a deleted item or move the cut beyond the server boundary.
+        if matches!(event["type"].as_str(), Some("conversation.item.truncated" | "conversation.item.deleted"))
+            && identifier(&event["item_id"]).is_some()
+        {
+            self.item = None;
+        }
+        true
     }
 
     // Only PCM and the matching final transcript can cross the worker boundary.
@@ -110,11 +128,12 @@ impl Stream {
                 if self.audio_done { return None }
                 let encoded = event["delta"].as_str()?;
                 if encoded.len() > (RATE * 30 - self.bytes).div_ceil(3) * 4 { return None }
-                let data = crate::browser::unbase64(encoded)?;
-                if data.is_empty() || crate::mcp::base64(&data) != encoded { return None }
+                let data = super::pcm::decode(encoded)?;
                 self.bytes += data.len();
                 if self.bytes > RATE * 30 { return None }
-                send.send(Packet::Audio(data)).ok()?;
+                if let Some(frames) = self.frames.accept(data) {
+                    send.send(Packet::Audio(frames)).ok()?;
+                }
             }
             "response.output_audio.done" | "response.audio.done" => {
                 self.match_part(event)?;
@@ -287,6 +306,31 @@ mod tests {
     }
 
     #[test]
+    fn remote_edits_retire_only_the_buffered_item_even_after_generation() {
+        let (tx, rx) = mpsc::sync_channel(2);
+        let mut stream = Stream::default();
+        for event in [
+            json!({"type":"response.created","response":{"id":"gen"}}),
+            json!({"type":"response.audio.delta","response_id":"gen","item_id":"spoken","content_index":0,"delta":"AQI="}),
+            json!({"type":"response.audio.done","response_id":"gen","item_id":"spoken","content_index":0}),
+        ] {
+            assert_eq!(stream.receive(&event, &tx), Some(false));
+        }
+        assert_eq!(stream.receive(&json!({"type":"response.done","response":{"id":"gen","status":"completed"}}), &tx), Some(true));
+        assert!(matches!(rx.try_recv(), Ok(Packet::Audio(_))));
+        for kind in ["conversation.item.truncated", "conversation.item.deleted"] {
+            assert!(!stream.cuts_output(&json!({"type":kind,"item_id":"previous"})));
+            assert!(stream.cuts_output(&json!({"type":kind,"item_id":"spoken"})));
+            assert!(stream.cuts_output(&json!({"type":kind,"item_id":null})));
+        }
+        assert!(stream.cuts_output(&json!({"type":"output_audio_buffer.cleared"})));
+        assert!(stream.stop_playback(&json!({"type":"conversation.item.truncated","item_id":"spoken"})));
+        let mut sent = Vec::new();
+        stream.interrupt(0, |event| sent.push(event));
+        assert!(sent.is_empty());
+    }
+
+    #[test]
     fn completion_metadata_can_arrive_before_the_last_pcm_packet() {
         let (tx, rx) = mpsc::sync_channel(2);
         let mut state = Stream::default();
@@ -301,7 +345,10 @@ mod tests {
         }
         let end = parse(r#"{"type":"response.audio.done","response_id":"a1","item_id":"part","content_index":0}"#);
         assert_eq!(state.receive(&end, &tx), Some(true));
-        assert_eq!(rx.try_iter().count(), 2);
+        // Two single bytes produce one playable sample, even across response.done.
+        let Ok(Packet::Audio(data)) = rx.try_recv() else { panic!("missing sample") };
+        assert_eq!(data, [2, 64]);
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]
