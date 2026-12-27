@@ -47,14 +47,14 @@ pub(crate) fn system() -> Box<dyn Speaker> {
 /// unrelated installed narrator. The worker checks this before starting Piper.
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn check_pack_language(code: Option<&str>, wanted: Option<&str>) -> Result<(), crate::voice::turns::NoVoice> {
-    let (Some(code), Some(wanted)) = (code, wanted) else { return Ok(()) };
+    let Some(code) = code else { return Ok(()) };
     let mut parts = code.split(['-', '_']);
     let model = parts.next().unwrap_or_default();
     if (2..=3).contains(&model.len())
         && model.bytes().all(|c| c.is_ascii_alphabetic())
         && !model.eq_ignore_ascii_case("und")
         && parts.all(|part| (1..=8).contains(&part.len()) && part.bytes().all(|c| c.is_ascii_alphanumeric()))
-        && wanted.split(['-', '_']).next().is_some_and(|tag| tag.eq_ignore_ascii_case(model))
+        && wanted.is_none_or(|tag| tag.split(['-', '_']).next().is_some_and(|primary| primary.eq_ignore_ascii_case(model)))
     {
         return Ok(());
     }
@@ -81,6 +81,15 @@ mod tests {
         assert!(check_pack_language(Some("pt"), Some("pt-AO")).is_ok());
         assert!(check_pack_language(None, wanted).is_ok());
         assert!(check_pack_language(Some("ja_JP"), None).is_ok());
+    }
+
+    #[test]
+    fn neutral_text_skips_matching_but_still_requires_valid_declared_metadata() {
+        for damaged in ["", "und", "nl_", "4a", "fr/CA", "ar_١"] {
+            assert!(check_pack_language(Some(damaged), None).is_err());
+        }
+        assert!(check_pack_language(Some("sr_Latn_RS"), None).is_ok());
+        assert!(check_pack_language(None, None).is_ok());
     }
 
     #[test]

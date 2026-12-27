@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 mod http;
+mod identifier;
 #[cfg(target_os = "macos")]
 pub(super) use http::container;
 #[cfg(any(windows, test))]
@@ -47,11 +48,7 @@ impl Source {
     }
 
     fn request(&self, text: &str, pace: Pace) -> Option<String> {
-        let valid = |s: &str| {
-            !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(char::is_control)
-                && !s.contains("://") && !s.starts_with(['/', '\\']) && !s.contains("..")
-        };
-        if self.port == 0 || !valid(&self.model) || !valid(&self.voice)
+        if self.port == 0 || !identifier::valid(&self.model) || !identifier::valid(&self.voice)
             || text.len() > 8192 || text.trim().is_empty() || text.contains('\0')
         {
             return None;

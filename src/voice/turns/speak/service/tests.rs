@@ -65,7 +65,15 @@ fn opt_in_requires_all_fields_and_one_bounded_utterance() {
         selected.voice = bad.into();
         assert!(selected.request("spoken", Pace::Slow).is_none());
     }
-    selected.voice = "tenor".into();
+    for path in [r"C:\voice", " W:/pack", "/tmp/pack", "~/cache", "foo//bar"] {
+        selected.voice = path.into();
+        assert!(selected.request("private", Pace::Normal).is_none());
+        selected.voice = "tenor".into();
+        selected.model = path.into();
+        assert!(selected.request("private", Pace::Normal).is_none());
+        selected.model = "studio/synth".into();
+        assert!(selected.request("retry", Pace::Normal).is_some());
+    }
     for text in [" ", "\0", &"x".repeat(8193)] {
         assert!(selected.request(text, Pace::Fast).is_none());
     }
