@@ -559,8 +559,15 @@ impl ChatView {
         self.page_line(name, Some(mark), history::summary(task, space), Some((history::status(task, space).to_owned(), colour(task.ink(), theme))), Some(Self::task_press(task, space)), cx)
     }
 
+    // Only the header opens the general sheet. Opening a saved rule must
+    // never put the latest reply or a different rule under the same press.
+    fn decision_target(space: &Space, id: &str) -> Option<Go> {
+        let (key, revision, _) = space.memory_hits.decision(id)?;
+        Some(Go::Decision { key: key.to_owned(), revision })
+    }
+
     /// A decision, as a line: the pin, and what it says. Where it was only put forward it says so, in the colour of what asks.
-    fn note_line(&self, name: String, note: &Note, cx: &mut Context<Self>) -> AnyElement {
+    fn note_line(&self, name: String, note: &Note, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let pin = glyph(assets::PIN, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
         let right = if note.waits {
@@ -568,7 +575,7 @@ impl ChatView {
         } else {
             note.required.then(|| (tr!("Required").to_string(), dim(theme)))
         };
-        self.page_line(name, Some(pin), note.words.clone(), right, Some(Go::Decisions), cx)
+        self.page_line(name, Some(pin), note.words.clone(), right, Self::decision_target(space, &note.key), cx)
     }
 
     /// A conversation, as a line: when it was last written to, and the arrow to it.
@@ -875,7 +882,7 @@ impl ChatView {
         if let Some(note) = decision {
             let mark = glyph(assets::PIN, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
             sections.push(self.page_line("assistant-space-decision".into(), Some(mark), note.words.clone(),
-                Some((review(), theme.warn)), Some(Go::Decisions), cx));
+                Some((review(), theme.warn)), Self::decision_target(space, &note.key), cx));
         }
         if let Some(text) = &space.review_preview {
             let mark = glyph(assets::RELOAD, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
@@ -922,7 +929,7 @@ impl ChatView {
                 let name = format!("assistant-space-today-{at}");
                 if item.go == Go::Decisions {
                     let mark = stand_mark(item.stand, &item.key, theme);
-                    self.page_line(name, Some(mark), item.title.clone(), Some((review(), theme.warn)), Some(Go::Decisions), cx)
+                    self.page_line(name, Some(mark), item.title.clone(), Some((review(), theme.warn)), Self::decision_target(space, &item.key), cx)
                 } else {
                     let row = self.task_line(name, item, space, cx);
                     self.with_task_report(row, item, space, format!("assistant-space-today-report-{at}"), cx)
@@ -972,7 +979,7 @@ impl ChatView {
                             cx.emit(ChatEvent::AssistantSpace(Act::Edit));
                         }))), || "assistant-space-role".to_string()))).into_any_element());
         }
-        let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
+        let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, space, cx)).collect();
         if space.notes.is_empty() {
             sections.push(self.memory_head(tr!("Add"), "assistant-space-memory-add", cx));
         }
@@ -1040,7 +1047,7 @@ impl ChatView {
     /// same press where nothing is kept yet.
     fn space_memory(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
-        let rows: Vec<AnyElement> = space.notes.iter().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-note-{at}"), note, cx)).collect();
+        let rows: Vec<AnyElement> = space.notes.iter().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-note-{at}"), note, space, cx)).collect();
         let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Memory)) } else { lines(theme, rows).into_any_element() };
         vec![div().w_full().flex().flex_col().gap(px(8.0)).child(self.memory_head(tr!("Add"), "assistant-space-memory-add", cx)).child(body).into_any_element()]
     }

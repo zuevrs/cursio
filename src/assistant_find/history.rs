@@ -28,7 +28,12 @@ impl Memory {
 
     /// The event carries the durable decision id even beyond the Memory tab's preview.
     pub(crate) fn result(&self, event: &str) -> Option<(&str, u64, &str)> {
-        let (key, (revision, topic)) = self.rows.get_key_value(event.strip_prefix("rule-")?)?;
+        self.decision(event.strip_prefix("rule-")?)
+    }
+
+    /// The pinned and Memory rows refer to the same revision as History.
+    pub(crate) fn decision(&self, id: &str) -> Option<(&str, u64, &str)> {
+        let (key, (revision, topic)) = self.rows.get_key_value(id)?;
         Some((key, *revision, topic.as_deref().unwrap_or_default()))
     }
 }

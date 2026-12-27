@@ -40,9 +40,12 @@ fn topic_membership_is_scoped_and_press_uses_the_current_revision() {
     let hits = Memory::scoped(&owner, &place.project, &rows, labels);
     for one in &rows[1..] {
         assert!(hits.result(&format!("rule-{}", one.id.as_str())).is_none());
+        assert!(hits.decision(one.id.as_str()).is_none());
     }
     let event = format!("rule-{}", note.id.as_str());
     let (key, revision, topic) = hits.result(&event).unwrap();
+    assert_eq!(hits.decision(note.id.as_str()), Some((key, revision, topic)));
+    assert!(hits.decision(&event).is_none());
     assert_eq!(topic, "Build tools");
     let press = |rows: &[Decision]| current(&owner, &place.project, key, revision, rows).is_some();
     assert!(press(&rows));
@@ -52,6 +55,7 @@ fn topic_membership_is_scoped_and_press_uses_the_current_revision() {
     assert!(!press(&rows));
     let refreshed = Memory::scoped(&owner, &place.project, &rows, Default::default());
     let (key, revision, topic) = refreshed.result(&event).unwrap();
+    assert_eq!(refreshed.decision(note.id.as_str()), Some((key, rows[0].revision, topic)));
     assert!(topic.is_empty());
     assert_eq!(current(&owner, &place.project, key, revision, &rows), Some(note.text.as_str()));
     assert!(current(&neighbour, &place.project, key, revision, &rows).is_none());
