@@ -58,3 +58,42 @@ mod selection {
         }
     }
 }
+
+/// A resume with a target can only return to its original binding. Starting
+/// over without a target can instead create a sibling with a new session.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Return {
+    Wait,
+    Existing,
+    Fresh,
+}
+
+pub(crate) fn destination(expected: Option<&str>, reported: &str, original: bool, occupied: bool) -> Return {
+    if occupied || reported.is_empty() || reported.trim() != reported || expected.is_some_and(|id| id != reported) {
+        Return::Wait
+    } else if original {
+        Return::Existing
+    } else if expected.is_none() {
+        Return::Fresh
+    } else {
+        Return::Wait
+    }
+}
+
+#[cfg(test)]
+mod replacement {
+    use super::{destination, Return::*};
+
+    #[test]
+    fn only_a_verified_original_or_an_unclaimed_fresh_start_can_return() {
+        for target in [None, Some("winter")] {
+            assert_eq!(destination(target, "winter", true, true), Wait);
+            assert_eq!(destination(target, "winter", true, false), Existing);
+            assert_eq!(destination(target, "foreign", false, true), Wait);
+            assert_eq!(destination(target, " ", false, false), Wait);
+        }
+        assert_eq!(destination(Some("winter"), "autumn", true, false), Wait);
+        assert_eq!(destination(Some("winter"), "winter", false, false), Wait);
+        assert_eq!(destination(None, "spring", false, false), Fresh);
+    }
+}

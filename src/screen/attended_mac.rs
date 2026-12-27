@@ -3131,7 +3131,11 @@ fn bring_forward_in(session: &mut Session, mac: &mut impl Mac) -> Result<(), Ref
     if !lease_is_live() || mac.now_ms() >= armed.ends_at {
         return Err(Refusal::Interrupted);
     }
-    let raised = mac.bring_forward(&window, &lease_is_live);
+    // AX discovery may block past the end of the grant. Check the remaining
+    // duration at each native mutation, even when the session lock delays polling.
+    let start = std::time::Instant::now();
+    let remaining = std::time::Duration::from_millis(armed.ends_at.saturating_sub(mac.now_ms()));
+    let raised = mac.bring_forward(&window, &|| lease_is_live() && start.elapsed() < remaining);
     // The person's hands, or a stop, came while it was asked: nothing is gone on with, and the lease is as the person left it.
     match interlock.read().0 {
         State::Revoked => return Err(Refusal::Revoked),
@@ -3240,14 +3244,31 @@ impl Mac for RealMac {
         if !wanted() || !platform::can_control() {
             return Err("The shared window is no longer available".into());
         }
-        let allowed = || wanted() && platform::can_control();
+        let front_pid = || platform::front().and_then(|app| app.pid);
+        let Some(origin) = front_pid() else {
+            return Err("The shared window is no longer available".into());
+        };
+        // Do not reclaim the keyboard from a third app during AX discovery or
+        // after activation. Once the target appears, a return to the origin counts too.
+        let arrived = std::cell::Cell::new(origin == window.pid);
+        let allowed = || {
+            if !wanted() || !platform::can_control() { return false }
+            match front_pid() {
+                Some(pid) if pid == window.pid => {
+                    arrived.set(true);
+                    true
+                }
+                Some(pid) => pid == origin && !arrived.get(),
+                None => false,
+            }
+        };
         let focused = platform::bring_forward(window, &allowed)?;
         // The system brings an app forward a moment after it says yes: the keyboard is looked at until it is this app's, for half a second at the most, and not at all once the lease is over.
         for _ in 0..FORWARD_LOOKS {
-            if !wanted() || !platform::can_control() {
+            if !allowed() {
                 return Err("The shared window is no longer available".to_string());
             }
-            if platform::front().and_then(|front| front.pid) == Some(window.pid) && focused() {
+            if arrived.get() && focused() && allowed() {
                 return Ok(());
             }
             std::thread::sleep(std::time::Duration::from_millis(FORWARD_STEP_MS));
@@ -3261,7 +3282,7 @@ impl Mac for RealMac {
         process_started(pid)
     }
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
-        platform::tree(window, depth)
+        super::tree::mac::read_shared_tree(window, depth)
     }
     fn settle_window_controls(&mut self, delayed: bool, lock: &Interlock, epoch: u64) {
         if !delayed { return }

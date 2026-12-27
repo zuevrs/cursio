@@ -40,6 +40,8 @@ impl Preferences {
     }
 
     pub(super) fn scan(&self, path: &Path, at: &Anchor, book: &Book, now: u64) -> Result<bool, ()> {
+        let owner = at.assistant().as_str();
+        let Some(period) = crate::assistants::holder::Activation::read(owner) else { return Ok(false) };
         if !readable(book) {
             return Ok(false);
         }
@@ -48,6 +50,9 @@ impl Preferences {
         }
         let mut next = self.clone();
         next.record(at, book, now, &candidates(book, at, self, now));
+        if !period.holds(owner) {
+            return Ok(false);
+        }
         self.replace(path, &next)?;
         Ok(true)
     }
@@ -95,7 +100,11 @@ impl Workspace {
                 if stamps != (workspace.assistants.store.stamp(), workspace.assistants.notes.memory.stamp()) {
                     return;
                 }
-                for (path, old, mut new) in updates {
+                for (path, old, mut new, owner) in updates {
+                    // Switching availability does not change either store stamp.
+                    if !crate::assistant_availability::current(owner.as_str(), now) {
+                        continue;
+                    }
                     // A preview owns its schedule until closed. Other Projects
                     // can catch up even when this assistant's card is open.
                     let open = workspace.review.as_mut().filter(|card| card.path == path);
@@ -124,7 +133,7 @@ impl Workspace {
         if !prefs.setting(tie.project.as_str()).0 { return }
         let owners = self.assistants_seen();
         let Some(owner) = owners.snapshot.get(&tie.assistant) else { return };
-        if !owner.is_active() || owner.other.get("paused").is_some_and(|flag| flag.as_bool() != Some(false)) {
+        if !owner.allows_background() {
             return;
         }
         let Some((at, _, _)) = self.review_anchor(pane, &tie, cx) else { return };
@@ -148,7 +157,7 @@ impl Workspace {
         let now = self.notes_now().max(0) as u64;
         let snapshot = self.assistants.store.inspect();
         let Some(owner) = snapshot.get(&tie.assistant) else { return (String::new(), None) };
-        if !owner.is_active() || owner.other.get("paused").is_some_and(|flag| flag.as_bool() != Some(false)) {
+        if !owner.allows_background() {
             return (String::new(), None);
         }
         let Ok(at) = Anchor::check(&snapshot, &tie.assistant, &tie.project) else {

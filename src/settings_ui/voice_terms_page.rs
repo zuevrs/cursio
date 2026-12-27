@@ -362,7 +362,7 @@ impl SettingsView {
             Some(Files::Metadata) => tr!("Restore the matching .onnx.json file with a valid audio sample rate"),
             Some(Files::Ready) if state == Engine::System => tr!("System is active. Select Piper to try the saved model"),
             Some(Files::Ready) => tr!("Piper is active. System restores your installed voice"),
-            None if state == Engine::Unsupported => tr!("Piper requires macOS. This computer uses system voices"),
+            None if state == Engine::Unsupported => tr!("Piper requires macOS. Select System to use installed voices"),
             None => tr!("System reads replies aloud"),
         };
         let direct = cfg!(target_os = "macos") && voice.realtime_port != 0 && !voice.realtime_model.is_empty();
@@ -379,7 +379,7 @@ impl SettingsView {
         if files == Some(Files::Ready) {
             control = control.child(self.segments_said("voice-engine", &[(tr_const!("System"), true), (tr_const!("Piper"), false)],
                 voice.piper_disabled, Pick::PiperDisabled, cx));
-        } else if matches!(state, Engine::Piper | Engine::Incomplete) {
+        } else if state != Engine::System {
             let system = widgets::button("voice-engine-system", tr!("System"), Kind::Secondary, self.theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick(Pick::PiperDisabled(true), cx)));
             control = control.child(named(system, || "voice-engine-system".to_owned()));

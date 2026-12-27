@@ -25,18 +25,24 @@ impl Workspace {
             return;
         }
         let (record, dirs, busy) = (self.update.record.clone(), self.update.places(), self.update_going());
+        let refresh = std::mem::take(&mut self.update.refresh_offers);
         let config = self.config.clone();
         let omp_line = crate::update_check::thread_program::line_of(crate::vendors::VendorId::Omp, &config);
         self.update.reread = Some(cx.spawn(async move |this, cx| {
             let (snapshot, setup, selection) = (record.clone(), config.clone(), crate::agents::copies::generation());
             let found = cx.background_executor().spawn(async move {
                 crate::update_check::thread_program::repair_reread(&record, &dirs, &busy, &omp_line);
+                let mut record = record;
+                if refresh {
+                    record.recheck_offers();
+                }
                 super::agent_update::reread_selected(&record, &dirs, &busy, &config)
             }).await;
             let _ = this.update(cx, |this, cx| {
                 if this.machine.is_some() {
                     this.update.reread = None;
                     this.update.reread_pending = false;
+                    this.update.refresh_offers = false;
                     return;
                 }
                 let mut found = found;
@@ -105,6 +111,7 @@ impl Workspace {
         // the live record when its last save failed or the window is still open.
         if self.machine.is_none() && self.config.check_updates() {
             self.agent_update_told(cx);
+            self.update.refresh_offers = true;
         }
         self.update_reread(cx);
     }

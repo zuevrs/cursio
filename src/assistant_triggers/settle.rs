@@ -131,6 +131,12 @@ fn changed(line: &Receipt, stage: Stage, why: String, task: Option<OperationId>,
 }
 
 impl Book {
+    /// Check the owner before consuming a notification slot or marking a
+    /// receipt told. A replacement schedule cannot speak for the old owner.
+    pub(super) fn may_notify(&self, id: &TriggerId, owner: &crate::assistants::id::AssistantId) -> bool {
+        self.get(id).is_some_and(|one| &one.assistant == owner) && !crate::assistant_availability::paused(owner.as_str())
+    }
+
     /// A late task belongs to its original run even when a sleep, a quota skip
     /// or a parallel run has advanced the sequence. Never dispatch to find it.
     pub(super) fn should_follow(&self, line: &Receipt) -> bool {

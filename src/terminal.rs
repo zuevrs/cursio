@@ -39,6 +39,7 @@ mod kind;
 mod link_word;
 mod reset;
 mod sends;
+mod thread_session;
 mod voice_tap;
 pub(crate) use sends::{Sent, Trace};
 pub use early::PREVIEW_HOLD;
@@ -376,6 +377,7 @@ enum Link {
 
 pub(crate) struct ClosedThread {
     pub(crate) log: ChatLog,
+    identity: thread_session::Identity,
     cwd: Option<PathBuf>,
     across: across::Across,
 }
@@ -536,6 +538,7 @@ pub struct Terminal {
     /// the program speaks, and whether what was heard is all of it (the
     /// program keeps it, and says it again when it is asked).
     chat_hearing: chat::Hearing,
+    thread_identity: thread_session::Identity,
     /// Since when it has been so.
     status_since: Option<Instant>,
     /// The agent was already as it is when this window took the pane up (Cursio was started again, or the computer was found again) and no change of its state has been heard since:
@@ -639,6 +642,8 @@ pub struct Terminal {
     /// When the window began to read the last of the session this Thread goes back to from the agent's file, until it has the rows or has found
     /// there are none (`expect_preview`, `show_preview`): the wait of the Thread is not drawn for the first moments of it (`preview_pending`).
     preview_wait: Option<Instant>,
+    /// Display only, for a replacement whose adapter cannot replay the conversation.
+    pub(crate) return_history: Option<(String, Vec<chat::PreviewRow>)>,
     /// When the program printed, to tell that it has stopped.
     activity: Activity,
     /// When this terminal began to be watched.
@@ -963,6 +968,7 @@ impl Terminal {
             sends: sends::Sends::default(),
             tap: voice_tap::Tap::default(),
             chat_hearing: chat::Hearing::default(),
+            thread_identity: thread_session::Identity::default(),
             status_since: None,
             status_found: false,
             status_heard: None,
@@ -1000,6 +1006,7 @@ impl Terminal {
             began_known: None,
             screen_at_program: None,
             preview_wait: None,
+            return_history: None,
             activity: Activity::default(),
             born: Instant::now(),
             start_began: crate::widgets::now(),
@@ -1197,7 +1204,7 @@ impl Terminal {
                     // And what was known of another window holding the pane may be over.
                     self.cede.reset(self.sink.restores());
                     // So may what the conversation said: it is asked for again, if there is one.
-                    if self.chat_hearing.reconnected() {
+                    if self.chat.as_ref().is_none_or(|log| !log.over) && self.chat_hearing.reconnected() {
                         if self.signing_in() {
                             // What reads the keys now is the sign-in, not the conversation's program: it is asked when it
                             // next speaks, which is when the sign-in is over.
@@ -1282,7 +1289,7 @@ impl Terminal {
     /// that this does not know is let go of. It says whether there is news for the window: false for a line that is no event of ours and for one that the
     /// hearing lets go of (the heartbeat), which change nothing; true for all else, the first word of a Thread that was here before the window included.
     fn hear_chat(&mut self, json: &str, cx: &mut Context<Self>) -> bool {
-        if self.closed_switch {
+        if self.closed_switch || self.chat.as_ref().is_some_and(|log| log.over) {
             return false;
         }
         let Ok(event) = serde_json::from_str::<chat::Event>(json) else {
@@ -1293,7 +1300,7 @@ impl Terminal {
         if matches!(event, chat::Event::Beat) {
             self.activity.output(Instant::now());
         }
-        match self.chat_hearing.hear(&event) {
+        match thread_session::receive(&mut self.chat_hearing, &event) {
             chat::Next::Skip => return false,
             // It was here before this window: it is asked to say all of it again. It has spoken all the same, and if it ends before it answers the pane is no start that
             // did not happen (`thread_not_started`).
@@ -1305,6 +1312,12 @@ impl Terminal {
             }
             chat::Next::Take => {}
         }
+        // Over clears the working clock. A later layout save must still
+        // distinguish a broken turn from a Thread nobody spoke in.
+        if matches!(event, chat::Event::Over) {
+            self.thread_identity.interrupted = self.chat.as_ref().is_some_and(|log| log.working.is_some());
+        }
+        self.thread_identity.hear(&event, self.chat.as_ref().and_then(|log| log.session.as_deref()));
         self.tap.hear(&event);
         // A Thread that rests and is told something that is not its beat is the one whose agent is never let go of for being quiet (`workspace::asleep_watch`): the log says what it was told, by the
         // kind of the telling and nothing of what it said.
@@ -1375,6 +1388,19 @@ impl Terminal {
             self.notes_for_hello(session);
             // A session that a Thread is in is said, whoever made it (a side's and a fork's too): the guess of a screen's session is for one that nobody said.
             crate::sessions::said(session);
+        }
+        // A replay owns the rows when present. A resume with no replay, or
+        // a refusal, leaves the local transcript readable even after Reset.
+        if self.return_history.is_some()
+            && matches!(&event, chat::Event::Hello { ready: true, .. } | chat::Event::Note { bad: true, .. } | chat::Event::Over)
+            && let Some((expected, rows)) = self.return_history.take()
+            && let Some(log) = self.chat.as_mut()
+            && log.session.as_ref() == Some(&expected)
+            && !matches!(&event, chat::Event::Hello { session, .. } if session.as_ref() != Some(&expected))
+            && !log.items.iter().any(|row| matches!(row, chat::Item::User { .. } | chat::Item::Said(_)))
+        {
+            log.apply(chat::Event::Preview { rows });
+            log.apply(chat::Event::PreviewKept);
         }
         let was_starting = self.chat.as_ref().is_some_and(|chat| chat.is_starting());
         // What the agent says of its tool servers is the window's notice and no row of the Thread (`chat::asides`, build240, his A710).
@@ -1527,7 +1553,12 @@ impl Terminal {
     }
 
     pub(crate) fn take_switch_history(&mut self) -> Option<ClosedThread> {
-        self.chat.take().map(|log| ClosedThread { log, cwd: self.cwd.clone(), across: std::mem::take(&mut self.across) })
+        self.chat.take().map(|log| ClosedThread {
+            log,
+            identity: std::mem::take(&mut self.thread_identity),
+            cwd: self.cwd.clone(),
+            across: std::mem::take(&mut self.across),
+        })
     }
 
     pub(crate) fn restore_closed_thread(&mut self, original: ClosedThread, cx: &mut Context<Self>) {
@@ -1536,6 +1567,7 @@ impl Terminal {
         self.closed_switch = true;
         self.cwd = original.cwd;
         self.chat = Some(original.log);
+        self.thread_identity = original.identity;
         self.across = original.across;
         self.chat_command = None;
         self.initial_command = None;
@@ -1946,11 +1978,22 @@ impl Terminal {
     /// form (see `sessions::Product`). None until the agent has said so: a session begins with the first thing
     /// the user asks.
     pub fn session(&self) -> Option<&str> {
-        self.chat
-            .as_ref()
-            .and_then(|chat| chat.session.as_deref())
-            .or(self.agent_session.as_deref())
-            .or(self.resumed_from.as_deref())
+        self.thread_identity.session(
+            self.chat.is_some(),
+            self.chat.as_ref().and_then(|log| log.session.as_deref()),
+            self.agent_session.as_deref(),
+            self.resumed_from.as_deref(),
+        )
+    }
+
+    /// The adapter opened this exact session. Its history may live on another
+    /// computer or may still be waiting for the interrupted turn to finish.
+    pub(crate) fn confirmed_return(&self, id: &str) -> bool {
+        self.chat.as_ref().is_some_and(|log| self.thread_identity.confirmed(log.ready, log.session.as_deref(), id))
+    }
+
+    pub(crate) fn interrupted_return(&self) -> bool {
+        self.thread_identity.interrupted && self.session().is_some_and(|id| self.confirmed_return(id))
     }
 
     /// The name that the agent in the pane reported through its hooks (`PaneStatus.agent`).
@@ -1960,7 +2003,7 @@ impl Terminal {
 
     /// The session that the pane was started to go back to (`--resume`).
     pub fn resumed_from(&self) -> Option<&str> {
-        self.resumed_from.as_deref()
+        self.resumed_from.as_deref().filter(|id| !self.thread_identity.announced || self.session() == Some(*id))
     }
 
     /// Whose work the pane is, as the window said it when the Thread was made: none for every pane that is no assistant's.
@@ -2696,6 +2739,7 @@ impl Terminal {
                 // The conversation that was shown for the program stays, read-only, and says that it ended (it is not thrown away with
                 // the program, and the person is not left in a bare shell). Where it stays, the session it was in stays known too.
                 if !self.thread_ended(None, cx) {
+                    self.thread_identity = thread_session::Identity::default();
                     self.resumed_from = None;
                 }
                 if !self.tsp {

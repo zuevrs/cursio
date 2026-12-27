@@ -90,21 +90,48 @@ pub(crate) fn play(chosen: &Prefs, language: &str, voice_language: Option<&str>)
     start(chosen, language, voice_language, None)
 }
 
+/// Resolve a named token against a fresh inventory without holding the
+/// speaker while the OS enumerates devices on a background thread.
+pub(crate) struct Lookup {
+    request: Ticket,
+    selection: Selection,
+    language: String,
+}
+
+impl Lookup {
+    pub(crate) fn begin(config: &crate::config::VoiceConfig, language: String) -> Result<Self, Wrong> {
+        let selection = selection_for(config, cfg!(target_os = "macos"));
+        selection.validate().map_err(Wrong::Voice)?;
+        let request = floor::with(|floor| floor.request_preview()).map_err(|_| Wrong::Busy)?;
+        Ok(Self { request, selection, language })
+    }
+
+    pub(crate) fn finish(
+        self,
+        config: &crate::config::VoiceConfig,
+        language: &str,
+        voices: &[crate::voice::turns::Voice],
+    ) -> Option<Result<Sample, Wrong>> {
+        if self.language != language || self.selection != selection_for(config, cfg!(target_os = "macos"))
+            || !floor::with(|floor| floor.latest(self.request))
+        {
+            return None;
+        }
+        let installed = catalog::selected(voices, &self.selection.prefs.voice);
+        Some(play_config(config, language, installed.map(|voice| voice.language.as_str())))
+    }
+}
+
 pub(crate) fn play_config(config: &crate::config::VoiceConfig, language: &str, voice_language: Option<&str>) -> Result<Sample, Wrong> {
     let selection = selection_for(config, cfg!(target_os = "macos"));
-    if selection.engine == engine::Engine::Incomplete {
-        return Err(Wrong::Voice(NoVoice::Failed(
-            tr!("Check both absolute Piper paths and the .onnx model, or select System").to_string()
-        )));
-    }
+    selection.validate().map_err(Wrong::Voice)?;
     let local = selection.model.is_some();
     let mut sample = start(&selection.prefs, language, voice_language.filter(|_| !local), local.then_some(&selection))?;
     sample.selection = Some(selection);
     Ok(sample)
 }
 
-// Track the effective narrator, not unrelated settings. A saved Mac model
-// on Windows is dormant, as is the device token during a local preview.
+// Keep unavailable sources distinct from an explicit System choice.
 #[derive(PartialEq, Eq)]
 pub(crate) struct Selection {
     engine: engine::Engine,
@@ -113,10 +140,21 @@ pub(crate) struct Selection {
     language: String,
 }
 
-#[cfg(target_os = "macos")]
 impl Selection {
-    /// Pass only synthesis paths to the shared driver. Even a partial choice
-    /// stays local so the driver reports a missing file instead of switching.
+    pub(crate) fn validate(&self) -> Result<(), NoVoice> {
+        match self.engine {
+            engine::Engine::Unsupported => Err(NoVoice::Failed(
+                tr!("Piper requires macOS. Select System to use installed voices").to_string()
+            )),
+            engine::Engine::Incomplete => Err(NoVoice::Failed(
+                tr!("Check both absolute Piper paths and the .onnx model, or select System").to_string()
+            )),
+            engine::Engine::System | engine::Engine::Piper => Ok(()),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    /// Only the two synthesis paths belong to a reading or preview.
     pub(crate) fn apply_model(&self, voice: &mut dyn crate::voice::turns::Speaker) {
         if let Some((binary, model)) = &self.model {
             voice.call_voice(&crate::config::VoiceConfig {
@@ -133,7 +171,7 @@ pub(crate) fn selection_for(config: &crate::config::VoiceConfig, mac: bool) -> S
     let engine = engine::engine(mac, config.piper_disabled, &config.piper_binary, &config.piper_model);
     let local = matches!(engine, engine::Engine::Piper | engine::Engine::Incomplete);
     Selection {
-        engine: if local { engine } else { engine::Engine::System },
+        engine,
         prefs: preview_for(&chosen_in(config), local),
         model: local.then(|| (config.piper_binary.clone(), config.piper_model.clone())),
         language: config.language.clone(),

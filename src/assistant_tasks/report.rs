@@ -149,7 +149,7 @@ impl Dispatcher<'_> {
         self.deliver_for(id, None)
     }
 
-    fn deliver_for(&self, id: &OperationId, key: Option<&str>) -> Result<Told, Refused> {
+    pub(crate) fn deliver_for(&self, id: &OperationId, key: Option<&str>) -> Result<Told, Refused> {
         // A closed parent can reopen long after the worker finished. Leave
         // the result owed until its own checkout can be verified again.
         let saved = self.task(id)?;

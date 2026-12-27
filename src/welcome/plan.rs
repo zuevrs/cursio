@@ -67,7 +67,10 @@ pub fn none_found_line() -> String {
     pointer::plain(&none_found_marked())
 }
 
-/// The dot under an agent's mark: green when its program is here (`Ready`: it said, or its files say, that it is signed in; `Found`: nothing says whether it is, which the mark's
+#[cfg(any(feature = "gui", test))]
+pub(crate) mod review;
+
+/// The dot under an agent's mark: green when its program is here (`Ready`: its status check confirmed sign-in; `Found`: nothing says whether it is, which the mark's
 /// own words say when it is rested on), amber when it has to sign in first, grey when it is not installed, red when it is here and cannot be run (`Broken`: the program did not
 /// start, or ended as no program that runs does; its mark says why when it is rested on). A mark says only what Cursio knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +84,7 @@ pub enum Dot {
 
 impl Dot {
     /// How the model of how an agent is (`agents_health`) reads as a dot: not installed where its program is not here, needs to sign in where it
-    /// said it is signed out, broken where it is here and cannot be run, ready where it said, or its files say, that it is signed in (or that none is needed), found otherwise. Eleven of the thirteen
+    /// said it is signed out, broken where it is here and cannot be run, ready on a positive status answer, found otherwise. Eleven of the thirteen
     /// cards have no command that says whether the agent is signed in, and not finding a sign-in is not finding that one is signed out, so an agent
     /// that is here and has said nothing is FOUND and never ready: the green dot was told of `pi` beside a line that said it was not signed in. The first
     /// screen keeps no set of facts of its own: this is the one place that turns them into its four dots, and the page of Settings, Agents says the same

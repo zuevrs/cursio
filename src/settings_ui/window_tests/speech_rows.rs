@@ -56,6 +56,7 @@ fn try_says_a_sample_in_the_chosen_voice_and_the_same_button_cuts_it(cx: &mut Te
     let (_guard, handle, view) = settings_window(cx, Page::Dictation, &config);
     with_voices(cx, handle);
     click(cx, handle, "voice-speech-try");
+    cx.run_until_parked();
     assert_eq!(script.said(), [sentence("ru").expect("a sentence").to_string()], "a voice is heard in the words of its own language");
     assert!(cx.update(|cx| view.read(cx).speech_is_playing()));
     assert!(script.live().is_some());

@@ -129,6 +129,7 @@ pub struct Offer {
     /// The decisions of the assistant that go along (those that a person added for this task, and the rules that come with them) and those that could, none of them listed twice. Empty where the
     /// assistant has none that it may offer: then no memory is in question and the card says that none goes along.
     pub notes: Vec<Note>,
+    pub(crate) topics: Vec<crate::assistant_memory::context::topics::Topic>,
     /// What was asked to go along and cannot: what it was, and why.
     pub left_out: Vec<(String, String)>,
     /// Why the card says other things than the one that was pressed: something changed in between.
@@ -175,6 +176,7 @@ pub enum Act {
     Revoke { rule: String },
     /// A decision of the assistant was added to what goes along with this task (`add`) or taken back from it: the window makes the preview again from what is chosen, and a person says yes to that one.
     Note { key: String, id: String, revision: u64, add: bool },
+    Topic { op: String, snapshot: String, add: bool },
 }
 
 /// Which card stands over the field now, as the last frame drew it: what Escape puts away.
@@ -361,7 +363,7 @@ impl ChatView {
             Act::Keep { grant } => {
                 self.delegate.kept.insert(grant.clone());
             }
-            Act::Choose { .. } | Act::Revoke { .. } | Act::Note { .. } => {}
+            Act::Choose { .. } | Act::Revoke { .. } | Act::Note { .. } | Act::Topic { .. } => {}
         }
         cx.emit(ChatEvent::Delegate(act));
         cx.notify();
@@ -456,7 +458,7 @@ impl ChatView {
                 piece: piece.id.clone(),
                 revision: 0,
                 out: piece.out,
-                note: false,
+                target: None,
                 theme,
                 view: cx.entity().downgrade(),
             };
@@ -482,6 +484,37 @@ impl ChatView {
             memory = memory.quiet();
         }
         rows.push(memory);
+        for (at, topic) in offer.topics.iter().enumerate() {
+            let lines: Vec<_> = topic.members.iter().filter_map(|(id, revision)| {
+                offer.notes.iter().find(|note| &note.id == id && note.revision == *revision && !note.stale)
+            }).collect();
+            if lines.len() != topic.members.len() {
+                continue;
+            }
+            let add = lines.iter().any(|note| note.stand == Stand::Out);
+            let texts: Vec<_> = lines.iter().map(|note| note.text.clone()).collect();
+            let probe = format!("chat-delegate-topic-{at}");
+            let open = self.delegate.read.contains(&topic.key);
+            let label = tr_f!("Topic · {name}", name = topic.name.clone());
+            let mut row = self.delegate_row(first + 2 + at, label, memory_figure(texts.len()), &texts, false, open,
+                &topic.key, &probe, room, theme, cx);
+            let n = first + 2 + at;
+            let ways = PieceWays {
+                n,
+                group: SharedString::from(format!("delegate-part-{n}-row")),
+                row_stop: self.stop_handle(&probe, cx),
+                key: offer.op.clone(),
+                piece: topic.key.clone(),
+                revision: 0,
+                out: add,
+                target: Some(MemoryTarget::Topic(at)),
+                theme,
+                view: cx.entity().downgrade(),
+            };
+            row = row.over([ways.into_any_element()]);
+            rows.push(row);
+        }
+        let first = first + offer.topics.len();
         for (at, note) in offer.notes.iter().enumerate() {
             let id = format!("{}-note-{}", offer.key, note.id);
             let open = self.delegate.read.contains(&id);
@@ -580,7 +613,7 @@ impl ChatView {
                 piece: note.id.clone(),
                 revision: note.revision,
                 out: note.stand == Stand::Out,
-                note: true,
+                target: Some(MemoryTarget::Decision),
                 theme,
                 view: cx.entity().downgrade(),
             };
@@ -811,14 +844,20 @@ struct PieceWays {
     /// The revision of the decision that the row shows; nothing for a part of the task.
     revision: u64,
     out: bool,
-    note: bool,
+    target: Option<MemoryTarget>,
     theme: Theme,
     view: WeakEntity<ChatView>,
 }
 
+enum MemoryTarget {
+    Decision,
+    Topic(usize),
+}
+
 impl RenderOnce for PieceWays {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let PieceWays { n, group, row_stop, key, piece, revision, out, note, theme, view } = self;
+        let PieceWays { n, group, row_stop, key, piece, revision, out, target, theme, view } = self;
+        let note = target.is_some();
         let (base, icon, tip) = match (note, out) {
             (false, true) if piece.starts_with("persona-") => ("chat-delegate-leave", assets::PLUS, tr!("Add")),
             (false, true) => ("chat-delegate-leave", assets::EYE, tr!("Put back")),
@@ -826,7 +865,7 @@ impl RenderOnce for PieceWays {
             (true, true) => ("chat-delegate-add", assets::PLUS, tr!("Add")),
             (true, false) => ("chat-delegate-add", assets::CLOSE, tr!("Leave out")),
         };
-        let out_name = if note { format!("{base}-{}", crate::probe::slug(&piece, || "note".to_string())) } else { format!("{base}-{piece}") };
+        let out_name = if let Some(MemoryTarget::Topic(at)) = &target { format!("chat-delegate-topic-toggle-{at}") } else if note { format!("{base}-{}", crate::probe::slug(&piece, || "note".to_string())) } else { format!("{base}-{piece}") };
         let out_stop = view.read_with(cx, |this, cx| this.stop_handle(&out_name, cx)).unwrap_or_else(|_| cx.focus_handle());
         let shown = code_blocks::come_with(&group, &[&row_stop, &out_stop], out, window);
         let leave = {
@@ -842,7 +881,7 @@ impl RenderOnce for PieceWays {
                 .on_click(move |_: &ClickEvent, _, cx| {
                     // The press is the button's own: it does not open or shut the part under the row.
                     cx.stop_propagation();
-                    let act = if note { Act::Note { key: key.clone(), id: piece.clone(), revision, add: out } } else { Act::Choose { key: key.clone(), piece: piece.clone(), out: !out } };
+                    let act = if matches!(&target, Some(MemoryTarget::Topic(_))) { Act::Topic { op: key.clone(), snapshot: piece.clone(), add: out } } else if note { Act::Note { key: key.clone(), id: piece.clone(), revision, add: out } } else { Act::Choose { key: key.clone(), piece: piece.clone(), out: !out } };
                     asked.update(cx, |this, cx| this.delegate_act(act, cx)).ok();
                 })
         };

@@ -16,6 +16,19 @@
 mod filter;
 mod topic;
 
+/// Only the local index is needed for the delegation card.
+pub(super) fn delegation_topics(owner: &crate::assistants::id::AssistantId)
+    -> Result<impl Fn(&str) -> Option<String>, crate::handoff::recall::Unread>
+{
+    let index = topic::Index::load(owner).map_err(|_| crate::handoff::recall::Unread {
+        why: tr!("Can’t read memory topics. Reload before adding decisions.").to_string(),
+    })?;
+    Ok(move |key: &str| {
+        let id = crate::assistant_memory::id::DecisionId::parse(key)?;
+        index.group(&id).map(str::to_owned)
+    })
+}
+
 /// Read labels for decisions already authorised by the caller.
 pub(super) fn review_topics<'a>(owner: &crate::assistants::id::AssistantId,
     rows: impl Iterator<Item = &'a crate::assistant_memory::record::Decision>) -> Option<std::collections::BTreeMap<String, String>>
@@ -1624,7 +1637,9 @@ impl Workspace {
                 if !row.because.is_empty() {
                     lines.push(Self::notes_line(row.because.clone(), theme.text_dim));
                 }
-                if row.repeats > 0 {
+                if let Some(count) = crate::assistant_triggers::history::earlier_slots(row) {
+                    lines.push(Self::notes_line(tr_n!(count, "{n} earlier slot was skipped", "{n} earlier slots were skipped"), theme.text_faint));
+                } else if row.repeats > 0 {
                     lines.push(Self::notes_line(tr_n!(row.repeats, "Came {n} more time and was left alone", "Came {n} more times and was left alone"), theme.text_faint));
                 }
                 lines.push(Self::notes_line(spend_words(row.spend), theme.text_faint));

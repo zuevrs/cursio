@@ -60,7 +60,8 @@ impl Book {
     /// cannot speak for the current schedule. Results use the task receipt.
     pub(crate) fn awaits_review(&self, task: &crate::assistant_tasks::record::Operation) -> bool {
         use crate::assistant_tasks::phase::Phase;
-        if task.phase != Phase::Proposed || task.round != 0 || task.child.is_some()
+        if !crate::assistant_availability::current(task.owner.as_str(), task.made)
+            || task.phase != Phase::Proposed || task.round != 0 || task.child.is_some()
             || task.caller.binding.is_none() || task.caller.thread.is_empty() || !task.caller.host.is_empty()
             || !task.host.is_empty() || task.origin.scheduled_key().is_none()
         {
@@ -86,7 +87,7 @@ impl Book {
             }
             let one = &self.triggers[at];
             let State::Paused { why, note, .. } = &one.state else { continue };
-            if one.cursor.pause_told || *why == Pause::Manual {
+            if one.cursor.pause_told || *why == Pause::Manual || !self.may_notify(&one.id, &one.assistant) {
                 continue;
             }
             out.push(Notice {
@@ -106,10 +107,16 @@ impl Book {
             let line = &self.receipts[slot];
             let Some((kind, head)) = said(line.stage) else { continue };
             let told = if kind == NoticeKind::Decision { line.told_decision } else { line.told_result };
-            if told {
+            if told || !self.may_notify(&line.trigger, &line.assistant) {
                 continue;
             }
-            let title = self.get(&line.trigger).map(|one| one.name.clone());
+            // An offer from before the pause no longer has a startable grant.
+            if line.stage == Stage::Waiting && !crate::assistant_availability::current(line.assistant.as_str(), line.at.max(0) as u64) {
+                continue;
+            }
+            let title = self.get(&line.trigger)
+                .filter(|one| one.assistant == line.assistant)
+                .map(|one| one.name.clone());
             let notice = title.map(|title| Notice {
                 trigger: line.trigger.clone(),
                 assistant: line.assistant.clone(),
@@ -134,6 +141,25 @@ impl Book {
 mod tests {
     use super::*;
     use crate::assistant_triggers::fixtures::{Rig, T0};
+
+    #[test]
+    fn a_mismatched_receipt_cannot_borrow_a_rules_title_or_block_the_next_notice() {
+        let rig = Rig::new("notice-receipt-owner");
+        let id = rig.trigger("every 1h");
+        rig.run(|process| rig.arm(process, &id, T0));
+        rig.grants.refuse("review required");
+        rig.run(|process| process.driver.step(T0 + 3600));
+        let mut book = rig.book();
+        let slot = book.receipt_slot(&id, 1).unwrap();
+        let first = book.receipt_mut(slot);
+        first.assistant = super::super::fixtures::someone();
+        first.told_result = false;
+        let notices = book.take_notices(1);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].assistant, rig.world.owner);
+        assert_eq!(notices[0].n, Some(2));
+        assert!(book.take_notices(1).is_empty());
+    }
 
     #[test]
     fn only_a_bound_pending_scheduled_offer_can_reopen_its_preview() {

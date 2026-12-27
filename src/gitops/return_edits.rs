@@ -487,6 +487,8 @@ impl<'a> Target<'a> {
         Some(Plan { pending, preview: lines, fingerprint })
     }
 
+    // The caller supplies a repeatable check of the grant and the complete
+    // worker snapshot. HEAD alone misses branch switches and new omitted files.
     pub fn apply(&self, expected: &str, allowed: impl Fn() -> bool) -> bool {
         let Some(plan) = self.confirmed(expected) else { return false };
         // Hold existing ancestors across the authorization boundary, including
@@ -509,6 +511,7 @@ impl<'a> Target<'a> {
         if now.present() { return true }
         let mut transaction = Transaction { parents, ..Transaction::default() };
         let success = transaction.install(self, &now.pending).is_some()
+            && allowed()
             && self.confirmed(expected).is_some_and(|done| done.present());
         if !success {
             transaction.rollback(self.project);

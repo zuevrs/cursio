@@ -46,7 +46,9 @@ pub fn set_enabled(id: &str, k: Kind, on: bool) -> Result<(), String> {
 }
 
 pub(crate) fn allows(id: &str, kind: Option<Kind>) -> bool {
-    crate::notify::choices::permits(kind, |key| read(id, key))
+    // A worker or an open Thread can finish after the switch. Suppress
+    // system delivery without changing the saved preferences or local queue.
+    !crate::assistant_availability::paused(id) && crate::notify::choices::permits(kind, |key| read(id, key))
 }
 
 /// Only a fresh event from the dispatcher may advance a task. History restoration

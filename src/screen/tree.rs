@@ -481,6 +481,22 @@ pub mod mac {
 
     pub fn read_tree(window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
         let ax_win = find_ax_window(window)?;
+        Ok(read_contents(&ax_win, depth))
+    }
+
+    /// The attended adapter must not use the general inspector's best guess.
+    /// A sibling's smaller tree can fit completely inside the shared frame.
+    pub fn read_shared_tree(window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
+        let (_, selected) = target_pair(window)?;
+        let roots = read_contents(&selected, depth);
+        let (_, after) = target_pair(window)?;
+        if after != selected {
+            return Err("The shared window changed".into());
+        }
+        Ok(roots)
+    }
+
+    fn read_contents(ax_win: &CFType, depth: usize) -> Vec<AxNode> {
         let max_depth = depth.clamp(1, MOST_TREE_DEPTH);
         let mut seen = 0usize;
         let children = attr_children(ax_win.as_CFTypeRef() as AXUIElementRef);
@@ -488,7 +504,7 @@ pub mod mac {
         for child in children {
             roots.push(read_element(child.as_CFTypeRef() as AXUIElementRef, 0, max_depth, &mut seen));
         }
-        Ok(roots)
+        roots
     }
 
     fn read_element(element: AXUIElementRef, level: usize, max_depth: usize, seen: &mut usize) -> AxNode {
@@ -698,6 +714,24 @@ pub mod mac {
         (id.is_none() && matches.next().is_none() && verify(index)).then_some(index)
     }
 
+    // A sheet may own the keyboard while AXFocusedWindow still names its parent.
+    // Inspect only direct child roles, without reading any dialog content.
+    fn unobstructed(element: AXUIElementRef) -> bool {
+        const ATTRIBUTE_UNSUPPORTED: AXError = -25205;
+        const NO_VALUE: AXError = -25212;
+        let key = CFString::from_static_string("AXChildren");
+        let mut out: CFTypeRef = std::ptr::null();
+        let err = unsafe { AXUIElementCopyAttributeValue(element, key.as_concrete_TypeRef(), &mut out) };
+        if matches!(err, ATTRIBUTE_UNSUPPORTED | NO_VALUE) { return true }
+        if err != K_AX_ERROR_SUCCESS || out.is_null() { return false }
+        let children = unsafe { CFType::wrap_under_create_rule(out) };
+        let Some(array) = children.downcast::<CFArray>() else { return false };
+        array.iter().all(|item| {
+            !(*item).is_null() && attr_string(*item as AXUIElementRef, "AXRole")
+                .is_some_and(|role| !matches!(role.as_str(), "AXSheet" | "AXDialog" | "AXWindow"))
+        })
+    }
+
     fn target_pair(window: &Window) -> Result<(CFType, CFType), String> {
         if window.pid <= 0 {
             return Err(format!("{} has no process to bring to the front", window.app));
@@ -721,6 +755,9 @@ pub mod mac {
                 && super::super::windows_on_screen().is_ok_and(|rows| server_confirms(window, &rows))
         }).ok_or_else(|| format!("Cannot identify the shared window in {}", window.app))?;
         let found = candidates[index].clone();
+        if !unobstructed(found.as_CFTypeRef() as AXUIElementRef) {
+            return Err(format!("Cannot identify the shared window in {}", window.app));
+        }
         Ok((app, found))
     }
 
@@ -750,7 +787,11 @@ pub mod mac {
         if err != K_AX_ERROR_SUCCESS {
             return Err(format!("{} could not raise the shared window (AXError {err})", window.app));
         }
-        Ok(move || copy_attr(app.as_CFTypeRef() as AXUIElementRef, "AXFocusedWindow").as_ref() == Some(&found))
+        let selected = window.clone();
+        Ok(move || {
+            target_pair(&selected).is_ok_and(|(_, now)| now == found)
+                && copy_attr(app.as_CFTypeRef() as AXUIElementRef, "AXFocusedWindow").as_ref() == Some(&found)
+        })
     }
 
     #[cfg(test)]

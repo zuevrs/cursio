@@ -97,6 +97,23 @@ pub(super) struct Gated {
     pub grant: String,
 }
 
+/// The window can still be waiting for the worker to accept its first
+/// message after dispatch recorded its native Thread. A retry or a stop
+/// must never inherit the buffered message of an earlier attempt.
+pub(crate) fn awaiting_prompt(task: &Operation, digest: &str, key: &str, run: &str, native: Option<&str>) -> bool {
+    if task.digest != digest || task.basis().digest() != digest || task.attempt == 0
+        || task.id.key(task.attempt) != key || task.round != 0 || task.stopping.is_some() || task.stops != 0
+    {
+        return false;
+    }
+    match task.phase {
+        Phase::Waiting => task.has_start_claim() && task.start.as_ref().is_some_and(|mark| mark.run == run),
+        Phase::Running => task.start.is_none() && task.outcome.is_none() && task.replaced_by.is_none()
+            && task.child.as_ref().is_some_and(|child| !child.native.is_empty() && Some(child.native.as_str()) == native),
+        _ => false,
+    }
+}
+
 /// The assistant that is not there.
 fn unknown(id: &AssistantId) -> Refused {
     Refused::Assistant(crate::assistants::permit::Refused::Assistant(crate::assistants::Fault::Unknown(id.clone())))

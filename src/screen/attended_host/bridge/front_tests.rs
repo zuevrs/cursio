@@ -516,3 +516,130 @@ fn returning_from_the_thread_resumes_only_the_same_held_grant() {
         }
     }
 }
+
+#[test]
+fn queued_switch_and_resume_cannot_follow_a_replacement_in_the_same_thread() {
+    for resume in [false, true] {
+        let scene = scene(false);
+        scene.look();
+        if resume {
+            assert!(scene.press(ui::Intent::Pause));
+            run_all(&scene.queue);
+        }
+        assert!(scene.press(if resume { ui::Intent::Resume } else { ui::Intent::Front }));
+        let delayed = scene.queue.locked().pop().unwrap();
+        if resume {
+            let stop = {
+                let mut strip = scene.strip.0.locked();
+                assert!(strip.check_recipient("unrelated", None).is_none());
+                strip.check_recipient(THREAD, Some("replacement")).unwrap()
+            };
+            scene.bridge.request(stop);
+        } else {
+            assert!(scene.press(ui::Intent::Stop));
+        }
+        run_all(&scene.queue);
+        scene.look();
+        assert!(scene.press(ui::Intent::Pause));
+        run_all(&scene.queue);
+        let mark = scene.machine.said().len();
+        delayed();
+        run_all(&scene.queue);
+        assert!(scene.told_since(mark).is_empty());
+        assert_eq!(scene.held(), Some(Pause::Person));
+        assert!(!scene.handed());
+        assert!(scene.press(ui::Intent::Front));
+        run_all(&scene.queue);
+        assert!(scene.handed());
+        assert_eq!(scene.held(), Some(Pause::Person));
+        assert!(scene.press(ui::Intent::Resume));
+        run_all(&scene.queue);
+        assert_eq!(scene.held(), None);
+    }
+}
+
+#[test]
+fn only_the_latest_switch_can_take_focus_and_stop_cancels_the_waiter() {
+    let scene = scene(false);
+    scene.look();
+    let mark = scene.machine.said().len();
+    assert!(scene.press(ui::Intent::Front));
+    assert!(scene.press(ui::Intent::Front));
+    run_all(&scene.queue);
+    assert_eq!(scene.told_since(mark), ["bring_forward"]);
+    assert!(scene.handed());
+    assert!(scene.press(ui::Intent::Front));
+    assert!(scene.press(ui::Intent::Stop));
+    run_all(&scene.queue);
+    assert!(!scene.live.is_handed(THREAD));
+    assert_eq!(scene.told_since(mark).iter().filter(|line| *line == "bring_forward").count(), 1);
+}
+
+#[test]
+fn a_change_of_keyboard_while_resume_waits_requires_a_new_press_and_accepts_it() {
+    let scene = scene(false);
+    scene.look();
+    assert!(scene.press(ui::Intent::Pause));
+    run_all(&scene.queue);
+    assert!(scene.press(ui::Intent::Front));
+    assert!(scene.press(ui::Intent::Resume));
+    let mark = scene.machine.said().len();
+    run_all(&scene.queue);
+    assert_eq!(scene.told_since(mark), ["bring_forward"]);
+    assert_eq!(scene.held(), Some(Pause::Person));
+    assert!(scene.press(ui::Intent::Resume));
+    run_all(&scene.queue);
+    assert_eq!(scene.held(), None);
+}
+
+#[test]
+fn replacing_view_permission_retires_the_waiting_switch_and_allows_a_fresh_one() {
+    let scene = scene(false);
+    scene.look();
+    assert!(scene.press(ui::Intent::Front));
+    let delayed = scene.queue.locked().pop().unwrap();
+    assert!(scene.press(ui::Intent::Access(ui::Reach::Work)));
+    run_all(&scene.queue);
+    assert!(!scene.strip.0.locked().fronting());
+    let mark = scene.machine.said().len();
+    delayed();
+    run_all(&scene.queue);
+    assert!(scene.told_since(mark).is_empty());
+    assert!(scene.press(ui::Intent::Front));
+    run_all(&scene.queue);
+    assert!(scene.handed());
+    assert_eq!(scene.told_since(mark), ["bring_forward"]);
+}
+
+#[test]
+fn closing_the_strip_before_the_switch_cannot_reopen_it_over_another_app() {
+    let scene = scene(false);
+    scene.look();
+    scene.strip.0.locked().strip_is(true);
+    let mark = scene.machine.said().len();
+    assert!(scene.press(ui::Intent::Front));
+    scene.strip.0.locked().strip_is(false);
+    run_all(&scene.queue);
+    assert!(scene.told_since(mark).is_empty());
+    assert!(!scene.live.is_handed(THREAD));
+    scene.strip.0.locked().strip_is(true);
+    assert!(scene.press(ui::Intent::Front));
+    run_all(&scene.queue);
+    assert!(scene.handed());
+}
+
+#[test]
+fn a_paused_window_alone_is_not_a_resume_press() {
+    let scene = scene(false);
+    scene.look();
+    assert!(scene.press(ui::Intent::Pause));
+    run_all(&scene.queue);
+    let mark = scene.machine.said().len();
+    scene.bridge.request(ui::Request::Resume);
+    run_all(&scene.queue);
+    assert!(scene.told_since(mark).is_empty());
+    assert_eq!(scene.held(), Some(Pause::Person));
+    assert!(scene.press(ui::Intent::Resume));
+    run_all(&scene.queue);
+    assert_eq!(scene.held(), None);
+}

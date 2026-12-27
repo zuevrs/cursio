@@ -12,7 +12,7 @@ pub(in crate::workspace) fn source_is_current(people: &Snapshot, owner: &Assista
 
 /// A missing or ambiguous holder can also mean revoked access or a read failure.
 /// Only an exact, retired local binding is evidence for the decline menu.
-fn ended_source(people: &Snapshot, owner: &AssistantId, project: &ProjectId, caller: &Caller) -> bool {
+pub(super) fn ended_source(people: &Snapshot, owner: &AssistantId, project: &ProjectId, caller: &Caller) -> bool {
     let Some(id) = caller.binding.as_ref() else { return false };
     people.get(owner).is_some_and(|one| one.bindings.iter().any(|binding| {
         &binding.id == id && binding.part == Part::Talks && &binding.project == project && !binding.is_active()

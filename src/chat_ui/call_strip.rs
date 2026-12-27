@@ -467,7 +467,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
             };
             Plan { title: title.into(), note: model.elapsed.map(clock).unwrap_or_default(), said: said.into(),
                 sign: if live { Sign::WaveLive } else if warn { Sign::Warn } else { Sign::Wave },
-                live, warn, ways, levels: vec![], field: false }
+                live, warn, ways, levels: if *stage == Stage::Listening { mic.levels() } else { vec![] }, field: false }
         }
         What::Intro { place, input, language, hands_free, lack } => {
             let said = intro_words(model, *place, input.as_deref(), language, *hands_free, lack.as_ref());
@@ -889,7 +889,7 @@ impl ChatView {
             );
         }
         // The chart of the microphone is for a call that is on: the explanation before the first one has nothing to measure, and the room it would take goes to its words.
-        let on = width >= 440.0 && matches!(model.what, What::Call { .. });
+        let on = width >= 440.0 && (matches!(model.what, What::Call { .. }) || !levels.is_empty());
         let chart = on.then(|| {
             let ink = if live { theme.text_dim } else { theme.text_faint };
             let bars = div().flex_none().h(px(dictation_bar::BAR_MOST)).flex().items_center().gap(px(dictation_bar::BAR_GAP)).children(

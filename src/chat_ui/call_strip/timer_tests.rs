@@ -124,7 +124,7 @@ fn the_microphone_and_consent_belong_to_one_attempt() {
         assert!(has(&card, CallPanelEvent::Direct) && has(&card, CallPanelEvent::DirectWindow));
         assert!(!has(&card, CallPanelEvent::DirectWithHistory) && !has(&card, CallPanelEvent::DirectTask));
         for requested in [false, true, false] {
-            let mic = Mic { requested, applied: requested };
+            let mic = Mic { requested, applied: requested, ..Mic::default() };
             m.what = What::Direct { call: id, mic, stage: Stage::Listening, history: false, window: false };
             let active = plan(&m, 320.);
             assert_eq!(active.live, !requested);

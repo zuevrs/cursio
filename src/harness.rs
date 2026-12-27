@@ -1211,7 +1211,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         if let Some(stage) = stage {
                             let muted = phase == "muted";
                             shown.what = crate::call_panel::What::Direct {
-                                call: 71, stage, mic: Mic { requested: muted, applied: muted },
+                                call: 71, stage, mic: Mic { requested: muted, applied: muted, ..Mic::default() },
                                 history: false, window: phase == "window-offer",
                             };
                             shown.elapsed = matches!(stage, Stage::Listening | Stage::Ended).then_some(std::time::Duration::from_secs(15));

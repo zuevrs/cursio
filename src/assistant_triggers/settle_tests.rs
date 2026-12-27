@@ -489,3 +489,26 @@ fn a_trial_requires_a_thread_and_loses_credit_on_an_unsuccessful_end() {
         assert!(!stage.shows_trial(), "{stage:?}");
     }
 }
+
+#[test]
+fn a_reassigned_schedule_cannot_consume_the_original_owners_result() {
+    let mut book = bare();
+    let owner = someone();
+    let other = crate::assistants::id::AssistantId::fresh(|one| one == &owner).unwrap();
+    let id = bare_trigger(&mut book, &owner, "every 1h", plenty());
+    let n = claimed(&mut book, &id);
+    book.landed(&id, n, &Launched::Waiting { task: task_id(3), why: String::new() }, T0 + 3601).unwrap();
+    let at = book.slot(&id).unwrap();
+    book.trigger_mut(at).assistant = other;
+    assert!(book.take_notices(1).is_empty());
+    let line = book.receipt(&id, n).unwrap();
+    assert!(!line.told_decision && !line.told_result && !line.invoked());
+    assert_eq!(line.task.as_ref(), Some(&task_id(3)));
+    book.trigger_mut(at).assistant = owner.clone();
+    assert!(book.take_notices(0).is_empty());
+    let pending = book.take_notices(1);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].assistant, owner);
+    assert!(book.take_notices(1).is_empty());
+    assert_eq!(book.receipt(&id, n).unwrap().stage, Stage::Waiting);
+}

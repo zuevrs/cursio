@@ -111,6 +111,15 @@ pub(super) fn change_lines(change: &Changes, home: Option<&Path>) -> Vec<ChangeL
     lines
 }
 
+/// A dry run can describe the same edit after another editor changed the
+/// existing file. Compare metadata too, without reading any account data.
+pub(super) fn reviewed_files(changes: &[Changes]) -> Vec<Option<(u64, std::time::SystemTime)>> {
+    changes.iter().flat_map(|change| &change.put.puts).filter_map(|put| put.place.as_deref()).map(|path| {
+        let file = std::fs::symlink_metadata(path).ok()?;
+        Some((file.len(), file.modified().ok()?))
+    }).collect()
+}
+
 impl WelcomeView {
     /// What stands under the marks: see `Under`.
     pub(super) fn under(&self) -> Under {
@@ -206,6 +215,9 @@ impl WelcomeView {
 
     /// What Continue would change for the choice and the switch as they stand, read from the dry runs of the writers (nothing is written) and kept until something it depends on moves.
     pub(super) fn refresh_plan(&mut self) {
+        if self.asking {
+            return;
+        }
         // A card of a test that gave no folders of its own never looks at this computer's.
         let places = match &self.places {
             Some(places) => Some(places.clone()),
@@ -214,12 +226,14 @@ impl WelcomeView {
         };
         // Only a card that asks says what Continue changes: the one that the menu opens again has its switch and its note, as it had.
         let planned = match places {
-            Some(places) if !self.asking && self.choice != Choice::Everyone => choice::changes(&self.choice.plan(&self.rows, self.on), &places),
+            Some(places) if self.choice != Choice::Everyone => choice::changes(&self.choice.plan(&self.rows, self.on), &places),
             _ => Vec::new(),
         };
-        if self.folders.on_review() && !self.asking && self.planned != planned && self.on {
+        let files = reviewed_files(&planned);
+        if self.folders.on_review() && (self.planned != planned || self.reviewed_files != files) && self.on {
             self.review_changed = true;
         }
+        self.reviewed_files = files;
         self.planned = planned;
     }
 

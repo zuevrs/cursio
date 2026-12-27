@@ -105,16 +105,20 @@ impl WelcomeView {
         if self.ended || self.asking {
             return;
         }
-        if let Some(agent) = self.choice.agent() {
-            firstrun::forget(agent);
-        }
         self.look_again(cx);
     }
 
-    /// Whether the chosen agent is here and still not as it has to be for a Thread (it has to sign in, or its program cannot be run): the window's coming back looks at it again, because what the
-    /// person did elsewhere is what it is about.
+    /// Returning from another window can also mean that a working session ended.
     pub(super) fn chosen_needs_a_look(&self) -> bool {
-        matches!(self.under(), Under::NeedsSignIn(_) | Under::Broken(_))
+        matches!(self.under(), Under::Served(_) | Under::NeedsSignIn(_) | Under::Broken(_))
+    }
+
+    fn can_check_sign_in(&self) -> bool {
+        match self.under() {
+            Under::NeedsSignIn(_) => true,
+            Under::Served(agent) => self.rows.iter().any(|row| row.agent == agent && Dot::of_row(row) == Dot::Found),
+            _ => false,
+        }
     }
 
     /// What the review's button does. The agent that is not here or cannot be run is looked at again and nothing else happens. Otherwise: the folder is looked at once more, the plan is read
@@ -138,6 +142,11 @@ impl WelcomeView {
                 return;
             }
         }
+        let selected = self.rows.iter().find(|row| row.agent == agent);
+        if !selected.is_some_and(|row| plan::review::present(row, |path| stood_in() || crate::os_fs::is_executable(path))) {
+            self.recheck(cx);
+            return;
+        }
         let Some(folder) = self.selected_folder() else {
             self.go_to(Step::Folder, cx);
             return;
@@ -152,7 +161,9 @@ impl WelcomeView {
         let plan = self.choice.plan(&self.rows, self.on);
         let places = self.places.clone().unwrap_or_else(Places::current);
         let now = choice::changes(&plan, &places);
-        if now != self.planned {
+        let files = choosing::reviewed_files(&now);
+        if now != self.planned || files != self.reviewed_files {
+            self.reviewed_files = files;
             // What would be done is not what was shown: it is shown now, and the next press is the person's word on that.
             self.planned = now;
             self.review_changed = true;
@@ -176,6 +187,7 @@ impl WelcomeView {
         if !self.failed.is_empty() {
             self.review_details = false;
             self.planned = choice::changes(&plan, &places);
+            self.reviewed_files = choosing::reviewed_files(&self.planned);
             let after: Vec<ChangeLine> = self.planned.iter().flat_map(|change| change_lines(change, crate::procinfo::home().as_deref())).collect();
             self.partial.get_or_insert_with(Partial::default).record(&before, &after);
             self.settling.begin(Instant::now());
@@ -236,9 +248,11 @@ impl WelcomeView {
     /// The agent's state, in words, as the review says it: how it stands now.
     fn agent_state(&self, agent: Agent, plain: bool) -> String {
         if self.asking {
-            return tr!("Checking").to_string();
+            return tr!("Checking sign-in…").to_string();
         }
         match self.rows.iter().find(|row| row.agent == agent) {
+            Some(row) if !plain && Dot::of_row(row) == Dot::Ready => tr!("Signed in").to_string(),
+            Some(row) if !plain && Dot::of_row(row) == Dot::Found => tr!("Sign-in status unknown").to_string(),
             Some(row) if plain => Dot::of_row(row).stand().plain(),
             Some(row) => Dot::of_row(row).stand().word().to_string(),
             None => tr!("Not installed").to_string(),
@@ -304,7 +318,15 @@ impl WelcomeView {
             parts.push(self.said(self.review_lead(agent)).pb(px(8.0)).into_any_element());
         }
         let tile = agent_tile(theme, agent.title(), 24.0, None).into_any_element();
-        parts.push(self.review_row("welcome-review-agent", tile, SharedString::from(agent.title()), SharedString::from(self.agent_state(agent, false)), Step::Agent, cx));
+        let status = match self.under() {
+            Under::Looking => "welcome-sign-in-checking",
+            Under::NeedsSignIn(_) => "welcome-sign-in-required",
+            Under::Served(_) if self.can_check_sign_in() => "welcome-sign-in-unknown",
+            Under::Served(_) => "welcome-sign-in-confirmed",
+            _ => "welcome-program-unavailable",
+        };
+        let agent_row = self.review_row("welcome-review-agent", tile, SharedString::from(agent.title()), SharedString::from(self.agent_state(agent, false)), Step::Agent, cx);
+        parts.push(named(div().flex_none().w_full().child(agent_row), move || status.to_string()).into_any_element());
         if let Some(folder) = self.folders.pick.as_ref().map(|pick| pick.folder().clone()) {
             let glyph = div()
                 .flex_none()
@@ -459,7 +481,7 @@ impl WelcomeView {
         if self.continue_when_heard || self.folders.choosing.is_some() || (step == Step::Review && self.asking) {
             foot = foot.child(self.ring("welcome-continue"));
         }
-        if step == Step::Review && matches!(self.under(), Under::NeedsSignIn(_)) {
+        if step == Step::Review && self.can_check_sign_in() {
             foot = foot.child(named(
                 widgets::button("welcome-recheck", tr!("Check again"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.recheck(cx))),
                 || "welcome-recheck".to_string(),

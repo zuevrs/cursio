@@ -48,6 +48,11 @@ pub(crate) fn belongs(project: &Path, root: &Path, cwd: &Path, branch: &str) -> 
     // Compare the private HEADs even when both currently name the same commit.
     let dot = top.join(".git");
     let owner = if dot.is_dir() { dot } else { pointer(&dot)? };
+    // Git treats a missing index as empty. A redirected index can instead
+    // show another checkout's staged changes as this task's own files.
+    if !owner.join("index").symlink_metadata().ok()?.is_file() {
+        return None;
+    }
     let head = note(&owner.join("HEAD"))?;
     if head.trim_end() == format!("ref: refs/heads/{branch}") {
         return None;
@@ -77,6 +82,9 @@ pub(super) fn linked(root: &Path, cwd: &Path, branch: &str) -> Option<()> {
     }
     let dot = root.join(".git");
     let admin = pointer(&dot)?;
+    if !admin.join("index").symlink_metadata().ok()?.is_file() {
+        return None;
+    }
     let back = note(&admin.join("gitdir"))?;
     if admin.join(back.trim_end_matches(['\r', '\n'])).canonicalize().ok()? != dot.canonicalize().ok()? {
         return None;
@@ -257,3 +265,7 @@ mod tests {
         fs::remove_dir_all(scratch).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "checkout/delivery.rs"]
+mod delivery;

@@ -138,14 +138,36 @@ impl Workspace {
             && one.check_use("", &folder).is_ok_and(|place| &place.project == project)).then_some(pane)
     }
 
+    pub(super) fn local_task_origin(&self, people: &crate::assistants::snapshot::Snapshot, owner: &AssistantId,
+        project: &crate::assistants::id::ProjectId, caller: &crate::assistant_tasks::record::Caller) -> bool
+    {
+        caller.host.is_empty() && (source_is_current(people, owner, project, caller)
+            || super::recovery::ended_source(people, owner, project, caller))
+    }
+
+    pub(super) fn task_archive_menu(&mut self, owner: &AssistantId, project: &crate::assistants::id::ProjectId,
+        caller: &crate::assistant_tasks::record::Caller, window: &mut Window, cx: &mut Context<Self>) -> bool
+    {
+        let people = self.assistants.store.read();
+        if self.machine.is_some() || !self.local_task_origin(&people, owner, project, caller) {
+            return false;
+        }
+        let Some(one) = people.get(owner) else { return false };
+        let Some(binding) = one.bindings.iter().find(|tie| Some(&tie.id) == caller.binding.as_ref()) else { return false };
+        self.offer_archived_source(owner, one.revision, binding, window, cx)
+    }
+
     pub(super) fn closed_caller(&self, people: &crate::assistants::snapshot::Snapshot, owner: &AssistantId,
         project: &crate::assistants::id::ProjectId, caller: &crate::assistant_tasks::record::Caller, cx: &gpui_kit::App)
         -> Option<crate::assistants::id::BindingId>
     {
-        if self.machine.is_some() || !source_is_current(people, owner, project, caller) {
+        // A deliberate Source Thread press may revisit a closed binding.
+        // Delivery itself always requires a live, unique holder.
+        if self.machine.is_some() || !self.local_task_origin(people, owner, project, caller) {
             return None;
         }
-        let (_, binding) = people.sole_holder_of(&caller.thread)?;
+        let id = caller.binding.as_ref()?;
+        let binding = people.get(owner)?.bindings.iter().find(|binding| &binding.id == id)?;
         let past = self.assistant_session_row(&caller.agent, &caller.thread)?;
         if past.archived || self.thread_marks(&caller.agent, &caller.thread, Some(past.at)).1
             || !people.clear(owner, "", &past.cwd).is_ok_and(|clear| &clear.project == project)
@@ -190,22 +212,60 @@ impl Workspace {
         Some(task.clone())
     }
 
+    /// Recheck the operation before resuming a missing pane. Never use
+    /// the selected Project, the most recent binding or a helper as a parent.
+    pub(super) fn visit_task_source(&mut self, task: &Operation, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(to) = self.assistant_task_destination(task, true, cx) {
+            self.task_jump(to, window, cx);
+            self.reveal_task_return(to, task, window, cx);
+            return true;
+        }
+        let book = self.delegate.stores.tasks.read();
+        if book.get(&task.id) != Some(task) || !task.host.is_empty() || !task.account.is_empty()
+            || self.delegate.stores.people.still(task).is_err() {
+            return false;
+        }
+        let people = self.assistants.store.read();
+        let Some(binding) = self.closed_caller(&people, &task.owner, &task.project, &task.caller, cx) else { return false };
+        let from = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
+        self.open_bound_thread(&task.owner, &task.project, binding.as_str(), window, cx);
+        let Some(to) = self.tabs.get(self.active).map(|tab| tab.focused)
+            .filter(|pane| self.assistant_holder(&task.caller.thread, &task.caller.agent, cx) == Ok(Some(*pane))) else {
+            // The resume path owns its error. Keep the receipt and draft for retry.
+            return true;
+        };
+        if let Some((_, origin)) = from
+            && let Some(chat) = self.panes.get(&origin).and_then(|held| held.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.close_task_result(cx));
+        }
+        self.keep_the_way_back(from);
+        self.reveal_task_return(to, task, window, cx);
+        true
+    }
+
+    pub(super) fn reveal_task_return(&mut self, to: PaneId, task: &Operation, window: &mut Window, cx: &mut Context<Self>) {
+        if self.assistant_task_destination(task, true, cx) != Some(to) {
+            return;
+        }
+        if let Some(key) = self.delegate_visit_result(task, window, cx)
+            && let Some(chat) = self.panes.get(&to).and_then(|held| held.chat.clone()) {
+            let _ = chat.update(cx, |chat, cx| chat.show_report(&key, cx));
+        }
+    }
+
     pub(super) fn result_thread(&mut self, pane: PaneId, key: &str, stamp: &str, source: Option<bool>, window: &mut Window, cx: &mut Context<Self>) {
         let selected = self.receipt_task(pane, key, stamp, cx);
         if let Some(task) = selected {
             let Some(caller) = source else {
                 return self.delegate_saved_result(pane, task, cx);
             };
-            if let Some(to) = self.assistant_task_destination(&task, caller, cx) {
-                if caller && let Some(chat) = self.panes.get(&to).and_then(|held| held.chat.clone()) {
-                    let report = task.id.report_key(task.round);
-                    let _ = chat.update(cx, |chat, cx| chat.show_report(&report, cx));
+            if caller {
+                if self.visit_task_source(&task, window, cx)
+                    || self.task_archive_menu(&task.owner, &task.project, &task.caller, window, cx) {
+                    return;
                 }
+            } else if let Some(to) = self.assistant_task_destination(&task, false, cx) {
                 return self.task_jump(to, window, cx);
-            }
-            if caller && let Some(binding) = self.closed_caller(&self.assistants.store.read(), &task.owner, &task.project, &task.caller, cx) {
-                self.open_bound_thread(&task.owner, &task.project, binding.as_str(), window, cx);
-                return;
             }
         }
         self.space_says(tr!("This Thread is unavailable. Reopen it and try again.").to_string(), cx);

@@ -76,6 +76,23 @@ impl Workspace {
         }))
     }
 
+    /// Task links may offer the existing archive action. Only a separate
+    /// menu press can change the mark, after checking the binding again.
+    pub(in crate::workspace) fn offer_archived_source(&mut self, owner: &AssistantId, revision: u64,
+        binding: &Binding, window: &mut Window, cx: &mut Context<Self>) -> bool
+    {
+        let mut target = Target {
+            owner: owner.clone(), revision, binding: binding.clone(), title: String::new(), archived: true,
+        };
+        let Some(key) = self.checked_mark(&target, cx) else { return false };
+        let Some(session) = binding.conversation.as_deref() else { return false };
+        target.title = self.session_given(&key)
+            .or_else(|| self.assistant_session_row(&binding.who.agent, session).map(|row| row.title.clone()))
+            .unwrap_or_default();
+        self.thread_menu(target, window.mouse_position(), window, cx);
+        true
+    }
+
     pub(super) fn checked_mark(&self, target: &Target, cx: &gpui_kit::App) -> Option<String> {
         let snapshot = self.assistants.store.read();
         let one = snapshot.get(&target.owner)?;

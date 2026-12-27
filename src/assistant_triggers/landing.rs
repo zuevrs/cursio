@@ -157,12 +157,21 @@ impl Book {
         let words = one_line(barred.words());
         let last = self.receipts.iter().rposition(|line| line.trigger == *id).filter(|slot| {
             let line = &self.receipts[*slot];
-            line.stage == Stage::Skipped && line.skip == Some(skip)
+            let one = &self.triggers[at];
+            line.assistant == one.assistant && line.n > one.cursor.counted_from
+                && line.stage == Stage::Skipped && line.skip == Some(skip)
         });
         match last {
             Some(slot) if self.receipts[slot].key == key => {}
             Some(slot) if self.receipts[slot].why == words => {
                 let line = self.receipt_mut(slot);
+                // Status and history read the latest consumed slot from the receipt.
+                // Keep its identity together, without extending a file or PR dedup window.
+                if matches!(line.cause, Cause::Time { .. }) && matches!(cause, Cause::Time { .. }) {
+                    line.cause = cause;
+                    line.key = key;
+                    line.at = now;
+                }
                 line.repeats = line.repeats.saturating_add(1);
                 line.settled = Some(now);
             }
@@ -170,5 +179,39 @@ impl Book {
         }
         self.advance(at, advance, now);
         self.pause_for(id, barred, now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::fixtures::{T0, bare, bare_trigger, someone, time_want};
+    use super::super::record::Quota;
+
+    #[test]
+    fn held_slots_follow_the_latest_due_only_within_one_activation() {
+        let mut book = bare();
+        let owner = someone();
+        let id = bare_trigger(&mut book, &owner, "every 23m", Quota::default());
+        let other = bare_trigger(&mut book, &owner, "every 41m", Quota::default());
+        let hold = Barred::Budget("project budget exhausted".into());
+        let refuse = |book: &mut Book, due| {
+            let want = time_want(book, &id, due);
+            book.barred(&id, want.cause, want.key, &want.advance, &hold, due + 4).unwrap();
+        };
+        let period = 23 * 60;
+        for slot in [1, 2, 1, 2] {
+            refuse(&mut book, T0 + slot * period);
+        }
+        let due = T0 + 2 * period;
+        let line = book.latest_of(&id).unwrap();
+        assert_eq!((&line.cause, line.at, line.repeats), (&Cause::Time { due }, due + 4, 1));
+        assert_eq!(line.key, time_want(&book, &id, due).key);
+        assert!(book.latest_of(&other).is_none());
+        let at = book.slot(&id).unwrap();
+        book.trigger_mut(at).cursor.restart(due + 9);
+        refuse(&mut book, due + period);
+        assert_eq!(book.receipts_of(&id).count(), 2);
+        assert_eq!(book.latest_of(&id).unwrap().repeats, 0);
     }
 }

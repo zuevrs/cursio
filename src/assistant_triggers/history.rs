@@ -82,6 +82,15 @@ fn thread_of(task: &Operation, assistant: &AssistantId, title: &str, people: &Sn
     })
 }
 
+/// A timer consumes each slot once. Its counter covers earlier slots, even
+/// when the latest slot started a run. Other sources count duplicate deliveries.
+pub(crate) fn earlier_slots(row: &Row) -> Option<u32> {
+    match row.wake.as_ref()? {
+        (super::record::Cause::Time { .. }, _) if row.repeats > 0 => Some(row.repeats),
+        _ => None,
+    }
+}
+
 /// The row of one wake of a trigger. `trigger` is the trigger where it is still kept (its receipts stay when it is deleted, and the row says nothing of what it was called then), and `task` the task
 /// that the wake made, where there is one.
 pub fn row_of_receipt(receipt: &Receipt, trigger: Option<&Trigger>, task: Option<&Operation>, people: &Snapshot) -> Row {
@@ -145,8 +154,12 @@ pub fn project_runs(book: &Book, tasks: &[Operation], people: &Snapshot, assista
 pub fn rows(book: &Book, tasks: &[Operation], people: &Snapshot, assistant: &AssistantId) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for receipt in book.receipts().iter().filter(|receipt| &receipt.assistant == assistant) {
+        let trigger = book.get(&receipt.trigger);
+        if trigger.is_some_and(|one| &one.assistant != assistant) {
+            continue;
+        }
         let task = receipt.task_in(tasks);
-        rows.push(row_of_receipt(receipt, book.get(&receipt.trigger), task, people));
+        rows.push(row_of_receipt(receipt, trigger, task, people));
     }
     let replaced = superseded(tasks);
     rows.extend(
@@ -156,4 +169,45 @@ pub fn rows(book: &Book, tasks: &[Operation], people: &Snapshot, assistant: &Ass
             .map(|task| row_of_task(task, people)),
     );
     newest(rows, MOST_ROWS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::fixtures::{Rig, T0, someone};
+    use super::super::record::Cause;
+
+    #[test]
+    fn held_time_survives_restart_without_becoming_a_second_delivery() {
+        let rig = Rig::new("held-history-slots");
+        let id = rig.trigger("every 2h");
+        rig.run(|process| rig.arm(process, &id, T0));
+        rig.budget.spend_all("folder budget reached");
+        let before = rig.agents.asked();
+        let period = 7200;
+        for tick in [1, 2, 3, 3] {
+            rig.run(|process| process.driver.step(T0 + tick * period));
+        }
+        let mut book = rig.book();
+        let tasks = rig.world.tasks.read();
+        let people = rig.world.people.read();
+        let owner = &rig.world.owner;
+        assert!(rows(&book, tasks.all(), &people, &someone()).is_empty());
+        let list = rows(&book, tasks.all(), &people, owner);
+        let mut row = list.into_iter().find(|row| row.outcome == Outcome::Left(Why::Budget)).unwrap();
+        let due = T0 + 3 * period;
+        assert_eq!(row.wake, Some((Cause::Time { due }, Stage::Skipped)));
+        assert_eq!(earlier_slots(&row), Some(2));
+        assert_eq!(row.spend, Spend::NoRequest);
+        assert!(row.source.is_none());
+        assert_eq!(rig.agents.asked(), before);
+        let latest = book.latest_of(&id).unwrap().n;
+        let slot = book.receipt_slot(&id, latest).unwrap();
+        book.receipt_mut(slot).assistant = someone();
+        assert!(rows(&book, tasks.all(), &people, &someone()).is_empty());
+        assert!(rows(&book, tasks.all(), &people, owner).iter().all(|other| other.id != row.id));
+
+        row.wake = Some((Cause::Files, Stage::Skipped));
+        assert_eq!(earlier_slots(&row), None);
+    }
 }

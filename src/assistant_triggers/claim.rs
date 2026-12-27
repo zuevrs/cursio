@@ -141,6 +141,10 @@ impl Book {
 
     /// Decides what a wake comes to, and writes it down. See the module's words for the order.
     pub fn decide(&mut self, want: &Want, caps: &Caps, now: i64) -> Result<Decision, Fault> {
+        self.decide_in(want, caps, now, &crate::assistant_availability::folder())
+    }
+
+    pub(super) fn decide_in(&mut self, want: &Want, caps: &Caps, now: i64, switches: &std::path::Path) -> Result<Decision, Fault> {
         let at = self.slot(&want.trigger)?;
         let trigger = self.triggers[at].clone();
         match (&trigger.state, want.cause.by_hand()) {
@@ -150,6 +154,14 @@ impl Book {
             (State::Disabled, false) => return Ok(Decision::Quiet("the trigger is switched off")),
         }
         if trigger.revision != want.seen {
+            return Ok(Decision::Quiet(CHANGED_SINCE));
+        }
+        // The schedule revision does not change when the assistant is paused.
+        // Check before consuming a key, moving the cursor or counting a repeat.
+        let Some(period) = crate::assistants::holder::Activation::read_in(switches, trigger.assistant.as_str()) else {
+            return Ok(Decision::Quiet(CHANGED_SINCE));
+        };
+        if let Cause::Time { due } = &want.cause && !period.after_resume(*due) {
             return Ok(Decision::Quiet(CHANGED_SINCE));
         }
         if self.is_handled(at, &want.advance) {

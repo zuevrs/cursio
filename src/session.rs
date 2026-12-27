@@ -421,6 +421,8 @@ struct Chatter {
     /// The key of the pane, once the server has said it. A pane that was not started to run a chat has none, and says
     /// no conversation that is heard.
     key: Option<chat::Token>,
+    /// A delayed Info from before Over must not reopen this sink.
+    ended: bool,
     /// What the pane is told, once, when it says a conversation that cannot be heard: its server is from before the
     /// keys, and so is no server of chats.
     unheard: Option<String>,
@@ -520,7 +522,10 @@ impl Sink {
     /// The server told the key of the pane: from now on a conversation that carries it is heard.
     pub(crate) fn hold_key(&self, key: chat::Token) {
         if key.is_whole() {
-            lock(&self.chatter).key = Some(key);
+            let mut chatter = lock(&self.chatter);
+            if !chatter.ended {
+                chatter.key = Some(key);
+            }
         }
     }
 
@@ -537,6 +542,7 @@ impl Sink {
         if let Some(json) = chatter.key.as_ref().and_then(|key| chat::open(frame, key)) {
             if chat::is_over(json) {
                 chatter.key = None;
+                chatter.ended = true;
             }
             self.proxy.send(Incoming::Chat(json.to_string()));
             return chat::is_beat(json);
@@ -4620,6 +4626,52 @@ mod tests {
         assert_eq!(passed_on(&mut third_rx), (vec![], vec![]));
     }
 
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn interrupted_load_from_authenticated_output_reaches_the_terminal(cx: &mut gpui_kit::TestAppContext) {
+        use crate::chat::Event;
+        use crate::terminal::Terminal;
+        use gpui_kit::AppContext as _;
+
+        let server = fake(84);
+        let session = server.session(Duration::from_secs(2));
+        let palette = Theme::new(Appearance::Dark).term;
+        let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &pane_info_for_test(3), palette, cx)));
+        session.unregister(3);
+        let (sink, mut rx) = looked_at(&session, 3);
+        server.say(&info_with(3, Some(KEY)));
+        until_told(&mut rx);
+        let hello = |ready| Event::Hello {
+            who: "worker".into(), cwd: "/project".into(), ready, session: Some("track-9".into()),
+        };
+        let say = |key: &str, event: Event| {
+            let frame = printed(&format!("{key};{}", serde_json::to_string(&event).unwrap()));
+            for fragment in frame.chunks(7) {
+                sink.feed(fragment);
+            }
+        };
+        say(KEY, hello(false));
+        say(KEY, hello(true));
+        say(KEY, Event::Resumed { loaded: true, told: 0 });
+        say(KEY, Event::User { text: "question".into(), queued: false, files: vec![] });
+        say(KEY, Event::Said { text: "unfinished".into(), fresh: true });
+        say(OTHER_KEY, Event::Reset);
+        say(KEY, Event::Over);
+        say(KEY, Event::Reset);
+        let (frames, problems) = passed_on(&mut rx);
+        assert!(problems.is_empty());
+        cx.update(|cx| terminal.update(cx, |term, cx| {
+            term.hears_batch(frames, cx);
+            let log = term.chat().unwrap();
+            assert!(log.over && log.ready && log.items.has_user());
+            assert_eq!(log.resumed, Some((true, 0)));
+            assert_eq!(term.session(), Some("track-9"));
+            assert!(term.confirmed_return("track-9"));
+        }));
+        assert!(!sink.knows_chat_key());
+        session.close();
+    }
+
     #[test]
     fn a_pane_forgets_its_key_when_its_conversation_is_over_and_hears_nothing_after() {
         let server = fake(7);
@@ -4640,6 +4692,9 @@ mod tests {
         // pane afterwards, even with the key that the shell still has in its environment, is dropped.
         pane.feed(&printed(&format!("{KEY};{over}")));
         assert_eq!(passed_on(&mut rx), (vec![over.clone()], vec![]));
+        server.say(&info_with(1, Some(KEY)));
+        until_told(&mut rx);
+        assert!(!pane.knows_chat_key());
         pane.feed(&printed(&format!("{KEY};{HELLO}")));
         pane.feed(&printed(&format!("{KEY};{over}")));
         assert_eq!(passed_on(&mut rx), (vec![], vec![]));

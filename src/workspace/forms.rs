@@ -40,6 +40,9 @@ impl Workspace {
     }
 
     fn offer_resume_field(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        // A ready log can still be reporting the launch folder. Consume the
+        // one-shot field only after the replacement has proved its scope.
+        if self.assistant_waits_for_tie(id) { return }
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let Some(chat) = pane.chat.clone() else { return };
         if pane.resume_draft.is_none() || !pane.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.awaiting_declaration && log.session.as_deref().is_some_and(|id| !id.trim().is_empty())) {
@@ -63,6 +66,7 @@ impl Workspace {
         cx: &mut Context<Self>,
         begin: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) -> Option<PaneId>,
     ) -> Option<PaneId> {
+        let attachment = self.assistant_resume_source(id, session, target, cx);
         let saved = self.resume_field(id, session, target, cx);
         // A failed launch may end before Hello. Only an untouched retry can
         // continue that handoff. Its eventual destination still has to match.
@@ -79,6 +83,7 @@ impl Workspace {
             }
             return None;
         };
+        self.assistant_resume_into(id, new, attachment, window, cx);
         let saved = saved.or(retry);
         if let Some(saved) = saved && let Some(pane) = self.panes.get_mut(&new) {
             pane.resume_draft = Some(saved);
@@ -300,7 +305,7 @@ impl Workspace {
                 // A queued action can outlive the pane's outgoing view.
                 ChatEvent::PickAgent { .. } | ChatEvent::PickAgentModel { .. } | ChatEvent::HandoffPreview { .. }
                     | ChatEvent::FollowItem(_)
-                    | ChatEvent::ResumeThread(_) | ChatEvent::ForkThread(_)
+                    | ChatEvent::NewChat | ChatEvent::ResumeThread(_) | ChatEvent::ForkThread(_)
                     if this.panes.get(&id).and_then(|pane| pane.chat.as_ref()).map(|chat| chat.entity_id()) != Some(source.entity_id()) => {}
 
                 ChatEvent::Focused => this.note_focus(id, cx),
@@ -312,8 +317,9 @@ impl Workspace {
                 }
                 ChatEvent::NewChat => {
                     // A Thread of an assistant that begins a conversation anew is tied to the new one, and not to the one it could not go back to.
-                    this.assistant_thread_left(id, cx);
-                    this.new_chat_here(id, window, cx)
+                    if this.may_begin_after_loss(id, cx) {
+                        this.new_chat_here(id, window, cx)
+                    }
                 }
                 // A conversation whose program ended is started again in this pane's place, going back to its session (see `chat_states::ended`).
                 ChatEvent::ResumeThread(session) => this.resume_ended_thread(id, session.clone(), window, cx),
@@ -1245,6 +1251,10 @@ impl Workspace {
     /// begins nothing and says so.
     fn resume_ended_thread(&mut self, id: PaneId, session: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.forget_adapter_failure(id, cx);
+        // The adapter can own the session even when the vendor has no local file.
+        if self.resume_assistant_here(id, session.as_deref(), window, cx) {
+            return;
+        }
         if !self.ended_with_nothing_written(id, session.as_deref(), cx) {
             return self.resume_thread_here(id, session, window, cx);
         }
@@ -1301,7 +1311,11 @@ impl Workspace {
         let Some(switch) = self.switch_of(id, cx) else {
             return false;
         };
-        session.or(switch.session.as_deref()).is_some_and(|session| !self.session_written(id, &switch, session, cx))
+        // The adapter already opened this session. A missing local index
+        // after a disconnect cannot establish that the Thread was empty.
+        session.or(switch.session.as_deref()).is_some_and(|session| {
+            !terminal.confirmed_return(session) && !self.session_written(id, &switch, session, cx)
+        })
     }
 
     /// What a switch goes back to: the session of the pane when its agent has written it, else the newest that the agent wrote in its

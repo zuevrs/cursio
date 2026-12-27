@@ -16,6 +16,27 @@ impl Scope<'_> {
     }
 }
 
+/// A missing binding leaves a historical receipt readable. A surviving
+/// claim on either identifier must agree on both and on the local provider.
+#[derive(Clone, Copy)]
+pub(super) struct Origin<'a> {
+    pub scope: Scope<'a>,
+    pub agent: &'a str,
+    pub binding: Option<&'a str>,
+    pub thread: Option<&'a str>,
+}
+
+impl Origin<'_> {
+    pub fn compatible(self, claim: Self) -> bool {
+        let named = self.binding.is_some() && self.binding == claim.binding;
+        let shared = self.thread.is_some_and(|thread| !thread.is_empty()) && self.thread == claim.thread;
+        if !named && !shared {
+            return true;
+        }
+        named && shared && self.scope.admits(claim.scope) && !self.agent.is_empty() && self.agent == claim.agent
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Session<'a> {
     pub agent: &'a str,
@@ -46,6 +67,26 @@ pub(super) fn may_reconnect(recorded: &str, holder: Result<Option<impl Copy>, ()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reusing_a_secondary_session_cannot_transfer_its_receipt() {
+        let scope = Scope { owner: "orbit", project: "field", host: "", account: "" };
+        let source = Origin { scope, agent: "local", binding: Some("secondary"), thread: Some("archive-log") };
+        let main = Origin { binding: Some("primary"), thread: Some("home"), ..source };
+        assert!(source.compatible(main));
+        for conflict in [
+            Origin { binding: main.binding, ..source },
+            Origin { thread: main.thread, ..source },
+            Origin { agent: "elsewhere", ..source },
+            Origin { scope: Scope { owner: "neighbor", ..scope }, ..source },
+            Origin { scope: Scope { project: "sibling", ..scope }, ..source },
+            Origin { scope: Scope { account: "changed", ..scope }, ..source },
+            Origin { scope: Scope { host: "remote", ..scope }, ..source },
+        ] {
+            assert!(!source.compatible(conflict));
+            assert!(source.compatible(source));
+        }
+    }
 
     #[test]
     fn only_a_missing_local_pane_can_reconnect_after_a_stale_claim_clears() {

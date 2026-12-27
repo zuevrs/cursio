@@ -9,7 +9,7 @@ impl Workspace {
         let one = snapshot.get(&id).expect("the assistant was created");
         let cleared = one.check_use("", folder).expect("allowed");
         let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
-        self.assistants.pending.push(Pending { parent: None, pane, id, cleared, who, retry: None });
+        self.assistants.pending.push(Pending { resume: None, parent: None, pane, id, cleared, who, retry: None });
     }
 }
 

@@ -28,11 +28,13 @@ const WATCH: Duration = Duration::from_millis(200);
 #[derive(Default)]
 pub(super) struct Live {
     /// The installed voices, once they have been asked for.
-    voices: Rc<RefCell<Option<Vec<Voice>>>>,
+    voices: RefCell<Option<Vec<Voice>>>,
     /// The voices were asked for (they are asked for once, the first time the rows are drawn).
     asked: Cell<bool>,
     /// The sample that is being said.
     sample: Option<Sample>,
+    lookup: Option<sample::Lookup>,
+    inventory: RefCell<Option<Task<()>>>,
     /// What the last `Try` could not do.
     refused: Option<Wrong>,
     /// The task that watches the sample to its end.
@@ -87,7 +89,7 @@ impl SettingsView {
     /// The two rows: the installed voice with its `Try`, and the pace. The voices are asked for the first time they are drawn, and the saved choice is kept while they load.
     pub(super) fn speech_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let voice = &self.config.voice;
-        let local = matches!(reply_engine(voice), ReplyEngine::Piper | ReplyEngine::Incomplete);
+        let local = reply_engine(voice) != ReplyEngine::System;
         if !local {
             self.speech_read(cx);
         }
@@ -97,7 +99,7 @@ impl SettingsView {
             let expected = saved.to_owned();
             let restore = widgets::button("voice-system-restore", tr!("System"), Kind::Secondary, self.theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if this.config.voice.speech_voice.trim() == expected && !matches!(reply_engine(&this.config.voice), ReplyEngine::Piper | ReplyEngine::Incomplete) {
+                    if this.config.voice.speech_voice.trim() == expected && reply_engine(&this.config.voice) == ReplyEngine::System {
                         this.pick(Pick::SpeechVoice(String::new()), cx);
                     }
                 }));
@@ -106,11 +108,11 @@ impl SettingsView {
             let options = options_of(known.as_deref().unwrap_or_default(), "");
             div().child(self.choices("voice-speech-voice", options, saved.to_string(), Pick::SpeechVoice, cx))
         };
-        let playing = self.speech.sample.is_some();
+        let playing = self.speech.sample.is_some() || self.speech.lookup.is_some();
         let label = if playing { tr!("Stop") } else { tr!("Try") };
         let try_it = named(
             widgets::button("voice-speech-try", label, Kind::Secondary, self.theme)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| if playing { this.speech_stop(cx) } else { this.speech_try(cx) })),
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.speech_try(cx))),
             || "voice-speech-try".to_string(),
         );
         let control = div().flex().items_center().gap(px(controls::SM))
@@ -176,13 +178,20 @@ impl SettingsView {
         if self.speech.asked.replace(true) {
             return;
         }
-        let shared = self.speech.voices.clone();
-        cx.spawn(async move |this, cx| {
+        let task = cx.spawn(async move |this, cx| {
             let voices = cx.background_executor().spawn(async move { installed_voices() }).await;
-            *shared.borrow_mut() = Some(voices);
-            this.update(cx, |_, cx| cx.notify()).ok();
-        })
-        .detach();
+            this.update(cx, |view, cx| {
+                let result = view.speech.lookup.take().and_then(|lookup| {
+                    lookup.finish(&view.config.voice, &view.speech_language(), &voices)
+                });
+                *view.speech.voices.borrow_mut() = Some(voices);
+                if let Some(result) = result {
+                    view.speech_result(result, cx);
+                }
+                cx.notify();
+            }).ok();
+        });
+        drop(self.speech.inventory.replace(Some(task)));
     }
 
     /// The language that the sample is told it is for: the one that dictation listens in, and the window's own where that is the system's.
@@ -193,15 +202,35 @@ impl SettingsView {
 
     /// `Try`: a short sample is said with the voice and the pace that are chosen, where a conversation is not using the voice.
     pub(super) fn speech_try(&mut self, cx: &mut Context<Self>) {
-        let engine = reply_engine(&self.config.voice);
-        if matches!(engine, ReplyEngine::System | ReplyEngine::Unsupported) && self.speech.voices.borrow().is_some() {
+        if self.speech.lookup.is_some() || self.speech.sample.is_some() {
+            self.speech_stop(cx);
+            return;
+        }
+        let config = &self.config.voice;
+        let language = self.speech_language();
+        if reply_engine(config) == ReplyEngine::System && !config.speech_voice.trim().is_empty() {
+            match sample::Lookup::begin(config, language) {
+                Ok(lookup) => {
+                    self.speech.lookup = Some(lookup);
+                    self.speech.refused = None;
+                    self.speech.asked.set(false);
+                    self.speech_read(cx);
+                    cx.notify();
+                }
+                Err(why) => self.speech_result(Err(why), cx),
+            }
+            return;
+        }
+        if reply_engine(config) == ReplyEngine::System && self.speech.voices.borrow().is_some() {
             self.speech.asked.set(false);
             self.speech_read(cx);
         }
-        let chosen = sample::chosen_in(&self.config.voice);
-        let voice_language = self.speech.voices.borrow().as_ref().and_then(|voices| catalog::selected(voices, &chosen.voice).map(|voice| voice.language.clone()));
-        let config = &self.config.voice;
-        match sample::play_config(config, &self.speech_language(), voice_language.as_deref()) {
+        let result = sample::play_config(config, &language, None);
+        self.speech_result(result, cx);
+    }
+
+    fn speech_result(&mut self, result: Result<Sample, Wrong>, cx: &mut Context<Self>) {
+        match result {
             Ok(said) => {
                 self.speech.sample = Some(said);
                 self.speech.refused = None;
@@ -218,6 +247,7 @@ impl SettingsView {
 
     /// `Stop`: the sample is cut and the voice is let go of.
     pub(super) fn speech_stop(&mut self, cx: &mut Context<Self>) {
+        self.speech.lookup = None;
         self.speech.sample = None;
         self.speech.refused = None;
         self.speech.watching = None;
@@ -227,10 +257,9 @@ impl SettingsView {
     /// The page is left or the window goes: a sample that is being said is cut and no word of an old refusal stays for the next visit.
     pub(super) fn speech_leave(&mut self, cx: &mut Context<Self>) {
         self.reset_piper_check();
-        if self.speech.voices.borrow().is_some() {
-            self.speech.asked.set(false);
-        }
-        if self.speech.sample.is_some() || self.speech.refused.is_some() || self.speech.watching.is_some() {
+        drop(self.speech.inventory.take());
+        self.speech.asked.set(false);
+        if self.speech.lookup.is_some() || self.speech.sample.is_some() || self.speech.refused.is_some() || self.speech.watching.is_some() {
             self.speech_stop(cx);
         }
     }

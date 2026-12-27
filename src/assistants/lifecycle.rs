@@ -26,6 +26,14 @@ pub struct Edit {
     pub works: Option<Option<Seat>>,
 }
 
+impl super::record::Assistant {
+    /// Background reviews also honor older records that explicitly vetoed a scan.
+    pub(crate) fn allows_background(&self) -> bool {
+        self.is_active() && self.other.get("paused").is_none_or(|flag| flag.as_bool() == Some(false))
+            && !crate::assistant_availability::paused(self.id.as_str())
+    }
+}
+
 impl Snapshot {
     /// Changes the assistant `id`, as the caller saw it at revision `seen`, as `edit` says. Nothing changes when anything of the form is refused, when the assistant is archived or when it was changed
     /// since `seen`. The bindings of a part whose agent is another now end (`Ended::AgentChanged`).

@@ -15,6 +15,10 @@ pub(crate) fn active_since(id: &str) -> Result<Option<i64>, ()> {
     state::since(&folder(), id)
 }
 
+pub(crate) fn activation(folder: &std::path::Path, id: &str) -> Result<Option<std::time::Duration>, ()> {
+    state::stamp(folder, id)
+}
+
 /// Stored work and repeating approvals must belong to this active period.
 /// The task clock only records seconds, so a tie cannot establish ordering.
 pub(crate) fn current(id: &str, made: u64) -> bool {

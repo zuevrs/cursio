@@ -289,3 +289,59 @@ fn an_already_paused_reading_stays_paused_after_a_call_and_stop_releases_it_duri
     assert!(script.live().is_none());
     assert!(reading.is_over());
 }
+
+#[test]
+fn unavailable_local_source_cannot_reach_the_device_and_explicit_recovery_clears_the_error() {
+    let script = Script::default();
+    floor_with(&script);
+    let mut profile = crate::config::VoiceConfig {
+        piper_disabled: false,
+        piper_model: "../external.onnx".into(),
+        ..Default::default()
+    };
+    configure(&profile);
+    let (old, failed) = start("This passage belongs to the first assistant.");
+    assert!(matches!(failed.stage(), Stage::Over(End::Failed(_))));
+    assert!(script.given().is_empty());
+    assert_eq!(script.prepared(), 0);
+
+    profile.piper_disabled = true;
+    configure(&profile);
+    let (fresh, reading) = start("Another window has requested a new passage.");
+    let_go(old);
+    assert!(reading.is_reading());
+    assert!(script.live().is_some());
+    let_go(fresh);
+    configure(&Default::default());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn retry_after_a_missing_model_reopens_the_selected_pack_and_late_failure_stays_retired() {
+    use crate::voice::sample::{Wrong, play_config};
+    let script = Script::default();
+    floor_with(&script);
+    let config = crate::config::VoiceConfig {
+        piper_binary: "/opt/local/synth".into(),
+        piper_model: "/verified/voices/cove.onnx".into(),
+        piper_disabled: false,
+        speech_voice: "unrelated.device".into(),
+        ..Default::default()
+    };
+    configure(&config);
+    let preview = play_config(&config, "de", None).unwrap();
+    let stale = script.live().unwrap();
+    script.tell_late(stale, Spoke::Failed(NoVoice::Unavailable));
+    assert!(matches!(preview.poll(), Err(Wrong::Voice(NoVoice::Unavailable))));
+    let (ticket, mut active) = start("The model is back.");
+    drop(preview);
+    assert_eq!(script.model(), config.piper_model);
+    script.tell_late(stale, Spoke::Failed(NoVoice::Unavailable));
+    beat(ticket, &mut active, false);
+    assert!(active.is_reading());
+    script.finish();
+    beat(ticket, &mut active, false);
+    assert!(matches!(active.stage(), Stage::Over(End::Done { .. })));
+    let_go(ticket);
+    configure(&Default::default());
+}

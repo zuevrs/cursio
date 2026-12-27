@@ -636,6 +636,18 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
             rows.push((reason, Say::Warn));
         }
     }
+    // A file check can fail or wait behind an open run. Keep the run and its
+    // approval visible, but do not let an older success hide the newer event.
+    if status.counts.held.is_none() && status.missed.is_none()
+        && let (Some(event), Some(run)) = (&status.last, &status.last_run)
+        && event.n > run.n && event.stage == Stage::Skipped
+    {
+        let when = crate::elapsed::ago(now.saturating_sub(event.at).max(0));
+        rows.push((tr_f!("Latest event: {what}, {when}", what = last_words(event), when = when), Say::Warn));
+        if let Some(reason) = last_reason(event) {
+            rows.push((reason, Say::Quiet));
+        }
+    }
     if let Some(run) = recent_activity(status.last.as_ref(), status.last_run.as_ref()) {
         let when = crate::elapsed::ago(now.saturating_sub(run.at).max(0));
         let outcome = match run.stage {

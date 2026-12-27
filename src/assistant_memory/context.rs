@@ -5,6 +5,9 @@
 //! Work that is not the assistant's own (a task that another agent does for it) is given none of them unless it is the assistant's own work, in its own Project, by an agent that was set up for it.
 
 mod delivery;
+pub(crate) mod topics;
+#[cfg(test)]
+mod topic_isolation;
 #[cfg(test)]
 mod recovery;
 

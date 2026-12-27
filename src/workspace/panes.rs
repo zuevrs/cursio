@@ -1176,8 +1176,8 @@ impl Workspace {
                     TerminalEvent::Subagents => cx.notify(),
                     TerminalEvent::TurnEnded => this.assistant_reply(id, cx),
                     TerminalEvent::Chat => {
-                        this.chat_told(id, window, cx);
                         this.assistant_thread_told(id, cx);
+                        this.chat_told(id, window, cx);
                         this.delegate_thread_told(id, window, cx);
                         // A turn that ended and changed files is the one the first group of the changes is of.
                         this.turn_noted(id, cx);

@@ -77,11 +77,25 @@ pub enum Launched {
 pub struct Shot<'a> {
     /// The number of the run, with which the task is known in the task layer: a launch that is made twice is one task.
     pub run: u64,
+    /// The persisted switch observed before preflight, bound to this owner.
+    pub(crate) period: crate::assistants::holder::Activation<'a>,
     /// The brief, with the line that says what happened where something did: exactly what the Thread is told.
     pub packet: &'a str,
     /// What the trigger was switched on for, where the run comes by itself and is held to it; none for a run that a person asked for. The task that is written for the run has to be for this (`drifted`):
     /// the task layer takes who does the work from the assistant at the moment it writes the task, which is not what `Door::stand` said a moment before if the assistant was changed between the two.
     pub held_to: Option<&'a Stand>,
+}
+
+impl Shot<'_> {
+    /// A pause belongs to the assistant. Reporting it as a scope loss would
+    /// also pause the schedule and require an unrelated approval on resume.
+    pub(crate) fn check(&self, trigger: &Trigger) -> Result<(), Barred> {
+        if self.period.holds(trigger.assistant.as_str()) {
+            Ok(())
+        } else {
+            Err(Barred::Trouble(super::claim::CHANGED_SINCE.to_string()))
+        }
+    }
 }
 
 /// How a run is made.
@@ -186,13 +200,13 @@ impl Door for TaskDoor<'_> {
     }
 
     fn launch(&self, trigger: &Trigger, shot: &Shot<'_>) -> Launched {
-        if let Err(why) = crate::assistant_availability::check(trigger.assistant.as_str()) {
-            return Launched::Refused(Barred::Scope(why));
-        }
         let stand = match self.stand(trigger) {
             Ok(stand) => stand,
             Err(barred) => return Launched::Refused(barred),
         };
+        if let Err(barred) = shot.check(trigger) {
+            return Launched::Refused(barred);
+        }
         let people = self.dispatcher.people.read();
         let origin = Origin::Scheduled { automation: trigger.id.automation(), run: shot.run.to_string() };
         let ask = Proposal {
@@ -214,7 +228,7 @@ impl Door for TaskDoor<'_> {
         // The task says who does the work as the assistant was when it was written, which is not what `stand` said above if the assistant was changed between the two. A run that comes by itself goes on only if
         // the task that stands is for what the trigger was switched on for; one that is not is taken back before anything is said yes to or started, and the dispatcher refuses a later change at its own turn.
         let drift = shot.held_to.and_then(|held_to| self.dispatcher.tasks.read().get(&id).and_then(|task| drifted(task, held_to)));
-        if let Some(barred) = drift {
+        if let Some(barred) = shot.check(trigger).err().or(drift) {
             let _ = self.dispatcher.withdraw(&id);
             return Launched::Refused(barred);
         }

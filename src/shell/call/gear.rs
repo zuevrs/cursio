@@ -60,7 +60,7 @@ impl Shell {
                 if !saved {
                     return;
                 }
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 if local != (id == PIPER) && let Some(turns) = self.talk.turns.as_mut() {
                     turns.reply_voice(&self.config.voice);
                 }

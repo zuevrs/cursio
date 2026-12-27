@@ -93,7 +93,8 @@ impl Terminal {
     /// The session that the line this pane was started with goes back to: what the pane was told it resumes, or else what the line says
     /// (`--resume ID`).
     pub fn thread_goes_back_to(&self) -> Option<String> {
-        self.resumed_from.clone().or_else(|| self.initial_command.as_deref().and_then(session_of_line))
+        let asked = self.resumed_from.clone().or_else(|| self.initial_command.as_deref().and_then(session_of_line))?;
+        (!self.thread_identity.announced || self.session() == Some(asked.as_str())).then_some(asked)
     }
 
     /// Whether this is a Thread that the program has not yet told (`begin_thread_view`) and whose line goes back to a session: it waits for

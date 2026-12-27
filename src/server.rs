@@ -3583,6 +3583,7 @@ impl Server {
         for heard in inner.reports.hear(bytes) {
             match heard {
                 Heard::Report(report) => self.hear_report(pane, inner, &report),
+                Heard::Chat(_) if inner.chat_over => continue,
                 Heard::Chat(frame) => {
                     let json = pane.chat.as_ref().and_then(|key| crate::chat::open(&frame, key));
                     if json.is_some_and(crate::chat::is_over) {
@@ -11256,6 +11257,12 @@ sleep 6
         // the key.
         server.hear_output(&first_pane, &mut lock(&first_pane.inner), &frame(&format!("{};{over}", first.reveal())));
         assert!(matches!(first_pane.info_reply(&lock(&first_pane.inner)), Reply::Info { pane: 1, chat: None, .. }));
+        let after = frame(&format!("{};{hello}", first.reveal()));
+        let mut inner = lock(&first_pane.inner);
+        inner.thread_heard = None;
+        server.hear_output(&first_pane, &mut inner, &after);
+        assert!(inner.thread_heard.is_none());
+        drop(inner);
         let mut late = Window::open(&path);
         let within = crate::testkit::slack_for(Duration::from_secs(5));
         late.send(&Request::Attach { pane: 1, cols: 0, rows: 0, cell_w: 0, cell_h: 0 });

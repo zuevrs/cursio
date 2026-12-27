@@ -51,7 +51,7 @@ impl Workspace {
     pub(in crate::workspace) fn history_threads(&self, card: &Card, row: &Row, at: usize, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let mut buttons = Vec::new();
         let route = card.history.routes.get(&row.id);
-        if let Some(route) = route && !source_is_current(&card.base, &card.id, &route.project, &route.caller) {
+        if let Some(route) = route && !self.local_task_origin(&card.base, &card.id, &route.project, &route.caller) {
             buttons.push(Self::notes_line(tr!("The original Thread is no longer linked. Check this assistant’s Threads in this Project.").to_string(), self.theme.warn));
         }
         if let Some(route) = route && route.caller.binding.is_some() {
@@ -111,8 +111,8 @@ impl Workspace {
                     }
                     return self.assistant_task_destination(task, false, cx);
                 }
+                report = Some(task.clone());
                 if let Some(pane) = self.assistant_task_destination(task, true, cx) {
-                    report = task.report.as_ref().map(|_| id.report_key(*round));
                     return Some(pane);
                 }
             } else if !caller {
@@ -125,14 +125,10 @@ impl Workspace {
             reopen = self.closed_caller(&base, owner, &project, source, cx);
             None
         })();
-        if let Some(to) = destination {
+        let to = if let Some(to) = destination {
             self.set_notes_aside(cx);
             self.task_jump(to, window, cx);
-            self.nav.journal_return = Some(Return { pane: to, owner: owner.clone(), project, scroll });
-            if let Some(report) = report
-                && let Some(chat) = self.panes.get(&to).and_then(|held| held.chat.clone()) {
-                let _ = chat.update(cx, |chat, cx| chat.show_report(&report, cx));
-            }
+            to
         } else if let Some(binding) = reopen {
             self.open_bound_thread(owner, &project, binding.as_str(), window, cx);
             let Some(to) = self.tabs.get(self.active).map(|tab| tab.focused)
@@ -140,9 +136,15 @@ impl Workspace {
                 return self.history_unavailable(cx);
             };
             self.set_notes_aside(cx);
-            self.nav.journal_return = Some(Return { pane: to, owner: owner.clone(), project, scroll });
+            to
+        } else if caller && self.task_archive_menu(owner, &project, &route.caller, window, cx) {
+            return;
         } else {
             return self.history_unavailable(cx);
+        };
+        self.nav.journal_return = Some(Return { pane: to, owner: owner.clone(), project, scroll });
+        if let Some(task) = report {
+            self.reveal_task_return(to, &task, window, cx);
         }
         cx.notify();
     }

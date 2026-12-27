@@ -240,9 +240,17 @@ impl Station {
         let live = self.task.locked().as_ref().filter(|task| {
             task.thread == sender && task.blocks.load(Ordering::SeqCst) == 0 && known.as_ref().is_some_and(|facts| Arc::ptr_eq(facts, &task.facts))
         }).map(|task| task.live.clone());
+        Self::measured(arguments, || match live {
+            Some(live) => live.call(sender, arguments),
+            None => closed(),
+        })
+    }
+
+    fn measured(arguments: &Value, run: impl FnOnce() -> Value) -> Value {
         // A probe can distinguish model and transport time from local
         // execution without logging the utterance, title, tree or result.
-        let timing = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").map(|_| std::time::Instant::now());
+        let timed = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
+        let timing = timed.then(std::time::Instant::now);
         let kind = match arguments["op"].as_str() {
             Some("preview") => "preview",
             Some("act") if arguments.get("buttons").is_some() => "list",
@@ -250,10 +258,7 @@ impl Station {
             _ => "other",
         };
         if timing.is_some() { println!("Window tool {kind} begin"); }
-        let result = match live {
-            Some(live) => live.call(sender, arguments),
-            None => closed(),
-        };
+        let result = run();
         if let Some(start) = timing {
             println!("Window tool {kind} {} ms", start.elapsed().as_millis());
             if result["isError"] == true {
@@ -690,7 +695,7 @@ pub(crate) fn window_handoff(thread: &str, mark: &str, words: &str, cancelled: A
             || !live.controller().lease_facts(thread).is_some_and(|now| now.id == grant.id && !now.paused) {
             return closed();
         }
-        live.call(thread, args)
+        Station::measured(args, || live.call(thread, args))
     })
 }
 

@@ -19,7 +19,7 @@ pub(super) mod run_history;
 mod run_links;
 mod task_links;
 mod task_route;
-pub(super) use rejoin::pending;
+pub(super) use rejoin::{Return, destination, pending};
 pub(super) use recovery::source_is_current;
 use crate::assistant_space::messages::saved;
 use crate::assistant_space::{self as page, Chat, Facts, Go, Ink, Need, Ran, Stand, View};
@@ -361,7 +361,7 @@ impl Workspace {
                 if details {
                     self.result_thread(pane, &key, &stamp, None, window, cx);
                 } else if let Some(task) = self.receipt_task(pane, &key, &stamp, cx) {
-                    self.open_task_record(pane, &tie, task, window, cx);
+                    self.follow_task(pane, &tie, task, window, cx);
                 } else {
                     self.space_says(tr!("That task is not there any more").to_string(), cx);
                 }
@@ -375,18 +375,10 @@ impl Workspace {
     fn open_task_row(&mut self, pane: PaneId, tie: &super::assistants::Of, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let task = OperationId::parse(key).and_then(|id| self.delegate.stores.tasks.read().get(&id).cloned());
         if let Some(task) = task.filter(|task| task.owner == tie.assistant && task.project == tie.project) {
-            self.open_task_record(pane, tie, task, window, cx);
+            self.follow_task(pane, tie, task, window, cx);
         } else {
             self.space_says(tr!("That task is not there any more").to_string(), cx);
         }
-    }
-
-    fn open_task_record(&mut self, pane: PaneId, tie: &super::assistants::Of, task: crate::assistant_tasks::record::Operation, window: &mut Window, cx: &mut Context<Self>) {
-        if task.place.is_some() && task.is_settled() && task.outcome == Some(crate::assistant_tasks::phase::Outcome::Done)
-            && task.report.as_ref().is_some_and(|report| report.kind == crate::assistant_tasks::record::Kind::Result) {
-            return self.delegate_saved_result(pane, task, cx);
-        }
-        self.follow_task(pane, tie, task, window, cx);
     }
 
     /// A line of a task was pressed: the record is read again, and only a task that this assistant still owns in this Project is gone to. A question is asked in the Thread of the task. A yes, or what became of a
@@ -434,20 +426,17 @@ impl Workspace {
                 None => self.space_says(tr!("The Thread that wrote it is not open here").to_string(), cx),
             },
             _ => {
-                // A restored row has no live details when its helper is closed.
-                if helper.is_none() && task.report.as_ref().is_some_and(|report| report.kind == crate::assistant_tasks::record::Kind::Result) {
+                // The separate report control still opens evidence and review.
+                if matches!(task.phase, crate::assistant_tasks::phase::Phase::Ended | crate::assistant_tasks::phase::Phase::Interrupted)
+                    && self.visit_task_source(&task, window, cx) {
+                    return;
+                }
+                if task.report.is_some() && (task.caller.binding.is_some() || helper.is_none()) {
                     return self.delegate_saved_result(pane, task, cx);
                 }
-                let key = task.id.report_key(task.round);
-                let told = caller.filter(|caller| {
-                    let chat = self.panes.get(caller).and_then(|held| held.chat.clone());
-                    task.report.is_some() && chat.is_some_and(|chat| chat.update(cx, |chat, cx| chat.show_report(&key, cx).is_some()))
-                });
-                match (told, helper) {
-                    (Some(caller), _) => self.task_jump(caller, window, cx),
-                    (None, Some(helper)) => self.task_jump(helper, window, cx),
-                    (None, None) if task.report.is_some() => self.delegate_saved_result(pane, task, cx),
-                    (None, None) => self.space_says(tr!("There is nothing to open for this task").to_string(), cx),
+                match helper {
+                    Some(helper) => self.task_jump(helper, window, cx),
+                    None => self.space_says(tr!("There is nothing to open for this task").to_string(), cx),
                 }
             }
         }

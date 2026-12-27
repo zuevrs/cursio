@@ -75,7 +75,7 @@ fn the_page_opening_reads_a_program_that_was_changed_under_its_kept_version_and_
     assert_eq!(record.agents[0].newest, "2.1.9", "the newest that the feed named is what it was");
     assert_eq!(record.agents_answered, answered, "the day of the look at the feed is not touched");
     assert_eq!(Record::load(&scene.3.join("update.json")).agents, record.agents, "and the file has it, so that a start does not offer the update that was made");
-    // The file is the one that the version was read from now: the next time the page opens nothing is started.
+    // With the offer resolved the next visit can reuse the stamp.
     read_again(cx, &scene);
     assert_eq!(starts(&scene), 1, "a program whose file did not change is not asked again");
 }
@@ -174,4 +174,21 @@ fn an_agent_updated_by_hand_in_a_pane_of_the_open_window_loses_its_mark_when_the
     // A command that ends with the programs as they were reads no version again.
     command_ends(cx, &scene);
     assert_eq!(starts(&scene), 1, "a program whose file did not change is not asked again");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn reopening_updates_follows_a_package_change_behind_the_same_launcher(cx: &mut TestAppContext) {
+    let scene = open_agents(cx, "reread-package", &[CLAUDE]);
+    read_again(cx, &scene);
+    let (key, label, old, target) = CLAUDE;
+    let version = scene.3.join(format!("{key}.version"));
+    std::fs::write(&version, "").unwrap();
+    read_again(cx, &scene);
+    assert_eq!(marks(cx, &scene), 1);
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update.record.agents[0].installed.clone()), old);
+    std::fs::write(version, format!("{target} ({label})\n")).unwrap();
+    read_again(cx, &scene);
+    assert_eq!(marks(cx, &scene), 0);
+    assert_eq!(Record::load(&scene.3.join("update.json")).agents[0].installed, target);
 }

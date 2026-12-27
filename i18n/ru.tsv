@@ -12896,7 +12896,6 @@ Piper	Piper
 Piper (local)	Piper (локально)
 Piper configuration incomplete	Настройка Piper не завершена
 Piper failed. Check the executable and model or select System	Ошибка Piper. Проверьте программу и модель или выберите системный движок
-Piper requires macOS. This computer uses system voices	Для Piper нужна macOS. Здесь используются системные голоса
 Project access changed	Доступ к проекту изменился
 Project no longer listed. Select “The one in use” to clear this assignment.	Проекта больше нет в списке. Чтобы снять назначение, выберите «Используемый».
 Project selection changed. Choose the project again.	Выбранный проект или его аккаунт изменился. Выберите проект ещё раз.
@@ -13481,3 +13480,12 @@ Send the attached draft when the Thread is ready.	Отправьте черно�
 Inspect failed checks in the task Thread before applying.	Перед применением изучите неудачные проверки в Треде задачи.
 Verify the Worktree before applying. No passing check was recorded for these changes.	Проверьте рабочее дерево перед применением. Для этих изменений нет данных об успешных проверках.
 The Worktree changed after review. Compare the current diff and request a fresh result before applying.	После проверки рабочее дерево изменилось. Сравните текущие изменения и запросите новый результат перед применением.
+{n} earlier slot was skipped	Пропущен ещё {n} предыдущий запуск	Пропущены ещё {n} предыдущих запуска	Пропущено ещё {n} предыдущих запусков
+Latest event: {what}, {when}	Последнее событие: {what}, {when}
+Check the assistant's agent and Project, then try again.	Проверьте агента и проект ассистента, затем повторите попытку.
+Piper requires macOS. Select System to use installed voices	Для Piper нужна macOS. Чтобы использовать установленные голоса, выберите системный движок
+Can’t read memory topics. Reload before adding decisions.	Не удалось прочитать темы памяти. Обновите данные перед добавлением решений.
+Topic · {name}	Тема · {name}
+The topic changed. Review its decisions and try again.	Тема изменилась. Проверьте решения и повторите попытку.
+The worker did not receive the brief. Review the task before trying again.	Исполнитель не получил задание. Проверьте его перед повторной попыткой.
+Checking sign-in…	Проверяем вход…

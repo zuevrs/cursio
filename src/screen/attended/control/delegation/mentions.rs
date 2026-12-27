@@ -29,7 +29,31 @@ const LINKS: &[&str] = &["and then", "and next", "and after that", "and after it
 const RELATIVE: &[&str] = &["after it", "after that", "после него", "после неё", "после нее", "после этого"];
 
 fn after_link(text: &str) -> Option<&str> {
+    if let Some(after) = text.strip_prefix("а ").or_else(|| text.strip_prefix("и ")) {
+        if let Some(tail) = RELATIVE.iter().find_map(|link| after.strip_prefix(link)?.strip_prefix(' ')) {
+            return Some(tail.trim_start())
+        }
+    }
     LINKS.iter().chain(RELATIVE).find_map(|link| text.strip_prefix(link)?.strip_prefix(' ')).map(str::trim_start)
+}
+
+// Speech services vary punctuation even within one utterance. A request to
+// report a result must never authorize pressing another control named after
+// the report. Require a clear boundary and reject any unrecognized suffix.
+fn request_body(text: &str) -> Option<&str> {
+    for (i, _) in text.match_indices(['.', '!', ',']) {
+        let suffix = text[i+1..].trim_start();
+        let mut tail = suffix.split_whitespace();
+        if matches!(tail.next()?, "report" | "tell" | "confirm" | "сообщи" | "скажи" | "скажите" | "подтверди") {
+            if !tail.clone().any(|w| matches!(w, "result" | "outcome" | "completion" | "status" |
+                "результат" | "итог" | "завершении")) { return None }
+            if tail.any(|w| !matches!(w, "me" | "the" | "result" | "outcome" | "completion" | "status" | "aloud" | "verbally" |
+                "мне" | "результат" | "итог" | "вслух" | "голосом" | "о" | "завершении")) { return None }
+            return Some(text[..i].trim_end())
+        }
+        if !text[i..].starts_with(',') { return None }
+    }
+    Some(text)
 }
 
 fn join(word: &str) -> bool {
@@ -79,7 +103,7 @@ fn targets(body: &str) -> Option<Vec<Target>> {
                 let title = clause[..end].trim_end();
                 if descriptor(title) || matches!(title, "the" | "a" | "an") { return None }
                 if title.split_whitespace().any(|w| action(w) || join(w) || matches!(w,
-                    "read" | "describe" | "explain" | "report" | "tell" | "type" | "press" | "click" |
+                    "read" | "describe" | "explain" | "report" | "tell" | "confirm" | "сообщи" | "подтверди" | "скажите" | "type" | "press" | "click" |
                     "прочитай" | "опиши" | "скажи" | "введи" | "нажми" |
                     "when" | "until" | "while" | "maybe" | "perhaps" | "twice" | "again" | "after" | "otherwise" |
                     "когда" | "пока" | "возможно" | "дважды" | "снова" | "после" | "иначе" | "а")) { return None }
@@ -94,11 +118,6 @@ fn targets(body: &str) -> Option<Vec<Target>> {
         let comma = tail.strip_prefix(',');
         let tail = comma.unwrap_or(tail).trim_start();
         rest = after_link(tail).or_else(|| comma.map(|_| tail))?;
-        if let Some(after) = rest.strip_prefix("а ").or_else(|| rest.strip_prefix("и ")) {
-            if let Some(tail) = RELATIVE.iter().find_map(|link| after.strip_prefix(link)?.strip_prefix(' ')) {
-                rest = tail.trim_start()
-            }
-        }
         let word = rest.split_whitespace().next()?;
         if action(word) { rest = rest[word.len()..].trim_start() }
         if rest.is_empty() { return None }
@@ -111,14 +130,7 @@ impl Mentions {
         if line.len() > 512 || line.contains(char::is_control) { return None }
         let text = line.trim().to_lowercase();
         let text = text.trim_end_matches(['.', '!']);
-        let (request, report) = text.split_once(['.', '!']).unwrap_or((text, ""));
-        // An optional request for a spoken result has no control targets.
-        if !report.is_empty() {
-            let mut tail = report.split_whitespace();
-            if !matches!(tail.next()?, "report" | "tell" | "confirm" | "сообщи" | "скажи" | "скажите" | "подтверди")
-                || tail.any(|w| !matches!(w, "me" | "the" | "result" | "outcome" | "completion" | "status" | "aloud" | "verbally" |
-                    "мне" | "результат" | "итог" | "вслух" | "голосом" | "о" | "завершении")) { return None }
-        }
+        let request = request_body(text)?;
         let mut full = text.split(|c: char| !c.is_alphanumeric());
         // Never allow a negative, a choice, an explanation or conditional
         // instructions to become an order by dropping the surrounding words.
@@ -226,6 +238,23 @@ mod tests {
             assert!(plan.spend(first));
             assert!(plan.spend(second));
             assert!(plan.exhausted());
+        }
+    }
+
+    #[test]
+    fn spoken_feedback_cannot_add_a_target_with_or_without_a_sentence_break() {
+        for request in ["Выбери Маяк а после него Порт, сообщи итог.", "Выбери Маяк, а после него Порт. Скажи итог!",
+            "Выбери Маяк и после него Порт!", "Choose Маяк and after it Порт, report the outcome."] {
+            let mut plan = Mentions::from_request(request).unwrap();
+            assert!(plan.spend("Маяк"));
+            assert!(plan.spend("Порт"));
+            assert!(plan.exhausted());
+            assert!(!plan.spend("Сообщи итог"));
+        }
+        for request in ["Pick Lake, confirm", "Pick Lake, confirm payment", "Pick Lake then confirm",
+            "Pick Lake. Report status then choose Bay", "Выбери Порт, подтверди покупку", "Выбери Порт а после него",
+            "Выбери Порт, скажи итог и выбери Маяк"] {
+            assert!(Mentions::from_request(request).is_none(), "{request}");
         }
     }
 

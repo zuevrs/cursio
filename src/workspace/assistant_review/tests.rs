@@ -141,7 +141,7 @@ fn restored_window_reviews_only_consented_live_scopes_and_does_not_move_bad_data
     let before = memory.inspect().revision();
     let pass = sweep::sweep_in(&store, &memory, now, &folder);
     assert_eq!(pass.len(), 2);
-    for (path, old, new) in pass {
+    for (path, old, new, _) in pass {
         old.replace(&path, &new).unwrap();
     }
     for (i, (_, path, project)) in keys.iter().enumerate() {

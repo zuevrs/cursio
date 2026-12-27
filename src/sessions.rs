@@ -267,6 +267,38 @@ pub(crate) fn written_lately(at: SystemTime, now: SystemTime) -> bool {
 #[cfg(test)]
 mod written_lately_tests;
 
+/// A restart interrupted a turn in this exact Thread. An absent local file
+/// is inconclusive while the adapter may still be writing the first turn.
+/// Only the saved agent can try reopening it, with its normal launch checks.
+pub(crate) fn interrupted_return(saved: &crate::config::SavedAgent, product: Product, session: &str) -> bool {
+    saved.chat && saved.in_turn && saved.spoken && saved.product == Some(product)
+        && saved.session.as_deref() == Some(session) && valid_session_id(session)
+}
+
+#[cfg(test)]
+#[test]
+fn an_interrupted_record_is_evidence_only_for_its_own_agent_and_id() {
+    let mut saved = crate::config::SavedAgent {
+        product: Some(Product::Codex),
+        session: Some("r_809".into()),
+        chat: true,
+        in_turn: true,
+        spoken: true,
+        ..Default::default()
+    };
+    assert!(interrupted_return(&saved, Product::Codex, "r_809"));
+    assert!(!interrupted_return(&saved, Product::Claude, "r_809"));
+    assert!(!interrupted_return(&saved, Product::Codex, "r_810"));
+    saved.in_turn = false;
+    assert!(!interrupted_return(&saved, Product::Codex, "r_809"));
+    saved.in_turn = true;
+    saved.spoken = false;
+    assert!(!interrupted_return(&saved, Product::Codex, "r_809"));
+    saved.spoken = true;
+    saved.session = Some("../outside".into());
+    assert!(!interrupted_return(&saved, Product::Codex, "../outside"));
+}
+
 /// Whether `id` is a safe session identifier that can be passed on a command line, and that can be the stem of a file of Cursio's own (`<id>.json`, `<id>.log`).
 pub fn valid_session_id(id: &str) -> bool {
     valid_session_id_on(id, cfg!(windows))

@@ -56,6 +56,16 @@ fn path_of(word: &str) -> Option<&str> {
 }
 
 impl Record {
+    /// Only on a scan snapshot. A stable launcher can delegate to a new
+    /// package. Keep the original stamps for failure recovery and move detection.
+    pub(crate) fn recheck_offers(&mut self) {
+        let offers: Vec<_> = self.agents.iter()
+            .filter(|look| crate::update_version::is_newer(&look.installed, &look.newest))
+            .map(|look| look.key.as_str())
+            .collect();
+        self.agents_files.retain(|entry| entry.split_once(' ').is_none_or(|(key, _)| !offers.contains(&key)));
+    }
+
     fn forget_attempts(&mut self, key: &str) {
         self.unstick(key);
         self.agents_by_hand.retain(|entry| entry.split_once(' ').map(|(has, _)| has) != Some(key));

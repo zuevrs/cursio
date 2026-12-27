@@ -9,6 +9,7 @@ use std::rc::Rc;
 struct Log {
     /// Every `speak` that was accepted, in order: the number, the text and the language that came with it.
     given: Vec<(SpeechId, String, String)>,
+    narrators: Vec<String>,
     live: Option<SpeechId>,
     ended: Vec<(SpeechId, Spoke)>,
     stopped: Vec<SpeechId>,
@@ -44,6 +45,10 @@ impl Script {
     /// The language that came with each text, in order.
     pub(crate) fn languages(&self) -> Vec<String> {
         self.0.borrow().given.iter().map(|(_, _, language)| language.clone()).collect()
+    }
+
+    pub(crate) fn narrators(&self) -> Vec<String> {
+        self.0.borrow().narrators.clone()
     }
 
     pub(crate) fn given(&self) -> Vec<(SpeechId, String, String)> {
@@ -116,6 +121,7 @@ impl Speaker for Fake {
         if let Some(old) = log.live.take() {
             log.ended.push((old, Spoke::Cut));
         }
+        log.narrators.push(crate::voice::turns::preferences().voice);
         log.given.push((id, text.to_string(), language.to_string()));
         log.live = Some(id);
         Ok(())

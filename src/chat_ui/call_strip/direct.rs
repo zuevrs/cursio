@@ -36,7 +36,7 @@ mod tests {
     #[test]
     fn a_late_acknowledgement_does_not_reverse_the_next_press() {
         for requested in [true, false, true] {
-            let mic = Mic { requested, applied: !requested };
+            let mic = Mic { requested, applied: !requested, ..Mic::default() };
             assert_eq!(action(Stage::Listening, mic, false, false), Action::Talk { muted: requested });
             assert_eq!(action(Stage::Ended, mic, false, false), Action::Close);
         }

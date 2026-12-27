@@ -183,8 +183,12 @@ fn ask_signed_in_where(check: &Check, program: &Path, file_there: &dyn Fn(&str) 
     if signed_in_from(check, &env_is_set, file_there, None) == Some(true) {
         return Some(true);
     }
+    ask_status(check, program, &env_is_set, file_there)
+}
+
+fn ask_status(check: &Check, program: &Path, var_set: &dyn Fn(&str) -> bool, file_there: &dyn Fn(&str) -> bool) -> Option<bool> {
     let asked = check.command.map(|args| run_said(program, args, limit(SIGN_IN_WITHIN)));
-    signed_in_said(check, &env_is_set, file_there, asked.as_ref().map(|(ran, said)| (ran, said.as_str())))
+    signed_in_said(check, var_set, file_there, asked.as_ref().map(|(ran, said)| (ran, said.as_str())))
 }
 
 // ---- asking a program, with a time limit ---------------------------------------------------------------------------
@@ -286,11 +290,30 @@ fn version_bound(program: &Path, windows: bool) -> Duration {
 /// What an agent's program says of itself: its version, and whether it is signed in. A program that does not answer in time is
 /// `Silent`, and is not asked anything else; one that cannot be run is `Broken` and is not asked either, for what a program that fell over says to a question is no answer to it.
 pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
+    probe_with(agent, program, |_| ask_signed_in_of(agent, program, home))
+}
+
+/// Setup needs an answer from the program. Keep the existing shortcut for local hints,
+/// but a file or variable alone cannot confirm that a session still works.
+fn setup_probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
+    probe_with(agent, program, |runs| {
+        if !runs {
+            return None;
+        }
+        let check = check_of(agent);
+        if signed_in_from(&check, &env_is_set, &sign_in_file_of(agent, home), None).is_some() {
+            return None;
+        }
+        ask_status(&check, program, &|_| false, &|_| false)
+    })
+}
+
+fn probe_with(agent: Agent, program: &Path, status: impl FnOnce(bool) -> Option<bool>) -> Probe {
     let (version, runs) = match ask_version(agent.spec().version_args, program) {
         Ok(ran) => ran,
         Err(stopped) => return stopped,
     };
-    let signed_in = ask_signed_in_of(agent, program, home);
+    let signed_in = status(runs);
     // A program that did not end its version with 0 has not shown that it runs, and its status command that ended with 1 is as likely a program that fell over as one that is signed
     // out: it says nothing then, which is not that the person is signed out (a file or a variable that says yes, and a status that ended 0, still do).
     let signed_in = if runs { signed_in } else { signed_in.filter(|signed_in| *signed_in) };
@@ -461,11 +484,13 @@ fn forget_in(session: &Known, agent: Agent) {
 /// Mac with many agents is not made to start them all at once. `tell` is called from the threads, as an answer comes; the last thing it is told is `Done`. What the session already knows is
 /// told at once.
 pub fn probe_in_background(rows: &[Row], tell: impl Fn(Found) + Send + Sync + 'static) {
-    probe_in_background_at(rows, crate::procinfo::home(), tell);
+    let asking = Asking { program: Arc::new(setup_probe), ..Asking::real() };
+    probe_in_background_with(rows, crate::procinfo::home(), asking, tell);
 }
 
 /// `probe_in_background`, with the home folder that the sign-in files are looked for under given and not taken from the environment: a
 /// test gives a folder of its own, so that what it finds does not depend on whose Mac it runs on (`None`: no home, so no file there).
+#[cfg(test)]
 fn probe_in_background_at(rows: &[Row], home: Option<PathBuf>, tell: impl Fn(Found) + Send + Sync + 'static) {
     probe_in_background_with(rows, home, Asking::real(), tell);
 }

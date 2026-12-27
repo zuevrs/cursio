@@ -36,8 +36,16 @@ use std::time::SystemTime;
 /// How long a look at the file and at the agents is kept. The strip asks at every frame.
 const LOOK: Duration = Duration::from_secs(1);
 
+#[derive(Clone)]
+enum ResumeSession {
+    Known(String),
+    Unwritten,
+}
+
 /// A Thread that was begun for an assistant and whose agent has not said its conversation yet.
-struct Pending {
+#[derive(Clone)]
+pub(super) struct Pending {
+    resume: Option<ResumeSession>,
     parent: Option<BindingId>,
     retry: Option<String>,
     pane: PaneId,
@@ -690,6 +698,9 @@ impl Workspace {
         }
         let terminal = self.panes.get(&pane)?.terminal.read(cx);
         if self.assistant_waits_for_tie(pane) {
+            // The provider-only isolation key is temporary. Do not pin it as
+            // the verified scope when the chat view precedes Hello.
+            if terminal.awaiting_assistant_scope() { return None }
             return terminal.draft_scope().map(str::to_string);
         }
         let look = self.assistants_seen();
@@ -766,7 +777,7 @@ impl Workspace {
         let Ok(source) = snapshot.binding_for_use(id, &parent, &who, &tie.project) else { return };
         if source.part != Part::Talks || source.conversation.is_none() || self.machine.is_some() { return }
         if let Some(waiting) = self.assistants.pending.iter().find(|waiting| &waiting.id == id && waiting.who == who
-            && waiting.parent.as_ref() == Some(&parent) && waiting.cleared.project == tie.project
+            && waiting.resume.is_none() && waiting.parent.as_ref() == Some(&parent) && waiting.cleared.project == tie.project
             && self.panes.get(&waiting.pane).is_some_and(|pane| waiting.accepts(pane.terminal.read(cx)))) {
             let target = waiting.pane;
             self.assistant_do(Act::Front(target), window, cx);
@@ -800,7 +811,7 @@ impl Workspace {
         let started = self.start_thread_tab(Some(cleared.folder.clone()), &entry, line, window, cx);
         self.assistants.scope_next = None;
         if let Some(pane) = started {
-            self.assistants.pending.push(Pending { parent: Some(parent), retry: None, pane, id: id.clone(), cleared, who });
+            self.assistants.pending.push(Pending { resume: None, parent: Some(parent), retry: None, pane, id: id.clone(), cleared, who });
             let tab = self.assistants.views.borrow().get(id).unwrap_or_default().tab;
             self.assistants.views.borrow_mut().set(id, crate::assistant_space::View { tab, away: true });
             self.space_leave(pane, cx);
@@ -1029,7 +1040,7 @@ impl Workspace {
                 match started {
                     Some(pane) => {
                         let who = Identity { host: String::new(), agent: talks.agent.clone(), account: String::new() };
-                        self.assistants.pending.push(Pending { parent: None, retry: None, pane, id, cleared, who });
+                        self.assistants.pending.push(Pending { resume: None, parent: None, retry: None, pane, id, cleared, who });
                         self.space_show(pane, cx);
                         self.let_blank_tab_go(blank, window, cx);
                         Said::Opened
@@ -1083,6 +1094,60 @@ impl Workspace {
         }
     }
 
+    /// Capture the source before replace_pane removes it. A target supplied by
+    /// the card is never sufficient evidence of ownership.
+    pub(super) fn assistant_resume_source(&self, pane: PaneId, session: Option<&str>, target: Option<&str>, cx: &gpui_kit::App) -> Option<Pending> {
+        if self.machine.is_some() || (target.is_some() && target != session) { return None }
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        if session.is_some() && terminal.session() != session { return None }
+        let snapshot = self.assistants.store.read();
+        if let Some(waiting) = self.assistants.pending.iter().find(|item| item.pane == pane) {
+            let one = snapshot.get(&waiting.id)?;
+            let before_hello = terminal.chat().is_none_or(|log| log.session.is_none())
+                && terminal.resumed_from() == session && session.is_some()
+                && matches!(&waiting.resume, Some(ResumeSession::Known(id)) if Some(id.as_str()) == session);
+            if (!waiting.accepts(terminal) && !before_hello) || !waiting.still_holds(one)
+                || one.check_use("", &waiting.cleared.folder).ok()? != waiting.cleared
+                || matches!(&waiting.resume, Some(ResumeSession::Known(expected)) if session.is_some() && session != Some(expected.as_str()))
+            {
+                return None;
+            }
+            return Some(waiting.clone());
+        }
+        let tie = self.tie_of_pane(pane, &snapshot, cx)?;
+        let one = snapshot.get(&tie.assistant)?;
+        let cleared = one.check_use("", &terminal.chat()?.folder()?).ok()?;
+        let parent = tie.binding?;
+        let who = Identity { host: tie.host, agent: tie.agent, account: tie.account };
+        let source = snapshot.binding_for_use(&tie.assistant, &parent, &who, &cleared.project).ok()?;
+        // The ended card may omit the id even though the old pane reported it.
+        if source.conversation.as_deref() != terminal.session() { return None }
+        Some(Pending {
+            parent: Some(parent),
+            resume: Some(target.map_or(ResumeSession::Unwritten, |id| ResumeSession::Known(id.to_owned()))),
+            retry: None,
+            pane, id: tie.assistant, cleared, who,
+        })
+    }
+
+    /// Commit the handoff only after the replacement succeeded. Until Hello,
+    /// keep the composer away from both the plain pane key and saved sessions.
+    pub(super) fn assistant_resume_into(&mut self, old: PaneId, new: PaneId, source: Option<Pending>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut waiting) = source.filter(|item| item.pane == old) else { return };
+        let Some(pane) = self.panes.get(&new) else { return };
+        if self.machine.is_some() || self.assistant_waits_for_tie(new) { return }
+        let terminal = pane.terminal.clone();
+        terminal.update(cx, |terminal, _| terminal.defer_assistant_scope());
+        waiting.pane = new;
+        waiting.retry = None;
+        self.assistants.pending.retain(|item| item.pane != old);
+        self.assistants.pending.push(waiting);
+        self.assistant_thread_told(new, cx);
+        if !self.assistant_waits_for_tie(new) {
+            self.recover_assistant_draft(new, window, cx);
+        }
+    }
+
     /// A Thread said something: where it was begun for an assistant and its agent has said its conversation, the assistant is tied to it, once. The same Thread saying it again changes nothing, and a
     /// Thread that was not begun for an assistant is not looked at beyond this one question.
     pub(super) fn assistant_thread_told(&mut self, pane: PaneId, cx: &mut Context<Self>) {
@@ -1099,7 +1164,31 @@ impl Workspace {
         // A provider can report its initial folder before the requested Project. A later
         // Hello with the same id must be allowed to complete that launch.
         let in_project = one.check_use("", &folder).is_ok_and(|clear| clear.project == waiting.cleared.project);
-        let owned = snapshot.sole_holder_of(&session).is_some()
+        let holder = snapshot.sole_holder_of(&session);
+        if let (Some(parent), Some(resume)) = (&waiting.parent, &waiting.resume) {
+            use super::assistant_space::{Return, destination};
+            let Ok(source) = snapshot.binding_for_use(&waiting.id, parent, &waiting.who, &waiting.cleared.project) else { return };
+            if !crate::assistants::reopen::eligible(&snapshot, &waiting.id, source) || !in_project { return }
+            let original = holder.is_some_and(|(owner, tie)| owner.id == waiting.id && &tie.id == parent);
+            let claimed = !original && snapshot.all().iter().flat_map(|one| &one.bindings)
+                .any(|tie| tie.conversation.as_deref() == Some(session.as_str()));
+            let busy = claimed || !self.single_local_session(&session, true, cx);
+            let expected = match resume {
+                ResumeSession::Known(id) => Some(id.as_str()),
+                ResumeSession::Unwritten => None,
+            };
+            match destination(expected, &session, original, busy) {
+                Return::Wait => return,
+                Return::Existing => {
+                    self.assistants.pending.remove(at);
+                    self.assistants.forget();
+                    cx.notify();
+                    return;
+                }
+                Return::Fresh => {}
+            }
+        }
+        let owned = holder.is_some()
             || snapshot.owner_of_conversation("", &waiting.who.agent, &session).is_some()
             || self.assistant_holder(&session, &waiting.who.agent, cx) != Ok(None);
         match attachment(in_project, owned) {
@@ -1129,7 +1218,7 @@ impl Workspace {
         }
     }
 
-    fn assistant_launch_line(&self, entry: &catalogue::Entry, talks: &Seat) -> String {
+    pub(super) fn assistant_launch_line(&self, entry: &catalogue::Entry, talks: &Seat) -> String {
         match talks.model.as_deref() {
             Some(model) => entry.start_line_with_model(model),
             None => entry.start_line_with_starts(&self.config),
@@ -1155,6 +1244,7 @@ impl Workspace {
     pub(super) fn assistant_restart_in(&mut self, old: PaneId, new: PaneId) {
         if let Some(waiting) = self.assistants.pending.iter_mut().find(|waiting| waiting.pane == old) {
             waiting.pane = new;
+            waiting.resume = None;
             waiting.retry = None;
         }
     }
@@ -1175,7 +1265,7 @@ impl Workspace {
         }
         // The conversation that this pane begins next is the assistant's, once the agent names it.
         let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
-        self.assistants.pending.push(Pending { parent: None, retry: None, pane, id: one.id.clone(), cleared, who });
+        self.assistants.pending.push(Pending { resume: None, parent: None, retry: None, pane, id: one.id.clone(), cleared, who });
         self.assistants.forget();
         cx.notify();
     }
@@ -1278,3 +1368,87 @@ impl Workspace {
 #[cfg(test)]
 #[path = "assistant_repeated_session_tests.rs"]
 mod repeated_session_tests;
+
+#[cfg(test)]
+mod resume_tests {
+    use super::*;
+    use super::super::assistants_tests::{claude_thread, project_folder, scene, tie, with};
+    use crate::testkit::assistants::of_project;
+    use crate::wire::AgentState;
+    use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn replacement_waits_for_the_source_and_preserves_history_on_a_fresh_start(cx: &mut TestAppContext) {
+        let (opened, store) = scene(cx, "replacement-owner", &[(9411, "source"), (9412, "replacement"), (9413, "retry")]);
+        let (_guard, handle, ws, _clock) = opened;
+        let root = project_folder("replacement-owner");
+        let other = project_folder("replacement-other");
+        let owner = store.create(of_project("Jun", &root.to_string_lossy())).unwrap();
+        let neighbour = store.create(of_project("Sal", &root.to_string_lossy())).unwrap();
+        let agent = store.read().get(&owner).unwrap().seat_for(Part::Talks).agent.clone();
+        tie(&store, &owner, &root, &agent, "river");
+        tie(&store, &neighbour, &root, &agent, "forest");
+        claude_thread(cx, &ws, 9411, &root, "river", AgentState::Working);
+        with(cx, handle, &ws, |ws, window, cx| {
+            assert!(ws.assistant_resume_source(9411, Some("river"), Some("forest"), cx).is_none());
+            assert!(ws.begin_resume(9411, Some("river"), Some("river"), window, cx, |_, _, _| None).is_none());
+            assert_eq!(ws.assistant_of_pane(9411, &store.read(), cx), Some(owner.clone()));
+            ws.begin_resume(9411, Some("river"), Some("river"), window, cx, |_, _, _| Some(9412)).unwrap();
+            assert!(ws.assistant_waits_for_tie(9412));
+        });
+        // The old holder still exists. Even the right report must wait.
+        claude_thread(cx, &ws, 9412, &root, "river", AgentState::Working);
+        with(cx, handle, &ws, |ws, _, cx| {
+            ws.assistant_thread_told(9412, cx);
+            assert!(ws.assistant_waits_for_tie(9412));
+        });
+        claude_thread(cx, &ws, 9411, &root, "unrelated", AgentState::Working);
+        for (folder, session) in [(&root, "forest"), (&other, "river"), (&root, "river")] {
+            claude_thread(cx, &ws, 9412, folder, session, AgentState::Working);
+            with(cx, handle, &ws, |ws, _, cx| {
+                ws.assistant_thread_told(9412, cx);
+                let expected = (folder == &root && session == "river").then_some(owner.clone());
+                assert_eq!(ws.assistant_of_pane(9412, &store.read(), cx), expected);
+                let project = store.read().get(&owner).unwrap().check_use("", &root).unwrap().project;
+                let scope = format!("{}:{}", owner.as_str(), project.as_str());
+                assert_eq!(ws.draft_scope_of(9412, cx), expected.map(|_| scope));
+            });
+        }
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.begin_resume(9412, None, None, window, cx, |_, _, _| Some(9413)).unwrap();
+        });
+        claude_thread(cx, &ws, 9413, &root, "lake", AgentState::Working);
+        with(cx, handle, &ws, |ws, _, cx| {
+            ws.assistant_thread_told(9413, cx);
+            ws.assistant_thread_told(9413, cx);
+            let snapshot = store.read();
+            assert_eq!(ws.assistant_of_pane(9413, &snapshot, cx), Some(owner.clone()));
+            assert_eq!(snapshot.sole_holder_of("river").unwrap().0.id, owner);
+            assert_eq!(snapshot.sole_holder_of("forest").unwrap().0.id, neighbour);
+            assert_ne!(snapshot.sole_holder_of("lake").unwrap().1.id, snapshot.sole_holder_of("river").unwrap().1.id);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_retry_before_the_first_session_moves_the_launch_only_once(cx: &mut TestAppContext) {
+        let (opened, store) = scene(cx, "replacement-before-hello", &[(9451, "start"), (9452, "retry"), (9453, "return")]);
+        let (_guard, handle, ws, _clock) = opened;
+        let root = project_folder("replacement-before-hello");
+        let owner = store.create(of_project("Sol", &root.to_string_lossy())).unwrap();
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.wait_for_test_assistant(9451, owner.clone(), &root);
+            assert!(ws.begin_resume(9451, None, None, window, cx, |_, _, _| None).is_none());
+            assert!(ws.assistant_waits_for_tie(9451));
+            for (from, to) in [(9451, 9452), (9452, 9453)] {
+                ws.begin_resume(from, None, None, window, cx, |_, _, _| Some(to)).unwrap();
+                assert!(!ws.assistant_waits_for_tie(from));
+                assert!(ws.assistant_waits_for_tie(to));
+            }
+        });
+        claude_thread(cx, &ws, 9453, &root, "delta", AgentState::Working);
+        with(cx, handle, &ws, |ws, _, cx| {
+            ws.assistant_thread_told(9453, cx);
+            assert_eq!(ws.assistant_of_pane(9453, &store.read(), cx), Some(owner));
+        });
+    }
+}

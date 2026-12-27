@@ -22,6 +22,10 @@ pub(crate) fn paused(root: &Path, id: &str) -> bool {
 /// Read the choice and its timestamp from the same open file even if another
 /// window replaces the path between the metadata check and the read.
 pub(crate) fn since(root: &Path, id: &str) -> Result<Option<i64>, ()> {
+    stamp(root, id)?.map(|changed| i64::try_from(changed.as_secs()).map_err(|_| ())).transpose()
+}
+
+pub(crate) fn stamp(root: &Path, id: &str) -> Result<Option<std::time::Duration>, ()> {
     let path = file(root, id).ok_or(())?;
     match fs::symlink_metadata(root) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -40,7 +44,7 @@ pub(crate) fn since(root: &Path, id: &str) -> Result<Option<i64>, ()> {
         return Err(());
     }
     let changed = meta.modified().map_err(|_| ())?.duration_since(std::time::UNIX_EPOCH).map_err(|_| ())?;
-    Ok(Some(i64::try_from(changed.as_secs()).map_err(|_| ())?))
+    Ok(Some(changed))
 }
 
 pub(crate) fn current(since: Result<Option<i64>, ()>, made: u64) -> bool {

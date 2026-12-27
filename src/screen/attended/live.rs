@@ -712,11 +712,28 @@ impl Live {
         self.controller.resume(thread)
     }
 
+    /// Recheck a queued press after any grant in progress. Keep replacement out
+    /// until the platform has answered. Stop still revokes without waiting.
+    pub(crate) fn switch_if(
+        &self, thread: &str, resume: bool, current: impl Fn() -> bool, finish: impl FnOnce(Result<(), Refusal>),
+    ) {
+        let _making = self.making.locked();
+        if !current() { return }
+        let result = if resume { self.go_on(thread) } else { self.hand_over_if(thread, &current) };
+        if current() {
+            finish(result);
+        }
+    }
+
     /// The person's press of "Switch to" for the window that `thread` holds the lease of: the app of that window, and no other, is asked to come in front (`Platform::bring_forward`), so that the person who
     /// talks to the agent in Cursio can hand the screen to it. Only the Thread that holds the lease of a window asks for it, and only while the assembly is open. It goes on for nothing and gives nothing:
     /// the lease stands as it was, a pause is left only by the person's `go_on` (which the platform lets through only for a window whose app has the keyboard), and what the agent may do is what it was.
     /// No word of an agent reaches it: the tool has none, and only a press of the person calls it.
     pub fn hand_over(&self, thread: &str) -> Result<(), Refusal> {
+        self.hand_over_if(thread, || true)
+    }
+
+    fn hand_over_if(&self, thread: &str, current: impl Fn() -> bool) -> Result<(), Refusal> {
         if self.is_closed() {
             return Err(switched_off());
         }
@@ -725,6 +742,11 @@ impl Live {
             return Err(Refusal::new(Code::WrongWindow, "only a window is brought in front, and a screen is only looked at"));
         }
         self.platform.bring_forward().map_err(|why| Refusal::new(Code::Failed, why))?;
+        // A superseded switch must never publish a hand-over. Publishing it
+        // and then calling hand_back would cancel the person's newer press.
+        if !current() || self.controller.lease_of(thread).as_ref() != Some(&facts.id) {
+            return Err(Refusal::new(Code::Paused, "window control paused"));
+        }
         // The platform said the app has the keyboard (it checked before it did): the screen is handed to it, until it has not (`check_handed`) or the person's hands, the strip or the end of the lease take it back (`hand_back`).
         *self.handed.locked() = Some(thread.to_string());
         Ok(())

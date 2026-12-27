@@ -202,8 +202,9 @@ fn worth_another_look(rows: &[Row], asking: bool, since: Duration, chosen_to_see
 
 /// What a look at the Mac made now (`now`) changes in the rows (`firstrun::take_in`): an agent that came, or is at another file, takes its row from the look; the row of an agent whose program
 /// the person said follows the look whichever way it moved; no other row changes.
+#[cfg(all(test, feature = "offscreen"))]
 fn come_in(rows: &mut [Row], now: Vec<Row>) {
-    firstrun::take_in(rows, now);
+    plan::review::refresh(rows, now, None);
 }
 
 /// What the quick look waits for before it begins: nothing, and a test that holds it (`hold_the_look`) presses a key in the moment between the window's coming back and the Mac's answer, which
@@ -421,6 +422,8 @@ pub struct WelcomeView {
     /// What Continue would change for the choice and the switch as they stand, read from the dry runs of the writers when the choice, the switch or the rows move and not in each frame
     /// (`choosing::refresh_plan`).
     planned: Vec<choice::Changes>,
+    /// The file metadata for the last dry run, including edits that leave its line counts unchanged.
+    reviewed_files: Vec<Option<(u64, std::time::SystemTime)>>,
     /// The marks as stops of the Tab key, one for each row in the order of the rows.
     mark_stops: Vec<FocusHandle>,
     /// Whether the card has told the window that it is over (`end`): a second press of Continue or a key that repeats is nobody's after that, until the window says it could not end the
@@ -568,7 +571,9 @@ impl WelcomeView {
             view.programs = programs;
             return view;
         }
-        let mut view = Self::with(theme, Facts::here(&programs), window, cx);
+        let mut facts = Facts::here(&programs);
+        plan::review::reopen(&mut facts.rows, firstrun::forget);
+        let mut view = Self::with(theme, facts, window, cx);
         view.programs = programs;
         view.ask(cx);
         view
@@ -588,6 +593,7 @@ impl WelcomeView {
             choice: Choice::default(),
             by_person: false,
             planned: Vec::new(),
+            reviewed_files: Vec::new(),
             mark_stops,
             ended: false,
             done: Vec::new(),
@@ -648,7 +654,6 @@ impl WelcomeView {
             let _ = tell.unbounded_send(found);
         });
         self.asking = true;
-        self.planned.clear();
         self.asked_at = Instant::now();
         self._holding = None;
         self._asking = Some(cx.spawn(async move |this, cx| {
@@ -665,12 +670,10 @@ impl WelcomeView {
     fn heard(&mut self, found: Found, cx: &mut Context<Self>) {
         match found {
             Found::Probed(agent, probe) => {
-                if let Some(row) = self.rows.iter_mut().find(|row| row.agent == agent) {
-                    row.probe = probe;
-                }
+                plan::review::answer(&mut self.rows, agent, probe);
             }
             Found::ByShell(agent) => {
-                if let Some(row) = self.rows.iter_mut().find(|row| row.agent == agent) {
+                if let Some(row) = self.rows.iter_mut().find(|row| row.agent == agent && row.probe != firstrun::Probe::NotAsked) {
                     row.here = true;
                 }
             }
@@ -696,6 +699,9 @@ impl WelcomeView {
         self.asking = false;
         self.auto_choose();
         self.refresh_plan();
+        if self.folders.on_review() {
+            self.settling.begin(Instant::now());
+        }
         // Settings changed the lines of the programs while they were being asked: the look at the Mac is the one that follows now, whatever the time since the last (`programs_said`). It
         // is the look that the window's return would have asked for too, so the return that waits is answered with it.
         if std::mem::take(&mut self.programs_moved_while_asking) {
@@ -724,17 +730,19 @@ impl WelcomeView {
     fn back_in_front(&mut self, cx: &mut Context<Self>) {
         // A look is not begun while one goes on, and the return is not lost for it: the person may have put an agent in, or mended a path, after this look found the files. It is looked at when the
         // answers are in (`finish_asking`).
+        if self.ended {
+            return;
+        }
         if self.asking {
             self.returned_while_asking = true;
             return;
         }
-        // The chosen agent that has to sign in, or cannot be run, is looked at again too, though it is here: what the person did meanwhile is what it is about.
+        // A selected program can lose its session even if its path has stayed the same.
         let chosen = self.wizard() && self.chosen_needs_a_look();
-        if !worth_another_look(&self.rows, self.asking, self.asked_at.elapsed(), chosen) {
+        // The review can be approved immediately. A quick return from sign-in
+        // must retire the old result even inside the discovery debounce.
+        if !(chosen && self.folders.on_review()) && !worth_another_look(&self.rows, self.asking, self.asked_at.elapsed(), chosen) {
             return;
-        }
-        if chosen && let Some(agent) = self.choice.agent() {
-            firstrun::forget(agent);
         }
         self.look_again(cx);
     }
@@ -744,6 +752,9 @@ impl WelcomeView {
         // The look begins now, and from now the card is asking (`ask` says so again when it asks the programs). A Continue that is pressed before the Mac has answered waits for the answer
         // (`press_continue`) and does not set up the agents by the rows of the look before it, which are the ones that did not have the agent that was just put in; and a window that is switched to
         // again while the look goes on does not begin another.
+        if let Some(agent) = self.choice.agent() {
+            firstrun::forget(agent);
+        }
         self.asking = true;
         self.asked_at = Instant::now();
         cx.notify();
@@ -754,7 +765,16 @@ impl WelcomeView {
             let programs = this.update(cx, |this, _| this.programs.clone()).unwrap_or_default();
             let now = cx.background_executor().spawn(async move { quick_look(&programs) }).await;
             let _ = this.update(cx, |this, cx| {
-                come_in(&mut this.rows, now);
+                let selected = this.choice.agent();
+                if this.folders.on_review() && let Some(agent) = selected {
+                    let before = this.rows.iter().find(|row| row.agent == agent);
+                    let after = now.iter().find(|row| row.agent == agent);
+                    if before.and_then(|row| row.program.as_ref()) != after.and_then(|row| row.program.as_ref()) {
+                        this.review_changed = true;
+                        this.review_details = false;
+                    }
+                }
+                plan::review::refresh(&mut this.rows, now, selected);
                 this.ask(cx);
             });
         }));
@@ -766,6 +786,13 @@ impl WelcomeView {
     pub fn programs_said(&mut self, programs: &BTreeMap<String, String>, cx: &mut Context<Self>) {
         if self.programs == *programs {
             return;
+        }
+        if self.folders.on_review() && let Some(agent) = self.choice.agent() {
+            let key = agent.spec().key;
+            if self.programs.get(key) != programs.get(key) {
+                self.review_changed = true;
+                self.review_details = false;
+            }
         }
         self.programs = programs.clone();
         if self.asking {

@@ -36,13 +36,13 @@ impl Preferences {
 // One pass on restore and after each timer wake. No queued jobs survive a
 // window. A competing settings write invalidates the entire pending commit.
 pub(super) fn sweep(store: &crate::assistants::store::Store, source: &crate::assistant_memory::store::Memory, now: u64)
-    -> Vec<(PathBuf, Preferences, Preferences)>
+    -> Vec<(PathBuf, Preferences, Preferences, crate::assistants::id::AssistantId)>
 {
     sweep_in(store, source, now, &crate::config::data_dir().join("assistant-review"))
 }
 
 pub(super) fn sweep_in(store: &crate::assistants::store::Store, source: &crate::assistant_memory::store::Memory, now: u64, directory: &Path)
-    -> Vec<(PathBuf, Preferences, Preferences)>
+    -> Vec<(PathBuf, Preferences, Preferences, crate::assistants::id::AssistantId)>
 {
     let owners_stamp = store.stamp();
     let source_stamp = source.stamp();
@@ -51,7 +51,7 @@ pub(super) fn sweep_in(store: &crate::assistants::store::Store, source: &crate::
     let mut updates = Vec::new();
     let scopes = std::cell::OnceCell::new();
     for owner in snapshot.all() {
-        if !owner.is_active() || owner.other.get("paused").is_some_and(|flag| flag.as_bool() != Some(false)) {
+        if !owner.allows_background() {
             continue;
         }
         let path = directory.join(format!("{}.json", owner.id.as_str()));
@@ -83,7 +83,7 @@ pub(super) fn sweep_in(store: &crate::assistants::store::Store, source: &crate::
             }
         }
         if next != prefs {
-            updates.push((path, prefs, next));
+            updates.push((path, prefs, next, owner.id.clone()));
         }
     }
     if owners_stamp != store.stamp() || source_stamp != source.stamp() {

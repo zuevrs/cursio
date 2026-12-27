@@ -62,8 +62,17 @@ impl Rect {
         x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
     }
 
+    fn valid(&self) -> bool {
+        self.w > 0.0 && self.h > 0.0 && self.right() > self.x && self.bottom() > self.y
+            && [self.x, self.y, self.right(), self.bottom()].into_iter().all(f64::is_finite)
+    }
+
     /// The part of it that lies inside `bounds`: none where they do not meet.
     pub fn within(&self, bounds: &Rect) -> Option<Rect> {
+        // min/max would silently replace a NaN edge with the other rectangle's edge.
+        if !self.valid() || !bounds.valid() {
+            return None;
+        }
         let (left, top) = (self.x.max(bounds.x), self.y.max(bounds.y));
         let (right, bottom) = (self.right().min(bounds.right()), self.bottom().min(bounds.bottom()));
         (right > left && bottom > top).then(|| Rect::new(left, top, right - left, bottom - top))
@@ -673,6 +682,7 @@ impl Ui {
     pub fn strip_is(&mut self, up: bool) {
         if self.strip_open && !up {
             self.access_epoch += 1;
+            self.fronting = false;
             self.resume = None;
         }
         self.strip_open = up;
@@ -691,6 +701,10 @@ impl Ui {
     /// The strip over the screen is up, as the app that draws it said last (`strip_is`).
     pub fn strip_up(&self) -> bool {
         self.strip_open
+    }
+
+    pub(crate) fn direct_resume_pending(&self) -> bool {
+        self.resume == Some(ResumePress::Direct)
     }
 
     /// How many times the person pressed "Switch to" for a share that goes on, whatever came of each press. A press is the one thing that takes the person to the app of the shared window on purpose: a
@@ -897,6 +911,7 @@ impl Ui {
     /// What was in flight when the person's hands came back is dropped: the mark, the question, and a yes that was not used. After a pause the
     /// agent starts from what it is told again, never from what it was about to do.
     fn flush(&mut self) {
+        self.fronting = false;
         self.resume = None;
         self.observed = None;
         self.approvals.clear();
@@ -918,9 +933,9 @@ impl Ui {
     pub(crate) fn apply_at(&mut self, event: Event, area: Option<Rect>) {
         if matches!(event, Event::Reach(_) | Event::Paused(_) | Event::Resumed | Event::Turned(_) | Event::Handed(_)) {
             self.access_epoch += 1;
-            // A switch worker with an obsolete epoch cannot report its refusal.
-            // Close its pending press here too, so a fresh press can retry.
-            if self.resume == Some(ResumePress::Switch) && matches!(event, Event::Handed(_) | Event::Turned(Turned::Front(_))) {
+            // The bridge discards queued resumes when the keyboard state
+            // changes. Clear the pending press so the person can retry.
+            if matches!(event, Event::Handed(_) | Event::Turned(Turned::Front(_))) {
                 self.resume = None;
             }
         }
@@ -949,8 +964,12 @@ impl Ui {
                     PointArea::Window(area) => Some(area),
                     _ => live.frame,
                 };
+                let stale = live.marking.as_ref().is_some_and(|mark| ring_is_left_behind(&mark.rect, was, frame));
+                if stale {
+                    self.ring = None;
+                }
                 self.with_live(|live| {
-                    if live.marking.as_ref().is_some_and(|mark| ring_is_left_behind(&mark.rect, was, frame)) {
+                    if stale {
                         live.marking = None;
                     }
                     live.frame = Some(frame);
@@ -986,6 +1005,10 @@ impl Ui {
                 self.with_live(|live| live.marking = Some(highlight));
             }
             (Event::Pointed { frame, highlight }, Step::Live(live)) if live.paused.is_none() => {
+                if !highlight.rect.valid() {
+                    self.apply(Event::Unmarked);
+                    return;
+                }
                 self.point_area = if highlight.doing {
                     PointArea::Standard
                 } else if live.scope.is_display() {
@@ -1008,6 +1031,11 @@ impl Ui {
                             pinned.frame = frame.id.clone();
                             pinned.stage = Stage::Carried;
                         }
+                    }
+                    // A point may precede its own picture. Retire only a hint bound to the picture being replaced.
+                    Some(Stage::Pointed) if self.ring.as_ref().zip(self.seen.as_ref()).is_some_and(|(pin, old)| pin.frame == old.id) => {
+                        self.ring = None;
+                        self.with_live(|live| live.marking = None);
                     }
                     Some(Stage::Carried) => self.ring = None,
                     Some(Stage::Pointed) | None => {}

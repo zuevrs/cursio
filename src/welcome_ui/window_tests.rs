@@ -165,6 +165,7 @@ mod windows_folders;
 mod mac_folders;
 mod folder_kept;
 mod sign_in_resume;
+mod review_session;
 mod program_changed;
 // The lines of the programs that the person said (`[agent_program]`): the card follows them as Settings changes them and as the files come and go.
 mod program_said;

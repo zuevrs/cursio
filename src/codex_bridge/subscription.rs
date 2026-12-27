@@ -14,6 +14,7 @@ pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChan
 
 pub(crate) mod assignment;
 mod sequence;
+mod meter;
 mod connection;
 use connection::Timing;
 mod route;
@@ -32,12 +33,20 @@ pub(crate) struct WindowPress {
 pub(crate) struct Mic {
     pub requested: bool,
     pub applied: bool,
+    pub peaks: u64,
+}
+
+impl Mic {
+    pub(crate) fn levels(self) -> Vec<f32> {
+        meter::levels(if self.requested || self.applied { 0 } else { self.peaks })
+    }
 }
 
 #[derive(Default)]
 struct Capture {
     requested: AtomicBool,
     applied: AtomicBool,
+    peaks: std::sync::atomic::AtomicU64,
 }
 
 impl Capture {
@@ -126,6 +135,7 @@ impl Preview {
         Mic {
             requested: self.capture.requested.load(Ordering::Acquire),
             applied: self.capture.applied.load(Ordering::Acquire),
+            peaks: self.capture.peaks.load(Ordering::Acquire),
         }
     }
 
@@ -784,6 +794,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     timing.mark("listening");
     let deadline = call_deadline(Instant::now(), ui.is_none() || probe, long);
     println!("Listening");
+    let mut meter = meter::Meter::default();
     let mut heard = false;
     let mut delivery = super::live::media::Delivery::default();
     let mut signals = Signals::default();
@@ -822,6 +833,11 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                         continue
                     }
                     if v["id"].as_u64().is_some_and(|id| id >= 100 && id % 2 == 0 && id <= speech_id) && v.get("method").is_none() {
+                        if v["id"] == speech_id && v["error"].is_object() && v.get("result").is_none()
+                            && dispatch.rejected(speech_id, &mut waiting) {
+                            if probe.is_some() { println!("Thread status rejected"); }
+                            continue;
+                        }
                         if speech_ack_for(&v, &mut waiting, speech_id)? && probe.is_some() {
                             println!("Window result accepted");
                         }
@@ -896,13 +912,6 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                 println!("Window result sent");
             }
         }
-        if drained && !waiting && interrupt.outstanding.is_empty() && let Some(result) = dispatch.result() {
-            current(stop)?;
-            waiting = true;
-            speech_id += 2;
-            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
-            if probe.is_some() { println!("Thread status sent"); }
-        }
         host.until = deadline.unwrap_or_else(|| Instant::now() + SECOND * 2).min(Instant::now() + SECOND * 2);
         let state = host.exchange(json!({"type":"inspectAudio"}),"audioState", stop)?;
         let audio = &state["state"];
@@ -913,6 +922,15 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         current(stop)?;
         if playback.sample(Instant::now(), speaker, if manual { 0 } else { mic }, muted && dispatch.reading) {
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
+        }
+        if drained && !waiting && interrupt.outstanding.is_empty()
+            && let Some(result) = dispatch.ready_result(playback.grant(true) && (manual || mic <= 80)) {
+            current(stop)?;
+            waiting = true;
+            speech_id += 2;
+            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
+            dispatch.sent(speech_id);
+            if probe.is_some() { println!("Thread status sent"); }
         }
         // Keep WebRTC duplex while honoring manual mute and local playback,
         // including when either one ends before the other.
@@ -926,7 +944,9 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             dispatch.muted.store(grant, Ordering::Release);
             if probe.is_some() { println!("Local playback {}", if muted { "ready" } else { "released" }); }
         }
-        if !heard && mic > 80 {
+        let peaks = meter.observe(Instant::now(), mic, manual || muted);
+        input.peaks.store(peaks, Ordering::Release);
+        if !heard && !manual && !muted && mic > 80 {
             println!("Microphone signal");
             heard = true;
         }

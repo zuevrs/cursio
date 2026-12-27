@@ -195,9 +195,12 @@ fn restored_profiles_route_only_active_files_and_keep_native_tokens() {
     assert!(selection_for(&restarted, true) != mac);
     assert!(selection_for(&restarted, false) == windows);
     restarted.piper_disabled = true;
-    assert!(selection_for(&restarted, true) == windows);
+    assert!(selection_for(&restarted, true) != windows, "explicit System recovers an unsupported selection");
+    assert!(windows.validate().is_err());
+    assert!(selection_for(&restarted, false).validate().is_ok());
+    let before = selection_for(&restarted, true);
     restarted.language = "de-DE".into();
-    assert!(selection_for(&restarted, true) != windows);
+    assert!(selection_for(&restarted, true) != before);
 }
 
 #[test]
@@ -239,10 +242,70 @@ fn retry_after_repair_does_not_replace_a_running_sample_with_an_incomplete_choic
     }
     profile.piper_binary = "/Applications/Piper/piper".into();
     assert_eq!(selection_for(&profile, true).engine, engine::Engine::Piper);
+    #[cfg(not(target_os = "macos"))]
+    {
+        assert!(matches!(play_config(&profile, "en", Some("ru-RU")), Err(Wrong::Voice(NoVoice::Failed(_)))));
+        assert!(!first.is_over());
+        profile.piper_disabled = true;
+    }
     let next = play_config(&profile, "en", Some("ru-RU")).unwrap();
     assert!(first.is_over());
     drop(first);
     assert!(!next.is_over());
     assert_eq!(script.languages(), ["en", "en"]);
     assert!(next.matches_config(&profile));
+}
+
+#[test]
+fn a_fresh_device_scan_can_recover_but_cannot_replace_a_later_request() {
+    use crate::voice::turns::{Grade, Voice};
+    let script = Script::default();
+    floor_with(&script);
+    let config = crate::config::VoiceConfig {
+        speech_voice: "speaker.Δ".into(),
+        piper_disabled: true,
+        ..Default::default()
+    };
+    let lookup = || Lookup::begin(&config, "de".into()).unwrap();
+    let mut device = Voice {
+        id: config.speech_voice.clone(), name: "Reader".into(), language: "es-MX".into(),
+        grade: Grade::Compact, preferred: false, skip: false,
+    };
+    let resolve = |request: Lookup, voice: &Voice| request.finish(&config, "de", std::slice::from_ref(voice));
+    let mut changed = config.clone();
+    changed.speech_voice.clear();
+    assert!(lookup().finish(&changed, "de", &[]).is_none());
+    let outdated = lookup();
+    floor::configure(&changed);
+    floor::configure(&config);
+    assert!(resolve(outdated, &device).is_none());
+    let mut switched = config.clone();
+    switched.speech_rate = crate::config::SpeechRate::Fast;
+    assert!(lookup().finish(&switched, "de", &[]).is_none());
+    let stale = lookup();
+    let mut impostor = device.clone();
+    impostor.id.push('\0');
+    assert!(matches!(resolve(lookup(), &impostor), Some(Err(Wrong::Voice(_)))));
+    assert!(resolve(stale, &device).is_none());
+    assert!(script.given().is_empty());
+    let first = resolve(lookup(), &device).unwrap().unwrap();
+    let id = script.live().unwrap();
+    let delayed = lookup();
+    let second = play_config(&Default::default(), "fr", None).unwrap();
+    assert!(resolve(delayed, &device).is_none());
+    assert!(script.stopped().contains(&id));
+    drop(first);
+    assert!(!second.is_over());
+    let pending = lookup();
+    floor::call_begins();
+    floor::call_ends();
+    assert!(resolve(pending, &device).is_none());
+    assert!(lookup().finish(&config, "ja", &[]).is_none());
+    device.language = "it-IT".into();
+    let retry = resolve(lookup(), &device).unwrap().unwrap();
+    drop(second);
+    assert!(!retry.is_over());
+    assert_eq!(script.languages(), ["es-MX", "fr", "it-IT"]);
+    assert_eq!(script.narrators(), [&config.speech_voice, "", &config.speech_voice]);
+    floor::configure(&Default::default());
 }

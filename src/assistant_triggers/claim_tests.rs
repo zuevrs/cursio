@@ -1,4 +1,4 @@
-//! Taking a place for a run, on a book and nothing else: what is a duplicate, what is held, what is written, and what is not. No model, no task layer, no disk.
+//! Taking a place for a run, including a persisted switch that may change before the claim.
 
 use super::claim::{Advance, Decision, Granted, Want};
 use super::event::{GITHUB_MEMORY, files_key, github_key};
@@ -404,4 +404,40 @@ fn a_parallel_result_does_not_authorize_repeating_an_unresolved_launch() {
     assert!(matches!(book.decide(&manual(&book, &other), &caps, now).unwrap(), Decision::Go(_)));
     finish(&mut book, &id, early.n);
     assert!(matches!(book.decide(&check, &caps, now).unwrap(), Decision::Go(_)));
+}
+
+#[test]
+fn the_switch_is_reopened_before_consuming_a_wake() {
+    let dir = crate::testkit::scratch::fresh("claim-availability");
+    let mut book = bare();
+    let owner = someone();
+    let peer = crate::assistants::id::AssistantId::fresh(|one| one == &owner).unwrap();
+    let id = bare_trigger(&mut book, &owner, "every 1h", plenty());
+    let other = bare_trigger(&mut book, &peer, "every 1h", plenty());
+    let want = time_want(&book, &id, T0 + 3600);
+    let caps = Caps::default();
+    let before = book.get(&id).unwrap().clone();
+    let save = |pause| crate::assistant_availability::save(&dir, owner.as_str(), pause).unwrap();
+    save(true);
+    for cause in [want.cause.clone(), Cause::Files, Cause::Github { event: String::new(), number: 2 }, Cause::Manual] {
+        let request = Want { cause, advance: Advance::Nothing, ..want.clone() };
+        assert!(matches!(book.decide_in(&request, &caps, T0 + 3600, &dir).unwrap(), Decision::Quiet(_)));
+    }
+    assert_eq!(book.get(&id), Some(&before));
+    assert!(book.receipts().is_empty());
+    let independent = time_want(&book, &other, T0 + 3600);
+    assert!(matches!(book.decide_in(&independent, &caps, T0 + 3600, &dir).unwrap(), Decision::Go(_)));
+    save(false);
+    let stale = time_want(&book, &id, 0);
+    assert!(matches!(book.decide_in(&stale, &caps, T0 + 3600, &dir).unwrap(), Decision::Quiet(_)));
+    assert_eq!(book.get(&id), Some(&before));
+    let now = i64::try_from(std::time::UNIX_EPOCH.elapsed().unwrap().as_secs()).unwrap().max(T0) + 3600;
+    let fresh = time_want(&book, &id, now);
+    assert!(matches!(book.decide_in(&fresh, &caps, now, &dir).unwrap(), Decision::Go(_)));
+    save(true);
+    let n = book.receipts().len();
+    assert!(matches!(book.decide_in(&fresh, &caps, now + 1, &dir).unwrap(), Decision::Quiet(_)));
+    assert_eq!(book.receipts().len(), n);
+    save(false);
+    assert!(matches!(book.decide_in(&fresh, &caps, now + 2, &dir).unwrap(), Decision::Duplicate));
 }

@@ -15,6 +15,8 @@ use crate::unpoisoned::Locked as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+mod focus;
+
 // The strip's microphone is the Thread's own dictation, asked for by the person's press and lit only when the window says its microphone is open.
 mod mic;
 pub use mic::{Ending, Press, Stage, Talks};
@@ -502,15 +504,6 @@ impl Bridge {
         });
     }
 
-    /// What a press of the person was turned away for, told on the strip in the platform's own words, where the strip is still of `owner`'s share.
-    fn turned(&self, owner: &str, why: ui::Turned) {
-        self.face.with(&mut |strip| {
-            if strip.is_of(owner) {
-                strip.apply(ui::Event::Turned(why.clone()));
-            }
-        });
-    }
-
     /// Tells whoever opened the assembly for this share that it is over. It is told off the thread that noticed: that thread may be inside the controller.
     pub fn on_over(&self, hook: impl Fn() + Send + Sync + 'static) {
         *self.over.locked() = Some(Arc::new(hook));
@@ -684,43 +677,39 @@ impl ui::Controller for Bridge {
                 });
             }
             ui::Request::Resume => {
-                let Some(owner) = self.owner() else { return };
+                let Some(press) = focus::Press::capture(self, true) else { return };
                 self.job(move |bridge| {
-                    if let Err(refusal) = bridge.live.go_on(&owner) {
-                        crate::window_log::note(&format!("window control: it was not let go on ({})", refusal.code.word()));
-                        // A lease is let go on only for a window whose app has the keyboard: a go on that is refused as held back is the person being in another window, whatever held the lease back first.
-                        // The strip says that, and not the reason that stood: the press is not lost, and what to do is clear. The lease itself stays as it was, held back.
-                        if refusal.code == Code::Paused {
-                            bridge.face.with(&mut |strip| {
-                                if strip.is_of(&owner) {
-                                    strip.apply(ui::Event::Paused(ui::PauseWhy::Away));
-                                }
-                            });
-                            // The app that the screen was handed to has not the keyboard, whatever was thought a moment ago: nothing is heard from the strip for the agent any more.
-                            bridge.live.hand_back(&owner);
-                        } else {
-                            // Any other refusal is said on the strip too: a button that did nothing and said nothing is one that the person presses again.
-                            bridge.turned(&owner, ui::Turned::Resume(refusal.reason.clone()));
+                    let owner = &press.owner;
+                    bridge.live.switch_if(owner, true, || press.current(bridge), |result| {
+                        if let Err(refusal) = result {
+                            crate::window_log::note(&format!("window control: resume refused ({})", refusal.code.word()));
+                            if refusal.code == Code::Paused {
+                                press.deliver(bridge, ui::Event::Paused(ui::PauseWhy::Away));
+                                bridge.live.hand_back(owner);
+                            } else {
+                                press.deliver(bridge, ui::Event::Turned(ui::Turned::Resume(refusal.reason)));
+                            }
                         }
-                    }
+                    });
                 });
             }
             // The person's press of "Switch to": the app of the lent window, and no other, is asked to come in front. The lease is not touched: the person's go on is a press of its own, and the platform lets it
             // through only once that app has the keyboard. A refusal is written down and the screen stays as it is: an app that did not come in front is seen not to have, and a window that is gone or a leave
             // that was taken back ends the lease at the next tick, as it does for any press.
             ui::Request::Front => {
-                let Some(owner) = self.owner() else { return };
-                self.job(move |bridge| match bridge.live.hand_over(&owner) {
-                    // The screen is handed to the app: the strip says so while that stays so, and is what the person sees and presses over it. A hand-over that was taken back already while this was told is not told.
-                    Ok(()) => bridge.face.with(&mut |strip| {
-                        if strip.is_of(&owner) && bridge.live.is_handed(&owner) {
-                            strip.apply(ui::Event::Handed(true));
-                        }
-                    }),
-                    Err(refusal) => {
-                        crate::window_log::note(&format!("window control: the window was not brought in front ({}): {}", refusal.code.word(), refusal.reason));
-                        bridge.turned(&owner, ui::Turned::Front(refusal.reason));
-                    }
+                let Some(press) = focus::Press::capture(self, false) else { return };
+                self.job(move |bridge| {
+                    let owner = &press.owner;
+                    bridge.live.switch_if(owner, false, || press.current(bridge), |result| {
+                        let event = match result {
+                            Ok(()) => ui::Event::Handed(bridge.live.is_handed(owner)),
+                            Err(refusal) => {
+                                crate::window_log::note(&format!("window control: switch refused ({})", refusal.code.word()));
+                                ui::Event::Turned(ui::Turned::Front(refusal.reason))
+                            }
+                        };
+                        press.deliver(bridge, event);
+                    });
                 });
             }
             // The screen is handed back: the strip's microphone is shut before anything is waited for, so that nothing is heard once it is asked, and the lease is held back as the person's own pause, which only their go on

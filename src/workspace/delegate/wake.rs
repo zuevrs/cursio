@@ -177,6 +177,7 @@ impl Clock {
         }
         let held = approved.is_some_and(|(trigger, approved)| {
             task.owner == trigger.assistant && task.caller == trigger.source
+                && crate::assistant_availability::current(task.owner.as_str(), task.made)
                 && drifted(task, approved).is_none()
                 && (task.caller.binding.is_none() || super::super::assistant_space::source_is_current(
                     &self.stores.people.read(), &task.owner, &task.project, &task.caller,
@@ -494,13 +495,13 @@ impl Door for OfferDoor<'_> {
     }
 
     fn launch(&self, trigger: &Trigger, shot: &Shot<'_>) -> Launched {
-        if let Err(why) = crate::assistant_availability::check(trigger.assistant.as_str()) {
-            return Launched::Refused(Barred::Scope(why));
-        }
         let stand = match self.stand(trigger) {
             Ok(stand) => stand,
             Err(barred) => return Launched::Refused(barred),
         };
+        if let Err(barred) = shot.check(trigger) {
+            return Launched::Refused(barred);
+        }
         let origin = Origin::Scheduled { automation: trigger.id.automation(), run: shot.run.to_string() };
         let content = Content { title: &trigger.name, statement: shot.packet, passages: &[], files: &[] };
         let ask = Handoff {
@@ -518,7 +519,7 @@ impl Door for OfferDoor<'_> {
             Ok(offer) => {
                 // The offer was written for the assistant as it was at that moment, and the yes of a rule, or of a person, is bound to that task: it is the task that is held to what the trigger was
                 // switched on for, and not a look a moment before. A task that is for another is taken back, and no run is told to the window for it.
-                if let Some(barred) = self.not_as_switched_on(&offer.operation, shot) {
+                if let Some(barred) = shot.check(trigger).err().or_else(|| self.not_as_switched_on(&offer.operation, shot)) {
                     self.take_back(&offer.operation);
                     return Launched::Refused(barred);
                 }

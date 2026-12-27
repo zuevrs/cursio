@@ -481,7 +481,170 @@ pub(crate) fn fork_in_place_line(chat_command: Option<&str>, who: &str, session:
     }
 }
 
+// A provider's local index can be empty even after it successfully loaded a
+// conversation. Only the provider can refuse that exact conversation.
+enum ThreadReturn {
+    Ordinary,
+    Refuse,
+    Assistant { line: String, folder: PathBuf, session: String },
+}
+
+fn assistant_return_line(recorded: &str, current: &str, session: &str) -> Option<String> {
+    // Never switch adapters on retry, even between two entries for the same
+    // vendor. Keep the adapter's own flags on its side of the separator.
+    if crate::agents::acp_command_of(recorded)? != crate::agents::acp_command_of(current)?
+        || session.trim() != session || !crate::sessions::valid_session_id(session)
+    {
+        return None;
+    }
+    resume_in_place_line(Some(current), "", Some(session))
+}
+
+fn return_words(items: &[crate::chat::Item]) -> Vec<crate::chat::PreviewRow> {
+    use crate::chat::{Item, PreviewRow};
+    items.iter().filter_map(|item| {
+        let (user, text) = match item {
+            Item::User { text, queued: false, .. } => (true, text),
+            Item::Said(text) => (false, text),
+            _ => return None,
+        };
+        Some(PreviewRow { user, text: text.clone(), at: None })
+    }).collect()
+}
+
+#[cfg(test)]
+#[path = "assistant_resume_tests.rs"]
+mod assistant_resume_tests;
+
 impl Workspace {
+    fn thread_return(&self, id: PaneId, asked: Option<&str>, cx: &gpui_kit::App) -> ThreadReturn {
+        use crate::assistants::agent::{Facts, Part};
+        use crate::assistants::binding::Identity;
+        use crate::assistants::permit::Ask;
+        use ThreadReturn::*;
+
+        let Some(pane) = self.panes.get(&id) else { return Refuse };
+        if self.machine.is_some() { return Ordinary }
+        let terminal = pane.terminal.read(cx);
+        let known = terminal.session();
+        let snapshot = self.assistants.store.read();
+        let claimed = |session: &str| snapshot.all().iter().any(|one| one.bindings.iter()
+            .any(|tie| tie.conversation.as_deref() == Some(session)));
+        if !crate::assistants::opening::readable(&snapshot) || self.assistant_waits_for_tie(id) {
+            return Refuse;
+        }
+        if !known.is_some_and(claimed) && !asked.is_some_and(claimed) && terminal.draft_scope().is_none() {
+            return Ordinary;
+        }
+        let Some(session) = known else { return Refuse };
+        if asked.is_some_and(|target| target != session) || !self.single_local_session(session, false, cx) {
+            return Refuse;
+        }
+        let Some(owner) = self.tie_of_pane(id, &snapshot, cx) else { return Refuse };
+        let scope = format!("{}:{}", owner.assistant.as_str(), owner.project.as_str());
+        if terminal.draft_scope().is_some_and(|prior| prior != scope.as_str()) {
+            return Refuse;
+        }
+        let Some(binding) = owner.binding else { return Refuse };
+        let Some(one) = snapshot.get(&owner.assistant) else { return Refuse };
+        let Some(folder) = terminal.chat().and_then(|log| log.folder()) else { return Refuse };
+        if self.assistant_session_row(&owner.agent, session).is_some_and(|past| {
+            past.archived || !one.check_use("", &past.cwd).is_ok_and(|clear| clear.project == owner.project)
+        }) {
+            return Refuse;
+        }
+        let health = self.assistant_health_of(&owner.agent);
+        let facts = match &health {
+            Some((health, off)) => Facts { health: Some(health), switched_off: *off, ..Facts::default() },
+            None => Facts::default(),
+        };
+        let who = Identity { host: String::new(), agent: owner.agent.clone(), account: String::new() };
+        let Ok(permit) = snapshot.permit(&Ask {
+            assistant: &owner.assistant, part: Part::Talks, folder: &folder, who: &who, binding: Some(&binding), facts: &facts,
+        }) else { return Refuse };
+        let folder = permit.cleared.folder.clone();
+        let Some(entry) = self.assistant_entry(&owner.agent) else { return Refuse };
+        let Some(saved) = terminal.chat_command() else { return Refuse };
+        let current = self.assistant_launch_line(&entry, &one.talks);
+        let Some(mut line) = assistant_return_line(saved, &current, session) else { return Refuse };
+        // Apply the bot's ceiling last so a former grant cannot override a new denial.
+        crate::agents::cap_restored_tools(saved, &mut line, self.tools_for_line(Some(&folder), saved));
+        let Some(line) = super::assistant_toolbox::access::launch(one.id.as_str(), line) else { return Refuse };
+        Assistant { line, folder, session: session.to_owned() }
+    }
+
+    fn unbound_launch(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).session().is_none())
+            && self.tie_of_pane(id, &self.assistants.store.read(), cx).is_some()
+    }
+
+    /// Starting over is a separate choice. A refused write must leave the
+    /// original tie and pane intact instead of opening a plain vendor tab.
+    pub(super) fn may_begin_after_loss(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
+        if self.assistant_waits_for_tie(id) {
+            return self.unbound_launch(id, cx);
+        }
+        match self.thread_return(id, None, cx) {
+            ThreadReturn::Ordinary => return true,
+            ThreadReturn::Assistant { .. } => {
+                self.assistant_thread_left(id, cx);
+                return self.assistant_waits_for_tie(id);
+            }
+            ThreadReturn::Refuse => {}
+        }
+        self.say_here(tr!("Check the assistant's agent and Project, then try again.").to_string(), true, cx);
+        false
+    }
+
+    pub(super) fn resume_assistant_here(&mut self, id: PaneId, asked: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // A first launch can fail before the adapter names any session.
+        // Retry only that pending launch. An uncommitted id must never be
+        // treated as a request to create another conversation.
+        if self.assistant_waits_for_tie(id) {
+            let Some(pane) = self.panes.get(&id) else { return true };
+            let terminal = pane.terminal.clone();
+            if let Some(words) = terminal.read(cx).resume_refusal() {
+                terminal.update(cx, |terminal, cx| terminal.note(words, cx));
+            } else if asked.is_none() && self.unbound_launch(id, cx) {
+                self.begin_resume(id, None, None, window, cx, |this, window, cx| {
+                    this.new_chat_in_place(id, window, cx)
+                });
+            } else {
+                self.say_here(tr!("Wait until the assistant is idle and try again.").to_string(), true, cx);
+            }
+            return true;
+        }
+        let target = self.thread_return(id, asked, cx);
+        if matches!(target, ThreadReturn::Ordinary) { return false }
+        let Some(pane) = self.panes.get(&id) else { return true };
+        let terminal = pane.terminal.clone();
+        if let Some(words) = terminal.read(cx).resume_refusal() {
+            terminal.update(cx, |terminal, cx| terminal.note(words, cx));
+            return true;
+        }
+        let ThreadReturn::Assistant { line, folder, session } = target else {
+            self.say_here(tr!("Check the assistant's agent and Project, then try again.").to_string(), true, cx);
+            return true;
+        };
+        // Resume-only adapters need local rows. A load replaces the preview.
+        // Never feed the transcript or the interrupted turn to the composer.
+        let Some(log) = terminal.read(cx).chat() else { return true };
+        let rows = terminal.read(cx).return_history.as_ref()
+            .filter(|(expected, _)| expected == &session)
+            .map_or_else(|| return_words(&log.items), |(_, rows)| rows.clone());
+        let died = crate::chat_ui::continue_where::died_in_a_turn(log);
+        let new = self.begin_resume(id, Some(&session), Some(&session), window, cx, |this, window, cx| {
+            this.replace_pane(id, format!("{line}\r"), Some(folder), Some(session.clone()), window, cx)
+        });
+        if let Some(pane) = new.and_then(|new| self.panes.get(&new)) {
+            pane.terminal.update(cx, |terminal, _| {
+                terminal.return_history = Some((session, rows));
+                terminal.continue_offer = died;
+            });
+        }
+        true
+    }
+
     /// The folder that a Thread begun again in the place of the one in the pane `id` is started in (`Resume Thread`, `Try again`, `Continue in a copy`): the folder the Thread
     /// worked in, as its agent said it (`ChatLog::folder`), and else the one the pane's shell was last seen in. The shell's is where the pane's program stood, and a pane whose
     /// folder is gone stands where the server is (`pty::spawn` leaves a folder that is no directory out), which is no place for an agent to look for its session: the request
@@ -773,7 +936,11 @@ pub(crate) fn session_exists_on_disk(product: Product, session: &str) -> bool {
 /// not there for it, and one that lies with the account of its project is, whichever account is in use. A screen runs in the person's own shell, where no account is put, and is looked for as ever.
 pub(crate) fn session_exists_for(saved: &SavedAgent, folder: Option<&Path>, product: Product, session: &str) -> bool {
     if saved.chat {
-        session_exists_in(|| crate::sessions::Homes::here_kept_for(folder), product, session)
+        // An interrupted turn may have reached the adapter before its
+        // local index. Ask for the recorded session and let the adapter
+        // report a failure through the existing recovery card.
+        crate::sessions::interrupted_return(saved, product, session)
+            || session_exists_in(|| crate::sessions::Homes::here_kept_for(folder), product, session)
     } else {
         session_exists_on_disk(product, session)
     }
@@ -967,7 +1134,7 @@ impl Workspace {
                 page: pane.page,
                 // A turn that runs is cut by a restart, and so is one that the offer to go on still stands for (a restart cut it, and nobody has answered): the Thread that
                 // comes back says so (`chat_ui::continue_where`).
-                in_turn: chat.working.is_some() || terminal.continue_offer,
+                in_turn: chat.working.is_some() || terminal.continue_offer || terminal.interrupted_return(),
                 spoken: thread_spoken(chat),
                 ..SavedAgent::default()
             });

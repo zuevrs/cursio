@@ -13,6 +13,7 @@
 //! start waits for the Thread to say its conversation; the window never waits on a worker and a worker never touches the window: they talk through `Bridge`.
 
 use super::*;
+use crate::assistant_memory::context::topics;
 use crate::agents_health::Health;
 use crate::catalogue;
 use crate::chat;
@@ -327,26 +328,35 @@ fn with_starter<T>(stores: &Stores, run: &str, doors: &dyn Doors, starter: &dyn 
 
 /// What `keeper` offers `owner` to hand over with a task in `project`, as a hand-off reads it (`recall::pick`: on one line, a secret taken out of its words). They are that assistant's own in that
 /// Project and no other's: the keeper is asked for them by name, whoever else the Project has. Why none can be offered is the answer where the keeper cannot be read.
-fn offered_by(keeper: &dyn recall::Keeper, owner: &AssistantId, project: &ProjectId) -> Result<Vec<recall::Record>, recall::Unread> {
-    let ask = recall::Ask { project: Some(project.clone()), account: String::new(), thread: None };
-    let picked = recall::pick(keeper.read_of(owner, &ask), &ask, &BTreeSet::new());
-    match picked.unread() {
-        Some(unread) => Err(unread.clone()),
-        None => Ok(picked.rows().iter().map(|row| row.record.clone()).collect()),
-    }
+fn offered_by(keeper: &dyn recall::Keeper, owner: &AssistantId, project: &ProjectId) -> Result<topics::Offer, recall::Unread> {
+    topics::read(keeper, owner, project, || super::assistant_notes::delegation_topics(owner))
 }
 
 /// Whether what the task `id` carries of its assistant's decisions is what `keeper` offers that assistant now, in the Project that the preview was made for: each at the revision and with the words that
 /// were shown, and every rule that applies among them (`carry::hold`). A task that carries none, or whose words were let go of when its Thread began, is held to nothing. The answer, where it is not, is
 /// the notes that are still as they were. The records are read from the yes that holds the preview, so that it is the same check wherever it is asked.
 fn decisions_hold(grants: &Grants, keeper: &dyn recall::Keeper, id: &OperationId, attempt: Option<&str>) -> Result<(), BTreeSet<String>> {
+    checked_memory(grants, keeper, id, attempt).map(|_| ())
+}
+
+// A worker can take time to become ready. Keep only the decisions in its
+// approved preview, because the grant releases those words after startup.
+struct PendingMemory {
+    owner: AssistantId,
+    project: ProjectId,
+    carried: Vec<Carried>,
+}
+
+fn checked_memory(grants: &Grants, keeper: &dyn recall::Keeper, id: &OperationId, attempt: Option<&str>)
+    -> Result<Option<PendingMemory>, BTreeSet<String>>
+{
     let (owner, project, carried) = {
         let book = grants.read();
         // Historical tasks may have released the brief. At dispatch only the
         // live grant for this exact start can establish that no notes go along.
         let preview = book.of_operation(id).and_then(|grant| grant.shown.as_ref().map(|preview| (grant, preview)));
         let Some((grant, preview)) = preview else {
-            return if attempt.is_some() { Err(BTreeSet::new()) } else { Ok(()) };
+            return if attempt.is_some() { Err(BTreeSet::new()) } else { Ok(None) };
         };
         if let Some(expected) = attempt {
             if !matches!(&grant.state, GrantState::Starting { key, .. } if key == expected)
@@ -356,11 +366,12 @@ fn decisions_hold(grants: &Grants, keeper: &dyn recall::Keeper, id: &OperationId
             }
         }
         if preview.decisions().is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         (grant.owner.clone(), grant.project.clone(), preview.decisions().to_vec())
     };
-    carry::hold(&carried, &offered_by(keeper, &owner, &project))
+    carry::hold(&carried, &offered_by(keeper, &owner, &project).map(|offer| offer.rows))?;
+    Ok(Some(PendingMemory { owner, project, carried }))
 }
 
 /// The words that a refusal for a decision that is not what was shown comes with.
@@ -899,7 +910,8 @@ impl Workspace {
             preview.access() != Access::Edit || crate::vendors::by_key(agent).is_none_or(|card| card.spec().acp_quirks.task_edit_alias(mode.id).is_none())
         }).map(|mode| mode.name.to_string());
         let notice = extra.and_then(|extra| extra.notice.clone()).or(note.map(|note| tr_f!("The last try came to nothing: {why}", why = note)));
-        let notes = self.delegate_notes_of(grant, preview);
+        let (notes, topics, problem) = self.delegate_notes_of(grant, preview);
+        let notice = notice.or(problem);
         Some(DelegateOffer {
             key: extra.map_or_else(|| op.clone(), |extra| extra.key.clone()),
             op,
@@ -916,6 +928,7 @@ impl Workspace {
             pieces,
             personality,
             notes,
+            topics,
             left_out: preview.omitted().iter().map(|one| (one.what.clone(), one.why.words())).collect(),
             notice,
             spoken: extra.is_some_and(|extra| extra.spoken),
@@ -1093,7 +1106,7 @@ impl Workspace {
     }
 
     /// The decisions that `owner` may offer to hand over with a task in `project`, as the keeper says now (`offered_by`).
-    fn delegate_offered(&self, owner: &AssistantId, project: &ProjectId) -> Result<Vec<recall::Record>, recall::Unread> {
+    fn delegate_offered(&self, owner: &AssistantId, project: &ProjectId) -> Result<topics::Offer, recall::Unread> {
         offered_by(&*self.assistants.keeper, owner, project)
     }
 
@@ -1103,13 +1116,15 @@ impl Workspace {
         if choice.is_none() {
             return Vec::new();
         }
-        self.delegate_offered(owner, project).map(|offered| carry::carried(&offered, project, choice)).unwrap_or_default()
+        self.delegate_offered(owner, project).map(|offered| carry::carried(&offered.rows, project, choice)).unwrap_or_default()
     }
 
     /// The decisions as the card lists them: what the preview carries, which is what would be sent, and what could go along and does not, as the keeper offers it now.
-    fn delegate_notes_of(&self, grant: &Grant, preview: &Preview) -> Vec<DelegateNote> {
-        let offered = self.delegate_offered(&grant.owner, &grant.project).unwrap_or_default();
-        carry::notes_of(preview.decisions(), &offered)
+    fn delegate_notes_of(&self, grant: &Grant, preview: &Preview) -> (Vec<DelegateNote>, Vec<topics::Topic>, Option<String>) {
+        match self.delegate_offered(&grant.owner, &grant.project) {
+            Ok(offer) => (carry::notes_of(preview.decisions(), &offer.rows), offer.topics, None),
+            Err(unread) => (carry::notes_of(preview.decisions(), &[]), Vec::new(), Some(unread.why)),
+        }
     }
 
     /// A press on the card of the Thread in `pane`.
@@ -1118,6 +1133,7 @@ impl Workspace {
         let Some(here) = self.delegate_look(cx).by_pane.remove(&pane) else { return };
         let current = match &act {
             DelegateAct::Approve { op, .. } | DelegateAct::Decline { op, .. } => here.offers.iter().any(|offer| &offer.op == op),
+            DelegateAct::Topic { op, .. } => here.offers.iter().any(|offer| &offer.op == op),
             DelegateAct::Choose { key, .. } | DelegateAct::Note { key, .. } => here.offers.iter().any(|offer| &offer.key == key),
             DelegateAct::Keep { grant } => here.keep.as_ref().is_some_and(|keep| &keep.grant == grant),
             DelegateAct::Revoke { rule } => here.rules.iter().any(|one| &one.id == rule),
@@ -1131,6 +1147,7 @@ impl Workspace {
             DelegateAct::Choose { key, piece, out } => self.delegate_choose(&key, &piece, out, cx),
             DelegateAct::Keep { grant } => self.delegate_keep(&grant, cx),
             DelegateAct::Revoke { rule } => self.delegate_revoke(&rule, cx),
+            DelegateAct::Topic { op, snapshot, add } => self.delegate_topic(&op, &snapshot, add, cx),
             DelegateAct::Note { key, id, revision, add } => self.delegate_note(&key, &id, revision, add, cx),
         }
     }
@@ -1349,6 +1366,7 @@ impl Workspace {
                 return;
             }
         };
+        let offered = offered.rows;
         let Some(record) = offered.iter().find(|record| record.id == id) else {
             // A vanished offer cannot authorize a change to the selected set.
             // A removed row was verified against this operation's preview above.
@@ -1368,13 +1386,54 @@ impl Workspace {
         if add {
             extra.choice.apply(&project, record.kind == recall::Kind::Constraint, &record.id, record.revision, true);
         }
-        let goes = carry::carried(&offered, &project, &extra.choice);
+        self.delegate_memory_preview(&op, extra, &project, &offered, add, cx);
+    }
+
+    fn delegate_topic(&mut self, op: &str, snapshot: &str, add: bool, cx: &mut Context<Self>) {
+        let Ok(operation) = OperationId::try_from(op.to_string()) else { return };
+        let Some(mut extra) = self.delegate.extras.get(op).cloned().or_else(|| self.delegate_extra_from_records(op)) else { return };
+        let (owner, project, shown) = {
+            let grants = self.delegate.stores.grants.read();
+            let Some(grant) = grants.live_of(&operation).filter(|grant| matches!(grant.state, GrantState::Offered | GrantState::Given)) else { return };
+            let Some(preview) = grant.shown.as_ref().filter(|preview| preview.intact()) else { return };
+            (grant.owner.clone(), grant.project.clone(), preview.decisions().to_vec())
+        };
+        if extra.owner != owner {
+            return;
+        }
+        let offered = match self.delegate_offered(&owner, &project) {
+            Ok(offer) => offer,
+            Err(unread) => {
+                self.say_here(tr_f!("Nothing is handed over: {why}", why = unread.why), true, cx);
+                return;
+            }
+        };
+        let Some(topic) = offered.topics.iter().find(|topic| topic.key == snapshot) else {
+            self.say_here(tr!("The topic changed. Review its decisions and try again.").to_string(), true, cx);
+            self.delegate.forget();
+            cx.notify();
+            return;
+        };
+        // Reconstruct from the actual preview, even across a window restart.
+        extra.choice = carry::choice_of(&project, &shown);
+        for (id, revision) in &topic.members {
+            if add {
+                extra.choice.apply(&project, false, id, *revision, true);
+            } else if !extra.choice.leave_out(&project, &shown, id, *revision) {
+                return;
+            }
+        }
+        self.delegate_memory_preview(op, extra, &project, &offered.rows, add, cx);
+    }
+
+    fn delegate_memory_preview(&mut self, op: &str, extra: Extra, project: &ProjectId, offered: &[recall::Record], add: bool, cx: &mut Context<Self>) {
+        let goes = carry::carried(offered, project, &extra.choice);
         let used = extra.statement.len() + extra.items.iter().filter(|item| !item.out).map(|item| item.text.len() + item.label.len() + 64).sum::<usize>();
         if add && !carry::fits(used, &goes) {
             self.say_here(tr!("That does not fit in the brief with the rest of the task: leave something out first").to_string(), true, cx);
             return;
         }
-        self.delegate_again(&op, extra, None, cx);
+        self.delegate_again(op, extra, None, cx);
         cx.notify();
     }
 
@@ -1551,11 +1610,12 @@ impl Workspace {
             let _ = back.send(Err(Failed::Unknown(tr!("This start is being made already").to_string())));
             return;
         }
-        let Some((owner, approved)) = self.delegate.stores.tasks.read().get(&job.id).filter(|task| {
+        let Some((owner, approved, digest, made)) = self.delegate.stores.tasks.read().get(&job.id).filter(|task| {
             task.phase == Phase::Waiting && task.has_start_claim() && task.child.is_none()
+                && crate::assistant_availability::current(task.owner.as_str(), task.made)
                 && executor::matches(&task.executor, &job.agent, job.model.as_deref())
                 && task.start.as_ref().is_some_and(|mark| mark.key == job.key && mark.run == self.delegate.run)
-        }).map(|task| (task.owner.clone(), task.executor.clone())) else {
+        }).map(|task| (task.owner.clone(), task.executor.clone(), task.digest.clone(), task.made)) else {
             let _ = back.send(Err(nothing(tr!("This task is unavailable").to_string())));
             return;
         };
@@ -1574,13 +1634,39 @@ impl Workspace {
                 return;
             }
         };
+        let Ok(memory) = checked_memory(&self.delegate.stores.grants, &*self.assistants.keeper, &job.id, Some(&job.key)) else {
+            let _ = back.send(Err(nothing(refused_words(&changed_decision()))));
+            return;
+        };
         let Some(pane) = self.start_thread_behind(Some(job.folder.clone()), &job.name, &entry, line, window, cx) else {
             let _ = back.send(Err(nothing(tr!("The Thread could not be opened").to_string())));
             return;
         };
         // Only delegate_note_started registers a helper. A refused launch leaves a diagnostic tab, not a second worker on retry.
-        let unsent = job.first_message.clone();
-        self.say_when_up(pane, job.first_message, unsent, window, cx);
+        if let Some(selected) = memory {
+            let (id, key) = (job.id.clone(), job.key.clone());
+            let check = move |this: &Self, native: Option<&str>| -> Result<(), String> {
+                let tasks = this.delegate.stores.tasks.read();
+                let Some(task) = tasks.get(&id).filter(|task| {
+                    crate::assistant_tasks::dispatch::awaiting_prompt(task, &digest, &key, &this.delegate.run, native)
+                        && task.owner == selected.owner && task.project == selected.project
+                        && crate::assistant_availability::current(task.owner.as_str(), task.made) && task.executor == approved
+                }) else { return Err(tr!("This task is unavailable").to_string()) };
+                this.recheck_executor(&task.owner, &approved)?;
+                let now = this.delegate_offered(&selected.owner, &selected.project).map(|offer| offer.rows);
+                carry::hold(&selected.carried, &now).map_err(|_| refused_words(&changed_decision()))
+            };
+            let unsent = tr!("The worker did not receive the brief. Review the task before trying again.").to_string();
+            self.say_when_up_or_give_back(pane, job.first_message, Vec::new(), unsent, false, check, window, cx);
+        } else {
+            // The bot may have been paused while its worker was starting.
+            let check = move |_: &Self, _: Option<&str>| {
+                crate::assistant_availability::current(owner.as_str(), made)
+                    .then_some(()).ok_or_else(|| tr!("This task is unavailable").to_string())
+            };
+            let unsent = job.first_message.clone();
+            self.say_when_up_or_give_back(pane, job.first_message, Vec::new(), unsent, false, check, window, cx);
+        }
         self.delegate.starting.push(Starting { id: job.id, key: job.key, agent: job.agent, pane, back, since: Instant::now() });
         self.delegate_watch(window, cx);
         cx.notify();

@@ -131,3 +131,56 @@ fn an_idle_thread_that_hears_nothing_but_heartbeats_tells_its_window_nothing_and
     arrive(cx, &terminal, &[Event::User { text: "hi".into(), queued: false, files: Vec::new() }, Event::Said { text: "ok".into(), fresh: true }, Event::Beat]);
     assert_eq!(told.get() - quiet, 1, "three events that came together are one drawing");
 }
+
+#[gpui_kit::test]
+fn an_interrupted_return_survives_the_shell_and_rejects_an_earlier_hook(cx: &mut TestAppContext) {
+    let (_session, terminal, _) = pane(87, cx);
+    let id = "topic_27";
+    cx.update(|cx| terminal.update(cx, |term, _| {
+        term.resumes("previous".into());
+        term.agent_says_session("screen");
+    }));
+    arrive(cx, &terminal, &[
+        Event::Hello { who: "worker".into(), cwd: "/root".into(), ready: false, session: Some(id.into()) },
+        Event::Hello { who: "worker".into(), cwd: "/root".into(), ready: true, session: Some(id.into()) },
+        Event::Resumed { loaded: true, told: 0 },
+        Event::User { text: "question".into(), queued: false, files: vec![] },
+        Event::Started,
+        Event::Said { text: "fragment".into(), fresh: true },
+    ]);
+    cx.update(|cx| terminal.update(cx, |term, cx| {
+        assert_eq!(term.session(), Some(id));
+        assert_eq!(term.resumed_from(), None);
+        assert!(term.chat_hearing.reconnected());
+        term.hears(&[Event::Over], cx);
+        term.process_is("cursio", cx);
+        term.process_is("zsh", cx);
+        assert!(term.chat().unwrap().over);
+        assert_eq!(term.session(), Some(id));
+        assert!(term.confirmed_return(id));
+        assert!(term.interrupted_return());
+        assert!(!term.confirmed_return("screen"));
+        assert!(!term.confirmed_return("previous"));
+    }));
+}
+
+#[gpui_kit::test]
+fn a_replacement_does_not_inherit_the_launch_or_a_hook(cx: &mut TestAppContext) {
+    let (_session, terminal, _) = pane(89, cx);
+    begin(cx, &terminal);
+    cx.update(|cx| terminal.update(cx, |term, cx| {
+        term.resumes("s1".into());
+        term.hears(&[Event::Resumed { loaded: false, told: 0 }], cx);
+        assert!(term.confirmed_return("s1"));
+        term.hears(&[Event::Reset], cx);
+        term.agent_says_session("s1");
+        assert_eq!(term.session(), None);
+        assert_eq!(term.thread_goes_back_to(), None);
+        term.hears(&[Event::Hello { who: "other".into(), cwd: "/new".into(), ready: true, session: Some("s2".into()) }], cx);
+        assert_eq!(term.session(), Some("s2"));
+        assert!(!term.confirmed_return("s2"));
+        assert_eq!(term.resumed_from(), None);
+        term.hears(&[Event::Hello { who: "other".into(), cwd: "/new".into(), ready: true, session: None }], cx);
+        assert_eq!(term.session(), None);
+    }));
+}

@@ -586,6 +586,40 @@ fn an_agent_that_is_asked_what_it_has_goes_back_to_its_session_as_it_did(cx: &mu
 }
 
 #[gpui_kit::test]
+fn interrupted_load_with_an_empty_local_index_reopens_the_confirmed_session(cx: &mut TestAppContext) {
+    let product = Product::Omp;
+    let dir = folder("interrupted-load");
+    let (root, session) = (dir.join("project"), session_of(product));
+    std::fs::create_dir_all(&root).unwrap();
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let (_guard, handle, workspace) = scene(cx, 697, product, &session, &root);
+    with(cx, handle, &workspace, |ws, _, cx| {
+        ws.panes[&697].terminal.update(cx, |term, cx| {
+            term.hears(&[
+                chat::Event::Resumed { loaded: true, told: 0 },
+                chat::Event::User { text: "read the changes".into(), queued: false, files: vec![] },
+                chat::Event::Started,
+                chat::Event::Said { text: "partial".into(), fresh: true },
+                chat::Event::Over,
+            ], cx);
+        });
+        thread_ended(ws, 697, &root, cx);
+        let record = ws.saved_agent_for(697, cx).unwrap();
+        assert_eq!(record.session.as_deref(), Some(session.as_str()));
+        assert!(record.in_turn && record.spoken);
+    });
+    popover_kit::click(cx, handle, "chat-ended", "chat-ended-resume");
+    let new = focused(cx, &workspace);
+    assert_ne!(new, 697);
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert!(goes_back_to(&command_of(ws, new, cx), &session));
+        assert!(!ws.panes[&new].terminal.read(cx).began_anew());
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
 fn the_band_of_a_thread_that_ended_with_nothing_written_is_not_ended_for_a_shell_that_has_something_else_to_do(cx: &mut TestAppContext) {
     // `Resume Thread` begins a new Thread in the place, and the place is a shell: where that shell is busy, nothing of it is touched, as for
     // any resume, and the Thread says so in one line.

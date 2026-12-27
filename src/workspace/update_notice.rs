@@ -581,6 +581,7 @@ pub(super) struct Notice {
     pub(super) reread: Option<Task<()>>,
     /// A command ended or the person requested another look while the current one was still reading files.
     pub(super) reread_pending: bool,
+    pub(super) refresh_offers: bool,
     /// When the window left the front, while it is away: the versions are read again when it comes back after a minute (`update_reread.rs`).
     pub(super) left_at: Option<Instant>,
 }
@@ -633,6 +634,7 @@ impl Default for Notice {
             retry: None,
             reread: None,
             reread_pending: false,
+            refresh_offers: false,
             left_at: None,
         }
     }
@@ -758,6 +760,7 @@ impl Notice {
         self.retry = None;
         self.reread = None;
         self.reread_pending = false;
+        self.refresh_offers = false;
         self.follows.clear();
         self.runs.clear();
         self.batch = None;

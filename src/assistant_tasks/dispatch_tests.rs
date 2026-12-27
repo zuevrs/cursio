@@ -110,6 +110,32 @@ fn a_task_is_started_through_the_starter_with_its_brief_and_the_key_of_the_try()
 }
 
 #[test]
+fn a_delayed_message_belongs_only_to_the_live_attempt_and_its_own_worker() {
+    use super::dispatch::awaiting_prompt;
+    let rig = Rig::new("deferred-brief");
+    rig.agents.script([Reply::Nothing("busy")]);
+    let id = rig.waiting("review");
+    let digest = rig.op(&id).digest;
+    assert!(matches!(rig.dispatcher("first").dispatch(&id, &rig.here()), Err(Refused::NotStarted(_))));
+    assert!(!awaiting_prompt(&rig.op(&id), &digest, &id.key(1), "first", None));
+    rig.dispatcher("next").dispatch(&id, &rig.here()).unwrap();
+    let mut op = rig.op(&id);
+    let native = op.child.as_ref().unwrap().native.clone();
+    let permits = |task: &super::record::Operation, attempt, child| {
+        awaiting_prompt(task, &digest, &id.key(attempt), "next", child)
+    };
+    assert!(permits(&op, op.attempt, Some(native.as_str())));
+    assert!(!permits(&op, op.attempt, None));
+    assert!(!permits(&op, op.attempt, Some("other")));
+    assert!(!permits(&op, op.attempt - 1, Some(native.as_str())));
+    op.round += 1;
+    assert!(!permits(&op, op.attempt, Some(native.as_str())));
+    op.round = 0;
+    op.phase = Phase::Interrupted;
+    assert!(!permits(&op, op.attempt, Some(native.as_str())));
+}
+
+#[test]
 fn a_second_press_on_a_started_task_answers_with_the_same_thread() {
     let rig = Rig::new("second-press");
     let id = rig.waiting("press-1");

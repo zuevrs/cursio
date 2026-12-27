@@ -298,3 +298,27 @@ fn a_replaced_launcher_discards_the_pending_read_and_can_be_read_again() {
     });
     assert_eq!(apply(record, &retry).agents[0].installed, "2.1.100");
 }
+
+#[test]
+fn an_unchanged_launcher_can_recover_an_offer_without_losing_a_failed_read() {
+    let dir = folder("stable-launcher");
+    let program = dir.join("claude");
+    stage::executable(&program, "#!/bin/sh\nexit 1\n");
+    let mut record = kept("2.7.3", "2.8.0", Some(&program));
+    record.stick("claude", "2.8.0");
+    let scan = |saved: &Record, result: Result<String, String>| {
+        let mut snapshot = saved.clone();
+        snapshot.recheck_offers();
+        let found = reread_by(&snapshot, std::slice::from_ref(&dir), &[], Duration::ZERO, |_, path| {
+            assert_eq!(path, program);
+            result.clone()
+        });
+        apply(saved.clone(), &found)
+    };
+    assert_eq!(scan(&record, Err("denied".into())), record);
+    let partial = scan(&record, Ok("2.7.5".into()));
+    assert_eq!(offers(&partial), 1);
+    let current = scan(&partial, Ok("2.8.0".into()));
+    assert_eq!(offers(&current), 0);
+    assert_eq!(scan(&current, Ok("2.7.3".into())), current);
+}

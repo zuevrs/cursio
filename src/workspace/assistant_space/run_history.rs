@@ -97,12 +97,16 @@ pub(in crate::workspace) fn journal(book: &Book, tasks: &[Operation], people: &S
     // A caller can outlive its binding. Missing ties keep the receipt
     // readable, but a conflicting surviving claim must hide the whole row.
     let caller_allowed = |caller: &Caller| {
+        let source = super::task_route::Origin {
+            scope: page, agent: &caller.agent, binding: caller.binding.as_ref().map(|id| id.as_str()), thread: Some(&caller.thread),
+        };
         caller.host.is_empty() && people.all().iter().all(|one| one.bindings.iter().all(|binding| {
-            let named = Some(&binding.id) == caller.binding.as_ref();
-            let thread = !caller.thread.is_empty() && binding.conversation.as_deref() == Some(caller.thread.as_str());
-            (!named && !thread) || (&one.id == owner && &binding.project == project
-                && binding.who.host.is_empty() && binding.who.account.is_empty() && binding.who.agent == caller.agent
-                && (!named || binding.conversation.as_deref() == Some(caller.thread.as_str())))
+            let scope = super::task_route::Scope {
+                owner: one.id.as_str(), project: binding.project.as_str(), host: &binding.who.host, account: &binding.who.account,
+            };
+            source.compatible(super::task_route::Origin {
+                scope, agent: &binding.who.agent, binding: Some(binding.id.as_str()), thread: binding.conversation.as_deref(),
+            })
         }))
     };
     let belongs = |task: &Operation| {

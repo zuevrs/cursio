@@ -1,0 +1,126 @@
+use super::*;
+use crate::gitops::return_edits::Target;
+use std::fs;
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let mut command = std::process::Command::new(crate::disk::git().unwrap());
+    crate::testkit::git::hermetic(&mut command);
+    let output = command.current_dir(dir).args(args).output().unwrap();
+    assert!(output.status.success(), "{args:?} {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+}
+
+struct Pair {
+    _scratch: crate::testkit::scratch::Scratch,
+    project: PathBuf,
+    worker: PathBuf,
+    base: String,
+}
+
+impl Pair {
+    fn new() -> Self {
+        let scratch = crate::testkit::scratch::Scratch::new("checkout-delivery");
+        let root = scratch.create().canonicalize().unwrap();
+        let project = root.join("source");
+        fs::create_dir(&project).unwrap();
+        git(&project, &["init", "-qb", "main"]);
+        for name in ["draft", "discard", "local", "edit"] {
+            fs::write(project.join(name), name).unwrap();
+        }
+        git(&project, &["add", "."]);
+        git(&project, &["-c", "user.name=Test", "-c", "user.email=t@example.invalid", "commit", "--no-gpg-sign", "-qm", "base"]);
+        let base = git(&project, &["rev-parse", "HEAD"]);
+        git(&project, &["worktree", "add", "-qb", "task", "../worker"]);
+        let worker = root.join("worker");
+        Self { _scratch: scratch, project, worker, base }
+    }
+
+    fn current(&self) -> bool {
+        scoped(&self.project, &self.worker, &self.worker, "task", &self.base, false)
+    }
+}
+
+#[test]
+fn missing_or_redirected_index_cannot_supply_review_evidence() {
+    let pair = Pair::new();
+    let admin = pointer(&pair.worker.join(".git")).unwrap();
+    let index = admin.join("index");
+    let saved = admin.join("saved");
+    assert!(pair.current());
+    fs::rename(&index, &saved).unwrap();
+    assert!(!pair.current());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(pair.project.join(".git/index"), &index).unwrap();
+        assert!(!pair.current());
+        fs::remove_file(&index).unwrap();
+    }
+    fs::rename(saved, index).unwrap();
+    assert!(pair.current());
+}
+
+#[test]
+fn a_late_checkout_change_rolls_back_only_our_writes_before_retry() {
+    let pair = Pair::new();
+    let project = &pair.project;
+    let worker = &pair.worker;
+    git(worker, &["mv", "draft", "published"]);
+    fs::remove_file(worker.join("discard")).unwrap();
+    fs::write(worker.join("added"), "extra").unwrap();
+    fs::write(worker.join("edit"), "revision").unwrap();
+    fs::write(project.join("local"), "my staging").unwrap();
+    git(project, &["add", "local"]);
+    fs::write(project.join("local"), "my buffer").unwrap();
+    let paths = ["published", "added", "edit", "discard", "draft"].map(String::from);
+    let target = Target { project, worker, branch: "main", base: &pair.base, paths: &paths };
+    let press = target.review().unwrap().fingerprint;
+    assert!(!target.apply(&press, || false));
+    assert!(!project.join("added").exists());
+    fs::write(project.join("edit"), "conflict").unwrap();
+    assert!(target.review().is_err());
+    assert!(!target.apply(&press, || pair.current()));
+    assert_eq!(fs::read(project.join("edit")).unwrap(), b"conflict");
+    fs::write(project.join("edit"), "edit").unwrap();
+    // A name outside the reviewed set does not affect the writer's
+    // fingerprint. The caller checks the full evidence at both boundaries.
+    let omitted = worker.join("unreviewed");
+    assert!(!target.apply(&press, || {
+        if project.join("added").exists() {
+            fs::write(&omitted, "later work").unwrap();
+        }
+        pair.current() && !omitted.exists()
+    }));
+    assert_eq!(fs::read(&omitted).unwrap(), b"later work");
+    assert!(!project.join("unreviewed").exists());
+    assert!(!project.join("added").exists());
+    assert_eq!(fs::read(project.join("edit")).unwrap(), b"edit");
+    fs::remove_file(omitted).unwrap();
+    // Simulate an editor save and a second assistant taking over the
+    // checkout at the final grant check, before backups are discarded.
+    assert!(!target.apply(&press, || {
+        if project.join("published").exists() {
+            assert!(!project.join("draft").exists());
+            assert!(!project.join("discard").exists());
+            fs::write(project.join("edit"), "concurrent").unwrap();
+            git(worker, &["switch", "-qc", "peer"]);
+        }
+        pair.current()
+    }));
+    assert_eq!(fs::read(project.join("edit")).unwrap(), b"concurrent");
+    assert_eq!(fs::read(project.join("draft")).unwrap(), b"draft");
+    assert_eq!(fs::read(project.join("discard")).unwrap(), b"discard");
+    assert!(!project.join("published").exists());
+    assert!(!project.join("added").exists());
+    fs::write(project.join("edit"), "edit").unwrap();
+    assert!(!target.apply(&press, || pair.current()));
+    git(worker, &["switch", "-q", "task"]);
+    let next = target.review().unwrap().fingerprint;
+    assert!(target.apply(&next, || pair.current()));
+    assert!(target.review().unwrap().present());
+    for name in paths.iter() {
+        assert_eq!(fs::read(project.join(name)).ok(), fs::read(worker.join(name)).ok());
+    }
+    assert_eq!(git(project, &["show", ":local"]), "my staging");
+    assert_eq!(fs::read(project.join("local")).unwrap(), b"my buffer");
+    assert_eq!(git(project, &["diff", "--cached", "--name-only"]), "local");
+}

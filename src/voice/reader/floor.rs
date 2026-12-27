@@ -30,6 +30,7 @@ pub(crate) enum Refused {
 struct Tracked {
     inner: Box<dyn Speaker>,
     live: Option<SpeechId>,
+    refusal: Option<NoVoice>,
 }
 
 impl Tracked {
@@ -43,6 +44,7 @@ impl Tracked {
     }
 
     fn silence(&mut self) {
+        self.refusal = None;
         if let Some(id) = self.live.take() {
             self.inner.stop(id);
         }
@@ -58,10 +60,15 @@ impl Speaker for Tracked {
     }
 
     fn prepare(&mut self) {
-        self.inner.prepare();
+        if self.refusal.is_none() {
+            self.inner.prepare();
+        }
     }
 
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
+        if let Some(reason) = &self.refusal {
+            return Err(reason.clone());
+        }
         let said = self.inner.speak(id, text, language);
         if said.is_ok() {
             self.live = Some(id);
@@ -128,25 +135,38 @@ impl Floor {
     /// lets go or another asks.
     pub(crate) fn claim(&mut self) -> Result<Ticket, Refused> {
         let ticket = self.claim_clean()?;
-        #[cfg(target_os = "macos")]
         if let (Some(choice), Some(voice)) = (&self.selection, &mut self.voice) {
-            choice.apply_model(voice);
+            voice.refusal = choice.validate().err();
+            #[cfg(target_os = "macos")]
+            if voice.refusal.is_none() {
+                choice.apply_model(voice);
+            }
         }
         self.usage = Use::Passage;
         Ok(ticket)
     }
 
-    /// A preview brings its own unsaved choice. Start with a clean driver.
-    pub(crate) fn claim_clean(&mut self) -> Result<Ticket, Refused> {
+    /// A device scan must not preempt another window. Any later request
+    /// or call invalidates the scan, even if it ended before the scan did.
+    pub(crate) fn request_preview(&mut self) -> Result<Ticket, Refused> {
         if self.call > 0 {
             return Err(Refused::Call);
         }
+        self.given += 1;
+        Ok(Ticket(self.given))
+    }
+
+    pub(crate) fn latest(&self, ticket: Ticket) -> bool {
+        self.call == 0 && self.given == ticket.0
+    }
+
+    /// A preview brings its own unsaved choice. Start with a clean driver.
+    pub(crate) fn claim_clean(&mut self) -> Result<Ticket, Refused> {
+        let ticket = self.request_preview()?;
         let make = self.make;
-        let voice = self.voice.get_or_insert_with(|| Tracked { inner: make(), live: None });
+        let voice = self.voice.get_or_insert_with(|| Tracked { inner: make(), live: None, refusal: None });
         voice.silence();
         self.usage = Use::Preview;
-        self.given += 1;
-        let ticket = Ticket(self.given);
         self.holder = Some(ticket);
         Ok(ticket)
     }
@@ -215,6 +235,7 @@ impl Floor {
 
     /// A spoken conversation has begun: a reading that is going is silenced, and none begins until it is over.
     pub(crate) fn call_begins(&mut self) {
+        self.given += 1;
         self.call += 1;
         if self.call == 1
             && let Some(ticket) = self.holder
@@ -243,7 +264,7 @@ impl Floor {
     #[cfg(test)]
     pub(crate) fn use_voice(&mut self, voice: Box<dyn Speaker>) {
         *self = Floor::new(output::system);
-        self.voice = Some(Tracked { inner: voice, live: None });
+        self.voice = Some(Tracked { inner: voice, live: None, refusal: None });
     }
 }
 
@@ -259,6 +280,7 @@ pub(crate) fn configure(config: &crate::config::VoiceConfig) {
         let revoked = floor.service_enabled && !config.speech_service_enabled;
         floor.service_enabled = config.speech_service_enabled;
         if revoked || floor.selection.as_ref() != Some(&next) {
+            floor.given += 1;
             if let Some(ticket) = floor.holder {
                 floor.release(ticket);
             }

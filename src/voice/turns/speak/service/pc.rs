@@ -6,6 +6,7 @@ use std::time::Instant;
 
 pub(in crate::voice::turns::speak) struct Pc {
     system: Box<dyn Speaker>,
+    refusal: Option<NoVoice>,
     source: Option<Source>,
     reply: Option<Reply>,
     installed: Option<SpeechId>,
@@ -13,7 +14,7 @@ pub(in crate::voice::turns::speak) struct Pc {
 
 impl Pc {
     pub(in crate::voice::turns::speak) fn new(system: Box<dyn Speaker>) -> Self {
-        Self { system, source: None, reply: None, installed: None }
+        Self { system, refusal: None, source: None, reply: None, installed: None }
     }
 
     fn interrupt(&mut self) {
@@ -34,7 +35,13 @@ impl Speaker for Pc {
 
     fn call_voice(&mut self, config: &crate::config::VoiceConfig) {
         let next = Source::selected(config);
-        if self.source != next {
+        let refusal = if next.is_none() {
+            crate::voice::sample::selection_for(config, false).validate().err()
+        } else {
+            None
+        };
+        if self.source != next || self.refusal != refusal {
+            self.refusal = refusal;
             self.interrupt();
             self.source = next;
         }
@@ -44,13 +51,16 @@ impl Speaker for Pc {
         // Calls can reuse the same route. Stop even a queued request, then
         // discard any completion that won the race with stop.
         self.interrupt();
-        if self.source.is_none() {
+        if self.source.is_none() && self.refusal.is_none() {
             self.system.prepare();
         }
     }
 
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
         self.interrupt();
+        if let Some(why) = &self.refusal {
+            return Err(why.clone());
+        }
         if let Some(source) = self.source.clone() {
             let prefs = super::super::preferences();
             if prefs.anywhere { return Err(NoVoice::Unavailable); }

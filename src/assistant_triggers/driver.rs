@@ -20,6 +20,7 @@
 //! which claims this program is starting now. Everything else is in the file, so that a restart changes nothing.
 
 use super::book::Book;
+use crate::assistants::holder::Activation;
 use super::claim::{Advance, CHANGED_SINCE, Decision, Granted, Want};
 use super::door::{Barred, Door, Launched, Shot};
 use super::event::{self, GITHUB_AT_ONCE, GITHUB_MEMORY, Source};
@@ -291,8 +292,8 @@ impl<'a> Driver<'a> {
             return;
         }
         let assistant = one.assistant.as_str();
-        let Ok(active_since) = crate::assistant_availability::active_since(assistant) else { return };
-        let activation = active_since.map(serde_json::Value::from);
+        let Some(period) = Activation::read(assistant) else { return };
+        let activation = period.baseline().map(serde_json::Value::from);
         let rebase = one.other.get(FILE_ACTIVATION) != activation.as_ref();
         let mut cache = {
             let mut memory = self.lock();
@@ -315,8 +316,7 @@ impl<'a> Driver<'a> {
             }
         };
         // Do not attribute a scan spanning a pause to either active period.
-        let current = crate::assistant_availability::active_since(assistant);
-        if current != Ok(active_since) {
+        if !period.holds(assistant) {
             self.lock().mind(&one.id).complete(one.revision, now, false);
             return;
         }
@@ -365,7 +365,7 @@ impl<'a> Driver<'a> {
         if baseline.is_none() || (news && absorb) {
             self.write(out, |book| {
                 // A slow scan can finish after a pause, a new glob or another claim.
-                if book.get(&one.id) == Some(one) {
+                if book.get(&one.id) == Some(one) && period.holds(assistant) {
                     book.set_baseline(&one.id, &fingerprint)?;
                     if rebase {
                         let at = book.slot(&one.id)?;
@@ -397,7 +397,7 @@ impl<'a> Driver<'a> {
             note: String::new(),
         };
         let line = format!("Files that match `{glob}` changed in this project.");
-        let woke = self.wake(one, want, Some(&line), now);
+        let woke = self.wake_batch(one, want, Some(&line), None, now, period);
         {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
@@ -439,7 +439,7 @@ impl<'a> Driver<'a> {
 
     fn blocked_watch(&self, one: &Trigger, barred: &Barred, offline: bool, now: i64, out: &mut Stepped) {
         let changed = self.write(out, |book| {
-            if book.get(&one.id) != Some(one) {
+            if book.get(&one.id) != Some(one) || crate::assistant_availability::paused(one.assistant.as_str()) {
                 return Ok(false);
             }
             let before = one.cursor.seq;
@@ -465,7 +465,8 @@ impl<'a> Driver<'a> {
         let mut out = Stepped::default();
         let book = self.triggers.read();
         for news in heard {
-            for one in book.all().iter().filter(|one| one.is_enabled() && !crate::assistant_availability::paused(one.assistant.as_str())) {
+            for one in book.all().iter().filter(|one| one.is_enabled()) {
+                let Some(period) = Activation::read(one.assistant.as_str()) else { continue };
                 let Ok(Source::Github(event)) = Source::parse(&one.when) else { continue };
                 if event != news.event || self.door.place(one).is_err() || !same_folder(&one.folder, &news.folder) {
                     continue;
@@ -491,7 +492,7 @@ impl<'a> Driver<'a> {
                             seen: one.revision,
                             note: String::new(),
                         };
-                        let woke = self.wake_batch(one, want, None, Some((event, numbers)), now);
+                        let woke = self.wake_batch(one, want, None, Some((event, numbers)), now, period);
                         out.woke.push((one.id.clone(), woke));
                     }
                 }
@@ -502,15 +503,15 @@ impl<'a> Driver<'a> {
 
     /// An event is a wake: what the trigger would run as is asked and compared with what it was switched on for, the place is claimed in the file, and only then is the run handed out.
     fn wake(&self, one: &Trigger, want: Want, line: Option<&str>, now: i64) -> Woke {
-        self.wake_batch(one, want, line, None, now)
+        let Some(period) = Activation::read(one.assistant.as_str()) else {
+            return Woke::Refused { n: None, barred: Barred::Trouble(tr!("This assistant is paused").to_string()) };
+        };
+        self.wake_batch(one, want, line, None, now, period)
     }
 
-    fn wake_batch(&self, one: &Trigger, mut want: Want, line: Option<&str>, batch: Option<(PrEvent, &[u64])>, now: i64) -> Woke {
+    fn wake_batch(&self, one: &Trigger, mut want: Want, line: Option<&str>, batch: Option<(PrEvent, &[u64])>, now: i64, period: Activation<'_>) -> Woke {
         if !want.cause.by_hand() && one.approved.is_none() {
             return self.refuse(one, &want, Barred::not_switched_on_for("approval"), now);
-        }
-        if let Err(why) = crate::assistant_availability::check(one.assistant.as_str()) {
-            return Woke::Refused { n: None, barred: Barred::Scope(why) };
         }
         // Leave the due moment unclaimed while a mount is offline. The normal
         // lateness window still applies when it comes back.
@@ -528,6 +529,9 @@ impl<'a> Driver<'a> {
         }
         want.active = self.active(one);
         let (decision, news) = match self.triggers.change(|book| {
+            if !period.holds(one.assistant.as_str()) || book.get(&want.trigger).is_none_or(|live| live.assistant != one.assistant) {
+                return Ok((Decision::Quiet(CHANGED_SINCE), None));
+            }
             // A check requested by hand must not follow a competing claim made during preflight.
             if (want.cause.by_hand() || matches!(want.cause, Cause::Files)) && book.get(&one.id) != Some(one) {
                 return Ok((Decision::Quiet(CHANGED_SINCE), None));
@@ -548,7 +552,7 @@ impl<'a> Driver<'a> {
             Err(fault) => return Woke::Trouble(one_line(&fault.to_string())),
         };
         match decision {
-            Decision::Go(granted) => self.start(one, &granted, &want.advance, news.as_deref().or(line), held_to, now),
+            Decision::Go(granted) => self.start(one, &granted, &want.advance, news.as_deref().or(line), held_to, now, period),
             Decision::Duplicate => Woke::Duplicate,
             Decision::Held(held) => Woke::Held(held),
             Decision::Quiet(why) => Woke::Quiet(why),
@@ -561,7 +565,7 @@ impl<'a> Driver<'a> {
     fn refuse(&self, observed: &Trigger, want: &Want, barred: Barred, now: i64) -> Woke {
         if !want.cause.by_hand() {
             let written = self.triggers.change(|book| {
-                if book.get(&want.trigger) != Some(observed) {
+                if book.get(&want.trigger) != Some(observed) || crate::assistant_availability::paused(observed.assistant.as_str()) {
                     return Ok(false);
                 }
                 book.barred(&want.trigger, want.cause.clone(), want.key.clone(), &want.advance, &barred, now).map(|()| true)
@@ -593,7 +597,7 @@ impl<'a> Driver<'a> {
     }
 
     /// Hands the run out, outside the file, and writes what came of it.
-    fn start(&self, one: &Trigger, granted: &Granted, advance: &Advance, line: Option<&str>, held_to: Option<&Stand>, now: i64) -> Woke {
+    fn start(&self, one: &Trigger, granted: &Granted, advance: &Advance, line: Option<&str>, held_to: Option<&Stand>, now: i64, period: Activation<'_>) -> Woke {
         let n = granted.n;
         let key = (one.id.clone(), n);
         let packet = packet_of(one, line);
@@ -601,13 +605,16 @@ impl<'a> Driver<'a> {
         let current = self.triggers.read();
         // Another window may already have recovered this claim while this
         // worker was suspended. Its decision is final even without a task.
-        if !current.receipt(&one.id, n).is_some_and(|line| line.stage == Stage::Claimed && line.task.is_none()) {
+        if !current.receipt(&one.id, n).is_some_and(|line| {
+            line.assistant == one.assistant && line.stage == Stage::Claimed && line.task.is_none()
+        }) || !current.get(&one.id).is_some_and(|live| live.assistant == one.assistant) {
             self.lock().launching.remove(&key);
             return Woke::Quiet(CHANGED_SINCE);
         }
         let launched = match self.unchanged(&current, one, held_to) {
             Some(barred) => Launched::Refused(barred),
-            None => self.door.launch(one, &Shot { run: n, packet: &packet, held_to }),
+            None if !period.holds(one.assistant.as_str()) => Launched::Refused(Barred::Trouble(CHANGED_SINCE.to_string())),
+            None => self.door.launch(one, &Shot { run: n, packet: &packet, held_to, period }),
         };
         let written = self.triggers.change(|book| book.land_claim(one, advance, n, &launched, now));
         self.lock().launching.remove(&key);

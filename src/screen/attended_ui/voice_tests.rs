@@ -537,3 +537,48 @@ fn lost_control_returns_to_preview_and_requires_a_new_grant() {
     assert!(!ui.can_reselect(THREAD, &voice_of(&ui).agent));
     assert_eq!(ui.finish_call_share(THREAD, 81), None);
 }
+
+#[test]
+fn a_new_look_retires_the_live_hint_even_when_the_old_picture_returns() {
+    let mut ui = going(notes());
+    let first = Rect::new(120.0, 130.0, 42.0, 28.0);
+    let revealed = Rect::new(280.0, 205.0, 64.0, 32.0);
+    ui.apply(Event::Seen(frame("initial", standing())));
+    ui.apply(point("initial", first));
+    ui.apply(Event::Listening(true));
+    ui.apply(Event::Seen(frame("expanded", standing())));
+    assert!(ui.live().unwrap().marking.is_none());
+    ui.apply(Event::Seen(frame("initial", standing())));
+    assert!(voice_of(&ui).ring.is_none());
+
+    // A point can also arrive before the picture it names.
+    ui.apply(point("expanded", revealed));
+    ui.apply(Event::Seen(frame("expanded", standing())));
+    assert_eq!(ui.live().unwrap().marking.as_ref().unwrap().rect, revealed);
+    assert!(voice_of(&ui).ring.is_some());
+    assert!(ui.voice("another-thread").is_none());
+    assert!(ui.live().unwrap().listening);
+    assert_eq!(voice_of(&ui).access, Reach::Look);
+    assert!(voice_of(&ui).done.is_none() && ui.live().unwrap().asking.is_none());
+}
+
+#[test]
+fn invalid_geometry_replaces_the_hint_and_a_fresh_visible_edge_recovers() {
+    let mut ui = going(notes());
+    let window = Rect::new(-320.0, -40.0, 320.0, 180.0);
+    let edge = Rect::new(-12.0, 0.0, 32.0, 24.0);
+    ui.apply(Event::Seen(frame("menu", Some(window))));
+    for bad in [
+        Rect::new(f64::NAN, 0.0, 20.0, 30.0),
+        Rect::new(-50.0, 0.0, f64::INFINITY, 22.0),
+        Rect::new(-10.0, 0.0, 0.0, 4.0),
+    ] {
+        ui.apply_at(point("menu", edge), Some(window));
+        assert_eq!(voice_of(&ui).ring.unwrap().place.w, 12.0 / window.w);
+        ui.apply_at(point("menu", bad), Some(window));
+        assert!(voice_of(&ui).ring.is_none() && ui.live().unwrap().marking.is_none());
+    }
+    ui.apply_at(point("menu", edge), Some(window));
+    ui.apply(Event::Moved(Rect::new(0.0, 0.0, 320.0, 180.0)));
+    assert!(voice_of(&ui).ring.is_none() && ui.live().unwrap().marking.is_none());
+}

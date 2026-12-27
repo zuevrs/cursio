@@ -30,13 +30,12 @@ impl Request {
 pub(crate) enum Status { Local, Spoken, Replied, Refused, Check, Approval, Window(Option<u8>) }
 
 impl Status {
-    pub(super) fn speech(self, ru: bool) -> &'static str {
+    pub(super) fn speech(self, ru: bool) -> String {
         match (self, ru) {
             (Self::Local | Self::Spoken, _) => unreachable!(),
-            (Self::Window(Some(1)), true) => "Нажатие подтверждено.",
-            (Self::Window(Some(1)), false) => "The button press was confirmed.",
-            (Self::Window(Some(n)), true) if n > 1 => "Все нажатия подтверждены.",
-            (Self::Window(Some(n)), false) if n > 1 => "All button presses were confirmed.",
+            (Self::Window(Some(n)), true) if n > 0 => return format!("Подтверждено нажатий: {n}."),
+            (Self::Window(Some(1)), false) => "Verified 1 button press.",
+            (Self::Window(Some(n)), false) if n > 1 => return format!("Verified {n} button presses."),
             (Self::Window(_), true) => "Не удалось подтвердить результат в выбранном окне.",
             (Self::Window(_), false) => "I could not verify the result in the selected window.",
             (Self::Replied, true) => "Агент ответил в треде.",
@@ -47,7 +46,7 @@ impl Status {
             (Self::Check, false) => "Check the result in the Thread.",
             (Self::Approval, true) => "Агент ждёт подтверждения на экране.",
             (Self::Approval, false) => "The agent needs your approval on screen.",
-        }
+        }.to_owned()
     }
 }
 
@@ -83,6 +82,13 @@ fn after_address(line: &str) -> &str {
     line
 }
 
+struct Pending {
+    reply: Receiver<Status>,
+    ru: bool,
+    cancelled: Arc<AtomicBool>,
+    window: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Dispatch {
     used: Vec<String>,
@@ -90,7 +96,8 @@ pub(super) struct Dispatch {
     pub(super) muted: Arc<AtomicBool>,
     pub(super) reading: bool,
     approval_reported: bool,
-    pending: Option<(Receiver<Status>, bool, Arc<AtomicBool>)>,
+    pending: Option<Pending>,
+    status_id: Option<u64>,
 }
 
 impl Dispatch {
@@ -122,29 +129,57 @@ impl Dispatch {
         self.used.push(key);
         let cancelled = Arc::new(AtomicBool::new(false));
         self.muted = Arc::new(AtomicBool::new(false));
-        let _ = send.try_send(Request {
+        let sent = send.try_send(Request {
             muted: self.muted.clone(),
             words: task.to_string(), answer, cancelled: cancelled.clone(), expires: Instant::now() + SECOND * 4,
         });
         self.approval_reported = false;
-        self.pending = Some((result, ru, cancelled));
+        self.pending = Some(Pending {
+            reply: result, ru, cancelled, window: window.is_some() && sent.is_ok(),
+        });
         true
     }
 
     pub(super) fn interrupt(&mut self) {
+        self.status_id = None;
         // Drop queued speech too. The UI may already have accepted the task.
-        if let Some((reply, _, cancelled)) = self.pending.take() {
-            cancelled.store(true, Ordering::Release);
-            drop(reply);
+        if let Some(pending) = self.pending.take() {
+            pending.cancelled.store(true, Ordering::Release);
             self.reading = false;
             self.muted.store(false, Ordering::Release);
         }
     }
 
-    pub(super) fn result(&mut self) -> Option<&'static str> {
-        let (reply, ru, _) = self.pending.as_ref()?;
-        let status = match reply.try_recv() {
+    // A rejected append is terminal for this announcement. Retrying speech
+    // can duplicate audio, and retrying the request can repeat a real action.
+    pub(super) fn sent(&mut self, id: u64) {
+        self.status_id = Some(id);
+    }
+
+    pub(super) fn rejected(&mut self, id: u64, waiting: &mut bool) -> bool {
+        if !*waiting || self.status_id != Some(id) { return false }
+        self.status_id = None;
+        *waiting = false;
+        true
+    }
+
+    // Leave the receipt on its original channel during remote speech. A
+    // barge-in can then discard it even after the executor has finished.
+    pub(super) fn ready_result(&mut self, quiet: bool) -> Option<String> {
+        if !quiet && self.pending.as_ref()?.window { return None }
+        self.result()
+    }
+
+    pub(super) fn result(&mut self) -> Option<String> {
+        let pending = self.pending.as_ref()?;
+        let status = match pending.reply.try_recv() {
+            // Only the window executor can attest to an effect. Losing its
+            // channel after enqueue says nothing about how many actions ran.
+            Ok(Status::Window(count)) if pending.window => Status::Window(count),
+            Ok(Status::Window(_)) => Status::Check,
+            Ok(Status::Replied | Status::Local | Status::Spoken) if pending.window => Status::Window(None),
             Ok(value) => value,
+            Err(mpsc::TryRecvError::Disconnected) if pending.window => Status::Window(None),
             // An approval or local playback proves the request reached the
             // Thread. A lost reader cannot tell us how that work ended.
             Err(mpsc::TryRecvError::Disconnected) if self.approval_reported || self.reading => Status::Check,
@@ -164,7 +199,7 @@ impl Dispatch {
             self.pending = None;
             return None;
         }
-        let say = status.speech(*ru);
+        let say = status.speech(pending.ru);
         if status != Status::Approval { self.pending = None; }
         Some(say)
     }
@@ -173,6 +208,9 @@ impl Dispatch {
 impl Drop for Dispatch {
     fn drop(&mut self) { self.interrupt(); }
 }
+
+#[cfg(test)]
+mod delivery;
 
 #[cfg(test)]
 mod tests {
