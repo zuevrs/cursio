@@ -765,7 +765,7 @@ impl Action {
                 _ => return Err(Refusal::bad(format!("key has 1 to {MOST_KEYS} keys"))),
             },
             _ => match map.get("lines").and_then(Value::as_i64) {
-                Some(lines) if lines != 0 && lines.abs() <= MOST_LINES => Action::Scroll(lines),
+                Some(lines) if lines != 0 && lines.unsigned_abs() <= MOST_LINES as u64 => Action::Scroll(lines),
                 _ => return Err(Refusal::bad(format!("scroll has lines, not 0, at most {MOST_LINES} either way"))),
             },
         })

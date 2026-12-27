@@ -98,11 +98,9 @@ fn edits_are_bound_to_the_approved_thread_and_live_reference() {
     assert_eq!(answer["ok"], true, "{answer}");
 }
 
-#[test]
-fn the_real_mac_link_uses_the_controller_lookup_and_only_accepts_the_same_receipt() {
+fn staged_link(stage: Arc<Stage>) -> impl Fn(&str, Option<&str>, Option<Value>, Option<Value>) -> Value {
     use crate::screen::attended::{self, Adapter as _, Authority, Caller, Host, LeaseFacts};
 
-    let stage = Arc::new(Stage::new());
     let picked = stage.pick(STAGE_WINDOW).unwrap();
     let target = Target::Window { window: picked.window.clone(), generation: picked.generation.clone() };
     stage.arm(Grant { thread: "local".into(), lease: "session".into(), target, acts: true, seconds: 180 }).unwrap();
@@ -111,7 +109,7 @@ fn the_real_mac_link_uses_the_controller_lookup_and_only_accepts_the_same_receip
         move |request: &Value| stage.call(request)
     });
     link.seat("local", "one");
-    let call = |op: &str, frame: Option<&str>, target: Option<Value>, action: Option<Value>| {
+    move |op: &str, frame: Option<&str>, target: Option<Value>, action: Option<Value>| {
         let lease = LeaseFacts {
             id: "session".into(), thread: "local".into(), window: picked.window.clone(), generation: picked.generation.clone(),
             frame: frame.map(str::to_owned), scope: attended::Scope::Window, authority: Authority::Do, left_ms: 1000, paused: false,
@@ -124,7 +122,12 @@ fn the_real_mac_link_uses_the_controller_lookup_and_only_accepts_the_same_receip
         }
         if let Some(action) = action { ask["action"] = action }
         link.handle(&ask)
-    };
+    }
+}
+
+#[test]
+fn the_real_mac_link_uses_the_controller_lookup_and_only_accepts_the_same_receipt() {
+    let call = staged_link(Arc::new(Stage::new()));
     let seen = call("preview", None, None, None);
     let frame = seen["frame"].as_str().unwrap();
     let found = call("preview", Some(frame), None, None);
@@ -173,4 +176,104 @@ fn consecutive_edits_replace_the_named_values_then_allow_a_separate_button() {
     assert_eq!(area.value.as_deref(), Some("ü\nひら"));
     assert_eq!(rig.act(json!({"ref":5}))["ok"], true);
     assert_eq!(rig.fixture.pressed.len(), 1);
+}
+
+fn scroll_request(rig: &Rig, frame: &str, lines: i64) -> Value {
+    rig.request("act", json!({
+        "frame": frame, "selector": {"ref": 3}, "action": {"kind":"scroll","lines":lines}
+    }))
+}
+
+#[test]
+fn scroll_is_scoped_to_the_approved_thread_area_and_current_look() {
+    let mut rig = Rig::armed(true);
+    *input(&mut rig.fixture) = node("AXScrollArea", "", (134., 144., 215., 80.));
+    let frame = rig.frame();
+    let valid = scroll_request(&rig, &frame, -2);
+    for lines in [json!(0), json!(i64::MIN), json!(3.5), json!("1"), json!(crate::screen::attended::MOST_LINES + 1)] {
+        let mut bad = valid.clone();
+        bad["action"]["lines"] = lines;
+        assert_eq!(rig.ask(bad)["ok"], false);
+    }
+    for (key, value) in [
+        ("thread", json!("different")), ("op", json!("replay")), ("scope", json!("display")),
+        ("selector", json!({"ref":5})), ("selector", json!({"role":"AXScrollArea","label":"x"})),
+        ("action", json!({"kind":"scroll","lines":1,"x":7})),
+    ] {
+        let mut bad = valid.clone();
+        bad[key] = value;
+        assert_eq!(rig.ask(bad)["ok"], false);
+    }
+    assert!(input(&mut rig.fixture).value.is_none());
+    let reply = rig.ask(valid.clone());
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["evidence"]["acted"]["verified"], true);
+    assert_eq!(reply["evidence"]["acted"]["lines"], -2);
+    assert_eq!(code(&rig.ask(valid)), "stale_frame");
+    let next = rig.frame();
+    let reverse = scroll_request(&rig, &next, 4);
+    assert_eq!(rig.ask(reverse)["ok"], true);
+    assert!(rig.fixture.pressed.is_empty());
+}
+
+#[test]
+fn scroll_rechecks_protection_and_forgets_an_uncertain_step() {
+    let mut rig = Rig::armed(true);
+    *input(&mut rig.fixture) = node("AXScrollArea", "Index", (130., 150., 188., 65.));
+    for secure in [None, Some(true)] {
+        let frame = rig.frame();
+        rig.fixture.while_the_path_is_walked = Some(Box::new(move |m| m.secure = secure));
+        let request = scroll_request(&rig, &frame, 3);
+        assert_eq!(rig.ask(request)["ok"], false);
+        assert!(input(&mut rig.fixture).value.is_none());
+        rig.fixture.secure = Some(false);
+    }
+    let frame = rig.frame();
+    rig.fixture.after_delivery = Some(Box::new(|m| input(m).focused = true));
+    let request = scroll_request(&rig, &frame, 3);
+    assert_eq!(code(&rig.ask(request.clone())), "unconfirmed");
+    input(&mut rig.fixture).focused = false;
+    assert_eq!(code(&rig.ask(request)), "stale_frame");
+    let next = rig.frame();
+    let request = scroll_request(&rig, &next, -1);
+    assert_eq!(rig.ask(request)["ok"], true);
+}
+
+#[test]
+fn scroll_through_the_mac_link_binds_the_reference_and_the_receipt() {
+    let stage = Arc::new(Stage::new());
+    *input(&mut stage.run().1) = node("AXScrollArea", "Results", (135., 145., 205., 90.));
+    let call = staged_link(stage.clone());
+    let seen = call("preview", None, None, None);
+    let frame = seen["frame"].as_str().unwrap();
+    let found = call("preview", Some(frame), None, None);
+    let target = found["evidence"]["target"].clone();
+    assert_eq!(target["ref"], "3");
+    let action = json!({"kind":"scroll","lines":-3});
+    let mut wrong = target.clone();
+    wrong["ref"] = json!("4");
+    assert_eq!(call("act", Some(frame), Some(wrong), Some(action.clone()))["ok"], false);
+    let done = call("act", Some(frame), Some(target.clone()), Some(action));
+    assert_eq!(done["ok"], true, "{done}");
+    assert_eq!(done["evidence"]["target"], target);
+    assert_eq!(done["evidence"]["verified"], true);
+    assert_eq!(input(&mut stage.run().1).value.as_deref(), Some("-3"));
+}
+
+#[test]
+fn a_sibling_window_or_password_taking_focus_during_the_walk_prevents_scroll() {
+    let changes: [Change; 3] = [
+        Box::new(|m| m.sibling_focused = true),
+        Box::new(|m| m.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children[2].focused = true),
+        Box::new(|m| m.front = None),
+    ];
+    for change in changes {
+        let mut rig = Rig::armed(true);
+        *input(&mut rig.fixture) = node("AXScrollArea", "Sections", (132., 150., 182., 72.));
+        let frame = rig.frame();
+        rig.fixture.while_the_path_is_walked = Some(change);
+        let request = scroll_request(&rig, &frame, -4);
+        assert_eq!(rig.ask(request)["ok"], false);
+        assert!(input(&mut rig.fixture).value.is_none());
+    }
 }

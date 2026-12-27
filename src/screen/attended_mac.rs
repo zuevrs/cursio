@@ -93,6 +93,7 @@ pub(crate) mod field;
 pub(crate) mod review;
 mod target;
 mod settle;
+pub(crate) mod scroll;
 
 // ---- the words of the door -------------------------------------------------------------------------------
 
@@ -169,6 +170,7 @@ enum Scope {
 enum Action {
     Press,
     SetValue(String),
+    Scroll(i64),
 }
 
 impl std::fmt::Debug for Action {
@@ -182,6 +184,7 @@ impl Action {
         match self {
             Self::Press => "press",
             Self::SetValue(_) => "set_value",
+            Self::Scroll(_) => "scroll",
         }
     }
 }
@@ -353,7 +356,7 @@ impl Refusal {
     fn words(&self) -> String {
         match self {
             Refusal::Sent(cause) => format!("The press was sent. Its effect is unknown. Do not repeat it. {}", cause.words()),
-            Refusal::Unconfirmed => "The field may have changed. Check the window before continuing.".into(),
+            Refusal::Unconfirmed => "The window may have changed. Check it before continuing.".into(),
             Refusal::BadRequest(what) => format!("the request is not understood: {what}"),
             Refusal::Version => format!("this speaks version {VERSION} of the request only"),
             Refusal::UnknownKey(key) => {
@@ -495,7 +498,13 @@ impl Request {
                     .ok_or_else(|| Refusal::BadRequest("invalid field value".into()))?;
                 Some(Action::SetValue(text.to_owned()))
             }
-            _ => return Err(Refusal::BadRequest("`action` must be press or a field replacement".into())),
+            Some(Value::Object(map)) if op == Op::Act && scope == Scope::Window
+                && map.len() == 2 && map.get("kind").and_then(Value::as_str) == Some("scroll") => {
+                let count = map.get("lines").and_then(Value::as_i64).and_then(scroll::lines)
+                    .ok_or_else(|| Refusal::BadRequest("invalid scroll distance".into()))?;
+                Some(Action::Scroll(count))
+            }
+            _ => return Err(Refusal::BadRequest("expected a press, field edit or scroll".into())),
         };
         let image = match object.get("image") {
             None | Some(Value::Bool(false)) => None,
@@ -520,6 +529,9 @@ impl Request {
         };
         if matches!(&request.action, Some(Action::SetValue(_))) && !matches!(&request.selector, Some(Selector::Ref(_))) {
             return Err(Refusal::BadRequest("a field edit needs the reference from the current look".into()));
+        }
+        if matches!(&request.action, Some(Action::Scroll(_))) && !matches!(&request.selector, Some(Selector::Ref(_))) {
+            return Err(Refusal::BadRequest("scroll needs a current element reference".into()));
         }
         if request.recipient.is_some() && request.scope != Scope::Display {
             return Err(Refusal::BadRequest("a recipient is named in a look at a screen".into()));
@@ -2984,6 +2996,10 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     match action {
         Action::Press if !node.can_press => return Err(Refusal::NoAction),
         Action::Press => {}
+        Action::Scroll(_) => {
+            if mac.secure_input() != Some(false) { return Err(Refusal::Secret) }
+            if !scroll::eligible(&seen.roots, &entry.path, node) { return Err(Refusal::NoAction) }
+        }
         Action::SetValue(text) => {
             if mac.secure_input() != Some(false) { return Err(Refusal::Secret) }
             if !field::eligible(&seen.roots, &entry.path) || node.value.is_none() || node.value.as_ref() == Some(text) {
@@ -3013,7 +3029,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     if !interlock.unchanged_since(epoch) {
         return Err(Refusal::Interrupted);
     }
-    let place = if matches!(action, Action::SetValue(_)) {
+    let place = if !matches!(action, Action::Press) {
         format!("[{}] {} (window {})", entry.index, entry.role, window.id)
     } else {
         format!("[{}] {} \"{}\" ({} window {})", entry.index, entry.role, entry.label, window.app, window.id)
@@ -3040,7 +3056,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     }
     let delivered: Result<Pressed, Refusal> = match action {
         Action::Press => mac.press(&window, &entry.path, &meant).map_err(Refusal::Platform),
-        Action::SetValue(text) => {
+        Action::SetValue(_) | Action::Scroll(_) => {
             let current = |boundary: &M| {
                 boundary.can_control() && boundary.can_watch() && boundary.watching() && boundary.secure_input() == Some(false)
                     && boundary.now_ms() < armed.ends_at
@@ -3055,13 +3071,22 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
                 }
                 let Ok(fresh) = look(&armed, boundary, &window, epoch) else { return false };
                 let Ok((again, live)) = find(&fresh, &Selector::Ref(entry.index)) else { return false };
-                fresh.displays == seen.displays && again.path == entry.path && field::eligible(&fresh.roots, &again.path)
-                    && field::matches(node, live, text)
+                let same = match action {
+                    Action::SetValue(text) => field::eligible(&fresh.roots, &again.path) && field::matches(node, live, text),
+                    Action::Scroll(_) => scroll::eligible(&fresh.roots, &again.path, node),
+                    Action::Press => false,
+                };
+                same && fresh.displays == seen.displays && again.path == entry.path
                     && scene(boundary).is_ok_and(|now| !has_a_twin(&window, &now.windows)
                         && ready(boundary, &interlock, &window, &fresh, again, &now).is_ok())
                     && still_the_window(&armed, boundary, &session.registry, &window).is_ok()
             };
-            match mac.replace_field(&window, &entry.path, node, text, &authorized, &current) {
+            let delivery = match action {
+                Action::SetValue(text) => mac.replace_field(&window, &entry.path, node, text, &authorized, &current),
+                Action::Scroll(lines) => mac.scroll(&window, &entry.path, node, *lines, &authorized, &current),
+                Action::Press => unreachable!(),
+            };
+            match delivery {
                 field::Delivery::Blocked => Ok(Pressed::Another),
                 field::Delivery::Verified => Ok(Pressed::Done),
                 field::Delivery::Unconfirmed => Err(Refusal::Unconfirmed),
@@ -3090,7 +3115,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
         None
     };
     if let Some(why) = stopped {
-        if matches!(action, Action::SetValue(_)) && !matches!(&delivered, Ok(Pressed::Another)) {
+        if !matches!(action, Action::Press) && !matches!(&delivered, Ok(Pressed::Another)) {
             return Err(Refusal::Unconfirmed);
         }
         return Err(if matches!(delivered, Ok(Pressed::Done)) { Refusal::Sent(Box::new(why)) } else { why });
@@ -3109,6 +3134,9 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
         evidence["window"] = json!(armed.window);
         evidence["generation"] = json!(armed.generation);
         evidence["acted"]["verified"] = json!(true);
+        if let Action::Scroll(lines) = action {
+            evidence["acted"]["lines"] = json!(lines);
+        }
     }
     Ok(done(None, evidence))
 }
@@ -3251,6 +3279,8 @@ trait Mac {
     /// Presses the element at the end of `path` in the window, but only if `meant` says that what is found there at that moment is the one
     /// that was looked at: a path says where to look, and nothing says that what stands at its end now is what stood there before.
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String>;
+    fn scroll(&mut self, window: &Window, path: &[usize], original: &AxNode, lines: i64,
+        authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery;
     fn replace_field(&mut self, window: &Window, path: &[usize], original: &AxNode, text: &str,
         authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery;
     /// Whether macOS has let this record the screen (Screen Recording). Asking for it is the host's, never this module's.
@@ -3361,6 +3391,10 @@ impl Mac for RealMac {
     }
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
         platform::press_element_if(window, path, &|found| platform::can_control() && meant(self, found))
+    }
+    fn scroll(&mut self, window: &Window, path: &[usize], original: &AxNode, lines: i64,
+        authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery {
+        super::tree::mac::field_ax::scroll_area(window, path, original, lines, &|after| authorized(self, after), &|| current(self))
     }
     fn replace_field(&mut self, window: &Window, path: &[usize], original: &AxNode, text: &str,
         authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery {
@@ -4175,6 +4209,33 @@ pub(crate) mod tests {
             self.trees_read.set(self.trees_read.get() + 1);
             self.read_ids.borrow_mut().push(window.id);
             self.trees.get(&window.id).cloned().ok_or_else(|| "no accessible windows".to_string())
+        }
+        fn scroll(&mut self, window: &Window, path: &[usize], original: &AxNode, lines: i64,
+            authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery {
+            if let Some(change) = self.while_the_path_is_walked.take() { change(self) }
+            let boundary = std::cell::RefCell::new(self);
+            scroll::run(lines, |after| {
+                let mac = boundary.borrow();
+                if !authorized(&**mac, after) || !current(&**mac) { return None }
+                let area = node_at(mac.trees.get(&window.id)?, path)?;
+                if !scroll::same_area(original, area) { return None }
+                let value = match &area.value { Some(v) => v.parse().ok()?, None => 0. };
+                Some((window.id, scroll::Position { min: -100., max: 100., value }))
+            }, |_, down| {
+                let mut mac = boundary.borrow_mut();
+                let mut children = mac.trees.get_mut(&window.id).unwrap();
+                for (depth, &index) in path.iter().enumerate() {
+                    let area = &mut children[index];
+                    if depth + 1 == path.len() {
+                        let before = area.value.as_ref().map_or(0, |v| v.parse::<i64>().unwrap());
+                        area.value = Some((before + if down { 1 } else { -1 }).to_string());
+                        break;
+                    }
+                    children = &mut area.children;
+                }
+                if let Some(change) = mac.after_delivery.take() { change(&mut **mac) }
+                !mac.reply_lost
+            })
         }
         fn replace_field(&mut self, window: &Window, path: &[usize], original: &AxNode, text: &str,
             authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery {
@@ -5202,6 +5263,10 @@ pub(crate) mod tests {
             }
             fn tree(&self, _: &Window, _: usize) -> Result<Vec<AxNode>, String> {
                 panic!("a fault in the platform")
+            }
+            fn scroll(&mut self, _: &Window, _: &[usize], _: &AxNode, _: i64,
+                _: &dyn Fn(&Self, bool) -> bool, _: &dyn Fn(&Self) -> bool) -> field::Delivery {
+                panic!("unexpected scroll")
             }
             fn replace_field(&mut self, _: &Window, _: &[usize], _: &AxNode, _: &str,
                 _: &dyn Fn(&Self, bool) -> bool, _: &dyn Fn(&Self) -> bool) -> field::Delivery {
