@@ -195,6 +195,21 @@ pub(super) fn check_pending(
     }
 }
 
+// Audio inspection is a blocking host exchange. Recheck the transport
+// before taking a queued receipt. Leave any new frame for the normal
+// loop, including RPC responses which are not notifications.
+pub(super) fn still_drained(output: &Receiver<Value>, pending: &mut VecDeque<Value>) -> Result<bool> {
+    if !pending.is_empty() { return Ok(false) }
+    match output.try_recv() {
+        Ok(frame) => {
+            pending.push_back(frame);
+            Ok(false)
+        }
+        Err(mpsc::TryRecvError::Empty) => Ok(true),
+        Err(mpsc::TryRecvError::Disconnected) => Err("Voice connection lost"),
+    }
+}
+
 // A cancelled call relinquishes both child processes without waiting for
 // a remote close. An unrelated notification cannot confirm this call.
 pub(super) fn stopped(output: &Receiver<Value>, thread: &str, stop: &AtomicBool, until: Instant) -> bool {
@@ -214,6 +229,25 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::cell::Cell;
+
+    #[test]
+    fn interruption_during_audio_inspection_precedes_a_queued_result() {
+        let (send, output) = mpsc::channel();
+        let mut pending = VecDeque::new();
+        assert_eq!(still_drained(&output, &mut pending), Ok(true));
+        let onset = json!({"method":"thread/realtime/transcript/delta",
+            "params":{"threadId":"ridge","role":"user","delta":"Hold on"}});
+        let receipt = json!({"id":103,"result":{}});
+        send.send(onset.clone()).unwrap();
+        send.send(receipt.clone()).unwrap();
+        assert_eq!(still_drained(&output, &mut pending), Ok(false));
+        assert_eq!(still_drained(&output, &mut pending), Ok(false));
+        assert_eq!(pending.pop_front(), Some(onset));
+        assert_eq!(output.try_recv(), Ok(receipt));
+        assert_eq!(still_drained(&output, &mut pending), Ok(true));
+        drop(send);
+        assert!(still_drained(&output, &mut pending).is_err());
+    }
 
     #[test]
     fn resumed_voice_requires_a_fresh_joint_choice() {

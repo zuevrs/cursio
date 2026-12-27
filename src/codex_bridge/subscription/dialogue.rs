@@ -2,13 +2,18 @@
 //! latest live utterance only. Never execute the model's function arguments.
 use super::*;
 use super::super::live::media::Delivery;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
+use std::hash::{BuildHasher, RandomState};
 
 #[derive(Default)]
 pub(super) struct Dialogue {
     order: SpokenOrder,
     final_line: Option<String>,
-    delegation: Option<String>,
+    delegations: HashSet<String>,
+    // Finals have no turn id. Remember only fingerprints of recent
+    // completions, scoped to this call and used solely for interruption.
+    fingerprints: RandomState,
+    recent: VecDeque<u64>,
     seen: HashSet<String>,
     consumed: bool,
 }
@@ -43,11 +48,13 @@ impl Dialogue {
                 id.is_null() || id.as_str().is_some_and(|s| !s.trim().is_empty() && !s.contains(char::is_control) && delivery.begin(s))
             }
             Some("thread/realtime/transcript/delta") if p["role"] == "user" =>
-                !self.streaming() && p["delta"].as_str().is_some_and(|s| !s.is_empty()),
+                !self.streaming() && p["delta"].as_str().is_some_and(|s| !s.trim().is_empty()),
             Some("thread/realtime/transcript/done") if p["role"] == "user" => {
                 let Some(last) = &self.final_line else { return false };
-                p["text"].as_str().is_some_and(|text| !text.trim().is_empty()
-                    && (text.len() > 512 || comparable(last) != comparable(text)))
+                let Some(text) = p["text"].as_str().filter(|s| !s.trim().is_empty()) else { return false };
+                if text.len() > 512 { return true }
+                let line = comparable(text);
+                line != comparable(last) && !self.recent.contains(&self.fingerprints.hash_one(line))
             }
             _ => false,
         }
@@ -59,8 +66,11 @@ impl Dialogue {
 
     fn retire(&mut self) {
         self.order = SpokenOrder::default();
-        self.final_line = None;
-        self.delegation = None;
+        if let Some(line) = self.final_line.take() {
+            if self.recent.len() == connection::BACKLOG { self.recent.pop_front(); }
+            self.recent.push_back(self.fingerprints.hash_one(comparable(&line)));
+        }
+        self.delegations.clear();
         self.consumed = true;
     }
 
@@ -80,7 +90,19 @@ impl Dialogue {
                 if input.trim().is_empty() || input.len() > 512 || input.contains(char::is_control) || (self.order.words.is_empty() && self.final_line.is_none()) {
                     return None
                 }
-                self.delegation = Some(comparable(input));
+                let candidate = comparable(input);
+                if candidate.is_empty() { return None }
+                if let Some(line) = &self.final_line {
+                    // Once closed, check directly even if early candidates
+                    // filled the queue. An unrelated handoff is never a retry.
+                    if comparable(line) != candidate { return None }
+                    self.delegations.clear();
+                } else if self.delegations.len() >= connection::BACKLOG {
+                    return None
+                }
+                // During streaming an unrelated late handoff must not
+                // displace a matching one. Check against the final below.
+                self.delegations.insert(candidate);
             }
             "thread/realtime/transcript/delta" if p["role"] == "user" => {
                 if !self.streaming() {
@@ -97,15 +119,14 @@ impl Dialogue {
                 if self.consumed || self.final_line.is_some() { return None }
                 // A single oversized first delta leaves words empty. Close
                 // the rejected stream too so the next request can recover.
-                if self.order.overflow || !p["text"].is_string() {
+                let Some(text) = p["text"].as_str().filter(|s| s.len() <= 512 && !self.order.overflow) else {
                     self.retire();
                     return None
-                }
+                };
                 if self.order.words.is_empty() { return None }
                 // A delayed final from an earlier stream must not replace
                 // the words of a different utterance already in progress.
-                if let Some(text) = p["text"].as_str().filter(|s| !s.trim().is_empty())
-                    && comparable(text) != comparable(&self.order.words) { return None }
+                if !text.trim().is_empty() && comparable(text) != comparable(&self.order.words) { return None }
                 let line = self.order.complete(frame, thread, session)?;
                 if line.trim().is_empty() || line.len() > 512 {
                     self.retire();
@@ -116,7 +137,7 @@ impl Dialogue {
             _ => return None,
         }
         let line = self.final_line.as_ref()?;
-        let delegated = self.delegation.as_ref().is_some_and(|text| !text.is_empty() && *text == comparable(line));
+        let delegated = self.delegations.contains(&comparable(line));
         let local = press.as_ref().is_some_and(|window| spoken_title(line.trim(), press).is_some()
             || sequence::plan(line, window.parse).is_some());
         if !local && (!delegated || !assignment::eligible(line)) { return None }
@@ -142,6 +163,88 @@ mod tests {
     fn delegate(id: usize, text: &str) -> Value {
         json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{
             "type":"handoff_request","handoff_id":id.to_string(),"input_transcript":text}}})
+    }
+
+    #[test]
+    fn caller_can_delegate_after_unrelated_early_handoffs_without_crossing_sessions() {
+        let line = "Inspect the dependency graph";
+        for session in ["north", "south"] {
+            let mut d = Dialogue::default();
+            let mut dispatch = assignment::Dispatch::default();
+            let mut step = |v| d.observe(&v, "t", session, &mut dispatch, &mut None, &None);
+            assert!(step(delta(line)).is_none());
+            for id in 0..connection::BACKLOG {
+                assert!(step(delegate(id, &format!("Other query {id}"))).is_none());
+            }
+            assert!(step(done(line)).is_none());
+            let mut foreign = delegate(connection::BACKLOG, line);
+            foreign["params"]["realtimeSessionId"] = json!("retired");
+            assert!(step(foreign).is_none());
+            let live = delegate(connection::BACKLOG, line);
+            assert_eq!(step(live.clone()), Some((line.to_owned(), true)));
+            assert!(step(live).is_none());
+        }
+    }
+
+    #[test]
+    fn overlapping_notifications_keep_the_latest_order_and_only_its_receipt() {
+        let mut dialogue = Dialogue::default();
+        let mut delivery = Delivery::default();
+        let mut interrupt = Interrupt::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let (send, inbox) = mpsc::sync_channel(2);
+        dispatch.thread = Some(send);
+        let mut waiting = false;
+        let mut next = None;
+        let stop = AtomicBool::new(false);
+        let mut step = |frame: Value, dispatch: &mut assignment::Dispatch| {
+            event(&frame, "t").unwrap();
+            if dialogue.interrupts(&frame, "t", "s", &mut delivery) {
+                dialogue.silence(&mut interrupt, dispatch, &mut next, &mut waiting);
+            }
+            if let Some(order) = dialogue.observe(&frame, "t", "s", dispatch, &mut next, &None) {
+                interrupt.pending = Some(order);
+            }
+            if let Some((line, handoff)) = interrupt.release(true, &stop) {
+                route_order(&line, "t", &mut None, &stop, &mut next, dispatch, handoff);
+            }
+        };
+        let first = "Trace the serializer";
+        let second = "Compare both paths";
+        for frame in [delta(first), done(first), delegate(10, first)] {
+            step(frame, &mut dispatch);
+        }
+        let old = inbox.try_recv().unwrap();
+        old.answer.send(assignment::Status::Replied).unwrap();
+        for frame in [delta("Compare "), delegate(11, second), delegate(12, first), done(first),
+            delta("both paths"), done(second), done(first), delegate(11, second)] {
+            step(frame, &mut dispatch);
+        }
+        assert!(!old.current(Instant::now()));
+        let current = inbox.try_recv().unwrap();
+        assert_eq!(current.words, second);
+        assert!(current.current(Instant::now()));
+        assert!(dispatch.ready_result(true).is_none());
+        current.answer.send(assignment::Status::Replied).unwrap();
+        step(done(first), &mut dispatch);
+        assert_eq!(dispatch.ready_result(true), Some(assignment::Status::Replied.speech(false)));
+        assert!(dispatch.ready_result(true).is_none() && inbox.try_recv().is_err());
+    }
+
+    #[test]
+    fn late_completion_does_not_cancel_the_follow_up_waiting_for_a_handoff() {
+        let mut d = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut delivery = Delivery::default();
+        let prior = "Review the loader";
+        let follow = "Include the migration";
+        for v in [delta(prior), done(prior), delegate(23, prior), delta(follow), done(follow)] {
+            d.observe(&v,"t","s",&mut dispatch,&mut None,&None);
+        }
+        assert!(!d.interrupts(&done(prior),"t","s",&mut delivery));
+        assert_eq!(d.observe(&delegate(24,follow),"t","s",&mut dispatch,&mut None,&None), Some((follow.into(),true)));
+        assert!(!d.interrupts(&delta("  "),"t","s",&mut delivery));
+        assert!(d.interrupts(&delta("More"),"t","s",&mut delivery));
     }
 
     #[test]
@@ -221,7 +324,7 @@ mod tests {
         let mut dispatch = assignment::Dispatch::default();
         let mut step = |v| dialogue.observe(&v, "t", "s", &mut dispatch, &mut None, &None);
         let question = "Which of our pending changes could break the build?";
-        for frame in [delta(&"x".repeat(513)), done(""), delta(question), done(question),
+        for frame in [delta(&"x".repeat(513)), done(""), delta("Partial"), done(&"y".repeat(513)), delta(question), done(question),
             delegate(1, "Run the build"), delegate(2, question.trim_end_matches('?'))] {
             assert!(step(frame).is_none());
         }

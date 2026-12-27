@@ -923,8 +923,10 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         if playback.sample(Instant::now(), speaker, if manual { 0 } else { mic }, muted && dispatch.reading) {
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
-        if drained && !waiting && interrupt.outstanding.is_empty()
-            && let Some(result) = dispatch.ready_result(playback.grant(true) && (manual || mic <= 80)) {
+        if drained && !waiting && interrupt.outstanding.is_empty() && dispatch.busy()
+            && playback.grant(true) && (manual || mic <= 80)
+            && connection::still_drained(&server.output, &mut pending)?
+            && let Some(result) = dispatch.ready_result(true) {
             current(stop)?;
             waiting = true;
             speech_id += 2;

@@ -100,7 +100,11 @@ impl Next {
         let mut step = slot.take()?;
         if stop.load(Ordering::Acquire) { return None }
         let name = &step.plan.labels[step.completed];
-        let result = if step.at.elapsed() < SECOND * 2 { (press.as_mut()?.apply)(name, stop) } else { Some(false) };
+        let result = if step.at.elapsed() < SECOND * 2 {
+            let action = press.as_mut()?;
+            action.used.push(key(name));
+            (action.apply)(name, stop)
+        } else { Some(false) };
         let ru = step.plan.ru;
         let total = step.plan.labels.len();
         if result != Some(true) {
@@ -138,7 +142,9 @@ pub(super) fn begin(line: &str, press: &mut Option<WindowPress>, stop: &AtomicBo
     if next.is_some() || stop.load(Ordering::Acquire) || plan.labels.iter().any(|label| action.used.contains(&key(label))) {
         return Some(None)
     }
-    action.used.extend(plan.labels.iter().map(|label| key(label)));
+    // Reserve only attempted targets. A barge-in drops Next and a fresh
+    // explicit order can still name a control we never reached.
+    action.used.push(key(&plan.labels[0]));
     let result = (action.apply)(&plan.labels[0], stop);
     if result == Some(true) {
         *next = Some(Next { at: Instant::now(), plan, completed: 1 });
@@ -160,6 +166,34 @@ mod tests {
         Some(WindowPress { used: vec![], task: None,
             parse: |s| s.strip_prefix("нажми кнопку ").filter(|s| matches!(*s,"лимон"|"яблоко")).map(String::from),
             apply: Box::new(|_,_| Some(true)) })
+    }
+
+    #[test]
+    fn interruption_keeps_attempted_targets_spent_and_unreached_targets_available() {
+        let stop = AtomicBool::new(false);
+        let (sent, applied) = mpsc::channel();
+        let mut press = Some(WindowPress {
+            used: vec![], task: None,
+            parse: |s| s.strip_prefix("press button ").map(str::to_owned),
+            apply: Box::new(move |name, _| { sent.send(name.to_owned()).unwrap(); Some(true) }),
+        });
+        let mut next = None;
+        let line = "Press button Delta then button Maple";
+        assert_eq!(begin(line, &mut press, &stop, &mut next), Some(None));
+        assert!(next.is_some());
+        let mut waiting = true;
+        dialogue::Dialogue::default().silence(&mut Interrupt::default(), &mut assignment::Dispatch::default(),
+            &mut next, &mut waiting);
+        assert!(!waiting);
+        assert!(next.is_none());
+        assert_eq!(begin(line, &mut press, &stop, &mut next), Some(None));
+        assert!(next.is_none());
+        let retry = "Press button Maple then button Orchid";
+        assert_eq!(begin(retry, &mut press, &stop, &mut next), Some(None));
+        assert!(Next::advance(&mut next, &mut press, &stop).is_some());
+        assert_eq!(begin(retry, &mut press, &stop, &mut next), Some(None));
+        assert_eq!(applied.try_iter().collect::<Vec<_>>(), ["delta", "maple", "orchid"]);
+        assert!(next.is_none());
     }
 
     #[cfg(feature = "gui")]
