@@ -50,6 +50,34 @@ pub(super) fn local_folder(path: &std::path::Path) -> Option<std::path::PathBuf>
     })?
 }
 
+use std::path::PathBuf;
+
+/// Only the visible selection enters Fields. A personal set stays on this
+/// form while the user tries a single Project, even if the set is empty.
+#[derive(Default)]
+pub(super) enum Selection {
+    #[default]
+    Single,
+    Multiple,
+    Paused(Vec<PathBuf>),
+}
+
+impl Selection {
+    pub(super) fn multiple(&self) -> bool {
+        matches!(self, Self::Multiple)
+    }
+
+    pub(super) fn change_scope(&mut self, folders: &mut Vec<PathBuf>, project: bool) {
+        if project && self.multiple() {
+            let first = folders.first().cloned().into_iter().collect();
+            *self = Self::Paused(std::mem::replace(folders, first));
+        } else if !project && let Self::Paused(saved) = self {
+            *folders = std::mem::take(saved);
+            *self = Self::Multiple;
+        }
+    }
+}
+
 /// The draft owns its selection. A single pick replaces it, a tick changes only that grant.
 pub(super) fn pick(selected: &mut Vec<std::path::PathBuf>, folder: std::path::PathBuf, single: bool) {
     if single {
@@ -107,6 +135,30 @@ pub(super) fn ordinary_project(path: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temporary_project_choices_do_not_replace_personal_grants() {
+        let mut mode = Selection::Multiple;
+        for original in [vec![PathBuf::from("east"), PathBuf::from("west")], vec![]] {
+            let mut selected = original.clone();
+            for _ in 0..2 {
+                mode.change_scope(&mut selected, true);
+                assert_eq!(selected, original[..original.len().min(1)]);
+                pick(&mut selected, PathBuf::from("elsewhere"), !mode.multiple());
+                mode.change_scope(&mut selected, true);
+                assert_eq!(selected, [PathBuf::from("elsewhere")]);
+                mode.change_scope(&mut selected, false);
+                assert!(mode.multiple());
+                assert_eq!(selected, original);
+            }
+        }
+        let mut single = Selection::Single;
+        let mut selected = Vec::new();
+        single.change_scope(&mut selected, true);
+        pick(&mut selected, PathBuf::from("chosen"), true);
+        single.change_scope(&mut selected, false);
+        assert_eq!(selected, [PathBuf::from("chosen")]);
+    }
 
     #[test]
     fn changing_one_grant_keeps_its_namesake_and_other_drafts() {

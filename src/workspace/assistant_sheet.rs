@@ -161,7 +161,7 @@ pub(super) struct Sheet {
     scroll: ScrollHandle,
     folder_scroll: ScrollHandle,
     other_folder: bool,
-    multiple: bool,
+    selection: draft::Selection,
     folder_request: draft::FolderRequest,
     // Arrow keys preview a choice. Escape restores the choice from before the list opened.
     before_list: Option<Preview>,
@@ -383,12 +383,8 @@ impl Sheet {
             return;
         }
         self.folder_request.invalidate();
+        self.selection.change_scope(&mut self.fields.folders, reach == Reach::Project);
         self.fields.reach = reach;
-        // A Project's assistant has one Project.
-        if reach == Reach::Project {
-            self.multiple = false;
-            self.fields.folders.truncate(1);
-        }
         self.fault = None;
         self.refused = None;
     }
@@ -399,7 +395,7 @@ impl Sheet {
 
     // Keep quick single picks until the creator explicitly asks for a set.
     fn one_project(&self) -> bool {
-        self.fields.reach == Reach::Project || (matches!(self.form, Which::New) && !self.multiple)
+        self.fields.reach == Reach::Project || (matches!(self.form, Which::New) && !self.selection.multiple())
     }
 
     /// Chooses the Project at `at`, or ticks it or unticks it where the Projects are a set; where there is one choice the pick is the choice, and the list goes away with it.
@@ -777,7 +773,7 @@ impl Workspace {
             scroll: ScrollHandle::new(),
             folder_scroll: ScrollHandle::new(),
             other_folder: false,
-            multiple: false,
+            selection: draft::Selection::default(),
             folder_request: draft::FolderRequest::default(),
             before_list: None,
             body_scroll: ScrollHandle::new(),
@@ -1592,7 +1588,7 @@ impl Workspace {
                                 && sheet.open == Some(Stop::Projects) && sheet.fields.reach == Reach::Personal
                             {
                                 sheet.cancel_list();
-                                sheet.multiple = true;
+                                sheet.selection = draft::Selection::Multiple;
                                 this.assistant_sheet_open_list(Stop::Projects, window, cx);
                             }
                         }));

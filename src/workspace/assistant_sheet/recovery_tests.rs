@@ -204,6 +204,13 @@ fn create_with_several_projects_retries_a_bad_picker_and_discards_the_set_on_can
     assert_eq!(folders(cx), [first.clone()]);
     click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
     answer(cx, vec![first.clone(), second.clone()]);
+    assert_eq!(folders(cx), [first.clone(), second.clone()]);
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project");
+    assert_eq!(folders(cx), [first.clone()]);
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-1");
+    assert_eq!(folders(cx), [second.clone()]);
+    click(cx, handle, "assistant-sheet", "assistant-sheet-personal");
     assert_eq!(folders(cx), [first, second]);
     click(cx, handle, "assistant-sheet", "assistant-sheet-cancel");
     assert!(store.read().active().next().is_none());
