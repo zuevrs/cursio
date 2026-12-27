@@ -67,7 +67,6 @@ pub fn none_found_line() -> String {
     pointer::plain(&none_found_marked())
 }
 
-#[cfg(any(feature = "gui", test))]
 pub(crate) mod review;
 
 /// The dot under an agent's mark: green when its program is here (`Ready`: its status check confirmed sign-in; `Found`: nothing says whether it is, which the mark's

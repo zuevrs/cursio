@@ -2064,6 +2064,53 @@ impl Workspace {
         .detach();
     }
 
+    fn saved_notice(task: &crate::assistant_tasks::record::Operation) -> Option<(u64, TellJob)> {
+        if let Some(job) = stopped_job(task) {
+            return Some((task.changed, job));
+        }
+        if task.phase != Phase::Ended || !matches!(task.delivery, Delivery::Delivered { .. }) {
+            return None;
+        }
+        let report = task.report.as_ref()?;
+        if !current_report(task, &report.link) {
+            return None;
+        }
+        let job = TellJob {
+            to: task.caller.clone(),
+            task: task.id.clone(),
+            title: task.title.clone(),
+            key: task.id.report_key(task.round),
+            kind: report.kind,
+            text: report.text.clone(),
+            cut: report.cut,
+            link: report.link.clone(),
+        };
+        Some((report.at, job))
+    }
+
+    /// Reuse the same receipt checks even for a result older than the replay limit.
+    pub(super) fn delegate_visit_result(&mut self, task: &crate::assistant_tasks::record::Operation,
+        window: &mut Window, cx: &mut Context<Self>) -> Option<String>
+    {
+        if let Some((_, job)) = Self::saved_notice(task) {
+            self.delegate_tell_here(&job, cx).ok()?;
+            return Some(job.key);
+        }
+        // A refused delivery can be retried after an explicit unarchive.
+        // Never repeat an uncertain send or let a stale click deliver a newer round.
+        if task.phase == Phase::Ended && task.delivery == Delivery::Owed && task.report.is_some() {
+            let key = task.id.report_key(task.round);
+            let id = task.id.clone();
+            let doors = self.delegate_doors(window, cx);
+            let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
+            cx.background_executor().spawn(async move {
+                let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).reporting_to(&*doors);
+                let _ = dispatcher.deliver_for(&id, Some(&key));
+            }).detach();
+        }
+        None
+    }
+
     /// The results that the records say were told in the Thread of `pane` (`Delivery::Delivered`), the oldest first and no more than `MOST_RESTORED` of the newest: the results of the tasks that its own assistant
     /// handed out from the very conversation that it holds, as the records tie that conversation to the assistant now. A task of another assistant, of another conversation or of another Computer is none of
     /// them, and a second Thread that holds the same conversation has none (the results are told in the first, `delegate_pane_of`). Nothing is written here: the records are only read.
@@ -2080,29 +2127,8 @@ impl Workspace {
             .iter()
             .filter(|task| task.owner == owner && task.caller == caller
                 && crate::assistant_tasks::recover::supervised_by(task, &holder.id, binding))
-            .filter_map(|task| {
-                if let Some(job) = stopped_job(task) {
-                    return Some((task.changed, job));
-                }
-                if task.phase != Phase::Ended || !matches!(task.delivery, Delivery::Delivered { .. }) {
-                    return None;
-                }
-                let report = task.report.as_ref()?;
-                if !current_report(task, &report.link) {
-                    return None;
-                }
-                let job = TellJob {
-                    to: task.caller.clone(),
-                    task: task.id.clone(),
-                    title: task.title.clone(),
-                    key: task.id.report_key(task.round),
-                    kind: report.kind,
-                    text: report.text.clone(),
-                    cut: report.cut,
-                    link: report.link.clone(),
-                };
-                Some((report.at, job))
-            })
+            .filter_map(Self::saved_notice)
+
             .collect();
         held.sort_by_key(|(at, _)| *at);
         let older = held.len().saturating_sub(MOST_RESTORED);
