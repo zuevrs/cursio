@@ -410,7 +410,7 @@ impl Dispatcher<'_> {
             let saved = self.task(&op.id).map_err(|fault| nothing(fault.into()))?;
             if !in_scope(&saved, &folder, true) {
                 if super::checkout::interrupted(Path::new(&saved.folder)) {
-                    return Err(nothing(Refused::Isolation("finish the pending Git operation in the Project, then retry".into())));
+                    return Err(nothing(Refused::Isolation(tr!("finish the pending Git operation in the Project, then retry").to_string())));
                 }
                 return Err(nothing(Refused::Isolation("could not verify the Worktree or its starting commit".into())));
             }
@@ -449,9 +449,9 @@ impl Dispatcher<'_> {
                 return Ok((cwd, None));
             }
             if op.tree.is_some() && op.tree == super::evidence::WorktreeId::of_task(op) && super::checkout::interrupted(&cwd) {
-                return Err(Refused::Isolation(format!("finish the pending Git operation in Worktree {}, then retry", have.name)));
+                return Err(Refused::Isolation(tr_f!("finish the pending Git operation in Worktree {}, then retry", have.name)));
             }
-            return Err(Refused::Isolation(format!("check the folder, branch and index of Worktree {} before retrying", have.name)));
+            return Err(Refused::Isolation(tr_f!("check the folder, branch and index of Worktree {} before retrying", have.name)));
         }
         let looked = helper_worktree::look_repo(&gated.cleared.folder);
         let ask = helper_worktree::Ask { caller: Caller::Manager, power: Level::Edits, same_folder: false, other_computer: !op.host.is_empty() };

@@ -13562,7 +13562,7 @@ Install the selected agent on this Computer before restarting.	Перед пер
 Sign in to the selected agent before restarting this Thread.	Перед перезапуском этого Треда войдите в аккаунт выбранного агента.
 Repair the agent or its adapter in Settings, then try again.	Исправьте неполадки агента или его адаптера в настройках и повторите попытку.
 finish the pending Git operation in the Project, then retry	завершите операцию Git в проекте и повторите попытку
-finish the pending Git operation in Worktree {}, then retry	завершите операцию Git в Worktree {} и повторите попытку
-check the folder, branch and index of Worktree {} before retrying	перед повторной попыткой проверьте папку, ветку и индекс Worktree {}
+finish the pending Git operation in Worktree {}, then retry	завершите операцию Git в рабочем дереве {} и повторите попытку
+check the folder, branch and index of Worktree {} before retrying	перед повторной попыткой проверьте папку, ветку и индекс рабочего дерева {}
 Enter the spoken text in the focused field	Ввести продиктованный текст в активное поле
 Remove credentials before saving this decision.	Перед сохранением решения удалите данные для входа.
