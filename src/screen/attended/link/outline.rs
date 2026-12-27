@@ -101,6 +101,9 @@ fn element_of(line: &str) -> Option<(usize, usize, Map<String, Value>)> {
             "focused" => {
                 node.insert("focused".to_string(), json!(true));
             }
+            "scroll" if cfg!(all(windows, feature = "windows-automation")) => {
+                node.insert("scrollable".to_string(), json!(true));
+            }
             _ => break,
         }
     }

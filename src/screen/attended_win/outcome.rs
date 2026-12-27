@@ -63,8 +63,8 @@ fn confirms(prior: &[&Element], after: &Snapshot, target: &Found, action: &Do, w
     if matches!(action, Do::Focus) {
         return Some(item.focusable && item.focused && target.edit_before == item.edit_before);
     }
-    let Do::SetValue(text) = action else { return None };
-    if !item.patterns.value || item.patterns.read_only || item.role != "Edit" || item.focused != target.focused {
+
+    if matches!(action, Do::SetValue(_)) && (!item.patterns.value || item.patterns.read_only || item.role != "Edit" || item.focused != target.focused) {
         return None;
     }
     let mut previous = prior.iter().copied().filter(|node| node.focused);
@@ -76,6 +76,15 @@ fn confirms(prior: &[&Element], after: &Snapshot, target: &Found, action: &Do, w
     if !same || previous.next().is_some() {
         return None;
     }
+    if let Do::Scroll(lines) = action {
+        if item.focused != target.focused || item.edit_before != target.edit_before {
+            return None;
+        }
+        let start = target.vertical?;
+        let end = item.patterns.vertical?;
+        return if start == end { Some(false) } else { start.moved(end, *lines).then_some(true) };
+    }
+    let Do::SetValue(text) = action else { return None };
     Some(item.edit_before.as_deref() == Some(text.as_str()))
 }
 
@@ -131,15 +140,16 @@ pub(super) fn settled(
         if !active() {
             return false;
         }
-        if matches!(action, Do::Invoke) && !same_root(before, &tree, target, original.window) {
+        if matches!(action, Do::Invoke | Do::Scroll(_)) && !same_root(before, &tree, target, original.window) {
             return false;
         }
         let Some(ready) = confirms(&prior, &tree, target, action, original.window) else { return false };
         if ready {
             // Focus and edits have an explicit postcondition checked on every
             // read. A changing status label elsewhere need not settle too.
-            // Invoke has no such postcondition, so require a stable tree.
-            if previous.is_some() && (!matches!(action, Do::Invoke) || previous.as_ref() == Some(&tree)) {
+            // Invoke and scrolling may replace the contents. Require two
+            // stable trees in addition to the scroll position check.
+            if previous.is_some() && (!matches!(action, Do::Invoke | Do::Scroll(_)) || previous.as_ref() == Some(&tree)) {
                 return active();
             }
             previous = Some(tree);
@@ -167,7 +177,7 @@ mod tests {
 
     fn bind(item: &Element) -> Found {
         Found {
-            native: item.native, ancestors: vec![], owner_pid: item.pid, runtime_id: item.runtime_id.clone(),
+            vertical: item.patterns.vertical, native: item.native, ancestors: vec![], owner_pid: item.pid, runtime_id: item.runtime_id.clone(),
             role: item.role.clone(), name: item.name.clone(), id: item.automation_id.clone(),
             rect: item.rect.unwrap(), focused: item.focused, edit_before: item.edit_before.clone(),
         }
@@ -176,6 +186,46 @@ mod tests {
     fn observe(before: &Snapshot, target: &Found, action: Do, states: &[Snapshot]) -> bool {
         let mut reads = states.iter();
         settled(before, target, &action, || true, || reads.next().cloned(), || {})
+    }
+
+    #[test]
+    fn scroll_requires_two_consistent_directional_readings_on_the_original_provider() {
+        use super::super::backend::Vertical;
+        let mut pane = field();
+        pane.role = "Pane".into();
+        pane.patterns = Patterns { vertical: Vertical::read(38.75), ..Default::default() };
+        let target = bind(&pane);
+        let before = Snapshot { roots: vec![pane] };
+        let mut down = before.clone();
+        down.roots[0].patterns.vertical = Vertical::read(42.125);
+        let mut up = before.clone();
+        up.roots[0].patterns.vertical = Vertical::read(33.0);
+        for (lines, next) in [(1, &down), (-1, &up)] {
+            let run = |states: &[Snapshot]| observe(&before, &target, Do::Scroll(lines), states);
+            assert!(!run(&[before.clone(), before.clone()]));
+            assert!(!run(&[next.clone()]));
+            assert!(run(&[before.clone(), next.clone(), next.clone()]));
+            for change in [
+                (|item: &mut Element| item.patterns.vertical = None) as fn(&mut Element),
+                |item| item.password = true,
+                |item| item.window += 1,
+                |item| item.pid += 1,
+                |item| item.runtime_id.push(72),
+                |item| item.focused = true,
+                |item| item.offscreen = true,
+            ] {
+                let mut bad = next.clone();
+                change(&mut bad.roots[0]);
+                assert!(!run(&[next.clone(), bad, next.clone(), next.clone()]));
+            }
+            assert!(!observe(&before, &target, Do::Scroll(-lines), &[next.clone(), next.clone()]));
+        }
+        assert!(!observe(&down, &target, Do::Scroll(-1), &[up.clone(), up]));
+        for invalid in [f64::NAN, f64::INFINITY, -1.0, 100.1] {
+            assert!(Vertical::read(invalid).is_none());
+        }
+        assert!(!Vertical::read(100.0).unwrap().allows(1));
+        assert!(!Vertical::read(0.0).unwrap().allows(-1));
     }
 
     #[test]

@@ -6,6 +6,10 @@ use super::backend::{Do, DoError};
 pub(super) trait Receiver {
     type Invoke;
     type Edit;
+    type Scroll;
+
+    fn viewport(&self) -> Result<Self::Scroll, DoError>;
+    fn scroll(&self, pattern: Self::Scroll, lines: i32) -> Result<(), DoError>;
 
     fn button(&self) -> Result<Self::Invoke, DoError>;
     fn edit(&self, text: &str) -> Result<Self::Edit, DoError>;
@@ -19,25 +23,32 @@ pub(super) trait Receiver {
 pub(super) fn send<R: Receiver>(
     receiver: &R,
     what: &Do,
-    check: impl FnOnce(Option<&R::Edit>) -> bool,
+    check: impl FnOnce(Option<&R::Edit>, Option<&R::Scroll>) -> bool,
 ) -> Result<(), DoError> {
     match what {
+        Do::Scroll(lines @ (-1 | 1)) => {
+            let pattern = receiver.viewport()?;
+            if !check(None, Some(&pattern)) {
+                return Err(DoError::Changed);
+            }
+            receiver.scroll(pattern, *lines)
+        }
         Do::Invoke => {
             let button = receiver.button()?;
-            if !check(None) {
+            if !check(None, None) {
                 return Err(DoError::Changed);
             }
             receiver.invoke(button)
         }
         Do::Focus => {
-            if !check(None) {
+            if !check(None, None) {
                 return Err(DoError::Changed);
             }
             receiver.focus()
         }
         Do::SetValue(text) => {
             let edit = receiver.edit(text)?;
-            if !check(Some(&edit)) {
+            if !check(Some(&edit), None) {
                 return Err(DoError::Changed);
             }
             receiver.replace(edit)
@@ -60,6 +71,17 @@ mod tests {
     impl Receiver for Provider {
         type Invoke = ();
         type Edit = String;
+        type Scroll = ();
+
+        fn viewport(&self) -> Result<(), DoError> {
+            self.resolved.set(true);
+            Ok(())
+        }
+
+        fn scroll(&self, (): (), lines: i32) -> Result<(), DoError> {
+            self.sent.borrow_mut().push(Do::Scroll(lines));
+            Ok(())
+        }
 
         fn button(&self) -> Result<(), DoError> {
             self.resolved.set(true);
@@ -91,19 +113,23 @@ mod tests {
     fn only_the_bound_pattern_runs_after_the_last_check_without_retry_or_focus_fallback() {
         let node = Provider::default();
         let write = Do::SetValue("π 🚀".into());
-        for action in [Do::Invoke, write.clone(), Do::Focus] {
+        for action in [Do::Invoke, write.clone(), Do::Scroll(-1), Do::Focus] {
             node.resolved.set(false);
-            let result = send(&node, &action, |_| {
+            let result = send(&node, &action, |_, _| {
                 assert_eq!(node.resolved.get(), action != Do::Focus);
                 false
             });
             assert_eq!(result, Err(DoError::Changed));
         }
-        assert_eq!(send(&node, &Do::Toggle, |_| true), Err(DoError::Denied));
+        assert_eq!(send(&node, &Do::Toggle, |_, _| true), Err(DoError::Denied));
+        for lines in [0, i32::MIN, 2, -45, i32::MAX] {
+            assert_eq!(send(&node, &Do::Scroll(lines), |_, _| panic!("invalid distance")), Err(DoError::Denied));
+        }
         assert!(node.sent.borrow().is_empty());
-        assert!(matches!(send(&node, &Do::Invoke, |_| true), Err(DoError::Failed(_))));
-        assert!(send(&node, &Do::Focus, |_| true).is_ok());
-        assert!(send(&node, &write, |bound| bound.is_some()).is_ok());
-        assert_eq!(*node.sent.borrow(), [Do::Invoke, Do::Focus, write]);
+        assert!(send(&node, &Do::Scroll(1), |edit, pattern| edit.is_none() && pattern.is_some()).is_ok());
+        assert!(matches!(send(&node, &Do::Invoke, |_, _| true), Err(DoError::Failed(_))));
+        assert!(send(&node, &Do::Focus, |_, _| true).is_ok());
+        assert!(send(&node, &write, |bound, _| bound.is_some()).is_ok());
+        assert_eq!(*node.sent.borrow(), [Do::Scroll(1), Do::Invoke, Do::Focus, write]);
     }
 }

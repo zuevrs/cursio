@@ -241,6 +241,7 @@ struct Elem {
     name: String,
     enabled: bool,
     secure: bool,
+    viewport: Option<Value>,
     actions: Vec<String>,
 }
 
@@ -495,6 +496,10 @@ impl<G: Gate> Door<G> {
         }
         let (word, action) = match request.get("action").and_then(Value::as_str) {
             Some("press") => ("press", json!({ "kind": "invoke" })),
+            Some("scroll") => match request.get("lines").and_then(Value::as_i64) {
+                Some(lines @ (-1 | 1)) => ("scroll", json!({ "kind": "scroll", "lines": lines })),
+                _ => return no("bad_request", "scroll requires one step up or down"),
+            },
             Some("focus") => ("focus", json!({ "kind": "focus" })),
             Some("set_value") => {
                 let Some(text) = request.get("text").and_then(Value::as_str).filter(|text| !text.is_empty()) else {
@@ -504,6 +509,9 @@ impl<G: Gate> Door<G> {
             }
             _ => return no("bad_request", "unsupported window action"),
         };
+        if word != "scroll" && request.contains_key("lines") {
+            return no("bad_request", "only a scroll takes lines");
+        }
         if word != "set_value" && request.contains_key("text") {
             return no("bad_request", "only a replacement takes text");
         }
@@ -515,13 +523,23 @@ impl<G: Gate> Door<G> {
             return no("secret_field", "that field is typed by the person");
         }
         if word != "press" {
-            if request.keys().any(|key| !matches!(key.as_str(),
+            if request.keys().any(|key| !(word == "scroll" && key == "lines") && !matches!(key.as_str(),
                 "v" | "op" | "scope" | "thread" | "window" | "lease" | "generation" | "frame" | "selector" | "expected" | "action" | "text")) {
                 return no("bad_request", "unsupported action field");
             }
             let Some(expected) = request.get("expected") else {
                 return no("bad_request", "the host must identify the approved control");
             };
+            if word == "scroll" {
+                let Some(rect) = elem.viewport.as_ref().and_then(Value::as_array).filter(|rect| rect.len() == 4) else {
+                    return no("failed", "look again for a visible scroll control");
+                };
+                if !elem.enabled || ["x", "y", "w", "h"].iter().zip(rect).any(|(key, value)| {
+                    value.as_f64().is_none_or(|at| !at.is_finite() || expected["rect"][*key].as_f64() != Some(at))
+                }) {
+                    return no("tree_mismatch", "the reviewed viewport changed");
+                }
+            }
             if word == "set_value" && elem.role != "Edit" {
                 return no("bad_request", "only an edit control takes a replacement");
             }
@@ -541,6 +559,8 @@ impl<G: Gate> Door<G> {
         let confirmed = |reply: &Value| {
             let facts = &reply["evidence"];
             Self::confirms(&armed, reply) && facts["frame"] == frame && facts["action"]["kind"] == action["kind"]
+                && (word != "scroll" || (facts["action"] == action && facts["element"]["ref"] == elem.number
+                    && elem.viewport.as_ref() == facts["element"].get("at")))
                 && facts["element"]["role"] == elem.role && facts["element"]["name"] == elem.name
         };
         if !confirmed(&shown) {
@@ -576,8 +596,14 @@ impl<G: Gate> Door<G> {
             Ok(_) => return no("revoked", "the lease changed during the call"),
             Err(refusal) => return refusal,
         }
-        let acted = json!({ "action": word, "replay": false, "element": facts_of(&elem) });
-        let evidence = json!({ "state": "running", "window": armed.window, "generation": armed.generation, "element": facts_of(&elem), "acted": acted });
+        let mut evidence = json!({
+            "state": "running", "window": armed.window, "generation": armed.generation, "element": facts_of(&elem),
+            "acted": { "action": word, "replay": false, "element": facts_of(&elem) },
+        });
+        if word == "scroll" {
+            evidence["frame"] = json!(frame);
+            evidence["acted"]["lines"] = action["lines"].clone();
+        }
         let reason = if word == "press" { "pressed" } else { "done" };
         json!({ "ok": true, "reason": reason, "evidence": evidence })
     }
@@ -922,7 +948,11 @@ pub(super) fn app_of(image: &str) -> String {
 }
 
 fn facts_of(elem: &Elem) -> Value {
-    json!({ "ref": elem.number, "role": elem.role, "label": elem.name, "enabled": elem.enabled, "secure": elem.secure })
+    let mut facts = json!({ "ref": elem.number, "role": elem.role, "label": elem.name, "enabled": elem.enabled, "secure": elem.secure });
+    if let Some(viewport) = &elem.viewport {
+        facts["viewport"] = viewport.clone();
+    }
+    facts
 }
 
 /// The element that a selector names in a tree that was told: by its number, or by its role and its label (`nth` of several, from 0).
@@ -989,9 +1019,16 @@ fn outline_of(tree: &Value) -> Option<Outline> {
         if flag("focused") && !secure {
             line.push_str(" focused");
         }
+        let actions: Option<Vec<String>> = item.get("actions").and_then(Value::as_array).map(|actions| actions.iter().filter_map(|action| action.as_str().map(str::to_string)).collect());
+        let actions = actions.unwrap_or_default();
+        let viewport = if enabled && !secure && actions.iter().any(|word| word == "scroll") {
+            line.push_str(" scroll");
+            item.get("at").cloned()
+        } else {
+            None
+        };
         lines.push(line);
-        let actions = item.get("actions").and_then(Value::as_array).map(|actions| actions.iter().filter_map(|action| action.as_str().map(str::to_string)).collect());
-        elements.push(Elem { number, role, name, enabled, secure, actions: actions.unwrap_or_default() });
+        elements.push(Elem { number, role, name, enabled, secure, viewport, actions });
     }
     let left_out = ["omitted", "foreign"].iter().filter_map(|key| tree.get(key).and_then(Value::as_u64)).sum::<u64>();
     if left_out > 0 {

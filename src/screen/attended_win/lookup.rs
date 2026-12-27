@@ -28,6 +28,7 @@ pub(super) struct Listed {
     pub ancestors: Vec<Ancestor>,
     pub depth: usize,
     pub focused: bool,
+    vertical: Option<super::backend::Vertical>,
     // Keep the full edit value private. A shortened outline cannot detect a changed suffix.
     value: Option<String>,
     pub actions: Vec<&'static str>,
@@ -123,6 +124,9 @@ fn actions_of(element: &Element) -> Vec<&'static str> {
         return actions;
     }
     let patterns = element.patterns;
+    if patterns.vertical.is_some() {
+        actions.push("scroll");
+    }
     if patterns.invoke {
         actions.push("invoke");
     }
@@ -184,6 +188,7 @@ fn observed(item: &Flat<'_>) -> Listed {
         ancestors: item.ancestors.iter().copied().map(Ancestor::from).collect(),
         depth: item.depth,
         focused: element.focused,
+        vertical: element.patterns.vertical,
         value: if element.patterns.value && !element.password { element.edit_before.clone().or_else(|| element.value.clone()) } else { None },
         runtime_id: element.runtime_id.clone(),
         role: element.role.clone(),
@@ -305,6 +310,7 @@ pub(super) fn resolve<'a>(selector: &Selector, frame: &'a Frame, snapshot: &Snap
         ancestors: entry.ancestors.clone(),
         focused: element.focused,
         edit_before: entry.value.clone(),
+        vertical: entry.vertical,
         owner_pid: identity.pid,
         runtime_id: element.runtime_id.clone(),
         role: element.role.clone(),
@@ -337,6 +343,7 @@ pub(super) fn ready(snapshot: &Snapshot, identity: &Identity, found: &Found, act
         Action::Toggle => patterns.toggle,
         Action::Expand | Action::Collapse => patterns.expand,
         Action::Select => patterns.select,
+        Action::Scroll(lines) => patterns.vertical.is_some_and(|position| position.allows(*lines)),
         Action::Focus => element.focusable,
         Action::SetValue(_) => patterns.value && !patterns.read_only,
     };

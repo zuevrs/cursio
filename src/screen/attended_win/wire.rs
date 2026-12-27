@@ -89,6 +89,7 @@ pub(super) enum Action {
     Collapse,
     Select,
     Focus,
+    Scroll(i32),
     SetValue(String),
 }
 
@@ -101,6 +102,7 @@ impl Action {
             Action::Collapse => "collapse",
             Action::Select => "select",
             Action::Focus => "focus",
+            Action::Scroll(_) => "scroll",
             Action::SetValue(_) => "set_value",
         }
     }
@@ -113,6 +115,7 @@ impl Action {
             Action::Collapse => Do::Collapse,
             Action::Select => Do::Select,
             Action::Focus => Do::Focus,
+            Action::Scroll(lines) => Do::Scroll(*lines),
             Action::SetValue(text) => Do::SetValue(text.clone()),
         }
     }
@@ -284,7 +287,11 @@ fn action(value: &Value) -> Result<Action, Refusal> {
     let bad_action = |why: String| Refusal::new("bad_action", why);
     let Some(object) = value.as_object() else { return Err(bad_action("`action` is an object".into())) };
     let Some(kind) = object.get("kind").and_then(Value::as_str) else { return Err(bad_action("`action` has a `kind`".into())) };
-    let allowed: &[&str] = if kind == "set_value" { &["kind", "text"] } else { &["kind"] };
+    let allowed: &[&str] = match kind {
+        "scroll" => &["kind", "lines"],
+        "set_value" => &["kind", "text"],
+        _ => &["kind"],
+    };
     if let Some(key) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
         return Err(bad_action(format!("an action of kind `{}` has no key `{}`", shown(kind), shown(key))));
     }
@@ -295,6 +302,10 @@ fn action(value: &Value) -> Result<Action, Refusal> {
         "collapse" => Action::Collapse,
         "select" => Action::Select,
         "focus" => Action::Focus,
+        "scroll" => match object.get("lines").and_then(Value::as_i64) {
+            Some(lines @ (-1 | 1)) => Action::Scroll(lines as i32),
+            _ => return Err(bad_action("one vertical UIA step requires -1 or 1".into())),
+        },
         "set_value" => {
             let Some(text) = object.get("text").and_then(Value::as_str) else { return Err(bad_action("`set_value` has a `text`".into())) };
             if text.chars().count() > MOST_SET || text.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {

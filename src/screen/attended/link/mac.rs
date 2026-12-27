@@ -418,7 +418,7 @@ fn facts_of(evidence: Option<&Map<String, Value>>) -> Map<String, Value> {
     }
     let element = evidence.get("element").or_else(|| evidence.get("acted").and_then(|acted| acted.get("element")));
     if let Some(element) = element.and_then(Value::as_object) {
-        out.insert("target".to_string(), target_of(element, false));
+        out.insert("target".to_string(), target_of(element, cfg!(all(windows, feature = "windows-automation")) && element.contains_key("viewport")));
     } else if let Some(mark) = evidence.get("highlight").and_then(Value::as_object) {
         // A point is answered with the element that was marked and where.
         out.insert("target".to_string(), target_of(mark, true));
@@ -467,7 +467,7 @@ fn place_of(element: &Map<String, Value>) -> Option<Value> {
     if element.get("secure").and_then(Value::as_bool) != Some(false) {
         return None;
     }
-    let numbers: Vec<f64> = element.get("screen")?.as_array()?.iter().map(Value::as_f64).collect::<Option<_>>()?;
+    let numbers: Vec<f64> = element.get("viewport").or_else(|| element.get("screen"))?.as_array()?.iter().map(Value::as_f64).collect::<Option<_>>()?;
     let [x, y, w, h] = numbers[..] else { return None };
     let within = |number: f64| number.is_finite() && number.abs() <= FARTHEST_POINT;
     (within(x) && within(y) && within(w) && within(h) && w > 0.0 && h > 0.0).then(|| json!({ "x": x, "y": y, "w": w, "h": h }))

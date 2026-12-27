@@ -397,7 +397,7 @@ impl<B: Backend> Adapter<B> {
         });
         Ok(Done::new("shown, waiting for the person").evidence(json!({
             "window": known.identity.token(), "generation": work.generation, "frame": known.frame.token,
-            "element": lookup::evidence_of(&found, &known.frame.geometry),
+            "element": reviewed(&found, &known.frame.geometry, work),
             "action": describe(&work.action),
             "app": said(&live.process.image),
             "title": said(&live.window.title),
@@ -411,6 +411,9 @@ impl<B: Backend> Adapter<B> {
         self.unhalted()?;
         let known = self.known(work)?;
         let lease = work.who.lease.as_str();
+        if mode == Mode::Replay && matches!(work.action, Action::Scroll(_)) {
+            return Err(Refusal::new("denied", "review the scroll in a live window"));
+        }
         if known.mode.is_some_and(|current| current != mode) {
             return Err(Refusal::new("mode_mismatch", "that lease works live, or replays, and not both"));
         }
@@ -427,7 +430,7 @@ impl<B: Backend> Adapter<B> {
         if self.backend.now().saturating_sub(shown.shown_at) > PENDING_FOR_MS {
             return Err(Refusal::new("expired", "what was shown waited too long for the go-ahead: it is shown again"));
         }
-        let (_, found, _) = self.sight(&known, work)?;
+        let (_, found, seen) = self.sight(&known, work)?;
         self.unhalted()?;
         if self.backend.now().saturating_sub(shown.shown_at) > PENDING_FOR_MS {
             return Err(Refusal::new("expired", "the approval expired while reading the window"));
@@ -483,9 +486,16 @@ impl<B: Backend> Adapter<B> {
             Err(DoError::Denied) => return Err(Refusal::new("denied", "that program did not let the call through")),
             Err(DoError::Failed(_)) => return Err(Refusal::new("perform_failed", "the action may have taken effect. Check the window before continuing")),
         }
+        if matches!(work.action, Action::Scroll(_)) {
+            self.confirm(&known, lease, Some(&seen.parts))?;
+            self.unhalted()?;
+            if self.backend.now() >= until {
+                return Err(Refusal::new("perform_failed", "look again to confirm the scroll"));
+            }
+        }
         Ok(Done::new("done").evidence(json!({
             "window": known.identity.token(), "generation": work.generation, "frame": known.frame.token,
-            "element": lookup::evidence_of(&found, &known.frame.geometry),
+            "element": reviewed(&found, &known.frame.geometry, work),
             "action": describe(&work.action),
             "mode": if mode == Mode::Live { "live" } else { "replay" },
             "next": "preview",
@@ -557,9 +567,18 @@ impl<B: Backend> Adapter<B> {
     }
 }
 
+fn reviewed(found: &Found, geometry: &Geometry, work: &Work) -> Value {
+    let mut element = lookup::evidence_of(found, geometry);
+    if matches!(work.action, Action::Scroll(_)) && let super::wire::Selector::Ref(number) = &work.selector {
+        element["ref"] = json!(number);
+    }
+    element
+}
+
 /// An action as the person is told of it.
 fn describe(action: &Action) -> Value {
     match action {
+        Action::Scroll(lines) => json!({ "kind": action.word(), "lines": lines }),
         Action::SetValue(text) => json!({ "kind": action.word(), "chars": text.chars().count() }),
         other => json!({ "kind": other.word() }),
     }

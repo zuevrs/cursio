@@ -151,6 +151,7 @@ pub(super) enum Process {
 /// What an element can be asked to do: which patterns of UI Automation it has.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Patterns {
+    pub vertical: Option<Vertical>,
     pub invoke: bool,
     pub toggle: bool,
     pub expand: bool,
@@ -158,6 +159,35 @@ pub(super) struct Patterns {
     /// The value pattern, and whether it is read only.
     pub value: bool,
     pub read_only: bool,
+}
+
+/// Keep the exact finite UIA reading private to the observation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Vertical(u64);
+
+impl Vertical {
+    pub(super) fn read(percent: f64) -> Option<Self> {
+        (0.0..=100.0).contains(&percent).then_some(Self(percent.to_bits()))
+    }
+
+    pub(super) fn allows(self, lines: i32) -> bool {
+        let position = f64::from_bits(self.0);
+        match lines {
+            -1 => position > 0.0,
+            1 => position < 100.0,
+            _ => false,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn stepped(self, lines: i32) -> Option<Self> {
+        Self::read((f64::from_bits(self.0) + f64::from(lines)).clamp(0.0, 100.0))
+    }
+
+    pub(super) fn moved(self, next: Self, lines: i32) -> bool {
+        let delta = f64::from_bits(next.0) - f64::from_bits(self.0);
+        self.allows(lines) && delta * f64::from(lines) > 0.0
+    }
 }
 
 /// One element of the tree of UI Automation, as it was read.
@@ -216,6 +246,7 @@ pub(super) enum Do {
     Collapse,
     Select,
     Focus,
+    Scroll(i32),
     SetValue(String),
 }
 
@@ -256,6 +287,7 @@ impl From<&Element> for Ancestor {
 
 #[derive(Clone, Debug)]
 pub(super) struct Found {
+    pub vertical: Option<Vertical>,
     pub native: Hwnd,
     pub ancestors: Vec<Ancestor>,
     pub focused: bool,
@@ -297,7 +329,7 @@ impl Found {
     }
 
     pub(super) fn still_matches(&self, item: &Element) -> bool {
-        self.same_control(item) && item.edit_before == self.edit_before && item.focused == self.focused
+        self.same_control(item) && item.patterns.vertical == self.vertical && item.edit_before == self.edit_before && item.focused == self.focused
     }
 }
 
@@ -434,7 +466,7 @@ mod coverage {
 
     #[test]
     fn provider_replacement_and_motion_in_physical_pixels_reject_the_same_name() {
-        let target = Found { native: 0, ancestors: Vec::new(), focused: false, edit_before: None, owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
+        let target = Found { vertical: None, native: 0, ancestors: Vec::new(), focused: false, edit_before: None, owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
         let mut item = Element {
             pid: target.owner_pid, runtime_id: target.runtime_id.clone(), role: target.role.clone(), name: target.name.clone(),
             automation_id: target.id.clone(), rect: Some(target.rect), enabled: true, ..Default::default()

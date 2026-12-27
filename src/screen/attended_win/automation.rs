@@ -1,7 +1,7 @@
 //! Resolve patterns inside one HWND. COM interfaces live only in the calling apartment.
 //! No fallback to a global focus, cursor, or input queue.
 
-use super::backend::{Ancestor, Backend, Do, DoError, Element, Found, Hwnd, Patterns, Rect, Snapshot, TreeError};
+use super::backend::{Ancestor, Backend, Do, DoError, Element, Found, Hwnd, Patterns, Rect, Snapshot, TreeError, Vertical};
 use super::system::System;
 use crate::screen::tree::{MOST_TREE_DEPTH, MOST_TREE_ELEMENTS};
 use windows::Win32::Foundation::HWND;
@@ -12,6 +12,16 @@ use windows::Win32::System::Ole::{
 #[allow(non_upper_case_globals)]
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetWindowThreadProcessId};
+
+fn position(pattern: &IUIAutomationScrollPattern) -> Option<Vertical> {
+    // SAFETY: read the selected apartment-local pattern without changing focus.
+    unsafe {
+        if !pattern.CurrentVerticallyScrollable().ok()?.as_bool() {
+            return None;
+        }
+        Vertical::read(pattern.CurrentVerticalScrollPercent().ok()?)
+    }
+}
 
 struct Apartment;
 
@@ -144,6 +154,9 @@ impl Walk {
                 UIA_TextControlTypeId => "Text",
                 UIA_CheckBoxControlTypeId => "CheckBox",
                 UIA_ListItemControlTypeId => "ListItem",
+                UIA_ListControlTypeId => "List",
+                UIA_PaneControlTypeId => "Pane",
+                UIA_DocumentControlTypeId => "Document",
                 _ => "Control",
             };
             // ValuePattern also exists on non-edit controls. Never turn a
@@ -154,6 +167,10 @@ impl Walk {
             };
             let enabled = node.CurrentIsEnabled().is_ok_and(|v| v.as_bool());
             let offscreen = node.CurrentIsOffscreen().map_or(true, |v| v.as_bool());
+            if enabled && !offscreen
+                && let Ok(scroll) = node.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId) {
+                patterns.vertical = position(&scroll);
+            }
             let mut edit_before = None;
             if enabled && !offscreen && role == "Edit" && let Ok(value) = node.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
                 patterns.read_only = value.CurrentIsReadOnly().map_or(true, |v| v.as_bool());
@@ -239,7 +256,7 @@ pub(super) fn read(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize) -> Re
 }
 
 pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, current: impl FnOnce(&Snapshot) -> bool) -> Result<(), DoError> {
-    if !matches!(what, Do::Invoke | Do::Focus | Do::SetValue(_)) {
+    if !matches!(what, Do::Invoke | Do::Focus | Do::SetValue(_) | Do::Scroll(-1 | 1)) {
         return Err(DoError::Denied);
     }
     let _apartment = apartment().map_err(|_| DoError::Denied)?;
@@ -250,7 +267,7 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
     let node = walk.selected.take().ok_or(DoError::Changed)?;
     let proxy = Proxy(&node);
     super::outcome::verified(|| {
-        super::receiver::send(&proxy, what, |write| {
+        super::receiver::send(&proxy, what, |write, scroll| {
             walk.wanted = None;
             if !walk.attached(&node, target) {
                 return false;
@@ -264,6 +281,12 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
             // SAFETY: the retained pattern, element and walker are in this apartment.
             // Leave only the host's deadline, stop and exposure check after UIA.
             unsafe {
+                if let Some(pattern) = scroll {
+                    let Some(start) = position(pattern) else { return false };
+                    if Some(start) != target.vertical || !matches!(what, Do::Scroll(lines) if start.allows(*lines)) {
+                        return false;
+                    }
+                }
                 if let Some((value, _)) = write {
                     if item.role != "Edit" || !item.patterns.value || item.patterns.read_only
                         || value.CurrentIsReadOnly().map_or(true, |v| v.as_bool())
@@ -305,6 +328,23 @@ fn unconfirmed(_: windows::core::Error) -> DoError {
 
 impl super::receiver::Receiver for Proxy<'_> {
     type Invoke = IUIAutomationInvokePattern;
+    type Scroll = IUIAutomationScrollPattern;
+
+    fn viewport(&self) -> Result<Self::Scroll, DoError> {
+        // SAFETY: use only the proxy retained for this runtime ID.
+        unsafe { self.0.GetCurrentPatternAs(UIA_ScrollPatternId) }.map_err(|_| DoError::Denied)
+    }
+
+    fn scroll(&self, pattern: Self::Scroll, lines: i32) -> Result<(), DoError> {
+        let vertical = match lines {
+            -1 => ScrollAmount_SmallDecrement,
+            1 => ScrollAmount_SmallIncrement,
+            _ => return Err(DoError::Denied),
+        };
+        // SAFETY: consume the checked pattern once, leaving the other axis alone.
+        unsafe { pattern.Scroll(ScrollAmount_NoAmount, vertical) }.map_err(unconfirmed)
+    }
+
     type Edit = (IUIAutomationValuePattern, windows::core::BSTR);
 
     fn button(&self) -> Result<Self::Invoke, DoError> {

@@ -313,6 +313,11 @@ impl Backend for Fake {
         }
         let Some(Ok(snapshot)) = self.trees.get_mut(&hwnd) else { return Err(DoError::Gone) };
         let Some(found) = find_mut(&mut snapshot.roots, element) else { return Err(DoError::Changed) };
+        if let Do::Scroll(lines) = what {
+            let Some(start) = found.patterns.vertical.filter(|value| value.allows(*lines)) else { return Err(DoError::Denied) };
+            // Simulate a provider step. The production observation loop is exercised in outcome.
+            found.patterns.vertical = start.stepped(*lines);
+        }
         if let Do::SetValue(text) = what {
             found.value = Some(text.clone());
         }

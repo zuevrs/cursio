@@ -46,6 +46,11 @@ fn perform(platform: &dyn Platform, call: &Value) -> Response {
     });
     match request.action {
         Some(Action::Scroll(lines @ (-1 | 1))) => {
+            if lease.frame.as_deref().is_none_or(str::is_empty) || target["rect"].as_object().is_none()
+                || call["host"]["approval"].as_str().is_none_or(str::is_empty) {
+                return Response::no(Code::Denied, "this scroll requires a reviewed frame");
+            }
+            work["expected"]["rect"] = target["rect"].clone();
             work["action"] = json!("scroll");
             work["lines"] = json!(lines);
         }
@@ -79,7 +84,7 @@ fn perform(platform: &dyn Platform, call: &Value) -> Response {
     if evidence["state"] != "running" || evidence["window"] != lease.window || evidence["generation"] != lease.generation
         || evidence["element"]["role"] != target["role"] || evidence["element"]["label"] != target["name"]
         || evidence["acted"]["replay"] != false
-        || (work["action"] == "scroll" && evidence["acted"]["lines"] != work["lines"])
+        || (work["action"] == "scroll" && (evidence["acted"]["lines"] != work["lines"] || evidence["frame"] != work["frame"]))
         || evidence["acted"]["action"] != work["action"] || evidence["element"]["ref"] != number {
         return Response::no(Code::Stale, "look again to confirm the outcome");
     }

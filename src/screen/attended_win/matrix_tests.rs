@@ -89,6 +89,7 @@ fn lawful(world: &Fake, hwnd: Hwnd, element: &[i32], what: &Do) -> Option<String
         Do::Toggle => patterns.toggle,
         Do::Expand | Do::Collapse => patterns.expand,
         Do::Select => patterns.select,
+        Do::Scroll(lines) => patterns.vertical.is_some_and(|position| position.allows(*lines)),
         Do::Focus => found.focusable,
         Do::SetValue(_) => patterns.value && !patterns.read_only,
     };
@@ -441,6 +442,7 @@ fn expected(action: &Value) -> Option<Do> {
         "collapse" => Do::Collapse,
         "select" => Do::Select,
         "focus" => Do::Focus,
+        "scroll" => Do::Scroll(i32::try_from(action["lines"].as_i64()?).ok()?),
         "set_value" => Do::SetValue(action["text"].as_str()?.to_string()),
         _ => return None,
     })

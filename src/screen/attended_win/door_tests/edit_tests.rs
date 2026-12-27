@@ -65,6 +65,12 @@ fn a_windows_pattern_uses_the_hosts_lease_and_the_resolved_control_once() {
     };
     let act = |call: &Value| Response::of(&door.windows_action(call).expect("Windows pattern"));
     let first = look();
+    // A bare forwarded target has no one-use screen decision. The host
+    // must not even schedule a highlight, including for an offered pattern.
+    let scroll = make(&first, json!({ "kind": "scroll", "lines": -1 }));
+    let before = world.ops();
+    assert!(!act(&scroll).ok);
+    assert_eq!(world.ops(), before);
     let focus = make(&first, json!({ "kind": "focus" }));
     let mut other = focus.clone();
     other["host"]["thread"] = json!("foreign");
@@ -248,5 +254,54 @@ fn a_press_that_reorders_the_controls_requires_a_fresh_edit_and_a_unique_peer() 
     assert!(!is_ok(&write(&fresh)));
     assert_eq!(session.world.fake(|fake| fake.done.clone()), [
         (WINDOW, button.runtime_id, Do::Invoke), (WINDOW, input.runtime_id, Do::SetValue(text.into())),
+    ]);
+}
+
+#[cfg(all(windows, feature = "windows-automation"))]
+#[test]
+fn scroll_requires_one_persons_review_for_this_direction_thread_and_frame() {
+    use super::super::backend::Vertical;
+    use crate::screen::attended_host::policy::{GuardPolicy, Sight};
+    struct Foreground;
+    impl Sight for Foreground {
+        fn selected(&self) -> Option<String> { Some(THREAD.into()) }
+        fn foreground(&self) -> bool { true }
+    }
+    let policy = GuardPolicy::new(Arc::new(Foreground));
+    let session = opened_with(World::new(), policy.clone());
+    let controller = session.live.controller();
+    policy.attach(&controller);
+    session.live.share(THREAD, WINDOW as u32, Authority::Do, 60_000).expect("consent");
+    let field = session.world.fake(|fake| {
+        let field = fake.element_mut(3);
+        field.patterns.vertical = Vertical::read(36.25);
+        field.clone()
+    });
+    let step = |frame: &str, direction: &str| said(&session, &json!({
+        "op": "act", "frame": frame, "selector": { "role": field.role, "name": field.name },
+        "action": { "kind": "scroll", "value": direction },
+    }));
+    let ask = || controller.state(THREAD).asking.expect("pending scroll").id;
+    looked(&session);
+    let old = frame_of(&session).expect("observation");
+    assert_eq!(code_of(&step(&old, "up")), "needs_approval");
+    let ticket = ask();
+    assert!(controller.approve("other-thread", &ticket).is_err());
+    controller.approve(THREAD, &ticket).expect("simulated screen decision");
+    assert_eq!(code_of(&step(&old, "down")), "needs_approval");
+    controller.decline(THREAD, &ask()).expect("decline");
+    assert!(!is_ok(&step(&old, "down")));
+    session.world.nothing_was_done();
+    for direction in ["up", "down"] {
+        looked(&session);
+        let frame = frame_of(&session).expect("fresh frame");
+        assert_eq!(code_of(&step(&frame, direction)), "needs_approval");
+        controller.approve(THREAD, &ask()).expect("one step");
+        let answer = step(&frame, direction);
+        assert!(is_ok(&answer), "{answer}");
+        assert!(!is_ok(&step(&frame, direction)));
+    }
+    assert_eq!(session.world.fake(|fake| fake.done.clone()), [
+        (WINDOW, field.runtime_id.clone(), Do::Scroll(-1)), (WINDOW, field.runtime_id, Do::Scroll(1)),
     ]);
 }

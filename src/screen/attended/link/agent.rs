@@ -228,6 +228,9 @@ fn element(value: &Value, root: bool) -> Option<Value> {
             out.insert(key.to_string(), said.clone());
         }
     }
+    if cfg!(all(windows, feature = "windows-automation")) && map.get("scrollable") == Some(&Value::Bool(true)) {
+        out.insert("scrollable".into(), Value::Bool(true));
+    }
     if let Some(children) = map.get("children") {
         let children = children.as_array()?;
         let kept: Vec<Value> = children.iter().filter_map(|child| element(child, false)).collect();

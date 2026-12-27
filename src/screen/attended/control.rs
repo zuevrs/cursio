@@ -986,6 +986,23 @@ impl Controller {
         let Some(guard) = self.guard.clone() else { return not_connected("the policy").into() };
         let mut sent = forwarded(&intent.forward(request), &host);
         let mut decided = self.ask(&guard, &sent);
+        // A provider step can reveal a different set of controls. Keep the
+        // policy's refusals and require one reviewed direction even on Allow.
+        let mut review = None;
+        if (self.live_window || cfg!(all(windows, feature = "windows-automation"))) && let Intent::Work(Action::Scroll(lines)) = &intent {
+            if target.secure || (cfg!(windows) && target.rect.is_none()) {
+                return Refusal::new(Code::Denied, "look again for a visible scroll control").into();
+            }
+            let step = match *lines {
+                -1 => "scroll up",
+                1 => "scroll down",
+                _ => return Refusal::new(Code::BadRequest, "one scroll step at a time").into(),
+            };
+            review = Some(step);
+            if decided.ok {
+                decided = Response::no(Code::NeedsApproval, step);
+            }
+        }
         if !decided.ok && decided.code == Some(Code::NeedsApproval) {
             // The policy wants the person's own yes for this. If they have given it, it is spent now and the policy is told; if not, they are asked.
             // A yes is for the element that the person was shown, so one that cannot be told from another is not put to a yes at all: nothing is done to it.
@@ -1002,7 +1019,7 @@ impl Controller {
                     let Intent::Work(action) = &intent else {
                         return Refusal::new(Code::Denied, "the policy does not allow this").into();
                     };
-                    return self.ask_the_person(&lease, action.kind(), request, target, &decided.reason, (now, epoch));
+                    return self.ask_the_person(&lease, review.unwrap_or(action.kind()), request, target, &decided.reason, (now, epoch));
                 }
             }
         }

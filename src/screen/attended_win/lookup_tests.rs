@@ -562,3 +562,54 @@ fn a_new_page_requires_a_fresh_semantic_choice_and_permission_to_act_on_it() {
     assert_eq!(done["evidence"]["element"]["name"], replacement.name);
     assert_eq!(rig.fake().done, vec![(WINDOW, old.runtime_id, Do::Invoke), (WINDOW, replacement.runtime_id, Do::Invoke)]);
 }
+
+#[test]
+fn scroll_binds_direction_and_observation_and_consumes_the_pending_step() {
+    use super::backend::Vertical;
+    let mut rig = Rig::new();
+    let scroll = |lines: i32| by(by_ref(3), json!({ "kind": "scroll", "lines": lines }));
+    let (generation, frame) = rig.open();
+    assert!(!is_ok(&rig.call(&scroll(1)("show", &generation, &frame))));
+    rig.fake().element_mut(3).patterns.vertical = Vertical::read(51.375);
+    assert!(!is_ok(&rig.call(&scroll(1)("show", &generation, &frame))));
+    let (generation, frame) = rig.open();
+    let offered = rig.call(&scroll(-1)("show", &generation, &frame));
+    assert!(is_ok(&offered), "{offered}");
+    assert_eq!(offered["evidence"]["action"]["lines"], -1);
+    assert!(!is_ok(&rig.call(&scroll(1)("act", &generation, &frame))));
+    assert!(!is_ok(&rig.call(&scroll(-1)("act", &generation, &frame))));
+    assert!(rig.fake().done.is_empty());
+    for lines in [-1, 1] {
+        let (generation, frame) = rig.open();
+        assert!(is_ok(&rig.call(&scroll(lines)("show", &generation, &frame))));
+        let confirmed = rig.call(&scroll(lines)("act", &generation, &frame));
+        assert!(is_ok(&confirmed), "{confirmed}");
+        assert!(!is_ok(&rig.call(&scroll(lines)("act", &generation, &frame))));
+    }
+    assert_eq!(rig.fake().done, [(WINDOW, vec![42, 3], Do::Scroll(-1)), (WINDOW, vec![42, 3], Do::Scroll(1))]);
+}
+
+#[test]
+fn scroll_cannot_survive_a_new_provider_position_lease_or_secret_at_dispatch() {
+    use super::backend::Vertical;
+    use super::fake_tests::Fake;
+    let changes: [fn(&mut Fake); 7] = [
+        |fake| fake.element_mut(3).patterns.vertical = None,
+        |fake| fake.element_mut(3).patterns.vertical = Vertical::read(80.2),
+        |fake| fake.element_mut(3).password = true,
+        |fake| fake.element_mut(3).window = OTHER,
+        |fake| fake.element_mut(3).runtime_id.push(71),
+        |fake| fake.window_mut(WINDOW).title.push('λ'),
+        |fake| fake.window_mut(WINDOW).capture_blocked = true,
+    ];
+    for change in changes {
+        let mut rig = Rig::new();
+        rig.fake().element_mut(3).patterns.vertical = Vertical::read(21.25);
+        let (generation, frame) = rig.open();
+        let scroll = by(by_ref(3), json!({ "kind": "scroll", "lines": 1 }));
+        assert!(is_ok(&rig.call(&scroll("show", &generation, &frame))));
+        rig.fake().before_perform = Some(Box::new(change));
+        assert!(!is_ok(&rig.call(&scroll("act", &generation, &frame))));
+        assert!(rig.fake().done.is_empty());
+    }
+}

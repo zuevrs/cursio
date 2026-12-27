@@ -23,6 +23,11 @@ pub(super) fn step_words(target: &share::Target) -> String {
 /// The same for an action and an element that are known apart.
 pub(super) fn step_text(action: &str, label: &str) -> String {
     let (action, label) = (action.trim(), label.trim());
+    let action = match action {
+        "scroll up" => tr!("scroll up"),
+        "scroll down" => tr!("scroll down"),
+        other => other,
+    };
     if action == "type" && !label.is_empty() {
         // The label names the destination. It is never the requested value.
         return tr_f!("enter text in “{label}”", label = label);
