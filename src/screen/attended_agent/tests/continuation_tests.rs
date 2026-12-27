@@ -60,6 +60,31 @@ fn a_delayed_successor_uses_its_own_frame_and_approval() {
 }
 
 #[test]
+fn native_window_details_are_not_the_window_id_or_a_substitute_for_it() {
+    let details = json!({"app":"Editor","title":"Notes"});
+    for (window, description, accepted) in [
+        (kit::WINDOW, details.clone(), true),
+        ("other", details.clone(), false),
+        (kit::WINDOW, json!({"app":"Editor","title":"Notes","id":"other"}), false),
+        (kit::WINDOW, json!("other"), false),
+    ] {
+        let rig = Rig::new();
+        let inner = rig.desk.core();
+        rig.attended.connect(move |request: &Value| {
+            let mut reply = inner.ask(request);
+            reply["evidence"]["window"] = description.clone();
+            reply["tree"]["window"] = json!(window);
+            reply
+        });
+        let (reply, failed) = rig.call_error(json!({"op":"preview"}));
+        assert_eq!(!failed, accepted, "{reply}");
+        assert_eq!(rig.attended.frames_of(kit::THREAD), usize::from(accepted));
+    }
+    let (_, reply, failed) = delayed(json!({"evidence":{"window":details}}), |_| {});
+    assert!(!failed && reply.get("tree").is_some(), "{reply}");
+}
+
+#[test]
 fn a_contradicted_preview_cannot_authorize_a_step() {
     for fault in [
         json!({"verified":false}), json!({"evidence":{"partial":true}}), json!({"frame":"during"}),

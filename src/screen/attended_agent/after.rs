@@ -33,9 +33,18 @@ pub(super) fn same_share(said: &Value, request: &Request) -> bool {
     let agrees = |part: &Value, key: &str, expected: Option<&str>| {
         part.get(key).is_none_or(|id| id.is_string() && id.as_str() == expected)
     };
-    // Tree scope checks its own generation and window, including display previews.
-    [said, evidence, &evidence["result"]].into_iter().all(|part| {
-        agrees(part, "window", request.window.as_deref()) && agrees(part, "generation", request.generation.as_deref())
+    // The Mac link puts the application's display details in evidence.window.
+    // They describe a bound tree, never establish or override its identity.
+    let details = evidence.get("window").and_then(Value::as_object).is_some_and(|fields| {
+        fields.len() == 2 && fields.get("app").is_some_and(Value::is_string) && fields.get("title").is_some_and(Value::is_string)
+            && tree["window"].is_string() && (request.window.as_deref() == tree["window"].as_str()
+                || (request.scope == super::Scope::Display && request.window.is_none()))
+            && tree["generation"].is_string() && tree["generation"].as_str() == request.generation.as_deref()
+    });
+    agrees(said, "window", request.window.as_deref()) && agrees(&evidence["result"], "window", request.window.as_deref())
+        && (details || agrees(evidence, "window", request.window.as_deref()))
+        && [said, evidence, &evidence["result"]].into_iter().all(|part| {
+        agrees(part, "generation", request.generation.as_deref())
             && (said.get("tree").is_none() || agrees(part, "frame", tree["frame"].as_str()))
             && (request.action.is_some() || part.get("code").is_none())
     }) && [said, evidence, &evidence["result"], tree].into_iter().all(|part| {
