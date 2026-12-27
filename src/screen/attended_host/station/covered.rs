@@ -2,7 +2,7 @@
 
 pub fn covered_words(ru: bool) -> &'static str {
     if ru {
-        "Кнопка не видна. Я остановился. Освободите её и повторите просьбу в треде."
+        "Кнопка не видна. Я остановился. Освободите её и повторите просьбу в Треде."
     } else {
         "Button out of view. I stopped. Uncover it and ask again in the Thread."
     }
