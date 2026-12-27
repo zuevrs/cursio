@@ -550,3 +550,31 @@ fn an_old_parent_reply_cannot_acknowledge_the_next_notice_in_flight() {
     assert!(matches!(current.delivery, Delivery::Sending { run, .. } if run == "new"));
     assert_eq!(rig.agents.seen().len(), 1);
 }
+
+#[test]
+fn an_ambiguous_worker_cannot_finish_or_replay_until_the_conflict_is_removed() {
+    let rig = Rig::new("ambiguous-return");
+    let (left, native) = running_for(&rig, "west", "compile");
+    let (right, _) = running_for(&rig, "east", "inspect");
+    let mut book = rig.book();
+    let sibling = book.slot(&right).unwrap();
+    let original = book.operations[sibling].child.clone();
+    book.operations[sibling].child.as_mut().unwrap().native = native.clone();
+    let key = left.report_key(0);
+    let at = book.get(&left).unwrap().changed;
+    assert_eq!(book.finish(&left, Ending::Failed, "ambiguous", at, None), Err(super::Fault::ChildTaken));
+    assert!(book.get(&left).unwrap().report.is_none());
+    assert_eq!(book.claim_stop(&left, "halt", at), Err(super::Fault::ChildTaken));
+    assert_eq!(book.claim_follow(&left, "reply", "inspect-again", "Check the diagnostics", at), Err(super::Fault::ChildTaken));
+    book.operations[sibling].child = original.clone();
+    book.finish(&left, Ending::Failed, "worker unavailable", at, None).unwrap();
+    book.operations[sibling].child.as_mut().unwrap().native = native;
+    assert_eq!(book.claim_delivery(&left, "replay", at), Err(super::Fault::ChildTaken));
+    assert_eq!(book.get(&left).unwrap().delivery, Delivery::Owed);
+    book.operations[sibling].child = original;
+    let super::deliver::DeliveryClaim::Tell(notice) = book.claim_delivery(&left, "retry", at).unwrap() else { panic!() };
+    assert_eq!(notice.to, parent("west"));
+    assert_eq!(notice.key, key);
+    book.delivered(&left, "accepted", at).unwrap();
+    assert!(matches!(book.claim_delivery(&left, "restart", at), Ok(super::deliver::DeliveryClaim::Already { .. })));
+}

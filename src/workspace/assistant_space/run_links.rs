@@ -92,6 +92,7 @@ impl Workspace {
         };
         let mut reopen = None;
         let mut report = None;
+        let mut question = None;
         let destination = (|| {
             base.get(owner).filter(|one| one.is_active())?;
             if let Some((id, made, round)) = route.task.as_ref() {
@@ -109,7 +110,15 @@ impl Workspace {
                         || !matches!(way_of(&base, owner, Some(source), ""), Way::Open { .. }) {
                         return None;
                     }
-                    return self.assistant_task_destination(task, false, cx);
+                    let helper = self.assistant_task_destination(task, false, cx);
+                    // A question can outlive its pane. Only the original parent
+                    // can request a resume through the normal grant checks.
+                    if helper.is_none() && seen.outcome == crate::assistant_memory::history::Outcome::Waiting
+                        && Stand::of(task) == Stand::NeedsYou(Need::Answer) {
+                        let parent = self.assistant_task_destination(task, true, cx)?;
+                        question = Some((parent, task.clone()));
+                    }
+                    return helper;
                 }
                 report = Some(task.clone());
                 if let Some(pane) = self.assistant_task_destination(task, true, cx) {
@@ -125,7 +134,14 @@ impl Workspace {
             reopen = self.closed_caller(&base, owner, &project, source, cx);
             None
         })();
-        let to = if let Some(to) = destination {
+        let to = if let Some((parent, task)) = question {
+            if !self.open_task_question(parent, &task, None, window, cx) {
+                return self.history_unavailable(cx);
+            }
+            self.set_notes_aside(cx);
+            let Some(tab) = self.tabs.get(self.active) else { return };
+            tab.focused
+        } else if let Some(to) = destination {
             self.set_notes_aside(cx);
             self.task_jump(to, window, cx);
             to

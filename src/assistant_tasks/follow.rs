@@ -86,6 +86,7 @@ impl Book {
                 FollowState::Refused { .. } => {}
             }
         }
+        self.checked_worker(one)?;
         // A saved result is a link to this worker, not authority to write
         // to whichever session a changed child happens to name.
         if one.report.is_some() && super::deliver::worker_report(one).is_none() {
@@ -271,6 +272,7 @@ impl Book {
         if one.phase != Phase::Uncertain && one.stopping.as_ref().is_some_and(|mark| mark.run == run) {
             return Err(Fault::StopBusy);
         }
+        self.checked_worker(one)?;
         let attempt = one.stops + 1;
         let key = id.stop_key(attempt);
         let one = self.op_mut(at);

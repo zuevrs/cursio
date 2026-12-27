@@ -77,13 +77,26 @@ pub(crate) fn worker_report(task: &super::record::Operation) -> Option<&Report> 
 }
 
 impl Book {
+    /// Resolve under the write lock. While a worker is being located,
+    /// another task can acquire the same provider session.
+    pub(crate) fn checked_worker(&self, task: &super::record::Operation) -> Result<Link, Fault> {
+        let child = task.child.as_ref().ok_or_else(|| Fault::NotClaimed(task.id.clone()))?;
+        let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
+        if !self.owns_card(&task.id, &link) {
+            return Err(Fault::ChildTaken);
+        }
+        Ok(link)
+    }
+
     /// The Thread of the task `id` ended as `how`, saying `words`. A task that runs or waits for an answer ends, with what its Thread said and the link to the rest, and the result is owed to the
     /// parent. `tree` is which folder the Worktree of the task is as the disk names it at this moment, asked by whoever knows it and kept with the result (`Operation::tree`); a book reads no disk. The
     /// same news again (a duplicate event) changes nothing, and says so with `false`.
     pub(super) fn finish(&mut self, id: &OperationId, how: Ending, words: &str, now: u64, tree: Option<WorktreeId>) -> Result<bool, Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];
-        let Some(child) = &one.child else { return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "ended" }) };
+        if one.child.is_none() {
+            return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "ended" });
+        }
         match one.phase {
             Phase::Ended if one.report.is_some() => return Ok(false),
             Phase::Running | Phase::NeedsAnswer => {}
@@ -92,7 +105,7 @@ impl Book {
         }
         let isolated = one.access == super::record::Access::Edit && one.host.is_empty();
         let invalid = isolated && (one.tree.is_none() || one.tree != tree);
-        let link = Link { host: one.host.clone(), agent: one.executor.agent.clone(), thread: child.native.clone() };
+        let link = self.checked_worker(one)?;
         let (how, text, cut) = bounded(how, words);
         let how = match how {
             Ending::Done if invalid || one.phase == Phase::NeedsAnswer || one.asks.iter().any(|ask| ask.is_live()) => Ending::Blocked,
@@ -125,6 +138,11 @@ impl Book {
         let (Phase::Ended, Some(report)) = (one.phase, worker_report(one).cloned()) else {
             return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "told of" });
         };
+        // A persisted link can still match its own child after another
+        // operation has claimed that session. Replay has no live watcher.
+        if !self.owns_card(id, &report.link) {
+            return Err(Fault::ChildTaken);
+        }
         match &one.delivery {
             Delivery::Owed => {}
             Delivery::Delivered { receipt, .. } => return Ok(DeliveryClaim::Already { receipt: receipt.clone() }),

@@ -128,7 +128,7 @@ impl Dispatcher<'_> {
         let (fresh, outcome) = self.tasks.change(|book, now| {
             book.check_report(&id, key)?;
             let current = book.get(&id).ok_or_else(|| Fault::Unknown(id.clone()))?;
-            if current.child != task.child || current.executor != task.executor || current.owner != task.owner
+            if current.host != from.host || current.caller != task.caller || current.child != task.child || current.executor != task.executor || current.owner != task.owner
                 || current.place != task.place || current.tree != task.tree || current.digest != task.digest
             {
                 return Err(Fault::NotClaimed(id.clone()));
@@ -244,6 +244,7 @@ impl Dispatcher<'_> {
                 }
                 Ok(Told::Unproven { .. }) => sweep.unsure.push(id),
                 Ok(Told::Already { .. } | Told::Busy) => {}
+                Err(Refused::Fault(Fault::ChildTaken)) => sweep.waiting.push(id),
                 Err(Refused::Fault(Fault::Phase { .. } | Fault::Choice(_) | Fault::Unknown(_) | Fault::NotClaimed(_))) => {}
                 Err(Refused::Fault(fault)) => return Err(fault),
                 Err(_) => sweep.waiting.push(id),

@@ -27,6 +27,14 @@ impl Workspace {
         if !task.host.is_empty() || !task.account.is_empty() || self.delegate.stores.people.still(task).is_err() {
             return None;
         }
+        // Stopped tasks and restored rows bypass the outgoing delivery claim.
+        // Recheck the child against the live book before routing either one.
+        if task.child.is_some() {
+            let book = self.delegate.stores.tasks.read();
+            if book.get(&task.id) != Some(task) || book.checked_worker(task).is_err() {
+                return None;
+            }
+        }
         self.caller_pane(people, &task.owner, &task.project, &task.caller, cx)
     }
 
