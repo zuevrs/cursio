@@ -658,3 +658,40 @@ fn live_exchange_refusal_keeps_the_app_at_its_launch_path() {
     assert_eq!(who(&world.app), "old");
     assert_eq!(who(&world.backup()), "older");
 }
+
+#[cfg(unix)]
+#[test]
+fn interrupted_exchange_checks_inside_the_original_bundle_before_cleanup() {
+    for parked in [true, false] {
+        let world = world(if parked { "mac-parked-binary" } else { "mac-stranded-binary" });
+        let contents = world.app.join("Contents");
+        std::fs::create_dir(contents.join("MacOS")).unwrap();
+        std::fs::write(contents.join("Info.plist"), "<plist><dict><key>CFBundleExecutable</key><string>pilot</string></dict></plist>").unwrap();
+        std::fs::write(contents.join("MacOS/pilot"), b"original").unwrap();
+        let mut ops = Ops::system();
+        #[cfg(not(target_os = "macos"))]
+        {
+            ops.exchange = swapped;
+        }
+        if !parked {
+            ops.rename = refused;
+        }
+        let kept = replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+        let executable = kept.previous.join("Contents/MacOS/pilot");
+        let saved = world.root.join("displaced");
+        std::fs::rename(executable.parent().unwrap(), &saved).unwrap();
+        std::fs::create_dir(executable.parent().unwrap()).unwrap();
+        std::fs::write(&executable, b"occupant").unwrap();
+        assert!(super::prepare_sweep(&world.root).is_err());
+        assert_eq!(std::fs::read(&executable).unwrap(), b"occupant");
+        assert_eq!(who(&world.app), "new");
+        std::fs::rename(&executable, world.root.join("foreign")).unwrap();
+        std::fs::remove_dir(executable.parent().unwrap()).unwrap();
+        std::fs::rename(saved, executable.parent().unwrap()).unwrap();
+        super::prepare_sweep(&world.root).unwrap();
+        super::prepare_sweep(&world.root).unwrap();
+        assert_eq!(std::fs::read(world.backup().join("Contents/MacOS/pilot")).unwrap(), b"original");
+        assert_eq!(std::fs::read(world.root.join("foreign")).unwrap(), b"occupant");
+        assert!(!world.stage().with_file_name(".exchange").exists());
+    }
+}

@@ -32,24 +32,36 @@ pub(in crate::win_install) fn identity(path: &std::path::Path) -> io::Result<(u6
     id.ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 
+fn stamp(path: &std::path::Path) -> io::Result<String> {
+    let meta = path.symlink_metadata()?;
+    if !meta.is_file() || meta.len() == 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let (disk, file) = identity(path)?;
+    let changed = meta.modified()?.duration_since(std::time::UNIX_EPOCH).map_err(io::Error::other)?.as_nanos();
+    Ok(format!("{disk:x}:{file:x}:{:x}:{changed:x}", meta.len()))
+}
+
 // A version folder can be reused by setup before the first child starts.
 // Record the selected files before moving either pointer.
 fn switch_owner(install: &Install, source: &str, target: &str) -> io::Result<String> {
-    let stamp = |path: &std::path::Path| -> io::Result<String> {
-        let meta = path.symlink_metadata()?;
-        if !meta.is_file() || meta.len() == 0 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let (disk, file) = identity(path)?;
-        let changed = meta.modified()?.duration_since(std::time::UNIX_EPOCH).map_err(io::Error::other)?.as_nanos();
-        Ok(format!("{disk:x}:{file:x}:{:x}:{changed:x}", meta.len()))
-    };
     let program = |version| install.local_program(version).ok_or(io::ErrorKind::NotFound);
     let from = stamp(&program(source)?)?;
     let to = stamp(&program(target)?)?;
     let stub = stamp(&install.stub())?;
     let (volume, root) = identity(install.root())?;
     Ok(format!("restart-2 {volume:x}:{root:x} {from} {to} {stub}"))
+}
+
+// The previous pointer will become actionable again on rollback. Setup
+// can reuse that folder independently of either side of the current switch.
+fn history_owner(install: &Install, source: &str, target: &str, older: &str) -> io::Result<String> {
+    let owner = switch_owner(install, source, target)?;
+    if older.is_empty() {
+        return Ok(owner);
+    }
+    let program = install.local_program(older).ok_or(io::ErrorKind::NotFound)?;
+    Ok(format!("restart-3 {} {older} {owner}", stamp(&program)?))
 }
 
 pub(super) fn remember(install: &Install, before: &Pointers, target: &str) -> io::Result<Vec<u8>> {
@@ -65,7 +77,7 @@ pub(super) fn remember(install: &Install, before: &Pointers, target: &str) -> io
     // restoring it, including the case where there is no older build.
     let cut = before.previous.as_deref().and_then(read_pointer).is_some_and(|first| first.eq_ignore_ascii_case(source));
     let layout = if cut { "cut" } else { "plain" };
-    let text = format!("{}\n{source}\n{target}\n{older}\n{layout}\n", switch_owner(install, source, target)?);
+    let text = format!("{}\n{source}\n{target}\n{older}\n{layout}\n", history_owner(install, source, target, older)?);
     if !write_new(&install.root().join(RECEIPT), text.as_bytes(), Mode::Usual)? {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
@@ -168,6 +180,10 @@ pub(super) fn snapshot<'a>(install: &Install, bytes: &'a [u8]) -> io::Result<Sna
         let expected = super::trial::candidate_id(install, target)?;
         let trial = read(install, super::trial::TRIAL)?.ok_or_else(invalid)?;
         if trial.strip_prefix(expected.as_bytes()).and_then(|tail| tail.strip_prefix(b"\n")) != Some(bytes) {
+            return Err(invalid());
+        }
+    } else if owner.starts_with("restart-3 ") {
+        if owner != history_owner(install, source, target, older)? {
             return Err(invalid());
         }
     } else if owner != switch_owner(install, source, target)? {

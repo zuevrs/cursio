@@ -280,11 +280,15 @@ fn a_successful_stub_wins_even_if_the_receipt_cannot_be_removed_at_exit() {
 #[test]
 fn an_interrupted_switch_cannot_reverse_a_reinstalled_target_or_launcher() {
     let area = Scratch::new("win-switch-owner");
-    for name in [EXE, STUB] {
+    for name in [EXE, STUB, "base"] {
         let root = area.create().join(name);
         let install = window(&root);
         interrupt(retry(&install));
-        let path = if name == STUB { install.stub() } else { install.exe("next").unwrap() };
+        let path = match name {
+            STUB => install.stub(),
+            EXE => install.exe("next").unwrap(),
+            other => install.exe(other).unwrap(),
+        };
         let saved = root.join("original");
         fs::rename(&path, &saved).unwrap();
         fs::write(&path, b"later setup").unwrap();

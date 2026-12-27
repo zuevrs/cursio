@@ -193,7 +193,7 @@ fn place_copy(ops: &Ops, root: &Path, app: &Path, version: &str, keeping: bool) 
     let receipt = new.with_file_name(".exchange");
     #[cfg(unix)]
     {
-        let old = super::relaunch::folder_id(app).map_err(|error| why(&error))?;
+        let old = super::relaunch::build_id(app).or_else(|_| super::relaunch::folder_id(app)).map_err(|error| why(&error))?;
         let copy = super::relaunch::folder_id(&new).map_err(|error| why(&error))?;
         let mut data = format!("{version}\n{old}\n{copy}\n").into_bytes();
         data.extend_from_slice(new.file_name().unwrap_or_default().as_encoded_bytes());
@@ -241,6 +241,15 @@ pub(super) fn recover_exchange(root: &Path, version: &str) -> io::Result<()> {
     if first != version.as_bytes() || old == new || name.is_empty() || data.len() == 4096 {
         return Err(invalid());
     }
+    // A replacement inside the same bundle must not inherit the way back.
+    // Older receipts and damaged installations carry only a directory id.
+    let original = |path: &Path, folder: &str| {
+        if old.contains(&b'\t') {
+            super::relaunch::build_id(path).is_ok_and(|stamp| stamp.as_bytes() == old)
+        } else {
+            folder.as_bytes() == old
+        }
+    };
     let mut found = None;
     for entry in std::fs::read_dir(&folder)? {
         let entry = entry?;
@@ -256,7 +265,7 @@ pub(super) fn recover_exchange(root: &Path, version: &str) -> io::Result<()> {
     if let Some(entry) = found {
         let path = entry.path();
         let id = super::relaunch::folder_id(&path)?;
-        if id.as_bytes() == old {
+        if original(&path, &id) {
             if !super::real_folder(&previous) {
                 std::fs::create_dir(&previous)?;
             }
@@ -278,7 +287,7 @@ pub(super) fn recover_exchange(root: &Path, version: &str) -> io::Result<()> {
         let id = super::relaunch::folder_id(&entry.path())?;
         if id.as_bytes() == new {
             super::place::rename_free(&entry.path(), &folder.join(entry.file_name()))?;
-        } else if id.as_bytes() != old {
+        } else if !original(&entry.path(), &id) {
             return Err(invalid());
         }
     }
