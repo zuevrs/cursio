@@ -423,16 +423,17 @@ impl Engine {
             Ok(_) => None,
         };
         let (mark, words, state, said) = match (&result, reason.as_str()) {
-            // The agent was at work on a turn of its own and refused the message each time it was sent (`retry::BUSY_TRIES`, b849): what it said is a code
-            // and a reason of the wire, and the person is told in the window's words what is the case and what to do.
-            (Err(failure), _) if retry::is_busy_refusal(failure) => {
-                let who = if self.who.trim().is_empty() { "The agent" } else { self.who.trim() };
-                let line = format!("{who} is still busy with a turn of its own: try again in a moment");
-                (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
-            }
             // omp, with nothing signed in, says it in a few lines of its own: what to do about it is the line.
             (Err(failure), _) if crate::vendors::is_signed_out_error(failure.code, failure.data.as_ref()) => {
                 let line = self.cause_words(Some(crate::vendors::FailureCause::SignedOut), "");
+                (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
+            }
+            // An adapter may attach a busy hint to a sign-in challenge. Keep the recovery offered by the Thread.
+            // The agent was at work on a turn of its own and refused the message each time it was sent (`retry::BUSY_TRIES`, b849): what it said is a code
+            // and a reason of the wire, and the person is told in the window's words what is the case and what to do.
+            (Err(failure), _) if cause != Some(crate::vendors::FailureCause::SignedOut) && retry::is_busy_refusal(failure) => {
+                let who = if self.who.trim().is_empty() { "The agent" } else { self.who.trim() };
+                let line = format!("{who} is still busy with a turn of its own: try again in a moment");
                 (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
             }
             // An agent whose login ran out fails the prompt with ACP's own `Authentication required` (Claude Code, Codex, pi), and an agent that says

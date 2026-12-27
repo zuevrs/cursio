@@ -220,6 +220,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_busy_hint_cannot_hide_a_prompt_login_challenge() {
+        use crate::acp::tests::{Talk, chatty, last_prompt, prompts_sent};
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        talk.heard();
+        talk.says(chat::Input::Say { text: "inspect".into(), files: Vec::new() });
+        talk.settle();
+        let id = last_prompt(&talk);
+        talk.hears(json!({"jsonrpc":"2.0", "id":id, "error":{
+            "code":AUTH_REQUIRED, "message":"Access expired", "data":{"reason":"session_busy"}
+        }}));
+        let events = talk.heard();
+        let action = events.iter().find_map(|event| match event {
+            chat::Event::Done { words, .. } => crate::thread_states::plain_error(words).action,
+            _ => None,
+        });
+        assert_eq!(action, Some(crate::thread_states::Action::SignIn));
+        assert!(!talk.engine.waits_to_retry());
+        assert_eq!(prompts_sent(&talk).len(), 1);
+    }
+
+    #[test]
     fn expired_prompts_never_retry_or_flush_the_follow_up() {
         use crate::acp::tests::{Talk, chatty, last_prompt, prompts_sent};
         for agent in ["claude-agent-acp", "@agentclientprotocol/codex-acp", "pi-acp", "custom"] {
