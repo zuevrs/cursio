@@ -130,6 +130,28 @@ fn a_thread_that_could_not_go_on_or_failed_tells_its_blocker_and_not_a_result() 
 }
 
 #[test]
+fn the_local_result_is_committed_before_parent_delivery_and_only_once() {
+    let rig = Rig::new("notice-before-delivery");
+    let (id, native) = rig.running("press-result");
+    let key = id.report_key(0);
+    rig.parent.close("parent-1", true);
+    let mut local = Vec::new();
+    let end = End { how: Ending::Failed, words: "worker stopped unexpectedly" };
+    for run in ["initial", "retry"] {
+        let result = rig.dispatcher(run).finish_observed(&child(&native), &key, &end, |task, round, outcome| {
+            assert_eq!(rig.op(task).delivery, Delivery::Owed);
+            assert!(rig.parent.heard().is_empty());
+            local.push((task.clone(), round, outcome));
+        }).unwrap();
+        assert!(matches!(result.told, Told::Waiting { .. }));
+    }
+    assert_eq!(local, vec![(id.clone(), 0, Outcome::Failed)]);
+    rig.parent.close("parent-1", false);
+    assert_eq!(rig.dispatcher("reopen").deliver_owed().unwrap().delivered, vec![id]);
+    assert_eq!(rig.parent.heard().len(), 1);
+}
+
+#[test]
 fn a_closed_conversation_leaves_the_result_owed_and_it_is_told_when_the_conversation_opens() {
     let rig = Rig::new("report-closed");
     let (id, native) = rig.running("press-1");

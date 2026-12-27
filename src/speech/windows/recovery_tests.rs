@@ -30,7 +30,9 @@ fn queued_reply_resolves_the_saved_token_after_refresh_and_restores_it_when_rein
     voice.speak(first, "Compute the new balance", &chosen.language).unwrap();
     fake.release();
     probe.settle();
-    assert_eq!(fake.voices_said_with(), [Some(fallback.id.clone())]);
+    // A missing saved token now requires an explicit switch to automatic selection.
+    assert!(matches!(voice.poll().as_slice(), [(id, Spoke::Failed(NoVoice::Failed(_)))] if *id == first));
+    assert!(fake.said().is_empty());
     assert_eq!(fake.opens(), 2);
     voice.stop(first);
     fake.lists(vec![chosen.clone(), fallback]);
@@ -146,7 +148,10 @@ fn removed_token_during_activation_refreshes_for_retry_without_replaying() {
     probe.settle();
     assert_eq!(voice.poll(), [(failed, Spoke::Failed(NoVoice::Unavailable))]);
     fake.says_again();
-    let retry = SpeechId::in_reading(call, 2);
+    assert!(matches!(voice.speak(SpeechId::in_reading(call, 2), "Recalculate", &missing.language), Err(NoVoice::Failed(_))));
+    assert_eq!(fake.said(), ["Calculate interest"]);
+    set_preferences(Prefs::default());
+    let retry = SpeechId::in_reading(call, 3);
     voice.speak(retry, "Recalculate", &missing.language).unwrap();
     probe.settle();
     assert_eq!(fake.said(), ["Calculate interest", "Recalculate"]);

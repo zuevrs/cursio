@@ -109,6 +109,13 @@ impl Room {
         self.renew();
         if self.output.is_none() && !self.shared.closed() {
             self.output = self.engine.open().ok();
+            // The first passage can already be waiting behind prepare. Reopening
+            // transparently would send it to a device chosen after submission.
+            let queued = self.shared.wanted();
+            if self.output.as_mut().is_some_and(|output| output.moved()) {
+                self.let_go_of_output();
+                self.shared.cut_pending(queued);
+            }
         }
     }
 
@@ -179,6 +186,13 @@ impl Room {
             }
         }
         let Some(output) = self.output.as_mut() else { return };
+        // Opening can block across a device switch. Do not submit even
+        // the first buffer to a handle that went stale during open.
+        if output.moved() {
+            self.let_go_of_output();
+            self.shared.relay.end(seq, Spoke::Cut);
+            return;
+        }
         output.pace(prefs.pace);
         // Check again inside SAPI after token selection, immediately before Speak.
         let wanted = || !self.shared.closed() && self.shared.wants(seq);

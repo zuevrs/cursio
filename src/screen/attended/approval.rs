@@ -83,7 +83,8 @@ pub(super) fn fingerprint(request: &Request, target: &Target, words: &str) -> Fi
         || "-".to_string(),
         |rect| format!("{}:{}:{}:{}", rect.x.round() as i64, rect.y.round() as i64, rect.w.round() as i64, rect.h.round() as i64),
     );
-    Fingerprint(format!("{selector}\n{action}\n{}:{role}\n{}:{name}\n{place}\n{}:{words}", role.len(), name.len(), words.len()))
+    // A control can become protected without changing its label or position.
+    Fingerprint(format!("{selector}\n{action}\n{}:{role}\n{}:{name}\n{place}\n{}\n{}:{words}", role.len(), name.len(), target.secure, words.len()))
 }
 
 /// Whether the element can be told from another: a yes can only be given to what has a kind or a name. What was not told either way is not read as the one that was

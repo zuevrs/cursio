@@ -306,6 +306,10 @@ pub(super) fn read(looked: &Looked) -> Changes {
         });
     }
 
+    // A name present only in numstat can be a real edit that disappeared
+    // before the patch was read. Never seal that mixed observation.
+    let inconsistent = counts.keys().any(|name| files.get(name).is_none_or(|file| file.held == Held::Untracked))
+        || files.values().any(|file| file.held == Held::Unknown || file.held != Held::Untracked && !counts.contains_key(&file.path));
     let more = files.len().saturating_sub(MOST_FILES);
     let files: Vec<Change> = files.into_values().take(MOST_FILES).collect();
     let mut totals = Totals { files: files.len(), odd: against.odd + fresh_odd, ..Totals::default() };
@@ -318,7 +322,7 @@ pub(super) fn read(looked: &Looked) -> Changes {
         totals.uncommitted += usize::from(matches!(change.held, Held::Uncommitted | Held::Both | Held::Untracked));
         totals.untracked += usize::from(change.held == Held::Untracked);
     }
-    let partly = more > 0
+    let partly = inconsistent || more > 0
         || totals.odd > 0
         || !looked.against.read
         || against.partly

@@ -244,3 +244,212 @@ fn a_recipe_that_cannot_be_kept_whole_is_not_offered_and_does_not_show_what_was_
     recipe.keep(Some(step));
     assert!(!format!("{recipe:?}").contains("hunter2"), "{recipe:?}");
 }
+
+#[test]
+fn the_same_thread_cannot_send_a_demonstration_to_a_different_app_with_identical_controls() {
+    use super::{Adapter, Controller, Response, Scope, fake::Fake};
+
+    let window = Arc::new(Fake::new("Studio").with_bundle("org.example.editor"));
+    let switched = Arc::new(AtomicU32::new(0));
+    let backend = {
+        let window = window.clone();
+        let switched = switched.clone();
+        move |request: &Value| {
+            let mut answer = window.handle(request);
+            if let Some(facts) = answer.pointer_mut("/evidence/window") {
+                match switched.load(Ordering::SeqCst) {
+                    1 => facts["bundle"] = json!("org.example.other"),
+                    2 => facts["app"] = json!("Archive"),
+                    3 => facts["bundle"] = Value::Null,
+                    _ => {}
+                }
+            }
+            answer
+        }
+    };
+    let ids = AtomicU32::new(0);
+    let controller = Controller::new(Arc::new(backend))
+        .with_ids(move |kind| format!("{kind}-{}", ids.fetch_add(1, Ordering::SeqCst)))
+        .with_guard(Arc::new(|_: &Value| Response::yes("allowed").to_value()));
+    controller.thread_began(THREAD).unwrap();
+    let lend = || controller.grant(THREAD, "w1", Scope::Window, Authority::Do, 300_000).unwrap();
+    let agent = Rig::agent(THREAD);
+    let original = lend();
+    let held = |grant: &super::Grant, op: &str| {
+        json!({"v":1, "op":op, "window":grant.window, "generation":grant.generation, "lease":grant.lease})
+    };
+    let observed = controller.handle(&agent, &held(&original, "preview"));
+    let mut act = held(&original, "act");
+    act["frame"] = observed["frame"].clone();
+    act["selector"] = json!({"name":"Name"});
+    act["action"] = json!({"kind":"type","text":"private demonstration"});
+    let recorded = controller.handle(&agent, &act);
+    assert_eq!(recorded["ok"], true, "{recorded}");
+    // A replacement may be reported by the next observation before the backend changes its generation.
+    switched.store(1, Ordering::SeqCst);
+    let replaced = controller.handle(&agent, &held(&original, "replay"));
+    assert_eq!(code(&replaced), "window_gone", "{replaced}");
+    assert_eq!(window.typed().len(), 1);
+    for replacement in [1, 2, 3] {
+        switched.store(replacement, Ordering::SeqCst);
+        let fresh = lend();
+        let before = window.ops();
+        let refused = controller.handle(&agent, &held(&fresh, "replay"));
+        assert_eq!(code(&refused), "wrong_window", "{refused}");
+        assert_eq!(window.ops(), before);
+        assert_eq!(window.typed().len(), 1);
+    }
+    switched.store(0, Ordering::SeqCst);
+    let again = held(&lend(), "replay");
+    assert_eq!(controller.handle(&agent, &again)["ok"], true);
+    assert_eq!(window.typed().len(), 2);
+}
+
+#[test]
+fn a_saved_ordinal_cannot_press_a_new_neighbour_after_reordering() {
+    let rig = Rig::new();
+    let grant = rig.grant(THREAD, Authority::Do);
+    let frame = rig.look(THREAD, &grant)["frame"].clone();
+    let first = rig.act(THREAD, &grant, &frame, json!({"role":"button","nth":0}), json!("click"));
+    assert_eq!(first["ok"], true, "{first}");
+    let clicked = rig.fake.clicks();
+    rig.fake.reverse();
+    let again = replay(&rig, &grant, None);
+    assert_eq!(again["ok"], true, "{again}");
+    assert_eq!(rig.fake.clicks(), [&clicked[0], &clicked[0]].map(String::as_str));
+    rig.fake.add(Element::new("button", &clicked[0]));
+    assert_eq!(code(&replay(&rig, &grant, None)), "ambiguous");
+    assert_eq!(rig.fake.clicks(), [&clicked[0], &clicked[0]].map(String::as_str));
+}
+
+#[test]
+fn retrying_saved_steps_after_approval_never_repeats_the_prefix() {
+    let rig = Rig::new();
+    let grant = rig.grant(THREAD, Authority::Do);
+    let mut frame = rig.look(THREAD, &grant)["frame"].clone();
+    for button in ["Delete", "Save"] {
+        let sent = rig.click(THREAD, &grant, &frame, button);
+        assert_eq!(sent["ok"], true, "{sent}");
+        frame = sent["frame"].clone();
+    }
+    rig.needs_approval_for(&["Save"]);
+    let waiting = replay(&rig, &grant, None);
+    assert_eq!(waiting["evidence"]["replayed"], 1, "{waiting}");
+    let id = rig.question().unwrap();
+    rig.controller.approve(THREAD, &id).unwrap();
+    rig.fake.change();
+    let stale = replay(&rig, &grant, None);
+    assert_eq!(stale["evidence"]["replayed"], 1, "{stale}");
+    assert_eq!(rig.fake.clicks().len(), 3);
+    let current = rig.question().unwrap();
+    assert_ne!(id, current);
+    rig.controller.approve(THREAD, &current).unwrap();
+    let finished = replay(&rig, &grant, None);
+    assert_eq!(finished["ok"], true, "{finished}");
+    assert_eq!(rig.fake.clicks(), ["Delete", "Save", "Delete", "Save"]);
+    assert!(rig.controller.approve(THREAD, &current).is_err());
+    assert_eq!(code(&replay(&rig, &grant, None)), "needs_approval");
+}
+
+#[test]
+fn repairing_a_missing_step_resumes_only_in_the_grant_that_stopped() {
+    let rig = Rig::new();
+    let grant = after_a_fresh_build(&rig);
+    rig.fake.without("Name");
+    let failed = replay(&rig, &grant, None);
+    assert_eq!(failed["evidence"]["replayed"], 1, "{failed}");
+    rig.fake.add(Element::new("textfield", "Name"));
+    rig.fake.reverse();
+    let repaired = replay(&rig, &grant, None);
+    assert_eq!(repaired["ok"], true, "{repaired}");
+    assert_eq!(rig.fake.clicks().len(), 2);
+    assert_eq!(rig.fake.typed().len(), 2);
+    rig.open("another-thread");
+    let request = json!({"v":1, "op":"replay", "lease":grant.lease, "window":grant.window, "generation":grant.generation});
+    assert_eq!(code(&rig.ask(&Rig::agent("another-thread"), request)), "wrong_thread");
+    rig.controller.thread_ended(THREAD);
+    let another = rig.grant("another-thread", Authority::Do);
+    let own = json!({"v":1, "op":"replay", "lease":another.lease, "window":another.window, "generation":another.generation});
+    assert_eq!(code(&rig.ask(&Rig::agent("another-thread"), own)), "not_found");
+    assert_eq!(rig.fake.clicks().len(), 2);
+    assert_eq!(rig.fake.typed().len(), 2);
+}
+
+#[test]
+fn an_overlapping_replay_cannot_spend_the_same_saved_step_twice() {
+    let rig = Rig::new();
+    let grant = after_a_fresh_build(&rig);
+    let agent = Rig::agent(THREAD);
+    let request = json!({"v":1, "op":"replay", "lease":grant.lease, "window":grant.window, "generation":grant.generation});
+    let controller = Arc::downgrade(&rig.controller);
+    let attempts = Arc::new(AtomicU32::new(0));
+    let count = attempts.clone();
+    rig.fake.after("preview", move || {
+        if count.fetch_add(1, Ordering::SeqCst) == 0 {
+            let competing = controller.upgrade().unwrap().handle(&agent, &request);
+            assert_eq!(code(&competing), "busy", "{competing}");
+        }
+    });
+    let sent = replay(&rig, &grant, None);
+    assert_eq!(sent["ok"], true, "{sent}");
+    assert!(attempts.load(Ordering::SeqCst) > 0);
+    assert_eq!(rig.fake.clicks().len(), 2);
+    assert_eq!(rig.fake.typed().len(), 2);
+}
+
+#[test]
+fn an_interruption_during_verification_does_not_send_the_last_action_twice() {
+    let rig = Rig::looking_after(super::fake::Fake::new("Notebook"));
+    let grant = rig.grant(THREAD, Authority::Do);
+    let frame = rig.look(THREAD, &grant)["frame"].clone();
+    assert_eq!(rig.click(THREAD, &grant, &frame, "Delete")["ok"], true);
+    let controller = Arc::downgrade(&rig.controller);
+    rig.fake.after("act", move || {
+        controller.upgrade().unwrap().signal(super::Signal::ManualInput);
+    });
+    let interrupted = replay(&rig, &grant, None);
+    assert_eq!(code(&interrupted), "paused", "{interrupted}");
+    assert_eq!(interrupted["evidence"]["sent"], true);
+    rig.controller.resume(THREAD).unwrap();
+    let repeated = replay(&rig, &grant, None);
+    assert_eq!(repeated["ok"], false, "{repeated}");
+    assert_eq!(rig.fake.clicks().len(), 2);
+}
+
+#[test]
+fn a_new_lease_restarts_a_partial_recipe_only_after_the_person_lends_again() {
+    let rig = Rig::new();
+    let grant = after_a_fresh_build(&rig);
+    rig.fake.without("Name");
+    assert_eq!(replay(&rig, &grant, None)["evidence"]["replayed"], 1);
+    rig.fake.add(Element::new("textfield", "Name"));
+    rig.fake.recreate();
+    let next = rig.grant(THREAD, Authority::Do);
+    assert_eq!(replay(&rig, &grant, None)["ok"], false);
+    assert_eq!(rig.fake.clicks().len(), 2);
+    assert_eq!(replay(&rig, &next, None)["ok"], true);
+    assert_eq!(rig.fake.clicks().len(), 3);
+    assert_eq!(rig.fake.typed().len(), 2);
+}
+
+#[test]
+fn a_paused_preview_needs_a_new_request_after_resume() {
+    let rig = Rig::new();
+    let grant = after_a_fresh_build(&rig);
+    let controller = Arc::downgrade(&rig.controller);
+    let seen = Arc::new(AtomicU32::new(0));
+    rig.fake.after("preview", move || {
+        if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+            let controller = controller.upgrade().unwrap();
+            assert!(controller.signal(super::Signal::ManualInput));
+        }
+    });
+    let old = replay(&rig, &grant, None);
+    assert_eq!(code(&old), "paused", "{old}");
+    assert_eq!(code(&replay(&rig, &grant, None)), "paused");
+    rig.controller.resume(THREAD).unwrap();
+    assert_eq!(rig.fake.clicks().len(), 1);
+    assert_eq!(replay(&rig, &grant, None)["ok"], true);
+    assert_eq!(rig.fake.clicks().len(), 2);
+    assert_eq!(rig.fake.typed().len(), 2);
+}

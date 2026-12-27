@@ -518,8 +518,18 @@ fn reopened_files_require_the_reported_branch_even_at_the_same_commit() {
     task.tree = WorktreeId::of_task(&task);
     write(&repo.root, "tests/one.rs", "local");
     write(&root, "src/lib.rs", "pub fn edited() {}\n");
+    write(&root, "src/helper.rs", "pub fn helper() {}\n");
     let inspect = |op: &Operation| assess(op, clock(), &Open::default(), &ProjectTree(op), &Facts { folder: op.tree, ..Default::default() });
-    let proof = Proof::collect(&task, &inspect(&task)).unwrap();
+    let result = inspect(&task);
+    assert!(result.details.files.rows.iter().all(|row| row.change.form == Form::Text));
+    let proof = Proof::collect(&task, &result).unwrap();
+    assert_eq!(proof.files, 2);
+    assert_eq!(proof.paths.len(), proof.files);
+    let branch = git(&repo.root, &["branch", "--show-current"]);
+    let target = crate::gitops::return_edits::Target {
+        project: &repo.root, worker: &root, branch: &branch, base: &task.place.as_ref().unwrap().commit, paths: &proof.paths,
+    };
+    assert!(target.review().is_ok());
     task.other.insert(FIELD.into(), serde_json::to_value(proof).unwrap());
     let saved = serde_json::to_vec(&task).unwrap();
     let review = || {

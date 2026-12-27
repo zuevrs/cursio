@@ -58,6 +58,7 @@ impl Source {
         let cancel = Arc::new(AtomicBool::new(false));
         let stopped = cancel.clone();
         let (send, receive) = mpsc::sync_channel(256);
+        let destination = super::destination::Destination::capture();
         let start = Instant::now();
         std::thread::Builder::new().name("call-voice".into()).spawn(move || {
             if stopped.load(Ordering::Acquire) { return; }
@@ -72,7 +73,7 @@ impl Source {
                 let _ = send.try_send(Chunk::End);
             }
         }).map_err(|_| NoVoice::Failed(tr!("Check Piper and the audio output, then try again").to_string()))?;
-        Ok(Reply { id, receive, cancel, start, began: None, output: None, done: false })
+        Ok(Reply { id, destination, receive, cancel, start, began: None, output: None, done: false })
     }
 }
 
@@ -182,6 +183,7 @@ enum Chunk {
 }
 
 pub(super) struct Reply {
+    destination: super::destination::Destination,
     pub(super) id: SpeechId,
     pub(super) began: Option<Instant>,
     receive: Receiver<Chunk>,
@@ -196,13 +198,18 @@ impl Reply {
         let failed = || Some(Spoke::Failed(NoVoice::Failed(
             tr!("Check Piper and the audio output, then try again").to_string()
         )));
+        if self.destination.changed() { return Some(Spoke::Cut); }
+        if self.output.as_ref().is_some_and(Output::stalled) { return failed(); }
         while !self.done {
             let limit = if self.output.is_none() { FIRST } else { TOTAL };
             if self.start.elapsed() >= limit { return failed(); }
             match self.receive.try_recv() {
                 Ok(Chunk::Pcm(rate, bytes)) => {
                     let first = self.output.is_none();
-                    if first { self.output = Output::at_rate(rate); }
+                    if first {
+                        self.output = Output::at_rate(rate);
+                        if self.destination.changed() { return Some(Spoke::Cut); }
+                    }
                     let Some(output) = &mut self.output else { return failed() };
                     if !output.push(&bytes) { return failed(); }
                     if first { self.began = Some(Instant::now()); }

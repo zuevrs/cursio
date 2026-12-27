@@ -235,3 +235,60 @@ fn a_plausible_launch_mark_cannot_replace_the_outcome_of_a_completed_turn() {
     stale.outcome = None;
     assert!(stale.has_start_claim());
 }
+
+#[test]
+fn interrupted_workers_with_the_same_request_keep_independent_terminal_states() {
+    use super::super::record::{Delivery, Kind};
+    let rig = Rig::new("worker-boundaries");
+    let (left, first) = rig.running("inspect");
+    let (right, second) = rig.running("measure");
+    let (cancel, third) = rig.running("compare");
+    for native in [&first, &second, &third] {
+        rig.asking(native, "shared", AskKind::Question);
+    }
+    let starts = rig.agents.seen().len();
+    let before = rig.op(&left);
+    rig.parent.close(&before.caller.thread, true);
+    rig.world.tasks.change(|book, now| {
+        book.finish(&left, Ending::Done, "partial", now, None)?;
+        book.claim_stop(&cancel, "past", now)?;
+        book.stopped(&cancel, now)?;
+        Ok(())
+    }).unwrap();
+    let next = rig.dispatcher("next");
+    next.restore_window().unwrap();
+    next.deliver_owed().unwrap();
+    assert!(rig.parent.heard().is_empty());
+    assert_eq!(rig.op(&left).delivery, Delivery::Owed);
+    assert_eq!(rig.op(&right).phase, Phase::NeedsAnswer);
+    assert!(rig.op(&right).asks.iter().any(|ask| ask.is_live()));
+    assert_eq!(rig.op(&cancel).phase, Phase::Interrupted);
+    assert!(next.finished_for(&child(&third), &cancel.report_key(0), &End { how: Ending::Done, words: "late" }).is_err());
+    rig.parent.close(&before.caller.thread, false);
+    for run in ["return", "again"] {
+        let reopened = rig.dispatcher(run);
+        reopened.restore_window().unwrap();
+        reopened.deliver_owed().unwrap();
+    }
+    assert_eq!(rig.parent.heard().len(), 1);
+    assert_eq!(rig.parent.heard()[0].key, left.report_key(0));
+    assert_eq!(rig.op(&left).report.unwrap().kind, Kind::Blocker);
+    assert!(matches!(rig.op(&left).delivery, Delivery::Delivered { .. }));
+    assert!(rig.op(&cancel).report.is_none());
+    assert_eq!(rig.agents.seen().len(), starts);
+    assert!(rig.agents.answers().is_empty() && rig.agents.messages().is_empty() && rig.agents.stops().is_empty());
+}
+
+#[test]
+fn a_saved_result_cannot_point_to_a_siblings_thread() {
+    let rig = Rig::new("wrong-result-source");
+    let (id, _) = rig.running("first");
+    let (_, sibling) = rig.running("second");
+    rig.world.tasks.change(|book, now| book.finish(&id, Ending::Failed, "offline", now, None)).unwrap();
+    let mut book = rig.book();
+    let at = book.slot(&id).unwrap();
+    book.operations[at].report.as_mut().unwrap().link.thread = sibling;
+    let before = book.get(&id).unwrap().clone();
+    assert!(book.claim_delivery(&id, "after", before.changed).is_err());
+    assert_eq!(book.get(&id), Some(&before));
+}

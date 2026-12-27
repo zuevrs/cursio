@@ -175,6 +175,7 @@ impl Engine {
             return;
         }
         let id = self.next_id();
+        self.reset_reply_turns();
         self.enter(Phase::Init(id));
         // A connection that is new has not been said not to read yet.
         self.not_read_said = false;

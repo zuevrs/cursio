@@ -361,7 +361,7 @@ impl Workspace {
 
     /// The hand-over was permitted: the assistant's Thread is opened as a press on its line opens it, and the message is put on its line, with the files attached. Nothing is sent.
     fn hand_over_to(&mut self, card: Card, sendable: handover::Sendable, window: &mut Window, cx: &mut Context<Self>) {
-        let act = self.assistant_act(sendable.to.as_str(), cx);
+        let act = self.assistant_act_in(sendable.to.as_str(), Some(&sendable.cleared.project), cx);
         if let Err(words) = deliverable(&act) {
             self.say_here(words, true, cx);
             self.focus_current(window, cx);
@@ -395,7 +395,8 @@ impl Workspace {
                 // Opening a sibling can change focus. Navigation would return Back for
                 // the foreground Thread, so verify the actual destination binding directly.
                 let approved_target = this.tie_of_pane(target, &snapshot, cx).is_some_and(|of| {
-                    of.assistant == sendable.to && (!send || this.reviewed_memory(&review.preview, &snapshot, &of)
+                    of.assistant == sendable.to && of.project == sendable.cleared.project
+                        && (!send || this.reviewed_memory(&review.preview, &snapshot, &of)
                         .is_some_and(|current| Some(&current) == review.memory.as_ref()))
                 });
                 if !approved_target
@@ -462,7 +463,7 @@ impl Workspace {
                 Ok(_) if self.handover_memory(&shown, cx) != reviewed => again.push((handing, shown)),
                 Ok(_) if reviewed.is_none() => said.push(spoken(&shown.cover.name, tr!("Memory preview unavailable"))),
                 Ok(sendable) => {
-                    let act = self.assistant_act(sendable.to.as_str(), cx);
+                    let act = self.assistant_act_in(sendable.to.as_str(), Some(&sendable.cleared.project), cx);
                     match deliverable(&act) {
                         Ok(()) => ready.push((handing, act, sendable, shown, reviewed)),
                         Err(words) => said.push(spoken(&shown.cover.name, &words)),
@@ -549,7 +550,7 @@ impl Workspace {
         if one.revision != cover.revision {
             return None;
         }
-        let of = match self.assistant_act(cover.id.as_str(), cx) {
+        let of = match self.assistant_act_in(cover.id.as_str(), Some(preview.project_id()), cx) {
             Act::Front(pane) => self.tie_of_pane(pane, snapshot, cx)?,
             Act::Resume { binding, .. } => {
                 let tied = one.bindings.iter().find(|tie| tie.id == binding)?;

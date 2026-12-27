@@ -101,16 +101,24 @@ pub fn choose(text: &str, hint: &str, installed: &[Voice]) -> Result<Choice, NoV
     choose_for(&Prefs::default(), text, hint, installed)
 }
 
+fn missing_selection(prefs: &Prefs) -> NoVoice {
+    if prefs.anywhere || prefs.voice.is_empty() {
+        NoVoice::Unavailable
+    } else {
+        NoVoice::Failed(tr!("Voice unavailable. Select System or try again").to_string())
+    }
+}
+
 /// The voice for a reply, with what the person chose: the installed voice that they named says what is in its own language, and a reply in another language goes to the voice that the Mac
-/// would give it. A voice that is not installed any more is not there to be chosen, and the Mac's choice stands.
+/// would give it. An unavailable selection requires the person to choose again.
 pub fn choose_for(prefs: &Prefs, text: &str, hint: &str, installed: &[Voice]) -> Result<Choice, NoVoice> {
     let usable: Vec<&Voice> = installed.iter().filter(|voice| !voice.skip).collect();
-    if usable.is_empty() {
+    if usable.is_empty() && prefs.voice.is_empty() {
         return Err(NoVoice::Unavailable);
     }
     let chosen = usable.iter().copied().find(|voice| !prefs.voice.is_empty() && voice.id == prefs.voice);
-    if prefs.anywhere && !prefs.voice.is_empty() && chosen.is_none() {
-        return Err(NoVoice::Unavailable);
+    if !prefs.voice.is_empty() && chosen.is_none() {
+        return Err(missing_selection(prefs));
     }
     if let Some(voice) = chosen.filter(|_| prefs.anywhere) {
         return Ok(Choice::Voice { id: voice.id.clone() });
@@ -499,6 +507,8 @@ pub fn system() -> Box<dyn Speaker> {
 /// The voices of Windows (SAPI). All of it but the calls of the system is built for the tests of every platform, so that it is tried on a Mac as well.
 #[cfg(any(windows, test))]
 mod windows;
+#[cfg(any(windows, target_os = "macos", test))]
+mod destination;
 #[cfg(target_os = "macos")]
 mod piper;
 #[cfg(target_os = "macos")]
@@ -698,6 +708,7 @@ mod mac {
 
     /// The Mac's voices, saying one reply at a time. Nothing of the system is made until the first thing is asked of it.
     pub struct MacVoice {
+        destination: Option<destination::Destination>,
         parts: OnceCell<Parts>,
         relay: Arc<Relay>,
         voices: Arc<Voices>,
@@ -711,7 +722,7 @@ mod mac {
 
     impl MacVoice {
         pub fn new() -> MacVoice {
-            MacVoice { parts: OnceCell::new(), relay: Arc::new(Relay::default()), voices: Arc::new(Voices::default()), utterance: None, local: None, reading: None, service: None, synthesis: None }
+            MacVoice { destination: None, parts: OnceCell::new(), relay: Arc::new(Relay::default()), voices: Arc::new(Voices::default()), utterance: None, local: None, reading: None, service: None, synthesis: None }
         }
 
         fn parts(&self) -> &Parts {
@@ -731,6 +742,7 @@ mod mac {
 
         /// Stops what is said, at once, and forgets it: what the system says of it after this is nothing.
         fn cut(&mut self) {
+            self.destination = None;
             self.synthesis = None;
             self.reading = None;
             self.relay.forget();
@@ -759,6 +771,8 @@ mod mac {
         }
 
         fn prepare(&mut self) {
+            self.cut();
+            let _ = self.relay.take();
             if self.local.is_none() && self.service.is_none() {
                 self.parts();
                 self.voices.refresh();
@@ -778,6 +792,7 @@ mod mac {
                 self.reading = Some(local.start(id, text, prefs.pace)?);
                 return Ok(());
             }
+            let destination = destination::Destination::capture();
             let choice = choose_for(&prefs, text, language, &self.voices.get());
             self.voices.refresh();
             let choice = choice?;
@@ -791,11 +806,16 @@ mod mac {
                     match AVSpeechSynthesisVoice::voiceWithIdentifier(&NSString::from_str(voice)) {
                         Some(voice) => utterance.setVoice(Some(&voice)),
                         // Listed and not there to be had: a voice that was not downloaded, or was taken away since.
-                        None => return Err(NoVoice::Unavailable),
+                        None => return Err(missing_selection(&prefs)),
                     }
                 }
                 utterance
             };
+            self.parts();
+            if destination.changed() {
+                return Err(NoVoice::Unavailable);
+            }
+            self.destination = Some(destination);
             self.relay.begin(Retained::as_ptr(&utterance) as usize, id);
             // SAFETY: as above; the synthesizer queues the utterance and tells its delegate how it went.
             unsafe { self.parts().synth.speakUtterance(&utterance) };
@@ -813,6 +833,13 @@ mod mac {
 
         fn poll(&mut self) -> Vec<(SpeechId, Spoke)> {
             let mut ended = self.relay.take();
+            if let Some(utterance) = &self.utterance
+                && self.destination.as_ref().is_some_and(destination::Destination::changed)
+            {
+                self.relay.end(Retained::as_ptr(utterance) as usize, Spoke::Cut);
+                self.cut();
+                ended.extend(self.relay.take());
+            }
             if let Some(reply) = &mut self.reading && let Some(how) = reply.poll() {
                 ended.push((reply.id, how));
                 self.reading = None;
@@ -823,6 +850,7 @@ mod mac {
             }
             if !ended.is_empty() && self.relay.is_quiet() {
                 self.utterance = None;
+                self.destination = None;
             }
             ended
         }
@@ -1086,15 +1114,15 @@ mod tests {
     }
 
     #[test]
-    fn a_voice_that_is_gone_or_never_reads_a_reply_is_not_taken_and_the_macs_choice_stands() {
+    fn a_missing_or_excluded_selection_requires_explicit_reselection() {
         let english = "The tests passed and it is done.";
         let mut fun = voice("whisper", "en-US", Grade::Premium);
         fun.skip = true;
         let installed = [voice("samantha", "en-US", Grade::Compact), fun];
         let gone = Prefs { voice: "removed-since".into(), ..Prefs::default() };
-        assert_eq!(choose_for(&gone, english, "", &installed), choose(english, "", &installed));
+        assert!(matches!(choose_for(&gone, english, "", &installed), Err(NoVoice::Failed(_))));
         let for_fun = Prefs { voice: "whisper".into(), ..Prefs::default() };
-        assert_eq!(choose_for(&for_fun, english, "", &installed), Ok(Choice::Voice { id: "samantha".into() }));
+        assert!(matches!(choose_for(&for_fun, english, "", &installed), Err(NoVoice::Failed(_))));
         assert_eq!(choose_for(&Prefs::default(), english, "", &installed), choose(english, "", &installed), "nothing chosen is the Mac's choice");
     }
 

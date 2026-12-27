@@ -54,6 +54,7 @@ pub(crate) fn allows(id: &str, kind: Option<Kind>) -> bool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Milestone {
     Assigned,
+    Review,
     Permission(u32),
     Completed,
     Blocked,
@@ -82,7 +83,7 @@ impl Milestone {
     pub(crate) fn switch(self) -> Option<Kind> {
         match self {
             Self::Assigned => None,
-            Self::Permission(_) => Some(Kind::Approval),
+            Self::Review | Self::Permission(_) => Some(Kind::Approval),
             Self::Completed => Some(Kind::Completed),
             Self::Blocked | Self::Failed => Some(Kind::Failed),
         }
@@ -91,6 +92,7 @@ impl Milestone {
     pub(crate) fn key(self, task: &str, round: u32) -> String {
         let step = match self {
             Self::Assigned => "start".into(),
+            Self::Review => "review".into(),
             Self::Permission(seq) => format!("ask-{seq}"),
             Self::Completed | Self::Blocked | Self::Failed => "end".into(),
         };
@@ -155,10 +157,40 @@ impl Delivery {
         }
     }
 
+    /// Claim on the worker before waiting for a window. Only a live callback
+    /// carries the right to interrupt. A restart can recover just the dot.
+    pub(crate) fn reserve(id: &crate::assistant_tasks::id::OperationId, round: u32, event: Milestone) -> (Self, Posting) {
+        let route = Self { id: id.clone(), round, event };
+        let posting = route.claim(false);
+        (route, posting)
+    }
+
+    /// Recovery is silent. Fill a missing receipt only for a report that
+    /// is still owed or a verified outstanding preview. Existing read bits
+    /// always win, even if the parent is still closed.
+    pub(crate) fn recover_unread(&self, owed: bool) -> bool {
+        let eligible = match self.event {
+            Milestone::Review => true,
+            Milestone::Completed | Milestone::Blocked | Milestone::Failed => owed,
+            Milestone::Assigned | Milestone::Permission(_) => false,
+        };
+        if eligible && matches!(self.receipt().try_exists(), Ok(false)) {
+            self.claim(false);
+        }
+        self.unread()
+    }
+
+    /// Another window may have acknowledged the row while the parent was
+    /// receiving its report. An in-memory fallback has no receipt to check.
+    pub(crate) fn resume(&self, posting: Posting) -> Posting {
+        if posting == Posting::Fresh && !self.unread() { Posting::Seen } else { posting }
+    }
+
     pub(crate) fn matches(&self, id: &crate::assistant_tasks::id::OperationId, round: u32, active: bool,
-        outcome: Option<crate::assistant_tasks::phase::Outcome>, pending: impl FnOnce(u32) -> bool) -> bool {
+        outcome: Option<crate::assistant_tasks::phase::Outcome>, pending: impl FnOnce(u32) -> bool, review: impl FnOnce() -> bool) -> bool {
         same_delivery(&self.id, self.round, Some((id, round))) && match self.event {
             Milestone::Assigned => active,
+            Milestone::Review => !active && outcome.is_none() && review(),
             Milestone::Permission(seq) => active && pending(seq),
             result => Milestone::reported(None, outcome) == Some(result),
         }
@@ -207,6 +239,65 @@ impl Receipts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_needs_a_current_offer_on_post_and_on_open() {
+        use crate::assistant_tasks::{id::OperationId, phase::Outcome};
+        let id = OperationId::fresh(|_| false).unwrap();
+        let route = Delivery { id: id.clone(), round: 0, event: Milestone::Review };
+        assert_eq!(route.event.switch(), Some(Kind::Approval));
+        assert_ne!(route.event.key(id.as_str(), 0), Milestone::Permission(0).key(id.as_str(), 0));
+        assert!(route.matches(&id, 0, false, None, |_| panic!(), || true));
+        assert!(!route.matches(&id, 0, false, None, |_| panic!(), || false));
+        assert!(!route.matches(&id, 0, true, None, |_| panic!(), || true));
+        assert!(!route.matches(&id, 1, false, None, |_| panic!(), || true));
+        assert!(!route.matches(&id, 0, false, Some(Outcome::Done), |_| panic!(), || true));
+        assert!(route.recover_unread(false));
+        route.acknowledge();
+        assert!(!route.recover_unread(false));
+    }
+
+    #[test]
+    fn only_owed_results_can_recover_a_missing_receipt() {
+        use crate::assistant_tasks::id::OperationId;
+        let mut route = Delivery { id: OperationId::fresh(|_| false).unwrap(), round: 0, event: Milestone::Permission(7) };
+        assert!(!route.recover_unread(true));
+        route.event = Milestone::Blocked;
+        assert!(!route.recover_unread(false));
+        assert!(route.recover_unread(true));
+        assert_eq!(route.claim(false), Posting::Restore);
+        route.acknowledge();
+        assert!(!route.recover_unread(true));
+        assert_eq!(route.claim(false), Posting::Seen);
+        route.round += 1;
+        crate::atomic_file::write(&route.receipt(), b"?", crate::atomic_file::PRIVATE).unwrap();
+        assert!(!route.recover_unread(true));
+    }
+
+    #[test]
+    fn worker_commit_survives_a_lost_window_and_a_late_callback() {
+        use crate::assistant_tasks::id::OperationId;
+        use Milestone::*;
+        let id = OperationId::fresh(|_| false).unwrap();
+        let other = OperationId::fresh(|_| false).unwrap();
+        let (question, raised) = Delivery::reserve(&id, 0, Permission(42));
+        assert_eq!(raised, Posting::Fresh);
+        assert!(question.unread());
+        assert!(!question.matches(&id, 0, true, None, |_| pending_request(true, Some(93), 93), || false));
+        assert!(!question.matches(&other, 0, true, None, |_| true, || false));
+
+        let (result, ticket) = Delivery::reserve(&id, 0, Failed);
+        assert_eq!(ticket, Posting::Fresh);
+        assert_eq!(result.resume(ticket), Posting::Fresh);
+        let (reopened, retry) = Delivery::reserve(&id, 0, Failed);
+        assert_eq!(retry, Posting::Restore);
+        assert!(reopened.unread());
+        reopened.acknowledge();
+        assert_eq!(result.resume(ticket), Posting::Seen);
+        assert_eq!(result.claim(false), Posting::Seen);
+        assert_eq!(Delivery::reserve(&id, 1, Completed).1, Posting::Fresh);
+        assert_eq!(Delivery::reserve(&other, 0, Failed).1, Posting::Fresh);
+    }
 
     #[test]
     fn concurrent_windows_share_one_interruption_without_consuming_the_dot() {
@@ -305,7 +396,7 @@ mod tests {
         assert_ne!(Assigned.key("a", 1), Assigned.key("b", 1));
         assert!(!allows("../", None));
         let id = "asst-1aa00000000000000000000000000003";
-        for event in [Assigned, Permission(1), Completed, Blocked, Failed] {
+        for event in [Assigned, Review, Permission(1), Completed, Blocked, Failed] {
             set_muted(id, true).unwrap();
             assert!(!allows(id, event.switch()));
             set_muted(id, false).unwrap();
@@ -364,14 +455,14 @@ mod tests {
         let id = OperationId::parse("task-5ef618da5124415cb124f30fbf8726fa").unwrap();
         let other = OperationId::parse("task-917fd810191c902eefbca142ad93111b").unwrap();
         let mut delivery = Delivery { id: id.clone(), round: 6, event: Milestone::Completed };
-        assert!(delivery.matches(&id, 6, false, Some(Outcome::Done), |_| false));
-        assert!(!delivery.matches(&other, 6, false, Some(Outcome::Done), |_| true));
-        assert!(!delivery.matches(&id, 7, false, Some(Outcome::Done), |_| true));
-        assert!(!delivery.matches(&id, 6, false, Some(Outcome::Failed), |_| true));
+        assert!(delivery.matches(&id, 6, false, Some(Outcome::Done), |_| false, || false));
+        assert!(!delivery.matches(&other, 6, false, Some(Outcome::Done), |_| true, || false));
+        assert!(!delivery.matches(&id, 7, false, Some(Outcome::Done), |_| true, || false));
+        assert!(!delivery.matches(&id, 6, false, Some(Outcome::Failed), |_| true, || false));
         delivery.event = Milestone::Permission(17);
-        assert!(delivery.matches(&id, 6, true, None, |seq| seq == 17));
-        assert!(!delivery.matches(&id, 6, true, None, |seq| seq == 18));
-        assert!(!delivery.matches(&id, 6, false, Some(Outcome::Withdrawn), |_| true));
+        assert!(delivery.matches(&id, 6, true, None, |seq| seq == 17, || false));
+        assert!(!delivery.matches(&id, 6, true, None, |seq| seq == 18, || false));
+        assert!(!delivery.matches(&id, 6, false, Some(Outcome::Withdrawn), |_| true, || false));
     }
 
     #[test]

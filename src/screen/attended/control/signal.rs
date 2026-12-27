@@ -5,7 +5,7 @@
 //! is the person's and the window is looked at again first. None of this asks the agent anything, and none of it can be done by the agent: only the host calls it.
 //! A yes to a risky action is not here on purpose: it is a click on the screen's own question (`Controller::approve`), never a word or a key.
 
-use super::{Asker, Caller, Controller, Ended, Op, Pause, Request};
+use super::{Asker, Caller, Controller, Desk, Ended, Op, Pause, Request};
 use crate::unpoisoned::Locked as _;
 
 /// The longest between two Escapes that are one double Escape.
@@ -31,6 +31,23 @@ pub enum Signal {
     /// The platform counted two Escapes of the person's and took the lease back itself, as the Mac's takeover does: it hears the keys and the controller does not. The lease is over,
     /// and it is told as a double Escape; it is taken away as firmly as by the stop button, and no less.
     EscapeTwice,
+}
+
+impl Desk {
+    /// During the platform check the original pause still stands. Fence its reply and any
+    /// words captured before this interruption, without emitting a second hold.
+    pub(super) fn interrupt_resume(&mut self, thread: Option<&str>, now: u64) -> bool {
+        if self.acting == Some(self.epoch)
+            && let Some(lease) = self.lease.as_mut()
+            && lease.pause.is_some()
+            && thread.is_none_or(|owner| owner == lease.thread)
+        {
+            lease.held_ms = now;
+            self.epoch += 1;
+            return true;
+        }
+        false
+    }
 }
 
 impl Controller {
@@ -63,6 +80,7 @@ impl Controller {
             desk.expire(now);
             let Some(lease) = desk.lease.as_ref() else { return false };
             if lease.pause.is_some() || only.is_some_and(|thread| thread != lease.thread) {
+                desk.interrupt_resume(only, now);
                 return false;
             }
             let thread = lease.thread.clone();
@@ -117,10 +135,11 @@ impl Controller {
         let held = {
             let mut desk = self.desk.locked();
             desk.expire(now);
-            desk.lease.as_ref().filter(|lease| lease.pause.is_some()).map(|lease| lease.thread.clone())
+            desk.lease.as_ref().filter(|lease| lease.pause.is_some()).map(|lease| (lease.thread.clone(), lease.id.clone()))
         };
-        let Some(thread) = held else { return false };
-        let reply = self.resume_by(&Asker::new(thread, Caller::Person), &Request::of(Op::Resume));
+        let Some((thread, lease)) = held else { return false };
+        let request = Request { lease: Some(lease), ..Request::of(Op::Resume) };
+        let reply = self.resume_by(&Asker::new(thread, Caller::Person), &request);
         reply.ok
     }
 }

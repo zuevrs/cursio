@@ -433,3 +433,135 @@ fn a_spoken_wait_holds_the_screen_but_keeps_the_call_and_rejects_stale_clicks() 
         assert!(rig.fake.clicks().is_empty());
     }
 }
+
+#[test]
+fn a_new_interruption_beats_the_pending_window_check_and_requires_a_fresh_approval() {
+    for signal in [Signal::FocusLost, Signal::ManualInput, Signal::Question { thread: THREAD.into() }] {
+        let rig = Rig::new();
+        let grant = rig.grant(THREAD, Authority::Do);
+        rig.needs_approval_for(&["Delete"]);
+        let frame = rig.look(THREAD, &grant)["frame"].clone();
+        assert_eq!(code(&rig.click(THREAD, &grant, &frame, "Delete")), "needs_approval");
+        let old = rig.question().unwrap();
+        rig.controller.approve(THREAD, &old).unwrap();
+        assert!(rig.controller.signal(Signal::ManualInput));
+
+        let controller = Arc::downgrade(&rig.controller);
+        let once = std::sync::Once::new();
+        rig.fake.after("resume", move || {
+            once.call_once(|| {
+                let controller = controller.upgrade().unwrap();
+                controller.signal(signal.clone());
+            });
+        });
+        assert!(!rig.controller.signal(Signal::Resume));
+        assert!(held(&rig, &grant));
+        assert_eq!(rig.fake.pauses(), 2);
+        assert!(rig.controller.signal(Signal::Resume));
+        assert_eq!(code(&rig.click(THREAD, &grant, &frame, "Delete")), "stale");
+        let fresh = rig.look(THREAD, &grant);
+        assert_eq!(code(&rig.click(THREAD, &grant, &fresh["frame"], "Delete")), "needs_approval");
+        let current = rig.question().unwrap();
+        assert_ne!(old, current);
+        assert!(rig.controller.approve(THREAD, &old).is_err());
+        rig.controller.approve(THREAD, &current).unwrap();
+        assert_eq!(rig.click(THREAD, &grant, &fresh["frame"], "Delete")["ok"], true);
+        assert_eq!(rig.fake.clicks(), ["Delete"]);
+    }
+}
+
+#[test]
+fn microphone_onset_during_resume_cancels_only_the_owners_check() {
+    for capture in ["previous", "current"] {
+        let rig = Rig::new();
+        let grant = rig.grant(THREAD, Authority::Do);
+        rig.controller.signal(Signal::FocusLost);
+        rig.wait(200);
+        let mut ears = ears_of(&rig);
+        ears.agent_works(false);
+        ears.opened("previous", Duration::ZERO);
+        ears.opened("current", Duration::ZERO);
+        let controller = Arc::downgrade(&rig.controller);
+        let once = std::sync::Once::new();
+        rig.fake.after("resume", move || {
+            once.call_once(|| controller.upgrade().unwrap().talk_spoke(THREAD, capture));
+        });
+        let interrupted = capture == "current";
+        assert_eq!(rig.controller.resume(THREAD).is_err(), interrupted);
+        if interrupted {
+            assert!(held(&rig, &grant));
+            rig.wait(200);
+            ears.said(capture, "continue");
+            assert!(held(&rig, &grant));
+            rig.controller.resume(THREAD).unwrap();
+        }
+        let fresh = rig.look(THREAD, &grant);
+        assert_eq!(rig.click(THREAD, &grant, &fresh["frame"], "Save")["ok"], true);
+    }
+}
+
+#[test]
+fn a_late_resume_after_close_or_stop_cannot_release_another_thread() {
+    for close in [false, true] {
+        let rig = Rig::new();
+        let grant = rig.grant(THREAD, Authority::Do);
+        rig.controller.signal(Signal::FocusLost);
+        let controller = Arc::downgrade(&rig.controller);
+        let once = std::sync::Once::new();
+        rig.fake.after("resume", move || {
+            once.call_once(|| {
+                let controller = controller.upgrade().unwrap();
+                if close {
+                    controller.thread_ended(THREAD);
+                } else {
+                    assert!(controller.signal(Signal::Stop));
+                }
+            });
+        });
+        assert!(!rig.controller.signal(Signal::Resume));
+        assert_eq!(rig.fake.stops(), 1);
+        assert_eq!(rig.controller.lease_of(THREAD), None);
+        let other = "a separate thread";
+        let next = rig.grant(other, Authority::Do);
+        assert_ne!(next.lease, grant.lease);
+        assert!(rig.controller.signal(Signal::ManualInput));
+        assert!(rig.controller.resume(THREAD).is_err());
+        assert_eq!(code(&rig.look(other, &next)), "paused");
+        rig.controller.resume(other).unwrap();
+        assert_eq!(rig.look(other, &next)["ok"], true);
+    }
+}
+
+#[test]
+fn closing_the_owner_or_revoking_during_policy_discards_the_approved_press() {
+    for close in [true, false] {
+        let rig = Rig::new();
+        let grant = rig.grant(THREAD, Authority::Do);
+        rig.needs_approval_for(&["Save"]);
+        let frame = rig.look(THREAD, &grant)["frame"].clone();
+        assert_eq!(code(&rig.click(THREAD, &grant, &frame, "Save")), "needs_approval");
+        let question = rig.question().unwrap();
+        rig.controller.approve(THREAD, &question).unwrap();
+        let controller = rig.controller.clone();
+        let asked = rig.asked.clone();
+        *rig.during.locked() = Some(Arc::new(move || {
+            if asked.locked().last().is_some_and(|request| request["host"]["approval"].is_string()) {
+                if close {
+                    controller.thread_ended(THREAD);
+                } else {
+                    controller.signal(Signal::Stop);
+                }
+            }
+        }));
+        let late = rig.click(THREAD, &grant, &frame, "Save");
+        *rig.during.locked() = None;
+        assert_eq!(late["ok"], false);
+        assert!(rig.fake.clicks().is_empty());
+        assert_eq!(rig.fake.stops(), 1);
+        assert!(!rig.controller.signal(Signal::Resume));
+        let next = rig.grant(THREAD, Authority::Do);
+        assert!(rig.controller.approve(THREAD, &question).is_err());
+        let fresh = rig.look(THREAD, &next);
+        assert_eq!(code(&rig.click(THREAD, &next, &fresh["frame"], "Save")), "needs_approval");
+    }
+}

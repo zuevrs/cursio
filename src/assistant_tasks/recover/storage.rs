@@ -235,3 +235,26 @@ fn a_foreign_start_key_and_a_different_binding_cannot_confirm_the_attempt() {
     assert_eq!(rig.op(&peer), sibling);
     assert!(rig.agents.seen().is_empty());
 }
+
+#[test]
+fn the_same_conversation_cannot_inherit_a_worker_after_rebinding() {
+    use crate::assistants::{agent::Part, binding::{Binding, Identity}};
+    let rig = Rig::new("recover-supervisor");
+    let id = local_claim(&rig, "review");
+    let mut task = rig.op(&id);
+    let mut binding = Binding {
+        id: task.caller.binding.clone().unwrap(), generation: 1, part: Part::Talks, project: task.project.clone(),
+        who: Identity { host: task.caller.host.clone(), agent: task.caller.agent.clone(), account: task.account.clone() },
+        conversation: Some(task.caller.thread.clone()), tasks: Vec::new(), made: task.made, retired: None,
+    };
+    assert!(super::supervised_by(&task, &task.owner, &binding));
+    let foreign = AssistantId::fresh(|id| id == &task.owner).unwrap();
+    assert!(!super::supervised_by(&task, &foreign, &binding));
+    binding.part = Part::Works;
+    assert!(!super::supervised_by(&task, &task.owner, &binding));
+    binding.part = Part::Talks;
+    binding.id = BindingId::fresh(|id| Some(id) == task.caller.binding.as_ref()).unwrap();
+    assert!(!super::supervised_by(&task, &task.owner, &binding));
+    task.caller.binding = None;
+    assert!(!super::supervised_by(&task, &task.owner, &binding));
+}

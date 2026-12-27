@@ -47,6 +47,18 @@ fn accepted(session: &Value, endpoint: &Endpoint) -> Option<u64> {
     detection["silence_duration_ms"].as_u64().filter(|ms| (1..=2000).contains(ms))
 }
 
+// This session authorizes audio only. Reject tool traffic both before
+// generation and while the last buffered samples are playing.
+pub(super) fn tool_event(event: &Value) -> bool {
+    match event["type"].as_str() {
+        Some("conversation.item.added" | "conversation.item.created" | "conversation.item.done"
+            | "response.output_item.added" | "response.output_item.done") =>
+            matches!(event["item"]["type"].as_str(), Some("function_call" | "function_call_output")),
+        Some(kind) => kind.starts_with("response.function_call"),
+        _ => false,
+    }
+}
+
 #[derive(Default)]
 struct Boundary {
     item: Option<String>,
@@ -58,6 +70,7 @@ struct Boundary {
 
 impl Boundary {
     fn observe(&mut self, event: &Value, speech_ms: u64) -> Option<bool> {
+        if tool_event(event) { return None }
         let kind = event["type"].as_str()?;
         match kind {
             "input_audio_buffer.speech_started" | "input_audio_buffer.speech_stopped"
@@ -178,6 +191,7 @@ mod tests {
         assert_eq!(reordered.observe(&commit, 2100), Some(false));
         assert_eq!(reordered.observe(&json!({"type":"input_audio_buffer.speech_stopped","item_id":"b","audio_end_ms":2360}), 2100), Some(true));
         assert_eq!(fresh.observe(&json!({"type":"response.created"}), 2100), None);
+        assert_eq!(fresh.observe(&json!({"type":"conversation.item.done","item":{"type":"function_call_output"}}), 2100), None);
         assert_eq!(fresh.observe(&json!({"type":"input_audio_buffer.speech_stopped","item_id":"x","audio_end_ms":2600}), 2100), Some(false));
         assert_eq!(fresh.observe(&commit, 2100), None);
     }

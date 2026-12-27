@@ -614,24 +614,27 @@ fn stopped_job(task: &crate::assistant_tasks::record::Operation) -> Option<TellJ
     if !task.host.is_empty() || !task.account.is_empty() {
         return None;
     }
-    let (key, link) = crate::assistant_tasks::report::stopped_row(task)?;
+    let (key, link, text) = if let Some((key, link)) = crate::assistant_tasks::recover::missing_row(task) {
+        (key, link, tr!("The Thread ended before it finished a turn").to_string())
+    } else {
+        let (key, link) = crate::assistant_tasks::report::stopped_row(task)?;
+        (key, link, tr!("Stopped").to_string())
+    };
     Some(TellJob {
         to: task.caller.clone(),
         task: task.id.clone(),
         title: task.title.clone(),
         key,
         kind: ReportKind::Blocker,
-        text: tr!("Stopped").to_string(),
+        text,
         cut: false,
         link,
     })
 }
 
 pub(super) fn current_report(task: &crate::assistant_tasks::record::Operation, link: &Link) -> bool {
-    task.host.is_empty() && task.account.is_empty() && task.host == link.host
-        && task.executor.agent == link.agent
-        && task.child.as_ref().is_some_and(|child| child.native == link.thread)
-        && task.report.as_ref().is_some_and(|report| report.link == *link)
+    task.host.is_empty() && task.account.is_empty()
+        && crate::assistant_tasks::deliver::worker_report(task).is_some_and(|report| &report.link == link)
 }
 
 /// What the row of a result says of itself, as the Thread shows it (`Workspace::delegate_tell_here`): its state, and its words with what must not be shown taken out of them. Words that were cut to a bound
@@ -765,7 +768,7 @@ impl Workspace {
         let pane = self.delegate_pane_of(&caller.thread, &caller.agent, cx)?;
         let tie = self.tie_of_pane(pane, people, cx)?;
         let binding = tie.binding?;
-        (tie.host == caller.host && tie.agent == caller.agent && caller.binding.as_ref().is_none_or(|id| id == &binding)).then_some(pane)
+        (tie.host == caller.host && tie.agent == caller.agent && caller.binding.as_ref() == Some(&binding)).then_some(pane)
     }
 
     /// Whether the pane `pane` holds the Thread of a task that an assistant's Thread handed out, ended or not: work that no person sat down to begin.
@@ -1660,7 +1663,7 @@ impl Workspace {
                 && row.kind == job.kind && row.text == job.text && !job.cut);
             (result || stopped) && task.caller == job.to && task.title == job.title
                 && people.sole_holder_of(&job.to.thread).is_some_and(|(owner, binding)| {
-                    owner.id == task.owner && binding.project == task.project && binding.who.account == task.account
+                    crate::assistant_tasks::recover::supervised_by(task, &owner.id, binding)
                 })
         });
         if !matches {
@@ -1785,7 +1788,9 @@ impl Workspace {
             if log.working.is_some() || turn.how.is_some() {
                 one.worked = true;
             }
-            if let Some(card) = one.asked.observe(log.asked(), log.ready || log.over || log.working.is_some()) {
+            // Exit can erase the card without answering it. Let finish withdraw
+            // the persisted request in the same write as the blocker.
+            if let Some(card) = one.asked.observe(log.asked(), !log.over && (log.ready || log.working.is_some())) {
                 events.push((one.link.clone(), DelegateEvent::Card { id: one.op.clone(), key: one.report_key.clone(), pane: one.pane, card }));
             }
             // A successful footer while the book still waits would be recorded as blocked.
@@ -1835,6 +1840,7 @@ impl Workspace {
         }).collect();
         let work = cx.background_executor().spawn(async move {
             let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).reporting_to(&*doors);
+            use crate::assistant_notifications::{Delivery as Route, Milestone, pending_request};
             let mut notices = Vec::new();
             let mut observed = Vec::new();
             for (link, event, captured) in events {
@@ -1842,41 +1848,44 @@ impl Workspace {
                     #[cfg(test)]
                     DelegateEvent::Asked { request, words } => {
                         if let Ok(crate::assistant_tasks::answer::Raised::New(route)) = dispatcher.asked(&link, &Question { request: &request, text: &words, kind: AskKind::Question, until: None }) {
-                            notices.push((route.task, Some(route.seq), None));
+                            if let Some(task) = stores.tasks.read().get(&route.task) {
+                                notices.push(Route::reserve(&route.task, task.round, Milestone::Permission(route.seq)));
+                            }
                         }
                     }
                     DelegateEvent::Card { id, key, pane, card } => {
                         let ask = card.as_ref().map(|one| Question { request: &one.request, text: &one.words, kind: one.kind, until: None });
                         let saved = dispatcher.observe_card(&id, &key, &link, ask.as_ref());
-                        if let Ok(Some(seq)) = &saved {
-                            notices.push((id.clone(), Some(*seq), Some(key.clone())));
+                        if let Ok(Some(seq)) = &saved
+                            && let Some(task) = stores.tasks.read().get(&id)
+                            && key == id.report_key(task.round) && task.is_active()
+                            && task.asks.iter().any(|ask| ask.seq == *seq && pending_request(
+                                matches!(ask.state, crate::assistant_tasks::record::AskState::Open), ask.until, stores.tasks.now()))
+                        {
+                            notices.push(Route::reserve(&id, task.round, Milestone::Permission(*seq)));
                         }
                         observed.push((id, key, pane, card, saved.is_ok()));
                     }
                     DelegateEvent::Ended { key, how, words } => {
                         let words: String = crate::graphemes::head(&words, MOST_WORDS).to_string();
                         let (how, words, snapshot) = evidence::handoff(&stores, &link, how, words, captured.as_ref());
-                        if let Ok(result) = dispatcher.finished_for(&link, &key, &End { how, words: &words }) {
-                            if result.fresh {
-                                notices.push((result.id, None, Some(key)));
+                        let end = End { how, words: &words };
+                        let finished = dispatcher.finish_observed(&link, &key, &end, |id, round, outcome| {
+                            if let Some(event) = Milestone::reported(None, Some(outcome)) {
+                                notices.push(Route::reserve(id, round, event));
                             }
+                        });
+                        if finished.is_ok() {
                             Self::delegate_collect(&stores, &link, captured, snapshot);
                         }
                     }
                 }
             }
-            let tasks = stores.tasks.read();
-            let notices = notices.into_iter().filter_map(|(id, seq, key)| {
-                let task = tasks.get(&id)?;
-                if key.is_some_and(|key| key != id.report_key(task.round)) { return None }
-                Some((id, task.round, seq))
-            }).collect::<Vec<_>>();
             (notices, observed)
         });
         cx.spawn_in(window, async move |this, cx| {
             let (notices, observed) = work.await;
             this.update_in(cx, |this, window, cx| {
-                use crate::assistant_notifications::Milestone;
                 for (id, key, pane, card, written) in observed {
                     if let Some(one) = this.delegate.live.iter_mut().find(|one| one.op == id && one.report_key == key && one.pane == pane) {
                         one.asked.complete(card, written);
@@ -1884,10 +1893,9 @@ impl Workspace {
                 }
                 if !notices.is_empty() {
                     let tasks = this.notice_tasks();
-                    for (id, round, seq) in notices {
-                        let Some(task) = tasks.get(&id).filter(|task| task.round == round) else { continue };
-                        let Some(event) = Milestone::reported(seq, task.outcome) else { continue };
-                        this.task_notice(task, event, window, cx);
+                    for (route, posting) in notices {
+                        let Some(task) = tasks.get(&route.id).filter(|task| task.round == route.round) else { continue };
+                        this.record_task_notice(task, route.event, Some(route.resume(posting)), window, cx);
                     }
                 }
                 this.delegate.forget();
@@ -1996,12 +2004,12 @@ impl Workspace {
         }
         let book = self.delegate.stores.tasks.read();
         let people = self.delegate.stores.people.read();
-        let Some((_, binding)) = people.sole_holder_of(&caller.thread) else { return Vec::new() };
+        let Some((holder, binding)) = people.sole_holder_of(&caller.thread) else { return Vec::new() };
         let mut held: Vec<(u64, TellJob)> = book
             .all()
             .iter()
-            .filter(|task| task.owner == owner && task.project == binding.project && task.caller.host == caller.host && task.caller.agent == caller.agent && task.caller.thread == caller.thread
-                && (task.caller.binding.is_none() || task.caller.binding == caller.binding))
+            .filter(|task| task.owner == owner && task.caller == caller
+                && crate::assistant_tasks::recover::supervised_by(task, &holder.id, binding))
             .filter_map(|task| {
                 if let Some(job) = stopped_job(task) {
                     return Some((task.changed, job));
@@ -2033,7 +2041,7 @@ impl Workspace {
     }
 
     /// The Thread of `pane` was told its session again, or was made anew for it: its results are put back when its rows stand still (`delegate_settle_results`). Says whether there is any to wait for.
-    fn delegate_restore_later(&mut self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+    pub(super) fn delegate_restore_later(&mut self, pane: PaneId, cx: &gpui_kit::App) -> bool {
         if self.delegate_held(pane, cx).is_empty() {
             return false;
         }
@@ -2109,7 +2117,7 @@ impl Workspace {
             .iter()
             .filter_map(|task| {
                 let child = task.child.as_ref()?;
-                if !task.host.is_empty() || (task.caller.thread != session && child.native != session) {
+                if !task.host.is_empty() || !task.account.is_empty() || (task.caller.thread != session && child.native != session) {
                     return None;
                 }
                 let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };

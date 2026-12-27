@@ -137,3 +137,25 @@ fn the_selected_reply_survives_edit_undo_and_rename_but_never_moves_projects() {
     *damaged = serde_json::Value::String("λ".repeat(64));
     assert!(fingerprints(&one).is_err());
 }
+
+#[test]
+fn a_linked_task_cannot_be_redirected_through_history_or_a_decision() {
+    let mut world = people();
+    let binding = world.conversation_of_mira("parent", "work");
+    world.all.attach_task(&world.mira, &binding, "job", Some("child"), 8).unwrap();
+    let alias = Source { task: Some("evicted".into()), ..source("parent") };
+    assert_eq!(way_of(&world.all, &world.mira, Some(&alias), ""), Way::NotYours);
+    let origin = Source { task: Some("job".into()), ..source("child") };
+    for from in [
+        source("parent"),
+        Source { agent: "other".into(), ..source("child") },
+        source(""),
+    ] {
+        let forged = Source { task: origin.task.clone(), ..from };
+        assert_eq!(way_of(&world.all, &world.mira, Some(&forged), ""), Way::NotYours);
+        if !forged.thread.is_empty() {
+            assert_eq!(way(&world.all, &saved(&world, Some(forged), "Keep checksums"), ""), Way::NotYours);
+        }
+    }
+    assert!(matches!(way_of(&world.all, &world.mira, Some(&origin), ""), Way::Open { .. }));
+}

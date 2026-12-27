@@ -143,6 +143,10 @@ impl std::fmt::Display for Mismatch {
     }
 }
 
+pub(super) fn valid_session(session: &str) -> bool {
+    session_name::valid(session, MOST_CONVERSATION)
+}
+
 impl Binding {
     /// It is in use: it has not ended.
     pub fn is_active(&self) -> bool {
@@ -323,7 +327,7 @@ impl Snapshot {
     /// Records the agent's own name for the conversation of the binding `binding`. A binding has one conversation for as long as it lasts: the same name again changes nothing, another is refused
     /// (bind again for a new conversation), and a conversation that another binding has, one that has ended too, is never given to this one.
     pub fn attach_conversation(&mut self, id: &AssistantId, binding: &BindingId, conversation: &str) -> Result<(), Fault> {
-        if !session_name::valid(conversation, MOST_CONVERSATION) {
+        if !valid_session(conversation) {
             return Err(Fault::Text("invalid conversation identifier".into()));
         }
         let conversation = conversation.to_owned();
@@ -382,11 +386,12 @@ impl Snapshot {
 
     /// Ends every binding in use that was made on the account `account` of `agent` on the Computer `host`, for every assistant (an archived one too: it is brought back to what is true), and says
     /// how many ended. The assistants themselves are as they were.
-    #[cfg(test)]
     pub fn end_account(&mut self, host: &str, agent: &str, account: &str, now: u64) -> usize {
         let mut ended = 0;
         for one in self.assistants.iter_mut().flat_map(|one| one.bindings.iter_mut()) {
-            if one.is_active() && one.who.host == host && one.who.agent == agent && one.who.account == account {
+            if one.retired.is_none_or(|end| end.why == Ended::Closed)
+                && one.who.host == host && one.who.agent == agent && one.who.account == account
+            {
                 one.retired = Some(Retired { at: now, why: Ended::AccountGone });
                 ended += 1;
             }
@@ -401,15 +406,28 @@ impl Snapshot {
         })
     }
 
-    /// The assistant in use that has a tie in use to the conversation `session`, and that tie, where ONE assistant has it. Where two both say it is theirs (`attach_conversation` refuses a second tie of one
-    /// agent to a conversation, but two agents can name one, and a file can say anything), nobody chose between them: it is the Thread of neither, and what asks (the standing words, a hand-over, the end of
-    /// a tie) is told that there is none.
+    /// The workspace routes live panes by session alone. A close releases
+    /// that route to another provider, but never transfers provider ownership.
+    pub(super) fn live_bindings(&self) -> impl Iterator<Item = (&Assistant, &Binding)> {
+        self.all().iter().flat_map(|one| {
+            one.bindings.iter().filter(|tie| tie.is_active()).map(move |tie| (one, tie))
+        })
+    }
+
+    /// Never pick a live row over an archived duplicate from the same provider.
     pub fn sole_holder_of(&self, session: &str) -> Option<(&Assistant, &Binding)> {
-        let mut holders = self.active().flat_map(|one| {
-            one.bindings.iter().filter(move |have| have.is_active() && have.conversation.as_deref() == Some(session)).map(move |have| (one, have))
+        if !valid_session(session) || !super::opening::readable(self) {
+            return None;
+        }
+        let mut holders = self.live_bindings().filter(|(_, tie)| tie.conversation.as_deref() == Some(session));
+        let (owner, tie) = holders.next()?;
+        if !owner.is_active() || holders.next().is_some() {
+            return None;
+        }
+        let conflict = self.all().iter().flat_map(|one| &one.bindings).any(|other| {
+            !other.is_active() && other.who.agent == tie.who.agent && other.conversation.as_deref() == Some(session)
         });
-        let first = holders.next()?;
-        holders.next().is_none().then_some(first)
+        (!conflict).then_some((owner, tie))
     }
 
     /// The assistant and the binding that the task `task` was given in, one that ended too.

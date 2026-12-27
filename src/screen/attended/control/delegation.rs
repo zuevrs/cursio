@@ -26,6 +26,10 @@ pub(crate) struct DelegatedTurn {
 }
 
 impl DelegatedTurn {
+    pub(super) fn owns(&self, id: &Arc<AtomicBool>) -> bool {
+        Arc::ptr_eq(&self.closed, id)
+    }
+
     /// Report presses only. A changed control cannot prove a broader business outcome.
     pub(crate) fn report(&self) -> Option<String> {
         let n = self.receipt.load(Ordering::Acquire);

@@ -651,7 +651,7 @@ pub(super) struct Again {
     provider_waited: bool,
     receipt: receipt::Receipt,
     // A delayed frame can be the first thing heard after the next send.
-    last_reply_turn: Option<String>,
+    reply_turns: receipt::ReplyTurns,
     /// Whether it did so in a session that the Thread holds: its own, a helper's that it knows, or one that an update does not name. What the agent says of a session that the Thread does not hold is left
     /// out of the Thread (`Engine::updated`): it keeps the turn from being sent again (`did`), but it is no answer, and a turn that has nothing else in it was answered with nothing.
     did_here: bool,
@@ -662,7 +662,7 @@ impl Again {
     pub(super) fn observe_reply(&mut self, words: &str, turn: Option<&str>) {
         self.receipt.observe(words);
         if self.receipt.visible() {
-            self.last_reply_turn = turn.map(str::to_owned);
+            self.reply_turns.observe(turn);
         }
     }
 
@@ -670,14 +670,14 @@ impl Again {
         self.provider_waited = true;
     }
 
-    /// Start with fresh evidence, retaining the last reply id only to reject late frames.
+    /// Keep the replay boundary and previous reply across sends.
     pub(super) fn begin(&mut self, saying: &Saying) {
-        *self = Again { by: self.by, pace: self.pace, last_reply_turn: self.last_reply_turn.take(), saying: Some(saying.clone()), ..Again::default() };
+        *self = Again { by: self.by, pace: self.pace, reply_turns: std::mem::take(&mut self.reply_turns), saying: Some(saying.clone()), ..Again::default() };
     }
 
     /// The turn is over for good.
     pub(super) fn finish(&mut self) {
-        *self = Again { by: self.by, pace: self.pace, last_reply_turn: self.last_reply_turn.take(), ..Again::default() };
+        *self = Again { by: self.by, pace: self.pace, reply_turns: std::mem::take(&mut self.reply_turns), ..Again::default() };
     }
 
     /// Whether these are the words of the turn that is at work: the message that this engine itself handed the agent, which a list of what the agent holds
@@ -761,7 +761,32 @@ impl Engine {
         self.chat.retrying = None;
     }
 
-    // Called after session routing, before updated replaces the steering turn id.
+    /// Reject stale chunks before they reach either steering or the transcript.
+    /// Helpers have their own turn ids even on the parent session.
+    pub(super) fn accepts_chunk(&mut self, params: &Value, update: &Value) -> bool {
+        if child::parent_of(update).is_some()
+            || child::helper_session_of(update).is_some() || child::is_claude_helper_step(update)
+        {
+            return true;
+        }
+        let sources = [Some(params), Some(update), update.get("_meta")];
+        let active = self.agent_turn_id.as_deref().filter(|_| matches!(self.phase, Phase::Turn(_)));
+        let replay = self.replaying;
+        self.again.reply_turns.accepts(
+            self.session.as_deref(),
+            active,
+            replay,
+            sources.into_iter().flatten().map(|source| (
+                source.get("sessionId").map(Value::as_str),
+                source.get("turnId").map(Value::as_str),
+            )),
+        )
+    }
+
+    pub(super) fn reset_reply_turns(&mut self) {
+        self.again.reply_turns = Default::default();
+    }
+
     // Only the transcript can confirm that this frame actually produced words.
     pub(super) fn current_reply_source(&self, params: &Value, update: &Value) -> bool {
         if self.again.receipt.visible() || !matches!(self.phase, Phase::Turn(_))
@@ -780,15 +805,8 @@ impl Engine {
         if text(content, "type") != Some("text") || text(content, "text").is_none_or(|words| words.trim().is_empty()) {
             return false;
         }
-        let sources = [Some(params), Some(update), update.get("_meta")];
-        let turn = self.agent_turn_id.as_deref().or_else(|| sources.iter().flatten().find_map(|source| text(source, "turnId")).map(str::trim));
-        sources.into_iter().flatten().all(|source| {
+        [Some(params), Some(update), update.get("_meta")].into_iter().flatten().all(|source| {
             source.get("role").is_none_or(|role| role.as_str() == Some("assistant"))
-                && source.get("sessionId").is_none_or(|id| id.as_str() == Some(session))
-                && source.get("turnId").is_none_or(|id| id.as_str().is_some_and(|id| {
-                    !id.trim().is_empty() && turn == Some(id.trim())
-                        && self.again.last_reply_turn.as_deref() != Some(id.trim())
-                }))
         })
     }
 

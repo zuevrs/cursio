@@ -115,6 +115,12 @@ fn default_device(selector: u32) -> Option<ObjectId> {
     number(SYSTEM, selector, GLOBAL).filter(|device| *device != 0)
 }
 
+/// The jack can switch without changing the device id.
+pub(in crate::voice::turns) fn playback_device() -> Option<(u32, Option<u32>)> {
+    let device = default_device(DEFAULT_OUTPUT)?;
+    Some((device, number(device, SOURCE, OUTPUT)))
+}
+
 /// The route now: asks the system which are the default output and input and how they are joined. Opens nothing and reads no sound.
 pub fn read() -> Route {
     let output = default_device(DEFAULT_OUTPUT).map(|device| port(device, OUTPUT));

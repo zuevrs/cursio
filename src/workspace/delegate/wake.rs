@@ -312,6 +312,20 @@ impl Workspace {
         *self.assistants.notes.look.0.borrow_mut() = Some(self.delegate_where(owner));
     }
 
+    /// A link to an offer is only useful while the same grant still
+    /// waits for review. The normal preview owns every decision.
+    pub(in crate::workspace) fn pending_trigger_review(&self, task: &Operation) -> bool {
+        task.phase == Phase::Proposed && task.origin.scheduled_key().is_some()
+            && self.assistants.notes.wake.clock().is_some_and(|clock| clock.triggers.read().awaits_review(task))
+            && self.delegate.stores.grants.read().grant_for(&task.id).is_ok_and(|grant| {
+                grant.state == GrantState::Offered && grant.owner == task.owner
+                    && grant.project == task.project && grant.task == task.digest
+                    && grant.account == task.account && grant.host == task.host && grant.executor == task.executor
+                    && grant.access == task.access && grant.brief == task.packet.digest
+                    && grant.shown.as_ref().is_some_and(|shown| shown.is_the_task(task).is_ok())
+            })
+    }
+
     /// One timer per window, while a trigger is enabled or a previous run still needs settlement.
     pub(in crate::workspace) fn keep_triggers_stepped(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let notes = &mut self.assistants.notes;
@@ -371,6 +385,15 @@ impl Workspace {
         if fresh.is_empty() {
             cx.notify();
             return;
+        }
+        let tasks = self.notice_tasks();
+        for run in fresh.iter().filter(|run| !run.by_rule) {
+            if let Ok(id) = OperationId::try_from(run.operation.clone())
+                && let Some(task) = tasks.get(&id)
+                && task.press == press_of(&run.trigger, run.number)
+            {
+                self.task_notice(task, crate::assistant_notifications::Milestone::Review, window, cx);
+            }
         }
         // The yes of the rule was given at the offer, and what a person did to the trigger since is looked at once more right before the begin: a run is begun only while its approval holds.
         let clock = self.assistants.notes.wake.clock();

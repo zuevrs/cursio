@@ -360,3 +360,45 @@ fn an_output_has_moved_when_windows_names_another_one_or_none_and_has_not_when_i
         assert_eq!(was.moved_to(&now), moved, "{why}: {was:?} then, {now:?} now");
     }
 }
+
+#[test]
+fn moving_during_open_discards_deferred_text_and_a_late_stop_cannot_cut_the_next_reader() {
+    for prepare in [true, false] {
+        switch_during_open(prepare);
+    }
+}
+
+fn switch_during_open(prepare: bool) {
+    let fake = Fake::default();
+    let (mut voice, probe) = super::voice_over(&fake);
+    let peer = Fake::default();
+    let (mut other, other_probe) = ready_over(&peer);
+    let pending = id(1);
+    let next = id(1);
+    other.speak(pending, "Independent passage", "en").unwrap();
+    other_probe.settle();
+
+    fake.hold_the_open();
+    if prepare { voice.prepare(); }
+    voice.speak(pending, "Waiting for output", "en").unwrap();
+    fake.wait_until_opening();
+    fake.plays_to("USB monitor");
+    fake.release();
+    probe.settle();
+    assert!(fake.said().is_empty());
+    assert_eq!(fake.outputs(), 0);
+    assert_eq!(voice.poll(), [(pending, Spoke::Cut)]);
+    assert!(!voice.busy() && !voice.audible());
+
+    voice.speak(next, "Revised result", "en").unwrap();
+    voice.stop(pending);
+    probe.settle();
+    assert!(voice.audible() && other.audible());
+    assert_eq!(fake.said_through(), [2]);
+    fake.finish();
+    peer.finish();
+    probe.settle();
+    other_probe.settle();
+    assert_eq!(voice.poll(), [(next, Spoke::Finished)]);
+    assert_eq!(other.poll(), [(pending, Spoke::Finished)]);
+}

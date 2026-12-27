@@ -265,6 +265,9 @@ impl Controller {
             // but never invent an opening time that could authorize a spoken resume.
             None
         };
+        if desk.interrupt_resume(Some(thread), now) {
+            return;
+        }
         let moving = desk.lease.as_ref().is_some_and(|lease| {
             lease.thread == thread && lease.authority == Authority::Do && lease.pause.is_none()
                 && lease.went_on_ms.is_none_or(|resumed| opened_ms.is_some_and(|opened| opened >= resumed))

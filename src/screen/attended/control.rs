@@ -26,7 +26,7 @@ use super::lease::{Desk, Ended, Lease, Making, Pause, Seen, Talk};
 use super::route::{Event, Intent, Target};
 use super::state::{Asking, Lent, State};
 use super::{
-    Action, Adapter, Asker, Authority, Caller, Code, HOST_KEY, Host, LeaseFacts, Op, Refusal, Request, Response, Scope, Selector, Step, forwarded,
+    Action, Adapter, Asker, Authority, Caller, Code, HOST_KEY, Host, LeaseFacts, Op, Refusal, Request, Response, Scope, forwarded,
 };
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
@@ -394,6 +394,9 @@ impl Controller {
             generation,
             frame: None,
             app: app.to_string(),
+            bundle: bundle.map(str::to_owned),
+            replaying: None,
+            replay_from: 0,
             granted_ms: now,
             expires_ms: now.saturating_add(ttl),
             pause: None,
@@ -618,8 +621,11 @@ impl Controller {
             if lease.pause.is_none() {
                 return Response::yes("it was not held back");
             }
+            // The window check is active work too. Microphone onset must see it even on an idle Thread.
+            desk.acting = Some(desk.epoch);
             (lease, desk.epoch)
         };
+        let _checking = Acting(self);
         let host = Host { thread: lease.thread.clone(), caller: Caller::Person, now_ms: now, lease: Some(lease.facts(now)), target: None };
         let ask = Request {
             lease: Some(lease.id.clone()),
@@ -635,7 +641,16 @@ impl Controller {
         if !seen.ok {
             return Refusal::new(seen.code.unwrap_or(Code::Failed), seen.reason).into();
         }
+        // The platform may answer after the grant ran out. Do not publish a resume
+        // or leave the platform accepting work on an expired grant.
+        let checked_at = self.now();
         let mut guard = self.desk.locked();
+        if checked_at >= lease.expires_ms || checked_at < lease.granted_ms {
+            guard.expire(checked_at);
+            drop(guard);
+            self.tell_adapter("stop", asker);
+            return Ended::Expired.refusal().into();
+        }
         let desk = &mut *guard;
         match desk.lease.as_mut() {
             Some(live) if live.id == lease.id && desk.epoch == epoch => {
@@ -858,7 +873,7 @@ impl Controller {
         let mut guard = self.desk.locked();
         let desk = &mut *guard;
         let Some(live) = desk.lease.as_mut().filter(|live| live.id == lease.id) else { return Ok(()) };
-        let changed = reply.ok && reply.generation.as_ref().is_some_and(|generation| *generation != live.generation);
+        let changed = reply.ok && (live.replay_changed_app(reply) || reply.generation.as_ref().is_some_and(|generation| *generation != live.generation));
         if reply.code == Some(Code::WindowGone) || changed {
             desk.end(Ended::WindowGone);
             return Err(Ended::WindowGone.refusal());
@@ -902,6 +917,12 @@ impl Controller {
             Ok(vetted) => vetted,
             Err(refusal) => return refusal.into(),
         };
+        if source == WorkSource::Live && request.op == Op::Act && lease.replaying.is_some() {
+            return Refusal::new(Code::Busy, "a replay is already working this window").into();
+        }
+        if source != WorkSource::Live && lease.replaying != Some(epoch) {
+            return Refusal::new(Code::Stale, "the lease changed during replay").into();
+        }
         let mut host = Host { thread: asker.thread.clone(), caller: asker.caller, now_ms: now, lease: Some(lease.facts(now)), target: None };
         // What the request is for decides what the backend is asked: a look is a look, a point is a point, and only work is work.
         let intent = Intent::of(request);
@@ -1021,7 +1042,7 @@ impl Controller {
                 };
                 if done.ok {
                     if let (WorkSource::Live, Intent::Work(action), Some(selector)) = (source, &intent, &request.selector) {
-                        self.keep_step(&asker.thread, selector, &target, action);
+                        self.keep_step(&lease, selector, &target, action);
                     }
                     let thread = asker.thread.clone();
                     let came = after.as_ref().map(|after| after.came());
@@ -1044,19 +1065,6 @@ impl Controller {
             }
             Err(refusal) => refusal.into(),
         }
-    }
-
-    /// Keeps what was just done as a step of the Thread's recipe, naming the element by what it is: a reference belongs to one frame and is of no use in another.
-    fn keep_step(&self, thread: &str, selector: &Selector, target: &Target, action: &Action) {
-        let semantic = match &selector.reference {
-            None => Some(selector.clone()),
-            Some(_) if !target.role.is_empty() && !target.name.is_empty() => {
-                Some(Selector { role: Some(target.role.clone()), name: Some(target.name.clone()), ..Selector::default() })
-            }
-            Some(_) => None,
-        };
-        let step = semantic.map(|selector| Step { selector, action: action.clone() });
-        self.desk.locked().recipes.entry(thread.to_string()).or_default().keep(step);
     }
 
     /// What happened, to be told once the request is over.

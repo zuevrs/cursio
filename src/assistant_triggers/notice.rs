@@ -55,6 +55,28 @@ fn said(stage: Stage) -> Option<(NoticeKind, &'static str)> {
 }
 
 impl Book {
+    /// The window can point to an existing preview, never approve it. A
+    /// receipt left by a previous owner, a manual trial or a later round
+    /// cannot speak for the current schedule. Results use the task receipt.
+    pub(crate) fn awaits_review(&self, task: &crate::assistant_tasks::record::Operation) -> bool {
+        use crate::assistant_tasks::phase::Phase;
+        if task.phase != Phase::Proposed || task.round != 0 || task.child.is_some()
+            || task.caller.binding.is_none() || task.caller.thread.is_empty() || !task.caller.host.is_empty()
+            || !task.host.is_empty() || task.origin.scheduled_key().is_none()
+        {
+            return false;
+        }
+        self.receipts().iter().any(|line| {
+            line.stage == Stage::Waiting && !line.cause.by_hand() && !line.told_decision && !line.told_result
+                && line.native.is_none() && line.settled.is_none()
+                && line.task.as_ref() == Some(&task.id) && line.task_in(std::slice::from_ref(task)).is_some()
+                && self.get(&line.trigger).is_some_and(|rule| {
+                    rule.assistant == task.owner && rule.project == task.project && rule.source == task.caller
+                        && rule.folder == task.folder && rule.access == task.access
+                })
+        })
+    }
+
     /// What is to be told now, at most `most` things, marked told so that it is not told again. A pause that the person asked for is not told to them.
     pub fn take_notices(&mut self, most: usize) -> Vec<Notice> {
         let mut out = Vec::new();
@@ -105,5 +127,38 @@ impl Book {
             out.extend(notice);
         }
         out
+    }
+}
+
+#[cfg(all(test, feature = "gui"))]
+mod tests {
+    use super::*;
+    use crate::assistant_triggers::fixtures::{Rig, T0};
+
+    #[test]
+    fn only_a_bound_pending_scheduled_offer_can_reopen_its_preview() {
+        let rig = Rig::new("notice-pending-preview");
+        let id = rig.trigger("every 1h");
+        rig.run(|process| rig.arm(process, &id, T0));
+        rig.grants.refuse("review required");
+        rig.run(|process| process.driver.step(T0 + 3600));
+        let line = rig.last(&id);
+        assert_eq!(line.stage, Stage::Waiting);
+        let mut task = rig.task(line.task.as_ref().unwrap());
+        let mut book = rig.book();
+        assert!(!book.awaits_review(&task));
+        task.caller.binding = crate::assistants::id::BindingId::fresh(|_| false);
+        assert!(!book.awaits_review(&task));
+        let at = book.all().iter().position(|one| one.id == id).unwrap();
+        book.trigger_mut(at).source = task.caller.clone();
+        assert!(book.awaits_review(&task));
+        let mut changed = task.clone();
+        changed.press = String::new();
+        assert!(!book.awaits_review(&changed));
+        changed = task.clone();
+        changed.owner = crate::assistants::id::AssistantId::fresh(|one| one == &task.owner).unwrap();
+        assert!(!book.awaits_review(&changed));
+        task.caller.thread.push_str("-reused");
+        assert!(!book.awaits_review(&task));
     }
 }

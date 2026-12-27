@@ -79,6 +79,9 @@ impl Workspace {
                             if decision == Decision::Review {
                                 this.space_leave(pane, cx);
                             }
+                            if decision == Decision::Missing && this.delegate_restore_later(pane, cx) {
+                                this.delegate_watch(window, cx);
+                            }
                             if decision == Decision::Observe {
                                 let tasks = this.delegate.stores.tasks.read();
                                 if this.delegate_relink(&tasks, &seen.caller.thread, pane, cx) {

@@ -197,3 +197,36 @@ fn verified_actions_finish_one_spoken_list_and_do_not_replay() {
     assert_eq!(rig.fake.clicks(), ["Night", "Day"]);
     assert!(rig.controller.press_list(OWNER, &grant.lease, &titles, |_| unreachable!()).is_none());
 }
+
+#[test]
+fn a_window_handoff_uses_observed_controls_and_never_treats_a_message_as_an_effect() {
+    for confirmed in [false, true] {
+        let rig = Rig::over(Fake::new("Studio").with_element(Element::new("button", "draft"))
+            .with_element(Element::new("button", "proof")));
+        let grant = rig.grant(OWNER, Authority::Do);
+        let mark = crate::screen::attended_agent::mcp::mark_of(&grant.lease);
+        let run = |words: &str| rig.controller.follow_spoken_controls(
+            OWNER, &mark, words, Arc::new(AtomicBool::new(false)), |step| {
+                if step["op"] == "preview" {
+                    assert_eq!(rig.look(OWNER, &grant)["ok"], true);
+                    return json!({"isError":false});
+                }
+                let name = step["button"].as_str().unwrap();
+                rig.controller.delegated_call(OWNER, step, || {
+                    assert!(press(&rig, &grant, name));
+                    let body = if confirmed {
+                        json!({"ok":true,"evidence":{"next":"check_goal","result":{"status":"changed","effect":"replaced"}}})
+                    } else { json!({"ok":true,"message":"Done"}) };
+                    json!({"isError":false,"content":[{"type":"text","text":body.to_string()}]})
+                })
+            });
+        assert_eq!(run("Choose draft or proof"), None);
+        assert!(rig.fake.clicks().is_empty());
+        assert_eq!(run("Choose draft then proof"), confirmed.then_some(2));
+        if confirmed {
+            assert_eq!(rig.fake.clicks(), ["draft", "proof"]);
+        } else {
+            assert_eq!(rig.fake.clicks(), ["draft"]);
+        }
+    }
+}

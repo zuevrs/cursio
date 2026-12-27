@@ -59,8 +59,15 @@ struct Job {
     notify: mpsc::SyncSender<Status>,
 }
 
+struct WindowTurn(Arc<AtomicBool>);
+
+impl Drop for WindowTurn {
+    fn drop(&mut self) { self.0.store(true, Ordering::Release); }
+}
+
 #[derive(Default)]
 struct Tasks {
+    control: Option<WindowTurn>,
     incoming: Option<mpsc::Receiver<Request>>,
     window: Option<mpsc::Receiver<Request>>,
     waiting: Option<Request>,
@@ -138,6 +145,32 @@ impl Tasks {
         if !request.current(Instant::now()) { return }
         let Some((chat, false)) = space.read(cx).voice_chat_to_say(pane, cx) else { return };
         if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread { return }
+        // A window-scoped handoff must never inherit the ordinary agent's
+        // terminal, files or speech tools. Disconnection is not a fallback.
+        if self.window.is_some() || grant.is_some() {
+            let Some(mark) = grant.map(str::to_owned) else {
+                let _ = request.answer.try_send(Status::Window(None));
+                return;
+            };
+            if chat.read(cx).agent_at_work(cx) != Some(false) || self.window.is_none() {
+                let _ = request.answer.try_send(Status::Window(None));
+                return;
+            }
+            let owner = thread.to_owned();
+            self.control = Some(WindowTurn(request.cancelled.clone()));
+            cx.background_executor().spawn(async move {
+                let result = if request.current(Instant::now()) {
+                    station::window_handoff(&owner, &mark, &request.words, request.cancelled.clone())
+                } else { None };
+                if !request.cancelled.load(Ordering::Acquire) {
+                    if crate::codex_bridge::subscription::assignment::tracing() {
+                        println!("Window verified {}", result.unwrap_or_default());
+                    }
+                    let _ = request.answer.try_send(Status::Window(result));
+                }
+            }).detach();
+            return;
+        }
         let tools_pending = station::tool_wait_of(Agent::Codex.key(), thread).0;
         // A cancelled reader can leave a live turn behind. Wait only within
         // the original request lifetime, without steering that turn.
@@ -567,8 +600,9 @@ impl Shell {
                 || (direct.control.is_none() && direct.recipient.as_deref() == Some(thread))) {
             let grant = direct.control.as_ref().and_then(|control| control.mark.as_deref());
             direct.tasks.step(seat, thread, grant, &self.config.voice, cx);
-        } else if let Some(job) = &mut direct.tasks.running {
-            job.screen_turn = None;
+        } else {
+            direct.tasks.control = None;
+            if let Some(job) = &mut direct.tasks.running { job.screen_turn = None; }
         }
         // Dismissing a finished call later must not add the time spent reading it.
         if seat.begun.is_some() && !direct.busy() { seat.over.get_or_insert(now); }

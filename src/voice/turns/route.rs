@@ -105,6 +105,8 @@ impl Routes for NoRoutes {
 
 #[cfg(target_os = "macos")]
 mod mac;
+#[cfg(target_os = "macos")]
+pub(super) use mac::playback_device;
 
 #[cfg(test)]
 mod tests {

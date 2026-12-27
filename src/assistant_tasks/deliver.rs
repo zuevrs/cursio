@@ -67,6 +67,15 @@ fn bounded(how: Ending, words: &str) -> (Ending, String, bool) {
     (how, format!("{}{CUT}", crate::graphemes::head_bytes(&said, MOST_REPORT - CUT.len()).trim_end()), true)
 }
 
+/// A saved report can outlive its pane. Validate its source before a new
+/// delivery claim, including when the parent is outside the window.
+pub(crate) fn worker_report(task: &super::record::Operation) -> Option<&Report> {
+    let report = task.report.as_ref()?;
+    let child = task.child.as_ref()?;
+    (task.host == report.link.host && task.executor.agent == report.link.agent
+        && child.native == report.link.thread).then_some(report)
+}
+
 impl Book {
     /// The Thread of the task `id` ended as `how`, saying `words`. A task that runs or waits for an answer ends, with what its Thread said and the link to the rest, and the result is owed to the
     /// parent. `tree` is which folder the Worktree of the task is as the disk names it at this moment, asked by whoever knows it and kept with the result (`Operation::tree`); a book reads no disk. The
@@ -113,7 +122,7 @@ impl Book {
     pub(super) fn claim_delivery(&mut self, id: &OperationId, run: &str, now: u64) -> Result<DeliveryClaim, Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];
-        let (Phase::Ended, Some(report)) = (one.phase, one.report.clone()) else {
+        let (Phase::Ended, Some(report)) = (one.phase, worker_report(one).cloned()) else {
             return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "told of" });
         };
         match &one.delivery {

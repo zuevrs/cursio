@@ -222,3 +222,46 @@ fn scoped_manifest_and_disabled_tests_survive_quoted_paths_and_a_retry() {
     std::fs::remove_file(tree.root.join("Cargo.toml")).unwrap();
     assert!(warnings(&observe()).is_empty());
 }
+
+#[test]
+fn only_complete_plain_additions_can_enter_review() {
+    let Some(tree) = tree("review-additions") else { return };
+    let here = place(&tree.root, &tree.base);
+    let observe = || GitWitness::default().look(&here).unwrap();
+    let path = tree.root.join("draft.txt");
+    std::fs::write(&path, b"alpha\r\nbeta").unwrap();
+    let first = observe();
+    let added = first.changes.at("draft.txt").unwrap();
+    assert_eq!((added.form, added.held, added.added, added.removed), (Form::Text, Held::Untracked, Some(2), Some(0)));
+    assert!(first.patch.whole);
+    assert_eq!(first.changes.totals.added, 2);
+    let before = std::fs::metadata(&path).unwrap().modified().unwrap();
+    // Two equal-length files with identical lines after newline normalization.
+    std::fs::write(&path, b"alpha\nbeta\n").unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(before).unwrap();
+    assert_ne!(first.anchor.state, observe().anchor.state);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let prior = observe();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_ne!(prior.anchor.state, observe().anchor.state);
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(tree.root.join("README.md"), &path).unwrap();
+        let link = observe();
+        assert!(!link.patch.whole);
+        assert_eq!(link.changes.at("draft.txt").unwrap().form, Form::Unread);
+        std::fs::remove_file(&path).unwrap();
+    }
+    for body in [vec![0, 1], vec![0xff], vec![b'x'; 100_000]] {
+        std::fs::write(&path, body).unwrap();
+        let incomplete = observe();
+        assert!(!incomplete.patch.whole);
+        assert_eq!(incomplete.changes.at("draft.txt").unwrap().form, Form::Unread);
+    }
+    std::fs::write(&path, []).unwrap();
+    let empty = observe();
+    assert!(empty.patch.whole);
+    assert_eq!(empty.changes.at("draft.txt").unwrap().added, Some(0));
+    std::fs::remove_dir_all(tree.root).unwrap();
+}

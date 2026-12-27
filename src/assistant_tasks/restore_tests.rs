@@ -196,3 +196,64 @@ fn a_link_that_was_not_written_is_written_at_the_next_restore() {
     assert!(rig.world.read_people().owner_of_task(id.as_str()).is_some());
     assert_eq!(rig.dispatcher("run-b").restore().unwrap(), Restored::default());
 }
+
+#[test]
+fn link_repair_leaves_a_reassigned_conversation_alone_and_repairs_its_peer() {
+    use crate::assistants::{agent::Part, binding::Identity};
+    use super::fixtures::case;
+
+    let rig = Rig::new("repair-owner");
+    let people = &rig.world.people;
+    let project = crate::assistants::id::ProjectId::of("", &rig.world.root);
+    let mut offer = case(&rig.world, "bound");
+    let who = Identity { host: offer.caller.host.clone(), agent: offer.caller.agent.clone(), account: super::fixtures::ACCOUNT.into() };
+    let original = people.bind(&rig.world.owner, Part::Talks, &project, &who).unwrap();
+    people.attach_conversation(&rig.world.owner, &original, &offer.caller.thread).unwrap();
+    offer.caller.binding = Some(original.clone());
+    let old = rig.waiting_as(&offer);
+    people.close_binding(&rig.world.owner, &original).unwrap();
+    let replacement = people.bind(&rig.world.owner, Part::Talks, &project, &who).unwrap();
+    people.attach_conversation(&rig.world.owner, &replacement, &offer.caller.thread).unwrap();
+    assert_ne!(original, replacement);
+    offer.caller.binding = Some(replacement);
+    offer.press = "current".into();
+    let current = rig.waiting_as(&offer);
+    for id in [&old, &current] {
+        marked_by(&rig, id, "prior");
+        let native = rig.agents.launched(&id.key(1));
+        rig.world.tasks.change(|book, now| book.started(id, Child { native: native.clone(), started: now }, now)).unwrap();
+    }
+    let starts = rig.agents.seen().len();
+    let pass = rig.dispatcher("next").restore_window().unwrap();
+    assert_eq!(pass.linked, vec![current.clone()]);
+    assert!(!rig.op(&old).linked && rig.op(&current).linked);
+    assert!(rig.world.read_people().owner_of_task(old.as_str()).is_none());
+    assert!(rig.dispatcher("again").restore_window().unwrap().linked.is_empty());
+    assert_eq!(rig.agents.seen().len(), starts);
+}
+
+#[test]
+fn the_loss_of_one_worker_with_an_open_request_survives_multiple_reopens() {
+    use super::record::AskKind;
+    use super::recover::missing_row;
+
+    let rig = Rig::new("gone-open-request");
+    let (id, native) = rig.running("first");
+    let (other, second) = rig.running("sibling");
+    rig.asking(&native, "reuse", AskKind::Question);
+    rig.asking(&second, "reuse", AskKind::Access);
+    let sibling = rig.op(&other);
+    rig.agents.set(&native, Standing::Gone);
+    assert_eq!(rig.dispatcher("next").restore().unwrap().gone, vec![id.clone()]);
+    let saved = rig.op(&id);
+    let row = missing_row(&saved).unwrap();
+    assert_eq!(row.1.thread, native);
+    assert_ne!(row.0, id.report_key(saved.round));
+    assert_ne!(row.0, id.stop_key(saved.stops));
+    assert!(!saved.asks.iter().any(|ask| ask.is_live()));
+    assert!(missing_row(&sibling).is_none());
+    rig.dispatcher("reopen").restore_window().unwrap();
+    assert_eq!(missing_row(&rig.op(&id)), Some(row));
+    assert_eq!(rig.op(&other), sibling);
+    assert!(rig.agents.answers().is_empty() && rig.agents.messages().is_empty());
+}

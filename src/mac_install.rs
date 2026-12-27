@@ -319,11 +319,10 @@ pub fn check(root: &Path, app: &Path, version: &str, ours: u32, ask: impl FnOnce
 
 fn check_locked(root: &Path, app: &Path, version: &str, ours: u32, ask: impl FnOnce(&Path) -> Result<Said, String>) -> Result<Checked, String> {
     available(root)?;
-    let copy = whole_copy(root, app, version).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
+    // Undo may have exchanged the bundles but failed to move the candidate
+    // out of previous. Reconcile under the lock before requiring its cache name.
     restore_backup(root, version).map_err(|error| crate::io_words::why(&error))?;
-    if !real_folder(&copy) {
-        return Err(tr_f!("the new build {version} is not in its folder", version = version));
-    }
+    let copy = whole_copy(root, app, version).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
     let original = standing::identity_of(&copy);
     let said = read_copy(&copy, app, version).and_then(|program| ask(&program)).and_then(|said| {
         if said.version == version {

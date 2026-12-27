@@ -67,8 +67,29 @@ pub fn standing(assistants: &Snapshot, assistant: &AssistantId, project: &Projec
     if one.scope.project().is_some_and(|owned| owned != project) {
         return Standing::ProjectTakenBack;
     }
-    if !one.allowed.iter().any(|allowed| &allowed.project == project) {
+    if !current_root(one, project) {
         return Standing::ProjectTakenBack;
     }
     Standing::Live
+}
+
+/// Reading a source is still possible for an archived assistant, but a
+/// replacement folder at the same path must not inherit its links.
+pub(super) fn current_root(one: &crate::assistants::record::Assistant, project: &ProjectId) -> bool {
+    let Some(allowed) = one.allowed.iter().find(|allowed| &allowed.project == project) else {
+        return false;
+    };
+    // A queued request can outlive the folder that was granted. Recheck
+    // pinned local roots even when the caller still holds the old ProjectId.
+    let root = std::path::Path::new(&allowed.root);
+    if ProjectId::of(&one.host, root) != *project {
+        return false;
+    }
+    if one.host.is_empty() && (allowed.folder.is_some() || allowed.since != 0)
+        && !crate::assistants::boundary::grant(&one.host, root, allowed.since)
+            .is_ok_and(|live| live.project == *project && allowed.folder.is_none_or(|id| live.folder == Some(id)))
+    {
+        return false;
+    }
+    true
 }

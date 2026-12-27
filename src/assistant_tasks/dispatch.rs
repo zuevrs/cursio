@@ -299,6 +299,9 @@ impl Dispatcher<'_> {
     /// own record, and a link that was not written is tried again at the next restore.
     pub(super) fn link(&self, op: &Operation, native: &str) -> bool {
         let Some(who) = self.identity(op) else { return false };
+        if who.agent != op.executor.agent {
+            return false;
+        }
         let linked = self
             .people
             .bind(&op.owner, Part::Works, &op.project, &who)

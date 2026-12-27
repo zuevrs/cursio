@@ -205,8 +205,12 @@ impl Book {
             if want.active.trigger > 0 || self.open_of(&trigger.id).next().is_some() {
                 return Ok(Decision::Quiet("a run is already open"));
             }
-            let previous = self.receipts.iter().rev().find(|line| line.trigger == trigger.id && line.is_run());
-            if previous.is_some_and(|line| line.stage == Stage::Unproven) {
+            // A later parallel run can finish before the missing launch receipt arrives.
+            // Its result says nothing about whether that earlier request was delivered.
+            let mut runs = self.receipts.iter().rev().filter(|line| line.trigger == trigger.id && line.is_run());
+            if runs.next().is_some_and(|line| line.stage == Stage::Unproven)
+                || runs.any(|line| line.n > trigger.cursor.counted_from && line.stage == Stage::Unproven && line.task.is_none())
+            {
                 return Ok(Decision::Quiet("the previous start is uncertain"));
             }
         }

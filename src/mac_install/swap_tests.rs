@@ -568,3 +568,73 @@ fn an_unrelated_previous_entry_cannot_authorize_sweeping_the_only_backup() {
     assert_eq!(who(&world.backup()), "older");
     assert!(world.root.join("separate.app").is_dir());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn direct_retry_recovers_an_interrupted_undo_and_preserves_a_busy_cache_slot() {
+    let world = world_with_a_way_back("mac-direct-retry");
+    let ops = Ops { exchange: swapped, rename: renamed };
+    let contents = world.stage().join("Contents");
+    std::fs::create_dir(contents.join("MacOS")).unwrap();
+    std::fs::write(contents.join("MacOS/pilot"), VERSION).unwrap();
+    let info = format!(
+        "<plist><dict><key>CFBundleExecutable</key><string>pilot</string><key>CFBundleIdentifier</key><string>{}</string>\
+         <key>CFBundleShortVersionString</key><string>{VERSION}</string></dict></plist>",
+        super::IDENTIFIER
+    );
+    std::fs::write(contents.join("Info.plist"), info).unwrap();
+    let kept = replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+    // Fail restaging and block the immediate cleanup pass until restart.
+    let busy = world.stage().with_extension("app.moving");
+    std::fs::create_dir(&busy).unwrap();
+    let blocked = Ops { exchange: swapped, rename: refused };
+    undo_with(&blocked, &world.root, &world.app, VERSION, &kept).unwrap();
+    assert!(!world.stage().exists());
+    std::fs::remove_dir(busy).unwrap();
+    let (_, verified) = super::check_restart(&world.root, &world.app, VERSION, 1, |program| {
+        assert_eq!(std::fs::read(program).unwrap(), VERSION.as_bytes());
+        Ok(super::Said { version: VERSION.into(), wire: 1 })
+    })
+    .unwrap();
+    assert_eq!(who(&world.backup()), "older");
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&world.stage()), "new");
+    let retry = verified.replace(&world.root, &world.app, VERSION).unwrap();
+    assert_eq!(who(&world.app), "new");
+    // Another copy appeared while waiting for the final confirmation.
+    let occupant = world.stage();
+    std::fs::create_dir_all(occupant.join("Contents")).unwrap();
+    std::fs::write(occupant.join("Contents/who"), b"foreign").unwrap();
+    retry.undo(&world.root, &world.app, VERSION).unwrap();
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&occupant), "foreign");
+    assert!(retry.undo(&world.root, &world.app, VERSION).is_err());
+    drop(retry);
+    assert!(super::prepare_sweep(&world.root).is_err());
+    std::fs::rename(occupant, world.root.join("unrelated.app")).unwrap();
+    super::prepare_sweep(&world.root).unwrap();
+    assert_eq!(who(&world.stage()), "new");
+    assert_eq!(who(&world.backup()), "older");
+    assert_eq!(who(&world.app), "old");
+}
+
+#[test]
+fn live_exchange_refusal_keeps_the_app_at_its_launch_path() {
+    let world = world_with_a_way_back("mac-live-no-swap");
+    let ops = Ops {
+        exchange: |a, b| super::swap::require_exchange(unsupported(a, b)),
+        rename: |_, _| panic!("the launch path must stay occupied"),
+    };
+    assert!(replace_keeping_with(&ops, &world.root, &world.app, VERSION).is_err());
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&world.backup()), "older");
+    assert_eq!(who(&world.stage()), "new");
+    let supported = Ops { exchange: swapped, rename: renamed };
+    let kept = replace_keeping_with(&supported, &world.root, &world.app, VERSION).unwrap();
+    assert!(undo_with(&ops, &world.root, &world.app, VERSION, &kept).is_err());
+    assert_eq!(who(&world.app), "new");
+    assert_eq!(who(&kept.previous), "old");
+    undo_with(&supported, &world.root, &world.app, VERSION, &kept).unwrap();
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&world.backup()), "older");
+}

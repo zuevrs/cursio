@@ -62,6 +62,7 @@ pub(crate) mod views;
 pub mod extension;
 pub mod hook_words;
 pub mod own_log;
+pub(crate) mod launch;
 pub mod launch_folder;
 pub mod logos;
 pub mod outer_session;

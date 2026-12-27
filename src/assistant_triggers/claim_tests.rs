@@ -376,3 +376,32 @@ fn an_outstanding_claim_and_a_different_active_task_use_both_trigger_places() {
     assert_eq!(book.decide(&next, &caps, T0 + 7200).unwrap(), Decision::Held(Held::AtOnce { most: 2 }));
     assert_eq!(book.decide(&next, &caps, T0 + 7201).unwrap(), Decision::Duplicate);
 }
+
+#[test]
+fn a_parallel_result_does_not_authorize_repeating_an_unresolved_launch() {
+    let mut book = bare();
+    let owner = someone();
+    let id = bare_trigger(&mut book, &owner, "every 1h", plenty());
+    let other = bare_trigger(&mut book, &owner, "every 1h", plenty());
+    let caps = Caps::default();
+    let due = T0 + 3600;
+    let first = time_want(&book, &id, due);
+    let Decision::Go(early) = book.decide(&first, &caps, due).unwrap() else { panic!() };
+    let later = time_want(&book, &id, due + 3600);
+    let Decision::Go(late) = book.decide(&later, &caps, due + 3600).unwrap() else { panic!() };
+    finish(&mut book, &id, late.n);
+    let slot = book.receipt_slot(&id, early.n).unwrap();
+    book.receipt_mut(slot).stage = Stage::Unproven;
+    let now = due + 3617;
+    let manual = |book: &super::book::Book, trigger| {
+        let mut want = time_want(book, trigger, now);
+        want.cause = Cause::Manual;
+        want.advance = Advance::Nothing;
+        want
+    };
+    let check = manual(&book, &id);
+    assert!(matches!(book.decide(&check, &caps, now).unwrap(), Decision::Quiet(_)));
+    assert!(matches!(book.decide(&manual(&book, &other), &caps, now).unwrap(), Decision::Go(_)));
+    finish(&mut book, &id, early.n);
+    assert!(matches!(book.decide(&check, &caps, now).unwrap(), Decision::Go(_)));
+}

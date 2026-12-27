@@ -119,6 +119,9 @@ fn read_fault(error: &std::io::Error) -> Denied {
 
 /// `folder` as the system really has it (every link followed) and what it says of it, for a folder that is there.
 fn real_folder(folder: &Path) -> Result<(PathBuf, std::fs::Metadata), Denied> {
+    if !folder.is_absolute() {
+        return Err(Denied::NotAllowed);
+    }
     let real = crate::os_fs::canonical(folder).map_err(|error| read_fault(&error))?;
     let meta = std::fs::metadata(&real).map_err(|error| read_fault(&error))?;
     if meta.is_dir() { Ok((real, meta)) } else { Err(Denied::FolderMissing) }
@@ -167,7 +170,20 @@ pub fn grant(host: &str, folder: &Path, now: u64) -> Result<Allowed, Denied> {
     Ok(Allowed { project: ProjectId::of(host, &real), root: root.to_string(), folder: identity_of(&real, &meta), since: now })
 }
 
+// A revoke and a new allowance may share one clock tick. Persist the
+// revision of withdrawal even while there are no Projects left.
+const LAST_WITHDRAWAL: &str = "last_project_withdrawal";
+
 impl Assistant {
+    pub(crate) fn last_withdrawal(&self) -> Option<u64> {
+        self.other.get(LAST_WITHDRAWAL).map(|value| value.as_u64().unwrap_or(u64::MAX))
+    }
+
+    fn withdraw(&mut self, project: &ProjectId, now: u64) {
+        self.other.insert(LAST_WITHDRAWAL.into(), (self.revision + 1).into());
+        self.end_bindings_in(project, Ended::ProjectTakenBack, now);
+    }
+
     /// What the folder of `one`, a Project that this assistant was allowed in, is on the disk now.
     fn look_at(&self, one: &Allowed) -> RootState {
         if !self.host.is_empty() {
@@ -183,7 +199,11 @@ impl Assistant {
             (None, _) => real == Path::new(&one.root),
             (Some(_), None) => false,
         };
-        if same_folder && names_its_folder(&self.host, one) { RootState::Here(real) } else { RootState::Changed }
+        if same_folder && !too_wide(&real) && names_its_folder(&self.host, one) {
+            RootState::Here(real)
+        } else {
+            RootState::Changed
+        }
     }
 
     /// What each Project that this assistant was allowed in is on the disk now: for a person to see, and mend, before a use is refused for it.
@@ -205,18 +225,52 @@ impl Assistant {
             return Err(Denied::Unchecked);
         }
         let (real, _) = real_folder(folder)?;
-        let mut changed = None;
-        for one in &self.allowed {
-            match self.look_at(one) {
-                RootState::Here(root) if real.starts_with(&root) => return Ok(Cleared { project: one.project.clone(), root, folder: real }),
-                RootState::Changed if real.starts_with(&one.root) => changed = Some(one.root.clone()),
-                _ => {}
+        // A broad Project containing the application's data must not expose
+        // another assistant's private working directory, including via a link.
+        for ancestor in real.ancestors() {
+            if let Some(path) = ancestor.to_str()
+                && super::store::is_home(path)
+                && (super::store::owner_of_home(path).as_ref() != Some(&self.id)
+                    || !self.allowed.iter().any(|place| Path::new(&place.root) == ancestor))
+            {
+                return Err(Denied::NotAllowed);
             }
         }
-        Err(match changed {
-            Some(root) => Denied::ProjectChanged { root },
-            None => Denied::NotAllowed,
-        })
+        // A nested Project has its own bindings and approvals. A broken or
+        // ambiguous selection must not silently fall back to its parent.
+        let mut best = None;
+        let mut depth = 0;
+        for one in &self.allowed {
+            let state = self.look_at(one);
+            let root = match &state {
+                RootState::Here(root) => root.as_path(),
+                _ => Path::new(&one.root),
+            };
+            if !real.starts_with(root) {
+                continue;
+            }
+            let level = root.components().count();
+            if level < depth {
+                continue;
+            }
+            best = Some(if level == depth
+                || self.bound_folder(&one.project).is_none()
+                || self.scope.project().is_some_and(|own| own != &one.project)
+            {
+                Err(Denied::NotAllowed)
+            } else {
+                match state {
+                    RootState::Here(root) => Ok((one.project.clone(), root)),
+                    RootState::Changed => Err(Denied::ProjectChanged { root: one.root.clone() }),
+                    RootState::Unreadable(why) => Err(Denied::Unreadable(why)),
+                    RootState::Missing => Err(Denied::FolderMissing),
+                    RootState::Elsewhere => Err(Denied::Unchecked),
+                }
+            });
+            depth = level;
+        }
+        let (project, root) = best.ok_or(Denied::NotAllowed)??;
+        Ok(Cleared { project, root, folder: real })
     }
 
     /// Whether this assistant answers now for a task that was made at `made` in the Project `project` on the Computer `host`: it is in use; the Project is one that it is allowed in now, by an allowance
@@ -226,7 +280,7 @@ impl Assistant {
         if !self.is_active() {
             return Err(Held::Archived);
         }
-        let allowed = self.allowed.iter().find(|one| &one.project == project).ok_or(Held::Project)?;
+        let allowed = self.bound_folder(project).ok_or(Held::Project)?;
         if made < allowed.since {
             return Err(Held::Superseded);
         }
@@ -272,7 +326,12 @@ impl Snapshot {
             return Err(Fault::Scope("a Project's assistant is allowed in that Project and in no other"));
         }
         match one.allowed.iter().position(|have| have.project == allowed.project) {
-            Some(at) => one.allowed[at] = allowed,
+            Some(at) => {
+                if one.allowed[at].folder != allowed.folder {
+                    one.withdraw(&allowed.project, now);
+                }
+                one.allowed[at] = allowed;
+            }
             None if one.allowed.len() >= MOST_ALLOWED => return Err(Fault::Full { what: "Projects for one assistant", most: MOST_ALLOWED }),
             None => one.allowed.push(allowed),
         }
@@ -291,11 +350,10 @@ impl Snapshot {
         let before = one.allowed.len();
         one.allowed.retain(|have| &have.project != project);
         if one.allowed.len() != before {
+            one.withdraw(project, now);
             one.revision += 1;
             one.changed = now;
         }
-        // What was tied to the Project is not carried to another grant of it: a new one is bound anew.
-        one.end_bindings_in(project, Ended::ProjectTakenBack, now);
         Ok(())
     }
 }

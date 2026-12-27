@@ -331,8 +331,8 @@ fn retirement_is_atomic_scoped_and_reversible_after_reopening_the_book() {
 fn a_neighbour_edit_cannot_postpone_a_weekly_review_or_supply_a_comparison() {
     let mut snapshot = fixtures::empty();
     let mut draft = fixtures::personal("Dana");
-    draft.allowed.push(fixtures::allowed("/work/source"));
-    draft.allowed.push(fixtures::allowed("/work/output"));
+    draft.allowed.extend(fixtures::of_project("Dana", "/work/source").allowed);
+    draft.allowed.extend(fixtures::of_project("Dana", "/work/output").allowed);
     let first = draft.allowed[0].project.clone();
     let second = draft.allowed[1].project.clone();
     let owner = snapshot.create(draft, 1).unwrap();

@@ -264,6 +264,7 @@ fn mislabeled_audio_fails_before_output_and_a_fresh_reply_has_its_own_samples() 
         let (send, receive) = mpsc::channel();
         send.send(http::recording(wire.as_slice())).unwrap();
         Reply {
+            destination: super::super::destination::Destination::stable(),
             id: SpeechId::new(Call::next(), 1), began: None, receive, socket: Arc::default(),
             until: Instant::now() + crate::testkit::slack_for(Duration::from_secs(3)), output: None,
         }

@@ -162,11 +162,15 @@ impl Book {
         // A source is only a ranking hint after approval and scope checks.
         // Match a live sibling by identity, never by title or a raw task link.
         let identity = Identity { host: who.host.into(), agent: who.agent.into(), account: who.account.into() };
-        let siblings: std::collections::HashSet<_> = assistants.get(who.assistant).into_iter()
-            .flat_map(|one| &one.bindings)
-            .filter(|binding| Some(&binding.id) != who.binding && binding.holds_for(&identity, who.project).is_ok())
-            .filter_map(|binding| binding.conversation.as_deref())
-            .collect();
+        let mut siblings = std::collections::HashSet::new();
+        for binding in assistants.get(who.assistant).into_iter().flat_map(|one| &one.bindings) {
+            let Some(thread) = binding.conversation.as_deref() else { continue };
+            if Some(&binding.id) != who.binding && binding.holds_for(&identity, who.project).is_ok()
+                && super::source::owner_of_conversation(assistants, who.host, who.agent, thread).is_some()
+            {
+                siblings.insert(thread);
+            }
+        }
         let now = crate::manager_notes::now();
         // An alias must never consult a sibling conversation's receipts.
         let key = who.binding.map_or(who.key, BindingId::as_str);

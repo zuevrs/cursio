@@ -157,3 +157,57 @@ fn a_new_conversation_prefers_current_sibling_decisions_but_never_their_history(
     book.reaffirm(&at, &overdue, 1, now).unwrap();
     assert!(has(&book.context(&world.all, &next), &overdue));
 }
+
+#[test]
+fn a_cached_request_must_wait_for_the_original_project_to_return() {
+    use crate::assistant_memory::fixtures::{on, source};
+    use crate::assistant_memory::source::{Way, way};
+    use crate::assistants::agent::Part;
+    use crate::assistants::{boundary::grant, fixtures, snapshot::Snapshot};
+    use std::fs;
+
+    let home = crate::testkit::scratch::fresh("memory-root-return");
+    let root = home.join("app");
+    let moved = home.join("elsewhere").join("app");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    let allowed = grant("", &root, 4).unwrap();
+    let mut all: Snapshot = fixtures::empty();
+    let owner = all.create(crate::assistants::record::Draft {
+        allowed: vec![allowed.clone()], ..fixtures::personal("River")
+    }, 5).unwrap();
+    let at = crate::assistant_memory::scope::Anchor::check(&all, &owner, &allowed.project).unwrap();
+    let file = place("root-return");
+    let memory = memory_at(&file);
+    let binding = all.bind(&owner, Part::Talks, &allowed.project, &on("work"), 6).unwrap();
+    all.attach_conversation(&owner, &binding, "review").unwrap();
+    let id = memory.change(|book, now| book.save(&at, "Preserve line endings", Some(source("review")), now)).unwrap();
+    let who = work_of(&owner, &allowed.project, "build");
+    let book = memory.read();
+    let link = || way(&all, book.get(&id).unwrap(), "");
+    assert!(matches!(link(), Way::Open { .. }));
+    let ready = book.context(&all, &who);
+    assert_eq!(ready.items.len(), 1);
+    fs::rename(&root, &moved).unwrap();
+    assert_eq!(link(), Way::NotYours);
+    assert!(book.context(&all, &who).items.is_empty());
+    let elsewhere = grant("", &moved, 6).unwrap();
+    assert!(book.context(&all, &Use { project: &elsewhere.project, ..who }).items.is_empty());
+    if allowed.folder.is_some() {
+        fs::create_dir(&root).unwrap();
+        assert!(memory_at(&file).read().context(&all, &who).items.is_empty());
+        fs::remove_dir(&root).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&moved, &root).unwrap();
+        assert!(book.context(&all, &who).items.is_empty());
+        fs::remove_file(&root).unwrap();
+    }
+    fs::rename(&moved, &root).unwrap();
+    assert!(matches!(link(), Way::Open { .. }));
+    let reopened = memory_at(&file);
+    assert_eq!(reopened.read().context(&all, &who), ready);
+    reopened.given(&who, &ready).unwrap();
+    assert_eq!(memory.read().context(&all, &who).already, 1);
+}

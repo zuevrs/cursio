@@ -13466,3 +13466,6 @@ Find {label}	Найдите «{label}»
 Resume edit	Продолжить правку
 File missing. Reload to recover the topic from Memory.	Файл отсутствует. Нажмите «Обновить», чтобы восстановить тему из памяти.
 Keep draft and reload	Сохранить черновик и обновить
+Account removed. Could not close the assistant’s Threads: {why}	Аккаунт удалён. Не удалось отвязать Треды ассистентов: {why}
+The update failed to start. Cursio reopened the previous version.	Обновление не запустилось. Cursio снова открыл предыдущую версию.
+Cursio could not finish update recovery. Close Cursio and reopen it to try again.	Не удалось завершить восстановление после обновления. Закройте Cursio и откройте его снова, чтобы повторить попытку.

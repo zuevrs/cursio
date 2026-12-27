@@ -52,6 +52,48 @@ impl Controller {
         Some(turn)
     }
 
+    /// Execute a confirmed voice handoff through this lease alone. Resolve each
+    /// control against fresh host observations, including controls that only
+    /// appear after a previous step. No user text is ever run as a shell task.
+    pub(crate) fn follow_spoken_controls(
+        &self, thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>,
+        mut call: impl FnMut(&Value) -> Value,
+    ) -> Option<u8> {
+        if LIST_TURN.with(|slot| slot.borrow().is_some()) { return None }
+        let turn = self.delegate_voice(thread, Some(mark), words, cancelled.clone())?;
+        let id = {
+            let desk = self.desk.locked();
+            let plan = desk.delegated.get(thread)?;
+            if !plan.pending(desk.epoch) || !turn.owns(plan.identity()) { return None }
+            plan.identity().clone()
+        };
+        LIST_TURN.with(|slot| slot.replace(Some(id.clone())));
+        let _bound = PinnedTurn;
+        for index in 0..8 {
+            if cancelled.load(std::sync::atomic::Ordering::Acquire) { return None }
+            let seen = call(&json!({"op":"preview"}));
+            if seen["isError"] != false { return None }
+            let label = {
+                let now = self.now();
+                let mut desk = self.desk.locked();
+                desk.expire(now);
+                let lease = desk.lease.as_ref()?;
+                if lease.thread != thread || lease.pause.is_some() || desk.slate.pending.is_some()
+                    || crate::screen::attended_agent::mcp::mark_of(&lease.id) != mark { return None }
+                let plan = desk.delegated.get(thread)?;
+                if !Arc::ptr_eq(&id, plan.identity()) || plan.dispatched() != index { return None }
+                plan.expected(desk.epoch, button_names(lease)?.into_iter())?
+            };
+            // The adapter performs its own lookup and approval. A tool envelope,
+            // a model reply, or even a dispatched click is not a receipt.
+            let reply = call(&json!({"op":"act","button":label}));
+            if cancelled.load(std::sync::atomic::Ordering::Acquire) || reply["isError"] != false { return None }
+            if turn.report().is_some() { return Some((index + 1) as u8) }
+            observed_change(&reply)?;
+        }
+        None
+    }
+
     /// Run every step through the same checks as a single agent action.
     /// No lock is held over an adapter call or while the owner decides.
     pub(in crate::screen::attended) fn press_list(&self, thread: &str, lease: &str, labels: &[String],

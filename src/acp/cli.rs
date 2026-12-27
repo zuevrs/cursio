@@ -1,6 +1,7 @@
 use super::*;
-use crate::agents::recovery::login::installation::{Installation, login_environment};
+use crate::agents::recovery::login::installation::login_environment;
 use crate::os_process;
+use crate::vendors::launch::{Launch, SignIn};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
@@ -753,6 +754,7 @@ pub(super) struct Agent {
     held: os_process::SharedGuard,
     /// Whether it was given the person's own `claude` to run (`Built::own_program`).
     pub(super) own_program: bool,
+    launch: Launch,
 }
 
 impl Agent {
@@ -901,6 +903,7 @@ pub(super) struct Built {
     /// Whether the adapter was given the person's own `claude` to run (`own_program_env`), where the person named none: the engine then asks the adapter to hand that
     /// program its MCP servers and its settings as flags (`Engine::delivers_by_argv`).
     pub(super) own_program: bool,
+    launch: Launch,
 }
 
 /// How the agent of `start` is run, and nothing is run: what `start_agent_logged` spawns, and what the holder of a warm adapter spawns as well, so that the two
@@ -1003,7 +1006,10 @@ pub(super) fn agent_command(start: &Start) -> Built {
         Some(words) => fenced(cmd, &words, cwd),
         None => cmd,
     };
-    Built { cmd, bin_dir, account, steer_sock, own_program: own_program.is_some() }
+    // A direct adapter runs Node and a local entry file, even when npx is absent.
+    let entry = bin_dir.as_ref().map(|_| Path::new(&argv[1]));
+    let launch = Launch::capture(&program, entry, own_program.as_ref().map(|(_, path)| path.as_path()));
+    Built { cmd, bin_dir, account, steer_sock, own_program: own_program.is_some(), launch }
 }
 
 /// What the environment of `cmd` holds under `name`: what was set on it, nothing where it was taken out of it, and what this process has where it was not told.
@@ -1047,17 +1053,19 @@ fn start_guarded(
     tx: &mpsc::Sender<Ev>,
     backlog: &Arc<Backlog>,
     traffic: Option<&'static super::traffic::Traffic>,
-    original: Option<&Engine>,
+    original: Option<(&Engine, &Launch)>,
 ) -> std::io::Result<Agent> {
     use super::traffic::Way;
     let Start { command, omp_rpc, .. } = *start;
     let mut built = agent_command(start);
-    if original.is_some_and(|engine| !engine.same_process_profile(built.account.as_deref())) {
+    if original.is_some_and(|(engine, launch)| {
+        !engine.same_process_profile(built.account.as_deref()) || !launch.permits(&built.launch)
+    }) {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
     // An adapter that was started ahead and asked `initialize` (`warm`) is taken in place of a spawn when it is the one this start would have made: the same line to
     // say first and the same program, folder and environment. Anything else is a start as it always was.
-    let taken = if start.direct { super::warm::claim(&built, start) } else { None };
+    let taken = if start.direct && original.is_none() { super::warm::claim(&built, start) } else { None };
     type Pipes = (i32, Box<dyn Write + Send>, Box<dyn std::io::Read + Send>, Box<dyn std::io::Read + Send>, Box<dyn FnOnce() -> Option<i32> + Send>);
     // The line that a taken adapter has already and is not written, and what is said when the engine's first line is at the door.
     type Skipped = (String, Box<dyn FnOnce(bool) + Send>);
@@ -1071,7 +1079,7 @@ fn start_guarded(
             let mut child = match crate::catalogue::spawn_until(&mut built.cmd, std::time::Instant::now() + std::time::Duration::from_millis(500)) {
                 Ok(child) => child,
                 // `node` or the file went away since the look: the line that was given runs, as it did before.
-                Err(_) if built.bin_dir.is_some() => return start_guarded(&Start { direct: false, ..*start }, tx, backlog, traffic, original),
+                Err(_) if original.is_none() && built.bin_dir.is_some() => return start_guarded(&Start { direct: false, ..*start }, tx, backlog, traffic, original),
                 // A folder that is gone fails the start in the system's words about a path, which name no folder (`io_words::start_failure_in`).
                 Err(error) => return Err(crate::io_words::start_failure_in(start.cwd, error)),
             };
@@ -1095,7 +1103,7 @@ fn start_guarded(
             && built.cmd.get_envs().any(|(name, path)| name == "CODEX_PATH" && path.is_some())
             && env_of(&built.cmd, "CURSIO_CODEX_SOCK").is_none()
     });
-    let Built { account, steer_sock, own_program, .. } = built;
+    let Built { account, steer_sock, own_program, launch, .. } = built;
     let retired = Arc::new(AtomicBool::new(false));
     let bridge = omp_rpc.then(|| Arc::new(std::sync::Mutex::new(super::omp_rpc::OmpRpcBridge::for_command(command))));
     // An agent whose card has a second way in and whose line is on it (dsh's `--profile sdk`) is bridged to ACP here, as omp's own protocol is above.
@@ -1325,7 +1333,7 @@ fn start_guarded(
             let _ = end_tx.send(Ev::Gone(code));
         }
     });
-    Ok(Agent { pid, to, retired, account, codex_relay, held, own_program })
+    Ok(Agent { pid, to, retired, account, codex_relay, held, own_program, launch })
 }
 
 /// An agent whose output is shut and that is not gone: after `MUTE_WAIT` it is told gone, once (the guard is the one that its own end
@@ -1358,7 +1366,18 @@ pub(super) fn restart_agent(
     rx: &mpsc::Receiver<Ev>,
     backlog: &Arc<Backlog>,
 ) -> Ev {
-    match start_agent_in(start, tx, backlog) {
+    replace_agent(agent, start, tx, rx, backlog, start_agent_in(start, tx, backlog))
+}
+
+fn replace_agent(
+    agent: &mut Option<Agent>,
+    start: &Start,
+    tx: &mpsc::Sender<Ev>,
+    rx: &mpsc::Receiver<Ev>,
+    backlog: &Arc<Backlog>,
+    replacement: std::io::Result<Agent>,
+) -> Ev {
+    match replacement {
         Ok(fresh) => {
             let account = fresh.account.clone();
             if let Some(old) = agent.replace(fresh) {
@@ -2015,10 +2034,7 @@ fn run(mut options: Options) -> i32 {
     let card_login = crate::vendors::acp_vendor(&configured, options.name.as_deref().unwrap_or_default(), omp_rpc)
         .and_then(|card| super::auth::terminal_line(card, &configured))
         .map(|(program, _)| program);
-    let installation = Installation::capture(
-        configured.first().into_iter().chain(command.first()).chain(card_login.as_ref()).map(String::as_str),
-        crate::agents::on_path,
-    );
+    let installation = SignIn::capture(&configured[0], &command[0], card_login.as_deref(), crate::agents::on_path);
     let first = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
         Ok(agent) => agent,
         Err(error) => {
@@ -2140,6 +2156,7 @@ fn run(mut options: Options) -> i32 {
     let mut outs = engine.on(Ev::Start, started.elapsed());
     // A Stop of a Thread of dsh on its SDK ends the process and begins another behind it: what is left to do once the engine has said `Stopped` (`dsh_sdk::Stopped`).
     let mut again: Option<Again> = None;
+    let mut login_retry = false;
     let mut out_buf = Vec::with_capacity(64 * 1024);
     // What ran under the agent when the turn that goes on began, for the Stop that ends the commands that the turn started (`engine/command_end.rs`).
     let mut under_agent: Option<super::engine::tree::Snapshot> = None;
@@ -2303,20 +2320,35 @@ fn run(mut options: Options) -> i32 {
             // A new session, so the agent as it was configured, not the one that goes back to a session (`wrap`): the account in use is read
             // anew by the start itself.
             let start = Start { command: &configured, cwd: &cwd, omp_rpc, accounts: &accounts, own: &own_env, direct: true };
-            let told = restart_agent(&mut agent, &start, &tx, &rx, &backlog);
+            // Abandoning a browser attempt can request a restart even on
+            // terminal failure. Apply the same guard as on successful login.
+            let told = if std::mem::take(&mut login_retry) {
+                let Some(running) = agent.as_ref() else {
+                    engine.login_blocked(false, &mut outs);
+                    continue;
+                };
+                let start = Start { direct: running.launch.direct(), ..start };
+                let replacement = start_guarded(&start, &tx, &backlog, super::traffic::Traffic::asked_for(), Some((&engine, &running.launch)))
+                    .and_then(|fresh| fresh.for_same_thread(&engine));
+                replace_agent(&mut agent, &start, &tx, &rx, &backlog, replacement)
+            } else {
+                restart_agent(&mut agent, &start, &tx, &rx, &backlog)
+            };
             AGENT.store(agent.as_ref().map_or(0, |agent| agent.pid), Ordering::Relaxed);
             outs = engine.on(told, started.elapsed());
             continue;
         }
         if let Some((args, env, program)) = login {
-            let login_word = program.as_deref().or_else(|| configured.first().map(String::as_str)).unwrap_or_default();
-            let current = || installation.verified(login_word, crate::agents::on_path);
-            let folder = agent.as_ref().and_then(|running| running.account.as_deref());
+            let login_word = program.as_deref().unwrap_or(&configured[0]);
+            let Some(running) = agent.as_ref() else {
+                engine.login_blocked(false, &mut outs);
+                continue;
+            };
+            let current = || installation.verified(&running.launch, &configured[0], login_word, crate::agents::on_path);
+            let folder = running.account.as_deref();
             let profile = crate::accounts::product_for_command(&configured, "").and_then(crate::accounts::env_var)
                 .map(|key| (key, folder));
-            let path = current().filter(|_| {
-                agent.is_some() && engine.same_process_profile(folder) && (folder.is_none() || profile.is_some())
-            });
+            let path = current().filter(|_| engine.same_process_profile(folder) && (folder.is_none() || profile.is_some()));
             if engine.login_blocked(path.is_some(), &mut outs) {
                 continue;
             }
@@ -2340,8 +2372,8 @@ fn run(mut options: Options) -> i32 {
             }
             if result.is_ok() {
                 // The agent that was is not the one that is signed in: this is begun again, and the old one let go of.
-                let start = Start { command: &command, cwd: &cwd, omp_rpc, accounts: &accounts, own: &own_env, direct: true };
-                match start_guarded(&start, &tx, &backlog, super::traffic::Traffic::asked_for(), Some(&engine))
+                let start = Start { command: &command, cwd: &cwd, omp_rpc, accounts: &accounts, own: &own_env, direct: running.launch.direct() };
+                match start_guarded(&start, &tx, &backlog, super::traffic::Traffic::asked_for(), Some((&engine, &running.launch)))
                     .and_then(|fresh| fresh.for_same_thread(&engine))
                 {
                     Ok(fresh) => {
@@ -2368,6 +2400,7 @@ fn run(mut options: Options) -> i32 {
                 }
             }
             outs = engine.on(Ev::LoginDone(result), started.elapsed());
+            login_retry = outs.iter().any(|out| matches!(out, Out::Restart));
             continue;
         }
         if let Some(again) = again.take() {

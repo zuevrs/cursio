@@ -13,19 +13,23 @@ pub(super) const RECEIPT: &str = ".cursio-restart";
 // spawn. A locked receipt must not undo an acknowledged restart.
 const STARTED: &str = ".cursio-restart-started";
 
-fn binding(install: &Install, source: &str) -> io::Result<String> {
+pub(super) fn binding(install: &Install, source: &str) -> io::Result<String> {
     let (running, origin) = install.running.as_ref().ok_or(io::ErrorKind::InvalidData)?;
     let exe = install.local_program(source).ok_or(io::ErrorKind::NotFound)?;
     if install.local_program(running).is_none_or(|program| !origin.matches(install.root(), &program)) {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    #[cfg(windows)]
-    let id = crate::os_query::file_identity;
-    #[cfg(unix)]
-    let id = |path: &std::path::Path| crate::os_fs::file_identity(&path.symlink_metadata().ok()?);
-    let (volume, root) = id(install.root()).ok_or(io::ErrorKind::InvalidData)?;
-    let (disk, file) = id(&exe).ok_or(io::ErrorKind::InvalidData)?;
+    let (volume, root) = identity(install.root())?;
+    let (disk, file) = identity(&exe)?;
     Ok(format!("restart-1 {volume} {root} {disk} {file} {source}"))
+}
+
+pub(super) fn identity(path: &std::path::Path) -> io::Result<(u64, u64)> {
+    #[cfg(windows)]
+    let id = crate::os_query::file_identity(path);
+    #[cfg(unix)]
+    let id = crate::os_fs::file_identity(&path.symlink_metadata()?);
+    id.ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 
 pub(super) fn remember(install: &Install, before: &Pointers, target: &str) -> io::Result<Vec<u8>> {
@@ -45,7 +49,7 @@ pub(super) fn remember(install: &Install, before: &Pointers, target: &str) -> io
     Ok(text.into_bytes())
 }
 
-fn read(install: &Install, name: &str) -> io::Result<Option<Vec<u8>>> {
+pub(super) fn read(install: &Install, name: &str) -> io::Result<Option<Vec<u8>>> {
     match install.root().join(name).symlink_metadata() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
@@ -104,13 +108,15 @@ pub(super) fn resume(install: &Install) -> io::Result<()> {
     recover(install)
 }
 
-/// Only called under the install writer. Both the forward and reverse switch
-/// can stop between writes. A later setup owns any other pair of pointers.
-pub(super) fn recover(install: &Install) -> io::Result<()> {
+pub(super) struct Snapshot<'a> {
+    pub(super) source: &'a str,
+    pub(super) target: &'a str,
+    pub(super) older: &'a str,
+    pub(super) cut: bool,
+}
+
+pub(super) fn snapshot<'a>(install: &Install, bytes: &'a [u8]) -> io::Result<Snapshot<'a>> {
     let invalid = || io::Error::from(io::ErrorKind::InvalidData);
-    let pending = read(install, RECEIPT)?;
-    let started = read(install, STARTED)?;
-    let Some(bytes) = pending.as_deref().or(started.as_deref()) else { return Ok(()) };
     let text = std::str::from_utf8(bytes).map_err(|_| invalid())?;
     let mut lines = text.split('\n');
     let owner = lines.next().ok_or_else(invalid)?;
@@ -128,6 +134,17 @@ pub(super) fn recover(install: &Install) -> io::Result<()> {
     if owner != binding(install, source)? {
         return Err(invalid());
     }
+    Ok(Snapshot { source, target, older, cut })
+}
+
+/// Only called under the install writer. Both the forward and reverse switch
+/// can stop between writes. A later setup owns any other pair of pointers.
+pub(super) fn recover(install: &Install) -> io::Result<()> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    let pending = read(install, RECEIPT)?;
+    let started = read(install, STARTED)?;
+    let Some(bytes) = pending.as_deref().or(started.as_deref()) else { return Ok(()) };
+    let Snapshot { source, target, older, cut } = snapshot(install, bytes)?;
     let now = checked_pointers(install)?;
     let active = now.ran.as_deref().ok_or_else(invalid)?;
     // A direct click on the installed stub after a crash can already

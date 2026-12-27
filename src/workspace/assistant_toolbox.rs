@@ -22,7 +22,7 @@ struct Row(String, &'static str, Option<Door>);
 
 // Do not re-enter Workspace during a queued send. The persisted conversation
 // must still identify exactly the same local assistant, provider and project.
-fn bound_owner(terminal: &crate::terminal::Terminal, shown: Option<(&str, &str, Option<&str>)>) -> Option<String> {
+pub(crate) fn bound_owner(terminal: &crate::terminal::Terminal, shown: Option<(&str, &str, Option<&str>)>) -> Option<String> {
     let scope = terminal.draft_scope()?;
     let session = terminal.session()?;
     let provider = Workspace::assistant_provider(terminal)?;

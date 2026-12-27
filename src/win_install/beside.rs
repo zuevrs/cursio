@@ -11,6 +11,8 @@
 //! written by an update from a window (they are not in what `put_beside` opens), so a release that has to change them says to run the setup again.
 
 pub(super) mod recovery;
+mod trial;
+pub(crate) use trial::{Startup, healthy, startup};
 
 use super::says::{self, Language, Said};
 use super::{Applied, CURRENT, EXE, Install, PREVIOUS, STUB, Writer, version_that_runs, way_back_text};
@@ -188,7 +190,14 @@ impl Restart {
             {
                 return Err(io_words::why(&std::io::ErrorKind::InvalidData.into()));
             }
-            start_with(&self.install, run)
+            if let Some(record) = &self.receipt {
+                trial::prepare(&self.install, record, &self.version).map_err(|error| io_words::why(&error))?;
+            }
+            start_with(&self.install, run).inspect_err(|_| {
+                if self.receipt.is_some() {
+                    let _ = trial::clear(&self.install);
+                }
+            })
         };
         launch().map_err(|reason| self.failed_restart(reason))?;
         // Never run cancellation on Drop once the stub has reported success.
@@ -403,3 +412,5 @@ fn start_with(install: &Install, run: impl FnOnce(&mut Command) -> std::io::Resu
 mod late_refusal_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+mod trial_tests;

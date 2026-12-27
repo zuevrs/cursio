@@ -36,6 +36,9 @@ pub fn standing_of(one: &Assistant) -> String {
     if let Some(revision) = one.restored_revision {
         who.push_str(&format!("\0restored:{revision}"));
     }
+    if let Some(revision) = one.last_withdrawal() {
+        who.push_str(&format!("\0withdrawal:{revision}"));
+    }
     let mut allowed: Vec<&str> = one.allowed.iter().map(|allowed| allowed.project.as_str()).collect();
     allowed.sort_unstable();
     format!("v1|who:{}|allowed:{}", short(&who), short(&allowed.join("\0")))

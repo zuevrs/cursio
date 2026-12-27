@@ -199,6 +199,36 @@ fn a_stop_silences_at_once_ends_the_reading_for_good_and_what_the_engine_tells_l
 }
 
 #[test]
+fn unplugging_mid_passage_drops_the_tail_and_a_late_end_cannot_advance_a_fresh_reading() {
+    let fake = Fake::default();
+    let (mut voice, probe) = ready_over(&fake);
+    let mut previous = reading_of(&mixed(), 0);
+    previous.begin(&mut voice);
+    probe.settle();
+    let stream = fake.live().unwrap();
+    fake.loses_the_output();
+    probe.settle();
+    assert!(previous.tick(&mut voice));
+    assert_eq!(previous.stage(), &Stage::Over(End::Taken));
+    assert_eq!(fake.outputs(), 0);
+    assert!(!voice.busy() && !voice.audible());
+
+    fake.gets_an_output("Display audio");
+    let mut next = reading_of("A revised summary is available.", 0);
+    next.begin(&mut voice);
+    probe.settle();
+    fake.tell_late(stream);
+    probe.settle();
+    assert!(!previous.tick(&mut voice));
+    assert!(!next.tick(&mut voice));
+    assert_eq!(next.progress(), (0, 1));
+    assert!(voice.audible());
+    run_out(&mut next, &mut voice, &probe, &fake);
+    assert_eq!(fake.said(), [ENGLISH, "A revised summary is available."]);
+    assert_eq!(next.stage(), &Stage::Over(End::Done { skipped: Vec::new() }));
+}
+
+#[test]
 fn closing_the_thread_that_holds_the_voice_silences_the_reading_and_the_voice_is_nobodys() {
     let fake = Fake::default();
     let (voice, probe) = ready_over(&fake);

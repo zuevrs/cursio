@@ -127,3 +127,86 @@ fn a_person_with_two_projects_and_two_accounts_keeps_their_assistants_through_a_
     assert_ne!(again, in_two);
     assert_eq!(may(&restarted.read(), &second, &two, &work, Some(&again), &on), Ok(()));
 }
+
+#[test]
+fn competing_session_reports_leave_the_selected_chat_usable_after_retry() {
+    use super::fixtures::seat;
+    use super::opening::{remember, save_session, visited};
+    use super::reopen::draft_owner;
+
+    let (root, elsewhere) = two_projects();
+    let path = place("competing-reports");
+    let store = store_at(&path);
+    let make = |name, agent: &str| {
+        let id = store.create(Draft { talks: seat(agent), ..personal(name) }).unwrap();
+        store.allow_folder(&id, 1, &root).unwrap();
+        let cleared = store.clear(&id, "", &root).unwrap();
+        (id, cleared, Identity { agent: agent.into(), ..Identity::default() })
+    };
+    let (a, first, left) = make("Atlas", "claude");
+    let (b, second, right) = make("Birch", "codex");
+    let main = remember(&store, &a, &first, &left, "atlas-root").unwrap();
+    let add = |session| save_session(&store, &a, &first, &left, session, Some(&main));
+    let child = add("atlas-child").unwrap();
+    let other = remember(&store, &b, &second, &right, "shared-id").unwrap();
+    let before = store.read();
+    assert!(add("shared-id").is_err());
+    let after = store_at(&path).read();
+    assert_eq!(after.revision(), before.revision());
+    assert_eq!(after.sole_holder_of("shared-id").unwrap().1.id, other);
+    assert_eq!(after.binding_of(&a, Part::Talks, &first.project).unwrap().id, child);
+    assert!(draft_owner(&after, "shared-id", &left.agent, &root).is_none());
+    assert!(draft_owner(&after, "atlas-child", &left.agent, &elsewhere).is_none());
+
+    let installed = health(&left.agent, signed_in());
+    let ready = Facts { health: Some(&installed), ..Facts::default() };
+    let choose = |snapshot: &Snapshot, host: &str| super::opening::plan(snapshot, &a, host, &root, &ready);
+    assert!(matches!(choose(&after, "other-computer"), super::opening::Opening::Stopped(_)));
+    assert!(matches!(choose(&after, ""), super::opening::Opening::Resume { binding, .. } if binding == child));
+
+    let mut partial = after.clone();
+    partial.unread.push(serde_json::Value::Null);
+    assert!(matches!(choose(&partial, ""),
+        super::opening::Opening::Stopped(Refused::Assistant(Fault::Unreadable(_)))));
+    assert!(draft_owner(&partial, "atlas-child", &left.agent, &root).is_none());
+    assert!(partial.sole_holder_of("shared-id").is_none());
+
+    let nested = || save_session(&store, &a, &first, &left, "distinct", Some(&child));
+    let leaf = nested().unwrap();
+    visited(&store, &a, &main).unwrap();
+    assert_eq!(nested().unwrap(), leaf);
+    let saved = store_at(&path).read();
+    assert_eq!(saved.binding_of(&a, Part::Talks, &first.project).unwrap().id, main);
+    assert!(matches!(choose(&saved, ""), super::opening::Opening::Resume { binding, .. } if binding == main));
+    assert_eq!(draft_owner(&saved, "distinct", &left.agent, &root), Some((&a, &first.project)));
+    assert_eq!(draft_owner(&saved, "shared-id", &right.agent, &root), Some((&b, &second.project)));
+}
+
+#[test]
+fn removing_a_named_profile_also_retires_closed_chats_before_restore() {
+    use super::opening::{remember, removed_profile, save_session};
+    let (root, _) = two_projects();
+    let path = place("retired-profile");
+    let store = store_at(&path);
+    let id = project_reviewer(&store, &root);
+    let cleared = store.clear(&id, "", &root).unwrap();
+    let who = Identity { agent: "claude".into(), account: "team-local".into(), ..Identity::default() };
+    let main = remember(&store, &id, &cleared, &who, "primary").unwrap();
+    let child = save_session(&store, &id, &cleared, &who, "secondary", Some(&main)).unwrap();
+    store.close_binding(&id, &child).unwrap();
+    let revision = || store.read().get(&id).unwrap().revision;
+    store.archive(&id, revision()).unwrap();
+    removed_profile(&store, "codex", &who.account).unwrap();
+    assert!(store.read().get(&id).unwrap().bindings.iter().any(|tie| tie.is_active()));
+    removed_profile(&store, &who.agent, &who.account).unwrap();
+    removed_profile(&store, &who.agent, &who.account).unwrap();
+    store.restore(&id, revision(), None).unwrap();
+    let snapshot = store_at(&path).read();
+    let old = snapshot.get(&id).unwrap();
+    assert!(old.bindings.iter().all(|tie| tie.retired.is_some_and(|end| end.why == Ended::AccountGone)));
+    assert!(snapshot.sole_holder_of("primary").is_none());
+    assert!(snapshot.sole_holder_of("secondary").is_none());
+    assert!(remember(&store, &id, &cleared, &who, "primary").is_err());
+    let new = remember(&store, &id, &cleared, &who, "next-login").unwrap();
+    assert_ne!(new, main);
+}

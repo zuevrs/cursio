@@ -1,12 +1,12 @@
 //! The look at the window once a step was done, so that the answer says what the step came to and not only that it was sent.
 //!
 //! A backend says that a press went out, and a press that went out is not a press that did something. So when the controller is told to (`look_after_steps`), a step that
-//! was done is followed by one more look, and the agent is told what it came to: the window changed, it did not, it is not there any more, or it could not be seen. The tree
+//! was done is followed by a bounded check, and the agent is told what it came to: the window changed, it did not, it is not there any more, or it could not be seen. The tree
 //! of that look is the window's words and is shaped like any look (what is protected left out, the size cut); it goes to the agent's adapter, which says of it what is fit
 //! to say. A lease that lapses while the step is under way (stopped, held, replaced, run out) leaves nothing to look under: that is told as what it is, a step that was
 //! sent and a window that was not checked after it, and never as a step that went well.
 
-use super::{Adapter, Asker, Code, Controller, Host, Intent, Lease, Refusal, Request, Response, budget, forwarded};
+use super::{Action, Adapter, Asker, Code, Controller, Host, Intent, Lease, Refusal, Request, Response, budget, forwarded};
 use crate::screen::attended::Came;
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
@@ -30,6 +30,27 @@ fn sent_but(lapse: Refusal) -> Refusal {
     Refusal::new(lapse.code, format!("{}; the step was sent before that, and the window was not checked after it: look again before you rely on it", lapse.reason))
 }
 
+// This only decides whether to keep reading. The scoped adapter verifies the
+// selected control. Frame-local references and changing text are not effects.
+fn buttons<'a>(tree: &'a Value, states: &mut Vec<(&'a str, &'a str, Option<bool>)>) -> bool {
+    // The bridge drops branches without handles. Reject incomplete evidence
+    // here, before a hidden sibling can look like a single substitution.
+    if tree.get("omitted").is_some_and(|count| count != 0) || tree.get("truncated").is_some_and(|flag| flag != false) {
+        return false;
+    }
+    let role = tree["role"].as_str().unwrap_or_default().trim();
+    if role.eq_ignore_ascii_case("button") || role.eq_ignore_ascii_case("AXButton") {
+        states.push((role, tree["name"].as_str().unwrap_or_default(), tree["enabled"].as_bool()));
+    }
+    tree.get("children").is_none_or(|children| children.as_array().is_some_and(|nodes| {
+        nodes.iter().all(|node| node["ref"].is_string() && buttons(node, states))
+    }))
+}
+
+fn incomplete() -> After {
+    After::Unseen { why: "the window gave an incomplete view of its controls".into(), code: Some(Code::Failed) }
+}
+
 impl Controller {
     /// Whether the lease is still the one the step was made under, its time included: a lease that ran out while the step was under way is ended here as it is anywhere else.
     fn held_since(&self, epoch: u64) -> Result<(), Refusal> {
@@ -37,16 +58,46 @@ impl Controller {
         self.still(epoch).map_err(sent_but)
     }
 
-    /// Looks at the window once more after a step that was done, when this controller is told to. `Err` when the lease lapsed meanwhile: the step was sent and nothing was
+    /// Checks the window after a step that was done, when this controller is told to. `Err` when the lease lapsed meanwhile: the step was sent and nothing was
     /// checked after it, and the window is not looked at under a lease that is held, gone or run out.
     pub(super) fn look_after(&self, adapter: &Arc<dyn Adapter>, asker: &Asker, lease: &Lease, request: &Request, epoch: u64) -> Result<Option<After>, Refusal> {
         let Some(&wait) = self.wait_after.get() else { return Ok(None) };
+        let held = lease.seen.as_ref().filter(|kept| Some(&kept.frame) == request.frame.as_ref());
         self.held_since(epoch)?;
-        // A window takes a moment to show what a press did; nothing waits for it where the clock is not the real one.
-        if !wait.is_zero() {
-            std::thread::sleep(wait);
-            self.held_since(epoch)?;
+        let mut original = Vec::new();
+        if matches!(request.action, Some(Action::Click))
+            && let Some(kept) = held
+            && !buttons(&kept.tree, &mut original)
+        {
+            return Ok(Some(incomplete()));
         }
+        // Keep the normal first read. Allow two more intervals for a late
+        // native update, charging backend time too. A frozen clock still stops.
+        let started = std::time::Instant::now();
+        let mut retries = 2;
+        let limit = wait.saturating_mul(1 + retries);
+        loop {
+            if !wait.is_zero() {
+                std::thread::sleep(wait.min(limit.saturating_sub(started.elapsed())));
+            }
+            let after = self.observe(adapter, asker, lease, request, epoch)?;
+            let After::Seen { tree, .. } = &after else { return Ok(Some(after)) };
+            if original.is_empty() {
+                return Ok(Some(after));
+            }
+            let mut current = Vec::new();
+            if !buttons(tree, &mut current) {
+                return Ok(Some(incomplete()));
+            }
+            if current != original || retries == 0 || (!wait.is_zero() && started.elapsed() >= limit) {
+                return Ok(Some(after));
+            }
+            retries -= 1;
+        }
+    }
+
+    fn observe(&self, adapter: &Arc<dyn Adapter>, asker: &Asker, lease: &Lease, request: &Request, epoch: u64) -> Result<After, Refusal> {
+        self.held_since(epoch)?;
         let now = self.now();
         let host = Host { thread: asker.thread.clone(), caller: asker.caller, now_ms: now, lease: Some(lease.facts(now)), target: None };
         // The window is looked at as an agent would look at it with nothing named: no element, no picture, and no frame to hold the look to.
@@ -55,23 +106,29 @@ impl Controller {
         self.held_since(epoch)?;
         // A window that went, or is another one now, takes the lease with it; the step was done in the window that is gone.
         if self.reconcile(lease, &seen, false).is_err() {
-            return Ok(Some(After::Gone));
+            return Ok(After::Gone);
         }
         if !seen.ok {
-            return Ok(Some(After::Unseen { why: seen.reason, code: seen.code }));
+            return Ok(After::Unseen { why: seen.reason, code: seen.code });
+        }
+        // The adapter will stamp the lease identity on the returned tree.
+        // Never let that supply a missing or contradictory origin.
+        if seen.window.as_ref() != Some(&lease.window) || seen.generation.as_ref() != Some(&lease.generation)
+            || seen.lease.as_ref().is_some_and(|id| id != &lease.id)
+        {
+            return Ok(After::Unseen { why: "the window identity could not be confirmed".into(), code: Some(Code::WrongWindow) });
         }
         let shaped = budget::shape(seen.tree, None, None);
         let (Some(tree), Some(frame)) = (shaped.tree, seen.frame) else {
-            return Ok(Some(After::Unseen { why: "the window gave no tree to compare after the step".to_string(), code: None }));
+            return Ok(After::Unseen { why: "the window gave no tree to compare after the step".to_string(), code: None });
         };
         // What the agent could see is the tree, so the trees decide where there is the one it was given to compare with: a backend may give every look a frame of its own whether
         // or not the window changed, and a value that a press changes is in the tree and in no frame. Where it was given none for this frame, the frames are all there is.
-        let held = lease.seen.as_ref().filter(|kept| Some(&kept.frame) == request.frame.as_ref());
-        let changed = match held {
+        let changed = match lease.seen.as_ref().filter(|kept| Some(&kept.frame) == request.frame.as_ref()) {
             Some(kept) => kept.tree != tree,
             None => request.frame.as_ref() != Some(&frame),
         };
-        Ok(Some(After::Seen { changed, tree, frame }))
+        Ok(After::Seen { changed, tree, frame })
     }
 }
 
@@ -105,8 +162,12 @@ impl After {
     /// frame it was of, which no agent is given: it only lets the adapter read the tree). A lease that is gone any more gives no tree.
     pub(super) fn tell(self, said: &mut Response) {
         let result = self.result();
-        if let Some(map) = said.evidence.get_or_insert_with(|| json!({})).as_object_mut() {
+        // An action can itself carry a tree. Only the separate read is a receipt.
+        said.tree = None;
+        if let Some(map) = said.evidence.as_mut().and_then(Value::as_object_mut) {
             map.insert("result".to_string(), result);
+        } else {
+            said.evidence = Some(json!({ "result": result }));
         }
         match self {
             After::Gone => said.reason = format!("{}; the window is not there any more", said.reason),

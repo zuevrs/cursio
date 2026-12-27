@@ -31,6 +31,27 @@ pub(crate) fn readable(snapshot: &Snapshot) -> bool {
     matches!(snapshot.found(), Found::Read | Found::Nothing) && snapshot.unread().is_empty()
 }
 
+/// Retire named local ties even for archived bots and explicitly closed chats.
+/// A reused profile name must never revive the previous login's conversations.
+pub(crate) fn removed_profile(store: &Store, agent: &str, profile: &str) -> Result<(), Fault> {
+    if profile.is_empty() || agent.is_empty() {
+        return Err(Fault::Scope("missing account identity"));
+    }
+    let before = store.inspect();
+    if readable(&before) && !before.all().iter().flat_map(|one| &one.bindings).any(|tie| {
+        tie.who.host.is_empty() && tie.who.agent == agent && tie.who.account == profile
+    }) {
+        return Ok(());
+    }
+    store.change(|snapshot, now| {
+        if !readable(snapshot) {
+            return Err(Fault::Unreadable("assistant records are temporarily unavailable".into()));
+        }
+        snapshot.end_account("", agent, profile, now);
+        Ok(())
+    })
+}
+
 /// Only a complete read can confirm removal. In particular a missing mount,
 /// a quarantined document or an unread row is not a request to start over.
 pub(crate) fn missing_owner(snapshot: &Snapshot, id: &AssistantId) -> Fault {
@@ -73,7 +94,7 @@ pub fn plan(snapshot: &Snapshot, id: &AssistantId, host: &str, folder: &Path, fa
 
 /// A caller with a named account must supply it independently of the stored binding.
 pub fn plan_for(snapshot: &Snapshot, id: &AssistantId, host: &str, account: &str, folder: &Path, facts: &Facts) -> Opening {
-    let Some(one) = snapshot.get(id) else {
+    let Some(one) = snapshot.get(id).filter(|_| readable(snapshot)) else {
         return Opening::Stopped(Refused::Assistant(missing_owner(snapshot, id)));
     };
     let who = Identity { host: host.to_string(), agent: one.seat_for(Part::Talks).agent.clone(), account: account.to_string() };
@@ -118,6 +139,9 @@ pub fn remember(store: &Store, id: &AssistantId, cleared: &Cleared, who: &Identi
 /// Retrying the same report reuses its binding without changing the selection.
 pub fn save_session(store: &Store, id: &AssistantId, cleared: &Cleared, who: &Identity, conversation: &str, parent: Option<&BindingId>) -> Result<BindingId, Fault> {
     store.change(|snapshot, now| {
+        if !readable(snapshot) {
+            return Err(Fault::Unreadable("assistant records are temporarily unavailable".into()));
+        }
         let current = snapshot.clear(id, &who.host, &cleared.folder).map_err(|_| Fault::Scope("the folder is unavailable"))?;
         if &current != cleared {
             return Err(Fault::Scope("the Project has changed"));
@@ -136,6 +160,11 @@ pub fn save_session(store: &Store, id: &AssistantId, cleared: &Cleared, who: &Id
                 return Err(Fault::Scope("that conversation belongs to another binding"));
             }
             return Ok(tie.id.clone());
+        }
+        // Repeat the pane's ownership check inside the write lock. Two agents
+        // may have reported the same id since the window last read the store.
+        if snapshot.live_bindings().any(|(_, tie)| tie.conversation.as_deref() == Some(conversation)) {
+            return Err(Fault::Scope("that conversation belongs to another binding"));
         }
         let binding = match parent {
             Some(source) => snapshot.sibling(id, source, &cleared.project, who, now)?,
@@ -158,10 +187,17 @@ pub fn last_folder(one: &super::record::Assistant) -> Option<&Path> {
 /// New ties are appended. Keep a conversation opened again last too, without changing its identity or creation time.
 pub fn visited(store: &Store, id: &AssistantId, binding: &BindingId) -> Result<(), Fault> {
     store.change(|snapshot, _| {
-        let Some(one) = snapshot.assistants.iter_mut().find(|one| &one.id == id && one.is_active()) else { return Err(Fault::Unknown(id.clone())) };
+        let index = snapshot.all().iter().position(|one| &one.id == id && one.is_active()).ok_or_else(|| Fault::Unknown(id.clone()))?;
+        let one = &snapshot.assistants[index];
         let at = one.bindings.iter().position(|tie| &tie.id == binding && tie.is_active() && tie.part == Part::Talks
-            && tie.conversation.is_some() && tie.who.host == one.host && tie.who.agent == one.talks.agent
-            && one.allowed.iter().any(|place| place.project == tie.project)).ok_or_else(|| Fault::NoBinding(binding.clone()))?;
+            && tie.who.host == one.host && tie.who.agent == one.talks.agent
+            && one.bound_folder(&tie.project).is_some()).ok_or_else(|| Fault::NoBinding(binding.clone()))?;
+        let tie = &one.bindings[at];
+        let holder = tie.conversation.as_deref().and_then(|session| snapshot.sole_holder_of(session));
+        if holder.is_none_or(|(owner, held)| &owner.id != id || held != tie) {
+            return Err(Fault::NoBinding(binding.clone()));
+        }
+        let one = &mut snapshot.assistants[index];
         if at + 1 == one.bindings.len() {
             return Ok(());
         }

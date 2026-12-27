@@ -5,22 +5,81 @@
 //! place), and works it through the same checks as any `act`: the lease, the policy, a risky step's question to the person, the person's hands. So a step that the
 //! screen no longer has, or finds twice, stops the replay where it is, and so does a hand on the mouse. What was done and what was not is said.
 
-use super::{Asker, Caller, Code, Controller, Event, Op, Refusal, Request, Response, Step, WorkSource, not_connected};
+use super::{Action, Asker, Caller, Code, Controller, Event, Lease, Op, Refusal, Request, Response, Target, WorkSource, not_connected};
+use super::super::{Selector, Step};
 use crate::unpoisoned::Locked as _;
 use serde_json::json;
 
-impl Controller {
-    /// The steps the Thread has worked so far, to be done again: those of its recipe, if it has one that can be replayed.
-    fn kept_steps(&self, thread: &str) -> Result<Vec<Step>, Refusal> {
-        let desk = self.desk.locked();
-        match desk.recipes.get(thread) {
-            Some(recipe) if recipe.broken => Err(Refusal::new(
-                Code::NotFound,
-                "what was done cannot be replayed from memory (too many steps, or an element without a name): give the steps",
-            )),
-            Some(recipe) if !recipe.steps.is_empty() => Ok(recipe.steps.clone()),
-            _ => Err(Refusal::new(Code::NotFound, "nothing was done in this Thread yet: give the steps to replay")),
+impl Lease {
+    /// Some backends also identify the app on each look. A matching frame never overrides conflicting ownership.
+    pub(super) fn replay_changed_app(&self, reply: &Response) -> bool {
+        if self.replaying.is_none() {
+            return false;
         }
+        let Some(window) = reply.evidence.as_ref().and_then(|facts| facts.get("window")) else { return false };
+        window.get("app").is_some_and(|app| app != &self.app)
+            || window.get("bundle").is_some_and(|bundle| bundle.as_str() != self.bundle.as_deref())
+    }
+}
+
+impl Controller {
+    /// Record the resolved control, never a frame reference or an ordinal in a list that may be sorted again.
+    pub(super) fn keep_step(&self, lease: &Lease, selector: &Selector, target: &Target, action: &Action) {
+        let mut desk = self.desk.locked();
+        let Some(live) = desk.lease.as_mut().filter(|live| live.id == lease.id) else { return };
+        live.replay_from = 0;
+        let recipe = desk.recipes.entry(lease.thread.clone()).or_default();
+        let origin = (lease.app.clone(), lease.bundle.clone());
+        if recipe.origin.as_ref() != Some(&origin) {
+            // A new demonstration in another app starts a separate task, even in the same Thread.
+            *recipe = Default::default();
+            recipe.origin = Some(origin);
+        }
+        let named = !target.role.trim().is_empty() && !target.name.trim().is_empty();
+        recipe.keep(named.then(|| Step {
+            selector: Selector {
+                role: Some(target.role.clone()),
+                name: Some(target.name.clone()),
+                within: selector.within.clone(),
+                ..Selector::default()
+            },
+            action: action.clone(),
+        }));
+    }
+
+    /// Check the recording and reserve its exact grant together. Each preview and act still vets the grant independently.
+    fn begin_replay(&self, asker: &Asker, request: &Request) -> Result<(Vec<Step>, usize), Refusal> {
+        let (held, epoch, _) = self.vet(asker, request, self.now())?;
+        let mut guard = self.desk.locked();
+        let desk = &mut *guard;
+        let Some(live) = desk.lease.as_mut().filter(|live| live.id == held.id && desk.epoch == epoch) else {
+            return Err(Refusal::new(Code::Stale, "the window changed before replay"));
+        };
+        if live.replaying.is_some() || desk.acting == Some(desk.epoch) {
+            return Err(Refusal::new(Code::Busy, "the window is already in use"));
+        }
+        let (steps, start) = if let Some(steps) = &request.recipe {
+            (steps.clone(), 0)
+        } else {
+            let Some(recipe) = desk.recipes.get(&asker.thread) else {
+                return Err(Refusal::new(Code::NotFound, "nothing was done in this Thread yet: give the steps to replay"));
+            };
+            if recipe.broken {
+                return Err(Refusal::new(
+                    Code::NotFound,
+                    "what was done cannot be replayed from memory (too many steps, or an element without a name): give the steps",
+                ));
+            }
+            if recipe.origin.as_ref().is_none_or(|(app, bundle)| *app != live.app || *bundle != live.bundle) {
+                return Err(Refusal::new(Code::WrongWindow, "the saved steps belong to another application"));
+            }
+            (recipe.steps.clone(), live.replay_from)
+        };
+        if start >= steps.len() {
+            return Err(Refusal::new(Code::NotFound, "there is nothing to replay"));
+        }
+        live.replaying = Some(epoch);
+        Ok((steps, start))
     }
 
     /// `replay`: the given steps, or the ones this Thread has worked, one after the other. It stops at the first that is not done, and says how far it got
@@ -32,16 +91,23 @@ impl Controller {
         if asker.caller == Caller::Bot {
             return Refusal::new(Code::BotPrepares, "a bot prepares a replay and does not do it").into();
         }
-        let steps = match &request.recipe {
-            Some(steps) => steps.clone(),
-            None => match self.kept_steps(&asker.thread) {
-                Ok(steps) => steps,
-                Err(refusal) => return refusal.into(),
-            },
+        let (steps, mut next) = match self.begin_replay(asker, request) {
+            Ok(plan) => plan,
+            Err(refusal) => return refusal.into(),
         };
-        if steps.is_empty() {
-            return Refusal::new(Code::NotFound, "there is nothing to replay").into();
+        let reply = self.run_steps(asker, request, &steps, &mut next);
+        let mut desk = self.desk.locked();
+        if let Some(live) = desk.lease.as_mut().filter(|live| Some(&live.id) == request.lease.as_ref()) {
+            live.replaying = None;
+            // A saved recipe has no caller-supplied suffix. Retry only the unsent part under this same lease.
+            if request.recipe.is_none() {
+                live.replay_from = if reply.ok { 0 } else { next };
+            }
         }
+        reply
+    }
+
+    fn run_steps(&self, asker: &Asker, request: &Request, steps: &[Step], next: &mut usize) -> Response {
         let held = |op: Op| Request {
             lease: request.lease.clone(),
             window: request.window.clone(),
@@ -50,7 +116,7 @@ impl Controller {
         };
         let progress = |done: usize| json!({ "replayed": done, "of": steps.len() });
         let mut last = None;
-        for (done, step) in steps.iter().enumerate() {
+        for (done, step) in steps.iter().enumerate().skip(*next) {
             // Every step starts from what is on the screen now: a new look, and the element found again in it.
             let seen = self.worked_as(asker, &held(Op::Preview), WorkSource::Replay);
             if !seen.ok {
@@ -65,8 +131,13 @@ impl Controller {
             let source = if done + 1 == steps.len() { WorkSource::LastReplayStep } else { WorkSource::Replay };
             let said = self.worked_as(asker, &act, source);
             if !said.ok {
+                if said.evidence.as_ref().is_some_and(|facts| facts["sent"] == true) {
+                    // Verification failed after dispatch. The saved task must not automatically send this step again.
+                    *next = done + 1;
+                }
                 return stopped(said, progress(done));
             }
+            *next = done + 1;
             last = Some(said);
         }
         let mut reply = last.unwrap_or_default();

@@ -136,7 +136,7 @@ impl Workspace {
     ) -> Option<PaneId> {
         let parent = self.delegate_parent_from(&task.caller, people, cx)?;
         let (owner, binding) = people.sole_holder_of(&task.caller.thread)?;
-        (owner.id == task.owner && binding.project == task.project && binding.who.account == task.account).then_some(parent)
+        crate::assistant_tasks::recover::supervised_by(task, &owner.id, binding).then_some(parent)
     }
 
     /// The session tree outlives a binding. Recheck a press against the

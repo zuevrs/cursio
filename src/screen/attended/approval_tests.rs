@@ -299,3 +299,19 @@ fn a_field_that_the_backend_does_not_vouch_for_is_typed_by_the_person() {
     let clicked = rig.click(THREAD, &grant, &frame, "Save");
     assert_eq!(clicked["ok"], true, "a click needs no word about secrets: {clicked}");
 }
+
+#[test]
+fn a_change_in_protection_requires_a_new_answer_even_on_the_same_frame() {
+    use super::fake::Element;
+
+    let (rig, grant, frame) = risky();
+    let click = || rig.click(THREAD, &grant, &frame, "Delete");
+    assert_eq!(code(&click()), "needs_approval");
+    let first = rig.question().unwrap();
+    rig.controller.approve(THREAD, &first).unwrap();
+    rig.fake.without("Delete");
+    rig.fake.add(Element::new("button", "Delete").secure());
+    assert_eq!(code(&click()), "needs_approval");
+    assert_ne!(rig.question().unwrap(), first);
+    assert!(rig.fake.clicks().is_empty());
+}

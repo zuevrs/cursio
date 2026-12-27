@@ -219,14 +219,72 @@ fn a_delayed_refusal_cannot_rewind_another_watch_or_a_newer_baseline() {
         let Decision::Go(grant) = book.decide(&want, &Caps::default(), T0 + 5).unwrap() else { panic!() };
         claims.push((before, want.advance, grant.n));
     }
-    let refusal = Launched::Refused(Barred::NotStarted("declined".into()));
-    let (observed, advance, n) = &claims[0];
-    book.land_claim(observed, advance, *n, &refusal, T0 + 6).unwrap();
-    let baseline = |id: &TriggerId| book.get(id).unwrap().cursor.baseline.clone();
-    assert_eq!(baseline(&first).as_deref(), Some("old"));
-    assert_eq!(baseline(&second).as_deref(), Some("shared"));
-    book.set_baseline(&second, "later").unwrap();
-    let (observed, advance, n) = &claims[1];
-    book.land_claim(observed, advance, *n, &refusal, T0 + 7).unwrap();
-    assert_eq!(book.get(&second).unwrap().cursor.baseline.as_deref(), Some("later"));
+    // Exercise both the immediate refusal and a second window timing out
+    // the claims before the original dispatch calls return.
+    for delay in [0, super::settle::CLAIM_GRACE + 1] {
+        let mut book = book.clone();
+        let now = T0 + 5 + delay;
+        if delay > 0 {
+            for (observed, _, n) in &claims {
+                let line = book.receipt(&observed.id, *n).unwrap();
+                let update = super::settle::follow(line, None, &Default::default(), now).unwrap();
+                book.apply(&update, now).unwrap();
+                assert_eq!(book.receipt(&observed.id, *n).unwrap().stage, super::record::Stage::Unproven);
+            }
+        }
+        let refusal = Launched::Refused(Barred::NotStarted("declined".into()));
+        let (observed, advance, n) = &claims[0];
+        book.land_claim(observed, advance, *n, &refusal, now + 1).unwrap();
+        let baseline = |id: &TriggerId| book.get(id).unwrap().cursor.baseline.clone();
+        assert_eq!(baseline(&first).as_deref(), Some("old"));
+        assert_eq!(baseline(&second).as_deref(), Some("shared"));
+        book.set_baseline(&second, "later").unwrap();
+        let (observed, advance, n) = &claims[1];
+        book.land_claim(observed, advance, *n, &refusal, now + 2).unwrap();
+        assert_eq!(book.get(&second).unwrap().cursor.baseline.as_deref(), Some("later"));
+    }
+}
+
+#[test]
+fn a_late_task_is_recovered_after_a_missed_tick_without_repeating_dispatch() {
+    use super::fixtures::How;
+    use super::record::Stage;
+    use super::settle::CLAIM_GRACE;
+
+    let rig = Rig::new("late-launch-receipt");
+    let id = armed(&rig, "every 1h", T0);
+    let due = T0 + HOUR;
+    assert_eq!(stepped(&rig, due).woke, vec![(id.clone(), Woke::Started { n: 2 })]);
+    let asked = rig.agents.asked();
+    let task = rig.task_of(&id, 2);
+    // Recreate the two durable writes as seen by a window whose task snapshot
+    // predates the hand-off. The task itself survives in the other store.
+    rig.world.triggers.change(|book| {
+        let slot = book.receipt_slot(&id, 2).unwrap();
+        let line = book.receipt_mut(slot);
+        line.stage = Stage::Claimed;
+        line.task = None;
+        line.native = None;
+        let now = due + HOUR + super::event::ON_TIME + 1;
+        let update = super::settle::follow(line, None, &Default::default(), due + CLAIM_GRACE + 1).unwrap();
+        book.apply(&update, now)?;
+        book.missed(&id, due + HOUR, 0, false, now)
+    }).unwrap();
+    assert_eq!(rig.receipt(&id, 2).stage, Stage::Unproven);
+    assert_eq!(rig.last(&id).stage, Stage::Skipped);
+    let reopen = due + HOUR + super::event::ON_TIME + 2;
+    assert!(stepped(&rig, reopen).woke.is_empty());
+    let recovered = rig.receipt(&id, 2);
+    assert_eq!(recovered.task.as_ref(), Some(&task));
+    assert_eq!(recovered.stage, Stage::Running);
+    assert!(recovered.settled.is_none());
+    rig.end(&task, How::Done("checked"));
+    assert!(stepped(&rig, reopen + 1).woke.is_empty());
+    assert_eq!(rig.receipt(&id, 2).stage, Stage::Finished);
+    assert!(stepped(&rig, due).woke.is_empty());
+    assert_eq!(rig.agents.asked(), asked);
+    let next = due + 2 * HOUR;
+    assert_eq!(stepped(&rig, next).woke, vec![(id, Woke::Started { n: 4 })]);
+    assert!(stepped(&rig, next).woke.is_empty());
+    assert_eq!(rig.agents.asked(), asked + 1);
 }

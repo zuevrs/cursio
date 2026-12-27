@@ -92,6 +92,16 @@ impl Dispatcher<'_> {
     /// Keep the key observed by the watcher across background evidence collection.
     /// A delayed footer from a previous round cannot finish a follow-up.
     pub(crate) fn finished_for(&self, from: &Link, key: &str, end: &End<'_>) -> Result<Finished, Refused> {
+        self.finish_observed(from, key, end, |_, _, _| {})
+    }
+
+    /// The local reader needs the committed result even if the parent closes
+    /// or its acknowledgement fails. Run outside the lock, before contacting
+    /// the parent, and only for the round that actually changed.
+    pub(crate) fn finish_observed(
+        &self, from: &Link, key: &str, end: &End<'_>,
+        committed: impl FnOnce(&OperationId, u32, super::phase::Outcome),
+    ) -> Result<Finished, Refused> {
         let id = self.task_of(from)?;
         let task = self.task(&id)?;
         if id.report_key(task.round) != key {
@@ -100,7 +110,7 @@ impl Dispatcher<'_> {
         // Ask Git outside the book's write lock. An unverified return cannot
         // supply a folder for a successful result.
         let tree = self.verified_return(&task);
-        let fresh = self.tasks.change(|book, now| {
+        let (fresh, outcome) = self.tasks.change(|book, now| {
             book.check_report(&id, key)?;
             let current = book.get(&id).ok_or_else(|| Fault::Unknown(id.clone()))?;
             if current.child != task.child || current.executor != task.executor || current.owner != task.owner
@@ -108,8 +118,12 @@ impl Dispatcher<'_> {
             {
                 return Err(Fault::NotClaimed(id.clone()));
             }
-            book.finish(&id, end.how, end.words, now, tree)
+            let fresh = book.finish(&id, end.how, end.words, now, tree)?;
+            Ok((fresh, book.get(&id).and_then(|ended| ended.outcome)))
         })?;
+        if fresh && let Some(result) = outcome {
+            committed(&id, task.round, result);
+        }
         let told = self.deliver_for(&id, Some(key))?;
         Ok(Finished { id, fresh, told })
     }

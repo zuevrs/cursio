@@ -1,4 +1,4 @@
-//! A step that was done is followed by one more look at the window, and what the agent is told is what the step came to: the window changed, it did not, it is not there
+//! A step that was done is followed by a bounded check of the window, and what the agent is told is what the step came to: the window changed, it did not, it is not there
 //! any more, or nobody could see. A lease that lapses while the step is under way is told as a step that was sent and not checked, never as one that went well. All of it is
 //! the controller over the stand-in window of `rig`, which waits for nothing: no window of the system, no agent and no display.
 
@@ -60,7 +60,7 @@ fn a_step_that_was_done_is_answered_with_the_window_as_it_is_after_it() {
     assert_eq!(status(&done), "changed", "{done}");
     assert!(done["tree"]["children"].to_string().contains("Saved"), "the tree of the look after the step goes with the answer: {done}");
     assert_ne!(done["frame"], frame, "and it is of the window as it is now");
-    assert_eq!(rig.fake.ops().split_off(before), ["preview", "act", "preview"], "the element is found, worked, and the window is looked at once more");
+    assert_eq!(rig.fake.ops().split_off(before), ["preview", "act", "preview", "preview", "preview"], "only reads follow the press while the buttons stay the same");
     let last = rig.fake.seen().pop().expect("the window was asked");
     assert!(["selector", "action", "frame", "image"].iter().all(|key| last.get(*key).is_none()), "the look after names nothing: {last}");
 }
@@ -206,7 +206,7 @@ fn replay_saved(rig: &Rig, grant: &Grant) -> Value {
 }
 
 #[test]
-fn the_last_step_of_a_replay_gets_one_look_after_it_and_the_tree_stays_local() {
+fn the_last_step_of_a_replay_gets_a_bounded_check_after_it_and_the_tree_stays_local() {
     let (rig, grant, frame) = lent(Fake::new("Fixture"));
     let clicked = rig.click(THREAD, &grant, &frame, "Save");
     assert_ne!(status(&clicked), "none", "{clicked}");
@@ -220,7 +220,7 @@ fn the_last_step_of_a_replay_gets_one_look_after_it_and_the_tree_stays_local() {
     let replayed = replay_saved(&rig, &fresh);
     assert_eq!(replayed["ok"], true, "{replayed}");
     // The next step already starts with a look. The final step now has its own check too.
-    assert_eq!(rig.fake.ops().split_off(before), ["preview", "preview", "act", "preview", "preview", "act", "preview"]);
+    assert_eq!(rig.fake.ops().split_off(before), ["preview", "preview", "act", "preview", "preview", "act", "preview", "preview", "preview"]);
     assert_eq!(status(&replayed), "changed", "{replayed}");
     assert_eq!(replayed["evidence"]["replayed"], 2);
     assert!(replayed["tree"].is_null());
@@ -310,4 +310,101 @@ fn a_controller_that_is_not_told_to_look_after_a_step_does_not() {
     assert_eq!(done["ok"], true, "{done}");
     assert_eq!(rig.fake.ops().split_off(before), ["preview", "act"]);
     assert!(done["evidence"]["result"].is_null(), "{done}");
+}
+
+#[test]
+fn a_late_control_update_outlasts_text_churn_without_another_press() {
+    let (rig, grant, frame) = lent(Fake::new("Fixture").with_element(Element::new("AXButton", "Expand")));
+    let before = rig.fake.ops().len();
+    let fake = rig.fake.clone();
+    rig.fake.after("act", move || fake.add(Element::new("text", "Busy")));
+    let fake = rig.fake.clone();
+    let reads = AtomicU32::new(0);
+    rig.fake.after("preview", move || {
+        // The first preview resolves the selector. The next one has already read the busy state.
+        if reads.fetch_add(1, Ordering::SeqCst) == 1 {
+            fake.without("Expand");
+            fake.add(Element::new("AXButton", "Collapse"));
+            fake.change();
+        }
+    });
+    let done = rig.act(THREAD, &grant, &frame, json!({"role":"AXButton","name":"Expand"}), json!({"kind":"click"}));
+    assert_eq!(status(&done), "changed", "{done}");
+    assert!(done["tree"]["children"].as_array().unwrap().iter().any(|child| child["name"] == "Collapse"));
+    assert_eq!(rig.fake.clicks(), ["Expand"]);
+    assert_eq!(came_of(&rig), [Some(Came::Changed)]);
+    assert_eq!(rig.fake.ops().split_off(before), ["preview", "act", "preview", "preview"]);
+}
+
+#[test]
+fn disappearance_or_expiry_between_reads_discards_the_earlier_tree() {
+    for expire in [false, true] {
+        let (rig, grant, frame) = lent(Fake::new("Fixture"));
+        let fake = rig.fake.clone();
+        let now = rig.now.clone();
+        let reads = AtomicU32::new(0);
+        rig.fake.after("preview", move || {
+            if reads.fetch_add(1, Ordering::SeqCst) == 1 {
+                if expire {
+                    now.fetch_add(600_000, Ordering::SeqCst);
+                } else {
+                    fake.recreate();
+                }
+            }
+        });
+        let done = rig.click(THREAD, &grant, &frame, "Save");
+        assert!(done["tree"].is_null(), "{done}");
+        assert_eq!(rig.fake.clicks(), ["Save"]);
+        if expire {
+            assert_eq!(done["evidence"]["sent"], true);
+            assert!(came_of(&rig).is_empty());
+        } else {
+            assert_eq!(status(&done), "gone");
+            assert_eq!(came_of(&rig), [Some(Came::Gone)]);
+        }
+        let fresh = rig.grant_for("other", Authority::Do, 600_000);
+        let next = rig.look("other", &fresh);
+        assert_eq!(status(&rig.click("other", &fresh, &next["frame"], "Delete")), "unchanged");
+        assert_eq!(rig.fake.clicks(), ["Save", "Delete"]);
+    }
+}
+
+#[test]
+fn a_foreign_read_with_the_same_generation_never_gets_the_owners_window_id() {
+    use super::{Adapter, Controller};
+    let mut rig = Rig::new();
+    let fake = rig.fake.clone();
+    let backend = move |request: &Value| {
+        let mut reply = fake.handle(request);
+        if request["op"] == "preview" && !fake.clicks().is_empty() {
+            reply["window"] = "elsewhere".into();
+            reply["tree"]["children"][0]["enabled"] = false.into();
+        }
+        reply
+    };
+    let controller = Controller::new(Arc::new(backend))
+        .with_guard(Arc::new(|_: &Value| json!({"ok":true})))
+        .with_ids(|kind| format!("{kind}-local"));
+    controller.look_after_steps(std::time::Duration::ZERO);
+    rig.controller = Arc::new(controller);
+    let grant = rig.grant(THREAD, Authority::Do);
+    let frame = rig.look(THREAD, &grant)["frame"].clone();
+    let done = rig.click(THREAD, &grant, &frame, "Save");
+    assert_eq!(status(&done), "unverified", "{done}");
+    assert_eq!(done["evidence"]["result"]["code"], "wrong_window");
+    assert!(done["tree"].is_null());
+    assert_eq!(rig.fake.clicks(), ["Save"]);
+}
+
+#[test]
+fn an_omitted_branch_cannot_supply_a_replacement() {
+    let fake = Fake::new("Fixture").with_tree(json!({
+        "role":"window","children":[{"ref":"e0","role":"button","name":"Save"},{"ref":"group","omitted":1}]
+    }));
+    let (rig, grant, frame) = lent(fake);
+    let done = rig.click(THREAD, &grant, &frame, "Save");
+    assert_eq!(status(&done), "unverified", "{done}");
+    assert!(done["tree"].is_null());
+    assert_eq!(came_of(&rig), [Some(Came::Unseen)]);
+    assert_eq!(rig.fake.clicks(), ["Save"]);
 }

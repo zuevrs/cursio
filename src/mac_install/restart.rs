@@ -161,7 +161,7 @@ impl Restart {
 
     pub fn undo(&self, root: &Path, app: &Path, version: &str) -> Result<(), String> {
         self.matches(root, app, version)?;
-        swap::undo(root, app, version, &self.replaced)?;
+        swap::undo_verified(root, app, version, &self.replaced)?;
         self.awaiting_handoff.set(false);
         Ok(())
     }

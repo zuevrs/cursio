@@ -131,6 +131,15 @@ pub fn run() {
     }
     // Before anything of the person's is read (the settings, the layout, a plugin), this start is written down against its build. The third start of a build whose last two never got to a working
     // window offers a way out first, and where the person chooses another start than this one, this one ends here (`launch_record`, `recovery`).
+    use crate::win_install::beside::Startup;
+    let startup = if cfg!(windows) && crate::launch_record::counts_this_start() {
+        crate::win_install::beside::startup(crate::update_tried::read(), crate::launch_record::failed_since)
+    } else {
+        Startup::Normal
+    };
+    if startup == Startup::Reopened {
+        return;
+    }
     if let crate::launch_record::Begin::Offer(offer) = crate::launch_record::begin() {
         match crate::recovery::offer(offer) {
             crate::recovery::Then::End => return,
@@ -451,12 +460,22 @@ pub fn run() {
         // that hangs never gets there (`launch_record`).
         cx.spawn(async move |cx| {
             cx.background_executor().timer(crate::launch_record::HEALTHY_AFTER).await;
-            crate::launch_record::healthy();
-            crate::update_tried::reached();
+            if startup != Startup::Blocked {
+                crate::launch_record::healthy();
+                if cfg!(windows) && crate::update_tried::read().as_deref() == Some(env!("CARGO_PKG_VERSION")) {
+                    crate::win_install::beside::healthy();
+                }
+                crate::update_tried::reached();
+            }
         })
         .detach();
         // A window that was started safe (`recovery`) says so once, as a line that goes away by itself.
-        if let Some(words) = crate::recovery::safe_notice() {
+        let update_notice = match startup {
+            Startup::Restored => Some(tr!("The update failed to start. Cursio reopened the previous version.")),
+            Startup::Blocked => Some(tr!("Cursio could not finish update recovery. Close Cursio and reopen it to try again.")),
+            _ => None,
+        };
+        if let Some(words) = update_notice.or_else(crate::recovery::safe_notice) {
             shell.update(cx, |shell, cx| shell.local().update(cx, |workspace, cx| workspace.tell_to_read(words.to_string(), cx)));
         }
         // Where the session server could not be reached the programs end with the window, and the window says so once (`connect_or_inside`).

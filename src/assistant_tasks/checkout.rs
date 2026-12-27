@@ -85,6 +85,18 @@ pub(super) fn linked(root: &Path, cwd: &Path, branch: &str) -> Option<()> {
     (head.trim_end_matches(['\r', '\n']).strip_prefix("ref: refs/heads/")? == branch).then_some(())
 }
 
+// A truncated worktree list could hide another checkout. Query the
+// physical commit graph under the same constraints as the return writer.
+pub(super) fn within(dir: &Path, args: &[&str]) -> Option<String> {
+    let program = crate::disk::git()?;
+    let env = [("GIT_OPTIONAL_LOCKS", "0"), ("GIT_NO_REPLACE_OBJECTS", "1"), ("GIT_NO_LAZY_FETCH", "1")];
+    let ran = crate::gitops::run(&program, dir, args, &env, None, std::time::Duration::from_secs(3)).ok()?;
+    if !ran.ok() || ran.cut {
+        return None;
+    }
+    Some(String::from_utf8(ran.stdout).ok()?.trim_end_matches(['\r', '\n']).to_owned())
+}
+
 // Starts use exactly the saved base. At return a worker may have committed
 // its edits, but the original base must still belong to that history.
 pub(super) fn scoped(project: &Path, root: &Path, cwd: &Path, branch: &str, base: &str, starting: bool) -> bool {
@@ -93,9 +105,6 @@ pub(super) fn scoped(project: &Path, root: &Path, cwd: &Path, branch: &str, base
     {
         return false;
     }
-    let within = |dir: &Path, args: &[&str]| {
-        crate::worktree::ask_within(dir, args, std::time::Duration::from_secs(3)).ok()
-    };
     // A branch ref can itself be symbolic. Resolve the whole chain before
     // accepting edits, including after a restart.
     let symbolic = ["symbolic-ref", "-q", "HEAD"];
@@ -107,6 +116,13 @@ pub(super) fn scoped(project: &Path, root: &Path, cwd: &Path, branch: &str, base
     // proof of detachment.
     let Some(owner) = within(project, &["rev-parse", "--symbolic-full-name", "HEAD"]) else { return false };
     if owner == expected || owner.is_empty() {
+        return false;
+    }
+    // A forced third checkout can advance the worker ref from outside
+    // both folders. Refuse it until the branch is exclusive again.
+    let Some(list) = within(root, &["worktree", "list", "--porcelain"]) else { return false };
+    let row = format!("branch {expected}");
+    if list.lines().filter(|line| *line == row).count() != 1 {
         return false;
     }
     let head = ["rev-parse", "--verify", "HEAD"];
@@ -188,6 +204,11 @@ mod tests {
         assert_eq!(fs::read(project.join("item")).unwrap(), b"local");
         let base = std::str::from_utf8(&head).unwrap().trim();
         let check = |starting| scoped(&project, &tree, &tree, "worker", base, starting);
+        assert!(check(true));
+        git(&project, &["worktree", "add", "-qf", "../duplicate", "worker"]);
+        assert!(!check(true));
+        assert!(!check(false));
+        git(&project, &["worktree", "remove", "../duplicate"]);
         assert!(check(true));
         let original = git(&project, &["symbolic-ref", "HEAD"]);
         let original = std::str::from_utf8(&original).unwrap().trim();

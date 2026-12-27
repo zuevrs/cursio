@@ -1,7 +1,7 @@
 use super::super::limit_continue_window_tests::{PANE, THREE, at_its_limit, no_accounts, settle, thread_now};
 use super::super::switch_waiting_tests::{choose_in, field_and_files, two_wait};
 use crate::chat::{Event, Item};
-use gpui_kit::TestAppContext;
+use gpui_kit::{AppContext as _, TestAppContext};
 
 #[gpui_kit::test]
 fn dropped_source_failed_destination_and_a_second_choice(cx: &mut TestAppContext) {

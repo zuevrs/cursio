@@ -146,9 +146,15 @@ impl Dispatcher<'_> {
         }
         done.expired = self.expire_questions()?;
         self.look_at_deliveries(&mut done, window)?;
+        // Repairing a link writes to the assistant registry. A reopened
+        // conversation with a new binding cannot inherit the old worker.
         for op in self.tasks.read().all() {
             if let Some(Child { native, .. }) = &op.child
                 && !op.linked
+                && op.caller.binding.as_ref().map_or(!window, |_| {
+                    self.people.read().sole_holder_of(&op.caller.thread)
+                        .is_some_and(|(owner, binding)| super::recover::supervised_by(op, &owner.id, binding))
+                })
                 && self.link(op, native)
             {
                 // A recovered start is already counted under adopted. List only
@@ -166,7 +172,7 @@ impl Dispatcher<'_> {
     fn look_at_deliveries(&self, done: &mut Restored, window: bool) -> Result<(), Fault> {
         if window {
             for op in self.tasks.read().all() {
-                if op.phase != Phase::Ended || op.report.is_none() || !interrupted_row(&op.delivery, self.run) {
+                if op.phase != Phase::Ended || super::deliver::worker_report(op).is_none() || !interrupted_row(&op.delivery, self.run) {
                     continue;
                 }
                 self.tasks.change(|book, now| {
@@ -194,7 +200,7 @@ impl Dispatcher<'_> {
             }
         }
         for op in self.tasks.read().all() {
-            if op.phase != Phase::Ended || op.report.is_none() || !matches!(op.delivery, Delivery::Unproven { .. }) {
+            if op.phase != Phase::Ended || super::deliver::worker_report(op).is_none() || !matches!(op.delivery, Delivery::Unproven { .. }) {
                 continue;
             }
             match self.parent.shown(&op.caller, &op.id.report_key(op.round)) {

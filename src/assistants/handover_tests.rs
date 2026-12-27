@@ -31,7 +31,11 @@ fn parcel() -> Parcel {
 }
 
 fn card(store: &Store, id: &AssistantId, folder: &std::path::Path) -> Preview {
-    show(&store.read(), id, "", folder, parcel(), &Facts::default()).unwrap()
+    let mut draft = parcel();
+    let file = folder.join("notes.md");
+    std::fs::write(&file, b"review").unwrap();
+    draft.files = vec![File { path: file.to_string_lossy().into_owned(), bytes: 6 }];
+    show(&store.read(), id, "", folder, draft, &Facts::default()).unwrap()
 }
 
 #[test]
@@ -169,7 +173,7 @@ fn the_card_is_answered_the_same_for_each_of_three_stand_in_agents() {
         store.allow_folder(&id, 1, &one).unwrap();
         let healthy = health(key, signed_in());
         let facts = Facts { health: Some(&healthy), ..Facts::default() };
-        let shown = show(&store.read(), &id, "", &one, parcel(), &facts).unwrap();
+        let shown = show(&store.read(), &id, "", &one, Parcel { words: "review".into(), ..Parcel::default() }, &facts).unwrap();
         assert_eq!(shown.cover.agent, super::lines::agent_name(key));
         let sent = confirm(&store.read(), &shown, "", &one, &facts).unwrap();
         assert_eq!((sent.to, sent.message), (id.clone(), shown.parcel.message()));
@@ -180,4 +184,45 @@ fn the_card_is_answered_the_same_for_each_of_three_stand_in_agents() {
             other => panic!("{key}: {other:?}"),
         }
     }
+}
+
+#[test]
+fn confirmation_rechecks_the_source_and_every_attachment() {
+    let (store, one, other, id) = world("attachment-scope");
+    let facts = Facts::default();
+    let shown = card(&store, &id, &one);
+
+    assert_eq!(confirm(&store.read(), &shown, "", &one.join("src"), &facts), Err(Stop::Changed));
+    let path = PathBuf::from(&shown.parcel.files[0].path);
+    std::fs::rename(&path, other.join("saved")).unwrap();
+    assert!(confirm(&store.read(), &shown, "", &one, &facts).is_err());
+    std::fs::write(&path, b"longer draft").unwrap();
+    assert!(confirm(&store.read(), &shown, "", &one, &facts).is_err());
+    let mut updated = shown.parcel.clone();
+    updated.files[0].bytes = std::fs::metadata(&path).unwrap().len();
+    let fresh = show(&store.read(), &id, "", &one, updated.clone(), &facts).unwrap();
+    assert!(confirm(&store.read(), &fresh, "", &one, &facts).is_ok());
+    updated.files.push(File { path: other.join("saved").to_string_lossy().into_owned(), bytes: 6 });
+    let outside = show(&store.read(), &id, "", &one, updated, &facts).unwrap();
+    assert!(matches!(confirm(&store.read(), &outside, "", &one, &facts), Err(Stop::Refused(Refused::Place(Denied::NotAllowed)))));
+}
+
+#[test]
+fn a_same_tick_regrant_after_restart_needs_a_fresh_card() {
+    let path = place("handover-same-tick");
+    let store = store_at(&path);
+    let id = store.create(personal("Editor")).unwrap();
+    let folder = crate::testkit::scratch::fresh("handover-regrant");
+    let project = store.allow_folder(&id, 1, &folder).unwrap().project;
+    let shown = card(&store, &id, &folder);
+    let before = store.read().get(&id).unwrap().last_withdrawal();
+    let reopened = store_at(&path);
+    reopened.revoke_project(&id, 2, &project).unwrap();
+    let facts = Facts::default();
+    assert!(confirm(&store.read(), &shown, "", &folder, &facts).is_err());
+    reopened.allow_folder(&id, 3, &folder).unwrap();
+    assert_eq!(confirm(&store.read(), &shown, "", &folder, &facts), Err(Stop::Changed));
+    assert_ne!(store.read().get(&id).unwrap().last_withdrawal(), before);
+    let next = card(&reopened, &id, &folder);
+    assert!(confirm(&store.read(), &next, "", &folder, &facts).is_ok());
 }

@@ -38,8 +38,10 @@ fn matches_request(said: &Value, request: &Request) -> bool {
     let evidence = &said["evidence"];
     same_share(said, request) && said.get("code").is_none() && evidence.get("code").is_none()
         && evidence.get("sent").is_none_or(|sent| sent == true)
-        && evidence.get("partial").is_none_or(|flag| flag == false)
-        && said.get("partial").is_none_or(|flag| flag == false)
+        && [said, evidence, &evidence["result"]].iter().all(|part| {
+            ["partial", "truncated"].iter().all(|key| part.get(*key).is_none_or(|flag| flag == false))
+                && part.get("verified").is_none_or(|flag| flag == true)
+        })
         && evidence.get("done").is_none_or(|done| request.action.as_ref().is_some_and(|action| done == action.kind.word()))
 }
 
@@ -72,9 +74,7 @@ pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: 
     match told.and_then(|result| result.get("status")).and_then(Value::as_str) {
         Some(status @ ("changed" | "unchanged")) => {
             let result = &said["evidence"]["result"];
-            if result.get("why").is_some() || result.get("code").is_some()
-                || ["partial", "truncated"].iter().any(|key| result.get(*key).is_some_and(|flag| flag != false))
-            {
+            if result.get("why").is_some() || result.get("code").is_some() {
                 return Observation::unknown();
             }
             out.insert("status".into(), status.into());
@@ -116,14 +116,17 @@ pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: 
 pub(super) fn consistent(receipt: &Frame, fresh: &Frame, result: &Value) -> bool {
     let mut previous = receipt.nodes.iter().filter(|node| button(node));
     let mut current = fresh.nodes.iter().filter(|node| button(node));
-    if fresh.partial || fresh.scope != receipt.scope {
+    if fresh.partial || receipt.partial || fresh.scope != receipt.scope
+        || fresh.window != receipt.window || fresh.generation != receipt.generation
+    {
         return false;
     }
     loop {
         match (previous.next(), current.next()) {
             (None, None) => return true,
             (Some(old), Some(new)) if old.role == new.role && old.name == new.name && old.protected == new.protected => {
-                if old.enabled != new.enabled && !(result["effect"] == "disabled" && !old.enabled && new.enabled) {
+                let recovered = result["effect"] == "disabled" && !old.enabled && new.enabled && result["target"]["name"] == old.name;
+                if old.enabled != new.enabled && !recovered {
                     return false;
                 }
             }
@@ -150,7 +153,9 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     let mut out = Map::new();
     // The core can already have cut a branch before the adapter applies its own limits.
     // A hidden sibling can change both the ordinal and the apparent list of removals.
-    let Some(before) = before.filter(|frame| !frame.partial && !after.partial) else {
+    let Some(before) = before.filter(|frame| {
+        !frame.partial && !after.partial && frame.scope == after.scope && frame.window == after.window && frame.generation == after.generation
+    }) else {
         out.insert("partial".into(), true.into());
         out.insert("why".into(), "The comparison is incomplete. Stop and ask the person to check the window.".into());
         return Ok((out, None));
@@ -329,4 +334,69 @@ fn find<'a>(drawn: &'a Value, id: &str) -> Option<&'a Value> {
         return Some(drawn);
     }
     drawn.get("children").and_then(Value::as_array)?.iter().find_map(|child| find(child, id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::request::{Scope, read};
+
+    #[test]
+    fn only_the_pressed_control_may_recover_on_the_same_window() {
+        let raw = json!({"frame":"first","generation":"session","window":"surface",
+            "root":{"id":"root","children":[
+                {"id":"a","role":"AXButton","name":"Archive","enabled":false},
+                {"id":"b","role":"AXButton","name":"Duplicate","enabled":false}
+            ]}});
+        let (receipt, _) = scope(&raw, Some("surface"), "session", Scope::Window).unwrap();
+        let result = json!({"effect":"disabled","target":{"name":receipt.nodes[1].name}});
+        let mut fresh = receipt.clone();
+        fresh.id = "later".into();
+        fresh.nodes[1].enabled = true;
+        assert!(consistent(&receipt, &fresh, &result));
+        fresh.nodes[2].enabled = true;
+        assert!(!consistent(&receipt, &fresh, &result));
+        fresh.nodes[2].enabled = false;
+        fresh.window.push_str("-other");
+        assert!(!consistent(&receipt, &fresh, &result));
+        fresh.window = receipt.window.clone();
+        fresh.generation.push_str("-new");
+        assert!(!consistent(&receipt, &fresh, &result));
+    }
+
+    #[test]
+    fn negative_evidence_overrides_a_positive_status() {
+        let request = read(&json!({"v":1,"thread":"owner","op":"act","lease":"share","window":"surface",
+            "generation":"session","frame":"first","selector":{"id":"a"},"action":{"kind":"press"}})).unwrap();
+        let valid = json!({"ok":true,"evidence":{"sent":true,"result":{"status":"changed"}}});
+        assert!(matches_request(&valid, &request));
+        for path in ["/verified", "/evidence/verified", "/evidence/result/verified", "/evidence/truncated"] {
+            let mut answer = valid.clone();
+            let (parent, key) = path.rsplit_once('/').unwrap();
+            answer.pointer_mut(parent).unwrap()[key] = json!(key == "truncated");
+            assert!(!matches_request(&answer, &request));
+        }
+    }
+
+    #[test]
+    fn reordering_and_a_change_to_a_neighbor_cannot_confirm_a_press() {
+        let raw = json!({"frame":"initial","generation":"session","window":"surface",
+            "root":{"id":"root","children":[
+                {"id":"a","role":"button","name":"Export"},
+                {"id":"b","role":"button","name":"Import"}
+            ]}});
+        let (before, _) = scope(&raw, Some("surface"), "session", Scope::Window).unwrap();
+        let pressed = &before.nodes[1];
+        let mut after = before.clone();
+        after.id = "updated".into();
+        after.nodes[2].enabled = false;
+        let mut facts = Map::new();
+        assert_eq!(press_effect(&before, &after, pressed, &mut facts), "unverified");
+        after.nodes[2].enabled = true;
+        after.nodes[1].enabled = false;
+        after.nodes.swap(1, 2);
+        assert_eq!(press_effect(&before, &after, pressed, &mut facts), "unverified");
+        assert!(facts.is_empty());
+    }
+
 }

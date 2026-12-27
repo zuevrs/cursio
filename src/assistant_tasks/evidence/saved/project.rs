@@ -22,7 +22,10 @@ impl Witness for ProjectTree<'_> {
             return Err(Why::Gone);
         }
         let found = GitWitness::default().look(place)?;
-        if WorktreeId::of_task(self.0) != Some(folder) || !self.belongs(place) {
+        if WorktreeId::of_task(self.0) != Some(folder) || !self.belongs(place)
+            || crate::assistant_tasks::checkout::within(Path::new(&place.path), &["rev-parse", "--verify", "HEAD"])
+                .as_deref() != Some(found.anchor.revision.as_str())
+        {
             return Err(Why::Gone);
         }
         Ok(found)

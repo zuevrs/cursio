@@ -7,7 +7,7 @@
 //! Opening it sees every problem in it, so the dot on the `...` and the count in the menu's row go.
 
 use super::*;
-use crate::assistant_notifications::{self, Delivery, Milestone};
+use crate::assistant_notifications::{self, Delivery, Milestone, Posting};
 use crate::assistant_tasks::record::Operation;
 use crate::chat::asides::{Aside, Told};
 use crate::design::{self, Lit, Surface as _, Tone, card as anatomy};
@@ -97,11 +97,16 @@ impl Workspace {
             matches!(ask.state, crate::assistant_tasks::record::AskState::Open), ask.until, now))
     }
 
+    fn current_task_notice(&self, route: &Delivery, task: &Operation) -> bool {
+        route.matches(&task.id, task.round, task.is_active(), task.outcome,
+            |seq| self.request_pending(task, seq), || self.pending_trigger_review(task))
+    }
+
     /// The binding and permissions may have changed since the banner was posted.
     pub(super) fn routed_task(&self, route: &Delivery, cx: &gpui_kit::App) -> Option<(PaneId, Operation)> {
         let tasks = self.notice_tasks();
         let task = tasks.get(&route.id)?;
-        if !route.matches(&task.id, task.round, task.is_active(), task.outcome, |seq| self.request_pending(task, seq)) {
+        if !self.current_task_notice(route, task) {
             return None;
         }
         let (pane, _) = self.task_destination(task, cx)?;
@@ -109,6 +114,16 @@ impl Workspace {
     }
 
     pub(super) fn reveal_task_report(&mut self, pane: PaneId, task: Operation, cx: &mut Context<Self>) {
+        if self.pending_trigger_review(&task) {
+            self.delegate.forget();
+            let op = task.id.as_str();
+            if let Some(offer) = self.delegation_of(pane, cx).offers.iter().find(|one| one.op == op)
+                && let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone())
+            {
+                chat.update(cx, |chat, cx| chat.review_operation(offer, cx));
+            }
+            return;
+        }
         if task.report.is_none() { return }
         let key = task.id.report_key(task.round);
         let chat = self.panes.get(&pane).and_then(|held| held.chat.clone());
@@ -120,41 +135,44 @@ impl Workspace {
     pub(super) fn restore_task_notices(&mut self, tasks: &[Operation], thread: &str, window: &Window, cx: &mut Context<Self>) {
         for task in tasks.iter().filter(|task| task.caller.thread == thread) {
             let result = Milestone::reported(None, task.outcome);
+            let owed = task.caller.binding.is_some() && task.owes_delivery()
+                && task.delivery == crate::assistant_tasks::record::Delivery::Owed;
+            let review = self.pending_trigger_review(task).then_some(Milestone::Review);
             let requests = task.asks.iter().filter(|ask| task.is_active() && self.request_pending(task, ask.seq))
                 .map(|ask| Milestone::Permission(ask.seq));
-            let pending: Vec<_> = result.into_iter().chain(requests).filter(|event| {
-                Delivery { id: task.id.clone(), round: task.round, event: *event }.unread()
+            let pending: Vec<_> = result.into_iter().chain(review).chain(requests).filter(|event| {
+                Delivery { id: task.id.clone(), round: task.round, event: *event }.recover_unread(owed)
             }).collect();
             for event in pending {
-                self.record_task_notice(task, event, true, window, cx);
+                self.record_task_notice(task, event, Some(Posting::Restore), window, cx);
             }
         }
     }
 
     pub(super) fn task_notice(&mut self, task: &Operation, event: Milestone, window: &Window, cx: &mut Context<Self>) {
-        self.record_task_notice(task, event, false, window, cx);
+        self.record_task_notice(task, event, None, window, cx);
     }
 
-    fn record_task_notice(&mut self, task: &Operation, event: Milestone, restoring: bool, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn record_task_notice(&mut self, task: &Operation, event: Milestone, reserved: Option<Posting>, window: &Window, cx: &mut Context<Self>) {
         use crate::notify::Kind as Event;
 
         let (kind, label) = match event {
             Milestone::Assigned => (Event::Told, tr!("Task assigned")),
+            // A scheduled preview opens the original offer. It has no native answer buttons.
+            Milestone::Review => (Event::Told, tr!("Awaiting approval")),
             Milestone::Permission(_) => (Event::Waiting, tr!("Permission needed")),
             Milestone::Completed => (Event::Finished, tr!("Task completed")),
             Milestone::Blocked => (Event::Failed, tr!("Blocked")),
             Milestone::Failed => (Event::Failed, tr!("Task failed")),
         };
         let route = Delivery { id: task.id.clone(), round: task.round, event };
-        if !route.matches(&task.id, task.round, task.is_active(), task.outcome, |seq| self.request_pending(task, seq)) { return }
+        if !self.current_task_notice(&route, task) { return }
         let Some((pane, sender)) = self.task_destination(task, cx) else {
-            // A dispatcher can finish while the caller is still reconnecting.
-            if !restoring && task.caller.binding.is_some() { route.claim(false); }
+            if reserved.is_none() && task.caller.binding.is_some() { route.claim(false); }
             return;
         };
-        use crate::assistant_notifications::Posting;
         let watched = self.watched(pane, window);
-        let posting = if restoring { Posting::Restore } else { route.claim(watched) };
+        let posting = reserved.unwrap_or_else(|| route.claim(watched));
         if posting == Posting::Seen { return }
         let fresh = posting == Posting::Fresh;
         let key = event.key(task.id.as_str(), task.round);
@@ -164,7 +182,10 @@ impl Workspace {
         let terminal = matches!(event, Milestone::Completed | Milestone::Blocked | Milestone::Failed);
         {
             let stale: Vec<_> = self.notices_list.task_routes.iter()
-                .filter(|(_, route)| route.id == task.id && (route.round < task.round || (terminal && route.round == task.round)))
+                .filter(|(_, route)| {
+                    let started = event == Milestone::Assigned && route.event == Milestone::Review;
+                    route.id == task.id && (route.round < task.round || ((terminal || started) && route.round == task.round))
+                })
                 .map(|(id, _)| *id).collect();
             for id in stale {
                 self.notices_list.list.dismiss(id);
@@ -173,7 +194,7 @@ impl Workspace {
             }
         }
         let words = format!("{label}: {}", task.title);
-        let row = if matches!(event, Milestone::Permission(_) | Milestone::Blocked | Milestone::Failed) {
+        let row = if matches!(event, Milestone::Review | Milestone::Permission(_) | Milestone::Blocked | Milestone::Failed) {
             Notice::problem(words.clone())
         } else {
             Notice::fact(words.clone())

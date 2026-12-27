@@ -10,6 +10,10 @@ use super::phase::{Outcome, Phase, Reason};
 #[cfg(any(test, not(feature = "gui")))]
 use super::record::Child;
 
+#[path = "recover/supervisor.rs"]
+mod supervisor;
+pub(crate) use supervisor::supervised_by;
+
 #[path = "recover/receipt.rs"]
 mod receipt;
 pub(crate) use receipt::launch_stamp;
@@ -58,6 +62,17 @@ impl Decision {
                 && op.stopping.as_ref().is_some_and(|mark| op.stops > 0 && mark.attempt == op.stops && mark.key == op.id.stop_key(op.stops)),
         }
     }
+}
+
+/// Loss has no provider footer. Keep it visible to the original parent
+/// across reopen without ending the task or consuming a later result key.
+pub(crate) fn missing_row(task: &super::record::Operation) -> Option<(String, super::record::Link)> {
+    if task.phase != Phase::Interrupted || task.reason != Some(Reason::Gone) || task.stopping.is_some() {
+        return None;
+    }
+    let child = task.child.as_ref()?;
+    let link = super::record::Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
+    Some((format!("{}-gone", task.id.report_key(task.round)), link))
 }
 
 impl Book {

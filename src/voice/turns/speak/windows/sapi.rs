@@ -104,6 +104,17 @@ fn playing_to(devices: &IMMDeviceEnumerator) -> Endpoint {
     }
 }
 
+/// Keep the endpoint reader on its owning thread for this recording.
+/// Only the default id is queried when polling the PCM queue.
+pub(in crate::voice::turns::speak) fn watch_output() -> impl Fn() -> Option<String> {
+    apartment();
+    let devices = enumerator();
+    move || match playing_to(devices.as_ref()?) {
+        Endpoint::At(id) => Some(id),
+        Endpoint::Nowhere | Endpoint::Unknown => None,
+    }
+}
+
 /// Whether Windows has a default output to play to: `Some(false)` where it says that there is none, `None` where it could not be asked (then SAPI is let to say).
 fn has_output() -> Option<bool> {
     match playing_to(&enumerator()?) {
@@ -247,7 +258,7 @@ impl Output for Speech {
             self.voice.SetRate(self.requested_rate).map_err(|error| failed(&error))?;
             let wide: Vec<u16> = text.replace('\0', " ").encode_utf16().chain(std::iter::once(0)).collect();
             let mut stream = 0u32;
-            if !wanted() {
+            if self.moved() || !wanted() {
                 return Err(Fault::Unavailable);
             }
             self.voice.Speak(PCWSTR(wide.as_ptr()), SAY, Some(std::ptr::from_mut(&mut stream))).map_err(|error| failed(&error))?;

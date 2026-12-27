@@ -44,11 +44,11 @@ fn the_files_of_a_task_are_seen_as_what_they_are_and_tied_to_the_task() {
     let gone = seen.changes.at("README.md").unwrap();
     assert_eq!((gone.kind, gone.held, gone.removed), (Kind::Deleted, Held::Uncommitted, Some(1)));
     let fresh = seen.changes.at("notes.txt").unwrap();
-    assert_eq!((fresh.kind, fresh.held, fresh.form, fresh.added), (Kind::Added, Held::Untracked, Form::Unread, None), "git has not looked at it, so it has no count");
+    assert_eq!((fresh.kind, fresh.held, fresh.form, fresh.added), (Kind::Added, Held::Untracked, Form::Text, Some(1)), "the bounded addition was read in full");
     assert!(seen.changes.at("tests/one.rs").is_none(), "what the task left alone is not its change");
 
     let totals = &seen.changes.totals;
-    assert_eq!((totals.files, totals.added, totals.removed, totals.deleted, totals.uncommitted, totals.untracked), (4, 4, 1, 1, 3, 1));
+    assert_eq!((totals.files, totals.added, totals.removed, totals.deleted, totals.uncommitted, totals.untracked), (4, 5, 1, 1, 3, 1));
     assert_eq!(seen.anchor.dirty, Dirty { edited: 2, fresh: 1, partly: false });
     assert!(!seen.changes.partly && seen.patch.whole);
     assert_eq!(seen.anchor.state.len(), 64);
@@ -384,6 +384,24 @@ const NO_NAME: &str = "0000000000000000000000000000000000000000";
 
 fn listed_by_time(names: &[&str]) -> Vec<u8> {
     names.iter().flat_map(|name| format!(":100644 100644 aaa {NO_NAME} M\0{name}\0").into_bytes()).collect()
+}
+
+#[test]
+fn separate_git_reads_must_describe_the_same_files() {
+    let Some(tree) = tree("review-drift") else { return };
+    let read = || crate::gitops::look::read(&tree.root, &tree.base, Default::default()).unwrap();
+    write(&tree.root, "src/lib.rs", "changed\n");
+    let mut during = read();
+    assert!(!changes::read(&during).partly);
+    git(&tree.root, &["restore", "src/lib.rs"]);
+    write(&tree.root, "tests/one.rs", "different\n");
+    let stable = read();
+    during.patch = stable.patch;
+    assert!(changes::read(&during).partly);
+    let next = read();
+    assert!(!changes::read(&next).partly);
+    assert_eq!(paths(&changes::read(&next)), ["tests/one.rs"]);
+    std::fs::remove_dir_all(tree.root).unwrap();
 }
 
 #[test]

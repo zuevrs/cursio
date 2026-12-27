@@ -11,6 +11,8 @@ mod engine;
 mod room;
 #[cfg(windows)]
 mod sapi;
+#[cfg(windows)]
+pub(super) use sapi::watch_output;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -94,6 +96,12 @@ impl Shared {
 
     fn wanted(&self) -> usize {
         self.wanted.load(Ordering::SeqCst)
+    }
+
+    fn cut_pending(&self, seq: usize) {
+        if seq != 0 && self.wanted.compare_exchange(seq, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            self.relay.end(seq, Spoke::Cut);
+        }
     }
 
     fn wants(&self, seq: usize) -> bool {
@@ -207,12 +215,12 @@ impl WindowsVoice {
 
 impl Speaker for WindowsVoice {
     fn prepare(&mut self) {
-        // A preview immediately follows prepare, before a reinstalled voice
-        // can appear in the window's list. Let the room check that exact id.
-        let preview = preferences().anywhere;
+        // A reinstalled selection may still be missing from the window catalog.
+        // Let the queued prepare refresh it before the worker resolves the token.
+        let prefs = preferences();
         {
             let mut catalog = locked(&self.shared.catalog);
-            if preview || matches!(*catalog, Catalog::Unavailable) || matches!(&*catalog, Catalog::Listed(voices) if voices.is_empty()) {
+            if prefs.anywhere || !prefs.voice.is_empty() || matches!(*catalog, Catalog::Unavailable) || matches!(&*catalog, Catalog::Listed(voices) if voices.is_empty()) {
                 *catalog = Catalog::Unknown;
             }
         }

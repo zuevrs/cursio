@@ -45,14 +45,23 @@ fn a_pause_that_the_person_set_is_kept_when_the_right_to_work_is_given_or_taken_
     scene.thread(THREAD);
     scene.station.select(Some(THREAD));
     scene.go(THREAD);
+    // A paused share no longer offers a new grant. A press made just before the pause
+    // can still arrive late, and granting it must keep both sides of the share paused.
+    let grant = scene.take_press(ui::Intent::Access(ui::Reach::Work)).expect("the unpaused window offers control");
     scene.press(ui::Intent::Pause);
     assert_eq!((strip_says(&scene).1, controller_holds(THREAD)), (Some(ui::PauseWhy::Person), Some(true)), "the person paused it");
 
+    assert!(scene.take_press(ui::Intent::Access(ui::Reach::Work)).is_none());
+    assert_eq!(armed_to_work(&scene), vec![false]);
+    scene.station.request(grant);
+    scene.settle();
     for access in [ui::Reach::Work, ui::Reach::Look] {
-        scene.press(ui::Intent::Access(access));
+        if access == ui::Reach::Look { scene.press(ui::Intent::Access(access)); }
         assert_eq!(strip_says(&scene), (Some(access), Some(ui::PauseWhy::Person)), "the right changed and the pause did not");
         assert_eq!(controller_holds(THREAD), Some(true), "the new lease is held back as the one before was: only the person lets it go on");
     }
+    assert_eq!(armed_to_work(&scene), vec![false, true, false]);
+    assert!(scene.take_press(ui::Intent::Access(ui::Reach::Work)).is_none());
 }
 
 #[test]

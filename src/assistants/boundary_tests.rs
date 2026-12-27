@@ -319,3 +319,35 @@ fn the_words_of_a_held_back_task_are_those_of_a_denial_and_one_line_for_an_allow
     assert_eq!(Held::Computer.to_string(), Denied::OtherComputer.to_string());
     assert!(Held::Superseded.to_string().contains("again"), "{}", Held::Superseded);
 }
+
+#[test]
+fn nested_projects_do_not_borrow_a_parent_when_the_inner_folder_is_replaced() {
+    let root = project_folder("nested-grants");
+    let child = root.join("src");
+    let (mut all, id, parent) = allowed_in(&root);
+    let nested = boundary::grant("", &child, 3).unwrap();
+    all.grant(&id, 2, nested.clone(), 3).unwrap();
+    assert_eq!(all.clear(&id, "", &child).unwrap().project, nested.project);
+    assert_eq!(all.clear(&id, "", &root).unwrap().project, parent.project);
+    std::fs::rename(&child, root.join("saved")).unwrap();
+    std::fs::create_dir(&child).unwrap();
+    assert_eq!(all.clear(&id, "", &child), Err(Denied::ProjectChanged { root: nested.root }));
+    all.grant(&id, 3, boundary::grant("", &child, 5).unwrap(), 5).unwrap();
+    assert_eq!(all.clear(&id, "", &child).unwrap().project, nested.project);
+    assert_eq!(all.held_for(&id, &nested.project, "", 3), Err(Held::Superseded));
+}
+
+#[test]
+fn a_parent_grant_cannot_expose_another_assistants_private_folder() {
+    let root = project_folder("private-ownership");
+    let (mut all, id, _) = allowed_in(&root);
+    let other = all.create(personal("Editor"), 3).unwrap();
+    let store = store_at(&root.join("people"));
+    let home = store.home_of(&other, "Editor");
+    std::fs::create_dir_all(home.join("drafts")).unwrap();
+    assert_eq!(all.clear(&id, "", &home.join("drafts")), Err(Denied::NotAllowed));
+    assert_eq!(all.clear(&other, "", &home), Err(Denied::NotAllowed));
+    all.grant(&other, 1, boundary::grant("", &home, 4).unwrap(), 4).unwrap();
+    assert!(all.clear(&other, "", &home.join("drafts")).is_ok());
+    assert_eq!(all.clear(&id, "", &home), Err(Denied::NotAllowed));
+}

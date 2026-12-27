@@ -41,13 +41,14 @@ impl Source {
         let socket = Arc::new(Mutex::new(Connection::default()));
         let worker = socket.clone();
         let (send, receive) = mpsc::channel();
+        let destination = super::destination::Destination::capture();
         let until = Instant::now() + Duration::from_secs(25);
         std::thread::Builder::new().name("local-speech".into()).spawn(move || {
             if let Some(pcm) = http::post(self.port, body, until, &worker) {
                 let _ = send.send(pcm);
             }
         }).map_err(|_| failed())?;
-        Ok(Reply { id, began: None, receive, socket, until, output: None })
+        Ok(Reply { id, destination, began: None, receive, socket, until, output: None })
     }
 
     fn request(&self, text: &str, pace: Pace) -> Option<String> {
@@ -79,6 +80,7 @@ struct Connection {
 }
 
 pub(super) struct Reply {
+    destination: super::destination::Destination,
     pub(super) id: SpeechId,
     pub(super) began: Option<Instant>,
     receive: mpsc::Receiver<Result<Vec<u8>, http::ResponseError>>,
@@ -90,6 +92,7 @@ pub(super) struct Reply {
 impl Reply {
     pub(super) fn poll(&mut self) -> Option<Spoke> {
         let failure = || Some(Spoke::Failed(failed()));
+        if self.destination.changed() { return Some(Spoke::Cut); }
         if self.output.is_none() {
             if Instant::now() >= self.until { return failure(); }
             let pcm = match self.receive.try_recv() {
@@ -106,6 +109,7 @@ impl Reply {
                 ))),
             };
             let Some(mut output) = Output::at_rate(24_000) else { return failure() };
+            if self.destination.changed() { return Some(Spoke::Cut); }
             if !output.push(&pcm) { return failure(); }
             self.began = Some(Instant::now());
             self.output = Some(output);

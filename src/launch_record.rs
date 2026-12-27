@@ -143,6 +143,10 @@ pub(crate) fn quit_step(record: &Record, build: &str, own: Pid) -> Option<Record
     Some(if attempts == 0 { Record { trying: None, pid: 0, attempts: 0, ..record.clone() } } else { Record { attempts, pid: 0, ..record.clone() } })
 }
 
+pub(crate) fn counts_this_start() -> bool {
+    counted_run(crate::update_check::own_run(), std::env::var_os("CURSIO_HOME").is_some(), crate::plugin_host::is_safe_mode())
+}
+
 /// Whether this process is one whose starts are counted: a person's own window, on the person's own data folder, and not a safe start.
 pub(crate) fn counted_run(own_run: bool, home_moved: bool, safe: bool) -> bool {
     own_run && !home_moved && !safe
@@ -181,11 +185,22 @@ pub(crate) struct Offer {
     pub(crate) failed: u32,
 }
 
+/// Only a counted, abandoned launch of this build since the switch is
+/// evidence of failure. Read before begin overwrites the last process.
+pub(crate) fn failed_since(switch: std::time::SystemTime) -> bool {
+    let path = path();
+    let record = read_at(&path);
+    let written = written_time(&path);
+    record.trying == Some(token(crate::build_stamp::build()))
+        && record.attempts > 0
+        && record.pid != 0
+        && written.is_some_and(|time| std::time::UNIX_EPOCH.checked_add(time).is_some_and(|at| at >= switch))
+        && !is_the_window(record.pid, written, crate::os_process::is_alive, began_time)
+}
+
 /// The first thing of a window's start, before the settings, the layout or a plugin is read: counts this start, or says that a way out is to be offered instead.
 pub(crate) fn begin() -> Begin {
-    let home_moved = std::env::var_os("CURSIO_HOME").is_some();
-    let safe = crate::plugin_host::is_safe_mode();
-    if !counted_run(crate::update_check::own_run(), home_moved, safe) {
+    if !counts_this_start() {
         return Begin::Normal;
     }
     begin_since_at(&path(), crate::build_stamp::build(), std::process::id() as Pid, |pid, written| is_the_window(pid, written, crate::os_process::is_alive, began_time))

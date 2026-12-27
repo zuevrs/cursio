@@ -83,7 +83,7 @@ fn a_press_is_answered_with_what_the_window_showed_after_it_and_never_with_a_tre
     assert!(pressed.get("tree").is_none(), "the agent looks again before it acts again: {pressed}");
     assert!(!pressed.to_string().contains("hunter2"), "what is protected is in no answer: {pressed}");
     let ops = asked_ops(&open);
-    assert_eq!(&ops[ops.len() - 3..], ["preview", "act", "preview"], "the element is found, pressed, and the window looked at once more: {ops:?}");
+    assert_eq!(&ops[ops.len() - 5..], ["preview", "act", "preview", "preview", "preview"], "the element is found, pressed, and only reads follow the press while the buttons stay the same: {ops:?}");
 
     // A step that was carried out leaves the lease with no frame that the agent holds (the Mac's answer to a press names none), so the same press is not made twice on the frame it had.
     let (again, _) = said(&open.live.call(THREAD, &press));

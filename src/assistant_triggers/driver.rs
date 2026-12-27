@@ -655,14 +655,7 @@ impl<'a> Driver<'a> {
 
     fn settle_at(&self, now: i64, gap: i64, trouble: &mut Vec<String>) -> usize {
         let book = self.triggers.read();
-        let following: Vec<_> = book.receipts().iter().filter(|line| {
-            if line.stage.is_open() || line.stage == Stage::Interrupted {
-                return true;
-            }
-            // The task write can become visible after an uncertain launch with no task id.
-            line.stage == Stage::Unproven && (line.task.is_some() || book.get(&line.trigger)
-                .is_some_and(|one| line.n > one.cursor.counted_from && line.n == one.cursor.seq))
-        }).collect();
+        let following: Vec<_> = book.receipts().iter().filter(|line| book.should_follow(line)).collect();
         if following.is_empty() {
             return 0;
         }

@@ -107,8 +107,12 @@ impl Scene {
         self.settle();
     }
 
+    pub(super) fn take_press(&self, intent: ui::Intent) -> Option<ui::Request> {
+        self.strip.0.locked().intend(intent)
+    }
+
     pub(in crate::screen::attended_host) fn press(&self, intent: ui::Intent) {
-        let request = self.strip.0.locked().intend(intent).expect("the press asks");
+        let request = self.take_press(intent).expect("the press asks");
         self.station.request(request);
         self.settle();
     }

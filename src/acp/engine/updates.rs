@@ -266,6 +266,12 @@ impl Engine {
         };
         // A kind of update that nothing here has a name for is dropped below with no sign of it: it is counted by name and told to the window's log (`unheard.rs`).
         self.kind_heard(update);
+        if text(update, "sessionUpdate") == Some("agent_message_chunk")
+            && !text(params, "sessionId").is_some_and(|id| self.session.as_deref().is_some_and(|mine| mine != id))
+            && !self.accepts_chunk(params, update)
+        {
+            return;
+        }
         // The conversation that a woken agent tells again is not told again: the window has every row (`asleep.rs`).
         if self.swallows(update) {
             return;

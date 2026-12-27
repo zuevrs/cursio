@@ -692,6 +692,9 @@ impl ChatView {
     pub(super) fn blocked_request(&self, ix: usize, cx: &App) -> bool {
         let Some(log) = self.terminal.read(cx).chat() else { return false };
         let Some(Item::Ask(ask)) = log.items.get(ix) else { return false };
+        if !self.assistant_can_answer(cx) {
+            return true;
+        }
         if ask.what != AskKind::Permission {
             return false;
         }
@@ -713,8 +716,8 @@ impl ChatView {
         let Some(log) = self.terminal.read(cx).chat() else { return false };
         log.items.iter().enumerate().rev().any(|(ix, item)| {
             let Item::Ask(row) = item else { return false };
-            row.id == *ask && row.answer.is_none() && row.what == AskKind::Permission
-                && choice.is_none_or(|at| ask_card::plan_of(&row.offers, &row.shape.ways).reject != Some(at))
+            row.id == *ask && row.answer.is_none()
+                && (row.what != AskKind::Permission || choice.is_none_or(|at| ask_card::plan_of(&row.offers, &row.shape.ways).reject != Some(at)))
                 && self.blocked_request(ix, cx)
         })
     }

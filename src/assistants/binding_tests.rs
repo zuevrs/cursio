@@ -430,3 +430,26 @@ fn private_fallback_requires_the_same_assistant_and_an_existing_grant() {
     assert_eq!(all.get(&id).unwrap().opening_folder(None, Some(Path::new("/unrelated"))), Some(home.as_path()));
     assert_eq!(all.get(&id).unwrap().opening_folder(Some(&project("/work/Mira")), None), Some(Path::new("/work/Mira")));
 }
+
+#[test]
+fn an_archived_or_closed_duplicate_never_transfers_ownership_by_row_order() {
+    let mut all = empty();
+    let a = in_two_projects(&mut all, "Compass");
+    let b = in_two_projects(&mut all, "Harbor");
+    let root = project("/work/b");
+    let first = all.bind(&a, Part::Talks, &root, &on("one"), 2).unwrap();
+    let second = all.bind(&b, Part::Talks, &root, &on("two"), 3).unwrap();
+    all.attach_conversation(&a, &first, "provider-session").unwrap();
+    all.attach_conversation(&b, &second, "unrelated").unwrap();
+    let good = all.clone();
+    let clash = all.assistants.iter_mut().flat_map(|one| &mut one.bindings).find(|tie| tie.id == second).unwrap();
+    clash.conversation = Some("provider-session".into());
+    all.archive(&b, all.get(&b).unwrap().revision, 4).unwrap();
+    assert!(all.sole_holder_of("provider-session").is_none());
+    all.assistants.reverse();
+    assert!(all.sole_holder_of("provider-session").is_none());
+    all.restore(&b, all.get(&b).unwrap().revision, None, 5).unwrap();
+    all.close_binding(&b, &second, 6).unwrap();
+    assert!(all.sole_holder_of("provider-session").is_none());
+    assert_eq!(good.sole_holder_of("provider-session").unwrap().1.id, first);
+}

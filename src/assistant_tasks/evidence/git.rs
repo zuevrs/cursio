@@ -46,11 +46,11 @@ const MOST_FRESH_BYTES: u64 = 64 * 1024;
 
 /// The files that git does not know yet have no lines in its diff. Their lines are put in a patch as lines that were put in, so that they are read like any other: only plain files of text, never through
 /// a link (a name that points elsewhere is not followed), none that holds a private name, in a bounded number, each of a bounded size, and while there is time and room. What is left out says so.
-fn fresh_blocks(root: &Path, changes: &Changes, room: usize, began: Instant, time: Duration) -> (String, bool) {
+fn fresh_blocks(root: &Path, changes: &mut Changes, room: usize, began: Instant, time: Duration) -> (String, bool) {
     let mut text = String::new();
     let mut cut = false;
     let mut read = 0;
-    for change in changes.files.iter().filter(|change| change.held == Held::Untracked) {
+    for change in changes.files.iter_mut().filter(|change| change.held == Held::Untracked) {
         if blocks::private_path(&change.path) || change.path.chars().any(|one| one.is_control() || one == '"' || one == '\\') {
             cut = true;
             continue;
@@ -77,23 +77,70 @@ fn fresh_blocks(root: &Path, changes: &Changes, room: usize, began: Instant, tim
             cut = true;
             continue;
         }
-        let Ok(bytes) = std::fs::read(&path) else { cut = true; continue };
-        if bytes.contains(&0) || bytes.len() as u64 != meta.len() {
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.custom_flags(0x00200000);
+        }
+        let Ok(file) = options.open(&path) else { cut = true; continue };
+        let Ok(opened) = file.metadata() else { cut = true; continue };
+        if !opened.is_file() || opened.len() != meta.len() {
+            cut = true;
+            continue;
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if opened.file_attributes() & 0x400 != 0 {
+                cut = true;
+                continue;
+            }
+        }
+        let mut bytes = Vec::new();
+        use std::io::Read;
+        if file.take(MOST_FRESH_BYTES + 1).read_to_end(&mut bytes).is_err()
+            || bytes.contains(&0) || bytes.len() as u64 != opened.len()
+        {
             cut = true;
             continue;
         }
         let Ok(body) = std::str::from_utf8(&bytes) else { cut = true; continue };
+        #[cfg(unix)]
+        let mode = {
+            use std::os::unix::fs::PermissionsExt;
+            if opened.permissions().mode() & 0o111 != 0 { "100755" } else { "100644" }
+        };
+        // A new file on Windows has no POSIX execute bits. Git adds it as a regular file.
+        #[cfg(windows)]
+        let mode = "100644";
         let name = &change.path;
-        let mut block = format!("diff --git a/{name} b/{name}\nnew file mode 100644\n--- /dev/null\n+++ b/{name}\n@@ -0,0 +1,{} @@\n", body.lines().count());
-        for line in body.lines() {
+        let added = body.lines().count();
+        let mut block = format!("diff --git a/{name} b/{name}\nnew file mode {mode}\n--- /dev/null\n+++ b/{name}\n@@ -0,0 +1,{added} @@\n");
+        // The patch is also the restart fingerprint. Preserve CRLF and
+        // distinguish a final unterminated line from a terminated one.
+        for line in body.split_inclusive('\n') {
             block.push('+');
             block.push_str(line);
-            block.push('\n');
+            if !line.ends_with('\n') {
+                block.push_str("\n\\ No newline at end of file\n");
+            }
         }
         if text.len() + block.len() > room {
             cut = true;
             break;
         }
+        // Only a fully observed addition can enter the text review.
+        change.form = Form::Text;
+        change.added = Some(added);
+        change.removed = Some(0);
+        changes.totals.added += added;
         text.push_str(&block);
     }
     (text, cut)
@@ -111,17 +158,22 @@ impl Witness for GitWitness {
             gitops::Error::NotARepo => Why::Gone,
             other => Why::Unreadable { words: super::plain(&other.to_string()) },
         })?;
-        let changes = changes::read(&looked);
+        let mut changes = changes::read(&looked);
         let raw = String::from_utf8_lossy(&looked.patch.bytes);
         let patch = blocks::headers(&raw);
         let headers = patch.lines().filter(|line| line.starts_with("diff --git ")).count();
         let parsed = blocks::split(&patch);
-        let complete = parsed.len() == headers
+        // Git lists names and renders hunks in separate calls. A checkout
+        // change between them must not pair one file list with another diff.
+        let listed = changes.files.iter().filter(|change| change.held != Held::Untracked)
+            .map(|change| (change.path.as_str(), change.was.as_deref())).collect::<std::collections::BTreeSet<_>>();
+        let rendered = parsed.iter().map(|block| (block.path, block.was)).collect::<std::collections::BTreeSet<_>>();
+        let complete = listed == rendered && parsed.len() == headers
             && parsed.iter().map(|block| block.text.len()).sum::<usize>() == patch.len()
             && matches!(raw, std::borrow::Cow::Borrowed(_))
             && parsed.iter().all(|block| !blocks::private_path(block.path) && !block.was.is_some_and(blocks::private_path));
         let mut text = blocks::without_private(&parsed);
-        let (fresh, fresh_cut) = fresh_blocks(root, &changes, self.bounds.patch.saturating_sub(text.len()), began, self.bounds.time);
+        let (fresh, fresh_cut) = fresh_blocks(root, &mut changes, self.bounds.patch.saturating_sub(text.len()), began, self.bounds.time);
         if !fresh.is_empty() && !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
         }

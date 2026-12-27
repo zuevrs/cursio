@@ -91,6 +91,48 @@ pub struct Preview {
     pub parcel: Parcel,
     /// What could not be confirmed of the agent (it may still be used): the card says that the start finds out.
     pub unconfirmed: bool,
+    source: Cleared,
+    attachments: Option<Vec<Attachment>>,
+}
+
+impl Preview {
+    pub(crate) fn project_id(&self) -> &super::id::ProjectId {
+        &self.source.project
+    }
+}
+
+/// The displayed path alone cannot distinguish a redirected link or a replacement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Attachment {
+    target: std::path::PathBuf,
+    identity: (u64, u64),
+    modified: std::time::SystemTime,
+}
+
+fn attachments(parcel: &Parcel, source: &Cleared, owner: &super::record::Assistant) -> Option<Vec<Attachment>> {
+    parcel.files.iter().map(|file| {
+        let path = Path::new(&file.path);
+        if !path.is_absolute() {
+            return None;
+        }
+        let target = crate::os_fs::canonical(path).ok()?;
+        if !target.starts_with(&source.root) {
+            return None;
+        }
+        let parent = target.parent()?;
+        if owner.check_use("", parent).ok()?.project != source.project {
+            return None;
+        }
+        let meta = std::fs::metadata(&target).ok()?;
+        if !meta.is_file() || meta.len() != file.bytes {
+            return None;
+        }
+        #[cfg(unix)]
+        let identity = crate::os_fs::file_identity(&meta)?;
+        #[cfg(windows)]
+        let identity = crate::os_query::file_identity(&target)?;
+        Some(Attachment { target, identity, modified: meta.modified().ok()? })
+    }).collect()
 }
 
 /// Why nothing is handed over.
@@ -145,8 +187,9 @@ pub fn show(snapshot: &Snapshot, id: &AssistantId, host: &str, folder: &Path, pa
     if parcel.selection.chars().count() > MOST_SELECTION {
         return Err(Stop::TooLong { most: MOST_SELECTION });
     }
-    let (cover, _, unconfirmed) = cover_now(snapshot, id, host, folder, facts)?;
-    Ok(Preview { cover, parcel, unconfirmed })
+    let (cover, source, unconfirmed) = cover_now(snapshot, id, host, folder, facts)?;
+    let attachments = attachments(&parcel, &source, snapshot.get(id).ok_or(Stop::Changed)?);
+    Ok(Preview { cover, parcel, unconfirmed, source, attachments })
 }
 
 /// What a press on the card may go on with: the message, the files and the folder that the assistant works in, as they were checked at that moment.
@@ -165,8 +208,14 @@ pub fn confirm(snapshot: &Snapshot, shown: &Preview, host: &str, folder: &Path, 
     if shown.parcel.is_empty() {
         return Err(Stop::Empty);
     }
-    let (cover, cleared, _) = cover_now(snapshot, &shown.cover.id, host, folder, facts)?;
-    if cover != shown.cover {
+    let (cover, cleared, unconfirmed) = cover_now(snapshot, &shown.cover.id, host, folder, facts)?;
+    if cover != shown.cover || cleared != shown.source || (unconfirmed && !shown.unconfirmed) {
+        return Err(Stop::Changed);
+    }
+    let owner = snapshot.get(&cover.id).ok_or(Stop::Changed)?;
+    let current = attachments(&shown.parcel, &cleared, owner)
+        .ok_or(Stop::Refused(Refused::Place(super::boundary::Denied::NotAllowed)))?;
+    if shown.attachments.as_ref() != Some(&current) {
         return Err(Stop::Changed);
     }
     Ok(Sendable { to: cover.id, cleared, message: shown.parcel.message(), files: shown.parcel.files.clone() })

@@ -73,3 +73,41 @@ fn a_turn_that_this_session_gives_after_those_of_others_is_the_one_that_a_steer_
     talk.hears(notice("s1", "turn-c", 2, said("two")));
     assert_eq!(steered_turn(&mut talk), "turn-c");
 }
+
+#[test]
+fn rejoined_reply_cannot_take_over_the_next_send() {
+    let mut talk = Talk::new(Options { resume: Some("s1".into()), ..chatty() });
+    up_with(&mut talk, json!({"loadSession":true}));
+    let load = last_id(&talk);
+    assert_eq!(talk.sent.last().unwrap()["method"], "session/load");
+    in_session(&mut talk, "s1", user_said("prior", "apply patch"));
+    talk.hears(notice("s1", "lost", 2, said("part")));
+    let loaded = json!({"jsonrpc":"2.0","id":load,"result":{"sessionId":"s1"}});
+    talk.hears(loaded.clone());
+    talk.hears(loaded);
+    assert!(prompts_sent(&talk).is_empty());
+    talk.heard();
+
+    for request in ["check state", "check again"] {
+        talk.says(chat::Input::Say { text: request.into(), files: vec![] });
+        talk.settle();
+        let id = last_prompt(&talk);
+        talk.hears(notice("s1", "lost", 0, said("orphan")));
+        talk.hears(notice("s1", request, 1, said("echo")));
+        talk.hears(notice("s1", "lost", 2, said("orphan")));
+        talk.hears(notice("s1", request, 1, said("echo")));
+        let events = talk.heard();
+        let words: String = events.iter().filter_map(|event| match event {
+            chat::Event::Said { text, .. } => Some(text.as_str()),
+            _ => None,
+        }).collect();
+        assert_eq!(words, "echoecho");
+        talk.says(chat::Input::Cancel);
+        let stopped = json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":"cancelled"}});
+        talk.hears(stopped.clone());
+        talk.hears(stopped);
+        assert_eq!(talk.heard().iter().filter(|event| matches!(event, chat::Event::Done { .. })).count(), 1);
+    }
+    assert_eq!(prompts_sent(&talk), ["check state", "check again"]);
+    assert_eq!(cancels(&talk), 2);
+}

@@ -27,12 +27,18 @@ impl Request {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Status { Local, Spoken, Replied, Refused, Check, Approval }
+pub(crate) enum Status { Local, Spoken, Replied, Refused, Check, Approval, Window(Option<u8>) }
 
 impl Status {
     pub(super) fn speech(self, ru: bool) -> &'static str {
         match (self, ru) {
             (Self::Local | Self::Spoken, _) => unreachable!(),
+            (Self::Window(Some(1)), true) => "Нажатие подтверждено.",
+            (Self::Window(Some(1)), false) => "The button press was confirmed.",
+            (Self::Window(Some(n)), true) if n > 1 => "Все нажатия подтверждены.",
+            (Self::Window(Some(n)), false) if n > 1 => "All button presses were confirmed.",
+            (Self::Window(_), true) => "Не удалось подтвердить результат в выбранном окне.",
+            (Self::Window(_), false) => "I could not verify the result in the selected window.",
             (Self::Replied, true) => "Агент ответил в треде.",
             (Self::Replied, false) => "The agent replied in the Thread.",
             (Self::Refused, true) => "Не удалось передать поручение агенту.",

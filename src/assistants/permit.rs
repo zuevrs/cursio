@@ -75,6 +75,9 @@ impl std::fmt::Display for Refused {
 impl Snapshot {
     /// Whether the use that `ask` says may go on now, and what it may rely on (see the module's words for what is asked, in what order). Nothing is changed, started or tried in another way.
     pub fn permit<'a>(&'a self, ask: &Ask<'_>) -> Result<Permit<'a>, Refused> {
+        if !super::opening::readable(self) {
+            return Err(Refused::Assistant(super::opening::missing_owner(self, ask.assistant)));
+        }
         let one = self.get(ask.assistant).ok_or_else(|| Refused::Assistant(Fault::Unknown(ask.assistant.clone())))?;
         if !one.is_active() {
             return Err(Refused::Assistant(Fault::Archived(one.id.clone())));

@@ -2,10 +2,9 @@
 //! is taken away when the new app is in place, which is what "until the next update comes" means. The update that a window makes of itself can still be put back, so it puts that earlier way back aside
 //! instead (`replace_keeping`) and gives it back where the update is put back or its new build does not come up.
 //!
-//! Where the disk can (APFS and HFS+ can), the two apps are EXCHANGED in one step (`renamex_np` with `RENAME_SWAP`): there is no moment at which the path of the app names nothing, so a crash or a power cut
-//! in the middle leaves either app whole in its place. The old one, which the exchange leaves where the new one was, is then moved into `previous`. Where the disk cannot exchange (and on every system that is
-//! not a Mac) it is two renames: the app to `previous`, the new one to the app's place, and the app put back when the second fails, as `replace` of other Rust updaters does it; a put-back that fails too says
-//! where the old app is. Nothing is written into either app, only renamed, so a process that runs from the old one is not hurt.
+//! On macOS both placement and undo require a single exchange. Two renames can strand a bundle
+//! if the process dies or the disk refuses both the second move and its compensation. Other
+//! platforms exercise the portable rename path. Neither operation writes into a signed bundle.
 
 use super::{bring_back, previous_dir, previous_of, put_aside, staged};
 use crate::io_words;
@@ -28,7 +27,19 @@ pub(super) struct Ops {
 
 impl Ops {
     pub(super) fn system() -> Ops {
+        #[cfg(target_os = "macos")]
+        let exchange = |a: &Path, b: &Path| require_exchange(exchange(a, b));
         Ops { exchange, rename }
+    }
+}
+
+// A live Mac bundle must remain launchable at its original path. Preserve the
+// filesystem reason while preventing an unsupported swap from selecting two moves.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn require_exchange(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error) if cannot_exchange(&error) => Err(io::Error::other(error)),
+        other => other,
     }
 }
 
@@ -53,8 +64,8 @@ fn exchange(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
-/// Whether an error of the exchange says that the disk or the system does not do it, which is no failure of the update: the renames are used instead. A refusal of the person's rights, a place
-/// that is not there or a full disk is not that.
+/// Only a missing filesystem capability permits the portable two-rename path.
+/// Permission errors, missing paths and full disks must propagate.
 pub(super) fn cannot_exchange(error: &io::Error) -> bool {
     if error.kind() == io::ErrorKind::Unsupported {
         return true;
@@ -251,11 +262,21 @@ pub fn undo(root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Resu
 }
 
 pub(super) fn undo_with(ops: &Ops, root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Result<(), String> {
+    rollback(ops, root, app, version, replaced, false)
+}
+
+/// Only the live restart guard can prove both bundle identities and single use.
+/// A busy cache slot must not prevent that guard from restoring the working app.
+pub(super) fn undo_verified(root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Result<(), String> {
+    rollback(&Ops::system(), root, app, version, replaced, true)
+}
+
+fn rollback(ops: &Ops, root: &Path, app: &Path, version: &str, replaced: &Replaced, verified: bool) -> Result<(), String> {
     let new = staged(root, app, version).ok_or_else(|| tr!("the version of the new Cursio is not one that can be put in a folder").to_string())?;
     let stuck = |error: io::Error| tr_f!("the old Cursio could not be put back ({why}); it is in {place}", why = why(&error), place = replaced.previous.display());
     // After rollback previous may already name the build before the update. A repeated
     // undo must not exchange that backup with the restored app or overwrite a later stage.
-    if replaced.previous != new && new.try_exists().map_err(stuck)? {
+    if !verified && replaced.previous != new && new.try_exists().map_err(stuck)? {
         return Err(stuck(io::ErrorKind::AlreadyExists.into()));
     }
     // The restart's last check can ask again after another attempt has swept the empty stage.
@@ -274,6 +295,8 @@ pub(super) fn undo_with(ops: &Ops, root: &Path, app: &Path, version: &str, repla
         // The new app is now where the old one was kept: it goes back to its stage.
         Ok(()) => {
             if replaced.previous != new {
+                // Exclusive rename leaves a foreign occupant untouched. The receipt
+                // keeps the candidate in previous until its cache slot is free.
                 let _ = restage(&replaced.previous);
             }
             // The way back that the update before kept, which `replace_keeping` put aside, is the way back again.

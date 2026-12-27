@@ -13,7 +13,7 @@ use std::path::Path;
 pub(crate) fn draft_owner<'a>(snapshot: &'a Snapshot, session: &str, agent: &str, folder: &Path)
     -> Option<(&'a AssistantId, &'a super::id::ProjectId)>
 {
-    if session.is_empty() || session.trim() != session || agent.is_empty() || !super::opening::readable(snapshot) {
+    if !super::binding::valid_session(session) || agent.is_empty() || !super::opening::readable(snapshot) {
         return None;
     }
     // Count before filtering by access. A revoked or archived claim cannot
@@ -34,7 +34,7 @@ pub(crate) fn draft_owner<'a>(snapshot: &'a Snapshot, session: &str, agent: &str
 pub(crate) fn eligible(snapshot: &Snapshot, id: &AssistantId, binding: &Binding) -> bool {
     let Some(owner) = snapshot.get(id).filter(|one| one.is_active()) else { return false };
     let Some(session) = binding.conversation.as_deref() else { return false };
-    if session.trim().is_empty() || session.trim() != session || binding.part != Part::Talks
+    if !super::binding::valid_session(session) || !super::opening::readable(snapshot) || binding.part != Part::Talks
         || !binding.who.host.is_empty() || !binding.who.account.is_empty()
         || owner.talks.agent != binding.who.agent
         || binding.retired.is_some_and(|end| end.why != Ended::Closed)

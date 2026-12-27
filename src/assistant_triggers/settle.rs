@@ -131,13 +131,26 @@ fn changed(line: &Receipt, stage: Stage, why: String, task: Option<OperationId>,
 }
 
 impl Book {
+    /// A late task belongs to its original run even when a sleep, a quota skip
+    /// or a parallel run has advanced the sequence. Never dispatch to find it.
+    pub(super) fn should_follow(&self, line: &Receipt) -> bool {
+        line.stage.is_open() || line.stage == Stage::Interrupted
+            || (line.stage == Stage::Unproven && (line.task.is_some()
+                || self.get(&line.trigger).is_some_and(|one| line.n > one.cursor.counted_from)))
+    }
+
     // The claim reserves the fingerprint before dispatch. Only a definite failure
     // to start can release it, in the same transaction that records the refusal.
     pub(super) fn land_claim(&mut self, observed: &Trigger, advance: &Advance, n: u64, launched: &Launched, now: i64) -> Result<(), Fault> {
         let id = &observed.id;
         let release = matches!(launched, Launched::Refused(Barred::NotStarted(_)))
             && matches!(advance, Advance::Baseline(_))
-            && self.receipt(id, n).is_some_and(|line| line.cause == Cause::Files && line.stage == Stage::Claimed);
+            && self.receipt(id, n).is_some_and(|line| {
+                // A second window can time out the claim before the original
+                // worker returns. Only its explicit refusal proves non-delivery.
+                line.cause == Cause::Files && matches!(line.stage, Stage::Claimed | Stage::Unproven)
+                    && line.task.is_none() && line.native.is_none()
+            });
 
         self.landed(id, n, launched, now)?;
         if release {

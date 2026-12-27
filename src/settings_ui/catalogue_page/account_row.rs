@@ -346,6 +346,13 @@ impl SettingsView {
         self.catalogue.accounts.said = Some((
             product,
             match accounts::remove_in_a_click(&self.catalogue.accounts.base, product, profile) {
+                Ok(()) if self.catalogue.accounts.base == accounts::accounts_dir() => {
+                    let store = crate::assistants::store::Store::here();
+                    match crate::assistants::opening::removed_profile(&store, accounts::product_slug(product), profile) {
+                        Ok(()) => Said::Made(removed_words(profile, product.name(), was_in_use)),
+                        Err(why) => Said::Refused(tr_f!("Account removed. Could not close the assistant’s Threads: {why}", why = why.to_string())),
+                    }
+                }
                 Ok(()) => Said::Made(removed_words(profile, product.name(), was_in_use)),
                 Err(why) => Said::Refused(tr_f!("The account was not removed: {why}", why = why)),
             },

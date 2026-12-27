@@ -203,6 +203,11 @@ impl Proof {
                 if old.anchor.is_some() && old.anchor != self.anchor {
                     return Ok(false);
                 }
+                // Late Thread checks change the seal. Once a person has
+                // decided, keep the exact evidence and its retry receipts.
+                if old.reviewed(now).is_some() || old.returned(now) {
+                    return Ok(old.seal == self.seal);
+                }
                 if old.checks != Tally::default() || self.checks == Tally::default() && old.anchor.is_some() {
                     return Ok(true);
                 }
@@ -277,6 +282,30 @@ mod recovery_tests {
         assert!(reopened.deliver_owed().unwrap().delivered.is_empty());
         assert_eq!(rig.parent.heard().len(), 1);
         assert_eq!(rig.agents.seen().len(), 1);
+        // The details window may save the files before completion's
+        // checks arrive. A late capture cannot orphan a durable receipt.
+        use super::{Facts, ProjectTree, Proof, assess};
+        use super::super::scene::Open;
+        let tasks = &rig.world.tasks;
+        let reach = Open::default();
+        // The fixture uses a logical clock for both the report and the file.
+        let filed = std::time::UNIX_EPOCH + std::time::Duration::from_secs(tasks.now());
+        std::fs::File::options().write(true).open(tree.join("README.md")).unwrap().set_modified(filed).unwrap();
+        let done = rig.op(&id);
+        let facts = Facts { folder: done.tree, ..Default::default() };
+        let observed = assess(&done, tasks.now(), &reach, &ProjectTree(&done), &facts);
+        let collect = || Proof::collect(&done, &observed).unwrap();
+        assert!(collect().save(tasks, &done, &reach));
+        let shown = rig.op(&id);
+        let proof = Proof::read(&shown).unwrap();
+        assert!(proof.record_review(tasks, &shown, &reach, true));
+        let reviewed = rig.op(&id);
+        let mut late = collect();
+        late.checks.passed += 1;
+        late.seal = late.seal().unwrap();
+        assert!(!late.save(tasks, &done, &reach));
+        assert_eq!(rig.op(&id), reviewed);
+        assert_eq!(Proof::read(&reviewed).unwrap().reviewed(&reviewed), Some(true));
         assert_eq!(git(tree, &["rev-parse", "HEAD"]), tip);
         assert_eq!(git(project, &["rev-parse", "HEAD"]), original);
         assert_eq!(std::fs::read(project.join("README.md")).unwrap(), b"local");

@@ -114,6 +114,10 @@ pub(super) struct Lease {
     pub frame: Option<String>,
     /// The app of the window, for the log (never its title).
     pub app: String,
+    pub bundle: Option<String>,
+    /// One replay at a time. Only saved steps resume, and only under this grant.
+    pub replaying: Option<u64>,
+    pub replay_from: usize,
     pub granted_ms: u64,
     pub expires_ms: u64,
     pub pause: Option<Pause>,
@@ -156,6 +160,7 @@ impl Lease {
 /// against a fresh build. What was typed is in it, and `Debug` does not show it.
 #[derive(Clone, Default)]
 pub(super) struct Recipe {
+    pub origin: Option<(String, Option<String>)>,
     pub steps: Vec<Step>,
     /// Too long to keep, or a step whose element has no name to find it by: it is not offered for a replay.
     pub broken: bool,

@@ -250,3 +250,20 @@ fn a_pause_and_an_end_say_who_it_was_that_asked() {
     rig.ask(&Rig::person(), json!({ "v": 1, "op": "stop", "lease": grant.lease }));
     assert_eq!(ended(&rig), [Ended::Agent, Ended::Stopped]);
 }
+
+#[test]
+fn the_platform_cannot_finish_resuming_after_the_lease_deadline() {
+    let rig = Rig::new();
+    let grant = rig.grant_for(THREAD, Authority::Do, 500);
+    assert!(rig.controller.signal(Signal::FocusLost));
+    let now = rig.now.clone();
+    rig.fake.after("resume", move || {
+        now.store(grant.expires_ms, std::sync::atomic::Ordering::SeqCst);
+    });
+    assert!(!rig.controller.signal(Signal::Resume));
+    assert_eq!(rig.controller.lease_of(THREAD), None);
+    assert_eq!(rig.fake.stops(), 1);
+    assert!(!rig.told().iter().any(|event| matches!(event, Event::Resumed { .. })));
+    let next = rig.grant(THREAD, Authority::Do);
+    assert_eq!(rig.look(THREAD, &next)["ok"], true);
+}

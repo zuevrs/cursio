@@ -51,7 +51,17 @@ pub fn way_of(assistants: &Snapshot, owner: &AssistantId, source: Option<&Source
 /// Whether `source` is a task that no binding of any assistant lists, and `owner` is an assistant that there is: a task that another assistant's binding lists is that one's, and is never taken for
 /// `owner`'s.
 fn is_unlisted_task_of(assistants: &Snapshot, owner: &AssistantId, source: &Source) -> bool {
-    source.task.as_deref().is_some_and(|task| assistants.get(owner).is_some() && owner_of_task(assistants, task).is_none())
+    let Some(task) = source.task.as_deref() else { return false };
+    if assistants.get(owner).is_none() || task.trim().is_empty() || source.thread.trim().is_empty() {
+        return false;
+    }
+    // An evicted task can still have a history row. It cannot borrow a
+    // conversation that is already bound, even to the same assistant.
+    !assistants.all().iter().flat_map(|one| &one.bindings).any(|binding| {
+        binding.tasks.iter().any(|given| given.id == task)
+            || binding.who.host == source.host && binding.who.agent == source.agent
+                && binding.conversation.as_deref() == Some(source.thread.as_str())
+    })
 }
 
 /// The binding of `owner` that has the conversation (or the task) of `source`, or the way that says why none does.
@@ -62,12 +72,22 @@ fn binding_of<'a>(assistants: &'a Snapshot, owner: &AssistantId, source: &Source
     if source.host != here {
         return Err(Way::Elsewhere { host: source.host.clone() });
     }
+    // A task id alone cannot authorize an arbitrary deep link. The
+    // executor records the native child session when the task starts.
+    if source.thread.trim().is_empty() {
+        return Err(Way::NotYours);
+    }
     let found = match &source.task {
-        Some(task) => owner_of_task(assistants, task),
+        Some(task) => owner_of_task(assistants, task).filter(|(_, binding)| {
+            binding.who.host == source.host && binding.who.agent == source.agent
+                && binding.tasks.iter().any(|given| given.id == *task
+                    && given.native.as_ref().is_none_or(|native| native == &source.thread))
+        }),
         None => owner_of_conversation(assistants, &source.host, &source.agent, &source.thread),
     };
     match found {
-        Some((assistant, binding)) if &assistant.id == owner => Ok(binding),
+        Some((assistant, binding)) if &assistant.id == owner
+            && super::scope::current_root(assistant, &binding.project) => Ok(binding),
         _ => Err(Way::NotYours),
     }
 }
@@ -83,7 +103,7 @@ fn opened(binding: &Binding, source: &Source) -> Way {
 }
 
 /// The assistant and the binding that have the conversation `conversation` of `agent` on the Computer `host`, one that ended too.
-fn owner_of_conversation<'a>(assistants: &'a Snapshot, host: &str, agent: &str, conversation: &str) -> Option<(&'a Assistant, &'a Binding)> {
+pub(super) fn owner_of_conversation<'a>(assistants: &'a Snapshot, host: &str, agent: &str, conversation: &str) -> Option<(&'a Assistant, &'a Binding)> {
     let mut claims = assistants.all().iter().flat_map(|one| {
         one.bindings.iter().filter(move |have| have.who.host == host && have.who.agent == agent
             && have.conversation.as_deref() == Some(conversation)).map(move |have| (one, have))
@@ -94,7 +114,12 @@ fn owner_of_conversation<'a>(assistants: &'a Snapshot, host: &str, agent: &str, 
 
 /// The assistant and the binding that the task `task` was given in, one that ended too.
 fn owner_of_task<'a>(assistants: &'a Snapshot, task: &str) -> Option<(&'a Assistant, &'a Binding)> {
-    assistants.all().iter().find_map(|one| one.bindings.iter().find(|have| have.tasks.iter().any(|given| given.id == task)).map(|have| (one, have)))
+    let mut claims = assistants.all().iter().flat_map(|one| {
+        one.bindings.iter().flat_map(move |have| have.tasks.iter()
+            .filter(move |given| given.id == task).map(move |_| (one, have)))
+    });
+    let first = claims.next()?;
+    claims.next().is_none().then_some(first)
 }
 
 // Keep the immutable turn separate from editable words and the display title.

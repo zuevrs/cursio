@@ -95,3 +95,51 @@ impl Speaker for Pc {
         self.reply.is_some() || self.system.audible()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::{Connection, http::ResponseError};
+    use super::super::super::destination::Destination;
+    use crate::voice::turns::{Call, ports::Quiet};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Duration;
+
+    fn pending(id: SpeechId, destination: Destination) -> (Pc, mpsc::Sender<Result<Vec<u8>, ResponseError>>, Arc<Mutex<Connection>>) {
+        let (send, receive) = mpsc::channel();
+        let socket = Arc::new(Mutex::new(Connection::default()));
+        let mut speaker = Pc::new(Box::new(Quiet::new(Duration::ZERO)));
+        speaker.reply = Some(Reply {
+            id, destination, began: None, receive, socket: socket.clone(),
+            until: Instant::now() + crate::testkit::slack_for(Duration::from_secs(3)), output: None,
+        });
+        (speaker, send, socket)
+    }
+
+    #[test]
+    fn switch_and_stop_discard_only_the_matching_recording_before_opening_output() {
+        let first = SpeechId::new(Call::next(), 1);
+        let next = SpeechId::new(Call::next(), 1);
+        let (mut call, old, socket) = pending(first, Destination::switched());
+        let (mut peer, other, independent) = pending(next, Destination::stable());
+        old.send(Ok(vec![2, 17, 3, 5])).unwrap();
+        assert_eq!(call.poll(), [(first, Spoke::Cut)]);
+        assert!(call.began().is_empty() && !call.busy() && !call.audible());
+        assert!(socket.lock().unwrap().stopped);
+        assert!(old.send(Ok(vec![1, 2])).is_err());
+        assert!(call.poll().is_empty());
+
+        peer.stop(first);
+        assert!(peer.busy() && !independent.lock().unwrap().stopped);
+        other.send(Ok(vec![9, 8])).unwrap();
+        peer.stop(next);
+        peer.stop(next);
+        assert!(independent.lock().unwrap().stopped);
+        assert!(!peer.busy() && peer.poll().is_empty());
+        assert!(other.send(Ok(vec![3, 4])).is_err());
+
+        call.speak(next, "Updated calculation", "en").unwrap();
+        call.stop(first);
+        assert_eq!(call.poll(), [(next, Spoke::Finished)]);
+    }
+}

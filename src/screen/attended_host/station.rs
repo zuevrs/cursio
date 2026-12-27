@@ -664,6 +664,37 @@ pub fn start() -> Option<Arc<Station>> {
 mod spoken_press;
 pub use spoken_press::voice_press;
 
+/// The realtime agent may hand off a request, never a program to run.
+/// Keep the original task and the original permission throughout the turn.
+pub(crate) fn window_handoff(thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>) -> Option<u8> {
+    let station = station_for_the_wait()?;
+    let selected = || {
+        let seen = station.seen.locked();
+        if seen.selected.as_deref() != Some(thread) { return None }
+        seen.threads.get(thread).filter(|facts| facts.a_person_is_at_it).cloned()
+    };
+    let known = selected()?;
+    let active = || {
+        station.task.locked().as_ref().filter(|task| task.thread == thread
+            && task.blocks.load(Ordering::SeqCst) == 0 && Arc::ptr_eq(&task.facts, &known))
+            .map(|task| (task.live.clone(), task.serial))
+    };
+    let (live, serial) = active()?;
+    let grant = live.controller().lease_facts(thread)?;
+    if grant.authority != crate::screen::attended::Authority::Do
+        || grant.paused || grant.scope != crate::screen::attended::Scope::Window
+        || crate::screen::attended_agent::mcp::mark_of(&grant.id) != mark { return None }
+    live.controller().follow_spoken_controls(thread, mark, words, cancelled.clone(), |args| {
+        if cancelled.load(Ordering::Acquire) || !selected().is_some_and(|facts| Arc::ptr_eq(&facts, &known))
+            || !active().is_some_and(|(_, current)| current == serial)
+            || !live.controller().lease_facts(thread).is_some_and(|now| now.id == grant.id && !now.paused) {
+            return closed();
+        }
+        live.call(thread, args)
+    })
+}
+
+
 #[cfg(test)]
 pub(in crate::screen::attended_host) mod tests;
 #[cfg(test)]

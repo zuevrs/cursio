@@ -186,3 +186,23 @@ fn every_refusal_has_words_that_say_what_is_the_matter() {
         assert!(words.len() > 10 && !words.contains('{') && !words.contains("Refused"), "{words}");
     }
 }
+
+#[test]
+fn replacing_a_folder_at_the_same_path_requires_a_new_binding() {
+    let root = project_folder("replacement-binding");
+    let (mut all, id) = world(&root);
+    let facts = Facts::default();
+    let who = with("claude", "");
+    let project = all.clear(&id, "", &root).unwrap().project;
+    let old = all.bind(&id, Part::Talks, &project, &who, 3).unwrap();
+    let resume = ask(&id, Part::Talks, &root, &who, Some(&old), &facts);
+    assert!(all.permit(&resume).is_ok());
+    std::fs::rename(&root, root.with_file_name("previous")).unwrap();
+    std::fs::create_dir(&root).unwrap();
+    assert!(matches!(all.permit(&resume), Err(Refused::Place(_))));
+    all.grant(&id, 1, boundary::grant("", &root, 4).unwrap(), 4).unwrap();
+    assert!(matches!(all.permit(&resume), Err(Refused::Binding(_))));
+    let fresh = all.bind(&id, Part::Talks, &project, &who, 5).unwrap();
+    assert_ne!(old, fresh);
+    assert!(all.permit(&ask(&id, Part::Talks, &root, &who, Some(&fresh), &facts)).is_ok());
+}
