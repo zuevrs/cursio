@@ -54,12 +54,8 @@ struct Held {
     lease: String,
 }
 
-struct Lent {
-    thread: String,
-    lease: String,
-    /// The app of the window, as the person's yes named it.
-    app: String,
-}
+mod binding;
+use binding::Lent;
 
 impl GuardPolicy {
     pub fn new(sight: Arc<dyn Sight>) -> Arc<GuardPolicy> {
@@ -124,7 +120,7 @@ impl GuardPolicy {
         let approved = request.get(attended::HOST_KEY).and_then(|host| host.get("approval")).is_some_and(Value::is_string);
         let mut inner = self.inner.locked();
         inner.cleared = None;
-        by_the_lease(request, &lease, &inner)?;
+        by_the_lease(request, &host.thread, &lease, &inner)?;
         let now = host.now_ms.max(inner.now);
         inner.now = now;
         let facts = self.facts(&inner, &host, &lease);
@@ -201,7 +197,7 @@ impl Inner {
     /// A lease was lent: which window it is, as the person's yes named it, is kept, and the guard is given the lease only when the lease itself is the right to work a window.
     /// A look is no right to work, and a display is only ever looked at, whatever else was said of the lease.
     fn lend(&mut self, facts: &LeaseFacts, app: &str, expires_ms: u64) {
-        self.lent = Some(Lent { thread: facts.thread.clone(), lease: facts.id.clone(), app: app.to_string() });
+        self.lent = Some(Lent::new(facts, app));
         if facts.authority == Authority::Do && facts.scope == Scope::Window {
             self.grant(facts, expires_ms);
         }
@@ -266,13 +262,13 @@ fn in_the_guards_words(request: &Value, host: &Host, lease: &LeaseFacts) -> Valu
 
 /// What the lease itself allows, held against the request before the guard is asked. The agent's words are claims and the lease is what the host knows: what it is for (a window or a
 /// display), whether it is held back, whether it is for looking or for work, and whether it is one that this policy was told of, which is how it knows the window's app.
-fn by_the_lease(request: &Value, lease: &LeaseFacts, inner: &Inner) -> Result<(), Response> {
+fn by_the_lease(request: &Value, thread: &str, lease: &LeaseFacts, inner: &Inner) -> Result<(), Response> {
     let Some(op) = request.get("op").and_then(Value::as_str).and_then(Op::parse) else { return Ok(()) };
     // Holding, stopping and going on are the lease's own business and the guard has its own rules for them.
     if !matches!(op, Op::Preview | Op::Show | Op::Act | Op::Replay) {
         return Ok(());
     }
-    if inner.lent.as_ref().is_none_or(|lent| lent.lease != lease.id) {
+    if inner.lent.as_ref().is_none_or(|lent| !lent.covers(thread, lease)) {
         return Err(Response::no(Code::NoLease, "the host has no record of that lease: ask the person to lend the window again"));
     }
     let claimed = match request.get("scope") {
@@ -312,7 +308,7 @@ fn lookup(target: Option<&Value>) -> Lookup {
         Risk::Delete => guard::Risk::Delete,
         Risk::Permission | Risk::Payment => guard::Risk::Permission,
     });
-    Lookup::One(guard::Target { risk: weight, protected: flag("secure", true), reachable: flag("enabled", true) })
+    Lookup::One(guard::Target { risk: weight, protected: flag("secure", true), reachable: flag("enabled", false) })
 }
 
 /// Apps whose windows hold what a person keeps secret: signing in, a password, a key. Nothing is pointed at or done in them, under a lease to look as under one to work. The system

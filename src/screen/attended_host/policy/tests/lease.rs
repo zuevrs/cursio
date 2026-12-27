@@ -221,3 +221,29 @@ fn the_policy_knows_which_window_a_look_was_lent_for_and_forgets_it_with_the_lea
     assert!(scene.policy.inner.locked().lent.is_none(), "what the person lent is gone with the lease");
     assert!(scene.policy.inner.locked().held.is_none());
 }
+
+#[test]
+fn changed_window_facts_and_unknown_availability_block_dispatch_until_a_fresh_lookup() {
+    let scene = scene(Fake::new("Editor"));
+    let grant = scene.lend(Authority::Do);
+    let frame = scene.frame(&grant);
+    for op in ["show", "act"] {
+        let request = written(op, &grant, &frame, "Save");
+        for change in [
+            (|lease: &mut LeaseFacts| lease.generation.push('x')) as fn(&mut LeaseFacts),
+            |lease| lease.window.push('x'),
+            |lease| lease.thread.push('x'),
+        ] {
+            let reply = asked_of_the_policy(&scene, request.clone(), Some(button("Save")), change);
+            assert!(refused_as(&reply, "no_lease"), "{reply}");
+        }
+        for state in [Value::Null, json!("true"), json!(false)] {
+            let mut target = button("Save");
+            target["enabled"] = state;
+            let reply = asked_of_the_policy(&scene, request.clone(), Some(target), |_| {});
+            assert_eq!(reply["ok"], false, "{reply}");
+        }
+        let reply = asked_of_the_policy(&scene, request, Some(button("Save")), |_| {});
+        assert_eq!(reply["ok"], true, "{reply}");
+    }
+}
