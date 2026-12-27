@@ -14,6 +14,14 @@ impl ChatView {
         self.composer.read(cx).value().is_empty() && self.files.is_empty() && self.edit_session.is_none()
     }
 
+    pub(super) fn recovery_pending(&self, cx: &App) -> bool {
+        let terminal = self.terminal.read(cx);
+        terminal.lost
+            || terminal.reconnecting
+            || self.send_owner_pending(cx)
+            || terminal.chat().is_none_or(|log| log.asked().is_some() || log.waking || log.login)
+    }
+
     /// The Up arrow in an empty field, when the book of the pane has a message that the line lost: the one that was lost first comes back into the field with its chips, and its files are
     /// attached again as a person attaches them (`put_words_in_field`, which `Put in field` and `Edit` come back through too: a file that is gone is said so, in the words that attaching
     /// always has, and the words come back without it). Nothing is sent. The book lets go of the message once the field holds it: a file whose folder does not answer turns the press away
@@ -24,18 +32,19 @@ impl ChatView {
         if !self.field_is_free(cx) || !self.terminal.read(cx).has_lost_send() {
             return false;
         }
-        let Some(sent) = self.terminal.read(cx).sends().first_lost().cloned() else { return false };
-        // A reused pane may still hold the previous account's or child's attempt.
+        if self.recovery_pending(cx) {
+            return true;
+        }
+        self.sends_look(cx);
+        // Select by the same scope and order as the visible card. A lost
+        // attempt from another conversation must not block this one.
         let now = self.who_now(cx);
-        if sent.trace.who.moved_to(&now).is_some() {
+        let Some(id) = self.terminal.read(cx).sends().offered(&now).first()
+            .filter(|sent| sent.trace.origin.is_in_the_arrow())
+            .map(|sent| sent.trace.id.clone()) else {
             return true;
-        }
-        if !self.put_words_in_field(&sent.words, &sent.chips, &sent.files, window, cx) {
-            return true;
-        }
-        // The message is no longer the book's: its file must not offer it again in the next window.
-        self.terminal.update(cx, |terminal, _| terminal.take_lost_send());
-        self.sends_save_now(cx);
+        };
+        self.unsent_put_back(&id, window, cx);
         cx.notify();
         true
     }

@@ -193,7 +193,7 @@ impl ChatView {
     pub(super) fn can_flush_held(&self, cx: &App) -> bool {
         let terminal = self.terminal.read(cx);
         self.held_destination_ready(cx) && !self.words_wait() && !terminal.pointer_waits && !terminal.picks_wait
-            && terminal.chat().is_some_and(|log| !log.asleep)
+            && terminal.chat().is_some_and(|log| !log.asleep && log.asked().is_none())
     }
 
     /// Whether the agent is up and what waited here can go: told to the engine in order, each one once. One that cannot be told (the link to the

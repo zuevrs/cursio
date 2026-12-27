@@ -31,6 +31,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reordered_rows_restore_local_chips_without_changing_the_waiting_tail() {
+        use super::super::held::Held;
+        let mut rows: Vec<_> = ["ζ", "fern", "雪"].into_iter().map(|name| Held {
+            words: format!("{name} {}", inline_media::label(1)),
+            files: vec![name.to_string()],
+            owner: Default::default(),
+        }).collect();
+        rows.swap(0, 1);
+        let waiting = rows.pop().unwrap();
+        let reply = "π🥝";
+        let selected = "π".len()..reply.len();
+        let (draft, places, selection) = append(reply.into(), selected, rows.iter().map(|row| (row.words.as_str(), row.files.as_slice())));
+        assert_eq!(&draft[selection], "🥝");
+        let said = inline_media::said(&draft, &places, &[rows[1].files[0].clone(), rows[0].files[0].clone()]);
+        assert_eq!(said.files, [rows[0].files[0].clone(), rows[1].files[0].clone()]);
+        assert_eq!(said.placed, rows.len());
+        assert!(!said.files.contains(&waiting.files[0]));
+    }
+
+    #[test]
     fn separate_numbering_survives_a_selected_reply_and_a_second_drop() {
         let reply = "β🌱\r\n";
         let selected = "β".len().."β🌱".len();

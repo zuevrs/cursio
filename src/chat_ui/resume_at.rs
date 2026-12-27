@@ -91,7 +91,10 @@ impl ChatView {
         let terminal = self.terminal.read(cx);
         let log = terminal.chat()?;
         let stop = limit_resume::stop_of(log).filter(|stop| row.is_none_or(|row| stop.row == row))?;
-        let said = Said { stops: self.stops_pressed(), drafting: !self.draft(cx).trim().is_empty() };
+        let said = Said {
+            stops: self.stops_pressed(),
+            drafting: !self.composer.read(cx).value().is_empty() || self.has_draft(cx) || self.editing.is_some() || self.edit_session.is_some(),
+        };
         let line = match ask(&stop.thread, stop.row, said) {
             ResumeState::Unavailable => return None,
             ResumeState::Armed(at) => Line::Armed { at: limit_resume::clock_of(at) },

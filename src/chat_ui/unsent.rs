@@ -333,7 +333,7 @@ impl ChatView {
     }
 
     /// The rows are counted against the open messages of this Thread, when they are to be read and something moved since the last look.
-    fn sends_look(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn sends_look(&mut self, cx: &mut Context<Self>) {
         if self.send_owner_pending(cx) {
             return;
         }
@@ -421,7 +421,7 @@ impl ChatView {
     /// The card over the field: the first message that the agent may not have, with the ways to deal with it. Nothing where a question stands, or nothing is offered.
     pub(super) fn unsent_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         forget_named("chat-unsent");
-        if asking || !self.terminal.read(cx).sends().is_offering() || self.send_owner_pending(cx) {
+        if asking || !self.terminal.read(cx).sends().is_offering() || self.recovery_pending(cx) {
             return None;
         }
         let now = self.who_now(cx);
@@ -458,7 +458,7 @@ impl ChatView {
 
     /// `Dismiss`: the message is let go of.
     pub(super) fn unsent_dismiss(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.send_owner_pending(cx) {
+        if self.recovery_pending(cx) {
             return;
         }
         let now = self.who_now(cx);
@@ -476,7 +476,7 @@ impl ChatView {
     /// let go of once the field has the message: where a file's folder does not answer, or the files of the field leave no room for the message's, the field is not touched and the card stays, to be pressed
     /// again when the folder is back or room is made.
     pub(super) fn unsent_put_back(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.send_owner_pending(cx) {
+        if self.recovery_pending(cx) {
             return;
         }
         let now = self.who_now(cx);
@@ -599,7 +599,7 @@ impl ChatView {
     /// `Send again`: the same words, chips and files go to the agent as a message of the person's, once. Every check is made again here, at the press: the Thread may have become another since the card
     /// was drawn. The new attempt is written down before the line is asked and takes the place of the old record only when the line took it; a line that refuses leaves the record where it was.
     pub(super) fn unsent_say_again(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.retry_link_ready(true, cx) {
+        if self.recovery_pending(cx) || !self.retry_link_ready(true, cx) {
             cx.notify();
             return;
         }

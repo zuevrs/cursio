@@ -298,7 +298,7 @@ impl Sends {
 
     /// The messages that the person is offered something for in the Thread that is `now`, oldest first.
     pub(crate) fn offered(&self, now: &Who) -> Vec<&Sent> {
-        let mut offered: Vec<&Sent> = self.kept.iter().filter(|sent| sent.is_offered() && sent.is_of(now)).collect();
+        let mut offered: Vec<&Sent> = self.kept.iter().filter(|sent| sent.is_offered() && sent.is_of(now) && (sent.trace.who.account.is_empty() || sent.trace.who.account == now.account)).collect();
         offered.sort_by_key(|sent| sent.order());
         offered
     }

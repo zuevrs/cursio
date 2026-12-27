@@ -58,9 +58,18 @@ impl ChatView {
     /// message (the press without one is the band's button), and a line of the window's own commands is not words for an agent that is not there to run them: it stays in the field, and the
     /// foot line says why it was not sent and what to do (`NOT_SENT_COMMAND`).
     pub(super) fn resume_with_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The words keep the indent of their first line, as those told to an agent that is up do (`with_indent`).
-        let text = super::view_draft::with_indent(self.composer.read(cx).value().as_ref());
-        let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        // A held row stores paths alone. Keep reviewed files and unfinished
+        // edits in the composer until their original checks can run.
+        if self.handover_check.is_some()
+            || self.edit_session.is_some()
+            || self.terminal.read(cx).chat().is_some_and(|log| log.asked().is_some())
+        {
+            return;
+        }
+        let raw = self.composer.read(cx).value().to_string();
+        let said = self.said_now(&raw, cx);
+        let text = super::view_draft::with_indent(&said.text);
+        let files = said.files;
         // What a mention names is still being read: the message waits for it, as it is not to go without what it names.
         if (text.is_empty() && files.is_empty()) || !self.mentions.reading.is_empty() {
             return;
@@ -74,10 +83,11 @@ impl ChatView {
             return;
         }
         let session = self.terminal.read(cx).session().map(str::to_string);
-        self.hold(text.clone(), files.clone(), cx);
+        self.hold(text, files, cx);
+        let attached: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         self.files.clear();
         self.path_offers.clear();
-        self.recall.push(&text, &files);
+        self.recall.push(&super::view_draft::with_indent(&raw), &attached);
         self.clear_field(window, cx);
         cx.emit(ChatEvent::ResumeThread(session));
         cx.notify();
@@ -111,4 +121,34 @@ mod tests {
         assert_eq!(resume_words(false, Class::Wide), RESUME_FIELD);
         assert_eq!(resume_words(true, Class::Wide), TRY_AGAIN_FIELD);
     }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+#[gpui_kit::test]
+fn an_open_question_keeps_the_draft_and_pauses_the_waiting_suffix(cx: &mut gpui_kit::TestAppContext) {
+    use crate::chat::{AskKind, Event, Shape};
+    use gpui_kit::test::TestWindowExt as _;
+    let (_guard, handle, terminal, view) = super::window_tests::chat_window(cx, true, Vec::new());
+    let pending = Event::Ask {
+        id: 41,
+        what: AskKind::Permission,
+        title: String::from("Inspect changes"),
+        details: Vec::new(),
+        offers: vec!["Allow".into(), "Decline".into()],
+        shape: Shape::default(),
+    };
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Started, pending], cx));
+        view.update(cx, |view, cx| {
+            view.hold("earlier".into(), Vec::new(), cx);
+            view.composer.update(cx, |field, cx| field.set_value("later", window, cx));
+            assert!(view.recovery_pending(cx));
+            assert!(!view.can_flush_held(cx));
+            view.resume_with_message(window, cx);
+            assert_eq!(view.draft(cx), "later");
+            assert_eq!(view.held_words(), ["earlier"]);
+            assert!(view.terminal.read(cx).chat().unwrap().asked().is_some());
+        });
+    })
+    .unwrap();
 }
