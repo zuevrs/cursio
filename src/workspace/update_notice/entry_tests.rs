@@ -313,3 +313,24 @@ fn a_failed_refresh_leaves_the_mark_in_the_foot_with_its_four_and_the_next_answe
     let names = cx.update(|cx| workspace.read(cx).update.card.iter().map(|row| row.name.clone()).collect::<Vec<_>>());
     assert_eq!(names, ["Claude Code"], "and only that one");
 }
+
+#[gpui_kit::test]
+fn a_refresh_between_render_and_press_cannot_redirect_an_offer(cx: &mut TestAppContext) {
+    let mut offers = three();
+    let (_guard, handle, workspace, _) = open(cx, 1200.0, "press-refresh", record("", offers.clone()), true);
+    click(cx, handle, "", "update-mark");
+    let expected = cx.update(|cx| workspace.read(cx).update_rows().last().unwrap().clone());
+    let target = |cx: &mut TestAppContext| cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.update_target(&expected, super::Tail::Button, None)
+    });
+    let old = target(cx).unwrap();
+    let key = expected.action.agent().unwrap();
+    offers.retain(|look| look.key == key);
+    learn(cx, &workspace, record("", offers.clone()));
+    assert_ne!(target(cx).unwrap(), old);
+    let [offer] = offers.as_mut_slice() else { unreachable!() };
+    offer.newest = "8.3.5".into();
+    learn(cx, &workspace, record("", offers));
+    assert_eq!(target(cx), None);
+}

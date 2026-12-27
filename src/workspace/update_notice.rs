@@ -33,6 +33,8 @@
 //! it, and comes when it is gone, and the list is put away, so that nothing of the notice shows beside a sheet, dimmed and cut in half. The
 //! Settings are no such sheet: they are a window of their own, and the notice of this one stands where it was. The mark is the bar's, and stays.
 
+mod press;
+
 use super::*;
 use crate::agent_update_run as run;
 use crate::controls::card_kit;
@@ -95,20 +97,7 @@ fn buttons_of(labelled: impl Iterator<Item = bool>, tails: &[Tail]) -> usize {
     labelled.zip(tails).filter(|(labelled, tail)| *labelled || **tail == Tail::Terminal).count()
 }
 
-/// What stands at the right end of an agent's row in the list, as its update stands: the button itself, or the word that says how it goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tail {
-    /// Nothing is going on: the row's button (or nothing, where its card knows no line).
-    Button,
-    /// The line runs: a spinner and `Updating`.
-    Going,
-    /// `Update all` has not come to this row yet: `Waiting`.
-    Waiting,
-    /// The update took: a tick, and the row says what it is on now.
-    Done,
-    /// The update failed or needs the person: `Open in Terminal`.
-    Terminal,
-}
+use press::Tail;
 
 /// What stands where a button stood while what it began goes on: a quiet spinner (a still dot where nothing moves) and `Updating`, in the button's own size and room, so that the row does
 /// not move when the button goes and comes back.
@@ -1065,7 +1054,7 @@ impl Workspace {
         let mut strip = div().id("side-agent-updates").flex().flex_1().min_w_0().overflow_x_scroll();
         for row in rows {
             let Some(key) = row.action.agent() else { continue };
-            let tail = self.sidebar_agent_tail(row, key);
+            let tail = self.update_tail(row);
             let (icon, ink, action) = match tail {
                 Tail::Going => (assets::CALENDAR_CLOCK, theme.text, tr!("Updating")),
                 Tail::Waiting => (assets::CALENDAR_CLOCK, theme.text_dim, tr!("Waiting")),
@@ -1093,7 +1082,7 @@ impl Workspace {
             let button = controls::lit_on(button, ElementId::from(id), false, Form::Tile.corner(), Tone::Ground, &theme, window, cx)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    this.sidebar_agent_press(&expected, window, cx);
+                    this.sidebar_agent_press(&expected, tail, window, cx);
                 }));
             strip = strip.child(probe::named(button, move || format!("side-agent-update-{key}")));
         }
@@ -1108,22 +1097,10 @@ impl Workspace {
         ).into_any_element())
     }
 
-    fn sidebar_agent_tail(&self, row: &Newer, key: &str) -> Tail {
-        if let Some(follow) = self.update.follows.iter().find(|follow| follow.key == key) {
-            return match &follow.stage {
-                update_check::follow::Stage::Over(update_check::follow::Ending::Took { .. }) => Tail::Done,
-                update_check::follow::Stage::Over(_) => Tail::Terminal,
-                update_check::follow::Stage::Typed => Tail::Waiting,
-                _ => Tail::Going,
-            };
-        }
-        self.update_tail(row)
-    }
-
-    fn sidebar_agent_press(&mut self, expected: &Newer, window: &mut Window, cx: &mut Context<Self>) {
+    fn sidebar_agent_press(&mut self, expected: &Newer, shown: Tail, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = expected.action.agent() else { return };
-        let Some(at) = self.update_rows().iter().position(|row| row == expected) else { return };
-        match self.sidebar_agent_tail(expected, key) {
+        let Some(at) = press::resolve(self.update_rows(), expected, shown, |row| self.update_tail(row)) else { return };
+        match shown {
             Tail::Terminal if !self.agent_update_waits(key) => self.update_terminal_press(at, window, cx),
             Tail::Button if self.agent_update_button(key) && matches!(expected.action, Action::RunLine { .. }) => {
                 self.update_press(at, window, cx);
@@ -1357,9 +1334,33 @@ impl Workspace {
         self.update_all(cx);
     }
 
+    fn update_batch_rows(&self, cx: &Context<Self>) -> Vec<Newer> {
+        self.update_rows().iter().filter(|row| {
+            let Action::RunLine { key, .. } = row.action else { return false };
+            self.update_tail(row) == Tail::Button && self.agent_update_button(key)
+                && !self.agent_update_opens_a_tab(key) && !self.agent_update_elsewhere(key, cx)
+        }).cloned().collect()
+    }
+
+    fn update_card_target(&self, expected: &Newer, choice: Option<super::update_window::Choice>, cx: &gpui_kit::App) -> Option<usize> {
+        if self.update_card_now(cx)?.as_slice() != std::slice::from_ref(expected) {
+            return None;
+        }
+        self.update_target(expected, Tail::Button, choice)
+    }
+
+    fn update_target(&self, expected: &Newer, tail: Tail, choice: Option<super::update_window::Choice>) -> Option<usize> {
+        press::resolve(self.update_rows(), expected, (tail, choice), |row| (self.update_tail(row), self.update_choice(row)))
+    }
+
     /// What stands at the right end of the row of an agent, as its update stands (`Tail`): the app's row, and the row of an update that nothing runs for, have their button.
     fn update_tail(&self, row: &Newer) -> Tail {
         let Some(key) = row.action.agent() else { return Tail::Button };
+        if let Some(follow) = self.update.follows.iter().find(|follow| follow.key == key) {
+            if let Some(tail) = press::follow_tail(&follow.stage) {
+                return tail;
+            }
+        }
         match self.update.runs.iter().find(|run| run.key == key).map(|run| &run.state) {
             Some(run::State::Running) => Tail::Going,
             Some(run::State::Done { .. }) => Tail::Done,
@@ -1515,20 +1516,18 @@ impl Workspace {
                 })
                 .collect();
             // `Update all`: from two agents that have an update line to run (Cursio's own row has its button in its row and is not one of them).
-            let runnable = rows
-                .iter()
-                .zip(&tails)
-                .filter(|(row, tail)| **tail == Tail::Button && matches!(row.action, Action::RunLine { .. }) && self.agent_update_button(row.action.key()))
-                .count();
+            let runnable = self.update_batch_rows(cx);
             // ONE filled action in the whole list (his A949e): `Update all` where two agents are to be updated, else the one button that there is. The buttons of the rows are quiet words: a list that
             // has the same act in every row offers it once above them.
             let going = self.update.batch.is_some() || self.update.runs.iter().any(|run| run.state.is_running());
-            let filled = filled_act(runnable, buttons_of(labels.iter().map(Option::is_some), &tails), going);
+            let filled = filled_act(runnable.len(), buttons_of(labels.iter().map(Option::is_some), &tails), going);
             let all = (filled == Filled::All).then(|| {
                 probe::named(
-                    card_kit::row_button("update-list-all", tr!("Update all"), widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    card_kit::row_button("update-list-all", tr!("Update all"), widgets::Kind::Primary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        this.update_all(cx);
+                        if this.update.list && this.update_batch_rows(cx) == runnable {
+                            this.update_all(cx);
+                        }
                     })),
                     || "update-list-all".to_string(),
                 )
@@ -1595,13 +1594,17 @@ impl Workspace {
                 let key = row.action.key();
                 // The act of a row is a quiet word (a ghost, a box only when it is pointed at), unless the row's is the one thing that the list is for. While its update goes, or
                 // when it has come to an end, the word of that stands in its place (`Tail`): the row keeps its height and its words stay where they were.
+                let expected = row.clone();
+                let choice = self.update_choice(row);
                 let press: Option<gpui_kit::AnyElement> = match tails[at] {
                     Tail::Button => labels[at].map(|label| {
                         let kind = if filled == Filled::Lone { widgets::Kind::Primary } else { widgets::Kind::Quiet };
                         probe::named(
-                            card_kit::row_button(("update-list-update", at), label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            card_kit::row_button(SharedString::from(format!("update-list-update-{key}")), label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
-                                this.update_press(at, window, cx);
+                                if this.update.list && let Some(index) = this.update_target(&expected, Tail::Button, choice) {
+                                    this.update_press(index, window, cx);
+                                }
                             })),
                             move || format!("update-list-update-{key}"),
                         )
@@ -1612,10 +1615,12 @@ impl Workspace {
                     Tail::Done => Some(probe::named(div().flex_none().child(glyph(assets::CHECK, controls::ICON, theme.ok)), move || format!("update-list-done-{key}")).into_any_element()),
                     Tail::Terminal => Some(
                         probe::named(
-                            card_kit::row_button(("update-list-terminal", at), tr!("Open in Terminal"), widgets::Kind::Quiet, theme).on_click(cx.listener(
+                            card_kit::row_button(SharedString::from(format!("update-list-terminal-{key}")), tr!("Open in Terminal"), widgets::Kind::Quiet, theme).on_click(cx.listener(
                                 move |this, _: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
-                                    this.update_terminal_press(at, window, cx);
+                                    if this.update.list && let Some(index) = this.update_target(&expected, Tail::Terminal, choice) {
+                                        this.update_terminal_press(index, window, cx);
+                                    }
                                 },
                             )),
                             move || format!("update-list-terminal-{key}"),
@@ -1714,9 +1719,10 @@ impl Workspace {
         let card = self.update_card_now(cx)?;
         // The card is drawn for the first time now: what it speaks of is kept as shown once the frame is done.
         if card.iter().any(|row| !shown_before(&self.update.record, row)) {
-            cx.defer_in(window, |this, _, _| {
-                let card = this.update.card.clone();
-                this.update.mark_shown(&card);
+            let shown = card.clone();
+            cx.defer_in(window, move |this, _, _| {
+                let visible: Vec<_> = shown.into_iter().filter(|row| this.update_rows().contains(row)).collect();
+                this.update.mark_shown(&visible);
             });
         }
         // The card of the update from the window asks as far as that has got (`update_window.rs`): `Update`, nothing while a step goes on, `Restart to update`, or the two buttons that ask
@@ -1733,11 +1739,14 @@ impl Workspace {
         let restart = matches!(choice, Some(super::update_window::Choice::Restart | super::update_window::Choice::Anyway));
         let waiting = restart && self.update.when_idle.is_some();
         let agents = if restart { self.update_agents_busy(cx) } else { super::update_window::Busy::default() };
+        let idle_offer = card.first().cloned();
         let idle_button = (restart && !waiting && (!agents.idle() || self.update_held(cx).any())).then(|| {
             probe::named(
-                widgets::button("update-card-idle", tr!("Update when idle"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                widgets::button("update-card-idle", tr!("Update when idle"), widgets::Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
-                    this.update_restart_when_idle(cx);
+                    if let Some(expected) = &idle_offer && this.update_card_target(expected, choice, cx).is_some() {
+                        this.update_restart_when_idle(cx);
+                    }
                 })),
                 || "update-card-idle".to_string(),
             )
@@ -1761,22 +1770,27 @@ impl Workspace {
         };
         // One thing has its own button (an agent whose card has no line has none), several have `Review`, which opens the list. It is the one filled action of the card (his A949e): `Later`
         // is a quiet word beside it.
-        let rows = self.update_rows();
         let second = match card.as_slice() {
-            [_] if choice == Some(super::update_window::Choice::EndPanes) => Some(probe::named(
-                widgets::button("update-card-update", tr!("Update and end the panes"), widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.update_inside_leave(true, cx);
-                })),
-                || "update-card-update".to_string(),
-            )),
+            [one] if choice == Some(super::update_window::Choice::EndPanes) => {
+                let expected = one.clone();
+                let end = widgets::button("update-card-update", tr!("Update and end the panes"), widgets::Kind::Primary, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        if this.update_card_target(&expected, choice, cx).is_some() {
+                            this.update_inside_leave(true, cx);
+                        }
+                    }));
+                Some(probe::named(end, || "update-card-update".to_string()))
+            }
             [one] => choice.map_or_else(|| one.action.label(), |choice| choice.label()).map(|label| {
-                let at = rows.iter().position(|row| row == one).unwrap_or(0);
+                let expected = one.clone();
                 probe::named(
                     widgets::button("update-card-update", label, widgets::Kind::Primary, theme).on_click(cx.listener(
                         move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
-                            this.update_press(at, window, cx);
+                            if let Some(at) = this.update_card_target(&expected, choice, cx) {
+                                this.update_press(at, window, cx);
+                            }
                         },
                     )),
                     || "update-card-update".to_string(),
