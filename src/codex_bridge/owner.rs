@@ -52,8 +52,10 @@ pub(crate) fn confirmed_thread(socket: &Path, profile: Option<&Path>) -> Option<
 }
 
 /// Ask only this private connection to consult its own Cursio catalog. No reply is evidence of access.
-pub(crate) fn refresh_catalog(socket: &Path, profile: Option<&Path>, expected: &ConfirmedThread) {
-    let _ = exchange(socket, profile, Some(expected));
+pub(crate) fn refresh_catalog(socket: &Path, profile: Option<&Path>, expected: &ConfirmedThread) -> bool {
+    exchange(socket, profile, Some(expected)).is_some_and(|reply| {
+        reply.thread_id == expected.thread_id && reply.generation == expected.generation
+    })
 }
 
 fn exchange(socket: &Path, profile: Option<&Path>, refresh: Option<&ConfirmedThread>) -> Option<ConfirmedThread> {

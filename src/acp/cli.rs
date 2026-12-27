@@ -906,6 +906,16 @@ pub(super) struct Built {
     launch: Launch,
 }
 
+/// Use the server's parser: the default grant and an explicit Panes group
+/// can both carry a changing assistant catalog. This never grants a tool.
+pub(super) fn assistant_catalog(args: &[String]) -> bool {
+    args.split_first().is_some_and(|(program, flags)| {
+        program == "mcp" && crate::mcp::Options::parse(flags).is_ok_and(|options| {
+            !options.read_only && options.groups.contains(&crate::mcp::Group::Panes)
+        })
+    })
+}
+
 /// How the agent of `start` is run, and nothing is run: what `start_agent_logged` spawns, and what the holder of a warm adapter spawns as well, so that the two
 /// are the same program in the same folder with the same environment where Cursio decides it. What the process inherits from the one that starts it is not made here.
 pub(super) fn agent_command(start: &Start) -> Built {
@@ -952,9 +962,10 @@ pub(super) fn agent_command(start: &Start) -> Built {
         cmd.env(var, &dir);
         dir
     });
-    if let Some((tools_word, mcp_args)) = tools::last_thread_tools_env() {
-        cmd.env("CURSIO_TOOLS", &tools_word);
-        cmd.env("CURSIO_MCP_ARGS", &mcp_args);
+    let tools_env = tools::last_thread_tools_env();
+    if let Some((tools_word, mcp_args)) = &tools_env {
+        cmd.env("CURSIO_TOOLS", tools_word);
+        cmd.env("CURSIO_MCP_ARGS", mcp_args);
         if std::env::var_os("CURSIO_BIN").is_none()
             && let Ok(exe) = std::env::current_exe()
         {
@@ -966,7 +977,7 @@ pub(super) fn agent_command(start: &Start) -> Built {
             crate::plugins::refresh_if_old(crate::plugins::Which::Pi);
         }
         // The start of pi's own protocol is told that the Thread has an address to put the tool that asks the person at: the extension that was just brought up to date registers the tool only then.
-        if let Some((name, value)) = crate::vendors::pi_rpc::asks_env(command, &tools_word) {
+        if let Some((name, value)) = crate::vendors::pi_rpc::asks_env(command, tools_word) {
             cmd.env(name, value);
         }
     }
@@ -981,7 +992,13 @@ pub(super) fn agent_command(start: &Start) -> Built {
             // The person's `codex` goes by its whole way, found here before the adapter's folder is put first in the PATH below: a bare `codex` is looked up there by the relay, and the
             // adapter's own script of that name is what it finds (a lean install has no program under it: `Missing optional dependency @openai/codex-darwin-arm64`).
             cmd.env("CURSIO_CODEX", crate::codex_bridge::codex_program_in(&crate::agents::search_dirs())).env("CODEX_PATH", exe);
-            if crate::screen::attended_agent::capabilities::offered_here(crate::vendors::VendorId::Codex) && !own("CURSIO_CODEX_SOCK") {
+            let dynamic = tools_env.as_ref().is_some_and(|(_, args)| {
+                let words: Vec<_> = args.split_whitespace().map(String::from).collect();
+                assistant_catalog(&words)
+            });
+            if !own("CURSIO_CODEX_SOCK")
+                && (dynamic || crate::screen::attended_agent::capabilities::offered_here(crate::vendors::VendorId::Codex))
+            {
                 crate::codex_bridge::catalog_config(&mut cmd, own);
             }
         }
@@ -2626,6 +2643,18 @@ mod tests {
         }
         for program in ["nodejs", "my-npx", "npx-run.cmd", "npm.sh", "npm-check"] {
             assert!(agent_env(program, |_| false).is_empty(), "{program} is another program");
+        }
+    }
+
+    #[test]
+    fn catalog_tracking_uses_effective_grants() {
+        for (scope, allowed) in [
+            ("mcp", true), ("mcp --panes", true), ("mcp --all", true),
+            ("mcp --browser --panes", true), ("mcp --panes --read-only", false),
+            ("mcp --browser", false), ("mcp --unknown", false), ("", false),
+        ] {
+            let args: Vec<_> = scope.split_whitespace().map(String::from).collect();
+            assert_eq!(assistant_catalog(&args), allowed);
         }
     }
 

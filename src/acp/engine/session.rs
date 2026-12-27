@@ -941,11 +941,16 @@ impl Engine {
         out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
     }
 
+    fn assistant_home(&self) -> bool {
+        self.opts.cwd.to_str().and_then(crate::assistants::store::owner_of_home).is_some()
+    }
+
     // A replacement session would be an ordinary Thread with the assistant's draft but without its binding.
     // Consult the local store only on the fallback path. A deliberate new conversation still goes through the window.
     fn returning_to_assistant(&self) -> bool {
-        let Some(id) = self.opts.resume.as_deref() else { return false };
-        if self.opts.cwd.to_str().and_then(crate::assistants::store::owner_of_home).is_some() {
+        let requested = if self.waking { self.session.as_deref() } else { self.opts.resume.as_deref() };
+        let Some(id) = requested else { return false };
+        if self.assistant_home() {
             return true;
         }
         let project = crate::assistants::id::ProjectId::of("", &self.opts.cwd);
@@ -1417,6 +1422,30 @@ impl Engine {
         if let Some(words) = super::door::settings_refusal(&failure) {
             return self.fatal_offering(words, None, false, out);
         }
+        // A session that another program holds is let go of in a moment when that program is on its way out: it was in
+        // this pane a moment ago (the agent was switched to its other form), or it is being quit. It is asked for
+        // again a few times before it is said that there is none.
+        if (self.opts.resume.is_some() || self.opts.fork.is_some() || self.waking) && held_by_another(&failure) && self.retries < HELD_RETRIES {
+            self.retries += 1;
+            self.retry_at = Some(self.now + HELD_RETRY_AFTER);
+            if self.retries == 1 {
+                let words = "waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}";
+                let shown = self.look.dim(words);
+                self.note(out, &shown);
+                // A window shows it too: what it would have is a chat that is starting, and nothing to say why while it asks again.
+                self.window(out, chat::Event::Note { text: words.to_string(), bad: false });
+            }
+            return;
+        }
+        // A failed Codex open does not establish that MCP is unsupported. Retrying
+        // without the local server can leave a bound assistant permanently tool-less.
+        if !failure.wants_signing_in()
+            && self.vendor().is_some_and(|vendor| vendor.id == crate::vendors::VendorId::Codex)
+            && self.opts.mcp_servers.iter().any(|server| server.name == crate::mcp_setup::NAME && crate::acp::cli::assistant_catalog(&server.args))
+            && (self.assistant_home() || self.returning_to_assistant())
+        {
+            return self.fatal_offering(Self::no_session_after(&failure.said()), None, false, out);
+        }
         // An agent that has no tools to give (pi-acp says so) is asked again without them, once: the chat is the same, and it is
         // said, quietly, that it has none. What fails again is a failure like any other. A window is told when the session
         // is up (`session_ready`): a chat takes back what it was told while it started.
@@ -1458,21 +1487,6 @@ impl Engine {
             }
             self.opts.mcp_servers = kept;
             return self.new_session(out);
-        }
-        // A session that another program holds is let go of in a moment when that program is on its way out: it was in
-        // this pane a moment ago (the agent was switched to its other form), or it is being quit. It is asked for
-        // again a few times before it is said that there is none.
-        if (self.opts.resume.is_some() || self.opts.fork.is_some() || self.waking) && held_by_another(&failure) && self.retries < HELD_RETRIES {
-            self.retries += 1;
-            self.retry_at = Some(self.now + HELD_RETRY_AFTER);
-            if self.retries == 1 {
-                let words = "waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}";
-                let shown = self.look.dim(words);
-                self.note(out, &shown);
-                // A window shows it too: what it would have is a chat that is starting, and nothing to say why while it asks again.
-                self.window(out, chat::Event::Note { text: words.to_string(), bad: false });
-            }
-            return;
         }
         // A return to a session of which the window holds every row (`rows_held`) that the agent would not open is no end of the Thread: a new session is begun in its place, and nothing is said here. The window
         // knows it from the session that it is told it has (`Event::Hello` names another than the one that it asked for), and says so in its own words, and tells the new session all that was said.

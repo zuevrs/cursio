@@ -22,6 +22,8 @@
 use super::*;
 use crate::vendors::{ToolsDoor, VendorSpec};
 
+mod catalog;
+
 /// What the engine knows of the way its tools are given, and the door itself.
 #[derive(Default)]
 pub(super) struct Doorway {
@@ -221,21 +223,11 @@ impl Engine {
             return;
         }
         let changed = self.doorway.door.as_ref().is_some_and(crate::mcp_http::Door::take_notice);
-        let attempts = if changed {
-            0
-        } else if let Some((due, attempts)) = self.doorway.catalog_retry && self.now >= due {
-            attempts
-        } else {
-            return;
-        };
-        // Never cache the owner or a socket. The relay checks the generation again at dispatch.
-        if let Some(owner) = self.codex_thread_for(self.runs, profile, || crate::codex_bridge::confirmed_thread(socket, profile)) {
-            self.doorway.catalog_retry = None;
-            crate::codex_bridge::refresh_catalog(socket, profile, &owner);
-        } else {
-            // A shared relay never confirms. Bound private socket probes even if it stays unavailable.
-            self.doorway.catalog_retry = (attempts < 4).then(|| (self.now + Duration::from_secs(1 << attempts), attempts + 1));
-        }
+        // The relay can reject even a confirmed owner between the two socket exchanges.
+        self.doorway.catalog_retry = catalog::refresh(self.doorway.catalog_retry, self.now, changed, || {
+            self.codex_thread_for(self.runs, profile, || crate::codex_bridge::confirmed_thread(socket, profile))
+                .is_some_and(|owner| crate::codex_bridge::refresh_catalog(socket, profile, &owner))
+        });
     }
 
     /// The tool of a lent window for this Thread's address, where the person may lend a window to its agent here (`attended_agent::capabilities::offered_here`: Codex, on a Mac). It is listed only while a
@@ -524,6 +516,35 @@ mod tests {
         assert_eq!(servers.as_array().map(Vec::len), Some(1), "{servers}");
         assert_eq!(servers[0]["name"], "cursio", "{servers}");
         assert!(alone.doorway_is_open());
+    }
+
+    #[test]
+    fn codex_assistant_open_failure_cannot_strip_servers_or_replace_history() {
+        for resume in [None, Some("saved-a"), Some("saved-b")] {
+            for flags in [vec!["mcp"], vec!["mcp", "--panes"]] {
+                let mut engine = engine();
+                engine.opts.command = vec!["codex-acp".into()];
+                engine.who = "codex".into();
+                let id = crate::assistants::id::AssistantId::fresh(|_| false).unwrap();
+                engine.opts.cwd = crate::assistants::store::Store::at(PathBuf::from("state")).home_of(&id, "desk");
+                engine.opts.resume = resume.map(String::from);
+                engine.opts.unspoken = true;
+                engine.opts.mcp_servers = vec![cursio_server()];
+                engine.opts.mcp_servers[0].args = flags.into_iter().map(String::from).collect();
+                engine.opts.mcp_servers.push(db_server());
+                let before = engine.opts.mcp_servers.len();
+                let vendor = engine.vendor();
+                engine.doorway.learn(&json!({"mcpCapabilities":{"http":true}}), vendor);
+                assert!(engine.tools_by_door());
+                engine.enter(Phase::Session(7));
+                let mut out = Vec::new();
+                engine.session_failed(Failure { code: -32602, message: "mcpServers".into(), data: None }, &mut out);
+                assert_eq!(engine.opts.resume.as_deref(), resume);
+                assert_eq!(engine.opts.mcp_servers.len(), before);
+                assert!(!engine.servers_refused);
+                assert!(out.iter().all(|item| !matches!(item, Out::Agent(_))));
+            }
+        }
     }
 
     #[test]
