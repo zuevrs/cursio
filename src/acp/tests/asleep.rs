@@ -233,6 +233,22 @@ fn a_window_that_comes_after_the_thread_fell_asleep_is_told_that_it_sleeps() {
 }
 
 #[test]
+fn reopening_after_a_wake_does_not_replay_a_pending_wake() {
+    let mut talk = waiting_thread(claude(), comes_back());
+    talk.says(chat::Input::Sleep);
+    say(&mut talk, "continue");
+    let load = loads_session(&mut talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": load["id"], "result": {}}));
+    ends_turn(&mut talk);
+    talk.heard();
+    talk.says(chat::Input::Resend);
+    let log = log_of(talk.heard());
+    assert!(log.ready && !log.asleep && !log.waking);
+    assert_eq!(log.session.as_deref(), Some("s1"));
+    assert_eq!(prompts_sent(&talk), ["hi", "continue"]);
+}
+
+#[test]
 fn a_setting_that_was_chosen_while_the_agent_slept_is_asked_of_the_agent_again_when_it_is_back() {
     let mut talk = Talk::new(claude());
     up_with(&mut talk, comes_back());

@@ -2034,6 +2034,12 @@ impl Engine {
                     self.chat.forget_start_notes();
                 }
                 if *ready {
+                    // A later window replays the current Hello first. Sending
+                    // the old wake request after it would start a second wake
+                    // on that window with no matching ready event.
+                    if matches!(self.chat.asleep, Some(chat::Event::Asleep { on: false })) {
+                        self.chat.asleep = None;
+                    }
                     self.chat.waking = false;
                 }
                 self.chat.hello = Some(event.clone());
