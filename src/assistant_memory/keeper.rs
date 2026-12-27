@@ -96,7 +96,7 @@ impl Decided {
         if let Some(fault) = book.found().forbids_writing() {
             return Err(Unread { why: fault.to_string() });
         }
-        Ok((applying(&book, &owner, project, ask, false)?, helper))
+        Ok((applying(&book, &owner, project, ask)?, helper))
     }
 
     /// What `owner` may hand over with one task that it gives to another agent, from the files as they are now: its own decisions for the Project of `ask`, whatever other assistants the Project has, and
@@ -117,7 +117,7 @@ impl Decided {
         if let Some(fault) = book.found().forbids_writing() {
             return Err(Unread { why: fault.to_string() });
         }
-        applying(&book, owner, project, ask, true)
+        applying(&book, owner, project, ask)
     }
 
     /// Work that is not the work of just one of the assistants that the Project has of its own: none of their words is told, for one assistant's are never told in another's place. Where one that is in use
@@ -162,15 +162,15 @@ impl Keeper for Decided {
 }
 
 /// The decisions of `owner` in `project` that a hand-off may carry, as it reads them: only what was said yes to and reaches all of the assistant's work in the Project, rules first and then the ones
-/// changed last, none that `recall` would refuse (empty, or longer than `MOST_LETTERS` on one line), at most `MOST_RECORDS`. With `unredacted` a decision whose words the redactor would change is left
+/// changed last, none that `recall` would refuse (empty, or longer than `MOST_LETTERS` on one line), at most `MOST_RECORDS`. In both paths a decision whose words the redactor would change is left
 /// out too, so that what a person is offered to hand over is exactly what would go.
-fn applying(book: &Book, owner: &AssistantId, project: &ProjectId, ask: &Ask, unredacted: bool) -> Result<Vec<Record>, Unread> {
+fn applying(book: &Book, owner: &AssistantId, project: &ProjectId, ask: &Ask) -> Result<Vec<Record>, Unread> {
     let mut mine: Vec<&Decision> = book.of(owner, project).filter(|one| one.is_accepted() && one.reach == Narrowed::Project).collect();
     mine.sort_by(|a, b| b.required.cmp(&a.required).then_with(|| b.changed.cmp(&a.changed)).then_with(|| b.made.cmp(&a.made)).then_with(|| a.id.cmp(&b.id)));
     let nothing_left_out = BTreeSet::new();
     let required = mine.iter().filter(|one| one.required).count();
     let offered: Vec<Record> = mine.into_iter()
-        .filter(|one| !unredacted || crate::report::redact(&one.text) == one.text)
+        .filter(|one| !super::words::sensitive(&one.text))
         .map(|one| record_of(one, ask))
         .filter(|record| recall::pick(Ok(vec![record.clone()]), ask, &nothing_left_out).unread().is_none())
         .take(MOST_RECORDS)
@@ -186,12 +186,20 @@ fn applying(book: &Book, owner: &AssistantId, project: &ProjectId, ask: &Ask, un
 
 /// One decision as a hand-off reads it.
 fn record_of(one: &Decision, ask: &Ask) -> Record {
-    let origin = one.source.as_ref().map(|source| Origin {
-        agent: source.agent.clone(),
-        session: source.thread.clone(),
-        title: source.title.clone(),
-        spot: Spot { marks: Vec::new(), nth: 0, of: 0, before: 0 },
-        link: Link::Stale,
+    // A legacy source may itself contain a credential. Omit the link
+    // instead of changing an identifier to point at a different Thread.
+    let origin = one.source.as_ref().and_then(|saved| {
+        let source = super::words::clean_source(saved.clone()).ok()?;
+        if source.agent != saved.agent || source.thread != saved.thread {
+            return None;
+        }
+        Some(Origin {
+            agent: source.agent,
+            session: source.thread,
+            title: source.title,
+            spot: Spot { marks: Vec::new(), nth: 0, of: 0, before: 0 },
+            link: Link::Stale,
+        })
     });
     Record {
         id: one.id.as_str().to_string(),

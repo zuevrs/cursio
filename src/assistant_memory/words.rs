@@ -70,7 +70,21 @@ pub fn clean(raw: &str) -> Result<String, Fault> {
     if !crate::handoff::recall::fits(&text) {
         return Err(Fault::Text(format!("the words have more than {MOST_TEXT} letters once they are on one line")));
     }
+    // Reject the whole decision before deduplication or history can retain it.
+    // Check lines separately too, since delivery can add indentation.
+    check_credentials(&text)?;
     Ok(text)
+}
+
+fn check_credentials(text: &str) -> Result<(), Fault> {
+    if sensitive(text) {
+        return Err(Fault::Text(tr!("Remove credentials before saving this decision.").to_string()));
+    }
+    Ok(())
+}
+
+pub(super) fn sensitive(text: &str) -> bool {
+    crate::report::redact(text) != text || (text.contains('\n') && text.lines().any(|line| crate::report::redact(line) != line))
 }
 
 /// What makes two wordings the same decision: the words, made small and in the one form, with every run of white space one space.
@@ -81,6 +95,7 @@ pub fn key(text: &str) -> String {
 /// An agent by the key of its card, however it was said (`Claude Code`, `claude-code`): the one word of it that never changes. A word that this build has no card for is kept as it is.
 pub fn agent_key(raw: &str) -> Result<String, Fault> {
     let agent = names::line(raw, "agent", false)?;
+    check_credentials(&agent)?;
     Ok(crate::vendors::by_key(&agent).map_or(agent, |id| id.spec().key.to_string()))
 }
 
@@ -92,6 +107,7 @@ fn word(raw: &str, what: &str, most: usize) -> Result<String, Fault> {
     if text.is_empty() || text.len() > most || text.starts_with(['-', '.']) || !text.chars().all(allowed) {
         return Err(Fault::Text(format!("{what} is not a name that can be kept: letters, digits and - _ . : @ + = only, up to {most} long, none empty")));
     }
+    check_credentials(text)?;
     Ok(text.to_string())
 }
 
@@ -100,6 +116,11 @@ fn title(raw: &str) -> String {
     let (without_tags, _) = graphemes::without_tags(raw);
     let seen = graphemes::without_unseen_keeping_joiners(&without_tags);
     let flat: String = seen.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|ch| !ch.is_control()).collect();
+    // A Thread title may be taken from its first message. Check before
+    // truncating a credential and again after flattening hidden characters.
+    if sensitive(raw) || sensitive(&flat) {
+        return String::new();
+    }
     graphemes::head(&flat, MOST_TITLE).to_string()
 }
 
@@ -108,6 +129,7 @@ pub fn clean_source(raw: Source) -> Result<Source, Fault> {
     let Source { host, agent, thread, message, task, title: name, at } = raw;
     let host = names::line(&host, "Computer's name", true)?;
     let agent = agent_key(&agent)?;
+    check_credentials(&host)?;
     let thread = word(&thread, "the Thread", MOST_THREAD)?;
     let task = task.map(|task| word(&task, "the task", MOST_TASK)).transpose()?;
     if message.is_some_and(|number| number == 0 || number > MOST_MESSAGE) {

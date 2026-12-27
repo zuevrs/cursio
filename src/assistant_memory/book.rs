@@ -388,6 +388,10 @@ impl Book {
 
 /// Keeps how the decision was, to take a change back: the newest first, no more than `MOST_EARLIER`.
 fn keep_earlier(one: &mut Decision, now: u64) {
+    // Correcting a legacy credential must not copy it into undo history.
+    if words::sensitive(&one.text) {
+        return;
+    }
     one.before.insert(0, Earlier { text: one.text.clone(), reach: one.reach.clone(), at: now });
     one.before.truncate(MOST_EARLIER);
 }

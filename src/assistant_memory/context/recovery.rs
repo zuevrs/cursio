@@ -211,3 +211,43 @@ fn a_cached_request_must_wait_for_the_original_project_to_return() {
     reopened.given(&who, &ready).unwrap();
     assert_eq!(memory.read().context(&all, &who).already, 1);
 }
+
+#[test]
+fn rejected_words_never_enter_the_file_or_replace_a_reviewed_revision() {
+    use crate::assistant_memory::fixtures::source;
+    let world = people();
+    let at = world.anchor(&world.mira, &world.app);
+    let path = place("private-review");
+    let memory = memory_at(&path);
+    let unsafe_words = "Build offline\npassword=synthetic_sample";
+    let mut from = source("build-discussion");
+    from.title = format!("{} {unsafe_words}", "Summary ".repeat(8));
+    let id = memory.change(|book, now| book.put_forward(&at, "Rotate credentials regularly", Some(from), now)).unwrap();
+    let stored = std::fs::read(&path).unwrap();
+    assert!(!stored.windows(b"synthetic_sample".len()).any(|bytes| bytes == b"synthetic_sample"));
+    let who = work(&world, "build");
+    assert!(memory.read().context(&world.all, &who).items.is_empty());
+    let untrusted = source("password=synthetic_sample");
+    assert!(memory.change(|book, now| book.save(&at, "Check dependencies", Some(untrusted), now)).is_err());
+    assert!(memory.change(|book, now| book.save(&at, unsafe_words, None, now)).is_err());
+    assert!(memory.change(|book, now| book.put_forward(&at, unsafe_words, None, now)).is_err());
+    assert!(memory.change(|book, now| book.edit(&at, &id, 1, unsafe_words, now)).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), stored);
+
+    let reopened = memory_at(&path);
+    let saved = reopened.read();
+    let origin = saved.get(&id).unwrap().source.as_ref().unwrap();
+    assert!(origin.title.is_empty());
+    assert_eq!(origin.thread, "build-discussion");
+    reopened.change(|book, now| book.accept(&at, &id, 1, now)).unwrap();
+    let sent = reopened.read().context(&world.all, &who);
+    assert_eq!(sent.items.len(), 1);
+    reopened.given(&who, &sent).unwrap();
+    assert!(reopened.change(|book, now| book.edit(&at, &id, 2, unsafe_words, now)).is_err());
+    assert!(memory.read().context(&world.all, &who).items.is_empty());
+    memory.change(|book, now| book.edit(&at, &id, 2, "Build diagrams offline", now)).unwrap();
+    let current = reopened.read();
+    assert_eq!(current.context(&world.all, &who).items.len(), 1);
+    assert!(current.context(&world.all, &work_of(&world.ola, &world.app, "build")).items.is_empty());
+    assert_eq!(current.get(&id).unwrap().before.len(), 1);
+}

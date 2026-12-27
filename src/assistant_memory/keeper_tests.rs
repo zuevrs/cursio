@@ -253,3 +253,31 @@ fn leaving_out_a_note_once_cannot_hide_a_later_rule_or_restore_a_narrowed_decisi
     w.memory.change(|book, now| book.remove(&id, 4)).unwrap();
     assert!(read(&left).rows().is_empty());
 }
+
+#[test]
+fn legacy_credentials_are_never_offered_and_a_required_one_blocks_handoff() {
+    let w = world("legacy-credentials");
+    let id = w.keep("Compile offline", 1);
+    w.memory.change(|book, now| book.edit(&w.anchor(), &id, 1, "Compile locally", now)).unwrap();
+    let ask = ask_for(&w.app);
+    // Simulate a row written before validation at the point of capture.
+    w.memory.change(|book, _| {
+        let row = book.decisions.iter_mut().find(|one| one.id == id).unwrap();
+        row.text = "password=synthetic_sample".into();
+        row.source = Some(source("password=synthetic_sample"));
+        book.dirty = true;
+        Ok(())
+    }).unwrap();
+    assert!(w.asked().is_empty());
+    assert!(w.keeper.read_of(&w.mira, &ask).unwrap().is_empty());
+    w.memory.change(|book, now| book.require(&w.anchor(), &id, 2, true, now)).unwrap();
+    assert!(w.keeper.read(&ask).is_err());
+    assert!(w.keeper.read_of(&w.mira, &ask).is_err());
+    w.memory.change(|book, now| book.edit(&w.anchor(), &id, 3, "Use offline builds", now)).unwrap();
+    assert_eq!(w.asked()[0].kind, Kind::Constraint);
+    assert!(w.asked()[0].origin.is_none());
+    let saved = w.memory.read();
+    let history = &saved.get(&id).unwrap().before;
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].text, "Compile offline");
+}
