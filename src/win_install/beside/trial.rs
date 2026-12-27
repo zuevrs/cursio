@@ -127,7 +127,23 @@ pub(super) fn inspect(
     if install.running.as_ref().is_some_and(|(ran, _)| ran == version) && !failed_since(modified) {
         return Ok(Startup::Normal);
     }
-    let _writer = install.writer()?;
+    // The restored child can also beat the stub exit. Its parent holds
+    // the writer through that exit, but never waits for the child window.
+    // Wait only for a matching return and recheck ownership under the lock.
+    let mut writer = install.writer();
+    if writer.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
+        && install.running.as_ref().is_some_and(|(ran, _)| ran != version)
+        && recovery::read(install, FAILED)?.as_ref() == Some(&bytes)
+    {
+        for delay in [10, 20, 40, 80, 160, 320] {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            writer = install.writer();
+            if !writer.as_ref().is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock) {
+                break;
+            }
+        }
+    }
+    let _writer = writer?;
     if recovery::read(install, TRIAL)?.as_ref() != Some(&bytes) || path.symlink_metadata()?.modified()? != modified {
         return Ok(Startup::Normal);
     }

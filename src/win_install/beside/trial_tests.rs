@@ -285,3 +285,24 @@ fn an_explicit_selection_can_start_after_the_abandoned_build_is_removed() {
     assert_eq!(trial::inspect(&selected, "v10.rc2", |_| true, refuse).unwrap(), Startup::Normal);
     assert_eq!(pointers(&old), before);
 }
+
+#[test]
+fn restored_child_can_arrive_before_the_launcher_returns() {
+    let area = Scratch::new("win-return-overlap");
+    let root = area.create();
+    let (old, new) = switch_window(root);
+    let version = new.current().unwrap();
+    std::thread::scope(|scope| {
+        let mut child = None;
+        let result = trial::inspect(&new, &version, |_| true, |_| {
+            child = Some(scope.spawn(|| trial::inspect(&old, &version, |_| false, refuse)));
+            // The stub has created the child but has yet to exit.
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            Ok(ExitStatus::default())
+        });
+        assert_eq!(result.unwrap(), Startup::Reopened);
+        assert_eq!(child.unwrap().join().unwrap().unwrap(), Startup::Restored);
+    });
+    assert_eq!(old.previous().as_deref(), Some("archive"));
+    assert_eq!(trial::inspect(&old, &version, |_| false, refuse).unwrap(), Startup::Normal);
+}
