@@ -1,3 +1,5 @@
+#[path = "scope_receipt.rs"]
+mod receipt;
 use super::*;
 use std::sync::atomic::AtomicBool;
 
@@ -141,6 +143,13 @@ impl Controller {
             return call();
         }
         let turn = self.desk.locked().delegated.get(thread).map(|p| (p.identity().clone(), p.dispatched()));
+        // A single named act also previews before dispatch. Pin it across
+        // that gap just as for a list, without replacing an outer pin.
+        let _pin = turn.as_ref().and_then(|(id, _)| LIST_TURN.with(|slot| {
+            if slot.borrow().is_some() { return None }
+            slot.replace(Some(id.clone()));
+            Some(PinnedTurn)
+        }));
         let mut reply = call();
         let Some((id, before)) = turn else { return reply };
         // This is the result constructed by our adapter, never a claim from the model.
@@ -153,13 +162,7 @@ impl Controller {
             let awaiting = desk.lease.as_ref().is_some_and(|live| live.thread == thread
                 && desk.slate.pending.as_ref().is_some_and(|pending| pending.lease == live.id));
             let Some(plan) = desk.delegated.get_mut(thread).filter(|p| Arc::ptr_eq(&id, p.identity())) else { return reply };
-            // A tool can return a successful envelope with no confirmed
-            // effect. A later call must not spend what is left of that list.
-            let unverified_list = answer.is_none() && LIST_TURN.with(|slot| {
-                slot.borrow().as_ref().is_some_and(|pinned| Arc::ptr_eq(pinned, &id))
-            });
-            if !awaiting && (reply["isError"] != false || unverified_list) { plan.refuse(); }
-            !awaiting && answer.is_some() && plan.observed(epoch, before)
+            receipt::confirm(plan, epoch, before, awaiting, answer.is_some())
         };
         if finished && let Some(data) = answer.as_mut() {
             data["evidence"]["next"] = json!("stop");

@@ -16,6 +16,13 @@ impl Lease {
         if self.replaying.is_none() {
             return false;
         }
+        // Reconciliation stamps the lease on a preview. Reject conflicting
+        // backend identity before a matching frame can be used for an act.
+        if reply.window.as_ref().is_some_and(|id| id != &self.window)
+            || reply.lease.as_ref().is_some_and(|id| id != &self.id)
+        {
+            return true;
+        }
         let Some(window) = reply.evidence.as_ref().and_then(|facts| facts.get("window")) else { return false };
         window.get("app").is_some_and(|app| app != &self.app)
             || window.get("bundle").is_some_and(|bundle| bundle.as_str() != self.bundle.as_deref())
@@ -129,11 +136,21 @@ impl Controller {
                 ..held(Op::Act)
             };
             let source = if done + 1 == steps.len() { WorkSource::LastReplayStep } else { WorkSource::Replay };
-            let said = self.worked_as(asker, &act, source);
+            let mut said = self.worked_as(asker, &act, source);
+            if said.ok && self.wait_after.get().is_some() && source == WorkSource::LastReplayStep
+                && said.evidence.as_ref().and_then(|facts| facts.pointer("/result/status")).and_then(|v| v.as_str()) != Some("changed")
+            {
+                said.ok = false;
+                said.code = Some(Code::Failed);
+                said.reason = "the last step was sent but its effect was not confirmed".into();
+                let result = said.evidence.as_ref().and_then(|facts| facts.get("result"));
+                said.evidence = Some(json!({ "sent": true, "result": result }));
+            }
             if !said.ok {
                 if said.evidence.as_ref().is_some_and(|facts| facts["sent"] == true) {
-                    // Verification failed after dispatch. The saved task must not automatically send this step again.
-                    *next = done + 1;
+                    // Neither repeating an uncertain dispatch nor automatically
+                    // running its dependent suffix is safe on the same grant.
+                    *next = steps.len();
                 }
                 return stopped(said, progress(done));
             }
@@ -179,7 +196,55 @@ fn stopped(reply: Response, mut progress: serde_json::Value) -> Response {
     // A stop during verification leaves the last action sent but unconfirmed. Do not invite a second press.
     if reply.evidence.as_ref().and_then(|value| value.get("sent")) == Some(&json!(true)) {
         progress["sent"] = json!(true);
+        if let Some(result) = reply.evidence.as_ref().and_then(|facts| facts.get("result")) {
+            progress["result"] = result.clone();
+        }
     }
     stopped.evidence = Some(progress);
     stopped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screen::attended::{Authority, rig::Rig};
+
+    #[test]
+    fn a_dispatch_without_an_observed_change_does_not_restart_the_recording() {
+        use crate::screen::attended::fake::{Element, Fake};
+        let rig = Rig::looking_after(Fake::new("Studio").with_element(Element::new("button", "Mica")));
+        let grant = rig.grant("owner", Authority::Do);
+        let frame = rig.look("owner", &grant)["frame"].clone();
+        assert_eq!(rig.click("owner", &grant, &frame, "Mica")["ok"], true);
+        let replay = || rig.ask(&Rig::agent("owner"), json!({
+            "v": 1, "op": "replay", "lease": grant.lease, "window": grant.window, "generation": grant.generation
+        }));
+        let first = replay();
+        assert_eq!(first["ok"], false, "{first}");
+        assert_eq!(first["evidence"]["sent"], true);
+        assert_eq!(first["evidence"]["replayed"], 0);
+        assert_eq!(replay()["ok"], false);
+        assert_eq!(rig.fake.clicks().len(), 2);
+    }
+
+    #[test]
+    fn replay_rejects_another_window_or_grant_even_with_the_same_frame() {
+        let rig = Rig::new();
+        let grant = rig.grant("owner", Authority::Do);
+        let mut desk = rig.controller.desk.locked();
+        let epoch = desk.epoch;
+        let live = desk.lease.as_mut().unwrap();
+        live.replaying = Some(epoch);
+        let mut reply = Response::yes("preview");
+        live.frame = Some("shared-frame".into());
+        reply.frame = live.frame.clone();
+        reply.window = Some(grant.window);
+        reply.lease = Some(grant.lease);
+        assert!(!live.replay_changed_app(&reply));
+        reply.window = Some(format!("{}-other", live.window));
+        assert!(live.replay_changed_app(&reply));
+        reply.window = Some(live.window.clone());
+        reply.lease = Some(format!("{}-other", live.id));
+        assert!(live.replay_changed_app(&reply));
+    }
 }

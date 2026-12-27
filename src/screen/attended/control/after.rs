@@ -6,6 +6,9 @@
 //! to say. A lease that lapses while the step is under way (stopped, held, replaced, run out) leaves nothing to look under: that is told as what it is, a step that was
 //! sent and a window that was not checked after it, and never as a step that went well.
 
+#[path = "after_signal.rs"]
+mod signal;
+use signal::Button;
 use super::{Action, Adapter, Asker, Code, Controller, Host, Intent, Lease, Refusal, Request, Response, budget, forwarded};
 use crate::screen::attended::Came;
 use crate::unpoisoned::Locked as _;
@@ -32,7 +35,7 @@ fn sent_but(lapse: Refusal) -> Refusal {
 
 // This only decides whether to keep reading. The scoped adapter verifies the
 // selected control. Frame-local references and changing text are not effects.
-fn buttons<'a>(tree: &'a Value, states: &mut Vec<(&'a str, &'a str, Option<bool>)>) -> bool {
+fn buttons<'a>(tree: &'a Value, states: &mut Vec<Button<'a>>) -> bool {
     // The bridge drops branches without handles. Reject incomplete evidence
     // here, before a hidden sibling can look like a single substitution.
     if tree.get("omitted").is_some_and(|count| count != 0) || tree.get("truncated").is_some_and(|flag| flag != false) {
@@ -40,7 +43,10 @@ fn buttons<'a>(tree: &'a Value, states: &mut Vec<(&'a str, &'a str, Option<bool>
     }
     let role = tree["role"].as_str().unwrap_or_default().trim();
     if role.eq_ignore_ascii_case("button") || role.eq_ignore_ascii_case("AXButton") {
-        states.push((role, tree["name"].as_str().unwrap_or_default(), tree["enabled"].as_bool()));
+        let Some(handle) = tree["ref"].as_str().filter(|id| !id.is_empty()) else { return false };
+        if states.iter().any(|button| button.handle == handle) { return false }
+        let Some(enabled) = tree.get("enabled").map_or(Some(true), Value::as_bool) else { return false };
+        states.push(Button { handle, role, name: tree["name"].as_str().unwrap_or_default(), enabled });
     }
     tree.get("children").is_none_or(|children| children.as_array().is_some_and(|nodes| {
         nodes.iter().all(|node| node["ref"].is_string() && buttons(node, states))
@@ -89,7 +95,10 @@ impl Controller {
             if !buttons(tree, &mut current) {
                 return Ok(Some(incomplete()));
             }
-            if current != original || retries == 0 || (!wait.is_zero() && started.elapsed() >= limit) {
+            let selected = request.selector.as_ref();
+            let reference = selected.and_then(|s| s.reference.as_deref());
+            let name = selected.and_then(|s| s.name.as_deref());
+            if signal::settled(&original, &current, reference, name) || retries == 0 || (!wait.is_zero() && started.elapsed() >= limit) {
                 return Ok(Some(after));
             }
             retries -= 1;
