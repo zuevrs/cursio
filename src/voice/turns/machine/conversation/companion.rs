@@ -348,27 +348,6 @@ fn each_proposal_needs_one_visible_choice_or_literal_spoken_text() {
         Some((WindowChoice::TypeText("Northern Lights".to_owned()), false)));
 }
 
-#[test]
-fn a_block_is_validated_in_full_before_review() {
-    let parse = |s| choice(s, 5, "Add ‘Lumière’ to the collection");
-    assert_eq!(parse(r#"{"steps":[{"button":4},{"type_text":"Lumière"},{"button":2}],"last":false}"#),
-        Some((WindowChoice::Block(vec![WindowChoice::Press(4), WindowChoice::TypeText("Lumière".into()),
-            WindowChoice::Press(2)]), false)));
-    for raw in [
-        r#"{"steps":[],"last":true}"#,
-        r#"{"steps":[{"button":1},{"button":2},{"button":3},{"button":4}],"last":false}"#,
-        r#"{"steps":[{"button":1},{"button":0}],"last":true}"#,
-        r#"{"steps":[{"button":1},{"button":6}],"last":true}"#,
-        r#"{"steps":[{"button":1},{"button":1}],"last":true}"#,
-        r#"{"steps":[{"button":2,"button":3}],"last":true}"#,
-        r#"{"steps":[{"button":1,"type_text":"Add"}],"last":true}"#,
-        r#"{"steps":[{"type_text":"Add"},{"type_text":"to"}],"last":true}"#,
-        r#"{"steps":[{"button":1},{"type_text":"fabricated"}],"last":true}"#,
-        r#"{"steps":[{"button":1,"last":true}],"last":false}"#,
-        r#"{"steps":[{"button":1}],"last":true,"button":2}"#,
-    ] { assert!(parse(raw).is_none()); }
-}
-
 fn speak(reply: &str) -> Option<String> {
     if reply.contains("<think") || reply.contains("</think>") { return None }
     let answer = clean::speakable(reply, 360).text;
@@ -404,6 +383,27 @@ pub(super) fn question(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_block_is_validated_in_full_before_review() {
+        let parse = |s| choice(s, 5, "Add ‘Lumière’ to the collection");
+        assert_eq!(parse(r#"{"steps":[{"button":4},{"type_text":"Lumière"},{"button":2}],"last":false}"#),
+            Some((WindowChoice::Block(vec![WindowChoice::Press(4), WindowChoice::TypeText("Lumière".into()),
+                WindowChoice::Press(2)]), false)));
+        for raw in [
+            r#"{"steps":[],"last":true}"#,
+            r#"{"steps":[{"button":1},{"button":2},{"button":3},{"button":4}],"last":false}"#,
+            r#"{"steps":[{"button":1},{"button":0}],"last":true}"#,
+            r#"{"steps":[{"button":1},{"button":6}],"last":true}"#,
+            r#"{"steps":[{"button":1},{"button":1}],"last":true}"#,
+            r#"{"steps":[{"button":2,"button":3}],"last":true}"#,
+            r#"{"steps":[{"button":1,"type_text":"Add"}],"last":true}"#,
+            r#"{"steps":[{"type_text":"Add"},{"type_text":"to"}],"last":true}"#,
+            r#"{"steps":[{"button":1},{"type_text":"fabricated"}],"last":true}"#,
+            r#"{"steps":[{"button":1,"last":true}],"last":false}"#,
+            r#"{"steps":[{"button":1}],"last":true,"button":2}"#,
+        ] { assert!(parse(raw).is_none()); }
+    }
+
     #[test]
     fn advice_is_limited_to_the_current_task_press_history_and_numbered_titles() {
         let used = vec![Some("Mix".to_owned()), None];
