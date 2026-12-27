@@ -21,12 +21,38 @@ impl Choices {
         }
     }
 
+    pub(crate) fn setting(&mut self, kind: Option<Kind>) -> &mut bool {
+        match kind {
+            None => &mut self.mute,
+            Some(Kind::Approval) => &mut self.approval,
+            Some(Kind::Completed) => &mut self.completed,
+            Some(Kind::Failed) => &mut self.failed,
+        }
+    }
+
     pub(crate) fn rows<V: 'static>(
         self,
         id: &str,
         theme: crate::theme::Theme,
         visible: fn(&V, &str, &gpui_kit::App) -> bool,
         changed: fn(&mut V, &str, Self, Result<(), String>, &mut Context<V>),
+        cx: &mut Context<V>,
+    ) -> gpui_kit::Div {
+        let bot = id.to_owned();
+        self.switches(theme, move |view, kind, next, cx| {
+            if !visible(view, &bot, cx) { return; }
+            let result = match kind {
+                None => prefs::set_muted(&bot, next),
+                Some(k) => prefs::set_enabled(&bot, k, next),
+            };
+            changed(view, &bot, Self::load(&bot), result, cx);
+        }, cx)
+    }
+
+    pub(crate) fn switches<V: 'static>(
+        self,
+        theme: crate::theme::Theme,
+        change: impl Fn(&mut V, Option<Kind>, bool, &mut Context<V>) + Clone + 'static,
         cx: &mut Context<V>,
     ) -> gpui_kit::Div {
         let mut group = div().flex().flex_col().flex_1().min_w_0().text_color(theme.text_dim).text_size(px(12.5));
@@ -36,15 +62,10 @@ impl Choices {
             ("assistant-notify-completed", tr!("Task completed"), Some(Kind::Completed), self.completed),
             ("assistant-notify-failed", tr!("Task failed"), Some(Kind::Failed), self.failed),
         ] {
-            let bot = id.to_owned();
+            let change = change.clone();
             let flip = cx.listener(move |view, next: &bool, _, cx| {
                 cx.stop_propagation();
-                if !visible(view, &bot, cx) { return; }
-                let result = match kind {
-                    None => prefs::set_muted(&bot, *next),
-                    Some(k) => prefs::set_enabled(&bot, k, *next),
-                };
-                changed(view, &bot, Self::load(&bot), result, cx);
+                change(view, kind, *next, cx);
             });
             let control = Switch::new(SharedString::from(name)).small().checked(on).accessibility_label(label).on_click(flip);
             group = group.child(

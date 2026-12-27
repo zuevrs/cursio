@@ -215,3 +215,55 @@ fn create_with_several_projects_retries_a_bad_picker_and_discards_the_set_on_can
     click(cx, handle, "assistant-sheet", "assistant-sheet-cancel");
     assert!(store.read().active().next().is_none());
 }
+
+#[gpui_kit::test]
+fn a_kept_card_is_not_a_new_executor_and_cancel_drops_both_seats(cx: &mut TestAppContext) {
+    let _no_programs = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "unavailable-work", &[(9741, "draft")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude", "codex"]);
+    let alternate = project_folder("specialist");
+    let mut fields = Fields::empty(Reach::Personal, Some(alternate));
+    fields.name = "Beryl".into();
+    fields.agent = "claude".into();
+    fields.model = "talk/custom".into();
+    fields.works_agent = "codex".into();
+    fields.works_model = "work/custom".into();
+    let id = logic::save(&store, &Which::New, &fields, "").unwrap();
+    let open = |cx: &mut TestAppContext| {
+        with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
+        arrived(cx, handle, "assistant-sheet");
+    };
+    open(cx);
+    with(cx, handle, &ws, |ws, _, _| {
+        let sheet = ws.assistants.sheet.as_mut().unwrap();
+        sheet.choose_agent("codex");
+        assert!(sheet.fields.model.is_empty());
+        assert_eq!(sheet.fields.works_model, fields.works_model);
+        sheet.set_executor(false);
+        sheet.choose_agent("claude");
+        sheet.set_executor(true);
+        assert_eq!(sheet.fields, fields);
+        sheet.fields.folders.clear();
+        sheet.set_executor(false);
+        sheet.choose_agent("codex");
+    });
+    click(cx, handle, "assistant-sheet", "assistant-sheet-cancel");
+    open(cx);
+    with(cx, handle, &ws, |ws, window, cx| {
+        let retained = ws.assistant_agents_offered(&["missing-provider"]);
+        let sheet = ws.assistants.sheet.as_mut().unwrap();
+        assert_eq!(sheet.fields, fields);
+        sheet.agents = retained;
+        sheet.choose_agent("missing-provider");
+        ws.save_assistant_sheet(window, cx);
+        let sheet = ws.assistants.sheet.as_mut().unwrap();
+        assert_eq!(sheet.refused, Some(Stop::Agent));
+        sheet.choose_agent(&fields.agent);
+        sheet.fields.works_agent = "missing-provider".into();
+        ws.save_assistant_sheet(window, cx);
+        assert_eq!(ws.assistants.sheet.as_ref().unwrap().refused, Some(Stop::WorksAgent));
+    });
+    press(cx, handle, "escape");
+    assert_eq!(Fields::of(store.read().get(&id).unwrap()), fields);
+}

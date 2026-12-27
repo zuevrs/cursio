@@ -85,29 +85,26 @@ fn a_helper_made_with_no_project_whose_folder_cannot_be_made_says_why_keeps_the_
     refuse(&store);
     press_save(cx, handle, &ws);
 
-    let kept = made(&store, "Mira");
-    assert_eq!(kept.len(), 1, "the helper is made: {kept:?}");
-    let (id, roots) = kept[0].clone();
-    assert!(roots.is_empty(), "it is allowed nowhere: no folder was made and no Project was put in its place: {roots:?}");
-    let why = why_of(&store, &id, "Mira");
+    assert!(made(&store, "Mira").is_empty());
+    let why = crate::io_words::why_at(&homes_of(&store), &crate::atomic_file::private_folder(&homes_of(&store)).unwrap_err());
     let (fault, typed) = sheet_of(cx, &ws).expect("the sheet stays, with what was typed");
     assert_eq!(typed, "Mira");
     assert!(fault.as_deref().is_some_and(|words| words.contains(&why)), "it says why the folder was not made: {fault:?} ({why})");
     assert_eq!(counts(cx, &ws), before, "and nothing opened");
 
-    // Pressed again while the folder still cannot be made: the same helper and the same reason, and no second helper.
+    // Retry cannot publish an incomplete record.
     press_save(cx, handle, &ws);
-    assert_eq!(made(&store, "Mira"), kept, "the second press made no second helper and allowed nothing");
+    assert!(made(&store, "Mira").is_empty());
     let (fault, _) = sheet_of(cx, &ws).expect("the sheet stays");
     assert!(fault.as_deref().is_some_and(|words| words.contains(&why)), "it says the reason of the folder again, and not that the name is taken: {fault:?}");
 
-    // The folder can be made: the same press goes on with the same helper, and its Thread opens.
+    // Once the directory can be created, publish exactly once and open the Thread.
     mend(&store);
     press_save(cx, handle, &ws);
     assert!(sheet_of(cx, &ws).is_none(), "the sheet goes");
     let kept = made(&store, "Mira");
     assert_eq!(kept.len(), 1, "one helper: {kept:?}");
-    assert_eq!(kept[0].0, id, "the one that the first press made");
+    let id = kept[0].0.clone();
     assert!(kept[0].1.len() == 1 && is_home(&kept[0].1[0]), "allowed in its folder of its own alone: {:?}", kept[0].1);
     assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "and its Thread is open");
     assert_eq!(ws.read_with(cx, |ws, cx| ws.assistant_in_front(cx)), Some(id), "in front, and it is Mira's own");
@@ -132,8 +129,8 @@ fn a_change_of_a_helper_to_no_project_whose_folder_cannot_be_made_is_not_called_
     refuse(&store);
     press_save(cx, handle, &ws);
 
-    assert!(made(&store, "Wren")[0].1.is_empty(), "the Project is taken back, which was written, and no folder or Project stands in its place");
-    let why = why_of(&store, &wren, "Wren");
+    assert_eq!(made(&store, "Wren")[0].1, [root.to_string_lossy().into_owned()]);
+    let why = crate::io_words::why_at(&homes_of(&store), &crate::atomic_file::private_folder(&homes_of(&store)).unwrap_err());
     let (fault, _) = sheet_of(cx, &ws).expect("the sheet stays");
     assert!(fault.as_deref().is_some_and(|words| words.contains(&why)), "it says why the folder was not made: {fault:?} ({why})");
     assert_ne!(note_of(cx, &ws, TAB).as_deref(), Some(said_changed.as_str()), "and it is not said to be changed");

@@ -8,8 +8,8 @@
 //! WHAT IT SAYS BEFORE IT SAVES is the standing of the agent that was chosen where it is not simply ready (signed out, not installed, not here, with the one thing to do about it), and, for one
 //! that is changed, what the change does to the conversations it already has (`assistants::sheet::consequences`). It says one thing about what is wrong at a time, and never `Ready` for an agent
 //! that was only found. A NEW assistant needs no Project: only the agent of the Thread in front is suggested,
-//! with none chosen it works in a folder of its own that is none of the person's (`assistants::sheet::settle_home`), and where that folder cannot be made the sheet stays with what was typed, says
-//! why, and the next press of Save goes on with the same assistant (`Sheet::retry`); a folder that is no listed Project is chosen with the system's own dialog, as a separate step. The list of the
+//! with none chosen it works in a folder of its own that is none of the person's (`assistants::sheet::save_for_open`), and where that folder cannot be made the sheet stays with what was typed, says
+//! why, and Save retries the original draft; a folder that is no listed Project is chosen with the system's own dialog, as a separate step. The list of the
 //! Projects of one that is changed is a set of ticks: it has its own `Done`, and a press anywhere else in the sheet, or Esc, puts it away before the sheet itself
 //! is left. `Create & open` makes the assistant and opens its Thread with the keyboard in the message field and nothing sent: no task is given and no message is made for the person. What the sheet
 //! asks and how it saves is `crate::assistants::sheet`; this file draws it and takes the keys.
@@ -17,6 +17,7 @@
 //! Opening the form reads the saved assistant. Only a new picker answer needs a directory check before Save.
 
 mod draft;
+mod notices;
 #[cfg(all(test, feature = "offscreen"))]
 pub(super) mod recovery_tests;
 
@@ -96,6 +97,7 @@ struct Offered {
     key: String,
     name: String,
     word: Option<&'static str>,
+    installed: bool,
     work: bool,
 }
 
@@ -136,8 +138,7 @@ enum Preview {
 
 /// The sheet while it is open.
 pub(super) struct Sheet {
-    notifications: Option<crate::notify::assistant_rows::Choices>,
-    notification_error: Option<String>,
+    notifications: Option<notices::Draft>,
     form: Which,
     /// Where its words came from, for a new assistant that began from something.
     pub(super) began: Option<Began>,
@@ -170,9 +171,6 @@ pub(super) struct Sheet {
     pub(super) fault: Option<String>,
     /// The part that is refused, for the field to say it.
     refused: Option<Stop>,
-    /// Once a press of Save has written the assistant and its folder of its own could not be made, the form that the next press saves with: the same assistant, at the revision that press left. Without it a
-    /// sheet that makes an assistant would make a second one, and one that changes an assistant would be refused as out of date.
-    retry: Option<Which>,
     /// What has the keyboard where none of the fields does, so that a key is never typed into the pane under the sheet.
     focus: FocusHandle,
     stop: Stop,
@@ -212,7 +210,7 @@ impl Sheet {
             }
         }
         stops.extend([Stop::Agent, Stop::Model]);
-        if matches!(self.form, Which::New) && self.retry.is_none() {
+        if matches!(self.form, Which::New) {
             stops.push(Stop::Reach);
         }
         // The Project of a Project's own assistant is the one it was made for: it is not chosen again.
@@ -306,7 +304,7 @@ impl Sheet {
 
     /// The empty key follows the conversation agent. Neither it nor a saved choice bypasses the check.
     fn work_choices(&self) -> impl Iterator<Item = Offered> + '_ {
-        let same = self.can_choose_work("").then(|| Offered { key: String::new(), name: tr!("The same agent").to_string(), word: None, work: true });
+        let same = self.can_choose_work("").then(|| Offered { key: String::new(), name: tr!("The same agent").to_string(), word: None, installed: true, work: true });
         // An explicitly pinned agent stays visible when the conversation moves to it.
         let others = self.agents.iter().filter(|entry| {
             entry.work && (entry.key != self.fields.agent || entry.key == self.fields.works_agent)
@@ -379,7 +377,7 @@ impl Sheet {
     }
 
     fn set_reach(&mut self, reach: Reach) {
-        if self.retry.is_some() || !matches!(self.form, Which::New) {
+        if !matches!(self.form, Which::New) {
             return;
         }
         self.folder_request.invalidate();
@@ -568,11 +566,11 @@ impl Workspace {
                 AgentStanding::NeedsSignIn | AgentStanding::Failed(_) => Some(state.short_word()),
                 _ => None,
             };
-            offered.push(Offered { key: spec.key.to_string(), name: spec.display_name.to_string(), word, work: offers_work(spec.key) });
+            offered.push(Offered { key: spec.key.to_string(), name: spec.display_name.to_string(), word, installed: true, work: offers_work(spec.key) });
         }
         for key in keep.iter().filter(|key| !key.is_empty()) {
             if !offered.iter().any(|have| have.key == *key) {
-                offered.push(Offered { key: key.to_string(), name: agent_name(key), word: Some(tr!("Not here")), work: offers_work(key) });
+                offered.push(Offered { key: key.to_string(), name: agent_name(key), word: Some(tr!("Not here")), installed: false, work: false });
             }
         }
         offered
@@ -752,9 +750,8 @@ impl Workspace {
         }));
         let name_focus = name.read(cx).focus.clone();
         self.assistants.sheet = Some(Sheet {
-            notification_error: None,
             notifications: match &form {
-                Which::Edit { id, .. } => Some(crate::notify::assistant_rows::Choices::load(id.as_str())),
+                Which::Edit { id, .. } => Some(notices::Draft::load(id.as_str())),
                 _ => None,
             },
             form,
@@ -779,7 +776,6 @@ impl Workspace {
             body_scroll: ScrollHandle::new(),
             fault: None,
             refused: None,
-            retry: None,
             focus,
             stop: Stop::Name,
             more,
@@ -893,10 +889,25 @@ impl Workspace {
             self.assistant_sheet_go(stop, window, cx);
             return;
         }
+        // Kept keys exist to display a saved seat, including providers that
+        // are hidden or missing. They are never candidates for a new seat.
+        let previous = match &sheet.form {
+            Which::Edit { id, .. } => sheet.base.get(id),
+            Which::New => None,
+        };
+        if !sheet.agents.iter().any(|entry| entry.installed && entry.key == sheet.fields.agent)
+            && !previous.is_some_and(|one| one.talks.agent == sheet.fields.agent && one.talks.model.as_deref().unwrap_or_default() == sheet.fields.model)
+        {
+            sheet.fault = Some(tr!("Choose the agent it talks with").to_string());
+            sheet.refused = Some(Stop::Agent);
+            self.assistant_sheet_go(Stop::Agent, window, cx);
+            return;
+        }
         // A saved specialist can be absent today. Preserve it on unrelated edits, but never give it to a new assistant by copying.
         if sheet.shows_executor() && !sheet.can_choose_work(&sheet.fields.works_agent) {
-            let unchanged = matches!(&sheet.form, Which::Edit { id, .. } if sheet.base.get(id).and_then(|one| one.works.as_ref())
-                .is_some_and(|seat| seat.agent == sheet.fields.works_agent && seat.model.as_deref().unwrap_or_default() == sheet.fields.works_model));
+            let unchanged = previous.and_then(|one| one.works.as_ref()).is_some_and(|seat| {
+                seat.agent == sheet.fields.works_agent && seat.model.as_deref().unwrap_or_default() == sheet.fields.works_model
+            });
             if !unchanged {
                 sheet.more = true;
                 sheet.fault = Some(tr!("Choose an agent").to_string());
@@ -905,28 +916,12 @@ impl Workspace {
                 return;
             }
         }
-        // What the sheet was opened for decides what comes after the save; what a press writes is the assistant that an earlier press went half through with, where there was one (`Sheet::retry`).
-        let (asked, form, fields) = (sheet.form.clone(), sheet.retry.clone().unwrap_or_else(|| sheet.form.clone()), sheet.fields.clone());
+        let notifications = sheet.notifications;
+        let (asked, fields) = (sheet.form.clone(), sheet.fields.clone());
         let host = self.machine.clone().unwrap_or_default();
-        match logic::save_revision(&self.assistants.store, &form, &fields, &host) {
-            Ok((id, seen)) => {
+        match logic::save_for_open(&self.assistants.store, &asked, &fields, &host) {
+            Ok(id) => {
                 self.assistants.forget();
-                // An assistant that is left allowed in no Project is given its folder of its own. Where that cannot be done it was written all the same: the sheet stays with what was typed and says why,
-                // and the next press goes on with THIS assistant, so that no second one is made and no Project that the person did not name is allowed in its place.
-                if let Err(fault) = self.assistant_settle_home(&id) {
-                    if matches!(asked, Which::Edit { .. }) {
-                        // What the change took back is gone from the file, and what waited on it goes too, as it does when the change is whole.
-                        self.delegate_withdraw_lost(cx);
-                        self.mend_waiting_hand_offs();
-                    }
-                    if let Some(sheet) = self.assistants.sheet.as_mut() {
-                        sheet.retry = Some(Which::Edit { id: id.clone(), seen });
-                        sheet.fault = Some(fault_words(&fault));
-                        sheet.refused = Some(Stop::Projects);
-                    }
-                    self.assistant_sheet_go(Stop::Projects, window, cx);
-                    return;
-                }
                 self.assistants.sheet = None;
                 match asked {
                     // `Create & open`: its Thread opens with the keyboard in the message field, and nothing is sent. Where its agent cannot be started the assistant is made all the same and
@@ -948,7 +943,20 @@ impl Workspace {
                         self.delegate_withdraw_lost(cx);
                         self.mend_waiting_hand_offs();
                         self.focus_current(window, cx);
-                        self.say_plain_here(tr_f!("{name} is changed", name = fields.name.trim()), cx);
+                        let mut message = tr_f!("{name} is changed", name = fields.name.trim());
+                        if let Some(draft) = notifications && draft.changed() {
+                            let result = draft.save(id.as_str());
+                            let saved = crate::notify::assistant_rows::Choices::load(id.as_str());
+                            for pane in self.panes.values() {
+                                if let Some(chat) = &pane.chat && chat.read(cx).assistant_settings_visible(id.as_str()) {
+                                    chat.update(cx, |view, cx| view.refresh_assistant_notices(saved, cx));
+                                }
+                            }
+                            if let Err(error) = result {
+                                message = format!("{message} · {error}");
+                            }
+                        }
+                        self.say_plain_here(message, cx);
                     }
                 }
                 cx.notify();
@@ -956,7 +964,7 @@ impl Workspace {
             Err(fault) => {
                 let stop = match &fault {
                     crate::assistants::Fault::Name(_) | crate::assistants::Fault::NameTaken { .. } | crate::assistants::Fault::NameWasUsed { .. } => Some(Stop::Name),
-                    crate::assistants::Fault::Place(_) | crate::assistants::Fault::Scope(_) => Some(Stop::Projects),
+                    crate::assistants::Fault::Place(_) | crate::assistants::Fault::Scope(_) | crate::assistants::Fault::Home(_) => Some(Stop::Projects),
                     crate::assistants::Fault::Text(_) => Some(match fields.invalid_text() {
                         Some(logic::InvalidText::Rules) => Stop::Rules,
                         Some(logic::InvalidText::Model) => Stop::Model,
@@ -993,7 +1001,7 @@ impl Workspace {
     }
 
     /// The standing of the agent that the sheet has chosen for a part, as it is now.
-    fn assistant_sheet_standing(&self, key: &str, model: &str) -> Option<Standing> {
+    fn assistant_sheet_standing(&self, key: &str, model: &str, part: Part) -> Option<Standing> {
         if key.is_empty() {
             return None;
         }
@@ -1003,7 +1011,7 @@ impl Workspace {
             None => Facts::default(),
         };
         let seat = Seat { agent: key.to_string(), model: Some(model.trim().to_string()).filter(|model| !model.is_empty()) };
-        Some(agent::resolve(&seat, Part::Talks, &facts))
+        Some(agent::resolve(&seat, part, &facts))
     }
 
     fn assistant_example(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -1503,7 +1511,7 @@ impl Workspace {
         };
         let agent_line = self.assistant_pick(Stop::Agent, "assistant-sheet-agent", agent_face.2, SharedString::from(agent_face.0), None, agent_face.1, agent_list, cx);
         // Said only where the agent cannot be used, and what to do about it: an agent that is found and not yet confirmed says nothing here (its Thread says what is wrong, if anything is).
-        let standing = match self.assistant_sheet_standing(&sheet.fields.agent, &sheet.fields.model) {
+        let standing = match self.assistant_sheet_standing(&sheet.fields.agent, &sheet.fields.model, Part::Talks) {
             None | Some(Standing::Ready(_)) => None,
             Some(Standing::Blocked(blocked)) => {
                 let key = sheet.fields.agent.clone();
@@ -1649,7 +1657,7 @@ impl Workspace {
                 .child(note(hint.to_string(), theme.text_dim))
                 .into_any_element()
         };
-        let reach_section = (!editing && sheet.retry.is_none()).then(|| section(label(tr!("Use"), Stop::Reach), reach_body));
+        let reach_section = (!editing).then(|| section(label(tr!("Use"), Stop::Reach), reach_body));
 
         // The options that most people leave alone.
         let more_id = "assistant-sheet-more";
@@ -1723,10 +1731,12 @@ impl Workspace {
                     .collect();
                 let mut choices = div().flex().flex_wrap().gap(px(design::XS)).children(works);
                 let ready = sheet.can_choose_work(&sheet.fields.works_agent);
+                let key = if sheet.fields.works_agent.is_empty() { &sheet.fields.agent } else { &sheet.fields.works_agent };
                 if !ready {
-                    let key = if sheet.fields.works_agent.is_empty() { &sheet.fields.agent } else { &sheet.fields.works_agent };
                     let reason = if key.is_empty() { tr!("Choose an agent").to_string() } else { format!("{} · {}", agent_name(key), tr!("Not available")) };
                     choices = choices.child(note(reason, theme.warn));
+                } else if let Some(Standing::Blocked(blocked)) = self.assistant_sheet_standing(key, &sheet.fields.works_model, Part::Works) {
+                    choices = choices.child(note(why_words(&blocked.why, &agent_name(key)), theme.warn));
                 }
                 parts.push(section(label(tr!("Agent that does its work"), Stop::WorksAgent), choices.into_any_element()));
                 if ready {
@@ -1734,26 +1744,16 @@ impl Workspace {
                     parts.push(section(label(tr!("Model that does its work"), Stop::WorksModel), works_model));
                 }
             }
-            if let (Which::Edit { id, .. }, Some(choices)) = (&sheet.form, sheet.notifications) {
-                let visible = |this: &Self, bot: &str, _: &gpui_kit::App| {
-                    matches!(this.assistants.sheet.as_ref().map(|sheet| &sheet.form), Some(Which::Edit { id, .. }) if id.as_str() == bot)
-                };
-                let rows = choices.rows(id.as_str(), theme, visible, |this: &mut Self, bot, saved, result, cx| {
-                    for pane in this.panes.values() {
-                        if let Some(chat) = &pane.chat && chat.read(cx).assistant_settings_visible(bot) {
-                            chat.update(cx, |view, cx| view.refresh_assistant_notices(saved, cx));
-                        }
+            if let Some(draft) = &sheet.notifications {
+                let owner = sheet.name.entity_id();
+                let rows = draft.current.switches(theme, move |this: &mut Self, kind, on, cx| {
+                    let Some(sheet) = this.assistants.sheet.as_mut().filter(|sheet| sheet.name.entity_id() == owner) else { return };
+                    if let Some(draft) = sheet.notifications.as_mut() {
+                        *draft.current.setting(kind) = on;
+                        cx.notify();
                     }
-                    if let Some(sheet) = this.assistants.sheet.as_mut() {
-                        sheet.notifications = Some(saved);
-                        sheet.notification_error = result.err();
-                    }
-                    cx.notify();
                 }, cx);
                 parts.push(section(anatomy::label(&theme, tr!("Notifications")), rows.into_any_element()));
-                if let Some(error) = &sheet.notification_error {
-                    parts.push(note(error.clone(), theme.warn));
-                }
             }
             parts
         } else {
@@ -1862,7 +1862,7 @@ impl Workspace {
             (None, None) => card.top(px(top)).left(px(((width - wide) / 2.0).max(0.0))),
         }
         .child(head)
-        .child(body)
+        .child(probe::named(body, || "assistant-sheet-body".to_string()))
         .child(anatomy::foot([
             div().flex_1().min_w_0().children(fault).when(removes_access, |foot| {
                 foot.child(probe::named(anatomy::sub(theme.warn).child(tr!("Running tasks will continue.")), || "assistant-sheet-running".to_string()))
@@ -2132,7 +2132,7 @@ impl Workspace {
         }
     }
 
-    /// Settings opens in a separate window. Keep this sheet, including a partial save and its revision.
+    /// Settings opens in a separate window. Keep the draft and its original revision.
     fn assistant_sheet_repair(&mut self, next: Next, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         // The visible warning can belong to an arrow preview. Restore the committed
         // agent before routing a repair, so its settings never open for a preview.

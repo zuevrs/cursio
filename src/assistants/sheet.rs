@@ -153,6 +153,11 @@ impl Fields {
         let mut made: Vec<Allowed> = Vec::new();
         for folder in &self.folders {
             let one = boundary::grant(host, folder, now).map_err(Fault::Place)?;
+            // A listed path can be replaced by a link after the picker closes.
+            // A private home never becomes a visible Project through the form.
+            if Path::new(&one.root).ancestors().any(|dir| dir.to_str().is_some_and(is_home)) {
+                return Err(Fault::Place(boundary::Denied::NotAllowed));
+            }
             if !made.iter().any(|have| have.project == one.project) {
                 made.push(one);
             }
@@ -181,28 +186,50 @@ pub fn save(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<A
     save_revision(store, form, fields, host).map(|(id, _)| id)
 }
 
-/// Capture the revision inside the write. A home retry must never adopt a concurrent edit.
-pub(crate) fn save_revision(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<(AssistantId, u64), Fault> {
-    let rules = names::conversation_rules(&fields.conversation_rules)?;
+/// The window needs a usable place on return. Prepare it under the same
+/// store lock so a failed home cannot publish a rename or withdraw a grant.
+pub(crate) fn save_for_open(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<AssistantId, Fault> {
     store.change(|snapshot, now| {
-        let id = match form {
-            Form::New => snapshot.create(fields.draft(host, now)?, now)?,
-            Form::Edit { id, seen } => {
-                change(snapshot, id, *seen, fields, now)?;
-                id.clone()
+        let (id, revision) = apply_form(snapshot, form, fields, host, now)?;
+        let one = snapshot.get(&id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+        if may_settle_home(one) {
+            let home = store.home_of(&id, &one.name);
+            // Verify each directory below the store before descending into it.
+            let owner = home.parent().ok_or(Fault::Scope("missing assistant directory"))?;
+            let homes = owner.parent().ok_or(Fault::Scope("missing home directory"))?;
+            for dir in [homes, owner, home.as_path()] {
+                crate::atomic_file::private_folder(dir).map_err(|error| Fault::Home(crate::io_words::why_at(dir, &error)))?;
             }
-        };
-        let at = revision_of(snapshot, &id, 0);
-        let one = snapshot.open_for_change(&id, at)?;
-        if one.conversation_rules != rules {
-            one.conversation_rules = rules;
-            if matches!(form, Form::Edit { .. }) {
-                one.revision += 1;
-                one.changed = now;
-            }
+            let grant = boundary::grant(&one.host, &home, now).map_err(Fault::Place)?;
+            snapshot.grant(&id, revision, grant, now)?;
         }
-        Ok((id, one.revision))
+        Ok(id)
     })
+}
+
+fn save_revision(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<(AssistantId, u64), Fault> {
+    store.change(|snapshot, now| apply_form(snapshot, form, fields, host, now))
+}
+
+fn apply_form(snapshot: &mut Snapshot, form: &Form, fields: &Fields, host: &str, now: u64) -> Result<(AssistantId, u64), Fault> {
+    let rules = names::conversation_rules(&fields.conversation_rules)?;
+    let id = match form {
+        Form::New => snapshot.create(fields.draft(host, now)?, now)?,
+        Form::Edit { id, seen } => {
+            change(snapshot, id, *seen, fields, now)?;
+            id.clone()
+        }
+    };
+    let at = revision_of(snapshot, &id, 0);
+    let one = snapshot.open_for_change(&id, at)?;
+    if one.conversation_rules != rules {
+        one.conversation_rules = rules;
+        if matches!(form, Form::Edit { .. }) {
+            one.revision += 1;
+            one.changed = now;
+        }
+    }
+    Ok((id, one.revision))
 }
 
 /// Allows ONE Project to a personal assistant that is kept, and changes nothing else of it: the answer to "choose a Project for it" where it has none. The folder is looked at now
@@ -360,6 +387,53 @@ pub fn consequences(snapshot: &Snapshot, form: &Form, fields: &Fields) -> Vec<Co
 #[cfg(test)]
 mod draft_tests {
     use super::*;
+
+    #[test]
+    fn a_failed_home_leaves_create_and_edit_unpublished_and_the_original_form_can_retry() {
+        use super::super::fixtures::{place, store_at};
+        let file = place("sheet-home-transaction");
+        let store = store_at(&file);
+        let mut fields = Fields::empty(Reach::Personal, None);
+        fields.name = "Juniper".into();
+        fields.agent = "codex".into();
+        fields.works_agent = "claude".into();
+        fields.works_model = "review/local".into();
+        let project = crate::testkit::scratch::fresh_project("alternate");
+        let mut other = fields.clone();
+        other.name = "Willow".into();
+        other.folders.push(project);
+        let other_id = save_for_open(&store, &Form::New, &other, "").unwrap();
+        let original = store.read().get(&other_id).unwrap().clone();
+        let homes = store.home_of(&other_id, &other.name).parent().unwrap().parent().unwrap().to_owned();
+        std::fs::write(&homes, b"blocked").unwrap();
+        let before = std::fs::read(&file).unwrap();
+        assert!(matches!(save_for_open(&store, &Form::New, &fields, ""), Err(Fault::Home(_))));
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        let edit = Form::Edit { id: other_id.clone(), seen: original.revision };
+        other.folders.clear();
+        other.role = "Review".into();
+        other.agent = "claude".into();
+        other.works_agent.clear();
+        other.works_model.clear();
+        assert!(matches!(save_for_open(&store, &edit, &other, ""), Err(Fault::Home(_))));
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        std::fs::remove_file(homes).unwrap();
+        let id = save_for_open(&store, &Form::New, &fields, "").unwrap();
+        assert_eq!(Fields::of(store.read().get(&id).unwrap()), fields);
+        assert_eq!(store.read().get(&other_id).unwrap().allowed, original.allowed);
+        save_for_open(&store, &edit, &other, "").unwrap();
+        let saved = store.read();
+        assert_eq!(Fields::of(saved.get(&other_id).unwrap()), other);
+        assert_eq!(Fields::of(saved.get(&id).unwrap()), fields);
+        let home = |id| saved.get(id).unwrap().allowed[0].root.clone();
+        let mut foreign = other.clone();
+        foreign.folders.push(PathBuf::from(home(&id)));
+        let current = Form::Edit { id: other_id.clone(), seen: saved.get(&other_id).unwrap().revision };
+        assert!(matches!(save_for_open(&store, &current, &foreign, ""), Err(Fault::Place(_))));
+        assert_eq!(store.read().get(&other_id).unwrap().allowed, saved.get(&other_id).unwrap().allowed);
+        assert_ne!(home(&id), home(&other_id));
+        assert_eq!(saved.active().count(), 2);
+    }
 
     #[test]
     fn a_retry_after_a_partial_save_cannot_overwrite_another_windows_advanced_options() {
