@@ -74,7 +74,13 @@ impl Controller {
         let id = {
             let desk = self.desk.locked();
             let plan = desk.delegated.get(thread)?;
-            if !plan.pending(desk.epoch) || !turn.owns(plan.identity()) { return None }
+            if !turn.owns(plan.identity()) { return None }
+            if !plan.pending(desk.epoch) {
+                if std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some() {
+                    println!("Window order unavailable");
+                }
+                return None
+            }
             plan.identity().clone()
         };
         LIST_TURN.with(|slot| slot.replace(Some(id.clone())));

@@ -16,8 +16,8 @@ struct Target {
 }
 
 fn action(word: &str) -> bool {
-    matches!(word, "select" | "choose" | "pick" | "activate" | "toggle" |
-        "выбери" | "переключи" | "выберите" | "отметь" | "активируй")
+    matches!(word, "select" | "choose" | "pick" | "activate" | "toggle" | "click" | "press" |
+        "выбери" | "переключи" | "выберите" | "отметь" | "активируй" | "нажми" | "нажмите")
 }
 
 // A connector can describe order, never another operation. Keep it
@@ -37,21 +37,27 @@ fn after_link(text: &str) -> Option<&str> {
     LINKS.iter().chain(RELATIVE).find_map(|link| text.strip_prefix(link)?.strip_prefix(' ')).map(str::trim_start)
 }
 
-// Speech services vary punctuation even within one utterance. A request to
-// report a result must never authorize pressing another control named after
-// the report. Require a clear boundary and reject any unrecognized suffix.
+// Speech services can drop the punctuation between the order and a request
+// for spoken feedback. Recognize only a complete reporting clause. Keep the
+// original words for the overlap check against the actual window below.
 fn request_body(text: &str) -> Option<&str> {
-    for (i, _) in text.match_indices(['.', '!', ',']) {
+    for (i, _) in text.match_indices(['.', '!', ',', ' ']) {
         let suffix = text[i+1..].trim_start();
         let mut tail = suffix.split_whitespace();
-        if matches!(tail.next()?, "report" | "tell" | "confirm" | "сообщи" | "скажи" | "скажите" | "подтверди") {
+        if matches!(tail.next()?, "report" | "tell" | "confirm" | "сообщи" | "сообщите" | "скажи" | "скажите" | "подтверди" | "подтвердите") {
             if !tail.clone().any(|w| matches!(w, "result" | "outcome" | "completion" | "status" |
                 "результат" | "итог" | "завершении")) { return None }
+            let prefix = text[..i].trim_end();
+            let joined = [" and", " и"].into_iter().find_map(|part| prefix.strip_suffix(part));
+            // "Select monthly report status" could be a single title. Never
+            // shorten it without a boundary or an explicit request for audio.
+            if text[i..].starts_with(' ') && joined.is_none()
+                && !tail.clone().any(|w| matches!(w, "aloud" | "verbally" | "вслух" | "голосом")) { return None }
             if tail.any(|w| !matches!(w, "me" | "the" | "result" | "outcome" | "completion" | "status" | "aloud" | "verbally" |
                 "мне" | "результат" | "итог" | "вслух" | "голосом" | "о" | "завершении")) { return None }
-            return Some(text[..i].trim_end())
+            return Some(joined.unwrap_or(prefix).trim_end_matches([',', ' ']))
         }
-        if !text[i..].starts_with(',') { return None }
+        if text[i..].starts_with(['.', '!']) { return None }
     }
     Some(text)
 }
@@ -102,7 +108,10 @@ fn targets(body: &str) -> Option<Vec<Target>> {
                 }
                 let title = clause[..end].trim_end();
                 if descriptor(title) || matches!(title, "the" | "a" | "an") { return None }
-                if title.split_whitespace().any(|w| action(w) || join(w) || matches!(w,
+                // Immediately after the verb, Next can be a whole button name.
+                // At the end of a list it remains an unfinished continuation.
+                let first_name = titles.is_empty() && matches!(title, "next" | "далее");
+                if title.split_whitespace().any(|w| action(w) || (!first_name && join(w)) || matches!(w,
                     "read" | "describe" | "explain" | "report" | "tell" | "confirm" | "сообщи" | "подтверди" | "скажите" | "type" | "press" | "click" |
                     "прочитай" | "опиши" | "скажи" | "введи" | "нажми" |
                     "when" | "until" | "while" | "maybe" | "perhaps" | "twice" | "again" | "after" | "otherwise" |
@@ -153,7 +162,8 @@ impl Mentions {
             rest = rest.strip_prefix(',').unwrap_or(rest).trim_start();
         }
         let body = rest.strip_prefix(' ')?.trim_start();
-        Some(Self { body: body.to_owned(), titles: targets(body)?, first: 0 })
+        let offset = request.len() - body.len();
+        Some(Self { body: text[offset..].to_owned(), titles: targets(body)?, first: 0 })
     }
 
     // Only the next whole title is eligible. A shorter control on a new
@@ -256,6 +266,29 @@ mod tests {
             "Выбери Порт, скажи итог и выбери Маяк"] {
             assert!(Mentions::from_request(request).is_none(), "{request}");
         }
+    }
+
+    #[test]
+    fn dictation_need_not_supply_the_sentence_break_before_spoken_feedback() {
+        for (request, first, last) in [
+            ("Click Next then Review and report the outcome", "Next", "Review"),
+            ("Выбери май и октябрь скажи результат голосом", "Май", "Октябрь"),
+            ("Нажмите Формат, затем Цвет и сообщите результат", "Формат", "Цвет"),
+            ("Press Details then Status report the result aloud", "Details", "Status"),
+        ] {
+            let mut plan = Mentions::from_request(request).unwrap_or_else(|| panic!("{request}"));
+            for name in [first, last] {
+                assert_eq!(plan.first_visible([name, "History"].into_iter()), Some(name.to_lowercase()));
+                assert!(plan.spend(name));
+            }
+            assert!(plan.exhausted());
+        }
+        for text in ["Select monthly report status", "Click Place and confirm payment", "Click Enter unless disabled",
+            "Click Save and report the outcome then click Buy", "Press Share and do not confirm", "Нажми Карту и подтверди покупку"] {
+            assert!(Mentions::from_request(text).is_none(), "{text}");
+        }
+        let both = Mentions::from_request("Click Next and report the result").unwrap();
+        assert!(both.first_visible(["Next", "Next and report the result"].into_iter()).is_none());
     }
 
     #[test]
