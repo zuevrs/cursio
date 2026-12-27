@@ -211,6 +211,7 @@ impl Starter for GuardedStarter<'_> {
             }
             let now = now.max(self.grants.now());
             grant.covers(current, now)?;
+            rule::reserved(book, &self.people.read(), &grant, now).map_err(Refused::Ended)?;
             book.begin(&task.id, request.key, self.run, now)
         });
         if let Err(refused) = begun {
@@ -220,7 +221,7 @@ impl Starter for GuardedStarter<'_> {
         let end = |how: Finished| {
             // A write that is lost leaves the yes marked as being used, which nothing starts under: a later run settles it from what became of the Thread.
             let _ = self.grants.change(|book, now| {
-                book.finish(&task.id, request.key, how, now);
+                book.finish_for(&task.id, request.key, how, now, Some(&task));
                 Ok(())
             });
         };

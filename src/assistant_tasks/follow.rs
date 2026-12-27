@@ -55,7 +55,12 @@ impl Book {
     #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn claim_follow(&mut self, id: &OperationId, run: &str, press: &str, text: &str, now: u64) -> Result<Claim, Fault> {
         let at = self.slot(id)?;
-        let press = super::line(press, "press key", false)?;
+        let canonical = super::line(press, "press key", false)?;
+        // A receipt must identify exactly the press that reached the door.
+        if canonical != press {
+            return Err(Fault::Choice("the press key must be canonical"));
+        }
+        let press = canonical;
         packet_ok(text)?;
         let digest = crate::sha256::hex(text.as_bytes());
         let one = &self.operations[at];
@@ -81,21 +86,34 @@ impl Book {
                 FollowState::Refused { .. } => {}
             }
         }
+        // A restored card may still be awaiting proof after the worker stops.
+        // Only the answer route can resolve it, including an access request.
+        if one.asks.iter().any(|ask| ask.is_live()) {
+            return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "followed up" });
+        }
         if one.stopping.is_some() {
             return Err(Fault::StopBusy);
         }
         if let Some(busy) = one.follows.iter().find(|have| have.state == FollowState::Claimed) {
             return Err(Fault::Following { here: busy.run == run });
         }
-        let seq = one.follows.iter().map(|have| have.seq).max().unwrap_or(0) + 1;
+        let seq = one.follows.iter().map(|have| have.seq).max().unwrap_or(0)
+            .checked_add(1).ok_or(Fault::Choice("no follow-up keys remain for this task"))?;
         let key = id.follow_key(seq);
-        let room = one.follows.iter().position(|have| matches!(have.state, FollowState::Sent { .. } | FollowState::Refused { .. }));
+        // Retrying a refusal replaces its slot, so vector order is not attempt order.
+        let room = one.follows.iter().enumerate()
+            .filter(|(_, have)| matches!(have.state, FollowState::Sent { .. } | FollowState::Refused { .. }))
+            .min_by_key(|(_, have)| have.seq)
+            .map(|(slot, _)| slot);
         if known.is_none() && one.follows.len() >= MOST_FOLLOWS && room.is_none() {
             return Err(Fault::Full { what: "follow-ups of a task", most: MOST_FOLLOWS });
         }
         // Only a message claimed after the previous turn settled may reopen it.
         // Timestamps can tie or move backwards across a restart.
         let resume_round = matches!(one.phase, Phase::Interrupted | Phase::Ended).then_some(one.round);
+        if let Some(slot) = known && one.follows[slot].resume_round != resume_round {
+            return Err(Fault::Choice("this reply belongs to an earlier turn"));
+        }
         let entry = Follow {
             resume_round, press, digest, seq, key: key.clone(), run: run.to_string(), at: now,
             text: Some(text.to_string()), state: FollowState::Claimed,
@@ -306,5 +324,29 @@ impl Book {
         one.note = Some(super::one_line(why));
         one.changed = now;
         Ok(())
+    }
+}
+
+/// Identity captured when the message menu opens. A row number alone can
+/// refer to different content after replay or a switch in the same pane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FollowSource {
+    pub owner: String,
+    pub scope: String,
+    pub profile: u64,
+    pub binding: String,
+    pub project: String,
+    pub thread: String,
+    pub item: usize,
+    pub revision: String,
+    pub report: Option<String>,
+}
+
+impl FollowSource {
+    /// A replayed menu action may append to the current draft only while
+    /// the item still belongs to this conversation.
+    pub(crate) fn accepts(&self, current: &Self) -> bool {
+        !self.owner.is_empty() && !self.thread.is_empty() && !self.scope.is_empty()
+            && !self.project.is_empty() && !self.binding.is_empty() && !self.revision.is_empty() && self == current
     }
 }

@@ -250,6 +250,11 @@ impl SettingsView {
             let packs = if refresh { store::library(&root()).ok() } else { None };
             let _ = send.unbounded_send(News::End(result, packs));
         });
+        // An explicit choice made while the pair is being hashed wins.
+        let selection = |voice: &crate::config::VoiceConfig| {
+            (voice.speech_service_enabled, voice.piper_disabled, voice.piper_binary.clone(), voice.piper_model.clone())
+        };
+        let previous_voice = selection(&self.config.voice);
         let token_for_view = stop.clone();
         let reading = cx.spawn(async move |view, cx| {
             while let Some(news) = inbox.next().await {
@@ -275,6 +280,7 @@ impl SettingsView {
                                 let cancelled = token_for_view.is_cancelled();
                                 if let Some(path) = state.finish(result)
                                     && !cancelled
+                                    && selection(&view.config.voice) == previous_voice
                                 {
                                     let choice = catalog_choice(&view.config.voice, path);
                                     view.pick(choice, cx);

@@ -130,6 +130,7 @@ impl Workspace {
         let kids: Vec<family::Kin> = started
             .into_iter()
             .filter_map(|pane| {
+                if !self.family_route(chat, pane, false, cx) { return None }
                 let shown = self.panes.get(&pane)?;
                 Some(match agents.iter().find(|agent| agent.key.1 == pane) {
                     Some(agent) => {
@@ -238,7 +239,7 @@ impl Workspace {
         use crate::waiting::Source;
         let item = self.waiting_items_of(agent, cx).into_iter().next()?;
         let mut options = item.options;
-        if options.is_empty()
+        if options.is_empty() && !(item.source == Source::Acp && self.is_a_task_thread(pane))
             && let Some(menu) = self.pane_screen_marked(pane, cx).as_deref().and_then(crate::menu::find)
         {
             options = crate::waiting::choices(&menu.options);
@@ -255,7 +256,13 @@ impl Workspace {
         {
             return Some(family::Offers::of_set(questions, ask));
         }
-        family::Offers::new(options, item.source == Source::Acp).map(|offers| offers.for_ask(ask))
+        // Pasting into an ACP worker is not a reply to its request. For cards
+        // without a safe inline choice, keep the existing door to the card.
+        let offers = family::Offers::new(options, item.source == Source::Acp).map(|offers| offers.for_ask(ask));
+        if self.is_a_task_thread(pane) && item.source == Source::Acp && offers.is_none() {
+            return Some(family::Offers::of_set(1, ask));
+        }
+        offers
     }
 
     /// How many questions the Thread of `pane` asks now as ONE set, when its ask is such a set: several questions that its card pages through and sends together

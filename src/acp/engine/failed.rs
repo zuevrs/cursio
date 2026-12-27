@@ -167,6 +167,20 @@ impl Engine {
     /// Check before busy and transport retries. A signed-out response can
     /// contain an incidental retry hint, even after the agent did some work.
     pub(super) fn retry_unless_signed_out(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) -> Option<Result<Value, Failure>> {
+        // A JSON-RPC envelope can arrive without a prompt receipt. Do not
+        // let the default end_turn release the queue or retry an accepted send.
+        // Leave conflicting replies during backoff to try_again.
+        if self.again.waiting.is_none() && self.again.sent_words().is_some() && self.cancelling.is_none()
+            && let Ok(value) = &result
+            && text(value, "stopReason").is_none_or(|reason| reason.trim().is_empty())
+        {
+            self.again.finish();
+            return Some(Err(Failure {
+                code: INTERNAL_ERROR,
+                message: tr!("The reply may be incomplete. Check this Thread before sending again.").to_string(),
+                data: None,
+            }));
+        }
         // During backoff let try_again discard duplicate replies before interpreting their errors.
         if self.again.waiting.is_none() && result.as_ref().is_err_and(|failure| self.expired_login(failure)) {
             self.again.finish();
@@ -255,5 +269,36 @@ mod tests {
         assert!(is_led("", "The agent hit its plan limit: x"));
         assert!(is_led("  ", "The agent hit its plan limit: x"));
         assert!(!is_led("", "Codex hit its plan limit: x"));
+    }
+}
+
+#[cfg(test)]
+mod confirmation_tests {
+    use super::*;
+    use crate::acp::tests::{Talk, chatty, last_prompt, prompts_sent, said};
+
+    #[test]
+    fn a_partial_answer_without_confirmation_keeps_the_follow_up_for_review() {
+        for result in [json!({}), json!(null), json!({"stopReason":"  "}), json!({"stopReason":true})] {
+            let mut talk = Talk::new(chatty());
+            talk.engine.tries_again_by(|| true, None);
+            talk.up();
+            for text in ["inspect", "later"] {
+                talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
+                talk.settle();
+            }
+            let id = last_prompt(&talk);
+            talk.update(said("intermediate"));
+            talk.hears(json!({"jsonrpc":"2.0","id":id,"result":result}));
+            talk.hears(json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":"end_turn"}}));
+            let events = talk.heard();
+            assert!(events.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text == "intermediate")));
+            assert_eq!(events.iter().filter(|event| matches!(event, chat::Event::Done { .. })).count(), 1);
+            assert!(events.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Failed, .. })));
+            assert_eq!(prompts_sent(&talk), ["inspect"]);
+            assert_eq!(talk.engine.queued_words(), ["later"]);
+            assert!(!talk.engine.waits_to_retry());
+            assert!(talk.engine.is_at_rest());
+        }
     }
 }

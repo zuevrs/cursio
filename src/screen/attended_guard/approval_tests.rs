@@ -296,6 +296,10 @@ fn what_holds_the_lease_still_closes_the_question_and_spends_the_yes() {
         let (mut guard, after) = approved(&sends(), NOW + 1);
         guard.event(event, after);
         let on = after + RESUME_QUIET_MS;
+        if matches!(event, HostEvent::Manual | HostEvent::Foreground) {
+            assert_eq!(denied(guard.decide(&minimal(Op::Resume), &facts(), on)), Reason::LeaseRevoked);
+            continue;
+        }
         assert!(guard.decide(&minimal(Op::Resume), &facts(), on).is_allowed(), "{event:?}");
         assert_eq!(denied(guard.decide(&sends(), &facts(), on)), Reason::ApprovalNeeded, "{event:?}");
     }
@@ -344,7 +348,7 @@ fn nothing_is_asked_of_a_request_that_is_refused_for_another_reason() {
         assert_eq!(denied(guard.decide(&request, &host, NOW + 1)), reason, "{what}");
         assert_eq!(guard.pending(NOW + 1), None, "{what}: nothing is asked");
     }
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     assert_eq!(denied(guard.decide(&sends(), &facts(), AT + 1)), Reason::Paused);
     assert_eq!(guard.pending(AT + 1), None);
 }

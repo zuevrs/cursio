@@ -402,3 +402,22 @@ fn the_mac_says_whether_an_element_is_a_secret_and_what_it_does_not_say_is_read_
     assert!(unsaid["evidence"]["target"].get("secure").is_none(), "{unsaid}");
     assert!(crate::screen::attended::Target::of(&unsaid["evidence"]["target"]).secure, "an element that the Mac did not tell is one that is not worked");
 }
+
+#[test]
+fn a_point_must_answer_the_requested_element_before_the_host_gets_a_ring() {
+    let point = || pointed_to(json!([-812.0, -56.0, 43.0, 17.0]), Some(false));
+    for other in [json!(17), json!("2"), Value::Null] {
+        let mut reply = point();
+        reply["evidence"]["highlight"]["ref"] = other;
+        let said = point_at(reply);
+        assert_eq!(code(&said), "stale");
+        assert!(said["evidence"].get("target").is_none());
+    }
+    let mut expired = point();
+    expired["evidence"]["highlight"]["for_ms"] = json!(0);
+    assert_eq!(code(&point_at(expired)), "stale");
+    let mut both = point();
+    both["evidence"]["element"] = looked()["evidence"]["element"].clone();
+    assert_eq!(code(&point_at(both)), "stale");
+    assert_eq!(point_at(point())["evidence"]["target"]["rect"]["x"], -812.0);
+}

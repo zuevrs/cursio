@@ -111,7 +111,12 @@ impl Controller {
             let awaiting = desk.lease.as_ref().is_some_and(|live| live.thread == thread
                 && desk.slate.pending.as_ref().is_some_and(|pending| pending.lease == live.id));
             let Some(plan) = desk.delegated.get_mut(thread).filter(|p| Arc::ptr_eq(&id, p.identity())) else { return reply };
-            if !awaiting && reply["isError"] != false { plan.refuse(); }
+            // A tool can return a successful envelope with no confirmed
+            // effect. A later call must not spend what is left of that list.
+            let unverified_list = answer.is_none() && LIST_TURN.with(|slot| {
+                slot.borrow().as_ref().is_some_and(|pinned| Arc::ptr_eq(pinned, &id))
+            });
+            if !awaiting && (reply["isError"] != false || unverified_list) { plan.refuse(); }
             !awaiting && answer.is_some() && plan.observed(epoch, before)
         };
         if finished && let Some(data) = answer.as_mut() {

@@ -93,11 +93,21 @@ impl Workspace {
         cx.notify();
     }
 
+    // A detached helper can restore the app after quit, but it cannot revive
+    // work owned by this window or a server we shut down.
+    fn mac_restart_would_end_work(&self, end_panes: bool, cx: &Context<Self>) -> bool {
+        !self.restart_impact(end_panes, cx).is_nothing()
+    }
+
     /// `Restart to update` on a Mac (`update_inside_leave`): where the place still holds the app that runs (otherwise the update stops with words and nothing is moved), the copy is put in the place of the app in
     /// the background, and then, here, the panes are ended or the layout is saved, the helper that opens the new
     /// app is started, and this window quits.
     pub(super) fn update_inside_leave_mac(&mut self, end_panes: bool, cx: &mut Context<Self>) {
         let Some(app) = self.update.mac.clone() else { return };
+        if self.mac_restart_would_end_work(end_panes, cx) {
+            self.update_inside_failed(tr!("Finish running sessions and terminal commands before restarting for this update.").to_string(), cx);
+            return;
+        }
         let Some(inside) = self.update.inside.as_mut().filter(|inside| matches!(inside.phase, Phase::Ready(_))) else { return };
         let Some(verified) = inside.verified_mac.clone() else { return };
         let version = inside.version.clone();
@@ -138,6 +148,11 @@ impl Workspace {
                 Ok(()) => self.update_asks_again(end_panes, cx),
                 Err(stuck) => self.update_inside_failed(stuck, cx),
             }
+            return;
+        }
+        if self.mac_restart_would_end_work(end_panes, cx) {
+            let words = tr!("Finish running sessions and terminal commands before restarting for this update.").to_string();
+            self.update_mac_put_back(&root, app, version, &replaced, words, cx);
             return;
         }
         if let Err(words) = self.save_for_update(end_panes, cx) {

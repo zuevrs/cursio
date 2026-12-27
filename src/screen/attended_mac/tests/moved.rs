@@ -310,3 +310,30 @@ fn the_host_asks_for_a_mark_that_was_left_behind_without_waiting_for_a_request_t
     assert!(stage.mark_left_taken(LEASE));
     assert_eq!(stage.mark_left_behind(), None);
 }
+
+#[test]
+fn the_mark_cannot_outlive_a_short_remaining_grant() {
+    let mut rig = Rig::armed(false);
+    let remaining = SHOWN_FOR_MS / 3;
+    rig.fixture.clock = rig.session.armed.as_ref().unwrap().ends_at - remaining;
+    let reply = point_at_save(&mut rig);
+    assert_eq!(reply["evidence"]["highlight"]["for_ms"], remaining);
+    rig.fixture.clock += remaining;
+    assert!(drawn(&rig).is_none());
+}
+
+#[test]
+fn a_new_cover_retires_the_ring_until_a_fresh_show() {
+    let mut rig = Rig::armed(false);
+    point_at_save(&mut rig);
+    rig.fixture.put_in_front(93, (134.0, 241.0, 6.0, 26.0), 1.0);
+    assert_eq!(tick(&mut rig), (1, None));
+    assert!(drawn(&rig).is_none());
+    assert_eq!(left(&rig), Some((LEASE.to_string(), SAVE)));
+    rig.fixture.windows.remove(0);
+    tick(&mut rig);
+    assert!(drawn(&rig).is_none());
+    point_at_save(&mut rig);
+    assert_eq!(drawn(&rig), Some(SAVE));
+    assert!(rig.fixture.pressed.is_empty());
+}

@@ -255,6 +255,10 @@ impl Attended {
         if raw["ok"] == false && matches!(code, Some("stale" | "paused" | "window_gone" | "wrong_window" | "revoked" | "expired")) {
             let mut threads = self.threads();
             if let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) {
+                if request.op == Op::Act && raw.pointer("/evidence/sent") == Some(&Value::Bool(true)) {
+                    held.progress.sent(request.lease.as_deref().unwrap_or_default());
+                    held.progress.stop();
+                }
                 held.invalidate(&self.bindings);
             }
         }
@@ -268,6 +272,9 @@ impl Attended {
     /// Looks: the core's tree of the window, kept to that window and that generation and with its protected values left out, and remembered by its frame.
     fn look(&self, request: &Request, ticket: u64) -> Value {
         let said = self.ask_frame(request, ticket, to_core(request, None));
+        if said["ok"] == true && !after::same_share(&said, request) {
+            return reply::refusal(&unbound());
+        }
         let mut out = reply::from_core(&said);
         if out.get("ok").and_then(Value::as_bool) != Some(true) {
             return out;
@@ -419,11 +426,13 @@ impl Attended {
         }
         // Never hold the thread table across approval. Pause and stop must still get through.
         let gate = {
-            let threads = self.threads();
-            let Some(held) = threads.get(&request.thread).filter(|held| held.ticket == ticket) else {
+            let mut threads = self.threads();
+            let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
                 return reply::refusal(&unbound());
             };
             if action.is_some() && held.progress.stopped(request.lease.as_deref().unwrap_or_default()) {
+                // A refused named lookup must not leave the old share's preview in the way of renewal.
+                held.invalidate(&self.bindings);
                 return reply::refusal(&Refused::new("unverified", "The previous step was sent. Stop and ask the person to share again."));
             }
             held.progress.gate.clone()
@@ -435,58 +444,27 @@ impl Attended {
             return reply::refusal(&unbound());
         }
         let raw = self.ask_frame(request, ticket, to_core(request, Some(&node)));
-        let mut said = reply::from_core(&raw);
+        let said = reply::action(&raw, request);
         if let Some(action) = action
-            && said.get("ok").and_then(Value::as_bool) == Some(true)
+            && (said["ok"] == true || said.pointer("/evidence/sent") == Some(&Value::Bool(true)))
         {
             let lease = request.lease.as_deref().unwrap_or_default();
             let (before, step, next_ticket) = {
                 let mut threads = self.threads();
                 // The old action was sent. It must not be replayed or shown as a result of a new binding.
                 let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
-                    let mut evidence = Map::new();
-                    evidence.insert("result".into(), serde_json::json!({ "status": "unverified" }));
-                    return reply::answer(true, "the step was sent before the Thread changed: do not repeat it", evidence);
+                    return reply::interrupted(said);
                 };
-                held.journal.note(&node, alike, action);
+                if said["ok"] == true {
+                    held.journal.note(&node, alike, action);
+                }
                 let before = held.frames.of(frame, request.window.as_deref(), request.generation.as_deref()).ok().cloned();
                 // A preview begun before the action finished cannot authorize the next step.
                 held.invalidate(&self.bindings);
                 (before, held.progress.sent(lease), held.ticket)
             };
-            // The step was carried out: the agent is told what it came to, which is that the window changed or did not, or that nobody looked.
             let result = after::of(&raw, request, before.as_ref(), &node, alike);
-            // An intermediate dispatch needs a verified transition before
-            // another action can be proposed under this lease.
-            let next = if request.return_observation && result["status"] != "changed" && result["status"] != "gone" {
-                "stop_unverified"
-            } else {
-                progress::disposition(&raw, &result)
-            };
-            if matches!(next, "stop" | "stop_unverified") {
-                let mut threads = self.threads();
-                if let Some(held) = threads.get_mut(&request.thread).filter(|held| std::sync::Arc::ptr_eq(&held.progress.gate, &gate)) {
-                    held.progress.stop();
-                }
-            }
-            said["evidence"]["step"] = step.into();
-            said["evidence"]["next"] = next.into();
-            after::attach(&mut said, result);
-            // The verification tree is private to the core. Give the caller a normal,
-            // separately validated preview while the step gate still excludes another press.
-            // A failed look never changes the receipt of the already dispatched action.
-            if request.return_observation && next == "check_goal" {
-                let look = Request {
-                    op: Op::Preview, frame: None, selector: None, action: None,
-                    image: None, return_observation: false, ..request.clone()
-                };
-                if self.threads().get(&request.thread).is_some_and(|held| held.ticket == next_ticket) {
-                    let mut preview = self.look(&look, next_ticket);
-                    if preview["ok"] == true && preview["tree"].is_object() && preview["tree"]["truncated"] != true {
-                        said["tree"] = preview["tree"].take();
-                    }
-                }
-            }
+            return self.finish_step(request, next_ticket, &gate, step, result, said);
         }
         said
     }

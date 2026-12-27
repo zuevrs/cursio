@@ -60,8 +60,16 @@ fn same_tree(one: &str, other: &str) -> bool {
 }
 
 impl Operation {
+    // A stale receipt must never turn a completed round, a stop or a
+    // pending approval into a fresh launch, even on a partially restored row.
+    fn awaiting_first_thread(&self) -> bool {
+        self.child.is_none() && self.stopping.is_none() && self.report.is_none() && self.outcome.is_none()
+            && self.replaced_by.is_none() && !self.linked && self.round == 0 && self.stops == 0
+            && self.asks.is_empty() && self.follows.is_empty()
+    }
+
     pub(crate) fn has_start_claim(&self) -> bool {
-        self.start.as_ref().is_some_and(|mark| {
+        self.awaiting_first_thread() && self.start.as_ref().is_some_and(|mark| {
             self.attempt != 0 && mark.attempt == self.attempt && mark.key == self.id.key(self.attempt) && !mark.run.trim().is_empty()
         })
     }
@@ -229,6 +237,9 @@ impl Book {
         if let Some(start) = &one.start {
             return Err(Fault::Starting { here: start.run == run });
         }
+        if !one.awaiting_first_thread() {
+            return Err(Fault::NotClaimed(id.clone()));
+        }
         limits.room_to_start(self, one).map_err(Fault::Limit)?;
         let one = self.op_mut(at);
         one.attempt += 1;
@@ -272,7 +283,7 @@ impl Book {
         // A stop can also be uncertain. Only a start of this exact
         // attempt may introduce a child, even when the row came from disk.
         if matches!(one.phase, Phase::Waiting | Phase::Uncertain)
-            && (one.child.is_some() || one.stopping.is_some() || !one.has_start_claim()
+            && (!one.has_start_claim()
                 || (one.phase == Phase::Uncertain && one.reason != Some(Reason::StartUnproven)))
         {
             return Err(Fault::NotClaimed(id.clone()));

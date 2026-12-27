@@ -374,6 +374,12 @@ enum Link {
     Live,
 }
 
+pub(crate) struct ClosedThread {
+    pub(crate) log: ChatLog,
+    cwd: Option<PathBuf>,
+    across: across::Across,
+}
+
 pub struct Terminal {
     pub term: Arc<FairMutex<Term<Proxy>>>,
     pub images: Arc<std::sync::Mutex<crate::term_images::ImageStore>>,
@@ -491,6 +497,7 @@ pub struct Terminal {
     /// What `cursio acp` in the pane says of its conversation, as it is told
     /// (see `chat`): `None` when no such program runs there.
     chat: Option<ChatLog>,
+    closed_switch: bool,
     /// The note of a switch of agent that this Thread was saved with (`SavedAgent.seam`), until its log is made: the log is made when the
     /// agent first speaks, and takes the note then (`ChatLog::seam`). It is set where a pane is made for a Thread that went on with another agent: a
     /// window that is opened again, a tab that is brought back (`ClosedTab::seam`) and the switch between the Thread and the agent's own screen,
@@ -945,6 +952,7 @@ impl Terminal {
             status: None,
             ports: Vec::new(),
             chat: None,
+            closed_switch: false,
             pending_seam: None,
             pending_words: Vec::new(),
             continue_offer: false,
@@ -1274,6 +1282,9 @@ impl Terminal {
     /// that this does not know is let go of. It says whether there is news for the window: false for a line that is no event of ours and for one that the
     /// hearing lets go of (the heartbeat), which change nothing; true for all else, the first word of a Thread that was here before the window included.
     fn hear_chat(&mut self, json: &str, cx: &mut Context<Self>) -> bool {
+        if self.closed_switch {
+            return false;
+        }
         let Ok(event) = serde_json::from_str::<chat::Event>(json) else {
             return false;
         };
@@ -1513,6 +1524,30 @@ impl Terminal {
     /// is then for it, and the screen is what is to be shown.
     pub fn signing_in(&self) -> bool {
         self.chat.as_ref().is_some_and(|chat| chat.login)
+    }
+
+    pub(crate) fn take_switch_history(&mut self) -> Option<ClosedThread> {
+        self.chat.take().map(|log| ClosedThread { log, cwd: self.cwd.clone(), across: std::mem::take(&mut self.across) })
+    }
+
+    pub(crate) fn restore_closed_thread(&mut self, original: ClosedThread, cx: &mut Context<Self>) {
+        // This pane id still belongs to the failed process. Late frames
+        // must never be applied to the conversation displayed in its place.
+        self.closed_switch = true;
+        self.cwd = original.cwd;
+        self.chat = Some(original.log);
+        self.across = original.across;
+        self.chat_command = None;
+        self.initial_command = None;
+        self.agent_session = None;
+        self.resumed_from = None;
+        self.pointer_waits = false;
+        self.picks_wait = false;
+        self.pending_seam = None;
+        self.ended = None;
+        self.ended_unsure = false;
+        cx.emit(TerminalEvent::Chat);
+        cx.notify();
     }
 
     /// The conversation, when a program in the pane tells it.
@@ -2221,6 +2256,9 @@ impl Terminal {
     }
 
     fn send_chat_as(&self, input: &chat::Input, attempt: Option<Attempt>) -> bool {
+        if self.closed_switch {
+            return false;
+        }
         // While the agent's sign-in goes on, what reads the keys is the sign-in: it is not to be typed into it.
         if self.signing_in() {
             return false;

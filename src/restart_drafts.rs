@@ -73,12 +73,119 @@ impl Drafts {
     }
 }
 
+/// A pane is only a second address. Recheck it before touching the queue,
+/// receipts or timers, just as the editor checks it before saving words.
+/// An assistant with a session already restores exclusively by session.
+pub(crate) fn message_keys(
+    keys: &mut Vec<String>,
+    session: Option<&str>,
+    assistant: bool,
+    mut permits: impl FnMut(&str, Option<&str>) -> bool,
+) {
+    let named = session.filter(|name| !name.is_empty());
+    keys.retain(|key| {
+        if !key.starts_with("chat-pane:") {
+            return true;
+        }
+        if assistant && named.is_some() {
+            return false;
+        }
+        permits(key, named)
+    });
+}
+
+/// Two windows can be given the same alias. Check all claims before the
+/// first replacement, then read every alias after the last write (which
+/// can also prune earlier files). Include empty fields to catch resurrection.
+pub(crate) fn checkpoint<T: Eq>(
+    fields: &[(Vec<String>, T)],
+    mut save: impl FnMut(&[String], &T) -> std::io::Result<()>,
+    mut matches: impl FnMut(&str, &T) -> std::io::Result<bool>,
+) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+    let mut claims = BTreeMap::new();
+    for (keys, field) in fields {
+        for key in keys.iter().filter(|key| !key.is_empty()) {
+            if claims.insert(key, field).is_some_and(|prior| prior != field) {
+                return Err(ErrorKind::NotConnected.into());
+            }
+        }
+    }
+    for (keys, field) in fields {
+        save(keys, field)?;
+    }
+    for (key, field) in claims {
+        if !matches(key, field)? {
+            return Err(ErrorKind::InvalidData.into());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// A window of an agent that was taken out of the first.
     const OTHER: u64 = 17;
+
+    #[test]
+    fn recycled_pane_cannot_replace_the_queue_or_clear_an_uncertain_attempt() {
+        let session = String::from("chat-session:lab:second");
+        let pane = String::from("chat-pane:lab:9:owner:44");
+        let mut keys = vec![session.clone(), pane.clone()];
+        let permit = |key: &str, id: Option<&str>| key == pane && id == Some("first");
+        message_keys(&mut keys, Some("second"), false, permit);
+        assert_eq!(keys, [session.clone()]);
+        for id in [None, Some(""), Some("first "), Some("FIRST")] {
+            let mut recycled = vec![pane.clone()];
+            message_keys(&mut recycled, id, false, permit);
+            assert!(recycled.is_empty());
+        }
+        let mut back = vec![pane.clone()];
+        message_keys(&mut back, Some("first"), false, permit);
+        assert_eq!(back, [pane.clone()]);
+        let mut assistant = vec![session.clone(), pane];
+        message_keys(&mut assistant, Some("second"), true, |_, _| panic!("unrelated pane"));
+        assert_eq!(assistant, [session]);
+    }
+
+    #[test]
+    fn detached_fields_conflicting_only_in_attachments_cannot_overwrite_one_another() {
+        let left = (vec!["session".into(), "left".into()], ("queued", vec!["a.png"]));
+        let right = (vec!["right".into(), "session".into()], ("queued", vec!["b.png"]));
+        let fields = [left, right];
+        let error = checkpoint(&fields, |_, _| panic!("wrote before checking ownership"), |_, _| Ok(true)).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::NotConnected);
+    }
+
+    #[test]
+    fn restart_rechecks_earlier_aliases_after_eviction_and_retry() {
+        use std::cell::RefCell;
+        use std::io::ErrorKind;
+        let fields = [
+            (vec!["session".into(), "pane".into()], "queued reply"),
+            (vec!["other".into()], "second reply"),
+        ];
+        let disk = RefCell::new(BTreeMap::new());
+        let save = |fail, prune| checkpoint(&fields, |keys, draft| {
+            let mut disk = disk.borrow_mut();
+            if keys[0] == "other" {
+                if fail { return Err(ErrorKind::Interrupted.into()) }
+                if prune { disk.remove("pane"); }
+            }
+            for key in keys {
+                disk.insert(key.clone(), *draft);
+            }
+            Ok(())
+        }, |key, draft| Ok(disk.borrow().get(key) == Some(draft)));
+        assert_eq!(save(true, false).unwrap_err().kind(), ErrorKind::Interrupted);
+        assert_eq!(save(false, true).unwrap_err().kind(), ErrorKind::InvalidData);
+        save(false, false).unwrap();
+        let before = disk.borrow().clone();
+        save(false, false).unwrap();
+        assert_eq!(*disk.borrow(), before);
+    }
 
     fn text(path: &str, words: &str) -> Draft {
         Draft::new(Kind::Text, HERE, path, words)

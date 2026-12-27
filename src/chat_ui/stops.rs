@@ -83,6 +83,60 @@ impl ChatView {
         true
     }
 
+    pub(crate) fn follow_source(&self, ix: usize, cx: &App) -> Option<crate::assistant_tasks::follow::FollowSource> {
+        if self.space_is_up() || self.editing.is_some() || self.composing.get() || self.delegate_pending(cx) {
+            return None;
+        }
+        let target = self.assistant_page.target.as_ref()?;
+        let owner = self.space_owner()?;
+        if target.assistant.as_str() != owner {
+            return None;
+        }
+        let terminal = self.terminal.read(cx);
+        let log = terminal.chat()?;
+        let now = chat_msgs::Now::of(log);
+        if !now.open || now.busy || log.asked().is_some() || chat_msgs::in_flight(log, ix) {
+            return None;
+        }
+        let (words, report) = match log.items.get(ix)? {
+            Item::Said(words) => (words, None),
+            Item::Report { state: crate::wire::AgentState::Done, task_key: Some(key), said, .. } => (said, Some(key.clone())),
+            _ => return None,
+        };
+        if words.trim().is_empty() {
+            return None;
+        }
+        Some(crate::assistant_tasks::follow::FollowSource {
+            owner: owner.to_owned(),
+            scope: terminal.draft_scope()?.to_owned(),
+            profile: self.resume_draft_owner(cx)?,
+            binding: target.binding.as_deref()?.to_owned(),
+            project: target.project.as_str().to_owned(),
+            thread: terminal.session()?.to_owned(),
+            item: ix,
+            revision: crate::sha256::hex(words.as_bytes()),
+            report,
+        })
+    }
+
+    pub(crate) fn draft_follow(&mut self, source: &crate::assistant_tasks::follow::FollowSource, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.follow_source(source.item, cx).is_some_and(|now| source.accepts(&now)) {
+            self.quiet_once(&super::plugin_acts::message_changed_words(), cx);
+            return;
+        }
+        let Some(item) = self.terminal.read(cx).chat().and_then(|log| log.items.get(source.item)) else { return };
+        let words = match item {
+            Item::Said(words) => words,
+            Item::Report { said, .. } => said,
+            _ => return,
+        };
+        let quote = chat_msgs::quote(words);
+        if !self.composer.read(cx).value().ends_with(&quote) {
+            self.add_text(&quote, window, cx);
+        }
+        window.focus(&self.focus, cx);
+    }
+
     /// Opens the right-click / `ContextMenu` menu for the message at `ix` if it has actions.
     pub(super) fn open_msg_menu(
         &mut self,
@@ -93,6 +147,7 @@ impl ChatView {
     ) {
         // A press on a diagram has its card tell the row (`visual::take_press`), whatever the message has besides: the menu has a line for it.
         let diagram = super::visual::take_press(at);
+        let follow = self.follow_source(ix, cx).filter(|source| source.report.is_none());
         let Some((actions, can_edit, request, markdown, range, automate)) = self.terminal.read(cx).chat().and_then(|log| {
             let item = log.items.get(ix)?;
             let now = chat_msgs::Now::of(log);
@@ -112,7 +167,7 @@ impl ChatView {
             let range = self.range_offers(item);
             // The message that the person typed can be the first draft of an Automation (`automate.rs`); what an agent said, and the prompt of another agent, cannot.
             let automate = automate::automation_words(item).is_some();
-            (!actions.is_empty() || can_edit || diagram.is_some() || request.is_some() || range.from || automate).then_some((actions, can_edit, request, markdown, range, automate))
+            (follow.is_some() || !actions.is_empty() || can_edit || diagram.is_some() || request.is_some() || range.from || automate).then_some((actions, can_edit, request, markdown, range, automate))
         }) else {
             return;
         };
@@ -178,6 +233,24 @@ impl ChatView {
                             this.open_edit(ix, window, cx);
                         })
                         .ok();
+                    }),
+                ));
+            }
+            if let Some(source) = follow.clone() {
+                let on = view.clone();
+                lines.push((
+                    MSG_MENU_ON,
+                    crate::controls::menu_item(move |_, _| {
+                        named(
+                            crate::controls::menu_line(tr!("Follow up"), crate::controls::MenuLook::default(), true, theme),
+                            move || format!("msg-menu-follow-{ix}"),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| {
+                            this.close_msg_menu(window, cx);
+                            cx.emit(ChatEvent::FollowItem(source.clone()));
+                        }).ok();
                     }),
                 ));
             }

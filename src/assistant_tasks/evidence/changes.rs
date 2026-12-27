@@ -169,6 +169,13 @@ pub(super) fn parse_raw(bytes: &[u8]) -> Listed {
             listed.partly = true;
             break;
         }
+        // Lossy conversion can merge distinct names and direct a later read
+        // to an unrelated file. Preserve the gap instead.
+        if tokens[at + 1..=at + names].iter().any(|name| std::str::from_utf8(name).is_err()) {
+            listed.odd += 1;
+            at += names + 1;
+            continue;
+        }
         let first = word(tokens[at + 1]);
         let second = (names == 2).then(|| word(tokens[at + 2]));
         at += 1 + names;
@@ -205,9 +212,8 @@ fn fresh_names(bytes: &[u8]) -> (Vec<String>, usize) {
     let mut odd = 0;
     let mut names = Vec::new();
     for token in bytes.split(|byte| *byte == 0).filter(|token| !token.is_empty()) {
-        let name = word(token);
-        if within(&name) {
-            names.push(name);
+        if let Ok(name) = std::str::from_utf8(token) && within(name) {
+            names.push(name.to_owned());
         } else {
             odd += 1;
         }
@@ -223,6 +229,7 @@ fn patch_files(looked: &Looked) -> Option<BTreeSet<String>> {
     }
     let text = String::from_utf8_lossy(&looked.patch.bytes);
     let headers = text.lines().filter(|line| line.starts_with("diff --git ")).count();
+    let text = blocks::headers(&text);
     let parts = blocks::split(&text);
     (parts.len() == headers).then(|| parts.iter().map(|part| part.path.to_string()).collect())
 }
@@ -312,6 +319,8 @@ pub(super) fn read(looked: &Looked) -> Changes {
         totals.untracked += usize::from(change.held == Held::Untracked);
     }
     let partly = more > 0
+        || totals.odd > 0
+        || !looked.against.read
         || against.partly
         || looked.against.cut
         || !looked.counts.read

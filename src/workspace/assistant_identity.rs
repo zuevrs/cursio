@@ -88,12 +88,20 @@ impl Workspace {
     }
 
     pub(super) fn pick_avatar(&mut self, id: AssistantId, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() { return }
+        let snapshot = self.assistants.store.read();
+        let Some(one) = snapshot.get(&id).filter(|one| one.is_active() && one.revision == revision) else {
+            self.say_here(tr!("Reopen the avatar menu for this assistant").to_string(), true, cx);
+            return;
+        };
+        let profile = std::rc::Rc::new(one.clone());
         let theme = self.theme;
         let owner = cx.entity().downgrade();
-        let Ok(current) = choices::stored(&file(&id)) else {
+        let Ok(opened) = choices::record(&file(&id)) else {
             self.say_here(tr!("The avatar was not saved").to_string(), true, cx);
             return;
         };
+        let current = Choice::read(opened.as_deref().unwrap_or_default());
         // Another window may have saved a new picture even if this menu is cancelled.
         let previous = PICKS.with_borrow_mut(|cache| cache.insert(id.as_str().to_owned(), current));
         if previous != Some(current) {
@@ -104,7 +112,8 @@ impl Workspace {
             let mut menu = menu.min_w(px(174.0));
             for choice in Choice::ALL {
                 let owner = owner.clone();
-                let id = id.clone();
+                let profile = profile.clone();
+                let opened = opened.clone();
                 menu = menu.item(controls::menu_item(move |_, _| {
                     let look = controls::MenuLook {
                         icon: choice.icon(),
@@ -115,7 +124,7 @@ impl Workspace {
                 }).on_click(move |_, window, cx| {
                     owner.update(cx, |this, cx| {
                         this.close_tab_menu(window, cx);
-                        this.save_avatar(&id, revision, current, choice, cx);
+                        this.save_avatar(&profile, opened.as_deref(), choice, cx);
                     }).ok();
                 }));
             }
@@ -124,7 +133,8 @@ impl Workspace {
         self.show_tab_menu("assistant-avatar", None, window.mouse_position(), popup, window, cx);
     }
 
-    fn save_avatar(&mut self, id: &AssistantId, revision: u64, current: Choice, choice: Choice, cx: &mut Context<Self>) {
+    fn save_avatar(&mut self, profile: &crate::assistants::record::Assistant, opened: Option<&[u8]>, choice: Choice, cx: &mut Context<Self>) {
+        let id = &profile.id;
         let target = file(id);
         if self.machine.is_some() || crate::atomic_file::make_private_folders(target.parent().unwrap()).is_err() {
             self.say_here(tr!("The avatar was not saved").to_string(), true, cx);
@@ -132,12 +142,13 @@ impl Workspace {
         }
         let turn = crate::install::hold(&target);
         let snapshot = self.assistants.store.read();
-        let active = snapshot.get(id).filter(|one| one.is_active()).map(|one| one.revision);
-        let Ok(latest) = choices::stored(&target) else {
+        let active = snapshot.get(id).filter(|one| one.is_active() && crate::assistants::persona_save::same_owner(profile, one)).map(|one| one.revision);
+        let Ok(record) = choices::record(&target) else {
             self.say_here(tr!("The avatar was not saved").to_string(), true, cx);
             return;
         };
-        if turn.gave_up() || !choices::can_apply(active, revision, latest, current) {
+        let latest = Choice::read(record.as_deref().unwrap_or_default());
+        if turn.gave_up() || !choices::can_apply(active, profile.revision, record.as_deref(), opened) {
             PICKS.with_borrow_mut(|cache| {
                 cache.insert(id.as_str().to_owned(), latest);
             });
@@ -146,7 +157,7 @@ impl Workspace {
             self.say_here(tr!("Reopen the avatar menu for this assistant").to_string(), true, cx);
             return;
         }
-        if crate::atomic_file::write_quick(&file(id), choice.key().as_bytes(), crate::atomic_file::PRIVATE).is_err() {
+        if crate::atomic_file::write_quick(&target, choice.key().as_bytes(), crate::atomic_file::PRIVATE).is_err() {
             self.say_here(tr!("The avatar was not saved").to_string(), true, cx);
             return;
         }

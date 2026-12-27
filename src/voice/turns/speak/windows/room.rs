@@ -88,7 +88,7 @@ impl Room {
     fn handle(&mut self, command: Command) {
         match command {
             Command::Prepare => self.prepare(),
-            Command::Say { seq, text, language, choice, prefs } => self.say(seq, &text, &language, choice, &prefs),
+            Command::Say { seq, text, language, prefs } => self.say(seq, &text, &language, &prefs),
             Command::Silence => {
                 self.silence();
                 // Only now is what was said not to be heard any more: the window waits for this before it opens a microphone.
@@ -140,6 +140,10 @@ impl Room {
         match self.engine.voices() {
             Ok(voices) => {
                 *locked(&self.shared.catalog) = Catalog::Listed(voices.clone());
+                // The old ISpVoice can still hold an uninstalled token or the old default.
+                if self.live.is_none() && self.voices != voices {
+                    self.output = None;
+                }
                 self.voices = voices;
             }
             Err(_) if self.voices.is_empty() => *locked(&self.shared.catalog) = Catalog::Unavailable,
@@ -147,18 +151,21 @@ impl Room {
         }
     }
 
-    fn say(&mut self, seq: usize, text: &str, language: &str, choice: Option<Choice>, prefs: &Prefs) {
+    fn say(&mut self, seq: usize, text: &str, language: &str, prefs: &Prefs) {
         if self.shared.closed() || !self.shared.wants(seq) {
             return;
         }
-        let voice = match choice {
-            Some(Choice::System) => None,
-            Some(Choice::Voice { id }) => Some(id),
-            None => match self.voice_for(text, language, prefs) {
-                Ok(voice) => voice,
-                Err(no) => return self.refuse(seq, no),
-            },
+        // A prepare ahead of this command may have replaced the installed tokens.
+        let voice = match self.voice_for(text, language, prefs) {
+            Ok(voice) => voice,
+            Err(no) => {
+                self.silence();
+                return self.refuse(seq, no);
+            }
         };
+        if self.shared.closed() || !self.shared.wants(seq) {
+            return;
+        }
         // The output that was made for an earlier text may not be where the PC plays any more: this text is said where it does now, with the voice and the pace that were chosen for it.
         self.renew();
         if self.output.is_none() {
@@ -183,17 +190,22 @@ impl Room {
             Ok(_) => {
                 output.silence();
                 self.live = None;
+                self.renew();
             }
             Err(fault) => {
                 // An output that failed is not trusted again: the next text makes a new one.
                 self.output = None;
                 self.live = None;
+                let refresh = matches!(fault, super::engine::Fault::Unavailable) && wanted();
                 self.refuse(seq, fault.into());
+                if refresh {
+                    self.list();
+                }
             }
         }
     }
 
-    /// The voice for a text that the window could not choose for, because it did not yet know the voices.
+    /// Resolve against the latest worker catalog using the preferences captured by the window.
     fn voice_for(&mut self, text: &str, language: &str, prefs: &Prefs) -> Result<Option<String>, NoVoice> {
         if self.voices.is_empty() {
             self.list();
@@ -214,6 +226,8 @@ impl Room {
             && let Some(output) = self.output.as_mut()
         {
             output.silence();
+            // Release a failed purge before acknowledging silence to the window.
+            self.renew();
         }
     }
 

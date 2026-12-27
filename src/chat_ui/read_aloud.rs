@@ -51,6 +51,16 @@ struct Going {
     generation: u64,
 }
 
+impl Going {
+    fn blocked(&self) -> bool {
+        floor::with(|floor| floor.blocked(self.ticket))
+    }
+}
+
+fn call_notice() -> String {
+    tr!("A voice call is going on, so nothing is read aloud now").to_string()
+}
+
 impl Drop for Going {
     fn drop(&mut self) {
         floor::let_go(self.ticket);
@@ -146,6 +156,12 @@ impl ChatView {
     /// What `Read from here` does: the answer that the selection was let go in (or began in) is read aloud from the paragraph that holds its first words, to its end. `selected` is the words that
     /// the bar holds.
     pub(super) fn read_from_selection(&mut self, selected: &str, cx: &mut Context<Self>) {
+        // A refused selection during a call must not discard the saved place.
+        if let Some(ReadAloud { mode: Mode::On(going), .. }) = &self.read_aloud
+            && going.blocked()
+        {
+            return;
+        }
         let Some((release, at)) = self.picked.as_ref().and_then(|picked| picked.row.map(|(ix, _)| (ix, picked.at))) else {
             return;
         };
@@ -170,7 +186,7 @@ impl ChatView {
         };
         let ticket = match floor::with(|floor| floor.claim()) {
             Ok(ticket) => ticket,
-            Err(Refused::Call) => return self.note_reading(tr!("A voice call is going on, so nothing is read aloud now").to_string(), cx),
+            Err(Refused::Call) => return self.note_reading(call_notice(), cx),
         };
         let mut going = Going { reading, ticket, item: chosen.item, length: chosen.length, prefix: chosen.prefix, generation };
         floor::with(|floor| {
@@ -233,18 +249,7 @@ impl ChatView {
             Some(Mode::On(going)) => self.read_aloud_source_stands(going, cx),
         };
         let Some(ReadAloud { mode: Mode::On(going), .. }) = self.read_aloud.as_mut() else { return false };
-        let changed = floor::with(|floor| match floor.voice(going.ticket) {
-            // Another reading has the voice, or a conversation began: what was being said was silenced by whoever took it.
-            None => {
-                going.reading.end(End::Taken, &mut Mute);
-                true
-            }
-            Some(voice) if !stands => {
-                going.reading.end(End::Closed, voice);
-                true
-            }
-            Some(voice) => going.reading.tick(voice),
-        });
+        let changed = floor::with(|floor| floor.update_reading(going.ticket, &mut going.reading, stands, false));
         if changed {
             cx.notify();
         }
@@ -277,17 +282,12 @@ impl ChatView {
     pub(super) fn read_aloud_pause_or_continue(&mut self, cx: &mut Context<Self>) {
         let Some(ReadAloud { mode: Mode::On(going), .. }) = self.read_aloud.as_ref() else { return };
         // A session can change between the last beat and Continue.
-        let stale = going.reading.stage() == &Stage::Paused && !self.read_aloud_source_stands(going, cx);
+        let stands = self.read_aloud_source_stands(going, cx);
+        if stands && going.reading.stage() == &Stage::Paused && self.reveal.is_behind() {
+            return;
+        }
         let Some(ReadAloud { mode: Mode::On(going), .. }) = self.read_aloud.as_mut() else { return };
-        floor::with(|floor| match floor.voice(going.ticket) {
-            Some(voice) if stale => going.reading.end(End::Closed, voice),
-            Some(voice) => match going.reading.stage() {
-                Stage::Reading => going.reading.pause(voice),
-                Stage::Paused => going.reading.resume(voice),
-                Stage::Over(_) => {}
-            },
-            None => going.reading.end(End::Taken, &mut Mute),
-        });
+        floor::with(|floor| floor.update_reading(going.ticket, &mut going.reading, stands, true));
         self.read_aloud_after(cx);
         cx.notify();
     }
@@ -323,6 +323,7 @@ impl ChatView {
     #[cfg(test)]
     pub(crate) fn read_aloud_words(&self) -> Option<String> {
         match &self.read_aloud {
+            Some(ReadAloud { mode: Mode::On(going), .. }) if going.blocked() => Some(call_notice()),
             Some(ReadAloud { mode: Mode::Note { words, .. }, .. }) => Some(words.clone()),
             _ => None,
         }
@@ -346,6 +347,11 @@ impl ChatView {
         // A word about a reading that did not begin is a fact (the information mark); a reading that is on is the speaker.
         let picture = if matches!(read.mode, Mode::Note { .. }) { assets::INFORMATION_CIRCLE } else { assets::VOLUME_HIGH };
         let (state, words, acts): (&'static str, String, Vec<(&'static str, String, Act)>) = match &read.mode {
+            Mode::On(going) if going.blocked() => (
+                "chat-reading-paused",
+                call_notice(),
+                vec![("chat-reading-stop", tr!("Stop").to_string(), halt as Act)],
+            ),
             Mode::On(going) if going.reading.stage() == &Stage::Paused => (
                 "chat-reading-paused",
                 tr!("Paused").to_string(),

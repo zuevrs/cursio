@@ -336,6 +336,17 @@ impl Shell {
             })
     }
 
+    /// Approving a preview redraws this window even when the call picker is already open.
+    /// A changed grant first drops the old command. Only the explicit press can bind it.
+    pub(in crate::shell) fn follow_window_offer(&mut self, cx: &mut Context<Self>) {
+        if !self.talk.direct.as_ref().is_some_and(|direct| direct.stage == Stage::Offer) { return }
+        let offered = self.call_thread_in_front(cx).and_then(|thread| share::with(|ui| ui.work_and_front(&thread)));
+        let Some(direct) = self.talk.direct.as_mut() else { return };
+        if direct.offer == offered { return }
+        direct.offer = if direct.offer.is_some() { None } else { offered };
+        self.call_refresh(self.call_clock(), cx);
+    }
+
     pub(super) fn direct_offer_context(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(thread) = self.call_thread_in_front(cx)
             && let Some(direct) = self.talk.direct.as_mut()

@@ -11,6 +11,18 @@ use std::path::{Path, PathBuf};
 mod conversation;
 mod recovery;
 mod restart;
+
+/// The queue and the receipt book share the editor's conversation marker.
+/// A read must not claim an older unmarked pane.
+pub(super) fn message_keys(state: &Path, keys: &mut Vec<String>, session: Option<&str>, assistant: bool, saving: bool) {
+    crate::restart_drafts::message_keys(keys, session, assistant, |key, named| {
+        let path = scrollsave::draft_path(state, key);
+        conversation::permits(&path, named.map(|id| scrollsave::checksum(id.as_bytes())), |stamp, bytes| {
+            !saving || atomic_file::write_new(stamp, bytes, atomic_file::PRIVATE).unwrap_or(false)
+        })
+    });
+}
+
 pub(super) use restart::{blocked, restart};
 
 fn marker(state: &Path, key: &str) -> PathBuf {
@@ -182,7 +194,7 @@ impl Book {
     /// The assistant and Project already identify the old format. A named
     /// profile is an additional boundary. Never adopt an unclaimed copy
     /// into a named profile or insert a different profile's files.
-    fn assistant_key(&self, state: &Path, key: &str) -> String {
+    pub(super) fn assistant_key(&self, state: &Path, key: &str) -> String {
         let mut assistant = self.assistant.borrow_mut();
         let Some(binding) = assistant.as_mut() else { return key.to_owned() };
         if let Some((_, name)) = binding.aliases.iter().find(|(old, _)| old == key) {

@@ -1,7 +1,7 @@
-//! A pause belongs to the assistant across Projects and windows. It never changes a grant or an archive.
+//! The active period of one assistant across Projects, windows and restarts.
 mod state;
 
-fn folder() -> std::path::PathBuf {
+pub(crate) fn folder() -> std::path::PathBuf {
     crate::config::data_dir().join("assistant_availability")
 }
 
@@ -12,24 +12,47 @@ pub fn paused(id: &str) -> bool {
 /// A timer from before the last switch-on may only be offered for review.
 /// An assistant whose availability has never been changed has no such boundary.
 pub(crate) fn active_since(id: &str) -> Result<Option<i64>, ()> {
-    let dir = folder();
-    let path = state::file(&dir, id).ok_or(())?;
-    let meta = match std::fs::symlink_metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Ok(meta) if meta.is_file() && !state::paused(&dir, id) => meta,
-        _ => return Err(()),
-    };
-    let changed = meta.modified().map_err(|_| ())?.duration_since(std::time::UNIX_EPOCH).map_err(|_| ())?;
-    Ok(Some(i64::try_from(changed.as_secs()).map_err(|_| ())?))
+    state::since(&folder(), id)
 }
 
-pub fn set_paused(id: &str, paused: bool) -> Result<(), String> {
+/// Stored work and repeating approvals must belong to this active period.
+/// The task clock only records seconds, so a tie cannot establish ordering.
+pub(crate) fn current(id: &str, made: u64) -> bool {
+    state::current(active_since(id), made)
+}
+
+/// A preferences page may outlive an archive and restore in a different window.
+pub(crate) fn revision(id: &str) -> Option<u64> {
+    let owner = crate::assistants::id::AssistantId::parse(id)?;
+    let people = crate::assistants::store::Store::here().inspect();
+    people.found().forbids_writing().is_none().then_some(())?;
+    Some(people.get(&owner).filter(|one| one.is_active())?.revision)
+}
+
+pub(crate) fn set_paused(id: &str, seen: Option<u64>, paused: bool) -> Result<(), String> {
+    let turn = crate::install::hold(&crate::assistants::file::place());
+    if turn.gave_up() || seen.is_none() || seen != revision(id) {
+        return Err(tr!("Open the assistant’s Thread again").to_string());
+    }
+    // A second window can repeat the switch-on. Do not retire work that
+    // was explicitly approved after the first window switched it on.
+    if !paused && active_since(id).is_ok() {
+        return Ok(());
+    }
     save(&folder(), id, paused)
 }
 
-fn save(dir: &std::path::Path, id: &str, paused: bool) -> Result<(), String> {
+#[cfg(test)]
+pub(crate) fn paused_in(dir: &std::path::Path, id: &str) -> bool {
+    state::paused(dir, id)
+}
+
+pub(crate) fn save(dir: &std::path::Path, id: &str, paused: bool) -> Result<(), String> {
     let path = state::file(dir, id).ok_or_else(|| tr!("Invalid assistant ID").to_string())?;
     crate::atomic_file::make_private_folders(dir).map_err(|error| crate::io_words::why(&error))?;
+    if !std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()) {
+        return Err(tr!("Cannot save assistant availability").to_string());
+    }
     match std::fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_file() => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

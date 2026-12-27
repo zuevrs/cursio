@@ -1,11 +1,13 @@
 //! Only the worker resolves a session or opens a transcript. Recheck the grant and account before returning text.
+mod history;
+pub(crate) use history::Cursor;
+use history::{Evidence, Transcript};
 use super::{Hit, Search, Target, matches};
 use crate::assistant_find::access::{Disk, Ground};
 use crate::assistants::{agent::Part, binding::{Ended, Identity}, id::{AssistantId, ProjectId}, snapshot::Snapshot, store::Store};
 use crate::session_index::{self, Words};
 use std::path::PathBuf;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const THREADS: usize = 32;
 const MAX_FILE: u64 = 16 * 1024 * 1024;
@@ -41,7 +43,7 @@ pub(crate) struct Place {
     pub key: Arc<Key>,
     thread: Thread,
     pub file: PathBuf,
-    seen: (u64, SystemTime),
+    seen: Arc<Evidence>,
     position: matches::Position,
     fingerprint: u64,
 }
@@ -50,7 +52,7 @@ pub(crate) struct Place {
 pub(crate) struct Answer {
     pub hits: Vec<Hit>,
     pub missing: bool,
-    pub next: Option<usize>,
+    pub next: Option<Cursor>,
 }
 
 impl Answer {
@@ -98,14 +100,13 @@ impl Scope {
     }
 }
 
-fn stamp(file: &std::path::Path) -> Option<(u64, SystemTime)> {
-    let meta = file.symlink_metadata().ok()?;
-    (meta.is_file() && (1..=MAX_FILE).contains(&meta.len())).then_some((meta.len(), meta.modified().ok()?))
-}
-
 impl Place {
+    pub(crate) fn exact(&self) -> (u64, usize) {
+        (self.position.anchor, self.position.occurrence)
+    }
+
     pub(crate) fn unchanged(&self) -> bool {
-        stamp(&self.file) == Some(self.seen)
+        self.seen.unchanged()
     }
 }
 
@@ -120,10 +121,10 @@ impl Job {
 
     #[cfg(test)]
     pub fn run(&self) -> Answer {
-        self.run_from(0)
+        self.run_from(Cursor::default())
     }
 
-    pub fn run_from(&self, start: usize) -> Answer {
+    pub fn run_from(&self, cursor: Cursor) -> Answer {
         let mut answer = Answer::default();
         if self.stopped() || Search::new(&self.key.words).done() || Words::parse(&self.key.words.join(" ")).is_none() {
             return answer;
@@ -132,6 +133,7 @@ impl Job {
         if !self.key.scope.allowed(&snapshot) {
             return Answer::unavailable();
         }
+        let start = cursor.thread;
         let mut bytes = TOTAL;
         let started = std::time::Instant::now();
         for (index, thread) in self.key.threads.iter().enumerate().skip(start) {
@@ -140,66 +142,49 @@ impl Job {
             }
             if index - start >= THREADS || answer.hits.len() >= super::MAX_HITS || bytes < MAX_FILE
                 || (index > start && started.elapsed() > std::time::Duration::from_secs(3)) {
-                answer.next = Some(index);
+                answer.next = Some(Cursor::at(index));
                 break;
             }
-            if let Some(record) = self.read(&snapshot, thread, &mut bytes) {
-                // Keep all of this Thread's bounded preview together on one page.
-                let mut batch = Vec::new();
-                self.collect(thread, &record, &mut batch);
-                if answer.hits.len() + batch.len() > super::MAX_HITS {
-                    answer.next = Some(index);
+            if let Some(source) = self.read(&snapshot, thread, &mut bytes) {
+                let window = cursor.window(index, source.inherited);
+                if let Some(next) = self.collect_page(index, thread, &source.record, &source.seen, window, &mut answer.hits) {
+                    answer.next = Some(next);
                     break;
                 }
-                answer.hits.extend(batch);
+            } else if index > start && bytes == 0 {
+                answer.next = Some(Cursor::at(index));
+                break;
             } else {
                 answer.missing = true;
             }
         }
-        if self.still_allowed() { answer } else { Answer::unavailable() }
+        if !self.still_allowed() || !answer.hits.iter().all(|hit| hit.target.saved.as_ref().is_some_and(|place| place.unchanged())) {
+            return Answer::unavailable();
+        }
+        answer
     }
 
-    fn read(&self, snapshot: &Snapshot, thread: &Thread, bytes: &mut u64) -> Option<session_index::Record> {
-        let scope = &self.key.scope;
-        if !scope.permits(snapshot, thread) {
-            return None;
-        }
-        let who = &scope.who;
+    fn read(&self, snapshot: &Snapshot, thread: &Thread, bytes: &mut u64) -> Option<Transcript> {
+        let who = &self.key.scope.who;
         let product = crate::sessions::Product::try_from(crate::vendors::by_key(&who.agent)?).ok()?;
-        product.resume_as_chat(&thread.session)?;
-        let kept = Disk.kept(&who.host, &who.agent, &who.account)?;
-        // A cached path may now name another conversation in the same account.
-        let past = crate::sessions::past_here(product, &scope.root, &thread.session)?;
-        let file = past.file?;
-        if past.product != product || past.id != thread.session || past.cwd != scope.root
-            || thread.file.as_ref().is_some_and(|cached| cached != &file) {
-            return None;
-        }
-        if self.stopped() || !self.key.scope.allowed(snapshot) || !kept.holds(&file) || !kept.holds(&file.canonicalize().ok()?) {
-            return None;
-        }
-        let seen = stamp(&file)?;
-        if !matches::charge(bytes, seen.0, MAX_FILE) {
-            return None;
-        }
-        let messages = session_index::read_messages(product, &file)?;
-        if self.stopped() || stamp(&file)? != seen {
-            return None;
-        }
-        let at = seen.1.duration_since(UNIX_EPOCH).ok()?;
-        Some(session_index::Record {
-            product, file, messages, id: thread.session.clone(), cwd: scope.root.to_str()?.to_owned(),
-            title: thread.session.clone(), at: at.as_secs(), len: seen.0, stamp: at.as_nanos() as u64,
-        })
+        Transcript::load(self, snapshot, thread, product, bytes, MAX_FILE)
     }
 
+    #[cfg(test)]
     pub(crate) fn collect(&self, thread: &Thread, record: &session_index::Record, hits: &mut Vec<Hit>) {
+        let mut budget = u64::MAX;
+        let seen = Evidence::inspect([(record.file.clone(), None)], |_, _| true, &mut budget, u64::MAX).unwrap();
+        let _ = self.collect_page(0, thread, record, &Arc::new(seen), 0..usize::MAX, hits);
+    }
+
+    fn collect_page(&self, index: usize, thread: &Thread, record: &session_index::Record, seen: &Arc<Evidence>,
+        window: std::ops::Range<usize>, hits: &mut Vec<Hit>) -> Option<Cursor> {
         if self.stopped() || Search::new(&self.key.words).done() || hits.len() >= super::MAX_HITS {
-            return;
+            return None;
         }
-        let Some(words) = Words::parse(&self.key.words.join(" ")) else { return };
+        let Some(words) = Words::parse(&self.key.words.join(" ")) else { return None };
         if record.id != thread.session || !self.key.threads.contains(thread) {
-            return;
+            return None;
         }
         let visible = |row: usize| {
             let said = &record.messages[row];
@@ -210,17 +195,19 @@ impl Job {
             }
         };
         // Replay counts every matching row, including those outside the preview window.
-        let first = record.messages.len().saturating_sub(super::MAX_ROWS);
         let rows = record.messages.iter().enumerate().take_while(|_| !self.stopped()).filter_map(|(row, said)| {
             if !words.say(&said.text) {
                 return None;
             }
-            let wanted = row >= first && matches::match_at(&crate::fold::lower(visible(row)), &self.key.words).is_some();
+            let wanted = window.contains(&row) && matches::match_at(&crate::fold::lower(visible(row)), &self.key.words).is_some();
             Some((row, session_index::anchor_of(&said.text), wanted))
         });
-        for position in matches::newest(rows, super::MAX_HITS - hits.len()) {
+        let room = super::MAX_HITS - hits.len();
+        let mut positions = matches::newest(rows, room + 1);
+        let next = Cursor::trim(index, &mut positions, room, |position| position.row);
+        for position in positions {
             if self.stopped() {
-                return;
+                return None;
             }
             let text = visible(position.row);
             let folded = crate::fold::lower(text);
@@ -228,8 +215,8 @@ impl Job {
             let snippet = super::snippet(text, &folded, at, &self.key.words[0]);
             let saved = Place {
                 key: self.key.clone(), thread: thread.clone(), file: record.file.clone(),
-                seen: (record.len, UNIX_EPOCH + std::time::Duration::from_nanos(record.stamp)),
-                fingerprint: fingerprint(&record.messages[position.row].text), position,
+                seen: seen.clone(),
+                fingerprint: fingerprint(&record.messages[position.row]), position,
             };
             hits.push(Hit {
                 from_user: matches!(record.messages[saved.position.row].who, session_index::Who::You),
@@ -237,6 +224,7 @@ impl Job {
                 target: Target { pane: thread.pane, binding: thread.binding.clone(), row: saved.position.row, mark: None, saved: Some(Box::new(saved)) },
             });
         }
+        next
     }
 
     pub fn open(&self, place: &Place) -> Option<session_index::Hit> {
@@ -247,11 +235,15 @@ impl Job {
         // A late hit belongs to the exact binding and pane that were
         // searched. Never substitute the first row with a matching native id.
         let thread = &place.thread;
-        if self.stopped() || !self.key.scope.allowed(&snapshot) || stamp(&place.file)? != place.seen {
+        if self.stopped() || !self.key.scope.allowed(&snapshot) || !place.unchanged() {
             return None;
         }
         let mut bytes = TOTAL;
-        let record = self.read(&snapshot, thread, &mut bytes)?;
+        let source = self.read(&snapshot, thread, &mut bytes)?;
+        if source.seen != place.seen || place.position.row < source.inherited {
+            return None;
+        }
+        let record = source.record;
         let pos = &place.position;
         let text = &record.messages.get(pos.row)?.text;
         let words = Words::parse(&self.key.words.join(" "))?;
@@ -260,7 +252,7 @@ impl Job {
         if same != pos.occurrence || session_index::anchor_of(text) != pos.anchor {
             return None;
         }
-        if record.file != place.file || stamp(&record.file)? != place.seen || fingerprint(text) != place.fingerprint || !words.say(text)
+        if record.file != place.file || !place.unchanged() || fingerprint(&record.messages[pos.row]) != place.fingerprint || !words.say(text)
             || !self.key.scope.allowed(&self.store.read()) || self.stopped() {
             return None;
         }
@@ -268,10 +260,10 @@ impl Job {
     }
 }
 
-fn fingerprint(text: &str) -> u64 {
+fn fingerprint(message: &session_index::Said) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hash = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut hash);
+    (message.who as u8, message.at, &message.text).hash(&mut hash);
     hash.finish()
 }
 
@@ -309,7 +301,8 @@ mod tests {
         job.collect(&source, &foreign, &mut hits);
         assert!(hits.is_empty());
         job.collect(&source, &record, &mut hits);
-        assert_eq!(hits.len(), 1);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[1].target.row, 0);
         assert!(!hits[0].from_user);
         let place = hits[0].target.saved.as_ref().unwrap();
         assert_eq!(place.thread, source);

@@ -59,9 +59,23 @@ fn closing_preserves_history_but_scope_changes_and_another_owner_do_not() {
     thread.binding.clear();
     assert!(!scope.permits(&closed, &thread));
     thread.binding = binding.as_str().into();
-    let other_owner = world.personal("Bo", &[&project]);
-    scope.assistant = other_owner;
-    let latest = store.read();
-    scope.revision = latest.revision();
-    assert!(!scope.permits(&latest, &thread));
+    let other_owner = world.of_project("Ada", &project);
+    let sibling = store.change(|all, now| {
+        let id = all.bind(&other_owner, Part::Talks, &project.project, &scope.who, now)?;
+        all.attach_conversation(&other_owner, &id, "independent-session")?;
+        Ok(id)
+    }).unwrap();
+    let other_thread = Thread {
+        binding: sibling.as_str().into(), session: "independent-session".into(), ..thread.clone()
+    };
+    for _ in 0..2 {
+        let latest = world.people().read();
+        scope.revision = latest.revision();
+        assert!(scope.permits(&latest, &thread));
+        assert!(!scope.permits(&latest, &other_thread));
+        let mut second = scope.clone();
+        second.assistant = other_owner.clone();
+        assert!(second.permits(&latest, &other_thread));
+        assert!(!second.permits(&latest, &thread));
+    }
 }

@@ -248,7 +248,14 @@ impl Passage {
     /// What the voice is given, in order, from the first unit at or after `unit` that has words to the end of the reply. Empty where there is nothing to read.
     pub(crate) fn pieces_from(&self, unit: usize) -> Vec<Piece> {
         let mut pieces = Vec::new();
-        for (at, one) in self.units.iter().enumerate().skip(unit) {
+        // Keep every copy in the selection map. A selection in a replay
+        // ends at that copy's boundary, even when it begins partway through.
+        let width = one_copy(&self.units).len();
+        if unit >= self.units.len() {
+            return pieces;
+        }
+        let end = unit - unit % width + width;
+        for (at, one) in self.units[..end].iter().enumerate().skip(unit) {
             if !one.is_read() {
                 continue;
             }
@@ -339,6 +346,17 @@ fn continue_left(open: &mut Option<Open>, units: &mut Vec<Unit>, left_out: &mut 
     gather(open, Kind::Words, Some(left), line);
 }
 
+/// A stream can replay a complete reply. Require exact equality across
+/// the whole sequence so a refrain inside a longer answer stays in place.
+fn one_copy<T: PartialEq>(all: &[T]) -> &[T] {
+    for width in 1..=all.len() / 2 {
+        if all.len().is_multiple_of(width) && all[width..] == all[..all.len() - width] {
+            return &all[..width];
+        }
+    }
+    all
+}
+
 /// The unit that a gathered block makes, or none where it has nothing (a heading of marks only).
 fn unit_of(done: Open, left_out: &mut LeftOut) -> Option<Unit> {
     match done.left {
@@ -354,7 +372,7 @@ fn unit_of(done: Open, left_out: &mut LeftOut) -> Option<Unit> {
             Some(Unit { kind: done.kind, left: Some(left), key, words: String::new() })
         }
         None => {
-            let drawn = done.lines.iter().map(|line| plain(line)).filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" ");
+            let drawn = one_copy(&done.lines).iter().map(|line| plain(line)).filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" ");
             if drawn.is_empty() {
                 return None;
             }

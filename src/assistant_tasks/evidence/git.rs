@@ -52,26 +52,37 @@ fn fresh_blocks(root: &Path, changes: &Changes, room: usize, began: Instant, tim
     let mut read = 0;
     for change in changes.files.iter().filter(|change| change.held == Held::Untracked) {
         if blocks::private_path(&change.path) || change.path.chars().any(|one| one.is_control() || one == '"' || one == '\\') {
+            cut = true;
             continue;
         }
         if read >= MOST_FRESH || began.elapsed() > time {
             cut = true;
             break;
         }
+        read += 1;
         let path = root.join(&change.path);
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        // A parent directory may have been replaced since the Git listing.
+        if path.ancestors().skip(1).take_while(|dir| *dir != root)
+            .any(|dir| !std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()))
+        {
+            cut = true;
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { cut = true; continue };
         if !meta.is_file() {
+            cut = true;
             continue;
         }
         if meta.len() > MOST_FRESH_BYTES {
             cut = true;
             continue;
         }
-        let Ok(bytes) = std::fs::read(&path) else { continue };
-        if bytes.contains(&0) {
+        let Ok(bytes) = std::fs::read(&path) else { cut = true; continue };
+        if bytes.contains(&0) || bytes.len() as u64 != meta.len() {
+            cut = true;
             continue;
         }
-        let body = String::from_utf8_lossy(&bytes);
+        let Ok(body) = std::str::from_utf8(&bytes) else { cut = true; continue };
         let name = &change.path;
         let mut block = format!("diff --git a/{name} b/{name}\nnew file mode 100644\n--- /dev/null\n+++ b/{name}\n@@ -0,0 +1,{} @@\n", body.lines().count());
         for line in body.lines() {
@@ -84,7 +95,6 @@ fn fresh_blocks(root: &Path, changes: &Changes, room: usize, began: Instant, tim
             break;
         }
         text.push_str(&block);
-        read += 1;
     }
     (text, cut)
 }
@@ -102,7 +112,15 @@ impl Witness for GitWitness {
             other => Why::Unreadable { words: super::plain(&other.to_string()) },
         })?;
         let changes = changes::read(&looked);
-        let mut text = blocks::without_private(&String::from_utf8_lossy(&looked.patch.bytes));
+        let raw = String::from_utf8_lossy(&looked.patch.bytes);
+        let patch = blocks::headers(&raw);
+        let headers = patch.lines().filter(|line| line.starts_with("diff --git ")).count();
+        let parsed = blocks::split(&patch);
+        let complete = parsed.len() == headers
+            && parsed.iter().map(|block| block.text.len()).sum::<usize>() == patch.len()
+            && matches!(raw, std::borrow::Cow::Borrowed(_))
+            && parsed.iter().all(|block| !blocks::private_path(block.path) && !block.was.is_some_and(blocks::private_path));
+        let mut text = blocks::without_private(&parsed);
         let (fresh, fresh_cut) = fresh_blocks(root, &changes, self.bounds.patch.saturating_sub(text.len()), began, self.bounds.time);
         if !fresh.is_empty() && !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
@@ -111,7 +129,7 @@ impl Witness for GitWitness {
         let (state, touched) = fingerprint(root, &revision, &changes);
         let anchor = Anchor { revision: looked.head.clone(), dirty: changes::dirty_of(&looked), state, touched };
         text.push_str(&fresh);
-        let whole = looked.patch.read && !looked.patch.cut && !looked.ran_out && !fresh_cut;
+        let whole = complete && looked.patch.read && !looked.patch.cut && !looked.ran_out && !fresh_cut;
         Ok(Found { anchor, changes, patch: Patch { text, whole } })
     }
 }

@@ -147,3 +147,18 @@ fn the_clock_reader_is_defined_once_and_the_window_reads_that_one() {
     let reader = std::fs::read_to_string(root.join("accounts/reset_clock.rs")).expect("accounts/reset_clock.rs");
     assert!(!reader.contains("FARTHEST") && !reader.contains("86_400 *") && !reader.contains("* 86_400"), "the reader has no bound of its own: the window's is `FARTHEST`");
 }
+
+#[test]
+fn a_cold_reader_resolves_the_same_deadline_across_the_local_new_year() {
+    let now = utc(2030, 12, 31, 19, 0);
+    let deadline = utc(2031, 1, 1, 18, 45);
+    let words = "resets tomorrow at 12:30 AM (UTC+05:45)";
+    let saved = said(words, now).unwrap();
+    assert_eq!(saved, deadline);
+    // A cold reader after local midnight must agree with the first reading.
+    ZONES.with(|zones| zones.borrow_mut().clear());
+    assert_eq!(said("resets Jan 2, 12:30am (UTC+05:45)", now + 300), Some(saved));
+    assert_eq!(said("resets Jan 2, 12:30am (UTC+05:45)", saved - 1), Some(saved));
+    assert_eq!(said("resets Jan 21pm (UTC)", now), None);
+    assert_eq!(said("resets 12:30 PM (UTC-03:30)", now), Some(utc(2031, 1, 1, 16, 0)));
+}

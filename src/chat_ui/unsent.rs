@@ -262,11 +262,13 @@ impl ChatView {
         }
         self.sends_adopt(cx);
         let Some(state) = crate::scrollsave::draft_state_dir() else { return Ok(()) };
-        let keys = self.draft_keys_all(cx);
+        let mut keys = self.draft_keys_all(cx);
+        let terminal = self.terminal.read(cx);
         let (rev, records) = {
             let sends = self.terminal.read(cx).sends();
             (sends.rev(), sends.records())
         };
+        draft_owner::message_keys(&state, &mut keys, terminal.session(), terminal.draft_scope().is_some(), !records.is_empty());
         if keys.iter().any(|key| !key.is_empty()) {
             sends_kept::write_in(&state, &keys, &records)?;
             self.unsent.saved = rev;
@@ -641,8 +643,10 @@ impl ChatView {
         if !replace_attempt(&mut records, id, retry.kept(), |record| record.id.as_str()) {
             return;
         }
-        let keys = self.draft_keys_all(cx);
+        let mut keys = self.draft_keys_all(cx);
         let saved = crate::scrollsave::draft_state_dir().is_some_and(|state| {
+            let terminal = self.terminal.read(cx);
+            draft_owner::message_keys(&state, &mut keys, terminal.session(), terminal.draft_scope().is_some(), true);
             keys.iter().any(|key| !key.is_empty()) && sends_kept::write_in(&state, &keys, &records).is_ok()
         });
         if !saved {

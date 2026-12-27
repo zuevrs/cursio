@@ -1,4 +1,6 @@
 //! One outstanding approval per binding. Count dispatched steps separately from verified effects.
+use super::{Attended, Op, Request, after, reply};
+use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
@@ -7,11 +9,25 @@ pub(super) struct Steps {
     lease: String,
     count: u64,
     halted: bool,
+    observations: std::collections::HashSet<String>,
 }
 
 impl Steps {
     pub fn stopped(&self, lease: &str) -> bool {
         self.halted && self.lease == lease
+    }
+
+    // A changed frame can substantiate only one transition on this share.
+    fn reconcile(&mut self, request: &Request, observation: &mut after::Observation) {
+        if let Some(frame) = &request.frame {
+            self.observations.insert(frame.clone());
+        }
+        if observation.result["status"] == "changed"
+            && let Some(receipt) = &observation.frame
+            && !self.observations.insert(receipt.id.clone())
+        {
+            observation.result = json!({"status":"unverified"});
+        }
     }
 
     pub fn stop(&mut self) {
@@ -23,16 +39,75 @@ impl Steps {
             self.lease = lease.to_owned();
             self.count = 0;
             self.halted = false;
+            self.observations.clear();
         }
         self.count += 1;
         self.count
     }
 }
 
+impl Attended {
+    // The caller holds the approval gate across the read. The thread table
+    // must remain available to a person interrupting or replacing the share.
+    pub(super) fn finish_step(
+        &self, request: &Request, ticket: u64, gate: &Arc<Mutex<()>>, step: u64, mut observation: after::Observation, mut said: Value,
+    ) -> Value {
+        let mut next = {
+            let mut threads = self.threads();
+            let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
+                return reply::interrupted(said);
+            };
+            held.progress.reconcile(request, &mut observation);
+            disposition(&observation)
+        };
+        let mut result = observation.result;
+        let mut preview = Value::Null;
+        if request.return_observation && next == "check_goal" && result["status"] == "changed" {
+            let look = Request {
+                op: Op::Preview, frame: None, selector: None, action: None,
+                image: None, return_observation: false, ..request.clone()
+            };
+            preview = self.look(&look, ticket);
+        }
+        let mut threads = self.threads();
+        let Some(held) = threads.get_mut(&request.thread).filter(|held| Arc::ptr_eq(&held.progress.gate, gate)) else {
+            return reply::interrupted(said);
+        };
+        if held.ticket != ticket {
+            result = json!({"status":"unverified"});
+            next = "stop_unverified";
+        } else if request.return_observation && next != "stop_unverified" {
+            let fresh = preview.pointer("/tree/frame").and_then(Value::as_str)
+                .filter(|id| !held.progress.observations.contains(*id) || observation.frame.as_ref().is_some_and(|receipt| receipt.id == *id))
+                .and_then(|id| held.frames_for(request).ok()?.of(id, request.window.as_deref(), request.generation.as_deref()).ok());
+            if fresh.zip(observation.frame.as_ref()).is_some_and(|(tree, receipt)| after::consistent(receipt, tree, &result)) {
+                said["tree"] = preview["tree"].take();
+            } else {
+                // A failed continuation must not forward a stale replacement.
+                if next == "check_goal" {
+                    result = json!({"status":"unverified"});
+                }
+                next = "stop_unverified";
+            }
+        }
+        if matches!(next, "stop" | "stop_unverified") {
+            held.progress.stop();
+            if held.ticket == ticket {
+                held.invalidate(&self.bindings);
+            }
+        }
+        said["evidence"]["step"] = step.into();
+        said["evidence"]["next"] = next.into();
+        after::attach(&mut said, result);
+        said
+    }
+}
+
 /// Only an observation of both complete frames permits checking the goal. Dispatch is
 /// counted independently, including older cores that supply no observation at all.
-pub(super) fn disposition(raw: &serde_json::Value, result: &serde_json::Value) -> &'static str {
-    if raw.pointer("/evidence/result").is_none() {
+fn disposition(observation: &after::Observation) -> &'static str {
+    let result = &observation.result;
+    if observation.dispatch_only {
         return "dispatch_only";
     }
     if result["status"] == "changed" && !matches!(result["effect"].as_str(), Some("disabled" | "replaced")) {

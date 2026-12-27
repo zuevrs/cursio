@@ -9,10 +9,21 @@ impl Workspace {
             _ => tr_f!("Cursio could not save your work before restarting: {why}", why = crate::io_words::why(&error)),
         };
         if let Some(state) = crate::scrollsave::draft_state_dir() {
-            self.save_update_fields(&state, cx).map_err(why)?;
+            let mut fields = Vec::new();
+            self.save_update_fields(&state, &mut fields, cx).map_err(why)?;
             for window in self.agent_window_workspaces() {
-                window.update(cx, |ws, cx| ws.save_update_fields(&state, cx)).map_err(why)?;
+                window.update(cx, |ws, cx| ws.save_update_fields(&state, &mut fields, cx)).map_err(why)?;
             }
+            crate::restart_drafts::checkpoint(
+                &fields,
+                |keys, draft| storage::field(&state, keys, draft),
+                |key, draft| {
+                    if draft.is_empty() {
+                        return crate::scrollsave::draft_path(&state, key).try_exists().map(|exists| !exists);
+                    }
+                    Ok(crate::scrollsave::read_chat_draft_in(&state, &[key.to_owned()]).as_ref() == Some(draft))
+                },
+            ).map_err(why)?;
         }
         // An incompatible server deliberately gives up the layout after confirmation.
         if !end_panes && self.persist && (!self.tabs.is_empty() || self.has_moved_agents()) {
@@ -26,12 +37,17 @@ impl Workspace {
         Ok(())
     }
 
-    fn save_update_fields(&self, state: &Path, cx: &mut Context<Self>) -> std::io::Result<()> {
+    fn save_update_fields(
+        &self,
+        state: &Path,
+        fields: &mut Vec<(Vec<String>, crate::scrollsave::ChatDraft)>,
+        cx: &mut Context<Self>,
+    ) -> std::io::Result<()> {
         for pane in self.panes.values() {
             if let Some(chat) = &pane.chat {
                 chat.update(cx, |chat, cx| {
-                    if let Some((keys, draft)) = chat.restart_field(cx) {
-                        storage::field(state, &keys, &draft)?;
+                    if let Some(field) = chat.restart_field(cx) {
+                        fields.push(field);
                     }
                     chat.save_sends_checked(cx)
                 })?;

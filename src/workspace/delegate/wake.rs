@@ -207,6 +207,12 @@ impl Wake for Engine {
         })
     }
 
+    fn journal(&self, who: &AssistantId, project: &crate::assistants::id::ProjectId) -> crate::workspace::assistant_space::run_history::Journal {
+        let book = self.triggers.read();
+        let tasks = self.stores.tasks.read();
+        crate::workspace::assistant_space::run_history::journal(&book, tasks.all(), &self.stores.people.read(), who, project)
+    }
+
     fn rows(&self, who: &AssistantId) -> Vec<Row> {
         let book = self.triggers.read();
         let tasks = self.stores.tasks.read();

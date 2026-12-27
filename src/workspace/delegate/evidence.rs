@@ -572,7 +572,7 @@ impl Workspace {
                 let Some(proof) = Proof::read(&task) else {
                     let report = task.report.as_ref()?;
                     let (_, said) = row_words(report.kind, &report.text, report.cut);
-                    return Some((vec![saved_checks(Tally::default(), false), tr!("Changes unverified").to_string(), said], false, None));
+                    return Some((vec![saved_checks(Tally::default(), false), tr!("Changes unverified").to_string(), said], false, None, false));
                 };
                 let facts = Told { folder: task.tree, ..Told::default() };
                 let result = assess(&task, stores.tasks.now(), &stores.people, &ProjectTree(&task), &facts);
@@ -624,7 +624,8 @@ impl Workspace {
                         let origin = crate::report::redact(&place.from);
                         lines.push(tr_f!("Project · {origin}", origin = origin));
                     }
-                    match destination(&task, &proof, &result).ok_or(None).and_then(|target| target.review()) {
+                    let target = destination(&task, &proof, &result);
+                    match target.as_ref().ok_or(None).and_then(|target| target.review()) {
                         Ok(plan) => {
                             if plan.present() {
                                 lines.push(tr!("The Project already contains these changes.").to_string());
@@ -633,8 +634,13 @@ impl Workspace {
                             patch = Some(plan.fingerprint);
                         }
                         Err(Some(path)) => {
+                            let preview = target.as_ref().and_then(|target| target.conflict_preview(path));
                             let path = crate::report::redact(path);
                             lines.push(tr_f!("Check {path} in both folders for local or staged edits, links and file permissions, then refresh.", path = path));
+                            if let Some(preview) = preview {
+                                lines.push(tr!("Worktree changes since the original commit").to_string());
+                                lines.extend(preview.iter().map(|line| crate::report::redact(line)));
+                            }
                         }
                         Err(None) => {
                             lines.push(tr!("Check the original branch, commit and local edits, then refresh. Files stay in the Worktree.").to_string());
@@ -643,7 +649,7 @@ impl Workspace {
                 } else if can_review {
                     lines.push(tr!("Your decision is saved with the task. Files stay in the Worktree.").to_string());
                 }
-                Some((lines, can_review, patch))
+                Some((lines, can_review, patch, same && !proof.partial && !proof.paths.is_empty()))
             }).await;
             let _ = this.update(cx, |this, cx| {
                 let here = this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane)
@@ -652,8 +658,8 @@ impl Workspace {
                 let tasks = this.delegate.stores.tasks.read();
                 let valid = here && identity(&original).is_some() && tasks.get(&original.id).is_some_and(|now| now == &original
                     && permitted_for(&this.delegate.stores.people, now, true));
-                let (lines, can_review, patch) = details.filter(|_| valid)
-                    .unwrap_or_else(|| (vec![tr!("That task is not there any more").to_string()], false, None));
+                let (lines, can_review, patch, files) = details.filter(|_| valid)
+                    .unwrap_or_else(|| (vec![tr!("That task is not there any more").to_string()], false, None, false));
                 let key = original.id.as_str().to_string();
                 let stamp = valid.then(|| identity(&original)).flatten();
                 let title = if valid { crate::report::redact(&original.title) } else { String::new() };
@@ -716,7 +722,7 @@ impl Workspace {
                         });
                     }) as std::rc::Rc<dyn Fn(Option<bool>, &mut gpui_kit::App)>
                 });
-                chat.update(cx, |chat, cx| chat.finish_proof(ticket, key, stamp, title, lines, allowed, review.map(|act| (can_apply, act)), cx));
+                chat.update(cx, |chat, cx| chat.finish_proof(ticket, key, stamp, title, lines, files, allowed, review.map(|act| (can_apply, act)), cx));
             });
         }).detach();
     }

@@ -345,3 +345,50 @@ fn a_check_serializes_and_reads_back_as_it_was() {
     let back: Vec<Check> = serde_json::from_str(&text).unwrap();
     assert_eq!(back, checks);
 }
+
+#[test]
+fn a_partial_run_cannot_verify_a_report_and_a_complete_retry_can() {
+    let partial = ran("a", "npm test", ToolState::Done, vec![out("Tests: 1 skipped, 4 passed"), Detail::Exit(0)]);
+    let retry = ran("b", "npm test", ToolState::Done, vec![out("Tests: 5 passed"), Detail::Exit(0)]);
+    let here = now("abc", "files");
+    let items = [partial, retry];
+    let first = settled(told(&items[..1]), &here);
+    assert_eq!((tally(&first).unknown, tally(&first).failed), (1, 0));
+    let again = settled(told(&items), &here);
+    assert_eq!((tally(&again).passed, tally(&again).unknown), (1, 0));
+}
+
+#[test]
+fn a_service_and_a_call_can_share_a_key_without_replacing_one_another() {
+    let call = observed("shared", "unit", Source::Thread { call: "shared".into() }, Ended::Failed, 1);
+    let run = observed("shared", "unit", Source::Run { revision: "abc".into(), state: "files".into() }, Ended::Zero, 0);
+    let checks = settle(vec![call, run], &[], Some(&now("abc", "files")));
+    assert_eq!((tally(&checks).passed, tally(&checks).failed), (1, 1));
+}
+
+#[test]
+fn quoted_examples_and_wrappers_are_not_successful_checks() {
+    for command in ["echo 'try ; cargo test ; now'", "rg \"x && npm test\" .", "echo ok # ; pytest"] {
+        assert!(!is_check(command), "{command}");
+    }
+    for command in ["cargo test --no-run", "pytest | tail", "cargo test || true", "cargo test && echo ok"] {
+        let checks = settled(told(&[ran("job", command, ToolState::Done, vec![Detail::Exit(0)])]), &now("abc", "files"));
+        assert_eq!(tally(&checks).unknown, 1, "{command}");
+    }
+}
+
+#[test]
+fn a_truncated_log_and_a_filtered_saved_run_do_not_certify_the_suite() {
+    let calls = [ran("c", "cargo test", ToolState::Done, vec![Detail::Left(10), Detail::Exit(0)])];
+    assert_eq!(tally(&settled(told(&calls), &now("head", "state"))).unknown, 1);
+    let mut run = RunRecord {
+        key: "key".into(), name: "pytest".into(), code: Some(0), revision: "head".into(), state: "state".into(),
+        tail: vec!["1 passed, 1 deselected in 0.1s".into()],
+    };
+    let outcome = |record: &RunRecord| from_runs(std::slice::from_ref(record))[0].ended.outcome();
+    assert_eq!(outcome(&run), Outcome::Unknown);
+    run.tail = vec!["1 failed in 0.1s".into()];
+    assert_eq!(outcome(&run), Outcome::Failed);
+    run.tail = vec!["2 passed in 0.1s".into()];
+    assert_eq!(outcome(&run), Outcome::Passed);
+}

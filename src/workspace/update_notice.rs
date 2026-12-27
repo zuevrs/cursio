@@ -931,8 +931,8 @@ impl Workspace {
                     // agent may have started to work while the one before was looked at, so each look waits as the first did, out of the same
                     // ten minutes; a pass that has to give up leaves no trace, and the next start makes it again.
                     // The places as they are now: the shell may have said folders since the window began (`Notice::places`).
-                    let Ok((places, before)) = this.update(cx, |this, _| (this.update.places(), this.update.record.agents.clone())) else { return };
-                    let candidates = cx.background_executor().spawn(async move { update_check::agents::candidates(&places) }).await;
+                    let Ok((places, before, setup)) = this.update(cx, |this, _| (this.update.places(), this.update.record.agents.clone(), this.config.clone())) else { return };
+                    let candidates = cx.background_executor().spawn(async move { super::agent_update::selected_candidates(&places, &setup) }).await;
                     let (mut looks, mut ways, mut files) = (Vec::new(), Vec::new(), Vec::new());
                     for candidate in candidates {
                         if !looks.is_empty() {

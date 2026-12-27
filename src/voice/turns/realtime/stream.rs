@@ -38,12 +38,37 @@ impl Stream {
         (self.item.as_deref() == Some(item) && content == self.content).then_some(())
     }
 
+    // Check terminal events before replay suppression. A reused event ID must
+    // never turn a stop into permission to continue playing buffered sound.
+    pub(super) fn cuts_output(&self, event: &Value) -> bool {
+        match event["type"].as_str() {
+            Some("input_audio_buffer.speech_started") => true,
+            // One local authorization bought one response. A replacement
+            // retires the old audio but cannot authorize a second player.
+            Some("response.created") => self.response.is_some()
+                && identifier(&event["response"]["id"]).is_some_and(|id| Some(id) != self.response.as_deref()),
+            Some("response.cancelled" | "response.canceled") => {
+                let nested = event["response"].get("id");
+                let flat = event.get("response_id");
+                // An anonymous cancellation can only affect this socket.
+                [nested, flat].into_iter().flatten().all(|id| {
+                    identifier(id).is_some_and(|id| Some(id) == self.response.as_deref())
+                })
+            }
+            Some("response.done") => self.response.is_some()
+                && identifier(&event["response"]["id"]) == self.response.as_deref()
+                && matches!(event["response"]["status"].as_str(), Some("cancelled" | "canceled")),
+            _ => false,
+        }
+    }
+
     // Only PCM and the matching final transcript can cross the worker boundary.
     pub(super) fn receive(&mut self, event: &Value, send: &SyncSender<Packet>) -> Option<bool> {
-        if self.interrupted || self.complete && self.audio_done { return None }
+        if self.interrupted || self.complete && self.audio_done || self.cuts_output(event) { return None }
         let kind = event["type"].as_str()?;
         // An event may be replayed by a local relay. Equal PCM from two
         // different events is legitimate and must not be deduplicated.
+        if matches!(kind, "response.cancelled" | "response.canceled") { return None }
         if kind.starts_with("response.") && let Some(id) = event.get("event_id")
             && !self.seen.insert(identifier(id)?.into()) { return Some(false) }
         match kind {
@@ -108,8 +133,7 @@ impl Stream {
                     || self.declared.as_deref().is_some_and(|known| known != id) { return None }
                 self.declared = Some(id.into());
             }
-            "session.updated" | "session.created" | "response.created" | "error" | "response.cancelled" | "response.canceled"
-                | "response.failed" | "input_audio_buffer.speech_started" => return None,
+            "session.updated" | "session.created" | "response.created" | "error" | "response.failed" => return None,
             _ if kind.starts_with("response.function_call") => return None,
             _ => {}
         }
@@ -144,6 +168,35 @@ mod tests {
 
     fn parse(raw: &str) -> Value {
         serde_json::from_str(raw).unwrap()
+    }
+
+    #[test]
+    fn cancellation_beats_replay_and_is_scoped_to_the_open_generation() {
+        let (tx, rx) = mpsc::sync_channel(3);
+        let mut old = Stream::default();
+        let mut fresh = Stream::default();
+        let created = |id| json!({"type":"response.created","response":{"id":id},"event_id":"open"});
+        old.receive(&created("old"), &tx).unwrap();
+        fresh.receive(&created("fresh"), &tx).unwrap();
+        assert!(old.cuts_output(&created("replacement")));
+        assert!(!fresh.cuts_output(&created("fresh")));
+        for stop in [
+            json!({"type":"response.cancelled","event_id":"open","response_id":"old"}),
+            json!({"type":"response.canceled","response":{"id":"old"}}),
+            json!({"type":"response.done","response":{"id":"old","status":"cancelled"}}),
+        ] {
+            assert!(old.cuts_output(&stop));
+            assert!(!fresh.cuts_output(&stop));
+            assert_eq!(old.receive(&stop, &tx), None);
+        }
+        old.interrupt(0, |_| {});
+        let mut delta = json!({"type":"response.audio.delta","response_id":"old","item_id":"part","content_index":0,"delta":"CAk="});
+        assert_eq!(old.receive(&delta, &tx), None);
+        assert!(rx.try_recv().is_err());
+        delta["response_id"] = json!("fresh");
+        assert_eq!(fresh.receive(&delta, &tx), Some(false));
+        assert!(matches!(rx.try_recv(), Ok(Packet::Audio(bytes)) if bytes == [8, 9]));
+        assert!(fresh.cuts_output(&json!({"type":"input_audio_buffer.speech_started"})));
     }
 
     #[test]

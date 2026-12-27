@@ -181,6 +181,7 @@ pub enum Ink {
 pub enum Go {
     /// The task, by its id: its question, its card or its result, wherever it stands now.
     Task(String),
+    TaskFiles { key: String, stamp: String },
     TaskThread { key: String, stamp: String, source: bool },
     TaskReport { key: String, stamp: String, details: bool },
     Background(crate::assistant_triggers::record::TriggerId),

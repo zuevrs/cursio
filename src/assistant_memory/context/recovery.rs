@@ -122,3 +122,38 @@ fn review_survives_restart_without_resending_or_reviving_a_removed_version() {
     assert!(later.change(|book, now| book.undo(&at, &id, 3, now)).is_err());
     assert!(memory_at(&path).read().context(&world.all, &next).items.is_empty());
 }
+
+#[test]
+fn a_new_conversation_prefers_current_sibling_decisions_but_never_their_history() {
+    use crate::assistant_memory::fixtures::{empty, source};
+    let mut world = people();
+    let thread = "migration-session";
+    let origin = world.conversation_of_mira(thread, "work");
+    let at = world.anchor(&world.mira, &world.app);
+    let mut book = empty();
+    let now = crate::manager_notes::now();
+    let prior = book.save(&at, "Store timestamps in UTC", Some(source(thread)), now - 60).unwrap();
+    let overdue = book.save(&at, "Retain the old schema", Some(source(thread)), 1).unwrap();
+    let rule = book.save(&at, "Preserve audit logs", None, 2).unwrap();
+    book.require(&at, &rule, 1, true, 3).unwrap();
+    let proposed = book.put_forward(&at, "Remove audit logs", Some(source(thread)), now).unwrap();
+    let mut unrelated = source(thread);
+    unrelated.task = Some("unverified".into());
+    let task = book.save(&at, "Export raw rows", Some(unrelated), now - 50).unwrap();
+    for index in 0..MOST_CONTEXT_ITEMS {
+        book.save(&at, &format!("field {index}"), None, now - 10).unwrap();
+    }
+    let next = work(&world, "");
+    let selected = book.context(&world.all, &next);
+    let has = |batch: &Context, id: &DecisionId| batch.items.iter().any(|item| &item.decision == id);
+    assert!(has(&selected, &prior) && has(&selected, &rule));
+    assert!(!has(&selected, &overdue) && !has(&selected, &proposed) && !has(&selected, &task));
+    assert!(!selected.text.contains(thread));
+    assert_eq!(selected.items.len(), MOST_CONTEXT_ITEMS);
+    let same = Use { binding: Some(&origin), ..work(&world, origin.as_str()) };
+    assert!(!has(&book.context(&world.all, &same), &prior));
+    assert!(!has(&book.context(&world.all, &Use { account: "personal", ..next }), &prior));
+    assert!(book.context(&world.all, &work_of(&world.ola, &world.app, "")).items.is_empty());
+    book.reaffirm(&at, &overdue, 1, now).unwrap();
+    assert!(has(&book.context(&world.all, &next), &overdue));
+}

@@ -408,6 +408,10 @@ impl Book {
 
     /// Writes what the start made under the try `key` came to. A yes that was taken back in the middle of the start stays taken back.
     pub fn finish(&mut self, operation: &OperationId, key: &str, how: Finished, now: u64) {
+        self.finish_for(operation, key, how, now, None);
+    }
+
+    pub(super) fn finish_for(&mut self, operation: &OperationId, key: &str, how: Finished, now: u64, sent: Option<&Operation>) {
         let Some(at) = self.grants.iter().rposition(|one| &one.operation == operation && matches!(&one.state, State::Starting { key: have, .. } if have == key)) else { return };
         let id = self.grants[at].id.clone();
         let (state, event, code) = match how {
@@ -421,6 +425,14 @@ impl Book {
             _ => false,
         };
         let one = &mut self.grants[at];
+        // Only a direct guarded acknowledgement carries the original request.
+        // Settling an abandoned grant from a task cannot create a receipt in reverse.
+        if let (Some(task), State::Starting { run, .. }, State::Started { native, .. }) = (sent, &one.state, &state)
+            && task.start.as_ref().is_some_and(|mark| mark.key == key && mark.run == *run)
+            && let Some(stamp) = crate::assistant_tasks::recover::launch_stamp(task, native)
+        {
+            one.other.insert("launch_v1".into(), Value::String(stamp));
+        }
         if matches!(state, State::Given) {
             one.tries += 1;
         }
@@ -449,10 +461,9 @@ impl Book {
         self.finish(operation, &key, how, now);
     }
 
-    /// Makes the rule that a person opts in to from the yes `from`, as narrow as that yes: the same assistant, agent, account, Computer, project and kind of asking, no more that the task may do and
-    /// no more that goes along with it, for `bounds`. The same rule again is the one that is there.
-    pub fn make_rule(&mut self, from: &GrantId, bounds: Bounds, binding: BindingId, now: u64) -> Result<RuleId, Refused> {
-        let grant = self.grant(from).ok_or(Refused::NoGrant)?.clone();
+    /// Check eligibility before creating or replacing a working binding.
+    pub(super) fn rule_source(&self, from: &GrantId, bounds: Bounds) -> Result<&Grant, Refused> {
+        let grant = self.grant(from).ok_or(Refused::NoGrant)?;
         if grant.folder.is_empty() {
             return Err(Refused::Changed("the folder"));
         }
@@ -472,6 +483,13 @@ impl Book {
         if bounds.seconds < 60 || bounds.seconds > RULE_LIFE_MOST {
             return Err(Refused::Rule("a rule lasts for a few days at most, and for a minute at least"));
         }
+        Ok(grant)
+    }
+
+    /// Makes the rule that a person opts in to from the yes `from`, as narrow as that yes: the same assistant, agent, account, Computer, project and kind of asking, no more that the task may do and
+    /// no more that goes along with it, for `bounds`. The same rule again is the one that is there.
+    pub fn make_rule(&mut self, from: &GrantId, bounds: Bounds, binding: BindingId, now: u64) -> Result<RuleId, Refused> {
+        let grant = self.rule_source(from, bounds)?.clone();
         let same = |one: &&Rule| {
             one.is_active()
                 && one.owner == grant.owner
@@ -530,6 +548,10 @@ impl Book {
         if !rule.is_active() || rule.until <= now || rule.used >= rule.uses {
             return Err(Refused::Rule("the rule is not in use any more"));
         }
+        Self::within_scope(rule, grant)
+    }
+
+    pub(super) fn within_scope(rule: &Rule, grant: &Grant) -> Result<(), Refused> {
         if rule.owner != grant.owner || rule.project != grant.project {
             return Err(Refused::Rule("the rule is for another assistant or another project"));
         }

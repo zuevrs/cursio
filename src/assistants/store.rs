@@ -43,18 +43,20 @@ pub fn owner_of_home(root: &str) -> Option<AssistantId> {
 #[derive(Clone, Debug)]
 pub struct Store {
     file: PathBuf,
+    availability: PathBuf,
     clock: fn() -> u64,
 }
 
 impl Store {
     /// The assistants of this person on this computer.
     pub fn here() -> Store {
-        Store::at(file::place())
+        Store { availability: crate::assistant_availability::folder(), ..Store::at(file::place()) }
     }
 
     /// The assistants kept in the file at `file`: how a test, or a computer with its data in another place, says where.
     pub fn at(file: PathBuf) -> Store {
-        Store { file, clock: crate::manager_notes::now }
+        let availability = file.with_file_name("availability");
+        Store { file, availability, clock: crate::manager_notes::now }
     }
 
     /// The same with its own clock, for a test that needs to say when things happened.
@@ -95,7 +97,10 @@ impl Store {
         if let Some(folder) = self.file.parent() {
             crate::atomic_file::make_private_folders(folder).map_err(|error| Fault::Disk(crate::io_words::why(&error)))?;
         }
-        let _turn = crate::install::hold(&self.file);
+        let turn = crate::install::hold(&self.file);
+        if turn.gave_up() {
+            return Err(Fault::Disk(tr!("Assistant settings are busy. Try again.").to_string()));
+        }
         let mut snapshot = Snapshot::from_loaded(file::load(&self.file));
         if let Some(fault) = snapshot.found().forbids_writing() {
             return Err(fault);
@@ -186,7 +191,13 @@ impl Store {
 
     /// Brings the assistant `id` back, with its name or with `rename` (`lifecycle`).
     pub fn restore(&self, id: &AssistantId, seen: u64, rename: Option<&str>) -> Result<(), Fault> {
-        self.change(|snapshot, now| snapshot.restore(id, seen, rename, now))
+        self.change(|snapshot, now| {
+            snapshot.restore(id, seen, rename, now)?;
+            // Publish the inactive switch before exposing the profile. A failed
+            // catalog write leaves it archived and a retry can repeat this step.
+            crate::assistant_availability::save(&self.availability, id.as_str(), true).map_err(Fault::Disk)?;
+            Ok(())
+        })
     }
 
     /// Lets go of the assistant `id`, that was put away, and what it held. No session of an agent or of a Thread is touched.

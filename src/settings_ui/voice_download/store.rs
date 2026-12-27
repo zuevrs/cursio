@@ -1,5 +1,6 @@
 //! A pack is a pair, identified by both trusted hashes. Nothing in its URL
 //! becomes a local filename. Only a complete directory can be selected.
+use crate::speech::local::store::piper;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 #[cfg(unix)]
@@ -214,7 +215,7 @@ pub(super) fn library(root: &Path) -> Result<Vec<String>> {
 
 fn copy_body(
     input: &mut dyn Read,
-    file: &mut File,
+    file: &mut piper::Part,
     start: u64,
     size: u64,
     tick: &mut dyn FnMut(u64) -> Result<()>,
@@ -233,7 +234,6 @@ fn copy_body(
         }
         file.write_all(&buf[..n])?;
     }
-    file.sync_all()?;
     if done != size {
         return Err(Fault::Network);
     }
@@ -277,55 +277,62 @@ pub(super) fn install(
         return checked(&ready, &key, check);
     }
     let stage = root.join(format!("{PART}{key}"));
-    if !stage.try_exists()? {
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        builder.mode(0o700);
-        builder.create(&stage)?;
-        private(&stage)?;
+    piper::prepare(&stage, FILES, RECEIPT, |stage| {
+        private(stage)?;
         for name in FILES {
             create(&stage.join(name))?;
         }
-        let mark = receipt(&stage, &key)?;
+        let mark = receipt(stage, &key)?;
         if !crate::atomic_file::write_new(&stage.join(RECEIPT), mark.as_bytes(), crate::atomic_file::PRIVATE)? {
             return Err(Fault::Storage);
         }
-    }
+        Ok(())
+    })?;
+    private(&stage)?;
+    let mut parts = [
+        piper::Part::open(&stage.join(FILES[0]))?,
+        piper::Part::open(&stage.join(FILES[1]))?,
+    ];
     owned(&stage, &key)?;
     let mut base = 0;
     for (i, url) in plan.source.urls().iter().enumerate() {
         tick(base)?;
         let path = stage.join(FILES[i]);
         let size = plan.sizes[i];
-        let have = regular(&path)?;
+        let part = &mut parts[i];
+        let mut have = regular(&path)?;
         if have > size {
-            return Err(Fault::Size);
+            // A new preview may have corrected an excessive length.
+            owned(&stage, &key)?;
+            part.reset()?;
+            have = 0;
         }
         if have < size {
             road.get(url, have, size, &mut |body, start| {
                 if start != have && start != 0 {
                     return Err(Fault::Network);
                 }
-                let mut file = OpenOptions::new().append(true).open(&path)?;
-                if start == 0 {
-                    file.set_len(0)?;
-                }
-                copy_body(body, &mut file, start, size, &mut |n| tick(base + n))
+                part.restart_at(start)?;
+                copy_body(body, part, start, size, &mut |n| tick(base + n))
             })?;
         }
+        part.finish()?;
         if regular(&path)? != size {
             return Err(Fault::Size);
         }
         if let Err(fault) = check.check(&path, &plan.source.hashes[i], i == 1) {
             if fault == Fault::Integrity {
                 owned(&stage, &key)?;
-                OpenOptions::new().write(true).open(path)?.set_len(0)?;
+                part.reset()?;
             }
             return Err(fault);
         }
         base += size;
     }
     tick(base)?;
+    for part in &parts {
+        part.ensure_current()?;
+    }
     owned(&stage, &key)?;
     // A single directory publication for both streamed, synced files.
     crate::os_fs::rename_over(stage, &ready)?;

@@ -467,3 +467,73 @@ fn returning_after_a_failed_switch_needs_a_fresh_local_press() {
     assert_eq!(ui.live().unwrap().paused, Some(PauseWhy::Person));
     assert!(!ui.handed_to(THREAD));
 }
+
+#[test]
+fn one_return_in_flight_across_the_strip_and_the_thread() {
+    let mut ui = going(notes());
+    ui.strip_is(true);
+    ui.apply(Event::Reach(Reach::Work));
+    ui.apply(Event::Paused(PauseWhy::Away));
+    let switch = ui.front_and_resume(THREAD).unwrap();
+    let Some(Request::FrontAndResume { owner, scope, epoch }) = ui.command(THREAD, switch.clone()).unwrap() else { panic!() };
+    assert!(ui.front_and_resume(THREAD).is_none());
+    assert_eq!(ui.intend(Intent::Resume), None);
+    assert_eq!(ui.command(THREAD, switch), Ok(None));
+    assert!(ui.resuming(&owner, &scope, epoch));
+    assert!(!ui.resuming("another", &scope, epoch));
+    assert!(!ui.resuming(&owner, &mail(), epoch));
+
+    ui.apply(Event::Turned(Turned::Resume("unavailable".into())));
+    assert!(ui.live().unwrap().turned.is_some());
+    ui.apply(Event::Paused(PauseWhy::Typing));
+    assert!(ui.live().unwrap().turned.is_none());
+    assert!(!ui.resuming(&owner, &scope, epoch));
+    ui.apply(Event::Resumed);
+    assert_eq!(voice_of(&ui).paused, Some(PauseWhy::Typing));
+    let interrupted = ui.front_and_resume(THREAD).unwrap();
+    ui.command(THREAD, interrupted).unwrap().unwrap();
+    ui.apply(Event::Handed(false));
+    ui.apply(Event::Resumed);
+    assert_eq!(voice_of(&ui).paused, Some(PauseWhy::Typing));
+    assert_eq!(ui.intend(Intent::Resume), Some(Request::Resume));
+    assert_eq!(ui.command(THREAD, Command::Resume), Ok(None));
+    assert!(ui.front_and_resume(THREAD).is_none());
+    ui.apply(Event::Turned(Turned::Resume(String::new())));
+    let retry = ui.front_and_resume(THREAD).unwrap();
+    assert!(ui.command(THREAD, retry).unwrap().is_some());
+    assert!(ui.live().unwrap().turned.is_none());
+    ui.apply(Event::Resumed);
+    assert_eq!(voice_of(&ui).paused, None);
+}
+
+#[test]
+fn lost_control_returns_to_preview_and_requires_a_new_grant() {
+    let mut ui = going(notes());
+    ui.strip_is(true);
+    ui.apply(Event::Reach(Reach::Work));
+    ui.apply(Event::Paused(PauseWhy::Away));
+    let stale = ui.front_and_resume(THREAD).unwrap();
+    let select = || Command::Select { agent: "Reviewer".into(), scope: mail(), listed: None, call: Some(81) };
+    for why in [EndWhy::WindowGone, EndWhy::Refused("permission".into()), EndWhy::Lost("hidden".into())] {
+        ui.apply(Event::Ended(why.clone()));
+        ui.apply(Event::Resumed);
+        assert_eq!(voice_of(&ui).phase, Phase::Over(why));
+        let recipient = voice_of(&ui).agent;
+        assert!(ui.can_reselect(THREAD, &recipient));
+        assert!(!ui.can_reselect("other", &recipient));
+        assert!(!ui.can_reselect(THREAD, "different recipient"));
+        assert_eq!(ui.command(THREAD, select()), Ok(None));
+        assert!(!ui.can_reselect(THREAD, &recipient));
+        assert_eq!(ui.command(THREAD, stale.clone()), Ok(None));
+        assert_eq!(ui.command("other", Command::Resume), Ok(None));
+        assert_eq!(voice_of(&ui).phase, Phase::Choosing);
+        assert_eq!(voice_of(&ui).access, Reach::Look);
+        assert!(matches!(ui.intend(Intent::Share), Some(Request::Grant { scope, .. }) if scope == mail()));
+        assert_eq!(ui.intend(Intent::Share), None);
+    }
+    ui.apply(Event::Granted { frame: None });
+    assert_eq!(voice_of(&ui).access, Reach::Look);
+    assert_eq!(ui.command(THREAD, Command::Stop), Ok(Some(Request::Stop(EndWhy::Person))));
+    assert!(!ui.can_reselect(THREAD, &voice_of(&ui).agent));
+    assert_eq!(ui.finish_call_share(THREAD, 81), None);
+}

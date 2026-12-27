@@ -2,8 +2,8 @@
 //!
 //! The core presses and then looks again, and says what the look came to (`evidence.result`: `changed`, `unchanged`, `gone` or `unverified`, and why where nothing could be
 //! seen) with the tree of that look. This reads that tree the way every tree is read (`scoped::scope`: nothing protected, nothing placed, every word marked as the window's own),
-//! finds the element that was worked and what came and went in the window, and gives the agent that in a few words. The tree itself is not given on and its frame is not
-//! remembered: what the agent acts on next it looks at again.
+//! finds the element that was worked and what came and went in the window, and gives the agent that in a few words. The tree itself is not given on and its frame never
+//! authorizes another step: what the agent acts on next it looks at again.
 //!
 //! A step that was done is always answered with a result, so that no answer to a step is a bare yes: where the core did not look, or the look cannot be read, the result is
 //! `unverified` and says so. `unchanged` is no failure (a step may show nothing, or take a moment): it only says that the window looks as it did.
@@ -25,18 +25,64 @@ const MOST_WHY: usize = 240;
 /// What the core said when it was not asked, or said nothing of: the step was done and nobody looked.
 const NOT_LOOKED: &str = "the window was not looked at after the step: look again before you rely on it";
 
+// Host metadata is optional on older boundaries. When supplied it must
+// corroborate the observed tree and the dispatch that requested it.
+pub(super) fn same_share(said: &Value, request: &Request) -> bool {
+    let agrees = |key: &str, expected: Option<&str>| said.get(key).is_none_or(|id| id.as_str().is_some() && id.as_str() == expected);
+    agrees("lease", request.lease.as_deref()) && agrees("window", request.window.as_deref())
+        && agrees("generation", request.generation.as_deref())
+        && (said.get("tree").is_none() || agrees("frame", said.pointer("/tree/frame").and_then(Value::as_str)))
+}
+
+fn matches_request(said: &Value, request: &Request) -> bool {
+    let evidence = &said["evidence"];
+    same_share(said, request) && said.get("code").is_none() && evidence.get("code").is_none()
+        && evidence.get("sent").is_none_or(|sent| sent == true)
+        && evidence.get("partial").is_none_or(|flag| flag == false)
+        && said.get("partial").is_none_or(|flag| flag == false)
+        && evidence.get("done").is_none_or(|done| request.action.as_ref().is_some_and(|action| done == action.kind.word()))
+}
+
+// Keep the full scoped identities only until the separate preview has been
+// reconciled. The display names in the public receipt may be shortened.
+#[derive(Default)]
+pub(super) struct Observation {
+    pub result: Value,
+    pub frame: Option<Frame>,
+    pub dispatch_only: bool,
+}
+
+impl Observation {
+    fn unknown() -> Self {
+        Self { result: json!({"status":"unverified", "why":NOT_LOOKED}), ..Self::default() }
+    }
+}
+
 /// The result of a step that was done, for `evidence.result` of the answer to the agent: what the core said it came to, and, where the window was seen, the element that was worked
 /// as it is now (`before` is the frame the step was made in, `node` the element and `alike` which of its likes it was) and what came and went.
-pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, alike: Option<usize>) -> Value {
+pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, alike: Option<usize>) -> Observation {
+    let mut observation = Observation::default();
     let told = said.get("evidence").and_then(|evidence| evidence.get("result")).and_then(Value::as_object);
     let word = |key: &str| told.and_then(|told| told.get(key)).and_then(Value::as_str).map(|text| clean(text, MOST_WHY)).filter(|text| !text.is_empty());
     let mut out = Map::new();
+    if said["ok"] != true || !matches_request(said, request) {
+        return Observation::unknown();
+    }
     // Protocol tokens must match exactly. Cleaning display text can turn a malformed token into a valid one.
     match told.and_then(|result| result.get("status")).and_then(Value::as_str) {
         Some(status @ ("changed" | "unchanged")) => {
+            let result = &said["evidence"]["result"];
+            if result.get("why").is_some() || result.get("code").is_some()
+                || ["partial", "truncated"].iter().any(|key| result.get(*key).is_some_and(|flag| flag != false))
+            {
+                return Observation::unknown();
+            }
             out.insert("status".into(), status.into());
             match seen(said, request, before, node, alike, status == "changed") {
-                Ok(facts) => out.extend(facts),
+                Ok((facts, frame)) => {
+                    out.extend(facts);
+                    observation.frame = frame;
+                }
                 Err(why) => {
                     out.insert("why".into(), clean(&why, MOST_WHY).into());
                 }
@@ -54,11 +100,36 @@ pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: 
             }
         }
         _ => {
+            if said.pointer("/evidence/result").is_none() && said.get("tree").is_none() && said.pointer("/evidence/done").is_some() {
+                observation.dispatch_only = true;
+            }
             out.insert("status".into(), "unverified".into());
             out.insert("why".into(), NOT_LOOKED.into());
         }
     }
-    Value::Object(out)
+    observation.result = Value::Object(out);
+    observation
+}
+
+// A transient disable may have ended by the separate preview. Compare
+// identities in context, without relying on frame-local ids or shortened labels.
+pub(super) fn consistent(receipt: &Frame, fresh: &Frame, result: &Value) -> bool {
+    let mut previous = receipt.nodes.iter().filter(|node| button(node));
+    let mut current = fresh.nodes.iter().filter(|node| button(node));
+    if fresh.partial || fresh.scope != receipt.scope {
+        return false;
+    }
+    loop {
+        match (previous.next(), current.next()) {
+            (None, None) => return true,
+            (Some(old), Some(new)) if old.role == new.role && old.name == new.name && old.protected == new.protected => {
+                if old.enabled != new.enabled && !(result["effect"] == "disabled" && !old.enabled && new.enabled) {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
 }
 
 /// Puts `result` into the evidence of `answer`, in the place of what a core said there.
@@ -71,7 +142,7 @@ pub(super) fn attach(answer: &mut Value, result: Value) {
 }
 
 /// What the look after the step showed: the element as it is, and what came and went. Or why it cannot be said.
-fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, alike: Option<usize>, changed: bool) -> Result<Map<String, Value>, String> {
+fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, alike: Option<usize>, changed: bool) -> Result<(Map<String, Value>, Option<Frame>), String> {
     let raw = said.get("tree").ok_or("what the window showed after the step was not given")?;
     let generation = request.generation.as_deref().unwrap_or_default();
     let (after, shown) = scope(raw, request.window.as_deref(), generation, request.scope)
@@ -82,8 +153,14 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     let Some(before) = before.filter(|frame| !frame.partial && !after.partial) else {
         out.insert("partial".into(), true.into());
         out.insert("why".into(), "The comparison is incomplete. Stop and ask the person to check the window.".into());
-        return Ok(out);
+        return Ok((out, None));
     };
+    fn state(node: &Node) -> (&str, &str, bool, bool) {
+        (&node.role, &node.name, node.enabled, node.protected)
+    }
+    if changed && before.id == after.id || !changed && !before.nodes.iter().map(state).eq(after.nodes.iter().map(state)) {
+        return Err(NOT_LOOKED.into());
+    }
     let current = target(&after, &shown, before, node, alike);
     // A window-wide delta includes clocks and other unrelated updates. Report only
     // observable control transitions, never infer that the person's goal was met.
@@ -109,41 +186,41 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
         }
     }
     out.insert("note".into(), NOTE.into());
-    Ok(out)
+    Ok((out, Some(after)))
+}
+
+fn button(node: &Node) -> bool {
+    same(&node.role, "button") || same(&node.role, "AXButton")
 }
 
 // Compare the entire button sequence, ignoring unrelated text. A single
 // substitution describes what was observed, never an id for the next press.
 fn press_effect(before: &Frame, after: &Frame, node: &Node, out: &mut Map<String, Value>) -> &'static str {
-    if node.protected || node.name.trim().is_empty() || !(same(&node.role, "button") || same(&node.role, "AXButton")) {
+    if !node.enabled || node.protected || node.name.trim().is_empty() || !button(node) {
         return "unverified";
     }
-    let button = |other: &&Node| same(&other.role, "button") || same(&other.role, "AXButton");
     let matches = |other: &&Node| button(other) && same(&other.name, &node.name);
     if before.nodes.iter().filter(matches).count() != 1 {
         return "unverified";
     }
-    let mut remaining = after.nodes.iter().filter(matches);
-    if let Some(found) = remaining.next() {
-        return if remaining.next().is_none() && !found.protected && node.enabled && !found.enabled {
-            "disabled"
-        } else {
-            "unverified"
-        };
-    }
-    let mut old = before.nodes.iter().filter(button);
-    let mut new = after.nodes.iter().filter(button);
+    let mut old = before.nodes.iter().filter(|node| button(node));
+    let mut new = after.nodes.iter().filter(|node| button(node));
     let mut replacement = None;
     loop {
         match (old.next(), new.next()) {
             (None, None) => break,
             (Some(previous), Some(current)) if same(&previous.role, &current.role) => {
                 if matches(&previous) {
-                    if !current.enabled || current.protected || current.name.trim().is_empty() {
+                    if current.protected || current.name.trim().is_empty() {
+                        return "unverified";
+                    }
+                    // A like control must turn off. A substitute must be available.
+                    let original = matches(&current);
+                    if (original && current.enabled) || (!original && !current.enabled) {
                         return "unverified";
                     }
                     replacement = Some(current);
-                } else if !same(&previous.name, &current.name) {
+                } else if !same(&previous.name, &current.name) || previous.protected != current.protected || previous.enabled != current.enabled {
                     return "unverified";
                 }
             }
@@ -151,8 +228,11 @@ fn press_effect(before: &Frame, after: &Frame, node: &Node, out: &mut Map<String
         }
     }
     let Some(candidate) = replacement else { return "unverified" };
-    if after.nodes.iter().filter(button).filter(|other| same(&other.name, &candidate.name)).count() != 1 {
+    if after.nodes.iter().filter(|node| button(node)).filter(|other| same(&other.name, &candidate.name)).count() != 1 {
         return "unverified";
+    }
+    if !candidate.enabled {
+        return "disabled";
     }
     out.insert("replacement".into(), named(candidate));
     "replaced"

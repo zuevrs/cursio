@@ -93,6 +93,7 @@ pub(super) struct Goto {
     /// The Threads that a link opened at a message of the person, and have not begun yet: the number of the message to show in each, by its pane (`message_waits`).
     waiting_messages: Vec<(PaneId, usize)>,
     /// The Threads that the chip of a quote opened (`open_quote_source`), and have not begun yet: the anchor of the passage to show in each, and the name the quote gave the Thread, by its pane.
+    waiting_decisions: Vec<(PaneId, crate::workspace::assistant_proposal::Destination)>,
     waiting_passages: Vec<(PaneId, Box<crate::chat_ui::PassageAnchor>, String)>,
     /// Asks the open search to say how the agents of the tabs stand now, a few times a minute, for as long as it stays open (`keep_standings_fresh`).
     pub(super) standings: Option<Task<()>>,
@@ -146,6 +147,7 @@ impl Goto {
             text_hits: None,
             typed: String::new(),
             waiting_messages: Vec::new(),
+            waiting_decisions: Vec::new(),
             waiting_passages: Vec::new(),
             standings: None,
             account_watch: None,
@@ -192,6 +194,19 @@ impl Goto {
         if self.waiting_messages.len() > WAITING_HITS {
             self.waiting_messages.remove(0);
         }
+    }
+
+    pub(super) fn decision_waits(&mut self, pane: PaneId, target: crate::workspace::assistant_proposal::Destination) {
+        self.waiting_decisions.retain(|(waiting, _)| *waiting != pane);
+        self.waiting_decisions.push((pane, target));
+        if self.waiting_decisions.len() > WAITING_HITS {
+            self.waiting_decisions.remove(0);
+        }
+    }
+
+    pub(super) fn take_decision(&mut self, pane: PaneId) -> Option<crate::workspace::assistant_proposal::Destination> {
+        let at = self.waiting_decisions.iter().position(|(waiting, _)| *waiting == pane)?;
+        Some(self.waiting_decisions.remove(at).1)
     }
 
     /// A Thread that is about to begin in the pane `pane` is to be shown at the passage that a quote named (`open_quote_source`).
@@ -884,7 +899,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_found_message(hit, false, None, own_screen, beside, window, cx);
+        self.open_found_message(hit, false, None, None, own_screen, beside, window, cx);
     }
 
     /// `open_found_words`, where `account_judged` says that the door of a task has judged the account of the hit just now (`found_is_gone`).
@@ -893,6 +908,7 @@ impl Workspace {
         hit: &session_index::Hit,
         account_judged: bool,
         resume_line: Option<String>,
+        verified: Option<(u64, usize)>,
         own_screen: bool,
         beside: bool,
         window: &mut Window,
@@ -916,7 +932,9 @@ impl Workspace {
             named: false,
         };
         // The message is told apart from the others that say the same words by how it begins and by which of those that begin so it is, where the index still holds the Thread as the search saw it.
-        let exact = self.goto.words.as_ref().and_then(|index| index.occurrence(hit)).map(|occurrence| (hit.anchor, occurrence));
+        // The assistant worker has already verified the occurrence on disk.
+        // Its Thread need not be in the global index after restore.
+        let exact = verified.or_else(|| self.goto.words.as_ref()?.occurrence(hit).map(|occurrence| (hit.anchor, occurrence)));
         // The Thread is open in a pane of this window already: that pane comes to the front, and shows the message if it shows a Thread (it is
         // not opened a second time: two panes in one session make each other wait).
         if !beside
@@ -1018,7 +1036,7 @@ impl Workspace {
         let gone = match opened {
             // The door judged the account of the task a moment ago, against the account in use now (`Tasks::open`).
             Ok(Source::Message(found)) => {
-                self.open_found_message(&found, true, None, own_screen, beside, window, cx);
+                self.open_found_message(&found, true, None, None, own_screen, beside, window, cx);
                 let pane = self.goto.found_in.take();
                 self.keep_the_search(search, pane, on);
                 return;

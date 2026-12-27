@@ -25,6 +25,7 @@ pub(super) use interval::save_interval;
 mod editor;
 mod review;
 mod recovery;
+pub(super) mod topic;
 use recovery::available;
 
 use super::assistant_notes::{Card, dollars, outcome_words, sentence};
@@ -180,6 +181,7 @@ pub(super) trait Wake {
     /// Following a history link must never settle outstanding runs.
     fn inspect(&self, who: &AssistantId, now: i64) -> Vec<Wakes>;
     /// What `who` did: one row for each run or event that was left, newest first.
+    fn journal(&self, who: &AssistantId, project: &ProjectId) -> crate::workspace::assistant_space::run_history::Journal;
     fn rows(&self, who: &AssistantId) -> Vec<Row>;
     /// The Project history has its own task rows and cannot show runs from other Projects.
     fn project_runs(&self, who: &AssistantId, project: &ProjectId, tasks: &[crate::assistant_tasks::record::Operation]) -> Vec<Row>;

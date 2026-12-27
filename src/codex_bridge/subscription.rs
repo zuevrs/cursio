@@ -295,6 +295,10 @@ trait Requests {
                 if trace { println!("Voice check {method} {} ms", started.elapsed().as_millis()); }
                 return v.get("result").cloned().ok_or(method)
             }
+            if v["id"] == id && v.get("method").is_none() && v.get("error").is_some()
+                && matches!(method, "account/voiceSettings/read" | "thread/realtime/listVoices") {
+                return Err(VOICE_MISSING)
+            }
             if v.get("id").is_some() { return Err("Session changed") }
         }
     }
@@ -813,16 +817,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                 Ok(v) => {
                     if let Some(id) = v["id"].as_i64() && v.get("method").is_none()
                         && let Some(connection) = &mut catalog
-                        && connection.receive(id, Instant::now(), || {
-                            let owner = &v["result"];
-                            v.get("error").is_none() && owner["account"]["type"] == "chatgpt"
-                                && identity(owner).is_ok_and(|fields| {
-                                    choice.route.try_lock().is_ok_and(|mut route| route.account(fields).is_ok())
-                                })
-                        }, |live| {
-                            if v.get("error").is_some() { return None }
-                            account_catalog(live, &v["result"])
-                        }) {
+                        && connection::catalog_reply(connection, choice, id, &v, Instant::now())? {
                         continue
                     }
                     if v["id"].as_u64().is_some_and(|id| id >= 100 && id % 2 == 0 && id <= speech_id) && v.get("method").is_none() {
@@ -974,8 +969,9 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
 const VOICE_MISSING: &str = "Saved voice unavailable";
 
 fn account_catalog(live: &[String], reply: &Value) -> Option<presets::Catalog> {
-    presets::Catalog::read(live, reply["selected"].as_str()?,
-        reply["voices"].as_array()?.iter().map(|option| option["voice"].as_str()))
+    let options = reply["voices"].as_array()?;
+    let list = presets::Catalog::read(live, reply["selected"].as_str()?, options.iter().map(|option| option["voice"].as_str()))?;
+    Some(list.with_names(options.iter().filter_map(|option| Some((option["voice"].as_str()?, option["name"].as_str()?)))))
 }
 
 fn prepare_server(failed: Arc<AtomicBool>, saved: &Choice, folder: &Path, home: &Path, stop: &AtomicBool) -> Result<(Pipe, Vec<String>)> {
@@ -989,11 +985,7 @@ fn prepare_server(failed: Arc<AtomicBool>, saved: &Choice, folder: &Path, home: 
     saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
     let ids = voices["voices"]["v3"].as_array().ok_or(VOICE_MISSING)?;
     let live = presets::supported(ids.iter().map(Value::as_str)).ok_or(VOICE_MISSING)?;
-    if !saved.voice.is_empty() {
-        let reply = server.rpc(14, "account/voiceSettings/read", json!({}))?;
-        let catalog = account_catalog(&live, &reply).ok_or(VOICE_MISSING)?;
-        if !saved.accepts(&catalog) { return Err(VOICE_MISSING) }
-    }
+    connection::check_voice(&mut server, saved, &live, 14)?;
     println!("ChatGPT plan available. {} V3 voices.", live.len());
     Ok((pipe, live))
 }
@@ -1058,6 +1050,7 @@ fn start(timing: &Timing, saved: &Choice, folder: &Path, home: &Path, call: bool
         Ok((items, thread))
     })?;
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
+    connection::check_voice(&mut startup, saved, &v3, 15)?;
     let owner = account(&mut startup, 6).map_err(|_| ACCOUNT_CHANGED)?;
     saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
     allowance(startup.rpc(7, "account/rateLimits/read", json!({}))?)?;

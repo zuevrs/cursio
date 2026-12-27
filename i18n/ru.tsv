@@ -11732,7 +11732,6 @@ talk	поговорить
 assistant assistants new create make add helper specialist role personal project agent thread ask	ассистент ассистенты помощник новый создать добавить специалист роль личный проект агент тред спросить
 assistant assistants talk ask open helper specialist thread chat agent personal project	ассистент ассистенты помощник поговорить спросить открыть специалист тред чат агент личный проект
 assistant helper specialist talk ask open thread chat agent	ассистент помощник специалист поговорить спросить открыть тред чат агент
-Brought back	Возвращён
 Was put away	Убран
 
 # Assistants named with @ in a Thread: what would be handed over, shown on a card before anything is
@@ -12829,7 +12828,6 @@ Brief	Задание
 Brief and excerpts	Задание и выдержки
 Brief, excerpts and files	Задание, выдержки и файлы
 Brief, excerpts, files and decisions	Задание, выдержки, файлы и решения
-Call reply engine	Движок озвучивания ответов в звонке
 Cannot save assistant availability	Не удалось сохранить доступность ассистента
 Change avatar	Изменить аватар
 Check Piper and the audio output, then try again	Проверьте Piper и устройство вывода звука, затем повторите попытку
@@ -12839,7 +12837,6 @@ Check the Piper executable, .onnx model and .onnx.json file, then try again	Пр
 Check the assistant’s folder and Project access, then reopen Files.	Проверьте папку ассистента и доступ к проекту, затем снова откройте файлы.
 Choose a time or a file change in this window.	В этом окне выберите время или изменение файлов.
 Choose a trusted executable and .onnx model with its .onnx.json file. Then select Piper	Выберите доверенную программу, модель .onnx и соседний файл .onnx.json. Затем выберите Piper
-Choose local Piper files below to enable the engine switch	Выберите файлы Piper ниже, чтобы включить переключатель движка
 Codex subscription voice	Голос по подписке Codex
 Confirm revocation	Подтвердить отзыв
 Instructions for replies	Правила общения
@@ -12867,7 +12864,6 @@ I couldn't find that item. Which visible control do you mean?	Не удалос�
 If the original Thread ended, copy to draft in the same Project. Review the draft, then remove the old rule before adding its replacement.	Если исходный Тред завершён, скопируйте правило в черновик в том же Проекте. Проверьте черновик и удалите старое правило перед добавлением нового.
 Inspect changes	Проверка изменений
 Inspect recent Project changes and report risks and follow-up checks. Do not change files.	Проверь последние изменения в Проекте, опиши риски и предложи дальнейшие проверки. Не меняй файлы.
-Installed voices for Thread replies. Codex calls use a separate voice	Установленные голоса для ответов в Треде. У звонков Codex отдельный голос
 Invalid assistant ID	Некорректный идентификатор ассистента
 Lightning	Молния
 Listen in: {language}	Язык распознавания: {language}
@@ -13122,7 +13118,6 @@ The helper finished in a different folder. Check its Thread and try again	Пом
 Piper · {info}	Piper · {info}
 Search history	Поиск по истории
 Browse tools	Посмотреть инструменты
-omp went from {} to {}. Check the CLI path before retrying.	Версия omp сменилась с {} на {}. Проверьте путь к CLI перед повторной попыткой.
 {first} still runs {still}. Check the version at {at} for {now}. If you set a custom CLI path, change it to {at}. Otherwise put its folder first in PATH and restart Cursio.	{first} по-прежнему запускает {still}. Проверьте версию по пути {at} ({now}). Если вы задали путь к CLI, укажите {at}. Иначе поставьте папку этой копии первой в PATH и перезапустите Cursio.
 Sent this version before. New Threads can receive it again.	Эту версию уже отправляли. Её можно передать в новые Треды.
 Eligible for new Threads within the context limit. No delivery recorded for this version.	Может попасть в новые Треды, если хватит места. Отправка этой версии не зафиксирована.
@@ -13231,7 +13226,6 @@ Reply instructions (optional)	Инструкции для ответов (нео
 Applies on the next message in each Thread across all allowed Projects. This grants no access.	Изменения вступят в силу со следующим сообщением в каждом Треде всех доступных Проектов. Права доступа не изменятся.
 Assistant personality	Личность ассистента
 Repeated wording	Повтор формулировки
-Matches {text}	Совпадает с «{text}»
 Keep {count} checked versions until they change?	Пометить выбранные записи ({count}) как проверенные до следующего изменения?
 Mark reviewed	Отметить проверенными
 Uncheck	Снять отметку
@@ -13344,9 +13338,6 @@ Confirm removal	Подтвердить удаление
 {agent} can view {what}	{agent} может видеть окно «{what}»
 Start a Codex call to check the ChatGPT voice	Начните звонок Codex, чтобы проверить голос ChatGPT
 Refresh to check the ChatGPT voice during this call	Обновите данные во время звонка, чтобы проверить голос ChatGPT
-Account voice unavailable for this call	Голос аккаунта недоступен для этого звонка
-Change the account voice in ChatGPT for the next call	Смените голос аккаунта в ChatGPT до следующего звонка
-A saved voice can block calls. Clear the requirement to follow ChatGPT	Сохранённый голос может блокировать звонки. Снимите ограничение, чтобы использовать голос ChatGPT
 Worktree HEAD · {revision}	HEAD Рабочего дерева · {revision}
 SHA-256  {}… / {}…	SHA-256  {}… / {}…
 The Thread could not receive the stop request	Не удалось передать запрос на остановку в Тред
@@ -13372,7 +13363,6 @@ File change	Изменение файла
 Manual trial	Пробный запуск вручную
 Manual check	Проверка вручную
 View Automation	Открыть автоматизацию
-This record changed or is unavailable. Review the refreshed history.	Запись изменилась или недоступна. Проверьте обновлённую историю.
 The agent program changed. Check the program in Settings and resume this Thread.	Программа агента изменилась. Проверьте её в настройках и возобновите этот Тред.
 The answer is in the Thread. There is no text to read aloud.	Ответ в Треде. В нём нет текста для озвучивания.
 The rest is in the Thread.	Продолжение в Треде.
@@ -13380,7 +13370,6 @@ The agent failed or declined the request. Check the Thread for details.	Аген
 The agent stopped before finishing. Check the Thread for partial results.	Агент остановился до завершения работы. Промежуточные результаты можно посмотреть в Треде.
 The agent finished without a written answer.	Агент завершил работу без письменного ответа.
 Send replies in new calls to 127.0.0.1:{port} for speech. Turn off to stop and return to Piper, or select System afterward	Ответы в новых звонках поступят на 127.0.0.1:{port} для озвучивания. Отключите службу, чтобы остановить речь и вернуть Piper. Затем можно выбрать системный голос
-Try and Read aloud use Piper. Select System to use installed voices	Проба голоса и чтение вслух используют Piper. Выберите системный движок для установленных голосов
 Piper returned no usable speech. Check the model, retry or select System in Dictation	Piper не вернул пригодную для воспроизведения речь. Проверьте модель, повторите попытку или выберите системный голос в настройках диктовки
 Check the local speech port, model and voice, then retry with a shorter reply	Проверьте порт локальной службы, модель и голос. Повторите с более коротким ответом
 Check the local model and voice. The service must return 24 kHz mono PCM16. Retry or turn off Local speech service	Проверьте модель и голос. Служба должна вернуть моно PCM16, 24 кГц. Повторите попытку или отключите локальную службу речи
@@ -13413,3 +13402,67 @@ Compare the Project with the Worktree before retrying. Check for .cursio-* backu
 An unreadable draft was kept separately.	Нечитаемый черновик сохранён отдельно.
 Draft saving is limited. Move the unreadable file and try again.	Сохранение черновика ограничено. Переместите нечитаемый файл и повторите попытку.
 Earlier draft kept separately. Check its Thread and account before using it.	Старый черновик сохранён отдельно. Перед использованием проверьте его Тред и учётную запись.
+{} went from {} to {}. Check the CLI path before retrying.	Версия {} сменилась с {} на {}. Проверьте путь к CLI перед повторной попыткой.
+Task files	Файлы задачи
+Possible conflict	Возможное противоречие
+Topic unavailable	Тема недоступна
+a project manifest changed	изменён манифест проекта
+Project advanced to {commit}. Review again before applying.	В проекте новый коммит {commit}. Перед применением проверьте изменения ещё раз.
+Only {remaining} of {total} files still need applying.	Осталось применить изменения в {remaining} из {total} файлов.
+Worktree changes since the original commit	Изменения в рабочем дереве относительно исходного коммита
+Open reply	Открыть ответ
+The original reply is unavailable. Reopen Decisions and try again.	Исходный ответ недоступен. Снова откройте решения и повторите попытку.
+Finish running sessions and terminal commands before restarting for this update.	Завершите активные сеансы и команды терминала перед перезапуском для обновления.
+The file or Memory changed. No edits were applied.	Файл или память изменились. Правки не применены.
+Reading and reply engine	Движок чтения и озвучивания ответов
+Choose a program and model to use Piper	Выберите программу и модель для Piper
+Model saved. Choose the Piper program, then select Piper	Модель сохранена. Укажите программу Piper, затем выберите Piper
+Choose a model file or use a voice pack, then select Piper	Выберите файл модели или голосовой пакет, затем выберите Piper
+Checking Piper files…	Проверка файлов Piper…
+Choose a local Piper program with execute permission	Выберите локальную программу Piper с правом на выполнение
+Choose a nonempty local .onnx file or replace the voice pack	Выберите непустой локальный файл .onnx или замените голосовой пакет
+Restore the matching .onnx.json file with a valid audio sample rate	Восстановите соответствующий файл .onnx.json с допустимой частотой дискретизации
+System is active. Select Piper to try the saved model	Сейчас используется системный голос. Выберите Piper для проверки сохранённой модели
+Piper is active. System restores your installed voice	Сейчас используется Piper. Выберите «Система», чтобы вернуть установленный голос
+System reads replies aloud	Система читает ответы вслух
+Try and Read aloud only. Calls use the service or the direct model’s voice	Только для пробы и чтения вслух. В звонках говорит локальная служба или сама модель
+Try, Read aloud and spoken replies. Direct calls use the model’s voice	Для пробы, чтения вслух и ответов. В прямых звонках говорит сама модель
+Try and Read aloud only. The local service speaks call replies	Только для пробы и чтения вслух. В звонках ответы озвучивает локальная служба
+Try, Read aloud and spoken replies. Dictation uses speech recognition	Для пробы, чтения вслух и ответов. Диктовка использует распознавание речи
+System is active	Сейчас используется системный голос
+Piper selected	Выбран Piper
+Forget model	Забыть модель
+Goal budget reached	Бюджет цели исчерпан
+Latest task outcome	Итог последней задачи
+Previous result	Предыдущий результат
+Unread	Есть непрочитанные сообщения
+Verify start or stop	Уточните, началась или остановилась работа
+{agent} · {account} · This computer	{agent} · {account} · Этот компьютер
+The sign-in may have timed out or the account changed. Check the account and choose Sign in again.	Время входа могло истечь или учётная запись изменилась. Проверьте её и нажмите «Войти снова».
+The original Thread is no longer linked. Check this assistant’s Threads in this Project.	Связь с исходным Тредом потеряна. Проверьте Треды этого ассистента в данном Проекте.
+History refreshed. Check the original Thread in this Project and try again.	История обновлена. Проверьте исходный Тред в этом Проекте и повторите попытку.
+The connection was lost. Reconnect and choose the agent again.	Соединение прервано. Восстановите подключение и выберите агента ещё раз.
+The new agent did not start. The original Thread is open. Choose an agent to continue.	Новый агент не запустился. Исходный Тред открыт. Выберите агента для продолжения.
+The update command is ready in Terminal.	Команда обновления готова в терминале.
+ChatGPT uses {current}. Change voices in ChatGPT, then check here	Текущий голос — {current}. Смените голос в ChatGPT и проверьте здесь
+Check {target} before requiring it for future Codex calls	Проверьте {target}, прежде чем требовать его для будущих звонков Codex
+Clear requirement	Снять требование
+Clear to follow ChatGPT	Снимите требование, чтобы использовать голос ChatGPT
+Codex calls blocked. ChatGPT uses {current}. Clear or change the requirement	Звонки Codex заблокированы. В ChatGPT выбран {current}. Снимите или измените требование
+Require locally	Требовать локально
+Required voice verified in ChatGPT · {current}	Требуемый голос подтверждён в ChatGPT · {current}
+Set {target} in ChatGPT for future account calls. Current · {current}	Выберите {target} в ChatGPT для будущих звонков аккаунта. Сейчас · {current}
+Still {current}. Set {target} in ChatGPT and check again	По-прежнему {current}. Выберите {target} в ChatGPT и проверьте ещё раз
+Voice unavailable. Choose again from the current list	Голос недоступен. Выберите другой из обновлённого списка
+Block other Codex voices · {target}	Блокировать другие голоса Codex · {target}
+The assistant or its Project changed. Copy your edits and reopen the profile.	Ассистент или его проект изменился. Скопируйте свои правки и заново откройте профиль.
+This task is from an earlier active period. Create a new task.	Это задание создано до повторного включения. Создайте новое задание.
+Stop or resolve this assistant’s running task before archiving.	Перед архивацией остановите задачу ассистента или уточните её состояние.
+Restored and paused. Review settings before turning the assistant on.	Ассистент восстановлен и приостановлен. Проверьте настройки перед включением.
+Assistant settings are busy. Try again.	Настройки ассистента заняты. Повторите попытку.
+This notification expired. Open Notices to check pending tasks.	Срок уведомления истёк. Откройте «Оповещения», чтобы проверить задачи.
+Look here	Посмотрите сюда
+Find {label}	Найдите «{label}»
+Resume edit	Продолжить правку
+File missing. Reload to recover the topic from Memory.	Файл отсутствует. Нажмите «Обновить», чтобы восстановить тему из памяти.
+Keep draft and reload	Сохранить черновик и обновить

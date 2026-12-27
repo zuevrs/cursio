@@ -1,8 +1,8 @@
 //! A failed refresh can carry a transport retry hint or an exhausted retry budget.
 pub(crate) fn expired(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
-    let mut words = lower.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
-    words.any(expired_code) || [
+    let mut words = lower.split(|ch: char| !ch.is_alphanumeric() && ch != '_');
+    words.any(lower_code) || [
         "access token has expired",
         "access token expired",
         "oauth token expired",
@@ -11,15 +11,37 @@ pub(crate) fn expired(message: &str) -> bool {
         "refresh token was revoked",
         "refresh token was already used",
         "please log out and sign in again",
-    ].iter().any(|phrase| lower.contains(phrase))
+    ].iter().any(|phrase| lower.match_indices(phrase).any(|(start, _)| {
+        let word = |ch: char| ch.is_alphanumeric() || ch == '_';
+        !lower[..start].ends_with(word) && !lower[start + phrase.len()..].starts_with(word)
+    }))
 }
 
 /// Adapter error fields carry a single code. Never scan arbitrary nested payloads.
 pub(crate) fn expired_code(code: &str) -> bool {
+    lower_code(&code.to_ascii_lowercase())
+}
+
+fn lower_code(code: &str) -> bool {
     matches!(code,
         "refresh_token_expired" | "refresh_token_reused" | "refresh_token_invalidated"
         | "invalid_grant" | "expired_token" | "token_expired" | "authentication_error"
     )
+}
+
+/// An adapter can name the authentication endpoint in a transport or quota error.
+/// Explicit protocol challenges and terminal refresh failures take precedence.
+pub(crate) fn incidental_auth(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    if expired(&lower) || lower.contains("unauthorized") || lower.contains("unauthenticated")
+        || lower.contains("authentication required") || lower.contains("not authenticated")
+    {
+        return false;
+    }
+    super::is_rate_limit_error(&lower) || [
+        "offline", "network unreachable", "network is unreachable", "connection refused",
+        "connection reset", "timed out", "timeout", "fetch failed", "enotfound", "eai_again",
+    ].iter().any(|reason| lower.contains(reason))
 }
 
 #[cfg(test)]
@@ -47,5 +69,30 @@ mod tests {
         for message in ["session expired", "refresh token timeout", "not_token_expired", "429 quota exhausted", "invalid_grant_type"] {
             assert!(!expired(message));
         }
+    }
+
+    #[test]
+    fn transport_and_quota_during_refresh_do_not_replace_a_terminal_reason() {
+        for transient in ["OAuth connection refused", "authentication service timed out", "OAuth rate limit reached"] {
+            assert!(incidental_auth(transient));
+            assert!(!expired(transient));
+            let denied = format!("{transient}: REFRESH_TOKEN_INVALIDATED");
+            assert!(expired(&denied));
+            assert!(!incidental_auth(&denied));
+            assert!(!super::super::is_rate_limit_error(&denied));
+        }
+        assert!(expired_code("Refresh_Token_Reused"));
+        assert!(!expired_code(" refresh_token_reused "));
+        assert!(!incidental_auth("401 Unauthorized after timeout"));
+    }
+
+    #[test]
+    fn terminal_refresh_diagnostics_require_whole_words() {
+        for reason in ["refresh token was revoked", "refresh token was already used", "refresh token has expired"] {
+            assert!(expired(&format!("429 quota exceeded ({reason})")));
+            assert!(!expired(&format!("other_{reason}")));
+            assert!(!expired(&format!("{reason}_hint")));
+        }
+        assert!(!expired("λinvalid_grant"));
     }
 }

@@ -207,8 +207,8 @@ fn work_is_for_the_thread_that_the_person_has_open() {
         for op in [Op::Act, Op::Replay] {
             let mut guard = held();
             assert_eq!(denied(guard.decide(&minimal(op), &host, NOW + 1)), Reason::ThreadNotSelected, "{}", op.word());
-            assert!(guard.holder(NOW + 1).is_some(), "the lease is not given up by a refusal");
-            assert!(guard.decide(&minimal(op), &facts(), NOW + 2).is_allowed(), "it works once the Thread is open");
+            assert_eq!(guard.holder(NOW + 1), None);
+            assert_eq!(denied(guard.decide(&minimal(op), &facts(), NOW + 2)), Reason::LeaseRevoked);
         }
         // Giving the lease up is allowed from any Thread view: it can only make less happen.
         assert!(held().decide(&minimal(Op::Stop), &host, NOW + 1).is_allowed());

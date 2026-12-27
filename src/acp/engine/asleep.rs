@@ -268,7 +268,19 @@ impl Engine {
         }
     }
 
+    /// Check before learning settings or releasing drafts. A wake also loads
+    /// the current session when it was originally created in this process.
+    /// omp may redirect a file to its successor (resume_began_another).
     pub(super) fn wrong_return(&self, result: &Value) -> bool {
+        // A failed load can stay on screen. Its request id is still in
+        // Phase::Session, but a second reply must not reopen it.
+        if self.stays {
+            return true;
+        }
+        let loading = self.opts.resume.is_some() && !self.opts.omp_rpc && self.opts.fork.is_none() && self.swap.is_none();
+        if !self.recovery.reviewing && !self.waking && !loading {
+            return false;
+        }
         let expected = if self.waking { self.session.as_deref() } else { self.opts.resume.as_deref().or(self.forked.as_deref()) };
         let returned = result.get("sessionId").map(Value::as_str);
         !result.is_object() || !crate::agents::recovery::login::accepts_session(expected, returned)
@@ -405,5 +417,78 @@ mod login_tests {
         talk.ev(Ev::LoginDone(Ok(())));
         assert_eq!(talk.sent.len(), before);
         assert!(talk.engine.queue.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use crate::acp::tests::{Talk, chatty, in_session, last_id, last_prompt, prompts_sent, said, up_with, user_said};
+
+    fn send(talk: &mut Talk, text: &str) {
+        talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
+        talk.settle();
+    }
+
+    #[test]
+    fn lost_turn_reopens_only_in_the_requested_session() {
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        send(&mut talk, "inspect");
+        talk.update(said("fragment"));
+        talk.ev(Ev::Gone(None));
+        let events = talk.heard();
+        assert!(events.iter().any(|e| matches!(e, chat::Event::Said { text, .. } if text == "fragment")));
+        assert!(!events.iter().any(|e| matches!(e, chat::Event::Done { how: chat::How::Fine, .. })));
+
+        for result in [json!({"sessionId":"s10"}), json!({"sessionId":null}), json!({}), json!({"sessionId":"s1"})] {
+            let mut back = Talk::new(Options { resume: Some("s1".into()), ..chatty() });
+            up_with(&mut back, json!({"loadSession":true}));
+            let load = last_id(&back);
+            assert_eq!(back.sent.last().unwrap()["params"]["sessionId"], "s1");
+            in_session(&mut back, "s1", user_said("prior", "inspect"));
+            in_session(&mut back, "s1", said("fragment"));
+            back.hears(json!({"jsonrpc":"2.0","id":load,"result":result}));
+            assert!(prompts_sent(&back).is_empty());
+            if result.get("sessionId").is_some() && result["sessionId"] != "s1" {
+                assert!(!back.engine.is_at_rest());
+                back.hears(json!({"jsonrpc":"2.0","id":load,"result":{"sessionId":"s1"}}));
+                assert!(!back.engine.is_at_rest());
+                assert!(prompts_sent(&back).is_empty());
+                continue;
+            }
+            assert!(back.engine.is_at_rest());
+            let log = crate::testkit::small::log_of(back.heard());
+            assert_eq!(log.items.iter().filter(|row| matches!(row, chat::Item::Said(text) if text == "fragment")).count(), 1);
+            assert_eq!(log.items.iter().filter(|row| matches!(row, chat::Item::User { text, .. } if text == "inspect")).count(), 1);
+            send(&mut back, "continue");
+            let current = last_prompt(&back);
+            let end = json!({"jsonrpc":"2.0","id":current,"result":{"stopReason":"end_turn"}});
+            back.hears(end.clone());
+            back.hears(end);
+            assert_eq!(back.heard().iter().filter(|e| matches!(e, chat::Event::Done { .. })).count(), 1);
+            assert_eq!(prompts_sent(&back), ["continue"]);
+            assert!(back.engine.is_at_rest());
+        }
+        assert_eq!(prompts_sent(&talk), ["inspect"]);
+    }
+
+    #[test]
+    fn wake_cannot_release_a_draft_into_another_session() {
+        let mut talk = Talk::new(Options { command: vec!["/opt/fake/claude".into(), "--acp".into()], ..chatty() });
+        up_with(&mut talk, json!({"loadSession":true}));
+        let new = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":new,"result":{"sessionId":"origin"}}));
+        talk.says(chat::Input::RestartAgent);
+        let init = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":init,"result":{
+            "protocolVersion":1,"agentCapabilities":{"loadSession":true},"authMethods":[]
+        }}));
+        let load = last_id(&talk);
+        assert_eq!(talk.sent.last().unwrap()["params"]["sessionId"], "origin");
+        talk.says(chat::Input::Say { text: "draft".into(), files: Vec::new() });
+        talk.hears(json!({"jsonrpc":"2.0","id":load,"result":{"sessionId":"elsewhere"}}));
+        assert!(talk.heard().iter().any(|e| matches!(e, chat::Event::QueueDropped { texts, .. } if texts.len() == 1 && texts[0] == "draft")));
+        assert!(prompts_sent(&talk).is_empty());
     }
 }

@@ -8,6 +8,7 @@ pub(super) struct Preferences {
     pub(super) id: String,
     notices: Choices,
     active: bool,
+    seen: Option<u64>,
     error: Option<String>,
     scroll: gpui_kit::ScrollHandle,
 }
@@ -16,6 +17,7 @@ impl Preferences {
     fn load(id: &str) -> Self {
         Self {
             notices: Choices::load(id),
+            seen: crate::assistant_availability::revision(id),
             active: !crate::assistant_availability::paused(id),
             id: id.to_owned(),
             error: None,
@@ -224,7 +226,7 @@ impl ChatView {
                         cx.stop_propagation();
                         if !view.assistant_settings_visible(&id) || !view.settings_owner(&id, cx) { return; }
                         let Some(prefs) = view.assistant_page.preferences.as_mut().filter(|p| p.id == id) else { return };
-                        prefs.error = crate::assistant_availability::set_paused(&id, !*next).err();
+                        prefs.error = crate::assistant_availability::set_paused(&id, prefs.seen, !*next).err();
                         prefs.active = !crate::assistant_availability::paused(&id);
                         cx.notify();
                     }));

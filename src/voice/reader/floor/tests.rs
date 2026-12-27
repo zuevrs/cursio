@@ -1,6 +1,7 @@
 use super::*;
 use crate::voice::reader::fake::Script;
-use crate::voice::turns::Call;
+use crate::voice::reader::passage::Passage;
+use crate::voice::turns::{Call, Spoke};
 
 fn floor_with(script: &Script) {
     with(|floor| floor.use_voice(Box::new(script.voice())));
@@ -117,4 +118,174 @@ fn preview_and_passage_use_the_same_model_and_an_unsaved_preview_cannot_replace_
     assert!(script.model().is_empty());
     let_go(system);
     configure(&Default::default());
+}
+
+fn start(reply: &str) -> (Ticket, Reading) {
+    let mut reading = Reading::new(&Passage::of(reply, ""), 0).unwrap();
+    let ticket = with(|floor| {
+        let ticket = floor.claim().unwrap();
+        reading.begin(floor.voice(ticket).unwrap());
+        ticket
+    });
+    (ticket, reading)
+}
+
+fn beat(ticket: Ticket, reading: &mut Reading, toggle: bool) -> bool {
+    with(|floor| floor.update_reading(ticket, reading, true, toggle))
+}
+
+#[test]
+fn nested_calls_preserve_the_unpolled_boundary_and_only_continue_on_request() {
+    let script = Script::default();
+    floor_with(&script);
+    let profile = crate::config::VoiceConfig {
+        speech_voice: "cedar".into(),
+        ..Default::default()
+    };
+    configure(&profile);
+    let (ticket, mut reading) = start("The first measurement was saved.\n\nThe other measurement is pending.");
+    let first = script.live().unwrap();
+    script.finish();
+    call_begins();
+    call_begins();
+    assert!(beat(ticket, &mut reading, false));
+    assert_eq!(reading.stage(), &Stage::Paused);
+    assert_eq!(reading.progress(), (1, 2));
+    assert!(!beat(ticket, &mut reading, true));
+    call_ends();
+    assert!(!beat(ticket, &mut reading, true));
+    assert_eq!(script.given().len(), 1);
+    call_ends();
+    assert!(beat(ticket, &mut reading, false));
+    assert!(script.live().is_none());
+    assert!(beat(ticket, &mut reading, true));
+    assert_eq!(script.said(), ["The first measurement was saved.", "The other measurement is pending."]);
+    assert_eq!(crate::voice::turns::preferences().voice, profile.speech_voice);
+    let cut = script.live().unwrap();
+    call_begins();
+    assert_eq!(script.stopped(), [cut]);
+    // The device reports the cut as a success before the next UI beat.
+    script.tell_late(cut, Spoke::Finished);
+    call_ends();
+    assert!(beat(ticket, &mut reading, false));
+    assert_eq!(reading.progress(), (1, 2));
+    assert!(beat(ticket, &mut reading, true));
+    let resumed = script.live().unwrap();
+    assert_ne!(cut, resumed);
+    script.tell_late(first, Spoke::Finished);
+    script.tell_late(cut, Spoke::Finished);
+    assert!(!beat(ticket, &mut reading, false));
+    assert_eq!(script.live(), Some(resumed));
+    script.finish();
+    call_begins();
+    assert!(beat(ticket, &mut reading, false));
+    assert!(reading.is_over());
+    call_ends();
+    let_go(ticket);
+    configure(&Default::default());
+}
+
+#[test]
+fn withdrawal_or_a_lost_source_cancels_even_the_parked_reading() {
+    let script = Script::default();
+    floor_with(&script);
+    let mut config = crate::config::VoiceConfig { speech_service_enabled: true, ..Default::default() };
+    configure(&config);
+    let (old, mut reading) = start("An answer from one assistant.");
+    config.speech_service_enabled = false;
+    configure(&config);
+    assert!(script.live().is_none());
+    config.speech_service_enabled = true;
+    configure(&config);
+    let (next, mut second) = start("The other assistant has the voice.");
+    let current = script.live();
+    beat(old, &mut reading, true);
+    assert_eq!(reading.stage(), &Stage::Over(End::Taken));
+    let_go(old);
+    assert_eq!(script.live(), current);
+    call_begins();
+    with(|floor| floor.update_reading(next, &mut second, false, true));
+    assert_eq!(second.stage(), &Stage::Over(End::Closed));
+    call_ends();
+    beat(next, &mut second, true);
+    assert!(script.live().is_none());
+    let (last, mut third) = start("A fresh request after recovery.");
+    call_begins();
+    config.speech_voice = "willow".into();
+    configure(&config);
+    call_ends();
+    beat(last, &mut third, true);
+    assert_eq!(third.stage(), &Stage::Over(End::Taken));
+    assert!(script.live().is_none());
+    configure(&Default::default());
+}
+
+#[test]
+fn failure_before_interruption_is_delivered_once_and_a_fresh_request_can_retry() {
+    let script = Script::default();
+    floor_with(&script);
+    let (ticket, mut reading) = start("A distant lighthouse.");
+    script.tell_late(script.live().unwrap(), Spoke::Failed(NoVoice::Unavailable));
+    call_begins();
+    call_ends();
+    beat(ticket, &mut reading, false);
+    assert!(matches!(reading.stage(), Stage::Over(End::Failed(_))));
+    let_go(ticket);
+    let (next, mut retry) = start("Another route.");
+    script.finish();
+    beat(next, &mut retry, false);
+    assert!(matches!(retry.stage(), Stage::Over(End::Done { .. })));
+    let_go(next);
+}
+
+#[test]
+fn an_interrupted_preview_cannot_return_and_a_replacement_owns_its_own_place() {
+    let script = Script::default();
+    floor_with(&script);
+    let sample = with(|floor| floor.claim_clean()).unwrap();
+    say_on(sample, 1, "An unsaved preview.");
+    call_begins();
+    assert!(script.live().is_none());
+    call_ends();
+    assert!(!with(|floor| floor.holds(sample)));
+    let (a, mut parked) = start("Words in the background.");
+    call_begins();
+    assert!(with(|floor| floor.blocked(a)));
+    assert!(with(|floor| floor.voice(a).is_none()));
+    assert_eq!(with(|floor| floor.claim_clean()), Err(Refused::Call));
+    call_ends();
+    let (b, mut active) = start("A separate answer.");
+    let current = script.live().unwrap();
+    beat(a, &mut parked, true);
+    assert_eq!(parked.stage(), &Stage::Over(End::Taken));
+    let_go(a);
+    assert_eq!(script.live(), Some(current));
+    with(|floor| floor.update_reading(b, &mut active, false, false));
+    assert!(script.live().is_none());
+    assert_eq!(script.stopped().last(), Some(&current));
+}
+
+#[test]
+fn an_already_paused_reading_stays_paused_after_a_call_and_stop_releases_it_during_the_next() {
+    let script = Script::default();
+    floor_with(&script);
+    let (ticket, mut reading) = start("A step that takes a little while.");
+    beat(ticket, &mut reading, true);
+    assert_eq!(reading.stage(), &Stage::Paused);
+    call_begins();
+    assert!(beat(ticket, &mut reading, false));
+    assert!(with(|floor| floor.blocked(ticket)));
+    call_ends();
+    assert!(beat(ticket, &mut reading, false));
+    assert!(!with(|floor| floor.blocked(ticket)));
+    assert!(script.live().is_none());
+    assert_eq!(script.given().len(), 1);
+    beat(ticket, &mut reading, true);
+    assert!(script.live().is_some());
+    call_begins();
+    let_go(ticket);
+    call_ends();
+    beat(ticket, &mut reading, true);
+    assert!(script.live().is_none());
+    assert!(reading.is_over());
 }

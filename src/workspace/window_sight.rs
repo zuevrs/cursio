@@ -79,6 +79,7 @@ impl Workspace {
     fn window_sight_moved(&mut self, window: &Window, cx: &mut Context<Self>) {
         if crate::notify::window_active(window) && window.is_visible() {
             self.review_front(cx);
+            self.catch_up_reviews(cx);
         }
         if self.look_at_window(window) {
             self.tell_the_panes_where_they_stand(cx);

@@ -3,7 +3,7 @@
 //! An answer is `{"ok": bool, "reason": text}` with a `tree` or an `evidence` where there is one. The core's evidence is passed on, but cut to a few levels and a few
 //! words, with no place in it (what an agent may act on is said by what it is, and the tree of the window holds no place either).
 
-use super::request::{PLACES, Refused, clean};
+use super::request::{PLACES, Refused, Request, clean};
 use serde_json::{Map, Value};
 
 /// The longest reason.
@@ -64,7 +64,10 @@ pub(super) fn tidy_map(map: &Map<String, Value>, depth: usize) -> Map<String, Va
     map.iter()
         .filter_map(|(key, value)| {
             let name = clean(key, 40);
-            if PLACES.contains(&name.as_str()) || matches!(name.as_str(), "image" | "receipt" | "result" | "next" | "step" | "effect" | "verified") {
+            if PLACES.contains(&name.as_str()) || matches!(name.as_str(),
+                "image" | "receipt" | "result" | "next" | "step" | "effect" | "verified" | "sent" | "observed" | "dispatch_only"
+                | "status" | "replacement" | "confirmed" | "success" | "completed"
+            ) {
                 return None;
             }
             Some((name, tidy(value, depth)))
@@ -90,4 +93,32 @@ pub(super) fn from_core(said: &Value) -> Value {
         _ => Map::new(),
     };
     answer(ok, reason, evidence)
+}
+
+pub(super) fn action(raw: &Value, request: &Request) -> Value {
+    let mut out = from_core(raw);
+    let Some(action) = &request.action else { return out };
+    if let Some(evidence) = out.get_mut("evidence").and_then(Value::as_object_mut)
+        && (raw["ok"] != true || raw.pointer("/evidence/done").is_some_and(|done| done != action.kind.word()))
+    {
+        evidence.remove("done");
+    }
+    // The controller can lose the lease after dispatch. Preserve that fact
+    // without treating the refusal as an approval or a verified observation.
+    if raw["ok"] == false && raw.pointer("/evidence/sent") == Some(&Value::Bool(true)) {
+        out["evidence"]["sent"] = true.into();
+        out["evidence"]["next"] = "stop_unverified".into();
+        out["evidence"]["result"] = serde_json::json!({"status":"unverified"});
+    }
+    out
+}
+
+pub(super) fn interrupted(said: Value) -> Value {
+    if said["ok"] != true {
+        return said;
+    }
+    let mut evidence = Map::new();
+    evidence.insert("result".into(), serde_json::json!({"status":"unverified"}));
+    evidence.insert("next".into(), "stop_unverified".into());
+    answer(true, "the step was sent before the Thread changed: do not repeat it", evidence)
 }

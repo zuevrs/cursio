@@ -10,8 +10,9 @@
 //! has a floor of its own and puts its own voice in it (`Floor::use_voice`).
 
 use super::output;
+use super::reading::{End, Reading, Stage};
 use crate::voice::sample::{Selection, chosen_in, selection_for};
-use crate::voice::turns::{NoVoice, Speaker, SpeechId, Spoke};
+use crate::voice::turns::{Mute, NoVoice, Speaker, SpeechId, Spoke};
 use std::cell::RefCell;
 
 /// The right to the voice. It is never given twice, so that a reading that was silenced cannot be taken for the one that has the voice now.
@@ -32,6 +33,15 @@ struct Tracked {
 }
 
 impl Tracked {
+    // A sentence can finish between the last UI beat and the call taking the voice.
+    // Freeze the result here. A callback after stop cannot move the saved place.
+    fn interrupt(&mut self) -> Option<(SpeechId, Spoke)> {
+        let id = self.live.take()?;
+        let result = self.inner.poll().into_iter().find(|(ended, _)| *ended == id);
+        self.inner.stop(id);
+        result
+    }
+
     fn silence(&mut self) {
         if let Some(id) = self.live.take() {
             self.inner.stop(id);
@@ -79,11 +89,22 @@ impl Speaker for Tracked {
     }
 }
 
+/// Only a passage may keep its place. A preview is discarded on interruption.
+#[derive(PartialEq, Eq)]
+enum Use {
+    Preview,
+    Passage,
+    Interrupted(Option<(SpeechId, Spoke)>),
+    WaitingForCall,
+}
+
 pub(crate) struct Floor {
     voice: Option<Tracked>,
     selection: Option<Selection>,
     make: fn() -> Box<dyn Speaker>,
     holder: Option<Ticket>,
+    usage: Use,
+    service_enabled: bool,
     given: u64,
     /// How many spoken conversations are on (one, but counted, so that what ends one that another began is never taken for the end of both).
     call: u32,
@@ -91,7 +112,16 @@ pub(crate) struct Floor {
 
 impl Floor {
     fn new(make: fn() -> Box<dyn Speaker>) -> Floor {
-        Floor { selection: None, voice: None, make, holder: None, given: 0, call: 0 }
+        Floor {
+            selection: None,
+            voice: None,
+            make,
+            holder: None,
+            usage: Use::Preview,
+            service_enabled: false,
+            given: 0,
+            call: 0,
+        }
     }
 
     /// A reading asks for the voice. A conversation that is on keeps it. Otherwise whoever has it is silenced at once and the voice is the asker's, until it
@@ -102,6 +132,7 @@ impl Floor {
         if let (Some(choice), Some(voice)) = (&self.selection, &mut self.voice) {
             choice.apply_model(voice);
         }
+        self.usage = Use::Passage;
         Ok(ticket)
     }
 
@@ -113,6 +144,7 @@ impl Floor {
         let make = self.make;
         let voice = self.voice.get_or_insert_with(|| Tracked { inner: make(), live: None });
         voice.silence();
+        self.usage = Use::Preview;
         self.given += 1;
         let ticket = Ticket(self.given);
         self.holder = Some(ticket);
@@ -121,7 +153,7 @@ impl Floor {
 
     /// Whether `ticket` is the right to the voice that stands now.
     pub(crate) fn holds(&self, ticket: Ticket) -> bool {
-        self.holder == Some(ticket)
+        self.call == 0 && self.holder == Some(ticket)
     }
 
     /// The voice, for the one that has it: nobody else is given it, so a reading that was taken from cannot say anything.
@@ -134,7 +166,7 @@ impl Floor {
 
     /// The reading is over, or gone: what it was saying is silenced, and the voice is nobody's. A reading that was taken from lets go of nothing.
     pub(crate) fn release(&mut self, ticket: Ticket) {
-        if !self.holds(ticket) {
+        if self.holder != Some(ticket) {
             return;
         }
         if let Some(voice) = self.voice.as_mut() {
@@ -143,13 +175,58 @@ impl Floor {
         self.holder = None;
     }
 
+    /// The UI checks the session and answer on every beat and every button press.
+    /// A call may start and finish between beats. Consume its pause before any
+    /// further action, including a queued Continue. Ending a call never speaks.
+    pub(crate) fn update_reading(&mut self, ticket: Ticket, reading: &mut Reading, stands: bool, toggle: bool) -> bool {
+        if self.holder != Some(ticket) || self.usage == Use::Preview {
+            reading.end(End::Taken, &mut Mute);
+            return true;
+        }
+        if !stands {
+            self.release(ticket);
+            reading.end(End::Closed, &mut Mute);
+            return true;
+        }
+        if let Use::Interrupted(result) = &mut self.usage {
+            reading.interrupted(result.take());
+            self.usage = if self.call == 0 { Use::Passage } else { Use::WaitingForCall };
+            return true;
+        }
+        let unblocked = self.usage == Use::WaitingForCall && self.call == 0;
+        if unblocked {
+            self.usage = Use::Passage;
+        }
+        let Some(voice) = self.voice(ticket) else { return false };
+        if !toggle {
+            return reading.tick(voice) || unblocked;
+        }
+        match reading.stage() {
+            Stage::Reading => reading.pause(voice),
+            Stage::Paused => reading.resume(voice),
+            Stage::Over(_) => return false,
+        }
+        true
+    }
+
+    pub(crate) fn blocked(&self, ticket: Ticket) -> bool {
+        self.holder == Some(ticket) && self.call > 0
+    }
+
     /// A spoken conversation has begun: a reading that is going is silenced, and none begins until it is over.
     pub(crate) fn call_begins(&mut self) {
         self.call += 1;
-        if let Some(voice) = self.voice.as_mut() {
-            voice.silence();
+        if self.call == 1
+            && let Some(ticket) = self.holder
+        {
+            match self.usage {
+                Use::Preview => self.release(ticket),
+                Use::Passage | Use::WaitingForCall => {
+                    self.usage = Use::Interrupted(self.voice.as_mut().and_then(Tracked::interrupt));
+                }
+                Use::Interrupted(_) => {}
+            }
         }
-        self.holder = None;
     }
 
     pub(crate) fn call_ends(&mut self) {
@@ -159,7 +236,7 @@ impl Floor {
     /// Whether anything of a reading has the voice now.
     #[cfg(test)]
     pub(crate) fn is_held(&self) -> bool {
-        self.holder.is_some()
+        self.call == 0 && self.holder.is_some()
     }
 
     /// A test's own voice in the place of the system's, and a floor as it was at the start.
@@ -179,7 +256,9 @@ thread_local! {
 pub(crate) fn configure(config: &crate::config::VoiceConfig) {
     let next = selection_for(config, cfg!(target_os = "macos"));
     with(|floor| {
-        if floor.selection.as_ref() != Some(&next) {
+        let revoked = floor.service_enabled && !config.speech_service_enabled;
+        floor.service_enabled = config.speech_service_enabled;
+        if revoked || floor.selection.as_ref() != Some(&next) {
             if let Some(ticket) = floor.holder {
                 floor.release(ticket);
             }

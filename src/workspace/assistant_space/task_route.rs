@@ -36,9 +36,29 @@ pub(super) fn sole_claim<'a, T: Eq + 'a>(expected: &T, mut claims: impl Iterator
     claims.next() == Some(expected) && claims.next().is_none()
 }
 
+/// A live pane that failed validation is not a closed Thread.
+/// Only a user-selected, still linked local session can be resumed.
+pub(super) fn may_reconnect(recorded: &str, holder: Result<Option<impl Copy>, ()>, unique: bool) -> bool {
+    !recorded.is_empty() && recorded.trim() == recorded && !recorded.chars().any(char::is_control)
+        && matches!(holder, Ok(None)) && unique
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_missing_local_pane_can_reconnect_after_a_stale_claim_clears() {
+        for _ in 0..2 {
+            for id in ["", " ", " x", "x\n", "a\0b"] {
+                assert!(!may_reconnect(id, Ok(None::<u8>), true));
+            }
+            assert!(!may_reconnect("session", Err::<Option<u8>, _>(()), true));
+            assert!(!may_reconnect("session", Ok(Some(8)), true));
+            assert!(!may_reconnect("session", Ok(None::<u8>), false));
+            assert!(may_reconnect("session", Ok(None::<u8>), true));
+        }
+    }
 
     #[test]
     fn archived_reused_and_moved_sessions_fail_closed_then_retry() {

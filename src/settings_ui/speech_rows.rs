@@ -93,8 +93,19 @@ impl SettingsView {
         }
         let known = self.speech.voices.borrow().clone();
         let saved = voice.speech_voice.trim();
-        let options = options_of(known.as_deref().unwrap_or_default(), if known.is_some() { saved } else { "" });
-        let picker = self.choices("voice-speech-voice", options, saved.to_string(), Pick::SpeechVoice, cx);
+        let picker = if is_gone(known.as_deref(), saved) {
+            let expected = saved.to_owned();
+            let restore = widgets::button("voice-system-restore", tr!("System"), Kind::Secondary, self.theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if this.config.voice.speech_voice.trim() == expected && !matches!(reply_engine(&this.config.voice), ReplyEngine::Piper | ReplyEngine::Incomplete) {
+                        this.pick(Pick::SpeechVoice(String::new()), cx);
+                    }
+                }));
+            div().child(named(restore, || "voice-system-restore".to_owned()))
+        } else {
+            let options = options_of(known.as_deref().unwrap_or_default(), "");
+            div().child(self.choices("voice-speech-voice", options, saved.to_string(), Pick::SpeechVoice, cx))
+        };
         let playing = self.speech.sample.is_some();
         let label = if playing { tr!("Stop") } else { tr!("Try") };
         let try_it = named(
@@ -119,9 +130,6 @@ impl SettingsView {
             Pick::SpeechRate,
             cx,
         );
-        if cfg!(any(target_os = "macos", windows)) && voice.speech_service_enabled {
-            return vec![self.calm_row(calm::Row::new(SPEED_TITLE).hint(SPEED_ABOUT).words(SPEED_WORDS), speed)];
-        }
         vec![
             self.calm_told(VOICE_TITLE, hint, VOICE_WORDS, control),
             self.calm_row(calm::Row::new(SPEED_TITLE).hint(SPEED_ABOUT).words(SPEED_WORDS), speed),
@@ -149,8 +157,8 @@ impl SettingsView {
             }
             None if reply_engine(&self.config.voice) == ReplyEngine::Incomplete =>
                 (tr!("Piper configuration incomplete").to_string(), self.theme.warn),
-            None if known.as_deref().is_some_and(<[_]>::is_empty) => (tr!("No system voices found").to_string(), self.theme.warn),
             None if is_gone(known.as_deref(), saved) => fallback(tr!("Voice unavailable. Select System or try again")),
+            None if known.as_deref().is_some_and(<[_]>::is_empty) => (tr!("No system voices found").to_string(), self.theme.warn),
             None if direct =>
                 (tr!("Try plays the device voice. Direct audio uses the model’s voice").to_string(), self.theme.text_dim),
             None => (tr!(voice_about()).to_string(), self.theme.text_dim),
@@ -185,7 +193,6 @@ impl SettingsView {
 
     /// `Try`: a short sample is said with the voice and the pace that are chosen, where a conversation is not using the voice.
     pub(super) fn speech_try(&mut self, cx: &mut Context<Self>) {
-        if cfg!(any(target_os = "macos", windows)) && self.config.voice.speech_service_enabled { return; }
         let engine = reply_engine(&self.config.voice);
         if matches!(engine, ReplyEngine::System | ReplyEngine::Unsupported) && self.speech.voices.borrow().is_some() {
             self.speech.asked.set(false);
@@ -201,6 +208,7 @@ impl SettingsView {
                 self.speech_watch(cx);
             }
             Err(why) => {
+                self.reset_piper_check();
                 self.speech.sample = None;
                 self.speech.refused = Some(why);
             }
@@ -218,6 +226,7 @@ impl SettingsView {
 
     /// The page is left or the window goes: a sample that is being said is cut and no word of an old refusal stays for the next visit.
     pub(super) fn speech_leave(&mut self, cx: &mut Context<Self>) {
+        self.reset_piper_check();
         if self.speech.voices.borrow().is_some() {
             self.speech.asked.set(false);
         }
@@ -241,13 +250,16 @@ impl SettingsView {
     pub(super) fn speech_ticked(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(sample) = &self.speech.sample else { return false };
         let config = &self.config.voice;
-        if (cfg!(any(target_os = "macos", windows)) && config.speech_service_enabled) || !sample.matches_config(config) {
+        if !sample.matches_config(config) {
             self.speech_stop(cx);
             return false;
         }
         match sample.poll() {
             Ok(false) => return true,
-            Err(why) => self.speech.refused = Some(why),
+            Err(why) => {
+                self.reset_piper_check();
+                self.speech.refused = Some(why);
+            }
             Ok(true) => {}
         }
 

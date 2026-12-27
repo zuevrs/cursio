@@ -397,6 +397,38 @@ fn what_is_put_away_and_brought_back_is_kept_through_a_restart_and_a_window_with
 }
 
 #[test]
+fn restore_retries_after_a_blocked_switch_and_retires_prior_approvals_even_in_one_tick() {
+    let path = place("restore-switch");
+    let store = store_at(&path);
+    let id = store.create(personal("Cedar")).unwrap();
+    let peer = store.create(personal("Pine")).unwrap();
+    let switches = path.with_file_name("availability");
+    let standing = |snapshot: &Snapshot, owner: &AssistantId| crate::assistant_grants::rule::standing_of(snapshot.get(owner).unwrap());
+    let original = standing(&store.read(), &id);
+    let other = standing(&store.read(), &peer);
+    store.archive(&id, 1).unwrap();
+    std::fs::write(&switches, b"unrelated").unwrap();
+    assert!(store.restore(&id, 2, None).is_err());
+    assert_eq!(std::fs::read(&switches).unwrap(), b"unrelated");
+    assert!(!store_at(&path).read().get(&id).unwrap().is_active());
+    std::fs::remove_file(&switches).unwrap();
+    assert!(store.restore(&id, 1, None).is_err());
+    assert!(!switches.exists());
+    store_at(&path).restore(&id, 2, None).unwrap();
+    let restored = store_at(&path).read();
+    let next = standing(&restored, &id);
+    assert_ne!(original, next);
+    assert_eq!(other, standing(&restored, &peer));
+    assert!(crate::assistant_availability::paused_in(&switches, id.as_str()));
+    assert!(!crate::assistant_availability::paused_in(&switches, peer.as_str()));
+    store.archive(&id, 3).unwrap();
+    store.restore(&id, 4, Some("Juniper")).unwrap();
+    let again = store_at(&path).read();
+    assert_ne!(next, standing(&again, &id));
+    assert_eq!(again.get(&id).unwrap().name, "Juniper");
+}
+
+#[test]
 fn nothing_outside_the_assistants_own_folder_is_touched_by_putting_away_bringing_back_or_letting_go() {
     let home = crate::testkit::scratch::fresh("assistants-sessions");
     let sessions = home.join("agent").join("sessions");

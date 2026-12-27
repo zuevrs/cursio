@@ -137,6 +137,7 @@ pub struct Onset {
     last: Option<Instant>,
     stretch: Option<Stretch>,
     leaking_since: Option<Instant>,
+    anchor: f32,
     require_words: bool,
 }
 
@@ -147,7 +148,7 @@ const SETTLING_PACE: Duration = Duration::from_millis(150);
 
 impl Onset {
     pub fn new(tuning: Tuning, now: Instant) -> Onset {
-        Onset { tuning, opened: now, floor: 0.0, last: None, stretch: None, leaking_since: None, require_words: false }
+        Onset { tuning, opened: now, floor: 0.0, last: None, stretch: None, leaking_since: None, anchor: 0.0, require_words: false }
     }
 
     pub fn tuning(&self) -> &Tuning {
@@ -202,6 +203,18 @@ impl Onset {
             self.stretch = None;
         }
         self.last = Some(now);
+        if self.require_words {
+            // The local recognizer can open mid-syllable. Learn the troughs
+            // immediately. Peaks can raise the estimate but only a sustained
+            // loud floor without speech-like variation closes this watch.
+            self.follow(level, dt, SETTLING_PACE);
+            self.floor = self.floor.min(level);
+            if unseen.is_some() || level > self.anchor * self.tuning.swing || self.anchor > level * self.tuning.swing {
+                self.leaking_since = None;
+                self.anchor = level;
+            }
+            return if self.leaks(now) { Sight::Leak } else { Sight::Nothing };
+        }
         let settling = now.saturating_duration_since(self.opened) < self.tuning.settle;
         let hot = !settling && level > self.floor * self.tuning.ratio + self.tuning.margin;
         if settling {
@@ -221,7 +234,6 @@ impl Onset {
             }
         }
         self.settle_a_steady_stretch(now);
-        if self.require_words { return Sight::Nothing }
         match &self.stretch {
             Some(stretch)
                 if stretch.frames >= self.tuning.frames
@@ -434,6 +446,16 @@ mod tests {
 
     /// What speech does to a level: bursts of a syllable with a dip between them.
     const SPEECH: [f32; 12] = [0.40, 0.55, 0.50, 0.15, 0.45, 0.60, 0.20, 0.50, 0.55, 0.12, 0.45, 0.50];
+
+    #[test]
+    fn a_processed_watch_does_not_learn_opening_syllables_as_a_continuous_leak() {
+        let mut feed = Feeder::new();
+        feed.onset.require_words();
+        for peak in [0.33, 0.58, 0.78] {
+            assert_eq!(feed.levels(&[peak, peak * 0.8, 0.07, peak, 0.09]), Sight::Nothing);
+        }
+        assert_eq!(feed.levels(&[0.48; 48]), Sight::Leak);
+    }
 
     #[test]
     fn pcm_click_then_speech_cuts_within_one_confirmation_and_keeps_the_first_frame() {

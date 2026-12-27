@@ -666,8 +666,20 @@ impl SettingsView {
     /// was signed in to through Cursio, when the page is next opened). Concurrent background checks are capped at
     /// `MOST_CONCURRENT_CHECKS`.
     pub(super) fn catalogue_check(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.catalogue_check_for(id, None, cx);
+    }
+
+    pub(super) fn catalogue_check_account(&mut self, id: &str, recovery: super::accounts_page::Recovery, cx: &mut Context<Self>) {
+        self.catalogue_check_for(id, Some(recovery), cx);
+    }
+
+    fn catalogue_check_for(&mut self, id: &str, recovery: Option<super::accounts_page::Recovery>, cx: &mut Context<Self>) {
         let Some(entry) = self.catalogue.entry(id).cloned() else { return };
         if entry.kind != catalogue::Kind::Acp || self.catalogue.checking.contains(id) || self.catalogue.seen.get(id) == Some(&State::NotFound) {
+            return;
+        }
+        // A queue of bare ids would lose the selected login.
+        if recovery.is_some() && self.catalogue.tasks.len() >= MOST_CONCURRENT_CHECKS {
             return;
         }
         self.catalogue.checking.insert(id.to_string());
@@ -678,10 +690,10 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        self.catalogue_spawn_check(entry, cx);
+        self.catalogue_spawn_check(entry, recovery, cx);
     }
 
-    fn catalogue_spawn_check(&mut self, entry: Entry, cx: &mut Context<Self>) {
+    fn catalogue_spawn_check(&mut self, entry: Entry, recovery: Option<super::accounts_page::Recovery>, cx: &mut Context<Self>) {
         let id = entry.id.clone();
         let by_shell = self.catalogue.by_shell.clone();
         // The agent's own command having said so, and the person's home: what the window knows without a look at a disk.
@@ -705,7 +717,9 @@ impl SettingsView {
                         let profile = product.and_then(|of| crate::accounts::active_env_for_in(&base, of, project.as_deref(), 0));
                         let folder = profile.as_ref().map(|(_, dir)| dir.as_path());
                         let original = Profile::at(folder);
-                        let matches = || original.matches(folder) && product.is_none_or(|of| {
+                        let matches = || original.matches(folder)
+                            && recovery.as_ref().is_none_or(|row| row.matches(&base, product, folder))
+                            && product.is_none_or(|of| {
                             crate::accounts::profile_matches(&base, of, project.as_deref(), folder)
                         });
                         if !matches() {
@@ -748,7 +762,7 @@ impl SettingsView {
                 while this.catalogue.tasks.len() < MOST_CONCURRENT_CHECKS {
                     let Some(next_id) = this.catalogue.queued.pop_front() else { break };
                     if let Some(next_entry) = this.catalogue.entry(&next_id).cloned() {
-                        this.catalogue_spawn_check(next_entry, cx);
+                        this.catalogue_spawn_check(next_entry, None, cx);
                     } else {
                         this.catalogue.checking.remove(&next_id);
                     }

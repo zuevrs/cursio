@@ -9,13 +9,13 @@ use crate::design::{self, card};
 use crate::field::Field;
 use crate::keymap::modes;
 
-pub(super) type Previous = recovery::Previous<AssistantId>;
+type Owner = (AssistantId, u64, String, crate::assistants::record::Scope);
+pub(super) type Previous = recovery::Previous<Owner>;
 
 pub(super) struct Persona {
-    project_only: bool,
+    opened: crate::assistants::record::Assistant,
     id: AssistantId,
     original: Original,
-    seen: u64,
     role: Entity<Field>,
     rules: Entity<Field>,
     focus: FocusHandle,
@@ -32,8 +32,12 @@ impl From<&crate::assistants::record::Assistant> for Original {
 }
 
 impl Persona {
+    fn owner(&self) -> Owner {
+        (self.id.clone(), self.opened.made, self.opened.host.clone(), self.opened.scope.clone())
+    }
+
     fn can_restore(&self, previous: &Previous, cx: &gpui_kit::App) -> bool {
-        self.preview.is_none() && self.undo.is_none() && previous.available(&self.id, self.seen)
+        self.preview.is_none() && self.undo.is_none() && previous.available(&self.owner(), self.opened.revision, &self.original)
             && self.role.read(cx).text() == self.original.role.as_str()
             && self.rules.read(cx).text() == self.original.rules.as_str()
     }
@@ -53,7 +57,7 @@ impl Workspace {
     }
 
     pub(super) fn open_persona(&mut self, id: AssistantId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.assistants.persona.is_some() || self.assistants.notes.card.as_ref().is_some_and(|card| card.id != id) {
+        if self.machine.is_some() || self.assistants.persona.is_some() || self.assistants.notes.card.as_ref().is_some_and(|card| card.id != id) {
             return;
         }
         let snapshot = self.assistants.store.read();
@@ -75,8 +79,8 @@ impl Workspace {
         window.focus(&role.read(cx).focus.clone(), cx);
         probe::forget_named("assistant-notes");
         self.assistants.persona = Some(Persona {
-            project_only: one.scope.project().is_some(),
-            id, original: Original::from(one), seen: one.revision, role, rules,
+            opened: one.clone(),
+            id, original: Original::from(one), role, rules,
             focus: cx.focus_handle(), preview: None, conflict: false, undo: None, error: None,
         });
         cx.notify();
@@ -120,18 +124,20 @@ impl Workspace {
 
     fn save_persona(&mut self, id: &AssistantId, seen: u64, reviewed: &Original, window: &mut Window, cx: &mut Context<Self>) {
         // A delayed press must only commit the values that were on that button's frame.
+        if self.machine.is_some() { return }
         let Some(form) = self.assistants.persona.as_mut().filter(|form| {
-            reviewed.still_reviewed(id, seen, &form.id, form.seen, form.preview.as_ref())
+            reviewed.still_reviewed(id, seen, &form.id, form.opened.revision, form.preview.as_ref())
         }) else { return };
         let Some(mut draft) = form.preview.take() else { return };
-        let result = crate::assistants::persona_save::save(&self.assistants.store, &form.id, form.seen, draft.role.clone(), &draft.rules);
+        let result = crate::assistants::persona_save::commit(&self.assistants.store, &form.opened, draft.role.clone(), &draft.rules);
         match result {
             Ok(revision) => {
-                if revision != form.seen {
+                if revision != form.opened.revision {
                     self.assistants.previous_persona = Some(Previous {
-                        id: form.id.clone(),
+                        id: form.owner(),
                         revision,
                         values: form.original.clone(),
+                        committed: draft,
                     });
                 }
                 self.assistants.forget();
@@ -143,17 +149,23 @@ impl Workspace {
                 let message = if matches!(fault, Fault::Stale { .. }) {
                     let current = self.assistants.store.read();
                     if let Some(one) = current.get(&form.id).filter(|one| one.is_active()) {
-                        let latest = Original::from(one);
-                        form.seen = one.revision;
-                        form.conflict = form.original.reconcile(&mut draft, &latest);
-                        form.original = latest;
-                        form.undo = None;
-                        form.role.update(cx, |field, cx| field.preset(&draft.role, window, cx));
-                        form.rules.update(cx, |field, cx| field.preset(&draft.rules, window, cx));
-                        if form.conflict {
-                            tr!("Another edit overlaps yours. Compare the saved values before saving your draft.").to_owned()
+                        // A replacement may reuse an id. Never rebase a private
+                        // draft onto another owner or a different Project scope.
+                        if !crate::assistants::persona_save::same_owner(&form.opened, one) {
+                            tr!("The assistant or its Project changed. Copy your edits and reopen the profile.").to_owned()
                         } else {
-                            tr!("Other settings changed. Review your edits and save again.").to_owned()
+                            let latest = Original::from(one);
+                            form.opened = one.clone();
+                            form.conflict = form.original.reconcile(&mut draft, &latest);
+                            form.original = latest;
+                            form.undo = None;
+                            form.role.update(cx, |field, cx| field.preset(&draft.role, window, cx));
+                            form.rules.update(cx, |field, cx| field.preset(&draft.rules, window, cx));
+                            if form.conflict {
+                                tr!("Another edit overlaps yours. Compare the saved values before saving your draft.").to_owned()
+                            } else {
+                                tr!("Other settings changed. Review your edits and save again.").to_owned()
+                            }
                         }
                     } else {
                         tr!("That assistant is not there any more").to_owned()
@@ -178,7 +190,7 @@ impl Workspace {
         let width = (size.0 - 24.0).clamp(0.0, 480.0);
         let top = self.bar_height() + design::LG;
         let mut body = div().id("persona-body").min_h_0().flex().flex_col().gap(px(controls::MD)).overflow_y_scroll()
-            .child(card::head(&theme, form.original.name.clone(), [card::sub(theme.text_dim).child(if form.project_only {
+            .child(card::head(&theme, form.original.name.clone(), [card::sub(theme.text_dim).child(if form.opened.scope.project().is_some() {
                 tr!("Applies on the next message in each Thread of this Project only. Access stays the same.")
             } else {
                 tr!("Applies on the next message in each Thread across all allowed Projects. This grants no access.")
@@ -188,12 +200,12 @@ impl Workspace {
         }
         if self.assistants.previous_persona.as_ref().is_some_and(|previous| form.can_restore(previous, cx)) {
             let owner = form.id.clone();
-            let seen = form.seen;
+            let seen = form.opened.revision;
             let previous = widgets::button("persona-previous", tr!("Review previous version"), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     let Some(form) = this.assistants.persona.as_ref() else { return };
                     let Some(previous) = this.assistants.previous_persona.as_ref() else { return };
-                    if owner != form.id || seen != form.seen || !form.can_restore(previous, cx) {
+                    if owner != form.id || seen != form.opened.revision || !form.can_restore(previous, cx) {
                         return;
                     }
                     form.role.update(cx, |field, cx| field.preset(&previous.values.role, window, cx));
@@ -266,7 +278,7 @@ impl Workspace {
         }
         let reviewed = form.preview.clone();
         let owner = form.id.clone();
-        let seen = form.seen;
+        let seen = form.opened.revision;
         let review = reviewed.is_some();
         let (id, label) = if review { ("persona-save", tr!("Save")) } else { ("persona-review", tr!("Review changes")) };
         let next = widgets::button(id, label, widgets::Kind::Primary, theme)
@@ -364,7 +376,7 @@ mod tests {
         assert_eq!(one.conversation_rules, original.conversation_rules);
         open(cx, &id);
         press(cx, "persona-previous");
-        crate::assistants::persona_save::save(&store, &id, one.revision, "Surveyor".into(), "Report altitude").unwrap();
+        crate::assistants::persona_save::commit(&store, &one, "Surveyor".into(), "Report altitude").unwrap();
         let concurrent = store.read();
         press(cx, "persona-save");
         assert_eq!(store.read().get(&id), concurrent.get(&id));

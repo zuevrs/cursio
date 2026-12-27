@@ -9,23 +9,12 @@ pub(super) fn field(state: &Path, keys: &[String], draft: &ChatDraft) -> io::Res
     }
     if draft.is_empty() {
         scrollsave::clear_draft_in(state, keys);
-        for key in keys.iter().filter(|key| !key.is_empty()) {
-            if scrollsave::draft_path(state, key).try_exists()? {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-        }
         return Ok(());
     }
     scrollsave::write_chat_draft_whole_in(state, keys, draft).map_err(|why| match why {
         NotKept::TooMuch => io::Error::from(io::ErrorKind::FileTooLarge),
         NotKept::Failed(error) => error,
     })?;
-    // The usual reader may skip a record it cannot decode or a file removed by the storage limit.
-    for key in keys.iter().filter(|key| !key.is_empty()) {
-        if scrollsave::read_chat_draft_in(state, std::slice::from_ref(key)).as_ref() != Some(draft) {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-    }
     Ok(())
 }
 

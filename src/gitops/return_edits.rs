@@ -122,7 +122,40 @@ fn checkout_bytes(project: &Path, name: &str, blob: Vec<u8>) -> Option<Vec<u8>> 
     Some(result)
 }
 
+// An editor can replace a file with identical bytes or change only its
+// permissions. Such a save must survive both rollback and backup cleanup.
+#[derive(PartialEq, Eq)]
+struct FileMark {
+    permissions: fs::Permissions,
+    #[cfg(unix)]
+    identity: (u64, u64),
+    #[cfg(windows)]
+    created: u64,
+}
+
+impl FileMark {
+    fn of(meta: fs::Metadata) -> Option<Self> {
+        if !meta.is_file() { return None }
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        #[cfg(windows)]
+        use std::os::windows::fs::MetadataExt;
+        Some(Self {
+            permissions: meta.permissions(),
+            #[cfg(unix)]
+            identity: (meta.dev(), meta.ino()),
+            #[cfg(windows)]
+            created: meta.creation_time(),
+        })
+    }
+
+    fn at(path: &Path) -> Option<Self> {
+        Self::of(path.symlink_metadata().ok()?)
+    }
+}
+
 struct Edit {
+    original: Option<FileMark>,
     name: String,
     before: Option<Vec<u8>>,
     after: Option<Vec<u8>>,
@@ -222,33 +255,124 @@ fn records(dir: &Path, command: &[&str], paths: &[String], fold: bool) -> Option
     Some(rows)
 }
 
+fn object_id(value: &str) -> bool {
+    matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn revision(root: &Path) -> Option<String> {
+    let output = git(root, &["rev-parse", "--verify", "HEAD"], None)?;
+    let oid = std::str::from_utf8(&output).ok()?.strip_suffix('\n')?;
+    object_id(oid).then(|| oid.to_owned())
+}
+
+// Compare raw bytes without invoking filters. A missing index entry can
+// represent the final result only for a deletion.
+fn final_row(root: &Path, mode: &str, data: Option<&[u8]>) -> Option<String> {
+    let Some(bytes) = data else { return Some(String::new()) };
+    let hash = git(root, &["hash-object", "--stdin"], Some(bytes))?;
+    let oid = std::str::from_utf8(&hash).ok()?.strip_suffix('\n')?;
+    Some(format!("H {mode} {oid} 0"))
+}
+
+struct Change {
+    before: Option<Vec<u8>>,
+    after: Option<Vec<u8>>,
+    base_row: String,
+    mode: String,
+}
+
+impl Change {
+    fn show(&self, name: &str, lines: &mut Vec<String>, size: &mut usize) -> Option<()> {
+        let old = self.before.as_deref().unwrap_or_default();
+        let new = self.after.as_deref().unwrap_or_default();
+        *size += name.len() + old.len() + new.len();
+        if old.contains(&0) || new.contains(&0) || *size > LIMIT { return None }
+        preview(lines, name, old, new)
+    }
+}
+
 impl<'a> Target<'a> {
-    fn on_base(&self) -> bool {
-        matches!(self.base.len(), 40 | 64) && self.base.bytes().all(|byte| byte.is_ascii_hexdigit())
-            && !self.branch.is_empty() && self.branch != "HEAD"
+    fn at_revision(&self, head: &str) -> bool {
+        !self.branch.is_empty() && self.branch != "HEAD"
             && git(self.project, &["symbolic-ref", "HEAD"], None) == Some(format!("refs/heads/{}\n", self.branch).into_bytes())
-            && git(self.project, &["rev-parse", "--verify", "HEAD"], None) == Some(format!("{}\n", self.base).into_bytes())
+            && revision(self.project).as_deref() == Some(head)
     }
 
+    // An ordinary confirmation is valid only on the launch commit. A refreshed
+    // review can explicitly pin a descendant, never a different line of work.
     pub fn plan(&self) -> Option<Plan> {
-        self.review().ok()
+        if self.paths.len() > 200 { return None }
+        self.inspect(self.base, Some(&"1".repeat(self.paths.len())), &mut None)
     }
 
     pub fn review(&self) -> Result<Plan, Option<&'a str>> {
+        let head = revision(self.project).ok_or(None)?;
         let mut blocked = None;
-        self.inspect(&mut blocked).ok_or(blocked)
+        self.inspect(&head, None, &mut blocked).ok_or(blocked)
     }
 
-    fn inspect(&self, blocked: &mut Option<&'a str>) -> Option<Plan> {
-        if self.paths.is_empty() || self.paths.len() > 200 || !self.on_base()
+    // Keep the worker diff available for manual comparison when the
+    // project is blocked. This read-only view issues no confirmation.
+    pub fn conflict_preview(&self, name: &str) -> Option<Vec<String>> {
+        if self.paths.len() > 200 || name.len() > 512 || !safe_name(name) || !object_id(self.base) { return None }
+        let paths = std::slice::from_ref(self.paths.iter().find(|path| path.as_str() == name)?);
+        let entries = records(self.project, &["--literal-pathspecs", "ls-tree", "-z", self.base, "--"], paths, false)?;
+        let mut staged = records(self.worker, &["ls-files", "-v", "--stage", "-z", "--"], paths, true)?;
+        let change = self.worker_change(name, entries.get(name), &staged.remove(name).unwrap_or_default())?;
+        if !staged.is_empty() { return None }
+        let mut lines = Vec::new();
+        change.show(name, &mut lines, &mut 0)?;
+        Some(lines)
+    }
+
+    fn worker_change(&self, name: &str, header: Option<&String>, staged: &str) -> Option<Change> {
+        let after = read(self.worker, name)?;
+        let mut base_row = String::new();
+        let mut mode = "100644".to_owned();
+        let before = if let Some(header) = header {
+            let (bits, oid) = header.split_once(" blob ")?;
+            if !matches!(bits, "100644" | "100755") { return None }
+            base_row = format!("H {bits} {oid} 0");
+            mode = bits.to_owned();
+            let blob = git(self.project, &["cat-file", "blob", oid], None)?;
+            Some(checkout_bytes(self.project, name, blob)?)
+        } else {
+            None
+        };
+        if before == after || after.is_some() && !regular_mode(&self.worker.join(name), &mode)
+            || staged != base_row && staged != final_row(self.worker, &mode, after.as_deref())? {
+            return None;
+        }
+        Some(Change { before, after, base_row, mode })
+    }
+
+    fn confirmed(&self, expected: &str) -> Option<Plan> {
+        let (head, rest) = expected.split_once(':')?;
+        let (scope, _) = rest.split_once(':')?;
+        if scope.len() != self.paths.len() || !scope.bytes().all(|bit| matches!(bit, b'0' | b'1')) {
+            return None;
+        }
+        let plan = if head == self.base && !scope.contains('0') {
+            self.plan()?
+        } else {
+            self.inspect(head, Some(scope), &mut None)?
+        };
+        (plan.fingerprint == expected).then_some(plan)
+    }
+
+    fn inspect(&self, head: &str, scope: Option<&str>, blocked: &mut Option<&'a str>) -> Option<Plan> {
+        if self.paths.is_empty() || self.paths.len() > 200 || !object_id(self.base) || !object_id(head)
+            || !self.at_revision(head)
+            || head != self.base && git(self.project, &["merge-base", "--is-ancestor", self.base, head], None).is_none()
             || [self.project, self.worker].iter().any(|root| {
                 !root.symlink_metadata().is_ok_and(|meta| directory(&meta))
                     || git(root, &["rev-parse", "--show-prefix"], None).as_deref() != Some(b"\n")
             }) {
             return None;
         }
+        let worker_head = revision(self.worker)?;
         let mut seal = Vec::new();
-        for field in [self.project.to_str()?, self.worker.to_str()?, self.branch, self.base] {
+        for field in [self.project.to_str()?, self.worker.to_str()?, self.branch, self.base, head, &worker_head] {
             seal.extend_from_slice(field.as_bytes());
             seal.push(0);
         }
@@ -265,6 +389,7 @@ impl<'a> Target<'a> {
         // A crash can leave complete files on disk before the receipt.
         // Retry only files still byte-identical to their base.
         let mut pending = Vec::new();
+        let mut writable = String::new();
         let mut names = BTreeSet::new();
         for name in self.paths {
             *blocked = Some(name);
@@ -287,61 +412,58 @@ impl<'a> Target<'a> {
         }
         *blocked = None;
         let entries = records(self.project, &["--literal-pathspecs", "ls-tree", "-z", self.base, "--"], self.paths, false)?;
+        let advanced = if head == self.base {
+            None
+        } else {
+            Some(records(self.project, &["--literal-pathspecs", "ls-tree", "-z", head, "--"], self.paths, false)?)
+        };
         let mut index = records(self.project, &["ls-files", "-v", "--stage", "-z", "--"], self.paths, true)?;
         let mut staged = records(self.worker, &["ls-files", "-v", "--stage", "-z", "--"], self.paths, true)?;
         for name in self.paths {
             *blocked = Some(name);
-            let after = read(self.worker, name)?;
+            let change = self.worker_change(name, entries.get(name), &staged.remove(name).unwrap_or_default())?;
+            change.show(name, &mut lines, &mut size)?;
+            let Change { before, after, base_row, mode: expected_mode } = change;
             let current = read(self.project, name)?;
             let index_row = index.remove(name).unwrap_or_default();
-            let staged_row = staged.remove(name).unwrap_or_default();
-            let mut expected_mode = "100644".to_owned();
-            let before = if let Some(header) = entries.get(name) {
-                let (mode, oid) = header.split_once(" blob ")?;
-                if !matches!(mode, "100644" | "100755") || index_row != format!("H {mode} {oid} 0") {
-                    return None;
-                }
-                expected_mode = mode.to_owned();
-                let blob = git(self.project, &["cat-file", "blob", oid], None)?;
-                Some(checkout_bytes(self.project, name, blob)?)
-            } else {
-                if !index_row.is_empty() { return None }
-                None
-            };
             if current.is_some() && !regular_mode(&self.project.join(name), &expected_mode)
-                || after.is_some() && !regular_mode(&self.worker.join(name), &expected_mode) {
+                || current != before && current != after {
                 return None;
             }
-            if before == after || current != before && current != after {
-                return None;
-            }
-            // Keep the worker's staged version out of a mixed result. Its
-            // index may still hold the base, or already hold the final bytes.
-            if staged_row != index_row {
-                if let Some(data) = &after {
-                    let hash = git(self.worker, &["hash-object", "--stdin"], Some(data))?;
-                    let oid = std::str::from_utf8(&hash).ok()?.strip_suffix('\n')?;
-                    if staged_row != format!("H {expected_mode} {oid} 0") { return None }
-                } else if !staged_row.is_empty() {
+            // A manual resolution may already be staged or committed. It
+            // counts only as a completed file, never as a new writable base.
+            // A staged reversal of a committed result is also a local edit.
+            let committed = advanced.as_ref().is_some_and(|tree| tree.get(name) != entries.get(name));
+            if committed || index_row != base_row {
+                if current != after || index_row != final_row(self.project, &expected_mode, after.as_deref())? {
                     return None;
                 }
+                if committed {
+                    let row = match advanced.as_ref()?.get(name) {
+                        Some(header) => {
+                            let (mode, oid) = header.split_once(" blob ")?;
+                            format!("H {mode} {oid} 0")
+                        }
+                        None => String::new(),
+                    };
+                    if row != index_row { return None }
+                }
             }
-            let old = before.as_deref().unwrap_or_default();
-            let new = after.as_deref().unwrap_or_default();
-            size += name.len() + old.len() + new.len();
-            if old.contains(&0) || new.contains(&0) || size > LIMIT { return None }
-            preview(&mut lines, name, old, new)?;
             // Length framing distinguishes absence, empty files and arbitrary text.
-            for field in [Some(name.as_bytes()), Some(expected_mode.as_bytes()), before.as_deref(), after.as_deref()] {
+            for field in [Some(name.as_bytes()), Some(expected_mode.as_bytes()), Some(index_row.as_bytes()), before.as_deref(), after.as_deref()] {
                 let length = field.map_or(u32::MAX, |data| data.len() as u32);
                 seal.extend_from_slice(&length.to_be_bytes());
                 seal.extend_from_slice(field.unwrap_or_default());
             }
+            // The refreshed confirmation can shrink as files land, but must
+            // never overwrite a local revert of an already resolved file.
+            writable.push(if current == before { '1' } else { '0' });
             if current == before {
                 let path = self.project.join(name);
                 let parent = path.parent()?.ancestors().find(|dir| dir.symlink_metadata().is_ok())?;
                 if !directory(&parent.symlink_metadata().ok()?) { return None }
-                pending.push(Edit { name: name.clone(), before, after, mode: expected_mode, parent: parent.to_owned() });
+                let original = if before.is_some() { Some(FileMark::at(&path)?) } else { None };
+                pending.push(Edit { original, name: name.clone(), before, after, mode: expected_mode, parent: parent.to_owned() });
             }
         }
         // Unconsumed rows are aliases or descendants matched by a literal
@@ -351,13 +473,22 @@ impl<'a> Target<'a> {
             return None;
         }
         *blocked = None;
-        if !self.on_base() { return None }
-        let fingerprint = crate::sha256::hex(&seal);
+        if !self.at_revision(head) || revision(self.worker)? != worker_head { return None }
+        let scope = scope.unwrap_or(&writable);
+        if writable.bytes().zip(scope.bytes()).any(|(now, allowed)| now > allowed) { return None }
+        seal.extend_from_slice(scope.as_bytes());
+        let fingerprint = format!("{head}:{scope}:{}", crate::sha256::hex(&seal));
+        if !pending.is_empty() && pending.len() < self.paths.len() {
+            lines.insert(0, tr_f!("Only {remaining} of {total} files still need applying.", remaining = pending.len(), total = self.paths.len()));
+        }
+        if head != self.base {
+            lines.insert(0, tr_f!("Project advanced to {commit}. Review again before applying.", commit = &head[..9]));
+        }
         Some(Plan { pending, preview: lines, fingerprint })
     }
 
     pub fn apply(&self, expected: &str, allowed: impl Fn() -> bool) -> bool {
-        let Some(plan) = self.plan().filter(|plan| plan.fingerprint == expected) else { return false };
+        let Some(plan) = self.confirmed(expected) else { return false };
         // Hold existing ancestors across the authorization boundary, including
         // the nearest existing directory for each new subtree.
         let mut parents = BTreeMap::new();
@@ -369,16 +500,16 @@ impl<'a> Target<'a> {
         }
         if !allowed() { return false }
         // Confirmation may have yielded to another editor, checkout or index update.
-        let Some(now) = self.plan().filter(|now| now.fingerprint == expected) else { return false };
+        let Some(now) = self.confirmed(expected) else { return false };
         if parents.values().any(|parent| !parent.same()) { return false }
         if now.pending.len() != plan.pending.len() || now.pending.iter().zip(&plan.pending)
-            .any(|(new, old)| new.name != old.name || new.parent != old.parent) {
+            .any(|(new, old)| new.name != old.name || new.parent != old.parent || new.original != old.original) {
             return false;
         }
         if now.present() { return true }
         let mut transaction = Transaction { parents, ..Transaction::default() };
         let success = transaction.install(self, &now.pending).is_some()
-            && self.plan().is_some_and(|done| done.present() && done.fingerprint == expected);
+            && self.confirmed(expected).is_some_and(|done| done.present());
         if !success {
             transaction.rollback(self.project);
             return false;
@@ -495,6 +626,25 @@ struct Installed<'a> {
     backup: String,
     saved: bool,
     published: bool,
+    output: Option<FileMark>,
+}
+
+impl Installed<'_> {
+    fn intact(&self, name: &str, bytes: &Option<Vec<u8>>, mark: &Option<FileMark>) -> bool {
+        self.parent.same() && mark.is_some() && &FileMark::at(&self.parent.path.join(name)) == mark
+            && read(&self.parent.path, name).as_ref() == Some(bytes)
+    }
+
+    fn save(&mut self) -> Option<()> {
+        if self.edit.before.is_none() { return Some(()) }
+        let path = self.parent.path.join(self.leaf);
+        if !self.parent.same() || FileMark::at(&path) != self.edit.original || !regular_mode(&path, &self.edit.mode)
+            || !self.parent.move_new(self.leaf, &self.backup) {
+            return None;
+        }
+        self.saved = true;
+        self.intact(&self.backup, &self.edit.before, &self.edit.original).then_some(())
+    }
 }
 
 #[derive(Default)]
@@ -528,14 +678,11 @@ impl<'a> Transaction<'a> {
             let leaf = std::path::Path::new(&edit.name).file_name()?.to_str()?;
             let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
             let backup = format!(".cursio-{}-{nonce}-{}", std::process::id(), self.files.len());
-            self.files.push(Installed { parent, edit, leaf, backup, saved: false, published: false });
+            self.files.push(Installed { parent, edit, leaf, backup, saved: false, published: false, output: None });
             let file = self.files.last_mut()?;
             if read(target.project, &edit.name)? != edit.before || !file.parent.same() { return None }
-            if edit.before.is_some() {
-                if !regular_mode(&path, &edit.mode) || !file.parent.move_new(leaf, &file.backup) { return None }
-                file.saved = true;
-                if !file.parent.same() || read(&file.parent.path, &file.backup)? != edit.before { return None }
-            }
+            // Keep the original in place through allocation, writing and
+            // sync. Cancellation here must leave a retryable live file.
             if let Some(data) = &edit.after {
                 let temp = format!("{}.new", file.backup);
                 let scratch = file.parent.path.join(&temp);
@@ -551,23 +698,22 @@ impl<'a> Transaction<'a> {
                 let ready = (|| {
                     if !file.parent.same() { return None }
                     output.write_all(data).ok()?;
-                    if file.saved {
-                        let permissions = file.parent.path.join(&file.backup).symlink_metadata().ok()?.permissions();
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::PermissionsExt;
-                            if permissions.mode() & 0o7000 != 0 { return None }
-                        }
-                        output.set_permissions(permissions).ok()?;
+                    if let Some(original) = &edit.original {
+                        output.set_permissions(original.permissions.clone()).ok()?;
                     }
-                    output.sync_all().ok()
+                    output.sync_all().ok()?;
+                    file.output = Some(FileMark::of(output.metadata().ok()?)?);
+                    Some(())
                 })();
                 drop(output);
-                file.published = ready.is_some() && file.parent.same() && file.parent.move_new(&temp, leaf);
+                file.published = ready.is_some() && file.intact(&temp, &edit.after, &file.output)
+                    && file.save().is_some() && file.parent.same() && file.parent.move_new(&temp, leaf);
                 if !file.published {
-                    file.parent.remove(&temp);
+                    if file.intact(&temp, &edit.after, &file.output) { file.parent.remove(&temp); }
                     return None;
                 }
+            } else {
+                file.save()?;
             }
         }
         Some(())
@@ -583,7 +729,7 @@ impl<'a> Transaction<'a> {
             let undo = format!("{}.undo", file.backup);
             if file.published {
                 if !file.parent.move_new(file.leaf, &undo) { continue }
-                if read(&file.parent.path, &undo).as_ref() != Some(&file.edit.after) {
+                if !file.intact(&undo, &file.edit.after, &file.output) {
                     file.parent.move_new(&undo, file.leaf);
                     continue;
                 }
@@ -610,7 +756,8 @@ impl<'a> Transaction<'a> {
     fn finish(&self) -> bool {
         let mut clean = true;
         for file in self.files.iter().filter(|file| file.saved) {
-            if !file.parent.same() || read(&file.parent.path, &file.backup).as_ref() != Some(&file.edit.before) {
+            if !file.intact(&file.backup, &file.edit.before, &file.edit.original)
+                || file.published && !file.intact(file.leaf, &file.edit.after, &file.output) {
                 clean = false;
                 continue;
             }
@@ -625,3 +772,7 @@ impl<'a> Transaction<'a> {
 #[cfg(test)]
 #[path = "return_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "return_edits/recovery.rs"]
+mod recovery;

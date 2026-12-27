@@ -92,6 +92,10 @@ pub(super) mod clock;
 mod scan;
 use scan::Mind;
 
+// Stored alongside the fingerprint so all windows observe the same resume,
+// even if the assistant was paused and resumed between two polls.
+const FILE_ACTIVATION: &str = "files_active_since";
+
 #[derive(Default)]
 struct Memory {
     last: Option<i64>,
@@ -273,6 +277,10 @@ impl<'a> Driver<'a> {
 
     /// Files: a look, at most every `LOOK_EVERY` seconds, and an event only when the fingerprint differs from what was last handled and has stayed so for `debounce`.
     fn files(&self, one: &Trigger, glob: &str, debounce: i64, book: &Book, now: i64, out: &mut Stepped) {
+        let assistant = one.assistant.as_str();
+        let Ok(active_since) = crate::assistant_availability::active_since(assistant) else { return };
+        let activation = active_since.map(serde_json::Value::from);
+        let rebase = one.other.get(FILE_ACTIVATION) != activation.as_ref();
         let mut cache = {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
@@ -286,9 +294,20 @@ impl<'a> Driver<'a> {
                 out.looks += 1;
                 self.eyes.look(Path::new(&one.folder), glob, &mut cache)
             }
-            Err(barred) => Err(Trouble::Unreadable(barred.words().to_string())),
+            Err(barred) => {
+                if self.lock().mind(&one.id).complete(one.revision, now, false) {
+                    self.blocked_watch(one, &barred, matches!(&barred, Barred::Trouble(_)), now, out);
+                }
+                return;
+            }
         };
-        let baseline = one.cursor.baseline.as_deref();
+        // Do not attribute a scan spanning a pause to either active period.
+        let current = crate::assistant_availability::active_since(assistant);
+        if current != Ok(active_since) {
+            self.lock().mind(&one.id).complete(one.revision, now, false);
+            return;
+        }
+        let baseline = one.cursor.baseline.as_deref().filter(|_| !rebase);
         let absorb = one.access == Access::Edit && book.is_busy(&one.id);
         let (fingerprint, news, ready) = {
             let mut memory = self.lock();
@@ -327,6 +346,15 @@ impl<'a> Driver<'a> {
                 // A slow scan can finish after a pause, a new glob or another claim.
                 if book.get(&one.id) == Some(one) {
                     book.set_baseline(&one.id, &fingerprint)?;
+                    if rebase {
+                        let at = book.slot(&one.id)?;
+                        let live = book.trigger_mut(at);
+                        if let Some(value) = activation {
+                            live.other.insert(FILE_ACTIVATION.into(), value);
+                        } else {
+                            live.other.remove(FILE_ACTIVATION);
+                        }
+                    }
                 }
                 Ok(())
             });
@@ -355,6 +383,10 @@ impl<'a> Driver<'a> {
             match &woke {
                 Woke::Started { .. } => mind.rearm(now),
                 Woke::Held(_) => mind.next_look = now.saturating_add(HELD_BACKOFF),
+                Woke::Refused { barred: Barred::NotStarted(_), .. } => {
+                    mind.pending = None;
+                    mind.next_look = now.saturating_add(TROUBLE_BACKOFF);
+                }
                 Woke::Quiet(_) | Woke::Trouble(_) => {}
                 _ => mind.pending = None,
             }
@@ -375,14 +407,24 @@ impl<'a> Driver<'a> {
             }
             Trouble::Missing(words) | Trouble::Unreadable(words) => {
                 let barred = Barred::Trouble(words.clone());
-                self.write(out, |book| {
-                    if book.get(&one.id) == Some(one) {
-                        book.barred(&one.id, Cause::Files, "files:trouble".to_string(), &Advance::Nothing, &barred, now)?;
-                    }
-                    Ok(())
-                });
+                self.blocked_watch(one, &barred, matches!(trouble, Trouble::Missing(_)), now, out);
             }
         }
+    }
+
+    fn blocked_watch(&self, one: &Trigger, barred: &Barred, offline: bool, now: i64, out: &mut Stepped) {
+        self.write(out, |book| {
+            if book.get(&one.id) == Some(one) {
+                book.barred(&one.id, Cause::Files, "files:trouble".to_string(), &Advance::Nothing, barred, now)?;
+                // The folder may return with different contents. Never replay
+                // changes from the interval in which the project was offline.
+                if offline && one.cursor.baseline.is_some() {
+                    let at = book.slot(&one.id)?;
+                    book.trigger_mut(at).cursor.baseline = None;
+                }
+            }
+            Ok(())
+        });
     }
 
     /// What the listener of GitHub heard, handed to the triggers that wait for it in the folder it was heard in. A pull request that was heard a moment ago is the same news; more than one at once is one run.
@@ -473,7 +515,7 @@ impl<'a> Driver<'a> {
             Err(fault) => return Woke::Trouble(one_line(&fault.to_string())),
         };
         match decision {
-            Decision::Go(granted) => self.start(one, &granted, news.as_deref().or(line), held_to, now),
+            Decision::Go(granted) => self.start(one, &granted, &want.advance, news.as_deref().or(line), held_to, now),
             Decision::Duplicate => Woke::Duplicate,
             Decision::Held(held) => Woke::Held(held),
             Decision::Quiet(why) => Woke::Quiet(why),
@@ -504,9 +546,8 @@ impl<'a> Driver<'a> {
     /// asked for). The trigger cannot have been changed since the wake was read (`Want::seen`), but the assistant can: a person who gives it another agent or model, puts it away or takes its Project
     /// back in this moment has not said yes to a run as that one, and the door would take it as it is then. What is refused here is written on the claim, as every refusal of a launch is. This look
     /// spares a task that would be written and taken back; it is not what binds the run: the door holds the task it writes to the same stand (`Shot::held_to`), a look that cannot be changed in between.
-    fn unchanged(&self, one: &Trigger, held_to: Option<&Stand>) -> Option<Barred> {
+    fn unchanged(&self, current: &Book, one: &Trigger, held_to: Option<&Stand>) -> Option<Barred> {
         let approved = held_to?;
-        let current = self.triggers.read();
         if !current.get(&one.id).is_some_and(|live| {
             live.revision == one.revision && live.approved.as_ref() == Some(approved) && current.has_trial(live)
         }) {
@@ -519,16 +560,23 @@ impl<'a> Driver<'a> {
     }
 
     /// Hands the run out, outside the file, and writes what came of it.
-    fn start(&self, one: &Trigger, granted: &Granted, line: Option<&str>, held_to: Option<&Stand>, now: i64) -> Woke {
+    fn start(&self, one: &Trigger, granted: &Granted, advance: &Advance, line: Option<&str>, held_to: Option<&Stand>, now: i64) -> Woke {
         let n = granted.n;
         let key = (one.id.clone(), n);
         let packet = packet_of(one, line);
         self.lock().launching.insert(key.clone());
-        let launched = match self.unchanged(one, held_to) {
+        let current = self.triggers.read();
+        // Another window may already have recovered this claim while this
+        // worker was suspended. Its decision is final even without a task.
+        if !current.receipt(&one.id, n).is_some_and(|line| line.stage == Stage::Claimed && line.task.is_none()) {
+            self.lock().launching.remove(&key);
+            return Woke::Quiet(CHANGED_SINCE);
+        }
+        let launched = match self.unchanged(&current, one, held_to) {
             Some(barred) => Launched::Refused(barred),
             None => self.door.launch(one, &Shot { run: n, packet: &packet, held_to }),
         };
-        let written = self.triggers.change(|book| book.landed(&one.id, n, &launched, now));
+        let written = self.triggers.change(|book| book.land_claim(one, advance, n, &launched, now));
         self.lock().launching.remove(&key);
         if let Err(fault) = written {
             // The claim stays as it was. The task, if one was made, is found by its key at the next look at what became of the runs.

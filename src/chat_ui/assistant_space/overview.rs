@@ -13,6 +13,10 @@ pub(super) fn missing_decisions<'a>(notes: &'a [super::Note], items: &[&Task]) -
 pub(super) enum ThreadState {
     Offline,
     SignIn,
+    Approval,
+    Question,
+    Paused,
+    Budget,
     Working,
     Starting,
     Failed,
@@ -24,6 +28,10 @@ impl ThreadState {
         match self {
             Self::Offline => tr!("Offline · Open Thread"),
             Self::SignIn => tr!("Continue sign-in in Thread"),
+            Self::Approval => tr!("Needs approval"),
+            Self::Question => tr!("Needs an answer"),
+            Self::Paused => tr!("Paused"),
+            Self::Budget => tr!("Goal budget reached"),
             Self::Working => tr!("Working"),
             Self::Starting => tr!("Thread offline or starting"),
             Self::Failed => tr!("Failed · Review in Thread"),
@@ -40,6 +48,12 @@ pub(super) fn thread_status(log: Option<&crate::chat::ChatLog>, disconnected: bo
     if super::connections::sign_in_pending(log) {
         return ThreadState::SignIn;
     }
+    if let Some(ask) = log.asked().filter(|ask| !ask.shape.later) {
+        return match ask.what {
+            crate::chat::AskKind::Permission | crate::chat::AskKind::Plan => ThreadState::Approval,
+            crate::chat::AskKind::Question => ThreadState::Question,
+        };
+    }
     if log.working.is_some() {
         return ThreadState::Working;
     }
@@ -55,7 +69,33 @@ pub(super) fn thread_status(log: Option<&crate::chat::ChatLog>, disconnected: bo
     {
         return ThreadState::Failed;
     }
+    if let Some(goal) = &log.goal {
+        if goal.is_budget_limited() {
+            return ThreadState::Budget;
+        }
+        if goal.is_paused() {
+            return ThreadState::Paused;
+        }
+    }
     ThreadState::Current
+}
+
+/// The same Thread button opens the original card. Never echo sign-in challenges or secret fields.
+pub(super) fn thread_summary(log: Option<&crate::chat::ChatLog>, disconnected: bool, login: bool, unread: bool) -> (Option<String>, String) {
+    let state = thread_status(log, disconnected);
+    let state = if login && state != ThreadState::Offline { ThreadState::SignIn } else { state };
+    let question = log.and_then(crate::chat::ChatLog::asked)
+        .filter(|ask| matches!(state, ThreadState::Approval | ThreadState::Question)
+            && !ask.shape.secret && !ask.shape.sign_in)
+        .and_then(|ask| super::history::preview(&ask.title));
+    let label = if unread && state == ThreadState::Current {
+        tr!("Unread").to_string()
+    } else if unread {
+        format!("{} · {}", state.label(), tr!("Unread"))
+    } else {
+        state.label().to_string()
+    };
+    (question, label)
 }
 
 /// Today also carries suggested decisions. After those and open questions,
@@ -118,9 +158,20 @@ pub(super) fn recent(chats: &[Chat], tasks: &[Task], fallback: &str) -> Vec<(usi
     }).collect()
 }
 
+/// Journal entries without a surviving trigger still explain a missed run.
+/// Keep their recorded outcome, but never invent a destination.
+pub(super) fn latest_run(space: &super::Space) -> Option<&super::Happened> {
+    space.events.iter().chain(&space.older_activity)
+        .filter(|event| matches!(event.go, Go::Background(_))
+            || (event.go == Go::Nowhere && event.key.starts_with("run-")))
+        .max_by_key(|event| event.at)
+}
+
 /// A result can fall outside Today or behind a full queue of questions.
-pub(super) fn latest_result(tasks: &[Task]) -> Option<&Task> {
-    tasks.iter().filter(|task| task.stand == Stand::Done && matches!(&task.go, Go::Task(key) if !key.is_empty() && key == &task.key))
+pub(super) fn latest_result<'a>(tasks: &'a [Task], older: &'a [Task]) -> Option<&'a Task> {
+    tasks.iter().chain(older)
+        .filter(|task| matches!(task.stand, Stand::Done | Stand::Failed | Stand::Stopped | Stand::Blocked))
+        .filter(|task| matches!(&task.go, Go::Task(key) if !key.is_empty() && key == &task.key))
         .max_by_key(|task| task.at)
 }
 
@@ -132,6 +183,31 @@ mod tests {
         Chat {
             binding: key.into(), title: String::new(), agent: String::new(), project: String::new(),
             at: None, here, retired: false,
+        }
+    }
+
+    #[test]
+    fn a_request_is_local_to_the_thread_and_clears_after_an_answer() {
+        use crate::chat::{AskKind, ChatLog, Event, Shape};
+        let mut log = ChatLog::default();
+        log.ready = true;
+        let other = ChatLog::default();
+        for (id, what, secret) in [(31, AskKind::Question, false), (42, AskKind::Permission, true), (53, AskKind::Plan, false)] {
+            let title = format!("Δ {id}?");
+            log.apply(Event::Ask {
+                id, what, title: title.clone(), details: vec![], offers: vec![],
+                shape: Shape { secret, ..Shape::default() },
+            });
+            let expected = if what == AskKind::Question { ThreadState::Question } else { ThreadState::Approval };
+            assert_eq!(thread_status(Some(&log), false), expected);
+            let home = |offline, login, unread| thread_summary(Some(&log), offline, login, unread);
+            assert_eq!(home(false, false, true).0, (!secret).then_some(title));
+            assert_ne!(home(false, false, false).1, home(false, false, true).1);
+            assert_eq!(home(true, false, true).0, None);
+            assert_eq!(home(false, true, true).0, None);
+            assert_eq!(thread_summary(Some(&other), false, false, false).0, None);
+            log.apply(Event::Answered { id, label: None, ok: false });
+            assert_eq!(thread_summary(Some(&log), false, false, false).0, None);
         }
     }
 
@@ -198,9 +274,27 @@ mod tests {
         let mut tasks = [done("a", 1), done("b", 3), done("c", 5), done("d", 7)];
         tasks[2].stand = Stand::Working;
         tasks[3].go = Go::Task("a".into());
-        assert_eq!(latest_result(&tasks), Some(&tasks[1]));
-        assert_eq!(latest_result(&tasks[..1]), Some(&tasks[0]));
-        assert!(latest_result(&tasks[2..]).is_none());
+        assert_eq!(latest_result(&tasks, &[]), Some(&tasks[1]));
+        assert_eq!(latest_result(&tasks[..1], &[]), Some(&tasks[0]));
+        assert!(latest_result(&tasks[2..], &[]).is_none());
+    }
+
+    #[test]
+    fn retries_do_not_relabel_a_previous_report_as_the_current_outcome() {
+        let mut task = Task {
+            key: "left".into(), title: String::new(), stand: Stand::Failed, executor: String::new(),
+            caller: None, at: 8, go: Go::Task("left".into()),
+        };
+        let mut prior = task.clone();
+        prior.key = "right".into();
+        prior.go = Go::Task(prior.key.clone());
+        prior.at = 4;
+        prior.stand = Stand::Done;
+        for state in [Stand::Failed, Stand::Working, Stand::Blocked, Stand::Stopped, Stand::Done] {
+            task.stand = state;
+            let selected = latest_result(std::slice::from_ref(&task), std::slice::from_ref(&prior));
+            assert_eq!(selected, Some(if state == Stand::Working { &prior } else { &task }));
+        }
     }
 
     #[test]

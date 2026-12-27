@@ -230,6 +230,7 @@ impl Workspace {
                     return false;
                 };
                 if !self.reveal_or_say(id, window, cx) { return false }
+                route.acknowledge();
                 self.reveal_task_report(id, task, cx);
                 true
             }

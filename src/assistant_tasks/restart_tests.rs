@@ -193,3 +193,45 @@ fn a_previous_start_cannot_adopt_a_thread_for_a_retry() {
     assert_eq!(rig.op(&id), current);
     assert!(rig.agents.seen().is_empty());
 }
+
+#[test]
+fn an_unproven_start_does_not_consume_a_preview_or_close_a_siblings_approval() {
+    use super::super::fakes::Standing;
+    let rig = Rig::new("restart-mixed");
+    let proposed = rig.proposed("draft");
+    let waiting = rig.waiting("approved");
+    let (active, native) = rig.running("question");
+    rig.asking(&native, "scope", AskKind::Access);
+    rig.agents.set(&native, Standing::Resting(Some("partial".into())));
+    let (ended, _) = rig.running("answered");
+    rig.ended(&ended, super::super::phase::Outcome::Done);
+    let interrupted = rig.waiting("cut");
+    rig.world.tasks.change(|book, now| book.claim(&interrupted, "before", &Default::default(), now)).unwrap();
+    let before = [&proposed, &waiting, &active, &ended].map(|id| rig.op(id));
+    let calls = rig.agents.seen().len();
+    for run in ["after", "again"] {
+        let pass = rig.dispatcher(run).restore_window().unwrap();
+        assert_eq!(pass.unsure, vec![interrupted.clone()]);
+        assert_eq!([&proposed, &waiting, &active, &ended].map(|id| rig.op(id)), before);
+        assert_eq!(rig.op(&active).phase, Phase::NeedsAnswer);
+        assert!(rig.agents.answers().is_empty());
+        assert_eq!(rig.agents.seen().len(), calls);
+    }
+}
+
+#[test]
+fn a_plausible_launch_mark_cannot_replace_the_outcome_of_a_completed_turn() {
+    use super::super::phase::Outcome;
+    use super::super::record::Start;
+    let rig = Rig::new("restart-shadow");
+    let (id, _) = rig.running("finished");
+    rig.ended(&id, Outcome::Done);
+    let mut stale = rig.op(&id);
+    stale.child = None;
+    stale.linked = false;
+    stale.phase = Phase::Waiting;
+    stale.start = Some(Start { attempt: stale.attempt, key: id.key(stale.attempt), run: "prior".into(), at: stale.changed });
+    assert!(!stale.has_start_claim());
+    stale.outcome = None;
+    assert!(stale.has_start_claim());
+}

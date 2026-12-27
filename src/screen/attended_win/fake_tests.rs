@@ -290,7 +290,7 @@ impl Backend for Fake {
         tree
     }
 
-    fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &Do, current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), DoError> {
+    fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &Do, _until: u64, current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), DoError> {
         if let Some(hook) = self.before_perform.take() {
             hook(self);
         }

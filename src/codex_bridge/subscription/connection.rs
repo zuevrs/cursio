@@ -8,6 +8,45 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::time::{Duration, Instant};
 
+// A saved name is a requirement, not an override. Check before history
+// and again after the device and thread waits, before the final owner read.
+pub(super) fn check_voice(server: &mut impl super::Requests, choice: &super::Choice, live: &[String], id: u64) -> Result<()> {
+    if choice.voice.is_empty() { return Ok(()) }
+    let reply = server.rpc(id, "account/voiceSettings/read", serde_json::json!({}))?;
+    let catalog = super::account_catalog(live, &reply).ok_or(super::VOICE_MISSING)?;
+    if !choice.accepts(&catalog) { return Err(super::VOICE_MISSING) }
+    Ok(())
+}
+
+// Only the pending owner reads can revoke the call. A late reply from an
+// expired refresh must neither end the next check nor restore old choices.
+pub(super) fn catalog_reply(
+    catalog: &mut super::presets::Connection,
+    choice: &super::Choice,
+    id: i64,
+    frame: &Value,
+    now: Instant,
+) -> Result<bool> {
+    if id >= 0 { return Ok(false) }
+    if choice.has_access.is_some_and(|check| !check()) { return Err(super::DEVICE_CHANGED) }
+    let revoked = std::cell::Cell::new(false);
+    let valid = frame.get("error").is_none() && frame.get("method").is_none() && frame["id"] == id;
+    let reply = &frame["result"];
+    let handled = catalog.receive(id, now, || {
+        let matches = valid && reply["account"]["type"] == "chatgpt"
+            && super::identity(reply).is_ok_and(|fields| {
+                choice.route.try_lock().is_ok_and(|mut route| route.account(fields).is_ok())
+            });
+        revoked.set(valid && !matches);
+        matches
+    }, |live| {
+        if !valid { return None }
+        super::account_catalog(live, reply)
+    });
+    if revoked.get() { return Err(super::ACCOUNT_CHANGED) }
+    Ok(handled)
+}
+
 // A stalled child can fill its stdin with one history-bearing request.
 // Keep the owner free to kill the child on cancellation. At most one normal
 // write is outstanding. Teardown can enqueue mute and close without waiting.
@@ -171,6 +210,29 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::cell::Cell;
+
+    #[test]
+    fn resumed_voice_requires_a_fresh_joint_choice() {
+        use super::super::{Choice, Requests, VOICE_MISSING};
+        struct Server(std::collections::VecDeque<Value>);
+        impl Requests for Server {
+            fn request(&mut self, _: Value) -> Result<()> { Ok(()) }
+            fn reply(&mut self) -> Result<Value> { self.0.pop_front().ok_or("Missing response") }
+        }
+        let choice = Choice::from(String::from("mistral_7"));
+        let run = |selected: &str, live: &[String]| {
+            let mut server = Server(std::collections::VecDeque::from([
+                json!({"id":14,"result":{"selected":selected,"voices":[{"voice":"mistral_7"},{"voice":"delta"}]}}),
+            ]));
+            check_voice(&mut server, &choice, live, 14)
+        };
+        let both = ["delta".to_owned(), "mistral_7".to_owned()];
+        assert_eq!(run("mistral_7", &both), Ok(()));
+        assert_eq!(run("delta", &both), Err(VOICE_MISSING));
+        assert_eq!(run("mistral_7", &both[..1]), Err(VOICE_MISSING));
+        assert_eq!(run("mistral_7", &both), Ok(()));
+        assert!(check_voice(&mut Server(std::collections::VecDeque::new()), &Choice::default(), &both, 14).is_ok());
+    }
 
     fn signals(thread: &str, session: &str) -> [Value; 3] {
         [

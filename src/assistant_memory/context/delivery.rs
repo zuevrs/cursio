@@ -8,6 +8,41 @@ pub(super) struct Delivery {
     pub left_out: usize,
 }
 
+pub(super) struct Candidate<'a, Id> {
+    pub index: usize,
+    pub text: &'a str,
+    pub required: bool,
+    pub current: bool,
+    pub related: bool,
+    pub recent: u64,
+    pub changed: u64,
+    pub made: u64,
+    pub id: &'a Id,
+    pub sent: bool,
+}
+
+/// Review reminders are advisory. A due rule still outranks every optional
+/// note. A due sibling note loses its boost until the person confirms it.
+pub(super) fn choose<Id: Ord>(mut rows: Vec<Candidate<'_, Id>>, limit: usize, remaining: usize) -> Delivery {
+    use std::cmp::Reverse;
+    rows.sort_by_key(|row| {
+        let sibling = !row.required && row.current && row.related;
+        let activity = if row.required { row.changed } else { row.recent };
+        (Reverse((row.required, sibling, activity, row.changed, row.made)), row.id)
+    });
+    // Imported duplicates can bypass the editor. Keep the winning source
+    // and count a matching receipt even if the preferred source changes.
+    let mut seen = std::collections::HashSet::new();
+    let sent: std::collections::HashSet<_> = rows.iter().filter(|row| row.sent).map(|row| (row.text, row.required)).collect();
+    rows.retain(|row| seen.insert(row.text));
+    let costs = rows.iter().map(|row| (cost(row.text), sent.contains(&(row.text, row.required))));
+    let mut batch = select(costs, limit, remaining);
+    for index in &mut batch.selected {
+        *index = rows[*index].index;
+    }
+    batch
+}
+
 pub(super) fn select(rows: impl Iterator<Item = (usize, bool)>, limit: usize, mut remaining: usize) -> Delivery {
     let mut batch = Delivery::default();
     for (index, (cost, sent)) in rows.enumerate() {
@@ -93,5 +128,30 @@ mod tests {
         assert_eq!(size, 11);
         assert!(select([(size, false)].into_iter(), 1, size - 1).selected.is_empty());
         assert_eq!(select([(size, false)].into_iter(), 1, size).selected, [0]);
+    }
+}
+
+#[cfg(test)]
+mod priority_tests {
+    use super::*;
+
+    #[test]
+    fn changing_the_winning_source_does_not_repeat_an_imported_duplicate() {
+        let notes = ["a\nb", "a\nb", "A\nb", "c"];
+        let budget = cost(notes[0]) + cost(notes[2]);
+        let select_batch = |sent: Option<usize>, current: bool| {
+            let rows = notes.iter().enumerate().map(|(index, text)| Candidate {
+                index, text, required: index == 2, related: index == 0, current,
+                recent: index as u64, changed: index as u64, made: index as u64,
+                id: &notes[index], sent: sent == Some(index),
+            }).collect();
+            choose(rows, notes.len(), budget)
+        };
+        let first = select_batch(None, true);
+        assert_eq!(first.selected, [2, 0]);
+        assert_eq!(first.left_out, 1);
+        let retry = select_batch(Some(1), true);
+        assert_eq!((retry.selected, retry.already, retry.left_out), (vec![2], 1, 1));
+        assert_eq!(select_batch(None, false).selected, [2, 3]);
     }
 }

@@ -299,6 +299,7 @@ impl Workspace {
             let focused = cx.subscribe_in(&chat, window, move |this, source, event: &ChatEvent, window, cx| match event {
                 // A queued action can outlive the pane's outgoing view.
                 ChatEvent::PickAgent { .. } | ChatEvent::PickAgentModel { .. } | ChatEvent::HandoffPreview { .. }
+                    | ChatEvent::FollowItem(_)
                     | ChatEvent::ResumeThread(_) | ChatEvent::ForkThread(_)
                     if this.panes.get(&id).and_then(|pane| pane.chat.as_ref()).map(|chat| chat.entity_id()) != Some(source.entity_id()) => {}
 
@@ -402,22 +403,35 @@ impl Workspace {
                 // A path on a row of a tool: the file is read in the panel at the right, which opens on its Files tab if it was shut or showed another, and the Thread keeps the room it has.
                 ChatEvent::OpenFile(path) => {
                     this.note_focus(id, cx);
+                    if this.assistant_reference(id, path, None, window, cx) { return }
                     this.preview_open(path, window, cx);
                 }
                 // The same, from words that named a line (`src/main.rs:12`): the line is brought into view and picked when the text has been read.
                 ChatEvent::OpenFileAt(path, line) => {
                     this.note_focus(id, cx);
+                    if this.assistant_reference(id, path, Some(*line), window, cx) { return }
                     this.preview_open_found_line(path, *line, window, cx);
                 }
                 // A line `Open with TITLE` of a file chip's menu: the file is opened as the tree opens it, and the viewer of that plugin is asked to draw it.
                 ChatEvent::OpenFileWith { path, plugin, viewer } => {
                     this.note_focus(id, cx);
+                    if this.assistant_reference(id, path, None, window, cx) { return }
                     let provider = crate::plugin_host::file_viewers::Provider { plugin: plugin.clone(), viewer: viewer.clone() };
                     this.plugin_view_file(&provider, path, window, cx);
                 }
+                ChatEvent::FollowItem(origin) => {
+                    if this.tabs.get(this.active).is_some_and(|tab| tab.focused == id)
+                        && this.panes.get(&id).is_some_and(|pane| pane.shows_chat())
+                        && this.delegate_follow_here(id, origin, cx)
+                    {
+                        source.update(cx, |chat, cx| chat.draft_follow(origin, window, cx));
+                    } else {
+                        this.say_here(tr!("This Thread is unavailable. Reopen it and try again.").to_string(), true, cx);
+                    }
+                }
                 // The roster over the field, of the panes this chat started: go to one, stop one, answer one that asks.
                 ChatEvent::FamilyOpen(pane) => {
-                    this.reveal(*pane, window, cx);
+                    if this.family_route(id, *pane, true, cx) { this.reveal(*pane, window, cx); }
                 }
                 ChatEvent::FamilyStop(pane) => {
                     // The row of a Thread that was begun for work an assistant handed over is stopped through the task, which says that it was stopped.
@@ -428,8 +442,16 @@ impl Workspace {
                 // `Stop` on the row of a start that waits for a Computer: it is taken back before it is sent, and let go of where it is held for the person.
                 ChatEvent::DispatchCancel(assignment) => this.dispatch_cancel(assignment.clone(), cx),
                 // The door of a row: the helper brought beside this Thread, or taken out of its tab.
-                ChatEvent::FamilyBeside(pane) => this.bring_beside(*pane, window, cx),
-                ChatEvent::FamilyToTab(pane) => this.break_pane_out(*pane, window, cx),
+                ChatEvent::FamilyBeside(pane) => {
+                    if this.family_route(id, *pane, true, cx) {
+                        this.bring_beside(*pane, window, cx);
+                    }
+                }
+                ChatEvent::FamilyToTab(pane) => {
+                    if this.family_route(id, *pane, true, cx) {
+                        this.break_pane_out(*pane, window, cx);
+                    }
+                }
                 // `Close done` and `Review` in the head of the roster: the helpers that are done close as each would by hand, and the Board opens over this tab.
                 ChatEvent::FamilyCloseDone(panes) => this.close_done_helpers(id, panes, window, cx),
                 ChatEvent::FamilyReview => this.review_family(id, window, cx),
@@ -438,9 +460,17 @@ impl Workspace {
                 ChatEvent::WorkflowStop(run) => {
                     this.session.request(&crate::wire::Request::Workflow { verb: crate::wire::WorkflowVerb::Stop { id: Some(*run) }, pane: None });
                 }
-                ChatEvent::FamilyAnswer(pane, words) => this.reply_to(*pane, words, cx),
+                ChatEvent::FamilyAnswer(pane, words) => {
+                    if !this.is_a_task_thread(*pane) {
+                        this.reply_to(*pane, words, cx);
+                    }
+                }
                 // An offer of that pane's ask, pressed: the Board's press, so that it is the same one wherever it is made.
-                ChatEvent::FamilyChoose(pane, press) => this.family_choose(*pane, press, window, cx),
+                ChatEvent::FamilyChoose(pane, press) => {
+                    if this.family_route(id, *pane, true, cx) {
+                        this.family_choose(*pane, press, window, cx);
+                    }
+                }
                 // A button that a plugin put in the footer: its command runs for this pane, and nothing is sent for the person.
                 ChatEvent::PluginAction { plugin, action } => {
                     this.note_focus(id, cx);
@@ -581,6 +611,11 @@ impl Workspace {
                 chat.update(cx, |chat, cx| chat.show_message(number, cx));
             }
             // A Thread that the chip of a quote opened (`open_quote_source`) is told which passage, and shows it when it has all its messages.
+            if let Some(target) = self.goto.take_decision(id)
+                && let Some(chat) = self.panes.get(&id).and_then(|pane| pane.chat.clone())
+            {
+                chat.update(cx, |chat, cx| chat.show_decision(target, cx));
+            }
             if let Some((anchor, name)) = self.goto.take_passage(id)
                 && let Some(chat) = self.panes.get(&id).and_then(|pane| pane.chat.clone())
             {

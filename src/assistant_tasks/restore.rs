@@ -18,6 +18,7 @@ use super::ports::{Found, Shown};
 #[cfg(any(test, not(feature = "gui")))]
 use super::{recover::Choice, refusal::Refused};
 use super::record::{AskState, Child, Delivery, FollowState, Operation};
+use crate::assistant_grants::{book::Book as GrantsBook, ledger::Grants, record::State as GrantState};
 
 /// What a pass over the tasks did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -57,16 +58,31 @@ fn interrupted_row(delivery: &Delivery, run: &str) -> bool {
 impl Dispatcher<'_> {
     /// Looks at every task once, as described above.
     pub fn restore(&self) -> Result<Restored, Fault> {
-        self.restore_for(false)
+        self.restore_for(false, None)
     }
 
     /// Local report rows disappear with the window. Their durable source is the
     /// task book and the window deduplicates them by operation and round.
+    #[cfg(test)]
     pub(crate) fn restore_window(&self) -> Result<Restored, Fault> {
-        self.restore_for(true)
+        self.restore_for(true, None)
     }
 
-    fn restore_for(&self, window: bool) -> Result<Restored, Fault> {
+    /// The guarded starter commits its receipt before the task writer gets
+    /// the Thread id. An open pane is not required to recover that identity.
+    pub(crate) fn restore_with_grants(&self, grants: &Grants) -> Result<Restored, Fault> {
+        let saved = grants.read();
+        let refusal = crate::assistant_grants::file::forbids_writing(saved.found());
+        // Other tasks still need their question, stop and delivery repairs.
+        // An unreadable ledger yields an empty book. Let the next session retry.
+        let restored = self.restore_for(true, Some(&saved))?;
+        if let Some(why) = refusal {
+            return Err(Fault::Unreadable(why.to_string()));
+        }
+        Ok(restored)
+    }
+
+    fn restore_for(&self, window: bool, grants: Option<&GrantsBook>) -> Result<Restored, Fault> {
         let book = self.tasks.read();
         if let Some(fault) = book.found().forbids_writing() {
             return Err(fault);
@@ -100,11 +116,26 @@ impl Dispatcher<'_> {
                 op
             };
             match (op.phase, &op.start) {
-                (Phase::Waiting, Some(start)) if start.run != self.run && op.has_start_claim() => {
-                    let found = self.finder.find(&self.lookup(op, Some(&start.key), None));
-                    self.settle(op, found, &mut done)?;
-                }
-                (Phase::Uncertain, Some(start)) if op.reason == Some(Reason::StartUnproven) && op.has_start_claim() => {
+                (Phase::Waiting | Phase::Uncertain, Some(start)) if op.has_start_claim()
+                    && ((op.phase == Phase::Waiting && start.run != self.run)
+                        || (op.phase == Phase::Uncertain && op.reason == Some(Reason::StartUnproven))) =>
+                {
+                    if let Some(book) = grants {
+                        // A cached pane cannot override a durable refusal or a different attempt.
+                        let grant = book.grant_for(&op.id).ok().filter(|grant| op.grant.as_deref() == Some(grant.id.as_str()));
+                        match grant.map(|one| &one.state) {
+                            Some(GrantState::Started { .. }) => {
+                                self.settle_child(op, grant.and_then(|one| super::recover::confirmed(op, one)), &mut done)?;
+                                continue;
+                            }
+                            Some(GrantState::Starting { key, run, .. }) if key == &start.key && run == &start.run => {}
+                            Some(GrantState::Uncertain { key, .. }) if key == &start.key => {}
+                            _ => {
+                                self.settle_child(op, None, &mut done)?;
+                                continue;
+                            }
+                        }
+                    }
                     let found = self.finder.find(&self.lookup(op, Some(&start.key), None));
                     self.settle(op, found, &mut done)?;
                 }
@@ -205,8 +236,7 @@ impl Dispatcher<'_> {
         let Some(child) = &op.child else { return Ok(()) };
         let cut = op.stopping.as_ref().is_some_and(|mark| mark.run != self.run);
         match self.child_status(op, child, window) {
-            #[cfg(any(test, not(feature = "gui")))]
-            Found::Gone => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now))?,
+            state if confirmed_gone(&state) => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now))?,
             Found::Resting { native, .. } if cut && native == child.native => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now))?,
             _ if cut => {
                 self.change_once(op, &mut done.unsure, |book, id, now| book.stop_unproven(id, "a restart cut the stop short and the stop could not be confirmed", now))?;
@@ -221,8 +251,7 @@ impl Dispatcher<'_> {
         let Some(child) = &op.child else { return Ok(()) };
         match self.child_status(op, child, window) {
             Found::Resting { native, .. } if native == child.native => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now)),
-            #[cfg(any(test, not(feature = "gui")))]
-            Found::Gone => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now)),
+            state if confirmed_gone(&state) => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now)),
             _ => {
                 done.unsure.push(op.id.clone());
                 Ok(())
@@ -251,9 +280,17 @@ impl Dispatcher<'_> {
 
     /// What a look for the Thread of a try that had no answer found: a Thread that is there is the task's; anything else leaves the task not sure.
     fn settle(&self, op: &Operation, found: Found, done: &mut Restored) -> Result<(), Fault> {
+        let child = match found {
+            Found::Live { native } | Found::Resting { native, .. } => Some(Child { native, started: self.tasks.now() }),
+            _ => None,
+        };
+        self.settle_child(op, child, done)
+    }
+
+    fn settle_child(&self, op: &Operation, child: Option<Child>, done: &mut Restored) -> Result<(), Fault> {
         // An interrupted start may already have produced commits. Reattach
         // only to its own checkout, without replaying the start.
-        if matches!(found, Found::Live { .. } | Found::Resting { .. }) && !self.can_adopt(op) {
+        if child.is_some() && !self.can_adopt(op) {
             if op.phase == Phase::Waiting {
                 self.change_once(op, &mut done.unsure, |book, id, now| {
                     book.start_unproven(id, "the task branch could not be verified", now)
@@ -263,12 +300,23 @@ impl Dispatcher<'_> {
             }
             return Ok(());
         }
-        match found {
-            Found::Live { native } | Found::Resting { native, .. } => {
-                // A person can rule out this attempt and start another while the lookup is in flight.
+        match child {
+            Some(child) => {
+                // A receipt proves identity, not liveness. If the executor has
+                // already established loss, record both facts in one write.
+                // A window with no pane can only say Unknown.
+                let gone = confirmed_gone(&self.finder.find(&self.lookup(op, None, Some(&child.native))));
+                let adopted = done.adopted.len();
                 let result = self.change_once(op, &mut done.adopted, |book, id, now| {
-                    book.started(id, Child { native: native.clone(), started: now }, now)
+                    book.started(id, child, now)?;
+                    if gone {
+                        book.lost(id, now)?;
+                    }
+                    Ok(())
                 });
+                if gone && done.adopted.len() > adopted {
+                    done.gone.push(op.id.clone());
+                }
                 match result {
                     Err(Fault::OwnThread | Fault::ChildTaken | Fault::Text(_)) if op.phase == Phase::Uncertain => done.unsure.push(op.id.clone()),
                     Err(fault @ (Fault::OwnThread | Fault::ChildTaken | Fault::Text(_))) => {
@@ -278,7 +326,7 @@ impl Dispatcher<'_> {
                 }
             }
             // A Thread that is not found, or cannot be asked after (a door that never says `Gone` is one that cannot tell it), leaves the task not sure.
-            _ => {
+            None => {
                 if op.phase == Phase::Waiting {
                     let word = "a restart cut the start short and no Thread of it could be found";
                     self.change_once(op, &mut done.unsure, |book, id, now| book.start_unproven(id, word, now))?;
@@ -315,6 +363,16 @@ impl Dispatcher<'_> {
             }
         }
         Ok(())
+    }
+}
+
+// Only the executor can prove the native session is gone. An empty
+// window after a restart is not evidence that the session was lost.
+fn confirmed_gone(state: &Found) -> bool {
+    match state {
+        #[cfg(any(test, not(feature = "gui")))]
+        Found::Gone => true,
+        _ => false,
     }
 }
 

@@ -5,7 +5,7 @@ fn set_rules(world: &World, rules: &str) {
     let store = &world.stores.people;
     let snapshot = store.read();
     let one = snapshot.active().next().unwrap();
-    crate::assistants::persona_save::save(store, &one.id, one.revision, one.role.clone(), rules).unwrap();
+    crate::assistants::persona_save::commit(store, &one, one.role.clone(), rules).unwrap();
 }
 
 #[gpui_kit::test]

@@ -21,12 +21,15 @@ use crate::limits;
 use crate::sessions::Product;
 use gpui_kit::component::button::ButtonVariants as _;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use crate::agents::recovery::login::installation::Profile;
 use std::time::Duration;
 
 pub(super) mod access;
 mod sign_out;
 mod reminder;
+mod recovery;
+pub(super) use recovery::Recovery;
 // A read that a test holds on its way back to the window, to see what the card does with a reply that comes late.
 #[cfg(all(test, feature = "offscreen"))]
 pub(in crate::settings_ui) mod held;
@@ -71,7 +74,10 @@ pub(super) struct Seen {
     /// What the reads of a test's window wait for after they have read, while the test holds them (`accounts_hold_reads`).
     #[cfg(all(test, feature = "offscreen"))]
     held: Option<held::Wait>,
-    sign_in: HashMap<PathBuf, (Product, bool)>,
+    sign_in: HashMap<PathBuf, (Product, reminder::Attempt)>,
+    stale: std::collections::HashSet<PathBuf>,
+    /// Folder identities from the snapshot that supplied the rows. No stat on each paint.
+    identities: HashMap<PathBuf, Profile>,
     sign_outs: HashMap<PathBuf, sign_out::Step>,
 }
 
@@ -142,6 +148,11 @@ fn read_all(base: &std::path::Path) -> Vec<Agent> {
         .collect()
 }
 
+fn selection(base: &Path, product: Product, project: Option<&Path>) -> Profile {
+    let active = accounts::active_env_kept(base, product, project);
+    Profile::at(active.as_ref().map(|(_, folder)| folder.as_path()))
+}
+
 impl SettingsView {
     /// Reads the accounts again, out of the way of the window, when no read is in flight; what came is shown when it differs from what was shown. A read that a change made after it began (`accounts_read_again`)
     /// is not shown: it may be of the accounts as they stood before the change (an account that was moved to and from again says it is in use while it is not), and the read that follows it is.
@@ -150,19 +161,28 @@ impl SettingsView {
             return;
         }
         let base = self.accounts_base();
+        let project = self.front.as_ref().map(|front| front.root.clone());
         #[cfg(all(test, feature = "offscreen"))]
         let held = self.accounts_page.held.clone();
         self.accounts_page.reading = Some(cx.spawn(async move |this, cx| {
-            let (read, pending) = cx
+            let (read, pending, stale, identities) = cx
                 .background_executor()
                 .spawn(async move {
                     let read = read_all(&base);
+                    let mut identities = HashMap::new();
                     let mut pending = HashMap::new();
+                    let mut stale = std::collections::HashSet::new();
                     for agent in &read {
+                        let selected = std::cell::OnceCell::new();
                         for row in &agent.rows {
                             let folder = &row.info.dir;
-                            if let Some(runs) = reminder::load(&base, accounts::product_slug(agent.product), folder) {
-                                pending.insert(folder.clone(), (agent.product, runs));
+                            identities.insert(folder.clone(), Profile::at(Some(folder)));
+                            if let Some(attempt) = reminder::load(&base, accounts::product_slug(agent.product), folder) {
+                                let selected = *selected.get_or_init(|| selection(&base, agent.product, project.as_deref()));
+                                if !attempt.current(folder, selected) {
+                                    stale.insert(folder.clone());
+                                }
+                                pending.insert(folder.clone(), (agent.product, attempt));
                             }
                         }
                     }
@@ -171,7 +191,7 @@ impl SettingsView {
                     if let Some(wait) = held {
                         let _ = wait.await;
                     }
-                    (read, pending)
+                    (read, pending, stale, identities)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -180,7 +200,11 @@ impl SettingsView {
                     this.accounts_read(cx);
                     return;
                 }
-                if this.accounts_page.read.as_ref() != Some(&read) || this.accounts_page.sign_in != pending {
+                if this.accounts_page.read.as_ref() != Some(&read) || this.accounts_page.sign_in != pending
+                    || this.accounts_page.stale != stale || this.accounts_page.identities != identities
+                {
+                    this.accounts_page.identities = identities;
+                    this.accounts_page.stale = stale;
                     this.accounts_page.sign_in = pending;
                     this.accounts_page.read = Some(read);
                     cx.notify();
@@ -263,20 +287,39 @@ impl SettingsView {
     }
 
     /// `Sign in again` on an account: the agent's own sign-in for that account's folder is opened in a new tab, as `Add account` opens it.
-    pub(in crate::settings_ui) fn account_sign_in(&mut self, product: Product, dir: &std::path::Path, cx: &mut Context<Self>) {
+    fn account_sign_in(
+        &mut self, product: Product, dir: &Path, shown: Profile, expected: Option<reminder::Attempt>, cx: &mut Context<Self>,
+    ) {
         if matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Asking { .. })) {
             return;
         }
         let current = self.catalogue.agent_page.picked_vendor();
         let profiles = self.account_names(product);
-        if self.page != Page::Agents || !access::target(current, product.spec().id, dir, profiles.iter().map(|info| info.dir.as_path())) {
+        if self.page != Page::Agents
+            || !access::target(current, product.spec().id, dir, profiles.iter().map(|info| info.dir.as_path())) {
             self.accounts_read_again(cx);
             cx.notify();
             return;
         }
-        self.account_switch_cancel(cx);
-        let Some(sign_in) = account_row::sign_in(product, dir)
-            .filter(|login| reminder::save(&self.accounts_base(), accounts::product_slug(product), dir, login.runs)) else {
+        if !shown.matches(Some(dir)) {
+            self.accounts_page.stale.insert(dir.to_owned());
+            self.accounts_read_again(cx);
+            cx.notify();
+            return;
+        }
+        let base = self.accounts_base();
+        let selected = selection(&base, product, self.front.as_ref().map(|front| front.root.as_path()));
+        let slug = accounts::product_slug(product);
+        if reminder::load(&base, slug, dir) != expected {
+            self.accounts_read_again(cx);
+            cx.notify();
+            return;
+        }
+        let Some((sign_in, attempt)) = account_row::sign_in(product, dir).and_then(|login| {
+            let attempt = reminder::start(&base, slug, dir, login.runs, selected, expected)?;
+            Some((login, attempt))
+        }) else {
+            self.accounts_read_again(cx);
             self.accounts_page.sign_outs.insert(dir.to_path_buf(), sign_out::Step::Said {
                 words: tr!("Sign-in did not open. Check the folder and try again.").to_string(),
                 failed: true,
@@ -284,8 +327,10 @@ impl SettingsView {
             cx.notify();
             return;
         };
+        self.account_switch_cancel(cx);
         self.accounts_page.sign_outs.remove(dir);
-        self.accounts_page.sign_in.insert(dir.to_owned(), (product, sign_in.runs));
+        self.accounts_page.stale.remove(dir);
+        self.accounts_page.sign_in.insert(dir.to_owned(), (product, attempt));
         self.accounts_read_again(cx);
         cx.notify();
         cx.emit(account_row::sign_in_event(sign_in));
@@ -333,6 +378,7 @@ impl SettingsView {
     fn account_sign_out_ask(&mut self, product: Product, profile: String, dir: PathBuf, typed: sign_out::Tab, cx: &mut Context<Self>) {
         use crate::acp::SignedOut;
         let (agent, Some(var)) = (product.name(), accounts::env_var(product)) else { return };
+        let before = self.accounts_page.sign_in.get(&dir).copied();
         let launched = self.catalogue.launch_for(product);
         let (key, folder) = (dir.clone(), dir.clone());
         let task = cx.spawn(async move |this, cx| {
@@ -346,8 +392,13 @@ impl SettingsView {
             let _ = this.update(cx, |this, cx| {
                 let step = match said {
                     Ok(SignedOut::Done) => {
-                        reminder::dismiss(&this.accounts_base(), accounts::product_slug(product), &dir);
-                        access::finish(&mut this.accounts_page.sign_in, product, &dir);
+                        if let Some((of, attempt)) = before
+                            && of == product && this.accounts_page.sign_in.get(&dir).copied() == before
+                            && reminder::dismiss(&this.accounts_base(), accounts::product_slug(product), &dir, attempt)
+                        {
+                            access::finish(&mut this.accounts_page.sign_in, product, &dir);
+                        }
+                        this.accounts_read_again(cx);
                         sign_out::Step::Said { words: sign_out::signed_out(&profile), failed: false }
                     }
                     Ok(SignedOut::Failed(why)) => {
@@ -428,6 +479,9 @@ impl SettingsView {
         let dir = info.dir.clone();
         let step = self.accounts_page.sign_outs.get(&dir);
         let busy = matches!(step, Some(sign_out::Step::Asking { .. }));
+        let returning = self.accounts_page.sign_in.get(&info.dir).filter(|(of, _)| *of == product).map(|(_, attempt)| *attempt);
+        let stale = self.accounts_page.stale.contains(&info.dir);
+        let shown = self.accounts_page.identities.get(&dir).copied().unwrap_or_else(|| Profile::at(Some(&dir)));
         let sign_name = format!("accounts-sign-in-{at}");
         let sign = named(
             card_kit::row_button(SharedString::from(sign_name.clone()), tr!(SIGN_IN_AGAIN), Kind::Quiet, theme)
@@ -436,7 +490,7 @@ impl SettingsView {
                 .disabled(busy)
                 .on_click({
                     let dir = dir.clone();
-                    cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_in(product, &dir, cx))
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_in(product, &dir, shown, returning, cx))
                 }),
             move || sign_name,
         );
@@ -529,15 +583,18 @@ impl SettingsView {
             .when(order.movable, |label| label.tooltip(account_order::order_tip(theme)));
         let title = named(label, { let name = format!("accounts-{at}-title"); move || name });
         let origin = access::origin(self.catalogue.agent_page.profile.as_ref(), product.spec().id, &info.profile);
+        let computer = origin.then(|| named(card_kit::tail_word(&theme, tr!("This computer")), {
+            let name = format!("accounts-computer-{at}");
+            move || name
+        }));
         let thread = origin.then(|| named(card_kit::tail_word(&theme, tr!("Thread")), {
             let name = format!("accounts-thread-{at}");
             move || name
         }));
         let place = place_words(place).map(|words| named(card_kit::tail_word(&theme, words), { let name = format!("accounts-place-{at}"); move || name }));
         // The buttons keep to the right edge where they stand beside the name and where they wrap under a name too long for the line (the auto margin takes the room that the name leaves).
-        let returning = self.accounts_page.sign_in.get(&info.dir).filter(|(of, _)| *of == product);
         // This check updates limits. Only the original Thread can confirm a reconnect.
-        let retry = returning.map(|_| {
+        let retry = returning.map(|attempt| {
             let name = format!("accounts-refresh-{at}");
             let folder = info.dir.clone();
             named(
@@ -546,7 +603,20 @@ impl SettingsView {
                     .key_context(controls::stop_context(SharedString::from(name.clone())))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if this.page != Page::Agents || this.catalogue.agent_page.picked_vendor() != Some(product.spec().id)
-                            || !this.accounts_page.sign_in.get(&folder).is_some_and(|(of, _)| *of == product) {
+                            || this.accounts_page.sign_in.get(&folder) != Some(&(product, attempt)) {
+                            this.accounts_read_again(cx);
+                            return;
+                        }
+                        let base = this.accounts_base();
+                        let project = this.front.as_ref().map(|front| front.root.as_path());
+                        let active = accounts::active_env_kept(&base, product, project);
+                        let selected = Profile::at(active.as_ref().map(|(_, dir)| dir.as_path()));
+                        if stale || !attempt.current(&folder, selected)
+                            || reminder::load(&base, accounts::product_slug(product), &folder) != Some(attempt)
+                        {
+                            this.accounts_page.stale.insert(folder.clone());
+                            this.accounts_read_again(cx);
+                            cx.notify();
                             return;
                         }
                         let profiles = this.account_names(product);
@@ -558,11 +628,11 @@ impl SettingsView {
                             this.catalogue.agent_page.picked_vendor(), product.spec().id, &folder,
                             profiles.iter().map(|info| info.dir.as_path()), entries,
                         ).map(str::to_owned);
-                        if let Some(id) = id {
-                            if this.catalogue_busy(&id) {
-                                return;
-                            }
-                            this.catalogue_check(&id, cx);
+                        if let Some(id) = id
+                            && !this.catalogue_busy(&id)
+                            && active.is_some_and(|(_, dir)| dir == folder)
+                        {
+                            this.catalogue_check_account(&id, Recovery { product, folder: folder.clone(), attempt }, cx);
                         }
                         this.accounts_read_again(cx);
                         cx.notify();
@@ -570,7 +640,7 @@ impl SettingsView {
                 move || name,
             )
         });
-        let dismiss = returning.map(|_| {
+        let dismiss = returning.map(|attempt| {
             let name = format!("accounts-dismiss-{at}");
             let folder = info.dir.clone();
             named(
@@ -579,9 +649,11 @@ impl SettingsView {
                     .key_context(controls::stop_context(SharedString::from(name.clone())))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if this.page == Page::Agents && this.catalogue.agent_page.picked_vendor() == Some(product.spec().id)
-                            && access::finish(&mut this.accounts_page.sign_in, product, &folder)
+                            && this.accounts_page.sign_in.get(&folder) == Some(&(product, attempt))
                         {
-                            reminder::dismiss(&this.accounts_base(), accounts::product_slug(product), &folder);
+                            if reminder::dismiss(&this.accounts_base(), accounts::product_slug(product), &folder, attempt) {
+                                access::finish(&mut this.accounts_page.sign_in, product, &folder);
+                            }
                             this.accounts_read_again(cx);
                             cx.notify();
                         }
@@ -615,7 +687,7 @@ impl SettingsView {
                 .justify_between()
                 .gap_x(px(controls::MD))
                 .gap_y(px(controls::XS))
-                .child(div().min_w_0().flex().items_center().gap(px(controls::SM)).child(title).children(thread).children(place))
+                .child(div().min_w_0().flex().items_center().gap(px(controls::SM)).child(title).children(thread).children(computer).children(place))
                 .child(buttons),
             { let name = format!("agent-account-row-{at}"); move || name },
         );
@@ -625,9 +697,16 @@ impl SettingsView {
         };
         let said_line = if let Some((words, failed)) = step.map(|step| sign_out::words(step, product.name(), &info.profile)) {
             Some(note(words, if failed { theme.danger } else { theme.text_dim }, format!("accounts-sign-out-said-{at}")))
-        } else if let Some((_, runs)) = returning {
-            let instruction = if *runs { tr!("Complete sign-in in the new tab.") } else { tr!("In the new tab press Return, then type /login.") };
-            Some(note(format!("{} {}", instruction, tr!("After sign-in, choose Reconnect now in the original Thread. Refresh only updates limits. If sign-in failed, choose Sign in again.")), theme.text_dim, format!("accounts-return-{at}")))
+        } else if let Some(attempt) = returning {
+            let target = tr_f!("{agent} · {account} · This computer", agent = product.name(), account = &info.profile);
+            if stale {
+                let why = tr!("The sign-in may have timed out or the account changed. Check the account and choose Sign in again.");
+                Some(note(format!("{target} — {why}"), theme.warn, format!("accounts-stale-{at}")))
+            } else {
+                let instruction = if attempt.runs { tr!("Complete sign-in in the new tab.") } else { tr!("In the new tab press Return, then type /login.") };
+                let after = tr!("After sign-in, choose Reconnect now in the original Thread. Refresh only updates limits. If sign-in failed, choose Sign in again.");
+                Some(note(format!("{target} — {instruction} {after}"), theme.text_dim, format!("accounts-return-{at}")))
+            }
         } else {
             None
         };

@@ -85,5 +85,9 @@ pub(super) fn reopen(programs: &Programs, pid: u32, wait_seconds: u32, start: St
     if !super::plain_file(&programs.open) {
         return Err(tr_f!("{stub} is not beside the builds, so run the setup again", stub = STUB));
     }
+    // A restart of the session server must not select a cancelled update.
+    if let Some(root) = programs.open.parent() {
+        super::beside::recovery::before_open(&Install::at(root)).map_err(|error| io_words::why(&error))?;
+    }
     start(&mut helper(programs, pid, wait_seconds)).map_err(|error| io_words::not_started("PowerShell", &error))
 }

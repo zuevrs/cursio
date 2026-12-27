@@ -10,6 +10,10 @@ use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+// The stream caps total decoded PCM separately. Reserve one slot per
+// possible event so a burst cannot block the worker behind queued audio
+// while an interruption waits on the wire.
+const MAX_EVENTS: usize = 8192;
 const RATE: usize = 24_000;
 const IDLE: Duration = Duration::from_secs(15);
 const MAX: usize = RATE * 60;
@@ -166,10 +170,18 @@ enum Packet {
 struct Active {
     canceled: bool,
     responding: bool,
-    failed: bool,
+    stopped: Option<Spoke>,
     delivered: bool,
     played_ms: usize,
     socket: Option<TcpStream>,
+}
+
+impl Active {
+    fn check(&self) -> Result<(), Spoke> {
+        if self.canceled { return Err(Spoke::Cut) }
+        if let Some(reason) = &self.stopped { return Err(reason.clone()) }
+        Ok(())
+    }
 }
 
 pub(super) struct Reply {
@@ -193,8 +205,16 @@ impl Drop for Reply {
 }
 
 impl Reply {
+    fn check(&self) -> Result<(), Spoke> {
+        self.active.lock().map_err(|_| Spoke::Failed(NoVoice::Unavailable))?.check()
+    }
+
+    pub(super) fn cut(&self) -> bool {
+        matches!(self.check(), Err(Spoke::Cut))
+    }
+
     pub(super) fn start(endpoint: Endpoint, question: &str, tap: Option<Tap>, previous: Option<(String, String)>) -> Self {
-        let (send, events) = mpsc::sync_channel(96);
+        let (send, events) = mpsc::sync_channel(MAX_EVENTS);
         let active = Arc::new(Mutex::new(Active::default()));
         let worker = active.clone();
         let until = Instant::now() + IDLE;
@@ -203,7 +223,7 @@ impl Reply {
                 if exchange(endpoint, samples, previous, worker.clone(), until, send).is_none()
                     && let Ok(mut state) = worker.lock()
                 {
-                    state.failed = true;
+                    state.stopped.get_or_insert(Spoke::Failed(NoVoice::Unavailable));
                 }
             }
         });
@@ -211,7 +231,7 @@ impl Reply {
     }
 
     pub(super) fn ready(&mut self) -> Option<bool> {
-        if Instant::now() >= self.until || self.active.lock().ok().is_none_or(|a| a.failed) { return Some(false) }
+        if Instant::now() >= self.until || self.check().is_err() { return Some(false) }
         if self.first.is_some() { return Some(true) }
         match self.events.try_recv() {
             Ok(Packet::Audio(bytes)) => { self.first = Some(bytes); Some(true) }
@@ -250,14 +270,35 @@ fn exchange(endpoint: Endpoint, samples: Vec<i16>, previous: Option<(String, Str
         if a.canceled { return None }
         a.responding = true;
     }
+    output(&mut link, &active, until, send)
+}
+
+fn output(link: &mut Link, active: &Mutex<Active>, until: Instant, send: mpsc::SyncSender<Packet>) -> Option<()> {
     let mut stream = stream::Stream::default();
     let result = (|| {
         let limit = Instant::now() + Duration::from_secs(31);
         let mut idle = until;
-        for _ in 0..8192 {
+        let mut draining: Option<mpsc::Receiver<()>> = None;
+        for _ in 0..MAX_EVENTS {
             if active.lock().ok()?.canceled { return None }
             link.deadline(limit.min(idle));
-            let event = link.read()?;
+            let Some(event) = link.read() else {
+                // A one-shot bridge can close normally after both terminals.
+                // Keep the truncation handle alive until the local queue ends.
+                let _ = draining?.recv_timeout(limit.saturating_duration_since(Instant::now()));
+                return Some(())
+            };
+            if stream.cuts_output(&event) {
+                active.lock().ok()?.stopped = Some(Spoke::Cut);
+                return None
+            }
+            if draining.is_some() {
+                // No late audio or new generation can join this reply.
+                if matches!(event["type"].as_str(), Some("response.created" | "session.created" | "session.updated" | "error")) {
+                    return None
+                }
+                continue
+            }
             let before = stream.audio_bytes();
             let finished = stream.receive(&event, &send)?;
             if stream.audio_bytes() != before {
@@ -267,8 +308,9 @@ fn exchange(endpoint: Endpoint, samples: Vec<i16>, previous: Option<(String, Str
                 // Keep the write half available while already generated audio drains.
                 let (hold, released) = mpsc::channel();
                 send.send(Packet::Done(stream.answer(), hold)).ok()?;
-                let _ = released.recv_timeout(Duration::from_secs(32));
-                return Some(())
+                // Reply::drop wakes read on local stop or confirmed delivery.
+                draining = Some(released);
+                idle = limit;
             }
         }
         None
@@ -276,7 +318,7 @@ fn exchange(endpoint: Endpoint, samples: Vec<i16>, previous: Option<(String, Str
     let state = {
         let mut a = active.lock().ok()?;
         a.socket = None;
-        if result.is_none() { a.failed = true }
+        if result.is_none() { a.stopped.get_or_insert(Spoke::Failed(NoVoice::Unavailable)); }
         (a.delivered, a.played_ms)
     };
     if !state.0 {
@@ -295,36 +337,43 @@ pub(super) struct Playing {
 }
 
 impl Playing {
-    pub fn start(id: SpeechId, mut reply: Reply) -> Option<Self> {
-        if reply.active.lock().ok()?.failed { return None }
+    pub fn start(id: SpeechId, mut reply: Reply) -> Result<Self, Spoke> {
+        reply.check()?;
         reply.until = Instant::now() + Duration::from_secs(31);
-        let mut player = Output::new()?;
-        if !player.push(&reply.first.take()?) { return None }
-        Some(Self { id, reply, player, done: None })
+        let mut player = Output::new().ok_or(Spoke::Failed(NoVoice::Unavailable))?;
+        let first = reply.first.take().ok_or(Spoke::Failed(NoVoice::Unavailable))?;
+        reply.check()?;
+        if !player.push(&first) { return Err(Spoke::Failed(NoVoice::Unavailable)) }
+        Ok(Self { id, reply, player, done: None })
     }
 
     pub fn poll(&mut self) -> Option<(Spoke, Option<(String, String)>)> {
         let failed = || Some((Spoke::Failed(NoVoice::Unavailable), None));
-        if self.reply.active.lock().ok().is_none_or(|a| a.failed || a.canceled) || Instant::now() >= self.reply.until {
-            return failed()
-        }
+        if let Err(how) = self.reply.check() { return Some((how, None)) }
+        if Instant::now() >= self.reply.until { return failed() }
         if self.done.is_none() {
+            if self.player.stalled() { return failed() }
             let mut pcm = Vec::new();
             for _ in 0..16 {
                 match self.reply.events.try_recv() {
                     Ok(Packet::Audio(data)) => pcm.extend(data),
                     Ok(Packet::Done(text, hold)) => { self.done = Some((text, hold)); break }
                     Err(mpsc::TryRecvError::Empty) => break,
-                    _ => return failed(),
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        return Some((self.reply.check().err().unwrap_or(Spoke::Failed(NoVoice::Unavailable)), None))
+                    }
                 }
             }
+            if let Err(how) = self.reply.check() { return Some((how, None)) }
             if !pcm.is_empty() && !self.player.push(&pcm) { return failed() }
             if self.done.is_none() { return None }
         }
         if self.player.busy() { return None }
         if self.player.failed() { return failed() }
         let (text, _hold) = self.done.take()?;
-        if let Ok(mut a) = self.reply.active.lock() { a.delivered = true; }
+        let Ok(mut a) = self.reply.active.lock() else { return failed() };
+        if let Err(how) = a.check() { return Some((how, None)) }
+        a.delivered = true;
         Some((Spoke::Finished, Some((self.reply.question.clone(), text))))
     }
 }
@@ -430,6 +479,36 @@ mod tests {
         assert!(a.selected && a.endpoint.is_none());
         assert!(a.configure(0, "", ""));
         assert!(!a.selected);
+    }
+
+    #[test]
+    fn buffered_audio_cannot_reopen_a_cut_reply_or_poison_a_second_call() {
+        let queued = || {
+            let (send, events) = mpsc::sync_channel(2);
+            send.send(Packet::Audio(vec![1, 0])).unwrap();
+            let (hold, _released) = mpsc::channel();
+            send.send(Packet::Done(String::new(), hold)).unwrap();
+            Reply {
+                question: String::new(), active: Default::default(), events, first: None,
+                until: Instant::now() + IDLE,
+            }
+        };
+        let mut old = queued();
+        let mut other = queued();
+        assert_eq!(old.ready(), Some(true));
+        let epoch = old.active.clone();
+        epoch.lock().unwrap().stopped = Some(Spoke::Cut);
+        assert_eq!(old.ready(), Some(false));
+        let id = SpeechId::new(super::super::Call::next(), 1);
+        assert!(matches!(Playing::start(id, old), Err(Spoke::Cut)));
+        let mut next = queued();
+        assert!(epoch.lock().unwrap().canceled);
+        assert_eq!(next.ready(), Some(true));
+        assert_eq!(other.ready(), Some(true));
+        other.active.lock().unwrap().stopped = Some(Spoke::Failed(NoVoice::Unavailable));
+        assert_eq!(other.ready(), Some(false));
+        assert!(!other.cut());
+        assert_eq!(next.ready(), Some(true));
     }
 
     #[test]

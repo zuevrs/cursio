@@ -21,3 +21,21 @@ mod tests;
 
 pub use agent::Door;
 pub use mac::{Mac, Picked};
+
+/// A show returns a native handle even when the caller used a name. Only
+/// the native highlight can supply a place, never a preview or an action.
+fn confirms_mark(selector: &super::Selector, mark: &serde_json::Value) -> bool {
+    if !mark.get("for_ms").and_then(serde_json::Value::as_u64).is_some_and(|duration| duration > 0) {
+        return false;
+    }
+    let Some(number) = mark.get("ref").and_then(serde_json::Value::as_u64) else { return false };
+    let reference = number.to_string();
+    if outline::handle(&reference).is_none() {
+        return false;
+    }
+    if let Some(expected) = &selector.reference {
+        return expected == &reference;
+    }
+    selector.role.as_deref().is_some_and(|role| Some(role) == mark.get("role").and_then(serde_json::Value::as_str))
+        && selector.name.as_deref().is_some_and(|name| Some(name) == mark.get("label").and_then(serde_json::Value::as_str))
+}

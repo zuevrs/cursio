@@ -29,12 +29,10 @@ impl Workspace {
         if book.get(&task.id) != Some(task) || self.delegate.stores.people.still(task).is_err() {
             return None;
         }
-        let (agent, session) = if source {
-            if !source_is_current(&people, &task.owner, &task.project, &task.caller) {
-                return None;
-            }
-            (task.caller.agent.as_str(), task.caller.thread.as_str())
-        } else {
+        if source {
+            return self.caller_pane(&people, &task.owner, &task.project, &task.caller, cx);
+        }
+        let (agent, session) = {
             let child = task.child.as_ref()?;
             // A worker session cannot double as an assistant conversation.
             // Work bindings keep a bounded list, so check every surviving claim.
@@ -78,26 +76,58 @@ impl Workspace {
         if self.thread_marks(agent, session, past.map(|row| row.at)).1 {
             return None;
         }
-        if source {
-            let tie = self.tie_of_pane(pane, &people, cx)?;
-            let one = people.get(&task.owner)?;
-            if tie.assistant != task.owner || tie.project != task.project || tie.binding != task.caller.binding
-                || tie.account != task.account || past.is_some_and(|row| row.archived
-                    || !one.check_use("", &row.cwd).is_ok_and(|place| place.project == task.project)) {
-                return None;
-            }
-        } else {
-            if !self.is_a_task_thread(pane) {
-                return None;
-            }
-            let expected = task.place.as_ref().map_or(task.folder.as_str(), |place| place.cwd.as_str());
-            let target = Session { agent, thread: session, folder: Path::new(expected) };
-            let live = Session { agent: Self::assistant_provider(terminal)?, thread: terminal.session()?, folder: &folder };
-            if !target.matches(live, past.map(|row| (row.archived, row.cwd.as_path()))) {
-                return None;
-            }
+        if !self.is_a_task_thread(pane) {
+            return None;
+        }
+        let expected = task.place.as_ref().map_or(task.folder.as_str(), |place| place.cwd.as_str());
+        let target = Session { agent, thread: session, folder: Path::new(expected) };
+        let live = Session { agent: Self::assistant_provider(terminal)?, thread: terminal.session()?, folder: &folder };
+        if !target.matches(live, past.map(|row| (row.archived, row.cwd.as_path()))) {
+            return None;
         }
         Some(pane)
+    }
+
+    pub(super) fn caller_pane(&self, people: &crate::assistants::snapshot::Snapshot, owner: &AssistantId,
+        project: &crate::assistants::id::ProjectId, caller: &crate::assistant_tasks::record::Caller, cx: &gpui_kit::App) -> Option<PaneId>
+    {
+        if self.machine.is_some() || !source_is_current(people, owner, project, caller) {
+            return None;
+        }
+        let one = people.get(owner)?;
+        let pane = self.assistant_holder(&caller.thread, &caller.agent, cx).ok()??;
+        let tie = self.tie_of_pane(pane, people, cx)?;
+        let past = self.assistant_session_row(&caller.agent, &caller.thread);
+        if tie.assistant != *owner || tie.project != *project || tie.binding != caller.binding
+            || !tie.account.is_empty() || tie.agent != caller.agent || !tie.host.is_empty()
+            || !self.single_local_session(&caller.thread, true, cx) || self.tab_of_pane(pane).is_none()
+            || self.thread_marks(&caller.agent, &caller.thread, past.map(|row| row.at)).1
+            || past.is_some_and(|row| row.archived || !one.check_use("", &row.cwd).is_ok_and(|place| &place.project == project)) {
+            return None;
+        }
+        let held = self.panes.get(&pane).filter(|held| held.shows_chat() && held.chat.is_some())?;
+        let terminal = held.terminal.read(cx);
+        let folder = terminal.chat()?.folder()?;
+        (terminal.session()? == caller.thread && Self::assistant_provider(terminal)? == caller.agent
+            && one.check_use("", &folder).is_ok_and(|place| &place.project == project)).then_some(pane)
+    }
+
+    pub(super) fn closed_caller(&self, people: &crate::assistants::snapshot::Snapshot, owner: &AssistantId,
+        project: &crate::assistants::id::ProjectId, caller: &crate::assistant_tasks::record::Caller, cx: &gpui_kit::App)
+        -> Option<crate::assistants::id::BindingId>
+    {
+        if self.machine.is_some() || !source_is_current(people, owner, project, caller) {
+            return None;
+        }
+        let (_, binding) = people.sole_holder_of(&caller.thread)?;
+        let past = self.assistant_session_row(&caller.agent, &caller.thread)?;
+        if past.archived || self.thread_marks(&caller.agent, &caller.thread, Some(past.at)).1
+            || !people.clear(owner, "", &past.cwd).is_ok_and(|clear| &clear.project == project)
+            || !crate::assistants::reopen::eligible(people, owner, binding) {
+            return None;
+        }
+        super::task_route::may_reconnect(&caller.thread, self.assistant_holder(&caller.thread, &caller.agent, cx),
+            self.single_local_session(&caller.thread, false, cx)).then(|| binding.id.clone())
     }
 
     pub(super) fn task_jump(&mut self, to: PaneId, window: &mut Window, cx: &mut Context<Self>) {
@@ -127,6 +157,7 @@ impl Workspace {
         let record = Scope { owner: task.owner.as_str(), project: task.project.as_str(), host: &task.host, account: &task.account };
         if self.machine.is_some() || !page.admits(record) || tie.agent != task.caller.agent || self.tabs.get(self.active)?.focused != pane
             || !self.panes.get(&pane)?.chat.as_ref()?.read(cx).space_is_up()
+            || self.delegate.stores.people.still(task).is_err()
             || crate::assistant_tasks::evidence::saved::identity(task)?.as_str() != stamp {
             return None;
         }
@@ -145,6 +176,10 @@ impl Workspace {
                     let _ = chat.update(cx, |chat, cx| chat.show_report(&report, cx));
                 }
                 return self.task_jump(to, window, cx);
+            }
+            if caller && let Some(binding) = self.closed_caller(&self.assistants.store.read(), &task.owner, &task.project, &task.caller, cx) {
+                self.open_bound_thread(&task.owner, &task.project, binding.as_str(), window, cx);
+                return;
             }
         }
         self.space_says(tr!("This Thread is unavailable. Reopen it and try again.").to_string(), cx);

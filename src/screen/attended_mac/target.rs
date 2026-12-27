@@ -1,4 +1,22 @@
-//! Geometry belongs to a particular look. Only the server number can identify a target.
+//! Window identity and the native control attributes bound to a look.
+use super::AxNode;
+
+/// The outline flattens whitespace and clips long names. Keep the two
+/// native attributes distinct even when their displayed labels coincide.
+pub(super) fn name(node: &AxNode) -> (&str, &str) {
+    (&node.title, &node.description)
+}
+
+/// Only the frame digest gets this state. Text edits and caret movement
+/// should not invalidate references, but a toggle or selection can reverse
+/// the effect of pressing the same control at the same path.
+pub(super) fn control_value(node: &AxNode) -> Option<&str> {
+    if !node.can_press || node.is_secure() || matches!(node.role.trim(), "AXTextField" | "AXTextArea" | "AXComboBox") {
+        return None;
+    }
+    node.value.as_deref()
+}
+
 pub(super) fn unique<T>(windows: &[T], id: u32, number: impl Fn(&T) -> u32) -> Option<&T> {
     let mut matching = windows.iter().filter(|window| number(window) == id);
     let first = matching.next()?;
@@ -22,6 +40,20 @@ pub(super) fn covers_interior([x, y, w, h]: [f64; 4], [left, top, width, height]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_nonsecret_action_contributes_its_value() {
+        let mut node = AxNode { role: "AXSwitch".into(), can_press: true, value: Some("1".into()), ..AxNode::default() };
+        assert_eq!(control_value(&node), node.value.as_deref());
+        node.subrole = Some(" AXSecureTextField ".into());
+        assert_eq!(control_value(&node), None);
+        node.subrole = None;
+        node.can_press = false;
+        assert_eq!(control_value(&node), None);
+        node.can_press = true;
+        node.role = "AXTextField".into();
+        assert_eq!(control_value(&node), None);
+    }
 
     #[test]
     fn narrow_cover_between_samples_and_touching_edges() {

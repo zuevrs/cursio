@@ -15,9 +15,11 @@
 
 use super::Fault;
 use super::book::Book;
+use super::claim::Advance;
+use super::door::{Barred, Launched};
 use super::landing::set_stage;
 use super::one_line;
-use super::record::{Cause, Receipt, Spent, Stage, State, TriggerId};
+use super::record::{Cause, Receipt, Spent, Stage, State, Trigger, TriggerId};
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::phase::{Outcome, Phase, Reason};
 use crate::assistant_tasks::record::{AskState, Operation};
@@ -129,6 +131,26 @@ fn changed(line: &Receipt, stage: Stage, why: String, task: Option<OperationId>,
 }
 
 impl Book {
+    // The claim reserves the fingerprint before dispatch. Only a definite failure
+    // to start can release it, in the same transaction that records the refusal.
+    pub(super) fn land_claim(&mut self, observed: &Trigger, advance: &Advance, n: u64, launched: &Launched, now: i64) -> Result<(), Fault> {
+        let id = &observed.id;
+        let release = matches!(launched, Launched::Refused(Barred::NotStarted(_)))
+            && matches!(advance, Advance::Baseline(_))
+            && self.receipt(id, n).is_some_and(|line| line.cause == Cause::Files && line.stage == Stage::Claimed);
+
+        self.landed(id, n, launched, now)?;
+        if release {
+            // A newer claim, an editor's scan or the failure guard can supersede this start.
+            let at = self.slot(id)?;
+            let live = &self.triggers[at];
+            if live.is_enabled() && live.revision == observed.revision && live.cursor.seq == n && self.is_handled(at, advance) {
+                self.trigger_mut(at).cursor.baseline = observed.cursor.baseline.clone();
+            }
+        }
+        Ok(())
+    }
+
     /// Writes what `update` says on its receipt, if the receipt is one that still follows its task (one that holds the trigger's place, or whose start could not be proven). A run that fails or times
     /// out counts toward the guard, in the same write. Says whether anything was written.
     pub fn apply(&mut self, update: &Update, now: i64) -> Result<bool, Fault> {

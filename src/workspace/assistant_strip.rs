@@ -336,6 +336,7 @@ impl Workspace {
             );
         // A stop of the Tab key, pressed by Return and Space as by a click: the rows of the assistants are reached and opened from the keyboard.
         let handle = self.assistants.stop_of(line.id.as_str(), cx);
+        let row = probe::named(row, move || format!("owner-{stem}"));
         let row = controls::key_stop(row, &handle, named.clone(), &theme);
         probe::named(row, move || named).into_any_element()
     }
@@ -691,7 +692,7 @@ impl Workspace {
         let open = self.assistants.branches.open.contains(&key);
         let icon = if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT };
         let name = format!("assistant-toggle-{}", branch_slug(line));
-        let original = format!("assistant-toggle-{}", probe::slug(&line.name, || key.clone()));
+        let stable = format!("assistant-toggle-{key}");
         let button = controls::small_button(SharedString::from(format!("assistant-toggle-{key}")), icon, self.theme)
             .on(Tone::Ground)
             .tip_said(if open { tr!("Show less") } else { tr!("Expand") }, None)
@@ -702,7 +703,7 @@ impl Workspace {
                 cx.notify();
             }));
         let toggle = div().flex_none().w(px(MORE)).flex().items_center().child(button);
-        let toggle = if line.twin { probe::named(toggle, move || original) } else { toggle };
+        let toggle = probe::named(toggle, move || stable);
         probe::named(toggle, move || name).into_any_element()
     }
 
@@ -853,6 +854,7 @@ impl Workspace {
             state.remember(line.id.as_str(), list);
             threads.sort_by_key(|item| list.display_rank(&item.key, item.pinned));
             let keys: Vec<_> = threads.iter().map(|item| item.key.as_str()).collect();
+            list.sync_pins(&keys[..threads.partition_point(|item| item.pinned)]);
             list.indices(&keys, open, all,
                 threads.iter().position(|item| item.selected),
                 threads.iter().position(|item| item.unread))
@@ -896,7 +898,7 @@ impl Workspace {
                         visible: item.visible, selected: item.selected, title: item.title.clone(),
                     }, cx);
                     // A split, pin or stale claim still has its original project controls.
-                    if tab.is_none() && !(item.visible && matches!(&item.action, Action::Thread(..))
+                    if tab.is_none() && !(item.visible
                         && self.tab_of_pane(pane).is_some_and(|place| self.tabs[place].pinned))
                     {
                         continue;
@@ -919,7 +921,7 @@ impl Workspace {
             };
             let parent = line.id.clone();
             let handle = self.assistants.stop_of(&key, cx);
-            let stop = div().id(SharedString::from(key)).w_full().flex_none()
+            let stop = div().id(SharedString::from(key.clone())).w_full().flex_none()
                 .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                     if event.keystroke.key == "left" {
                         cx.stop_propagation();
@@ -927,6 +929,7 @@ impl Workspace {
                         window.focus(&handle, cx);
                     }
                 }));
+            let stop = probe::named(stop, move || key);
             let stop = if let Action::Thread(_, binding) = &item.action {
                 self.thread_controls(stop, line, binding, &item.title, cx)
             } else { stop };

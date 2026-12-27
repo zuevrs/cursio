@@ -345,16 +345,16 @@ impl ChatView {
         self.evidence.proof = None;
     }
 
-    pub(crate) fn finish_proof(&mut self, request: u64, key: String, stamp: Option<String>, title: String, lines: Vec<String>,
+    pub(crate) fn finish_proof(&mut self, request: u64, key: String, stamp: Option<String>, title: String, lines: Vec<String>, files: bool,
         allowed: Rc<dyn Fn(&App) -> bool>, review: Option<(bool, super::evidence::ReviewAction)>, cx: &mut Context<Self>) {
         if self.evidence.request == request && self.space_is_up() {
-            self.evidence.proof = Some(super::evidence::SavedPage { key, stamp, title, lines, allowed, review });
+            self.evidence.proof = Some(super::evidence::SavedPage { key, stamp, title, lines, files, allowed, review });
             cx.notify();
         }
     }
 
     fn result_page(&self, space: &Space, cx: &mut Context<Self>) -> Option<Vec<AnyElement>> {
-        let super::evidence::SavedPage { key, stamp, title, lines, allowed, review } = self.evidence.proof.as_ref()?;
+        let super::evidence::SavedPage { key, stamp, title, lines, files, allowed, review } = self.evidence.proof.as_ref()?;
         if !space.tasks.iter().chain(&space.older_tasks).any(|task| task.key == *key) || !allowed(cx) {
             return None;
         }
@@ -384,11 +384,20 @@ impl ChatView {
             .child(div().text_size(px(PART)).font_weight(crate::theme::medium()).child(title.clone()));
         let mut rows = vec![head.into_any_element()];
         if let Some(stamp) = stamp {
+            if *files {
+                let files = Go::TaskFiles { key: key.clone(), stamp: stamp.clone() };
+                rows.push(self.page_line("assistant-proof-files".to_string(), None, tr!("Task files").to_string(), None, Some(files), cx));
+            }
             let thread = |source| Go::TaskThread { key: key.clone(), stamp: stamp.clone(), source };
             rows.push(self.page_line("assistant-proof-source".to_string(), None, tr!("Source Thread").to_string(), None,
                 Some(thread(true)), cx));
             rows.push(self.page_line("assistant-proof-thread".to_string(), None, tr!("Result Thread").to_string(), None,
                 Some(thread(false)), cx));
+        }
+        if let Some(task) = space.tasks.iter().chain(&space.older_tasks).find(|task| task.key == *key) {
+            let detail = history::dated_status(task, space);
+            rows.push(self.page_line("assistant-proof-status".into(), None, task.title.clone(),
+                Some((detail, colour(task.ink(), theme))), None, cx));
         }
         let mut details = div().w_full().flex().flex_col().gap(px(S2));
         for (index, line) in lines.iter().enumerate() {
@@ -535,7 +544,7 @@ impl ChatView {
     fn task_line(&self, name: String, task: &Task, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let mark = stand_mark(task.stand, &task.key, theme);
-        self.page_line(name, Some(mark), task.title.clone(), Some((task.stand.words().to_string(), colour(task.ink(), theme))), Some(Self::task_press(task, space)), cx)
+        self.page_line(name, Some(mark), history::summary(task, space), Some((history::status(task, space).to_owned(), colour(task.ink(), theme))), Some(Self::task_press(task, space)), cx)
     }
 
     /// A decision, as a line: the pin, and what it says. Where it was only put forward it says so, in the colour of what asks.
@@ -601,6 +610,11 @@ impl ChatView {
         let current = space.chats.iter().position(|chat| chat.here);
         let label = current.map(|at| overview::subject(&space.chats[at], &space.tasks, tr!("Thread"))).filter(|title| !title.is_empty() && *title != tr!("Thread"))
             .map(str::to_owned).unwrap_or_else(|| tr_f!("Talk to {name}", name = space.name));
+        let terminal = self.terminal.read(cx);
+        let (question, status) = overview::thread_summary(
+            terminal.chat(), terminal.lost || terminal.exited.is_some(), self.login_pending(cx), self.said_since_seen(cx) > 0,
+        );
+        let label = question.unwrap_or(label);
         let thread = div()
             .id("assistant-space-open-thread")
             .tab_index(0)
@@ -618,15 +632,7 @@ impl ChatView {
             .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised)))
             .child(glyph(assets::CHAT, crate::controls::ICON_SMALL, theme.text))
             .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(label)))
-            .child(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child({
-                let terminal = self.terminal.read(cx);
-                let status = overview::thread_status(terminal.chat(), terminal.lost || terminal.exited.is_some());
-                if self.login_pending(cx) && status != overview::ThreadState::Offline {
-                    overview::ThreadState::SignIn.label()
-                } else {
-                    status.label()
-                }
-            }))
+            .child(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(status)))
             .child(glyph(assets::ARROW_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
             .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -841,13 +847,17 @@ impl ChatView {
             0 | 1 => tr!("Review").to_string(),
             _ => format!("{} · {reviews}", tr!("Review")),
         };
-        let result = overview::latest_result(&space.tasks);
+        let result = overview::latest_result(&space.tasks, &space.older_tasks);
+        let run = overview::latest_run(space);
+        let mut run_row = run.map(|event| self.event_line("assistant-space-latest-run".into(), event, cx));
         let mut result_row = result.map(|task| {
             let mark = stand_mark(task.stand, &task.key, theme);
-            let detail = (task.at > 0).then(|| (when(task.at), dim(theme)));
-            let row = self.page_line("assistant-space-result".into(), Some(mark), task.title.clone(), detail, Some(Self::task_press(task, space)), cx);
+            let detail = history::dated_status(task, space);
+            let row = self.page_line("assistant-space-result".into(), Some(mark), history::summary(task, space),
+                Some((detail, colour(task.ink(), theme))), Some(Self::task_press(task, space)), cx);
+            let row = self.with_task_report(row, task, space, "assistant-space-result-report".into(), cx);
             div().w_full().flex().flex_col().gap(px(S2))
-                .child(part_title(theme, tr!("Latest completed task")))
+                .child(part_title(theme, tr!("Latest task outcome")))
                 .child(row).into_any_element()
         });
         if let Some(note) = decision {
@@ -859,6 +869,10 @@ impl ChatView {
             let mark = glyph(assets::RELOAD, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
             sections.push(self.action_line("assistant-space-upkeep".into(), Some(mark), text.clone(),
                 Some((tr!("Review memory").to_string(), theme.warn)), Some(Act::ReviewMemory), cx));
+        }
+        let run_first = run.is_some_and(|event| result.is_none_or(|task| event.at >= task.at));
+        if !pending && run_first {
+            sections.extend(run_row.take());
         }
         if !pending {
             sections.extend(result_row.take());
@@ -898,7 +912,8 @@ impl ChatView {
                     let mark = stand_mark(item.stand, &item.key, theme);
                     self.page_line(name, Some(mark), item.title.clone(), Some((review(), theme.warn)), Some(Go::Decisions), cx)
                 } else {
-                    self.task_line(name, item, space, cx)
+                    let row = self.task_line(name, item, space, cx);
+                    self.with_task_report(row, item, space, format!("assistant-space-today-report-{at}"), cx)
                 }
             }).collect();
             let today = div()
@@ -907,14 +922,18 @@ impl ChatView {
                 .flex_col()
                 .gap(px(8.0))
                 .child(head)
-                .when(!recent && !pending && result.is_none(), |column| column.child(named(
+                .when(!recent && !pending && result.is_none() && run.is_none(), |column| column.child(named(
                     div().w_full().px(px(S2)).text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(space.today.line.clone())),
                     || "assistant-space-today-line".to_string(),
                 )))
                 .child(lines(theme, today_rows));
             sections.push(today.into_any_element());
         }
+        if run_first {
+            sections.extend(run_row.take());
+        }
         sections.extend(result_row);
+        sections.extend(run_row);
         sections.extend(threads);
         if space.tasks.is_empty() {
             let assign = widgets::button("assistant-space-assign", tr!("Draft a task"), widgets::Kind::Secondary, theme)

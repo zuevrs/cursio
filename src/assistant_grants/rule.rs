@@ -5,7 +5,8 @@
 //! changed afterwards, the yes and the rule were not given to what it is now, and they end: a role that was rewritten, another agent, another Computer, a project that was added or taken away, a
 //! tie that was replaced or closed. Nothing here takes anything back by itself: it says whether what was given still holds, and whoever asks takes it back and says why.
 
-use super::record::{Rule, Why};
+use super::book::Book;
+use super::record::{By, Grant, Rule, RuleState, State, Why};
 use crate::assistants::agent::Part;
 use crate::assistants::binding::Identity;
 use crate::assistants::id::{AssistantId, ProjectId};
@@ -30,6 +31,10 @@ pub fn standing_of(one: &Assistant) -> String {
     if !one.conversation_rules.is_empty() {
         who.push('\0');
         who.push_str(&one.conversation_rules);
+    }
+    // A restore keeps the profile and bindings, but starts a new approval history.
+    if let Some(revision) = one.restored_revision {
+        who.push_str(&format!("\0restored:{revision}"));
     }
     let mut allowed: Vec<&str> = one.allowed.iter().map(|allowed| allowed.project.as_str()).collect();
     allowed.sort_unstable();
@@ -66,6 +71,9 @@ pub fn held<'a>(people: &'a Snapshot, owner: &AssistantId, project: &ProjectId, 
 /// Where the allowance is not newer this is `held`.
 pub fn held_since<'a>(people: &'a Snapshot, owner: &AssistantId, project: &ProjectId, standing: &str, made: u64) -> Result<&'a Assistant, Why> {
     let one = held(people, owner, project, standing)?;
+    if !crate::assistant_availability::current(owner.as_str(), made) {
+        return Err(Why::Owner);
+    }
     if one.allowed.iter().any(|allowed| &allowed.project == project && made < allowed.since) {
         return Err(Why::Project);
     }
@@ -88,4 +96,24 @@ pub fn health(people: &Snapshot, rule: &Rule) -> Result<(), Why> {
     let who = Identity { host: rule.host.clone(), agent: one.seat_for(Part::Works).agent.clone(), account: rule.account.clone() };
     let tied = one.bindings.iter().find(|have| have.id == rule.binding).is_some_and(|have| have.part == Part::Works && have.holds_for(&who, &rule.project).is_ok());
     if tied { Ok(()) } else { Err(Why::Binding) }
+}
+
+/// Spending the last use stops new offers. Only the handoffs already charged
+/// to the rule may still start, while its time and binding hold.
+pub(super) fn reserved(book: &Book, people: &Snapshot, grant: &Grant, now: u64) -> Result<(), Why> {
+    let rule = match &grant.by {
+        Some(By::Rule { rule }) => rule,
+        Some(By::Person) => return Ok(()),
+        None if matches!(grant.state, State::Offered) => return Ok(()),
+        None => return Err(Why::Rule),
+    };
+    let issuer = book.rule(rule).ok_or(Why::Rule)?;
+    if now < issuer.made || issuer.until <= now
+        || !matches!(issuer.state, RuleState::Active | RuleState::Spent { .. })
+        || issuer.used == 0 || issuer.used > issuer.uses
+        || Book::within_scope(issuer, grant).is_err()
+    {
+        return Err(Why::Rule);
+    }
+    health(people, issuer).map_err(|_| Why::Rule)
 }

@@ -11,11 +11,12 @@ pub(crate) struct Previous<T> {
     pub(super) id: T,
     pub(super) revision: u64,
     pub(super) values: Original,
+    pub(super) committed: Original,
 }
 
 impl<T: Eq> Previous<T> {
-    pub(super) fn available(&self, id: &T, revision: u64) -> bool {
-        self.id == *id && self.revision == revision
+    pub(super) fn available(&self, id: &T, revision: u64, current: &Original) -> bool {
+        self.id == *id && self.revision == revision && self.committed == *current
     }
 }
 
@@ -44,6 +45,17 @@ impl Original {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_requires_the_committed_fields_even_after_a_file_restore() {
+        let saved = Original { name: "K".into(), role: "Reader".into(), rules: String::new() };
+        let manual = Original { rules: "Use metric units".into(), ..saved.clone() };
+        let previous = Previous { id: 8, revision: 3, values: manual.clone(), committed: saved.clone() };
+        assert!(previous.available(&8, 3, &saved));
+        assert!(!previous.available(&8, 3, &manual));
+        assert!(!previous.available(&9, 3, &saved));
+        assert!(!previous.available(&8, 4, &saved));
+    }
 
     #[test]
     fn a_previous_review_cannot_authorize_another_profile_revision_or_draft() {

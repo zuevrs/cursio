@@ -22,6 +22,7 @@ pub(super) struct Seek {
     exact: Option<(u64, usize)>,
     /// The person's N-th message (from 1) that a link named, waiting in the same way for the Thread to have all its messages (`show_message`).
     message: Option<usize>,
+    decision: Option<crate::workspace::assistant_proposal::Destination>,
     /// How many times a hand had moved the list when that message was asked for: a reader who takes the list in his hand while the Thread is still being read keeps it, and the jump that comes late is let go of (`hit_seek`).
     hand: u32,
     /// The item that is lit, and the first word that was looked for (the part of a long answer that holds it is the part that is lit).
@@ -101,6 +102,7 @@ impl ChatView {
     fn show_exact_hit_of(&mut self, words: Words, nth: usize, exact: Option<(u64, usize)>, cx: &mut Context<Self>) {
         self.seek.word = words.list().first().map(|word| word.to_string()).unwrap_or_default();
         self.seek.nth = 0;
+        self.seek.decision = None;
         self.seek.wanted = Some((words, nth));
         self.seek.exact = exact;
         self.seek.message = None;
@@ -114,6 +116,7 @@ impl ChatView {
         self.seek.word.clear();
         self.seek.nth = 0;
         self.seek.wanted = None;
+        self.seek.decision = None;
         self.seek.message = Some(number);
         self.seek.hand = self.list.read(cx).hand().0;
         self.seek.lit = None;
@@ -140,16 +143,26 @@ impl ChatView {
         self.seek.nth = 0;
         self.seek.wanted = None;
         self.seek.message = None;
+        self.seek.decision = None;
         self.seek.passage = Some((anchor, name));
         self.seek.lit = None;
         self.seek.hold = None;
         self.hit_seek(cx);
     }
 
+    pub(crate) fn show_decision(&mut self, target: crate::workspace::assistant_proposal::Destination, cx: &mut Context<Self>) {
+        self.seek = Seek {
+            decision: Some(target),
+            hand: self.list.read(cx).hand().0,
+            ..Seek::default()
+        };
+        self.hit_seek(cx);
+    }
+
     /// What the Thread does for a hit that it waits to show: nothing while the session is asked for or could not be had, and when its
     /// messages are there the list goes to the message and the message is lit.
     pub(super) fn hit_seek(&mut self, cx: &mut Context<Self>) {
-        if (self.seek.wanted.is_none() && self.seek.message.is_none() && self.seek.passage.is_none()) || self.states.read(cx).hides_the_list(cx) {
+        if (self.seek.wanted.is_none() && self.seek.message.is_none() && self.seek.passage.is_none() && self.seek.decision.is_none()) || self.states.read(cx).hides_the_list(cx) {
             return;
         }
         // The rows of a preview (`ChatLog::preview`) are the last of the conversation, not all of it, and the count of the messages that come
@@ -161,7 +174,20 @@ impl ChatView {
         if self.seek.message.is_some() && self.list.read(cx).hand().0 != self.seek.hand {
             self.seek.message = None;
         }
-        let ix = if let Some((anchor, name)) = self.seek.passage.take() {
+        let ix = if let Some(target) = self.seek.decision.take() {
+            if self.list.read(cx).hand().0 != self.seek.hand {
+                return;
+            }
+            let Some(log) = self.terminal.read(cx).chat() else {
+                self.seek.decision = Some(target);
+                return;
+            };
+            let Some(item) = target.item(log) else {
+                self.terminal.update(cx, |terminal, cx| terminal.note(&tr!("The original reply is unavailable. Reopen Decisions and try again."), cx));
+                return;
+            };
+            Some(item)
+        } else if let Some((anchor, name)) = self.seek.passage.take() {
             let Some(log) = self.terminal.read(cx).chat() else {
                 self.seek.passage = Some((anchor, name));
                 return;

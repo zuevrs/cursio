@@ -30,7 +30,28 @@ fn origin_of(one: &Decision) -> String {
     facts.join(" · ")
 }
 
-fn facts_of(row: &Candidate, now: u64) -> String {
+fn comparison<'a>(card: &'a Review, key: &str) -> Option<&'a Candidate> {
+    card.rows.get(*card.positions.get(key)?)
+}
+
+fn location(card: &Review, one: &Decision) -> String {
+    let source = origin_of(one);
+    match &card.topics {
+        None => format!("{} · {source}", tr!("Topic unavailable")),
+        Some(groups) => {
+            let topic = groups.get(one.id.as_str()).map(String::as_str).unwrap_or(tr!("Ungrouped"));
+            format!("{topic} · {source}")
+        }
+    }
+}
+
+pub(super) fn reason(row: &Candidate) -> &'static str {
+    if row.peer.is_none() { return tr!("Age limit reached") }
+    if row.similar { tr!("Possible conflict") } else { tr!("Repeated wording") }
+}
+
+fn facts_of(row: &Candidate, card: &Review) -> String {
+    let now = card.now;
     let one = &row.note;
     let mut facts = vec![
         crate::elapsed::ago(now.saturating_sub(one.changed.max(one.made)))
@@ -41,11 +62,11 @@ fn facts_of(row: &Candidate, now: u64) -> String {
         let days = now.saturating_sub(one.changed.max(one.made)) / age::DAY;
         facts.push(tr_f!("Unchanged for {days} full days", days = days));
     }
-    if row.peer.is_some() { facts.push(tr!("Repeated wording").to_string()); }
+    if row.peer.is_some() { facts.push(reason(row).to_string()); }
     if row.on_overview { facts.push(tr!("On overview").to_string()); }
     if pinned(one) { facts.push(tr!("Pinned").to_string()); }
     if one.required { facts.push(tr!("Required").to_string()); }
-    facts.push(origin_of(one));
+    facts.push(location(card, one));
     facts.join(" · ")
 }
 
@@ -83,7 +104,7 @@ impl Workspace {
         } else if let Some(Action::Restore(i)) = card.asking {
             let one = card.retired.get(i)?;
             body.push(Self::notes_line(tr!("Restore this decision for future work in its original scope?").to_string(), theme.text));
-            body.push(Self::notes_line(origin_of(one), theme.text_dim));
+            body.push(Self::notes_line(location(card, one), theme.text_dim));
             body.push(decision_text(one));
             foot.push(button("back", tr!("Back"), false, Action::Back));
             foot.push(button("confirm-restore", tr!("Restore"), true, Action::Restore(i)));
@@ -103,14 +124,14 @@ impl Workspace {
                 if card.batch.retiring {
                     body.push(Self::notes_line(tr!("Retire").to_string(), theme.text));
                 }
-                body.push(Self::notes_line(facts_of(row, card.now), theme.text_dim));
+                body.push(Self::notes_line(facts_of(row, card), theme.text_dim));
                 body.push(probe::named(div().flex_none().child(decision_text(&row.note)),
                     move || format!("assistant-review-preview-{i}")).into_any_element());
                 if let Some((key, _)) = &row.peer {
-                    if let Some(copy) = card.rows.iter().find(|other| receipt(&other.note) == *key) {
-                        let heading = if card.batch.retiring { tr!("Stays active") } else { tr!("Repeated wording") };
+                    if let Some(copy) = comparison(card, key) {
+                        let heading = if card.batch.retiring { tr!("Stays active") } else { reason(row) };
                         body.push(Self::notes_line(heading.to_string(), theme.text));
-                        body.push(Self::notes_line(facts_of(copy, card.now), theme.text_dim));
+                        body.push(Self::notes_line(facts_of(copy, card), theme.text_dim));
                         body.push(decision_text(&copy.note));
                     }
                 }
@@ -128,11 +149,14 @@ impl Workspace {
             }
         } else if let Some(i) = card.selected {
             let one = &card.rows[i].note;
-            body.push(Self::notes_line(facts_of(&card.rows[i], card.now), theme.text_dim));
+            body.push(Self::notes_line(facts_of(&card.rows[i], card), theme.text_dim));
             body.push(div().flex().flex_col().flex_none().min_w_0().text_color(theme.text)
                 .children(one.text.lines().map(|line| div().child(SharedString::from(line.to_string())))).into_any_element());
-            if let Some((_, text)) = &card.rows[i].peer {
-                body.push(Self::notes_line(tr_f!("Matches {text}", text = text), theme.text_dim));
+            if let Some((key, _)) = &card.rows[i].peer
+                && let Some(copy) = comparison(card, key)
+            {
+                body.push(Self::notes_line(facts_of(copy, card), theme.text_dim));
+                body.push(decision_text(&copy.note));
             }
             if matches!(card.asking, Some(Action::Keep)) {
                 body.push(Self::notes_line(tr!("Keep marks this version as reviewed until it changes.").to_string(), theme.text_dim));
@@ -167,8 +191,7 @@ impl Workspace {
             for (i, candidate) in card.rows.iter().enumerate().filter(|(_, row)| row.due || card.all) {
                 let one = &candidate.note;
                 let heading = if !candidate.due { tr!("Other decisions") }
-                    else if candidate.peer.is_some() { tr!("Repeated wording") }
-                    else { tr!("Age limit reached") };
+                    else { reason(candidate) };
                 if group != Some(heading) {
                     let title = if candidate.due && candidate.peer.is_none() {
                         tr_f!("Review after {days} full days", days = threshold)
@@ -185,17 +208,20 @@ impl Workspace {
                     actions = actions.child(button(&format!("check-{i}"), label, checked, Action::Check(i)));
                 }
                 let mut row = div().flex().flex_col().flex_none().gap(px(design::XS)).p(px(design::SM)).bg(design::wash(&theme))
-                    .child(Self::notes_line(facts_of(candidate, card.now), theme.text_dim))
+                    .child(Self::notes_line(facts_of(candidate, card), theme.text_dim))
                     .child(div().truncate().child(SharedString::from(one.text.clone())));
-                if let Some((_, text)) = &candidate.peer {
-                    row = row.child(Self::notes_line(tr_f!("Matches {text}", text = text), theme.text_dim));
+                if let Some((key, text)) = &candidate.peer {
+                    if let Some(copy) = comparison(card, key) {
+                        row = row.child(Self::notes_line(location(card, &copy.note), theme.text_dim));
+                    }
+                    row = row.child(Self::notes_line(text.clone(), theme.text_dim));
                 }
                 body.push(row.child(actions.child(button(&format!("open-{i}"), tr!("Review"), false, Action::Open(i)))).into_any_element());
             }
             if !card.retired.is_empty() {
                 body.push(Self::notes_line(tr!("Retired decisions").to_string(), theme.text));
                 for (i, one) in card.retired.iter().enumerate() {
-                    body.push(Self::notes_line(origin_of(one), theme.text_dim));
+                    body.push(Self::notes_line(location(card, one), theme.text_dim));
                     body.push(decision_text(one));
                     body.push(button(&format!("restore-{i}"), tr!("Restore"), false, Action::AskRestore(i)));
                 }

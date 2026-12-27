@@ -4,9 +4,9 @@
 //! after a reply that are nearly all of its words in the same order are the room giving it back, and no one's answer. It is meant to be hard to
 //! trip: a person who answers a question by saying a few of its words ("run the tests") is not an echo, and only long, nearly whole copies are.
 //!
-//! It is the last guard and not a way of cutting in. A comparison of words can drop a phrase that was heard back, after the voice was already
-//! in the recognizer; it cannot keep the voice out of the microphone, and a person who speaks over a voice that leaks gets neither. What lets a
-//! person speak over the voice is a sound path that keeps the voice out (`barge`), and this check is not counted in it.
+//! On a processed watch, compare each current hypothesis against the same reply before handing the
+//! microphone over. The final transcript is checked again after adoption. Neither check establishes
+//! that the microphone has echo cancellation. That comes from the capture itself.
 //!
 //! The sentence that the person asked to hear the voice by is the other thing that a room gives back, and it is short: three or four words in most
 //! languages, where a reply's comparison needs six. `is_sentence_echo` is for that one sentence alone. It is not a way of telling short echoes of
@@ -36,6 +36,9 @@ pub fn is_echo(heard: &str, spoken: &str) -> bool {
     if spoken.len() < LEAST_RUN {
         return false;
     }
+    if replayed(&heard, &spoken) {
+        return true;
+    }
     // Recognition may omit a short word every few syllables. Require an
     // ordered copy within a tight span. A novel word (especially a negation)
     // must not be dismissed on this evidence.
@@ -50,7 +53,8 @@ pub fn is_echo(heard: &str, spoken: &str) -> bool {
             }
         }
     }
-    copied(&heard, &spoken, LEAST_RUN) * 100 >= heard.len() * 85
+    // Coverage alone can hide a short answer attached to a long copy.
+    !independent_content(&heard, &spoken) && copied(&heard, &spoken, LEAST_RUN) * 100 >= heard.len() * 85
 }
 
 /// Whether `heard` is, nearly all of it, a copy of `sentence`, the one that the person asked to hear the voice by. What it takes is a run of the sentence's own words in their order, of
@@ -91,25 +95,106 @@ fn copied(heard: &[String], spoken: &[String], run: usize) -> usize {
 
 /// An exact contiguous run in a watch transcript may be only part of playback.
 pub(super) fn fragment(text: &str, reply: &str) -> bool {
-    let heard = words(text);
-    !heard.is_empty() && words(reply).windows(heard.len()).any(|run| run == heard)
+    fragment_of(&words(text), &words(reply))
 }
 
-/// Longer transcripts need two novel words to tolerate a recognition substitution.
-pub(super) fn independent(heard: &str, spoken: &str) -> bool {
-    if is_echo(heard, spoken) {
-        return false;
+/// Cumulative recognition can begin with a clean copy of playback. Keep
+/// only the last such hypothesis, scoped to this microphone. Never guess a
+/// boundary inside a fresh utterance just because it quotes the assistant.
+pub(super) struct Playback {
+    reply: Vec<String>,
+    observed: Vec<String>,
+}
+
+impl Playback {
+    pub(super) fn new(reply: &str) -> Self {
+        Self { reply: words(reply), observed: Vec::new() }
     }
+
+    pub(super) fn revise(&mut self, text: &mut String) {
+        use unicode_segmentation::UnicodeSegmentation;
+        let current = words(text);
+        if fragment_of(&current, &self.reply) {
+            self.observed = current;
+            return;
+        }
+        if self.observed.is_empty() || !current.starts_with(&self.observed) {
+            self.observed.clear();
+            return;
+        }
+        if !independent_content(&current, &self.reply) {
+            return;
+        }
+        // Keep punctuation belonging to the answer, including a leading
+        // sign. A revised final can change the spacing or case of the copy.
+        let mut tokens = text.unicode_word_indices();
+        let Some((at, word)) = tokens.nth(self.observed.len() - 1) else { return };
+        let end = at + word.len();
+        let Some((next, _)) = tokens.next() else { return };
+        let start = text[end..next].find(char::is_whitespace).map_or(next, |space| {
+            text.len() - text[end + space..].trim_start().len()
+        });
+        text.drain(..start);
+    }
+}
+
+/// A duplex hypothesis is cumulative. A fragment of playback, including
+/// one with omissions, cannot cut the voice just because its level changes.
+pub(super) fn independent(heard: &str, spoken: &str) -> bool {
     let heard = words(heard);
     let spoken = words(spoken);
-    // A duplicated substitution is still one recognition error.
-    let mut novel = heard.iter().filter(|word| !spoken.contains(word));
-    let Some(first) = novel.next() else { return false };
-    heard.len() <= 2 || novel.any(|word| word != first)
+    independent_content(&heard, &spoken)
+}
+
+fn independent_content(heard: &[String], spoken: &[String]) -> bool {
+    if heard.is_empty() || fragment_of(heard, spoken) || replayed(heard, spoken) {
+        return false;
+    }
+    // Tolerate a single substitution (including a stutter). A second
+    // different word, or a change of order, is independent evidence.
+    let mut playback = spoken.iter();
+    let mut novel = None;
+    let mut previous = None;
+    for (at, word) in heard.iter().enumerate() {
+        if previous == Some(word) {
+            continue;
+        }
+        previous = Some(word);
+        if spoken.contains(word) {
+            if !playback.any(|other| other == word) {
+                return true;
+            }
+        } else if novel.is_some_and(|(_, first)| word != first) {
+            return true;
+        } else {
+            novel = Some((at, word));
+        }
+    }
+    let Some((at, _)) = novel else { return false };
+    if heard.len() <= 2 {
+        return true;
+    }
+    // A replacement loses a playback word. An insertion leaves the
+    // original sequence intact on either side of the new word.
+    let (left, insertion) = heard.split_at(at);
+    let repeated = insertion.iter().take_while(|word| *word == &heard[at]).count();
+    let right = &insertion[repeated..];
+    let copied = left.len() + right.len();
+    copied == 0 || spoken.windows(copied).any(|run| run.starts_with(left) && run.ends_with(right))
+}
+
+/// A recognizer can restart the playback prefix in the same hypothesis.
+fn replayed(heard: &[String], spoken: &[String]) -> bool {
+    !spoken.is_empty() && heard.len() > spoken.len() && heard.chunks(spoken.len()).all(|part| spoken.starts_with(part))
+}
+
+fn fragment_of(heard: &[String], spoken: &[String]) -> bool {
+    !heard.is_empty() && spoken.windows(heard.len()).any(|run| run == heard)
 }
 
 fn words(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_lowercase).collect()
+    use unicode_segmentation::UnicodeSegmentation;
+    text.unicode_words().map(str::to_lowercase).collect()
 }
 
 #[cfg(test)]
@@ -198,8 +283,67 @@ mod tests {
 }
 
 #[cfg(test)]
+mod duplex_tests;
+
+#[cfg(test)]
 mod interruptions {
     use super::*;
+
+    #[test]
+    fn playback_restarting_in_one_hypothesis_is_not_a_reordered_answer() {
+        let reply = "Un sentier traverse la forêt";
+        let repeat = format!("{reply} {reply}");
+        assert!(!independent(&repeat, reply));
+        assert!(is_echo(&repeat, reply));
+        assert!(!independent(&format!("{reply} un sentier"), reply));
+        assert!(independent(&format!("{reply} un sentier différent"), reply));
+    }
+
+    #[test]
+    fn only_a_previously_observed_copy_is_removed_from_cumulative_results() {
+        let reply = "The northern path climbs beyond the ridge";
+        let mut playback = Playback::new(reply);
+        let mut quote = "the northern path climbs more steeply".to_owned();
+        playback.revise(&mut quote);
+        assert!(quote.starts_with("the northern"));
+        playback.revise(&mut "the northern path climbs".to_owned());
+        let mut continued = "The northern path climbs. -7 degrés".to_owned();
+        playback.revise(&mut continued);
+        assert_eq!(continued, "-7 degrés");
+        let mut revised = "La pente est douce".to_owned();
+        playback.revise(&mut revised);
+        assert_eq!(revised, "La pente est douce");
+        let mut fresh = Playback::new(reply);
+        let mut new_quote = format!("{reply} demain");
+        fresh.revise(&mut new_quote);
+        assert_eq!(new_quote, format!("{reply} demain"));
+    }
+
+    #[test]
+    fn mixed_speech_survives_a_long_copy_and_a_single_word_extension() {
+        let reply = "Los planos del puente ya están sobre la mesa";
+        for heard in [format!("{reply} mañana"), format!("Pourquoi {reply}"), format!("{reply} где чертежи")] {
+            assert!(independent(&heard, reply), "{heard}");
+            assert!(!is_echo(&heard, reply));
+        }
+        assert!(!independent("planos del ya están sobre la mesa", reply));
+        assert!(!independent("los planos del túnel ya están sobre la mesa", reply));
+        assert!(independent("la mesa sobre el puente", reply));
+        assert!(independent("otra otra otra", reply));
+        assert!(independent(&format!("{reply} otra otra"), reply));
+        assert!(!independent("mesa mesa mesa", reply));
+    }
+
+    #[test]
+    fn segmentation_changes_and_combining_marks_are_not_new_speech() {
+        let reply = "本日の予定を確認しました";
+        assert!(!independent("予定を確認", reply));
+        assert!(!independent("本日の 予定を 確認しました", reply));
+        assert!(fragment("確認しました。", reply));
+        assert!(independent("明日に変更", reply));
+        assert!(independent("कल", "कम"));
+        assert!(!independent("किताब", "किताब"));
+    }
 
     #[test]
     fn playback_with_dropped_syllables_does_not_trigger_a_new_turn() {

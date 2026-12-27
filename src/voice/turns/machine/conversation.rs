@@ -167,6 +167,7 @@ impl Machine {
             if !matches!(self.phase, Phase::Idle | Phase::Waiting) && !self.quietly_listening(now) { return }
             let Some(ok) = self.audio.pending.as_mut().and_then(|q| q.ready()) else { return };
             let Some(q) = self.audio.pending.take() else { return };
+            if q.cut() { return }
             self.take_floor(now, fx);
             if ok {
                 self.say(String::new(), Saying::Announce, now, fx);

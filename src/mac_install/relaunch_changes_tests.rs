@@ -34,6 +34,8 @@ enum Change {
     FolderLocked,
     ProgramReplaced,
     BackupMoved,
+    AsideOccupied,
+    ResourcesReplaced,
     LaterAttempt,
 }
 
@@ -95,6 +97,11 @@ impl World {
                 "mkdir -p {} && mv {app} {moved} && mkdir -p {app}/Contents && printf newer > {app}/Contents/who",
                 sq(self.moved.parent().unwrap())
             ),
+            Change::AsideOccupied => format!("mkdir -p {} && printf other > {}/owner", sq(&self.aside), sq(&self.aside)),
+            Change::ResourcesReplaced => {
+                let seal = sq(&self.app.join("Contents/_CodeSignature/CodeResources"));
+                format!("mv {seal} {seal}.original && cp {seal}.original {seal}")
+            }
             Change::LaterAttempt => format!("printf later > {}", sq(&pending_file(&self.root))),
             Change::ProgramReplaced => {
                 let program = sq(&self.app.join("Contents/MacOS/cursio"));
@@ -247,4 +254,31 @@ fn replacing_the_executable_inside_the_same_bundle_cancels_rollback() {
     assert_eq!(world.run(Change::ProgramReplaced), "0");
     world.left_alone("new", "gone");
     assert_eq!(std::fs::read(world.app.join("Contents/MacOS/cursio")).unwrap(), b"later");
+}
+
+#[test]
+fn an_occupied_stage_does_not_block_recovery_or_take_the_other_copy() {
+    let world = world("mac-relaunch-busy-slot");
+    let held = super::held_of(&world.root, VERSION).unwrap().join(world.app.file_name().unwrap());
+    std::fs::create_dir_all(&held).unwrap();
+    assert_eq!(world.run(Change::AsideOccupied), "0");
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(std::fs::read(world.aside.join("owner")).unwrap(), b"other");
+    assert!(super::relaunch::note_for(&world.root, || Some(world.app.clone())).is_some());
+    assert!(world.previous.is_dir());
+    assert!(!held.exists());
+    assert!(super::prepare_sweep(&world.root).is_ok());
+    assert_eq!(world.opens(), 2);
+    assert!(!pending_file(&world.root).exists());
+}
+
+#[test]
+fn replacing_the_manifest_during_launch_revokes_the_helpers_authority_to_move_the_copy() {
+    let world = world("mac-relaunch-resource-change");
+    let seal = world.app.join("Contents/_CodeSignature/CodeResources");
+    std::fs::create_dir_all(seal.parent().unwrap()).unwrap();
+    std::fs::write(&seal, b"sealed resources").unwrap();
+    assert_eq!(world.run(Change::ResourcesReplaced), "0");
+    world.left_alone("new", "gone");
+    assert_eq!(std::fs::read(seal).unwrap(), b"sealed resources");
 }

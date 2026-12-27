@@ -72,6 +72,9 @@ mod refs_tests;
 #[cfg(test)]
 mod rig;
 #[cfg(test)]
+#[path = "assistant_tasks/recover/grant_tests.rs"]
+mod grant_restart_tests;
+#[cfg(test)]
 mod rules_tests;
 #[cfg(test)]
 mod scope_tests;

@@ -190,3 +190,34 @@ fn a_second_press_while_the_first_end_waits_leaves_a_program_that_a_thread_runs_
     assert_eq!(follows(cx, &scene).iter().map(|follow| follow.1).collect::<Vec<_>>(), [second_pane]);
     assert_eq!(kept(cx, &scene), ["2.1.3"]);
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn reopening_uses_the_named_copy_and_a_failed_read_can_be_retried(cx: &mut TestAppContext) {
+    use crate::update_check::reread;
+    let scene = open_versions(cx, "selected-reopen", false, "2.1.3", "2.1.9");
+    let named = named_in(&scene.3, "2.1.3");
+    let _heard = fake_update::hear(&[(NAMES, named.as_os_str())]);
+    let (path, dirs, config, mut record) = scene.2.read_with(cx, |ws, _| {
+        (ws.update.path.clone(), ws.update.dirs.clone(), ws.config.clone(), ws.update.record.clone())
+    });
+    let scan = |record: &Record| {
+        let readings = super::agent_update::reread_selected(record, &dirs, &[], &config);
+        reread::apply(record.clone(), &readings)
+    };
+    says(&scene.3, "2.1.9");
+    record.by_hand("claude", "2.1.9");
+    record = scan(&record);
+    assert_eq!(record.agents[0].installed, "2.1.3");
+    assert!(record.keeps("claude", &reread::Stamp::of(&named).unwrap()));
+    record.by_hand("claude", "2.1.9");
+    record.save(&path);
+    named_says(&scene.3, "unreadable");
+    let reopened = scan(&Record::load(&path));
+    assert_eq!(reopened, record);
+    named_says(&scene.3, "2.1.9");
+    let recovered = scan(&reopened);
+    assert_eq!(recovered.agents[0].installed, "2.1.9");
+    assert!(agents::newer(&recovered).is_empty());
+    assert_eq!(scan(&recovered), recovered);
+}

@@ -159,6 +159,11 @@ impl ChatView {
         if self.at_time.message_keys.is_empty() {
             return;
         }
+        let terminal = self.terminal.read(cx);
+        draft_owner::message_keys(
+            &state, &mut self.at_time.message_keys, terminal.session(), terminal.draft_scope().is_some(), !self.at_time.book.is_empty(),
+        );
+        if self.at_time.message_keys.is_empty() { return }
         if later_kept::write_in(&state, &self.at_time.message_keys, self.at_time.book.item()).is_ok() {
             if self.at_time.book.is_empty() {
                 self.at_time.message_keys.clear();

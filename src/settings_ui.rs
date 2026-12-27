@@ -1623,6 +1623,7 @@ pub struct SettingsView {
     /// The list of corrected words on the Dictation page (`voice_terms_page.rs`): its search, the two fields of the line that is open and the way back from the last change.
     voice_terms: voice_terms_page::Terms,
     subscription_watch: std::cell::OnceCell<Task<()>>,
+    subscription_review: Option<crate::codex_bridge::presets::Review>,
     #[cfg(target_os = "macos")]
     voice_download: voice_download::Downloads,
     /// The text area of the block `Custom instructions` of the fold `More` on the Agents page (`instructions_row.rs`, the key `custom_instructions`), and what listens to it.
@@ -1872,6 +1873,7 @@ impl SettingsView {
             send_words,
             voice_terms,
             subscription_watch: Default::default(),
+            subscription_review: None,
             #[cfg(target_os = "macos")]
             voice_download,
             instructions,
@@ -5252,9 +5254,7 @@ impl SettingsView {
                 if !self.config.voice.enabled {
                     if cfg!(target_os = "macos") { entries.push((tr!(voice_terms_page::PIPER_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); entries.push((tr!(voice_terms_page::PLAN_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); }
                     if cfg!(any(target_os = "macos", windows)) { entries.push((tr!(voice_terms_page::SERVICE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); }
-                    if !self.config.voice.speech_service_enabled {
-                        entries.push((tr!(voice_terms_page::ENGINE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None));
-                    }
+                    entries.push((tr!(voice_terms_page::ENGINE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None));
                     entries.push((tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None));
                     entries.push((tr!(speech_rows::VOICE_TITLE), tr!(speech_rows::voice_about()).to_string(), speech_rows::VOICE_WORDS, None));
                     entries.push((tr!(speech_rows::SPEED_TITLE), tr!(speech_rows::SPEED_ABOUT).to_string(), speech_rows::SPEED_WORDS, None));
@@ -5280,9 +5280,7 @@ impl SettingsView {
                     }
                     if cfg!(target_os = "macos") { entries.push((tr!(voice_terms_page::PIPER_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); entries.push((tr!(voice_terms_page::PLAN_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); }
                     if cfg!(any(target_os = "macos", windows)) { entries.push((tr!(voice_terms_page::SERVICE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); }
-                    if !self.config.voice.speech_service_enabled {
-                        entries.push((tr!(voice_terms_page::ENGINE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None));
-                    }
+                    entries.push((tr!(voice_terms_page::ENGINE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None));
                     entries.extend([
                         (tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
                         (tr!(dictation_page::MICROPHONE_TITLE), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),

@@ -215,7 +215,7 @@ fn picture_may_be_asked(request: &Request, host: &Host, recipient: Option<&str>)
 
 fn selector_of(selector: &Selector) -> Result<Value, Refusal> {
     if let Some(reference) = &selector.reference {
-        let number = reference.parse::<u64>().map_err(|_| Refusal::new(Code::NotFound, "that is not a number of an element of the Mac's tree"))?;
+        let number = outline::handle(reference).ok_or_else(|| Refusal::new(Code::NotFound, "that is not a number of an element of the Mac's tree"))?;
         return Ok(json!({ "ref": number }));
     }
     if !selector.within.is_empty() {
@@ -260,6 +260,17 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
     response.window = said("window").map(str::to_string);
     response.generation = said("generation").map(str::to_string);
     response.frame = said("frame").map(str::to_string);
+    if request.op != Op::Show && evidence.is_some_and(|facts| facts.contains_key("highlight")) {
+        return no(Code::Failed, "unexpected highlight outside a show");
+    }
+    if request.op == Op::Show {
+        let highlight = evidence.and_then(|facts| facts.get("highlight"));
+        if evidence.is_some_and(|facts| facts.contains_key("element") || facts.contains_key("acted"))
+            || !request.selector.as_ref().zip(highlight).is_some_and(|(selector, mark)| super::confirms_mark(selector, mark))
+        {
+            return no(Code::Stale, "the mark does not identify the requested element");
+        }
+    }
     let mut facts = facts_of(evidence);
     if request.scope == Scope::Display {
         if request.op == Op::Preview {

@@ -515,3 +515,44 @@ fn a_look_that_comes_later_keeps_the_versions_that_could_not_be_reached_and_offe
     scene.2.update(cx, |ws, _| ws.update.learn(looked("2.2.0")));
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.update.rows.len()), 1, "a newer version brings the row back");
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn two_local_views_share_one_attempt_and_release_it_for_a_manual_retry(cx: &mut TestAppContext) {
+    use gpui_kit::AppContext as _;
+    let scene = open_agents(cx, "shared-attempt", &[CLAUDE, CODEX]);
+    let first = &scene.2;
+    let second = scene.1.update(cx, |_, window, cx| {
+        let path = first.read(cx).update.path.clone();
+        let data = first.read(cx).update.record.clone();
+        cx.new(|cx| {
+            let mut ws = quiet_workspace(window, cx);
+            ws.update.path = path;
+            ws.update.dirs = vec![scene.3.join("bin")];
+            ws.update.learn(data);
+            ws
+        })
+    }).unwrap();
+    second.update(cx, |ws, cx| ws.agent_update_told(cx));
+    ends(&scene.3, "claude", "denied");
+    press_update(cx, &scene, 0);
+    second.update(cx, |ws, cx| {
+        assert!(ws.agent_update_elsewhere("claude", cx));
+        assert!(!ws.agent_update_elsewhere("codex", cx));
+        let line = crate::vendors::by_key("claude").unwrap().spec().update_line.unwrap();
+        assert!(!ws.agent_update_in_place("claude", line, Some(CLAUDE.2.into()), cx));
+    });
+    finish(cx, &scene);
+    assert_eq!(ran(&scene.3), ["claude"]);
+    second.update(cx, |ws, cx| {
+        assert!(!ws.agent_update_elsewhere("claude", cx));
+        assert!(ws.agent_update_opens_a_tab("claude"));
+        assert!(!ws.agent_update_opens_a_tab("codex"));
+    });
+    let count = tabs_of(cx, &scene);
+    for _ in 0..2 {
+        scene.1.update(cx, |_, window, cx| first.update(cx, |ws, cx| ws.agent_update_by_key("claude", true, window, cx))).unwrap();
+    }
+    assert_eq!(tabs_of(cx, &scene), count + 1);
+    second.update(cx, |ws, cx| assert!(ws.agent_update_elsewhere("claude", cx)));
+}

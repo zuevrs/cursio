@@ -31,7 +31,9 @@ use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::limits::Limits;
 use crate::assistant_tasks::phase::Phase;
 use crate::assistant_tasks::ports::{Failed, Finder, Found, Lookup, Notice, Parent, Spend, StartRequest, Started, Starter, StopRequest};
-use crate::assistant_tasks::record::{AskKind, Access, Caller, Delivery, Kind as ReportKind, Link, Origin};
+#[cfg(test)]
+use crate::assistant_tasks::record::AskKind;
+use crate::assistant_tasks::record::{Access, Caller, Delivery, Kind as ReportKind, Link, Origin};
 use crate::assistant_tasks::report::End;
 use crate::assistant_tasks::steer::Actor;
 use crate::assistant_tasks::store::Tasks;
@@ -480,8 +482,7 @@ struct Live {
     link: Link,
     /// It has been at work: a Thread that is at rest at the start is not yet at its end.
     worked: bool,
-    /// The question that was told of, by the id the agent gave it.
-    asked: Option<String>,
+    asked: questions::Watch,
     ended: bool,
 }
 
@@ -498,6 +499,7 @@ struct Begun {
 struct Seen {
     at: Option<Instant>,
     by_pane: HashMap<PaneId, Rc<Delegation>>,
+    families: HashMap<PaneId, PaneId>,
 }
 
 /// A Thread whose session was told again, waiting for its rows to stand still before the results of its tasks are put back (`Workspace::delegate_settle_results`).
@@ -688,13 +690,16 @@ impl Workspace {
 
     /// The agent that does the work of the assistant `owner`, as it stands now, with the account and the settings: what a preview and a start are made in.
     fn delegate_where(&self, owner: &AssistantId) -> Where {
+        let snapshot = self.delegate.stores.people.read();
+        self.executor_place(snapshot.get(owner).map(|one| one.seat_for(Part::Works).agent.as_str()))
+    }
+
+    fn executor_place(&self, key: Option<&str>) -> Where {
         #[cfg(test)]
         if let Some(health) = &self.delegate.health {
             return Where { health: Some((health.clone(), false)), account: String::new(), config: self.config.clone() };
         }
-        let snapshot = self.delegate.stores.people.read();
-        let key = snapshot.get(owner).map(|one| one.seat_for(Part::Works).agent.clone());
-        let health = key.and_then(|key| self.assistant_health_of(&key));
+        let health = key.and_then(|key| self.assistant_health_of(key));
         Where { health, account: String::new(), config: self.config.clone() }
     }
 
@@ -730,6 +735,29 @@ impl Workspace {
         self.delegate_parent_from(caller, &self.delegate.stores.people.read(), cx)
     }
 
+    pub(super) fn delegate_follow_here(&self, pane: PaneId, source: &crate::assistant_tasks::follow::FollowSource, cx: &gpui_kit::App) -> bool {
+        use crate::assistant_tasks::evidence::Reach;
+        let people = self.delegate.stores.people.read();
+        let Some(tie) = self.tie_of_pane(pane, &people, cx) else { return false };
+        if tie.assistant.as_str() != source.owner || !tie.host.is_empty() || !tie.account.is_empty()
+            || tie.project.as_str() != source.project || tie.binding.as_ref().map(|one| one.as_str()) != Some(source.binding.as_str())
+            || self.delegate_pane_of(&source.thread, &tie.agent, cx) != Some(pane)
+        {
+            return false;
+        }
+        let Some(key) = &source.report else { return true };
+        let book = self.delegate.stores.tasks.read();
+        let Some((raw, _)) = key.rsplit_once("-r") else { return false };
+        let Some(id) = OperationId::parse(raw) else { return false };
+        let Some(task) = book.get(&id) else { return false };
+        let Some(report) = task.follow_result(&source.thread, key) else { return false };
+        let (_, words) = row_words(report.kind, &report.text, report.cut);
+        task.owner == tie.assistant && task.project == tie.project && task.caller.binding == tie.binding
+            && self.delegate_parent_from(&task.caller, &people, cx) == Some(pane)
+            && current_report(task, &report.link) && self.delegate.stores.people.still(task).is_ok()
+            && crate::sha256::hex(words.as_bytes()) == source.revision
+    }
+
     fn delegate_parent_from(&self, caller: &Caller, people: &crate::assistants::snapshot::Snapshot, cx: &gpui_kit::App) -> Option<PaneId> {
         if !caller.host.is_empty() || caller.thread.is_empty() {
             return None;
@@ -755,13 +783,13 @@ impl Workspace {
         };
         if !fresh {
             let look = self.delegate_look(cx);
-            *self.delegate.seen.borrow_mut() = Seen { at: Some(Instant::now()), by_pane: look };
+            *self.delegate.seen.borrow_mut() = look;
         }
         self.delegate.seen.borrow().by_pane.get(&pane).cloned().unwrap_or_default()
     }
 
     /// The offers and the yes that may become a rule, for every Thread that has any.
-    fn delegate_look(&self, cx: &gpui_kit::App) -> HashMap<PaneId, Rc<Delegation>> {
+    fn delegate_look(&self, cx: &gpui_kit::App) -> Seen {
         let people = std::cell::LazyCell::new(|| self.delegate.stores.people.read());
         let grants = self.delegate.stores.grants.read();
         let tasks = self.delegate.stores.tasks.read();
@@ -801,7 +829,7 @@ impl Workspace {
         // The question that the Thread of a task waits for a person to answer is news of the Thread that handed the work out, the exact conversation and no other with the same name: a spoken conversation
         // with it says it once (`Workspace::voice_helper_news`). It is said and never answered or allowed by the voice: the answer is given in the Thread of the task.
         for task in tasks.all().iter().filter(|task| task.phase == Phase::NeedsAnswer) {
-            let Some(pane) = self.delegate_parent_from(&task.caller, &people, cx) else { continue };
+            let Some(pane) = self.question_parent(task, &people, cx) else { continue };
             for ask in task.asks.iter().filter(|ask| matches!(ask.state, crate::assistant_tasks::record::AskState::Open)) {
                 // The words of the question are the Thread's own, and a voice says nothing that a row of the Thread would not show with its secrets taken out (`delegate_tell_here`).
                 let said = crate::report::redact(&ask.text);
@@ -809,7 +837,16 @@ impl Workspace {
                 made.entry(pane).or_default().asked.push((ask_key(&task.id.to_string(), ask.seq), words));
             }
         }
-        made.into_iter().map(|(pane, one)| (pane, Rc::new(one))).collect()
+        let mut families = HashMap::new();
+        for task in tasks.all().iter().filter(|task| task.host.is_empty()) {
+            let Some(child) = &task.child else { continue };
+            if let Some(helper) = self.delegate_pane_of(&child.native, &task.executor.agent, cx)
+                && let Some(parent) = self.question_parent(task, &people, cx)
+            {
+                families.insert(helper, parent);
+            }
+        }
+        Seen { at: Some(Instant::now()), by_pane: made.into_iter().map(|(pane, one)| (pane, Rc::new(one))).collect(), families }
     }
 
     /// One offer as the Thread draws it, from the yes that waits and what the window knows of it.
@@ -1076,7 +1113,7 @@ impl Workspace {
     /// A press on the card of the Thread in `pane`.
     pub(super) fn delegate_event(&mut self, pane: PaneId, act: DelegateAct, window: &mut Window, cx: &mut Context<Self>) {
         // A press can arrive after the conversation or its owner changed in another window.
-        let Some(here) = self.delegate_look(cx).remove(&pane) else { return };
+        let Some(here) = self.delegate_look(cx).by_pane.remove(&pane) else { return };
         let current = match &act {
             DelegateAct::Approve { op, .. } | DelegateAct::Decline { op, .. } => here.offers.iter().any(|offer| &offer.op == op),
             DelegateAct::Choose { key, .. } | DelegateAct::Note { key, .. } => here.offers.iter().any(|offer| &offer.key == key),
@@ -1104,7 +1141,7 @@ impl Workspace {
             self.delegate_decisions_changed(&id, kept, cx);
             return;
         }
-        let place = self.delegate_where(&owner);
+        let Some(place) = self.ready_for_work(&owner, cx) else { return };
         let said = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.approve(&id, digest, &place.here()));
         match said {
             Ok(approved) => {
@@ -1187,6 +1224,9 @@ impl Workspace {
 
     /// The task `old` is taken back and made again from `extra`, with the notice on it where there is one.
     fn delegate_again(&mut self, old: &str, mut extra: Extra, notice: Option<String>, cx: &mut Context<Self>) {
+        if self.ready_for_work(&extra.owner, cx).is_none() {
+            return;
+        }
         // A stale re-preview must drop the old profile even when the offer
         // was restored from durable passages with positional row ids.
         if extra.items.iter().any(|item| !item.out && item.label == crate::assistant_grants::packet::PERSONALITY_SOURCE) {
@@ -1360,10 +1400,16 @@ impl Workspace {
             self.delegate_decisions_changed(&id, kept, cx);
             return;
         }
-        let Some(owner) = self.delegate.stores.tasks.read().get(&id).map(|task| task.owner.clone()) else { return };
+        let Some((owner, recovering)) = self.delegate.stores.tasks.read().get(&id).map(|task| (task.owner.clone(), task.start.is_some() || task.child.is_some())) else { return };
+        // A previous claim requires reconciliation even if the agent is unavailable now.
+        let place = if recovering {
+            self.delegate_where(&owner)
+        } else {
+            let Some(place) = self.ready_for_work(&owner, cx) else { return };
+            place
+        };
         self.delegate.beginning.push(op.to_string());
         self.delegate.forget();
-        let place = self.delegate_where(&owner);
         let doors = self.delegate_doors(window, cx);
         let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
         let keeper = self.assistants.keeper.clone();
@@ -1412,14 +1458,16 @@ impl Workspace {
     fn delegate_note_started(&mut self, id: &OperationId, native: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = self.delegate.stores.tasks.read().get(id).cloned() else { return };
         let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: native.to_string() };
-        if self.delegate.live.iter().any(|one| one.op == *id) {
+        if self.delegate.live.iter().any(|one| one.op == *id && !one.ended && one.report_key == id.report_key(task.round)) {
             return;
         }
         let Some(pane) = self.delegate_pane_of(native, &link.agent, cx) else { return };
-        if let Some(parent) = self.delegate_parent_of(&task.caller, cx) {
+        if let Some(parent) = self.question_parent(&task, &self.delegate.stores.people.read(), cx) {
             self.session.note_parent_pane(pane, parent);
         }
-        self.delegate.live.push(Live { report_key: id.report_key(task.round), op: id.clone(), pane, link, worked: false, asked: None, ended: false });
+        self.delegate.live.retain(|one| one.op != *id);
+        self.delegate.forget();
+        self.delegate.live.push(Live { report_key: id.report_key(task.round), op: id.clone(), pane, link, worked: false, asked: questions::Watch::started(), ended: false });
         // The look that waited for the Thread to say its name may have ended with that: the Thread is looked after from here on.
         self.delegate_watch(window, cx);
     }
@@ -1428,6 +1476,7 @@ impl Workspace {
     /// and what it wrote stays where it is. Where the bar is the one of the Thread that handed the task out the stop is that Thread's, and else it is the person's. False where the pane is no task's,
     /// so that its Stop is the one that every helper has.
     pub(super) fn delegate_stop(&mut self, parent: PaneId, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.family_route(parent, pane, true, cx) { return true }
         let by = self.delegate_caller(parent, cx).ok().map(|(_, caller)| caller);
         let Some(one) = self.delegate.live.iter_mut().find(|one| one.pane == pane && !one.ended) else { return false };
         // What the Thread says of itself from here on is not the end of the task: a person ended it.
@@ -1500,14 +1549,15 @@ impl Workspace {
             let _ = back.send(Err(Failed::Unknown(tr!("This start is being made already").to_string())));
             return;
         }
-        let Some(owner) = self.delegate.stores.tasks.read().get(&job.id).filter(|task| {
-            task.phase == Phase::Waiting && task.has_start_claim() && task.child.is_none() && task.executor.agent == job.agent
+        let Some((owner, approved)) = self.delegate.stores.tasks.read().get(&job.id).filter(|task| {
+            task.phase == Phase::Waiting && task.has_start_claim() && task.child.is_none()
+                && executor::matches(&task.executor, &job.agent, job.model.as_deref())
                 && task.start.as_ref().is_some_and(|mark| mark.key == job.key && mark.run == self.delegate.run)
-        }).map(|task| task.owner.clone()) else {
+        }).map(|task| (task.owner.clone(), task.executor.clone())) else {
             let _ = back.send(Err(nothing(tr!("This task is unavailable").to_string())));
             return;
         };
-        if let Err(why) = crate::assistant_availability::check(owner.as_str()) {
+        if let Err(why) = self.recheck_executor(&owner, &approved) {
             let _ = back.send(Err(nothing(why)));
             return;
         }
@@ -1735,25 +1785,11 @@ impl Workspace {
             if log.working.is_some() || turn.how.is_some() {
                 one.worked = true;
             }
-            let asking = log.asked().map(|ask| (ask.id.to_string(), ask.title.clone()));
-            match (&one.asked, asking) {
-                (None, Some((request, words))) => {
-                    one.asked = Some(request.clone());
-                    events.push((one.link.clone(), DelegateEvent::Asked { request, words }));
-                }
-                (Some(request), None) => {
-                    events.push((one.link.clone(), DelegateEvent::Closed { request: request.clone() }));
-                    one.asked = None;
-                }
-                // The question that waited was taken and another one waits, between two looks (two that were asked together, or one that was answered in the Thread and the next that came at once): the
-                // new one is the task's, and the old one is not waited for any more. It is raised first, so that the task does not seem to go on for a moment between the two.
-                (Some(before), Some((request, words))) if *before != request => {
-                    events.push((one.link.clone(), DelegateEvent::Asked { request: request.clone(), words }));
-                    events.push((one.link.clone(), DelegateEvent::Closed { request: before.clone() }));
-                    one.asked = Some(request);
-                }
-                _ => {}
+            if let Some(card) = one.asked.observe(log.asked(), log.ready || log.over || log.working.is_some()) {
+                events.push((one.link.clone(), DelegateEvent::Card { id: one.op.clone(), key: one.report_key.clone(), pane: one.pane, card }));
             }
+            // A successful footer while the book still waits would be recorded as blocked.
+            if one.asked.writing() { continue }
             // How it ended: a turn that came out well is done, one that failed failed, one that was stopped could not go on, and a Thread that is over with no turn that ended (one that was cut says what it had said, and is
             // no success) said nothing of its work. The words are those of that turn alone.
             let (footer, said) = turn.outcome(&log.items);
@@ -1800,22 +1836,29 @@ impl Workspace {
         let work = cx.background_executor().spawn(async move {
             let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).reporting_to(&*doors);
             let mut notices = Vec::new();
+            let mut observed = Vec::new();
             for (link, event, captured) in events {
                 match event {
+                    #[cfg(test)]
                     DelegateEvent::Asked { request, words } => {
                         if let Ok(crate::assistant_tasks::answer::Raised::New(route)) = dispatcher.asked(&link, &Question { request: &request, text: &words, kind: AskKind::Question, until: None }) {
-                            notices.push((route.task, Some(route.seq)));
+                            notices.push((route.task, Some(route.seq), None));
                         }
                     }
-                    DelegateEvent::Closed { request } => {
-                        let _ = dispatcher.question_closed(&link, &request);
+                    DelegateEvent::Card { id, key, pane, card } => {
+                        let ask = card.as_ref().map(|one| Question { request: &one.request, text: &one.words, kind: one.kind, until: None });
+                        let saved = dispatcher.observe_card(&id, &key, &link, ask.as_ref());
+                        if let Ok(Some(seq)) = &saved {
+                            notices.push((id.clone(), Some(*seq), Some(key.clone())));
+                        }
+                        observed.push((id, key, pane, card, saved.is_ok()));
                     }
                     DelegateEvent::Ended { key, how, words } => {
                         let words: String = crate::graphemes::head(&words, MOST_WORDS).to_string();
                         let (how, words, snapshot) = evidence::handoff(&stores, &link, how, words, captured.as_ref());
                         if let Ok(result) = dispatcher.finished_for(&link, &key, &End { how, words: &words }) {
                             if result.fresh {
-                                notices.push((result.id, None));
+                                notices.push((result.id, None, Some(key)));
                             }
                             Self::delegate_collect(&stores, &link, captured, snapshot);
                         }
@@ -1823,15 +1866,22 @@ impl Workspace {
                 }
             }
             let tasks = stores.tasks.read();
-            notices.into_iter().filter_map(|(id, seq)| {
+            let notices = notices.into_iter().filter_map(|(id, seq, key)| {
                 let task = tasks.get(&id)?;
+                if key.is_some_and(|key| key != id.report_key(task.round)) { return None }
                 Some((id, task.round, seq))
-            }).collect::<Vec<_>>()
+            }).collect::<Vec<_>>();
+            (notices, observed)
         });
         cx.spawn_in(window, async move |this, cx| {
-            let notices = work.await;
+            let (notices, observed) = work.await;
             this.update_in(cx, |this, window, cx| {
                 use crate::assistant_notifications::Milestone;
+                for (id, key, pane, card, written) in observed {
+                    if let Some(one) = this.delegate.live.iter_mut().find(|one| one.op == id && one.report_key == key && one.pane == pane) {
+                        one.asked.complete(card, written);
+                    }
+                }
                 if !notices.is_empty() {
                     let tasks = this.notice_tasks();
                     for (id, round, seq) in notices {
@@ -1878,6 +1928,7 @@ impl Workspace {
         self.delegate.told.insert(entity, Conversation { session: session.clone(), provider, child });
         self.delegate.forget();
         let mut watch = self.delegate_relink(&tasks, &session, pane, cx);
+        self.restore_task_notices(tasks.all(), &session, window, cx);
         // A Thread that is made anew for the conversation (Cursio started again, a tab was opened again) has only what the session tells: the same is done for the results that were told in it.
         watch |= self.delegate_restore_later(pane, cx);
         if watch {
@@ -1895,7 +1946,7 @@ impl Workspace {
             let recovered = if first {
                 // What a run that was cut short left marked is settled from what became of the Threads (the tasks first, which adopt the Thread of a start that had no answer), and the yes's and the rules
                 // that no longer hold are taken back.
-                let recovered = dispatcher.restore_window().is_ok();
+                let recovered = dispatcher.restore_with_grants(&stores.grants).is_ok();
                 with_handoffs(&stores, &run, &*doors, |handoffs| {
                     handoffs.restore();
                     handoffs.refresh();
@@ -2053,7 +2104,7 @@ impl Workspace {
     /// the two says its conversation first, the other is found when it does. Says whether there are any to look after.
     pub(super) fn delegate_relink(&mut self, tasks: &crate::assistant_tasks::book::Book, session: &str, pane: PaneId, cx: &mut Context<Self>) -> bool {
         // Either side may have opened first. Their agents may even have given the two sides the same id.
-        let mine: Vec<(OperationId, u32, Link, bool, Caller)> = tasks
+        let mine: Vec<(OperationId, u32, Link, bool)> = tasks
             .all()
             .iter()
             .filter_map(|task| {
@@ -2062,26 +2113,28 @@ impl Workspace {
                     return None;
                 }
                 let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
-                Some((task.id.clone(), task.round, link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer) || task.reason == Some(crate::assistant_tasks::phase::Reason::StopUnproven), task.caller.clone()))
+                Some((task.id.clone(), task.round, link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer) || task.reason == Some(crate::assistant_tasks::phase::Reason::StopUnproven)))
             })
             .collect();
         let mut watch = false;
         let stores = &self.delegate.stores;
         let people = std::cell::LazyCell::new(|| stores.people.read());
-        for (id, round, link, live, caller) in mine {
-            let parent = self.delegate_parent_from(&caller, &people, cx);
+        for (id, round, link, live) in mine {
+            let parent = tasks.get(&id).and_then(|task| self.question_parent(task, &people, cx));
             let Some(helper) = self.delegate_pane_of(&link.thread, &link.agent, cx) else { continue };
             if parent != Some(pane) && helper != pane {
                 continue;
             }
             if let Some(parent) = parent {
                 self.session.note_parent_pane(helper, parent);
+                self.delegate.forget();
             }
             if live {
-                self.delegate.live.retain(|one| one.op != id || !one.ended);
+                let key = id.report_key(round);
+                self.delegate.live.retain(|one| one.op != id || (!one.ended && one.pane == helper && one.report_key == key));
             }
             if live && !self.delegate.live.iter().any(|one| one.op == id) {
-                self.delegate.live.push(Live { report_key: id.report_key(round), op: id, pane: helper, link, worked: false, asked: None, ended: false });
+                self.delegate.live.push(Live { report_key: id.report_key(round), op: id, pane: helper, link, worked: false, asked: questions::Watch::default(), ended: false });
                 watch = true;
             }
         }
@@ -2091,8 +2144,9 @@ impl Workspace {
 
 /// What a Thread that was begun said of itself.
 enum DelegateEvent {
+    #[cfg(test)]
     Asked { request: String, words: String },
-    Closed { request: String },
+    Card { id: OperationId, key: String, pane: PaneId, card: Option<questions::Pending> },
     Ended { key: String, how: Ending, words: String },
 }
 
@@ -2104,10 +2158,12 @@ fn delegate_piece(item: &Piece) -> DelegatePiece {
 // What the card of an assistant's background work asks of the triggers and the tasks (`assistant_notes_background.rs`).
 pub(super) mod wake;
 mod carry;
+mod executor;
 #[path = "assistant_persona/task.rs"]
 mod personality;
 mod evidence;
 mod last_turn;
+mod questions;
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;
 

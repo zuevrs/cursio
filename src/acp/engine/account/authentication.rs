@@ -13,7 +13,13 @@ impl Engine {
                 self.new_session(out);
                 self.signed_in = matches!(self.phase, Phase::Session(_));
             }
-            Err(failure) => self.sign_in_failed(failure, out),
+            Err(failure) => {
+                // A refusal can reopen the picker or offer account recovery.
+                // Neither belongs to a profile selected after the request.
+                if !self.profile_blocked(out) {
+                    self.sign_in_failed(failure, out);
+                }
+            }
         }
     }
 }

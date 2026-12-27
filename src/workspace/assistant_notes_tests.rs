@@ -901,6 +901,10 @@ impl Wake for Fake {
         self.rows.iter().filter(|row| row.trigger.is_some()).cloned().collect()
     }
 
+    fn journal(&self, who: &AssistantId, _: &ProjectId) -> crate::workspace::assistant_space::run_history::Journal {
+        crate::workspace::assistant_space::run_history::Journal { rows: self.rows(who), ..Default::default() }
+    }
+
     fn rows(&self, _: &AssistantId) -> Vec<Row> {
         self.rows.clone()
     }

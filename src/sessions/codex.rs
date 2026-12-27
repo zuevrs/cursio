@@ -286,6 +286,11 @@ fn read_head_of(path: &Path) -> Option<Head> {
 }
 
 /// The session a rollout is of, by the id in its first line: no more of the file is read.
+pub(crate) fn confirms_piece(path: &Path, session: &str, root: &Path, continued: bool) -> bool {
+    read_head_of(path).is_some_and(|head| head.id.as_deref() == Some(session)
+        && head.cwd.as_deref() == Some(root) && head.base.is_some() == continued)
+}
+
 fn id_of(path: &Path) -> Option<String> {
     let mut id = None;
     read_lines(path, |_, line| {

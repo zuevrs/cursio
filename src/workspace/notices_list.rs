@@ -40,7 +40,7 @@ const NOTHING: &str = tr_const!("No notices");
 pub(super) struct State {
     pub(super) list: Notices,
     receipts: assistant_notifications::Receipts,
-    task_routes: HashMap<u64, Delivery>,
+    pub(super) task_routes: HashMap<u64, Delivery>,
     pub(super) open: bool,
     pub(super) focus: Option<FocusHandle>,
     pub(super) details: HashSet<u64>,
@@ -75,17 +75,19 @@ pub(crate) fn menu_words(unseen: usize) -> String {
 
 impl Workspace {
     /// Resolve again at click time. A pane can switch sessions without closing.
-    fn task_destination(&self, task: &Operation, cx: &gpui_kit::App) -> Option<(PaneId, String)> {
+    pub(super) fn task_destination(&self, task: &Operation, cx: &gpui_kit::App) -> Option<(PaneId, String)> {
         let binding = task.caller.binding.as_ref()?;
-        let pane = self.delegate_parent_of(&task.caller, cx)?;
+        if !task.caller.host.is_empty() || task.caller.thread.is_empty() { return None }
         let people = self.assistants_seen();
-        let tie = self.tie_of_pane(pane, &people.snapshot, cx)?;
-        let original = (&task.owner, binding, &task.caller.agent);
-        let current = (&tie.assistant, tie.binding.as_ref()?, &tie.agent);
-        if original != current
-            || tie.project != task.project || tie.account != task.account || tie.host != task.host {
-            return None;
-        }
+        let pane = self.panes.iter().filter_map(|(id, source)| {
+            let terminal = source.terminal.read(cx);
+            if terminal.session() != Some(task.caller.thread.as_str()) || self.is_a_task_thread(*id) { return None }
+            let tie = self.tie_of_pane(*id, &people.snapshot, cx)?;
+            let original = (&task.owner, binding, &task.caller.agent);
+            let current = (&tie.assistant, tie.binding.as_ref()?, &tie.agent);
+            (original == current && tie.project == task.project && tie.account == task.account
+                && tie.host == task.host && tie.host == task.caller.host).then_some(*id)
+        }).min()?;
         Some((pane, people.snapshot.get(&task.owner)?.name.clone()))
     }
 
@@ -115,32 +117,59 @@ impl Workspace {
         }
     }
 
+    pub(super) fn restore_task_notices(&mut self, tasks: &[Operation], thread: &str, window: &Window, cx: &mut Context<Self>) {
+        for task in tasks.iter().filter(|task| task.caller.thread == thread) {
+            let result = Milestone::reported(None, task.outcome);
+            let requests = task.asks.iter().filter(|ask| task.is_active() && self.request_pending(task, ask.seq))
+                .map(|ask| Milestone::Permission(ask.seq));
+            let pending: Vec<_> = result.into_iter().chain(requests).filter(|event| {
+                Delivery { id: task.id.clone(), round: task.round, event: *event }.unread()
+            }).collect();
+            for event in pending {
+                self.record_task_notice(task, event, true, window, cx);
+            }
+        }
+    }
+
     pub(super) fn task_notice(&mut self, task: &Operation, event: Milestone, window: &Window, cx: &mut Context<Self>) {
+        self.record_task_notice(task, event, false, window, cx);
+    }
+
+    fn record_task_notice(&mut self, task: &Operation, event: Milestone, restoring: bool, window: &Window, cx: &mut Context<Self>) {
         use crate::notify::Kind as Event;
-        if event == Milestone::Assigned && !task.is_active() { return }
-        let Some((pane, sender)) = self.task_destination(task, cx) else { return };
+
         let (kind, label) = match event {
             Milestone::Assigned => (Event::Told, tr!("Task assigned")),
-            Milestone::Permission(seq) => {
-                if !task.is_active() || !self.request_pending(task, seq) { return }
-                (Event::Waiting, tr!("Permission needed"))
-            }
+            Milestone::Permission(_) => (Event::Waiting, tr!("Permission needed")),
             Milestone::Completed => (Event::Finished, tr!("Task completed")),
             Milestone::Blocked => (Event::Failed, tr!("Blocked")),
             Milestone::Failed => (Event::Failed, tr!("Task failed")),
         };
+        let route = Delivery { id: task.id.clone(), round: task.round, event };
+        if !route.matches(&task.id, task.round, task.is_active(), task.outcome, |seq| self.request_pending(task, seq)) { return }
+        let Some((pane, sender)) = self.task_destination(task, cx) else {
+            // A dispatcher can finish while the caller is still reconnecting.
+            if !restoring && task.caller.binding.is_some() { route.claim(false); }
+            return;
+        };
+        use crate::assistant_notifications::Posting;
+        let watched = self.watched(pane, window);
+        let posting = if restoring { Posting::Restore } else { route.claim(watched) };
+        if posting == Posting::Seen { return }
+        let fresh = posting == Posting::Fresh;
         let key = event.key(task.id.as_str(), task.round);
         if !self.notices_list.receipts.take(task.id.as_str(), task.round, event) { return }
         if self.notices_list.list.newest_first().any(|row| row.key.as_ref() == Some(&key)) { return }
-        // A terminal result supersedes any unanswered request for this round.
-        if matches!(event, Milestone::Completed | Milestone::Blocked | Milestone::Failed) {
+        // A new attempt replaces the previous one. Only the result closes sibling requests.
+        let terminal = matches!(event, Milestone::Completed | Milestone::Blocked | Milestone::Failed);
+        {
             let stale: Vec<_> = self.notices_list.task_routes.iter()
-                .filter(|(_, route)| route.id == task.id && route.round == task.round)
+                .filter(|(_, route)| route.id == task.id && (route.round < task.round || (terminal && route.round == task.round)))
                 .map(|(id, _)| *id).collect();
             for id in stale {
                 self.notices_list.list.dismiss(id);
                 self.notices_list.details.remove(&id);
-                self.notices_list.task_routes.remove(&id);
+                if let Some(old) = self.notices_list.task_routes.remove(&id) { old.acknowledge(); }
             }
         }
         let words = format!("{label}: {}", task.title);
@@ -151,16 +180,15 @@ impl Workspace {
         };
         let row = row.about(pane, self.pane_name(pane, cx), sender.clone()).keyed(key);
         let id = self.tell_notice(row, cx);
-        let route = Delivery { id: task.id.clone(), round: task.round, event };
         self.notices_list.task_routes.insert(id, route.clone());
         let State { task_routes, list, .. } = &mut self.notices_list;
         task_routes.retain(|id, _| list.get(*id).is_some());
-        let watched = self.watched(pane, window);
+        if watched { route.acknowledge(); }
         if let Some(source) = self.panes.get_mut(&pane)
             && event.mark_unread(watched, &mut source.attention) {
             self.report_attention(cx);
         }
-        if matches!(event, Milestone::Permission(_)) || notify::window_active(window) || watched || self.pane_muted(pane)
+        if !fresh || matches!(event, Milestone::Permission(_)) || notify::window_active(window) || watched || self.pane_muted(pane)
             || !assistant_notifications::allows(task.owner.as_str(), event.switch()) {
             return;
         }
@@ -345,7 +373,8 @@ impl Workspace {
         }
         self.close_notices(window, cx);
         if let Some(pane) = pane {
-            self.focus_pane(pane, window, cx);
+            if !self.reveal_or_say(pane, window, cx) { return }
+            if let Some(route) = self.notices_list.task_routes.get(&id) { route.acknowledge(); }
             if let Some(task) = report { self.reveal_task_report(pane, task, cx); }
         }
     }
@@ -372,6 +401,7 @@ impl Workspace {
                 widgets::button("notices-clear", tr!("Clear all"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.notices_list.list.clear();
+                    for route in this.notices_list.task_routes.values() { route.acknowledge(); }
                     this.notices_list.task_routes.clear();
                     this.notices_list.details.clear();
                     cx.notify();
@@ -479,7 +509,7 @@ impl Workspace {
             controls::small_button(("notice-dismiss", id as usize), assets::CLOSE, theme).tip(tr!("Dismiss"), None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.notices_list.list.dismiss(id);
-                this.notices_list.task_routes.remove(&id);
+                if let Some(route) = this.notices_list.task_routes.remove(&id) { route.acknowledge(); }
                 this.notices_list.details.remove(&id);
                 cx.notify();
             })),

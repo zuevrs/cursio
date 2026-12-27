@@ -8,6 +8,7 @@ use crate::assistant_tasks::record::Operation;
 use std::path::{Path, PathBuf};
 use crate::assistants::project_files as path;
 mod rows;
+mod reference;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Scope {
@@ -32,6 +33,8 @@ struct Folder {
 #[derive(Clone)]
 enum Page {
     Browse(Folder),
+    Linked(Box<Page>, usize),
+    Handoff(PathBuf),
     Filter(Folder),
     Find(Folder),
     Task(OperationId, String),
@@ -45,6 +48,15 @@ enum Page {
     Restore(Box<Page>),
 }
 
+impl Page {
+    fn origin(&self) -> &Page {
+        match self {
+            Page::Linked(inner, _) => inner.as_ref(),
+            other => other,
+        }
+    }
+}
+
 struct Row(String, String, Option<Page>);
 
 fn belongs(task: &Operation, scope: &Scope) -> bool {
@@ -52,6 +64,22 @@ fn belongs(task: &Operation, scope: &Scope) -> bool {
     scope.current == scope.selected && task.owner == tie.assistant && task.project == tie.project && task.host.is_empty()
         && task.caller.host.is_empty() && task.account == tie.account && task.caller.agent == tie.agent && task.replaced_by.is_none()
         && task.tree.is_some() && task.report.is_some() && Path::new(&task.folder) == scope.root && scope.root == scope.folder.path()
+}
+
+// Outside the Thread only an exact, unambiguous worktree path can name
+// a result. Keep its operation and round through retries. Page::Result
+// checks live access, tree identity and evidence before reading any file.
+fn result_reference(scope: &Scope, people: &crate::assistants::snapshot::Snapshot, tasks: &[Operation], target: &Path) -> Option<Page> {
+    let mut candidates = tasks.iter().filter_map(|task| {
+        if !belongs(task, scope) || !caller_matches(task, people, &scope.tie) { return None }
+        let place = task.place.as_ref()?;
+        let name = reference::relative(Path::new(&place.path), target)?;
+        let proof = Proof::read(task)?;
+        let file = proof.paths.into_iter().find(|saved| Path::new(saved) == Path::new(name))?;
+        Some(Page::Result(0, task.id.clone(), identity(task)?, Some(file), 0))
+    });
+    let page = candidates.next()?;
+    candidates.next().is_none().then_some(page)
 }
 
 impl Workspace {
@@ -95,6 +123,44 @@ impl Workspace {
             return None;
         }
         Some(Scope { tie, thread, root: place.root, folder, selected, current, grant: grant.clone(), revision: people.revision() })
+    }
+
+    pub(super) fn assistant_reference(&mut self, pane: PaneId, target: &Path, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(scope) = self.files_for_assistant(pane, None, cx) else {
+            // A revoked binding must not fall through to the general editor.
+            let claimed = self.panes.get(&pane).is_some_and(|held| {
+                let terminal = held.terminal.read(cx);
+                terminal.draft_scope().is_some() || terminal.session().is_some_and(|session| {
+                    self.assistants_seen().snapshot.all().iter().any(|one| one.bindings.iter().any(|binding| {
+                        binding.conversation.as_deref() == Some(session) && Self::assistant_agent_matches(terminal, &binding.who.agent)
+                    }))
+                })
+            });
+            if !claimed && !self.assistant_waits_for_tie(pane) && !self.is_a_task_thread(pane) { return false }
+            self.files_recover(pane, window, cx);
+            return true;
+        };
+        let page = if let Some(name) = reference::relative(&scope.thread, target) {
+            let file = Path::new(name);
+            let folder = Folder { relative: file.parent().map(Path::to_path_buf).unwrap_or_default(), ..Folder::default() };
+            Page::File(folder, file.file_name().unwrap_or_default().to_string_lossy().into_owned(), 0)
+        } else {
+            Page::Handoff(target.to_owned())
+        };
+        let page = if let Some(at) = line.filter(|at| *at > 0) {
+            Page::Linked(Box::new(page), at)
+        } else {
+            page
+        };
+        self.files_load(pane, scope, page, window, cx);
+        true
+    }
+
+    pub(super) fn assistant_result_files(&mut self, pane: PaneId, task: Operation, stamp: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.files_for_assistant(pane, None, cx) else {
+            return self.files_recover(pane, window, cx);
+        };
+        self.files_load(pane, scope, Page::Result(0, task.id, stamp, None, 0), window, cx);
     }
 
     pub(super) fn assistant_files(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
@@ -179,11 +245,31 @@ impl Workspace {
     fn files_load(&mut self, pane: PaneId, scope: Scope, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         let stores = self.delegate.stores.clone();
         let held = scope.clone();
-        let retry = page.clone();
         let loading = self.files_menu_rows(pane, Some(scope.clone()), vec![
             Row(tr!("Reading files…").into(), "loading".into(), None),
         ], window, cx);
         cx.spawn_in(window, async move |this, cx| {
+            // Reading the task journal can block. Pin the exact receipt
+            // before loading, even if the file disappears during the read.
+            let page = if let Page::Handoff(target) = page.origin() {
+                let target = target.clone();
+                let stores = stores.clone();
+                let scope = held.clone();
+                let found = cx.background_executor().spawn(async move {
+                    let people = stores.people.read();
+                    if people.revision() != scope.revision { return None }
+                    let book = stores.tasks.read();
+                    result_reference(&scope, &people, book.all(), &target)
+                }).await;
+                match (found, page) {
+                    (Some(result), Page::Linked(_, at)) => Page::Linked(Box::new(result), at),
+                    (Some(result), _) => result,
+                    (None, page) => page,
+                }
+            } else {
+                page
+            };
+            let retry = page.clone();
             let ready = cx.background_executor().spawn(async move {
                 // The worker may have waited while another window removed a grant.
                 let people = stores.people.read();
@@ -194,6 +280,10 @@ impl Workspace {
                 {
                     return None;
                 }
+                let (page, line) = match page {
+                    Page::Linked(inner, line) => (*inner, Some(line)),
+                    other => (other, None),
+                };
                 match page {
                     Page::Browse(folder) => {
                         let mut rows = rows::browse(&held.folder, folder)?;
@@ -208,9 +298,10 @@ impl Workspace {
                     Page::File(folder, name, start) => {
                         let back = Page::Browse(folder.clone());
                         let file = folder.relative.join(&name);
-                        let content = held.folder.inspect(file.to_str()?)?;
+                        let content = reference::inspect(&held.folder, file.to_str()?)?;
                         let label = held.folder.path().file_name()?.to_str()?;
                         let title = format!("{label} · {}", file.display());
+                        let start = rows::linked_offset(&content, line, start);
                         Some(rows::preview(&title, content, start, back, |at| Page::File(folder.clone(), name.clone(), at)))
                     }
                     Page::Changes(offset) => {
@@ -243,12 +334,13 @@ impl Workspace {
                         }
                         let facts = Facts { folder: task.tree, ..Default::default() };
                         let current = || proof.matches(&assess(task, stores.tasks.now(), &stores.people, &ProjectTree(task), &facts));
-                        if proof.partial || !proof.has_snapshot() || !current() { return None }
+                        if proof.partial || proof.paths.is_empty() || !proof.has_snapshot() || !current() { return None }
                         let result = |file, at| Page::Result(offset, id.clone(), key.clone(), file, at);
                         let lines = if let Some(file) = name {
                             let index = proof.paths.iter().position(|path| path == &file)?;
-                            let content = path::Directory::project(&root)?.inspect(&file)?;
+                            let content = reference::inspect(&path::Directory::project(&root)?, &file)?;
                             if !current() { return None }
+                            let start = rows::linked_offset(&content, line, start);
                             rows::preview(&file, content, start, result(None, index / rows::PAGE * rows::PAGE), |at| result(Some(file.clone()), at))
                         } else {
                             rows::results(&root, &proof.paths, offset, start, result)
@@ -259,7 +351,7 @@ impl Workspace {
                             && Proof::read(now)?.paths == proof.paths && caller_matches(now, &stores.people.read(), &held.tie)
                             && stores.people.still(now).is_ok()).then_some(lines)
                     }
-                    Page::Find(_) | Page::Task(..) | Page::Restore(_) | Page::Retry | Page::Project | Page::Locations | Page::Select(_) => None,
+                    Page::Handoff(_) | Page::Linked(..) | Page::Find(_) | Page::Task(..) | Page::Restore(_) | Page::Retry | Page::Project | Page::Locations | Page::Select(_) => None,
                 }
             }).await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -275,8 +367,8 @@ impl Workspace {
                 // A saved task can outlive its worktree. Navigation reads the
                 // task again and grants no access to the missing worktree.
                 let mut rows = ready.unwrap_or_else(|| rows::unavailable(retry.clone()));
-                if let Page::Result(_, id, key, _, _) = retry {
-                    rows.insert(1, Row(tr!("Task").into(), "open-task".into(), Some(Page::Task(id, key))));
+                if let Page::Result(_, id, key, _, _) = retry.origin() {
+                    rows.insert(1, Row(tr!("Task").into(), "open-task".into(), Some(Page::Task(id.clone(), key.clone()))));
                 }
                 this.files_menu_rows(pane, Some(scope), rows, window, cx);
             });

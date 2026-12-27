@@ -151,6 +151,7 @@ fn file_is_there(file: &Path) -> bool {
 /// What the window keeps for Back and Forward.
 #[derive(Default)]
 pub(super) struct Nav {
+    pub(super) journal_return: Option<super::assistant_space::run_history::Return>,
     pub(super) history: History,
     /// The panes that had the keyboard, newest first: the list of Go to recent pane and Focus back (`pane_trail.rs`).
     pub(super) trail: super::pane_trail::Trail,
@@ -189,6 +190,9 @@ impl Workspace {
             return;
         }
         let Some(here) = self.place_now() else { return };
+        if self.nav.journal_return.as_ref().is_some_and(|back| back.pane != here.pane) {
+            self.nav.journal_return = None;
+        }
         let tabs = &self.tabs;
         self.nav.history.note(here, opened, |id| tabs.iter().find(|tab| tab.id == id).map(|tab| tab.focused));
     }
@@ -229,7 +233,7 @@ impl Workspace {
     /// `nav_can`, with the way back that the Thread in front keeps counted: a link or a row of the line under the last row took its list away, and Back puts it where it stood (`cite_way_back`), though
     /// the window has no other place to go to. What the capsule of Back and the palette ask.
     pub(super) fn nav_can_here(&self, forward: bool, cx: &gpui_kit::App) -> bool {
-        (!forward && (self.cite_way_back(cx).is_some() || self.task_way_back(cx).is_some())) || self.nav_can(forward)
+        (!forward && (self.history_back_here() || self.cite_way_back(cx).is_some() || self.task_way_back(cx).is_some())) || self.nav_can(forward)
     }
 
     /// Whether Back (`forward` false) or Forward has a place to go to, for the palette.
@@ -266,6 +270,10 @@ impl Workspace {
 
     /// Back to the place before this one, or Forward to the place after (`⌥⌘[`, `⌥⌘]`). With nowhere to go the window says so.
     pub(super) fn nav_go(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !forward && self.history_back_here() {
+            self.return_to_history(window, cx);
+            return;
+        }
         // A message or a task that the search found took the person to its Thread: Back is the search as it was left, once. Unless the account moved since: the search holds what the other account said, it is not
         // brought back, and Back is the place before.
         if !forward && let Some(page) = self.search_way_back() {

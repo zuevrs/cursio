@@ -28,28 +28,65 @@ impl Choice {
     }
 }
 
-pub(super) fn load(source: impl std::io::Read) -> std::io::Result<Choice> {
+fn bounded(source: impl std::io::Read) -> std::io::Result<Vec<u8>> {
     use std::io::Read as _;
     let mut bytes = Vec::new();
     source.take(32).read_to_end(&mut bytes)?;
-    Ok(Choice::read(&bytes))
+    Ok(bytes)
+}
+
+#[cfg(test)]
+fn load(source: impl std::io::Read) -> std::io::Result<Choice> {
+    bounded(source).map(|bytes| Choice::read(&bytes))
+}
+
+// Missing, explicit initials and an unrecognized manual edit all render
+// alike. Keep the actual record for comparison while the menu is open.
+pub(super) fn record(path: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::{Error, ErrorKind};
+    let metadata = match path.symlink_metadata() {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if !metadata.is_file() || metadata.len() >= 32 {
+        return Err(Error::from(ErrorKind::InvalidData));
+    }
+    let bytes = bounded(std::fs::File::open(path)?)?;
+    if bytes.len() as u64 != metadata.len() {
+        return Err(Error::from(ErrorKind::InvalidData));
+    }
+    Ok(Some(bytes))
 }
 
 pub(super) fn stored(path: &std::path::Path) -> std::io::Result<Choice> {
-    match std::fs::File::open(path) {
-        Ok(file) => load(file),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Choice::Initials),
-        Err(error) => Err(error),
-    }
+    Ok(Choice::read(record(path)?.as_deref().unwrap_or_default()))
 }
 
-pub(super) fn can_apply(active: Option<u64>, opened: u64, current: Choice, shown: Choice) -> bool {
+pub(super) fn can_apply<T: Eq>(active: Option<u64>, opened: u64, current: T, shown: T) -> bool {
     active == Some(opened) && current == shown
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallback_does_not_hide_a_concurrent_manual_edit() {
+        let path = std::env::temp_dir().join(format!("avatar-manual-{}", std::process::id()));
+        let absent = record(&path).unwrap();
+        std::fs::write(&path, b"custom").unwrap();
+        let opened = record(&path).unwrap();
+        assert_ne!(absent, opened);
+        assert_eq!(stored(&path).unwrap(), Choice::Initials);
+        std::fs::write(&path, b"another").unwrap();
+        assert!(!can_apply(Some(2), 2, record(&path).unwrap(), opened));
+        std::fs::write(&path, [0; 4096]).unwrap();
+        assert!(record(&path).is_err());
+        std::fs::write(&path, Choice::Star.key()).unwrap();
+        assert_eq!(stored(&path).unwrap(), Choice::Star);
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn different_assistants_and_external_replacement() {

@@ -1,5 +1,35 @@
 use super::*;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+// Shared by timer, activation and pane entry in every window. Cancellation
+// releases the turn too. Preferences::replace arbitrates other processes.
+pub(super) struct Turn(());
+
+impl Turn {
+    pub(super) fn begin() -> Option<Self> {
+        if RUNNING.swap(true, Ordering::Acquire) { None } else { Some(Self(())) }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        RUNNING.store(false, Ordering::Release);
+    }
+}
+
+impl Preferences {
+    pub(super) fn preserve_scan(&mut self, old: &Self, project: &str) {
+        if let Some(&scan) = old.scans.get(project) {
+            self.scans.insert(project.to_owned(), scan);
+        } else {
+            self.scans.remove(project);
+        }
+    }
+}
+
 // One pass on restore and after each timer wake. No queued jobs survive a
 // window. A competing settings write invalidates the entire pending commit.
 pub(super) fn sweep(store: &crate::assistants::store::Store, source: &crate::assistant_memory::store::Memory, now: u64)
@@ -29,20 +59,22 @@ pub(super) fn sweep_in(store: &crate::assistants::store::Store, source: &crate::
             if !prefs.setting(project).0 || next.scans.get(project) != prefs.scans.get(project) { continue }
             let Ok(at) = Anchor::check(&snapshot, &owner.id, &place.project) else { continue };
             let book = memory.get_or_init(|| source.inspect());
-            if !matches!(book.found(), crate::assistant_memory::file::Found::Read | crate::assistant_memory::file::Found::Nothing) {
+            if !readable(book) {
                 return Vec::new();
             }
-            if prefs.pending(project, now, book.revision()) {
-                // Build the index only on a due pass. Each lookup borrows only its own scope.
-                let groups = scopes.get_or_init(|| {
-                    let mut groups = std::collections::HashMap::new();
-                    for one in book.all() {
-                        groups.entry((one.owner.as_str(), one.project.as_str())).or_insert_with(Vec::new).push(one);
-                    }
-                    groups
-                });
-                let notes = groups.get(&(owner.id.as_str(), project)).cloned().unwrap_or_default();
-                next.record(&at, book, now, &classify(notes, &at, &prefs, now, false));
+            // Index once. A change outside this scope cannot reset its clock.
+            let groups = scopes.get_or_init(|| {
+                let mut groups = std::collections::HashMap::new();
+                for one in book.all() {
+                    groups.entry((one.owner.as_str(), one.project.as_str())).or_insert_with(Vec::new).push(one);
+                }
+                groups
+            });
+            let notes = groups.get(&(owner.id.as_str(), project)).map(Vec::as_slice).unwrap_or_default();
+            let version = daily::version(notes.iter().copied());
+            if prefs.pending(project, now, version) {
+                let rows = classify(notes.to_vec(), &at, &prefs, now, false);
+                next.scans.insert(project.to_owned(), (now, version, rows.iter().filter(|row| row.due).count()));
             }
         }
         if next != prefs {

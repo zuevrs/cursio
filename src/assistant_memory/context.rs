@@ -138,14 +138,17 @@ impl Book {
 
     /// What the decisions of `who.assistant` in `who.project` come to as words for the work that `who` says, looked at against the assistants as they are NOW. Only decisions that were said yes to are
     /// in it, and only those whose reach takes this agent in. Of the ones that fit (`MOST_CONTEXT_ITEMS`, `MOST_CONTEXT_LETTERS`) the rules come first, since a rule that a person marked as one is what must be kept
-    /// and is never what a newer note pushed out, and then the newest changed; the rest are counted in `left_out`.
+    /// and is never what a newer note pushed out, then current notes from sibling conversations and recent decisions; the rest are counted in `left_out`.
     /// It changes nothing: what was told is marked when the work has begun (`Memory::given`). What was chosen for one work is not what starts another: a start asks for the words again from the
     /// assistants and the decisions as they are by then, and what it sends is what that gives, so that nothing taken back or moved to other work in between is still told.
     pub fn context(&self, assistants: &Snapshot, who: &Use<'_>) -> Context {
         if let Some(held) = self.held_back(assistants, who) {
             return Context { held_back: Some(held), ..Context::default() };
         }
-        let mut mine: Vec<&Decision> = self
+        if self.found().forbids_writing().is_some() {
+            return Context::default();
+        }
+        let mine: Vec<&Decision> = self
             .of(who.assistant, who.project)
             .filter(|one| one.state == State::Accepted)
             // Loaded rows can predate validation at write time. Do not repair
@@ -156,15 +159,41 @@ impl Book {
                 Reach::Agent { agent } => agent == who.agent,
             })
             .collect();
-        mine.sort_by(|a, b| b.required.cmp(&a.required).then_with(|| b.changed.cmp(&a.changed)).then_with(|| b.made.cmp(&a.made)).then_with(|| a.id.cmp(&b.id)));
+        // A source is only a ranking hint after approval and scope checks.
+        // Match a live sibling by identity, never by title or a raw task link.
+        let identity = Identity { host: who.host.into(), agent: who.agent.into(), account: who.account.into() };
+        let siblings: std::collections::HashSet<_> = assistants.get(who.assistant).into_iter()
+            .flat_map(|one| &one.bindings)
+            .filter(|binding| Some(&binding.id) != who.binding && binding.holds_for(&identity, who.project).is_ok())
+            .filter_map(|binding| binding.conversation.as_deref())
+            .collect();
+        let now = crate::manager_notes::now();
         // An alias must never consult a sibling conversation's receipts.
         let key = who.binding.map_or(who.key, BindingId::as_str);
-        let rows = mine.iter().map(|one| {
-            let sent = !key.is_empty() && self.was_given(key, &one.id, one.revision);
-            (delivery::cost(&one.text), sent)
+        let rows = mine.iter().enumerate().map(|(index, one)| {
+            let related = one.source.as_ref().is_some_and(|source| {
+                source.task.is_none() && source.host == who.host && source.agent == who.agent
+                    && siblings.contains(source.thread.as_str())
+            });
+            let reviewed = one.other.get("reviewed_at").and_then(|value| value.as_u64()).unwrap_or_default();
+            // A future timestamp from an imported row cannot reserve a slot.
+            let changed = one.changed.max(one.made);
+            let activity = [changed, reviewed].into_iter().filter(|at| *at <= now).max().unwrap_or_default();
+            delivery::Candidate {
+                index,
+                text: &one.text,
+                required: one.required,
+                current: changed <= now && reviewed <= now && !self.review(one, now).due,
+                related,
+                recent: activity,
+                changed,
+                made: one.made,
+                id: &one.id,
+                sent: !key.is_empty() && self.was_given(key, &one.id, one.revision),
+            }
         });
         let delivery::Delivery { selected, already, left_out } =
-            delivery::select(rows, MOST_CONTEXT_ITEMS, MOST_CONTEXT_LETTERS.saturating_sub(HEAD.chars().count()));
+            delivery::choose(rows.collect(), MOST_CONTEXT_ITEMS, MOST_CONTEXT_LETTERS.saturating_sub(HEAD.chars().count()));
         let mut chosen: Vec<&Decision> = selected.into_iter().map(|index| mine[index]).collect();
         chosen.sort_by(|a, b| a.made.cmp(&b.made).then_with(|| a.id.cmp(&b.id)));
         let items = chosen.iter().map(|one| Item { decision: one.id.clone(), revision: one.revision }).collect();

@@ -38,6 +38,10 @@ impl Speaker for Pc {
     }
 
     fn prepare(&mut self) {
+        // Calls can reuse the same route. Stop even a queued request, then
+        // discard any completion that won the race with stop.
+        self.interrupt();
+        let _ = self.system.poll();
         if self.source.is_none() {
             self.system.prepare();
         }

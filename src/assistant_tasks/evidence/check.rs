@@ -269,9 +269,53 @@ fn segment_checks(segment: &str) -> bool {
     words.contains(word)
 }
 
-/// Whether a command line runs a check or a test: one of its parts does. This reads what the program is and what it was given first; it reads nothing of what the command did.
+/// Shell separators inside examples, patterns and comments do not start
+/// commands. Only read the outer shell. Adapters unwrap a shell in check_command.
+fn segments(command: &str, mut visit: impl FnMut(&str)) {
+    let mut quote = None;
+    let mut start = 0;
+    let mut chars = command.char_indices().peekable();
+    while let Some((at, ch)) = chars.next() {
+        if ch == '\\' && quote != Some('\'') {
+            chars.next();
+        } else if quote == Some(ch) {
+            quote = None;
+        } else if quote.is_none() {
+            match ch {
+                '"' | '\'' | '`' => quote = Some(ch),
+                '#' if at == start || command[..at].ends_with(char::is_whitespace) => {
+                    visit(command[start..at].trim());
+                    start = command[at..].find('\n').map_or(command.len(), |offset| at + offset + 1);
+                    while chars.next_if(|(pos, _)| *pos < start).is_some() {}
+                }
+                '\n' | ';' | '|' | '&' => {
+                    visit(command[start..at].trim());
+                    start = at + 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    visit(command[start..].trim());
+}
+
 pub fn is_check(command: &str) -> bool {
-    command.split(['\n', ';', '|']).flat_map(|part| part.split("&&")).any(|segment| segment_checks(segment.trim()))
+    let mut check = false;
+    segments(command, |part| check |= segment_checks(part));
+    check
+}
+
+/// The exit status of a wrapper, an alternative or a listing alone
+/// cannot establish that the check completed.
+fn uncertain(command: &str) -> bool {
+    let mut last = false;
+    segments(command, |part| {
+        if !part.is_empty() {
+            last = segment_checks(part);
+        }
+    });
+    !last || command.contains(['|', ';', '\n']) || command.trim_end().ends_with('&')
+        || command.split_whitespace().any(|arg| matches!(arg, "--no-run" | "--collect-only" | "--list" | "--help" | "--version" | "--dry-run" | "--show-config"))
 }
 
 // ---- what a Thread saw ---------------------------------------------------------------------------
@@ -332,7 +376,7 @@ fn visible_of(tool: &crate::chat::Tool) -> Visible {
 }
 
 /// How a tool ended, as its rows tell it.
-fn ended_of(tool: &crate::chat::Tool) -> Ended {
+fn ended_of(tool: &crate::chat::Tool, command: &str) -> Ended {
     match tool.state {
         ToolState::Running => return Ended::Running,
         ToolState::Stopped => return Ended::Stopped,
@@ -341,6 +385,8 @@ fn ended_of(tool: &crate::chat::Tool) -> Ended {
     // A summary and its full output can both report exit codes. A zero cannot
     // overrule a failure reported by the tool or by another part of the call.
     let mut zero = false;
+    let log = if tool.whole.is_empty() { &tool.details } else { &tool.whole };
+    let missing = log.iter().any(|detail| matches!(detail, Detail::Left(n) if *n > 0));
     let mut tests = summary::Tests::default();
     for detail in tool.details.iter().chain(&tool.whole) {
         if let Detail::Output(line) = detail {
@@ -353,15 +399,10 @@ fn ended_of(tool: &crate::chat::Tool) -> Ended {
             zero = true;
         }
     }
-    if tool.state == ToolState::Failed || tests.failed() {
-        Ended::Failed
-    } else if tests.skipped() {
-        Ended::Skipped
-    } else if zero {
-        Ended::Zero
-    } else {
-        Ended::NoCode
+    if tool.state == ToolState::Failed {
+        return Ended::Failed;
     }
+    tests.finish(zero, missing || uncertain(command))
 }
 
 /// The checks that the rows of a Thread hold, for the Thread `thread`, which must be the one that does the task `binding` is of: the rows of another Thread are another task's and are refused, whole.
@@ -390,7 +431,7 @@ pub fn from_thread(items: &[Item], thread: &str, binding: &Binding) -> Result<To
             key: tool.id.clone(),
             name,
             source: Source::Thread { call: tool.id.clone() },
-            ended: ended_of(tool),
+            ended: ended_of(tool, words),
             order: row,
             visible: visible_of(tool),
             page: None,
@@ -473,7 +514,13 @@ pub fn from_runs(runs: &[RunRecord]) -> Vec<Observed> {
             name: super::shown(&run.name, MOST_NAME),
             source: Source::Run { revision: run.revision.clone(), state: run.state.clone() },
             ended: match run.code {
-                Some(0) => Ended::Zero,
+                Some(0) => {
+                    let mut tests = summary::Tests::default();
+                    for line in &run.tail {
+                        tests.read(line);
+                    }
+                    tests.finish(true, is_check(&run.name) && uncertain(&run.name))
+                }
                 Some(code) => Ended::Code(code),
                 None => Ended::Stopped,
             },
@@ -496,11 +543,11 @@ pub fn settle(mut observed: Vec<Observed>, edits: &[usize], now: Option<&Anchor>
     // A check that is told twice is one: the last telling is what stays.
     let mut seen_keys = BTreeMap::new();
     for (at, one) in observed.iter().enumerate() {
-        seen_keys.insert(one.key.clone(), at);
+        seen_keys.insert((one.source.kind(), one.key.clone()), at);
     }
     let mut at = 0;
     observed.retain(|one| {
-        let keep = seen_keys.get(&one.key) == Some(&at);
+        let keep = seen_keys.get(&(one.source.kind(), one.key.clone())) == Some(&at);
         at += 1;
         keep
     });
@@ -522,10 +569,12 @@ pub fn settle(mut observed: Vec<Observed>, edits: &[usize], now: Option<&Anchor>
                 match &seen.source {
                     Source::Thread { .. } if edits.iter().any(|edit| *edit > seen.order) => Currency::AfterEdit,
                     Source::Thread { .. } => Currency::Current,
+                    Source::Pull { .. } if now.dirty.partly || now.revision.is_empty() => Currency::Unplaced,
                     Source::Pull { head: None, .. } => Currency::Unplaced,
                     Source::Pull { head: Some(head), .. } if *head != now.revision => Currency::OtherRevision { was: head.clone() },
                     Source::Pull { .. } if !now.dirty.is_clean() => Currency::Changed,
                     Source::Pull { .. } => Currency::Current,
+                    Source::Run { revision, state } if revision.is_empty() || state.is_empty() || now.dirty.partly => Currency::Unplaced,
                     Source::Run { revision, .. } if *revision != now.revision => Currency::OtherRevision { was: revision.clone() },
                     Source::Run { state, .. } if *state != now.state => Currency::Changed,
                     Source::Run { .. } => Currency::Current,

@@ -5,7 +5,7 @@ use super::rig::*;
 use super::*;
 use serde_json::json;
 
-const EVERY_EVENT: [HostEvent; 8] = [
+const EVERY_EVENT: [HostEvent; 9] = [
     HostEvent::Manual,
     HostEvent::Foreground,
     HostEvent::Voice,
@@ -13,6 +13,7 @@ const EVERY_EVENT: [HostEvent; 8] = [
     HostEvent::Answered,
     HostEvent::ThreadChanged,
     HostEvent::Locked,
+    HostEvent::AccessLost,
     HostEvent::Escape,
 ];
 
@@ -82,9 +83,10 @@ fn delivery_of_the_first_action_does_not_clear_the_second_after_a_change() {
         let step = guard.execute(first, &facts(), NOW).unwrap();
         guard.delivered(step);
         guard.event(event, NOW + 1);
-        assert_eq!(denied_of(guard.execute(second, &facts(), NOW + 2)), Reason::Paused);
-        allowed(&mut guard, Op::Resume, NOW + 2 + RESUME_QUIET_MS);
-        allowed(&mut guard, Op::Act, NOW + 3 + RESUME_QUIET_MS);
+        assert_eq!(denied_of(guard.execute(second, &facts(), NOW + 2)), Reason::LeaseRevoked);
+        let later = NOW + 2 + RESUME_QUIET_MS;
+        assert_eq!(denied(guard.decide(&minimal(Op::Resume), &facts(), later)), Reason::LeaseRevoked);
+        assert_eq!(denied(guard.decide(&minimal(Op::Act), &facts(), later)), Reason::LeaseRevoked);
     }
     for (what, change, at, reason) in changes() {
         let mut guard = held();
@@ -103,8 +105,11 @@ fn every_event_between_the_answer_and_the_doing_voids_the_permit() {
         let mut guard = held();
         let permit = allowed(&mut guard, Op::Act, NOW + 1);
         guard.event(event, NOW + 2);
-        // What holds the lease still is told as that, and an answer, which only lets go, as a flush.
-        let want = if event == HostEvent::Answered { Reason::Flushed } else { Reason::Paused };
+        let want = match event {
+            HostEvent::Answered => Reason::Flushed,
+            HostEvent::Voice | HostEvent::Clarify | HostEvent::Escape => Reason::Paused,
+            _ => Reason::LeaseRevoked,
+        };
         assert_eq!(denied_of(guard.execute(permit, &facts(), NOW + 3)), want, "{event:?}");
     }
 }
@@ -245,7 +250,7 @@ fn staged(stage: &str) -> (Guard, Option<Permit>) {
         }
         "held still by the person" => {
             let mut guard = held_long();
-            guard.event(HostEvent::Manual, NOW + 1);
+            guard.event(HostEvent::Voice, NOW + 1);
             (guard, None)
         }
         "asked" => (asked(&sends(), NOW + 1).0, None),
@@ -359,7 +364,6 @@ fn a_click_retires_queued_keys_and_questions_but_allows_the_next_step() {
 #[test]
 fn returning_to_the_same_window_does_not_restore_queued_clicks() {
     for changed in [
-        host_with(|window| window.foreground = false),
         host_with(|window| window.frame = "resized".into()),
         found(Target { reachable: false, ..Target::plain() }),
     ] {
@@ -371,4 +375,107 @@ fn returning_to_the_same_window_does_not_restore_queued_clicks() {
         let fresh = allowed(&mut guard, Op::Act, NOW);
         assert!(guard.execute(fresh, &facts(), NOW).is_ok());
     }
+}
+
+#[test]
+fn loss_at_either_check_retires_the_lease_and_the_screen_approval() {
+    for changed in [
+        host_with(|window| window.foreground = false),
+        host_with(|window| window.own = true),
+        host_with(|window| window.protected = true),
+        host_with(|window| window.identity.push_str("-replacement")),
+        host_with(|window| window.id.push_str("-other")),
+        Facts { window: None, ..facts() },
+        Facts { selected: Some(OTHER.into()), ..facts() },
+    ] {
+        for at_dispatch in [false, true] {
+            let (mut guard, now) = approved(&sends(), NOW);
+            let queued = allowed(&mut guard, Op::Act, now);
+            if at_dispatch {
+                let step = allowed(&mut guard, Op::Act, now);
+                assert!(guard.execute(step, &changed, now).is_err());
+            } else {
+                assert!(!guard.decide(&minimal(Op::Replay), &changed, now).is_allowed());
+            }
+            assert_eq!(guard.holder(now), None);
+            assert_eq!(denied_of(guard.execute(queued, &facts(), now)), Reason::LeaseRevoked);
+            assert_eq!(denied(guard.decide(&sends(), &facts(), now)), Reason::LeaseRevoked);
+            assert!(guard.decide(&minimal(Op::Preview), &facts(), now).is_allowed());
+            guard.give(Grant { lease: "renewed".into(), ..grant() }, now).unwrap();
+            let retry = with(sends(), "lease", json!("renewed"));
+            assert_eq!(denied(guard.decide(&retry, &facts(), now)), Reason::ApprovalNeeded);
+        }
+    }
+}
+
+#[test]
+fn stale_focus_reports_and_other_callers_cannot_retire_the_current_turn() {
+    let mut guard = held();
+    let old = allowed(&mut guard, Op::Act, NOW);
+    let first = allowed(&mut guard, Op::Act, NOW);
+    guard.execute(first, &facts(), NOW).unwrap();
+    let away = host_with(|window| window.foreground = false);
+    assert_eq!(denied_of(guard.execute(old, &away, NOW)), Reason::NotForeground);
+    let foreign = with(minimal(Op::Act), "thread", json!(OTHER));
+    let stranger = Facts { selected: None, ..facts_of(OTHER) };
+    assert_eq!(denied(guard.decide(&foreign, &stranger, NOW)), Reason::NoLease);
+    let counterfeit = with(minimal(Op::Act), "lease", json!("not-mine"));
+    assert_eq!(denied(guard.decide(&counterfeit, &away, NOW)), Reason::LeaseMismatch);
+    let next = allowed(&mut guard, Op::Act, NOW);
+    guard.execute(next, &facts(), NOW).unwrap();
+}
+
+#[test]
+fn takeover_cancels_pending_questions_and_cannot_be_undone_by_an_answer() {
+    for event in [HostEvent::Manual, HostEvent::Foreground, HostEvent::ThreadChanged, HostEvent::Locked, HostEvent::AccessLost] {
+        let (mut guard, open) = asked(&sends(), NOW);
+        guard.event(event, NOW + 1);
+        guard.event(HostEvent::Answered, NOW + 2);
+        assert_eq!(guard.approve(open.id, Channel::Screen, NOW + 3), Err(Reason::NoAsk));
+        assert_eq!(guard.holder(NOW + 3), None);
+        let look = allowed(&mut guard, Op::Preview, NOW + 4);
+        guard.execute(look, &facts(), NOW + 4).unwrap();
+    }
+}
+
+#[test]
+fn a_new_frame_in_the_same_window_needs_a_new_decision_but_no_pause() {
+    let mut guard = held();
+    let click = allowed(&mut guard, Op::Act, NOW);
+    let done = guard.execute(click, &facts(), NOW).unwrap();
+    guard.delivered(done);
+    let next = host_with(|w| {
+        w.generation.push_str("-dialog");
+        w.frame.push_str("-changed");
+    });
+    let seen = next.window.as_ref().unwrap();
+    let request = with(with(minimal(Op::Act), "generation", json!(seen.generation)), "frame", json!(seen.frame));
+    let Verdict::Allow(permit) = guard.decide(&request, &next, NOW + 1) else { panic!() };
+    guard.execute(permit, &next, NOW + 1).unwrap();
+}
+
+#[test]
+fn a_failed_resume_cancels_input_queued_during_the_live_check() {
+    let mut guard = held_still_by(HostEvent::Voice);
+    let now = AT + RESUME_QUIET_MS;
+    let resume = allowed(&mut guard, Op::Resume, now);
+    let queued = allowed(&mut guard, Op::Act, now);
+    let away = host_with(|window| window.foreground = false);
+    assert_eq!(denied_of(guard.execute(resume, &away, now)), Reason::NotForeground);
+    assert_eq!(denied_of(guard.execute(queued, &facts(), now)), Reason::LeaseRevoked);
+}
+
+#[test]
+fn a_frame_change_during_resume_keeps_the_hold_until_a_fresh_retry() {
+    let mut guard = held_still_by(HostEvent::Voice);
+    let now = AT + RESUME_QUIET_MS;
+    let resume = allowed(&mut guard, Op::Resume, now);
+    let queued = allowed(&mut guard, Op::Act, now);
+    let updated = host_with(|window| window.frame.push_str("-new"));
+    assert_eq!(denied_of(guard.execute(resume, &updated, now)), Reason::StaleFrame);
+    assert_eq!(denied_of(guard.execute(queued, &facts(), now)), Reason::Paused);
+    let retry = with(minimal(Op::Resume), "frame", json!(updated.window.as_ref().unwrap().frame));
+    let Verdict::Allow(permit) = guard.decide(&retry, &updated, now) else { panic!() };
+    guard.execute(permit, &updated, now).unwrap();
+    assert_eq!(guard.holder(now).unwrap().paused, None);
 }

@@ -73,6 +73,21 @@ impl Kept {
         }
     }
 
+    /// Compare real paths against the resolved profile container. A system
+    /// alias above it is harmless. An alias between sibling accounts is not.
+    pub(crate) fn resolved(&self) -> Option<Self> {
+        let among = match self.among.canonicalize() {
+            Ok(path) => path,
+            Err(error) if self.account.is_none() && error.kind() == std::io::ErrorKind::NotFound => self.among.clone(),
+            Err(_) => return None,
+        };
+        let account = match &self.account {
+            Some(path) => Some(among.join(path.strip_prefix(&self.among).ok()?)),
+            None => None,
+        };
+        Some(Self { among, account })
+    }
+
     /// Whether the Thread whose file is `file` lies with an account of the agent that is not this one: in the folder of an account among the accounts, and not in this account's own. A smaller question than the
     /// no of `holds`: a file that lies with no account is the login's own, which the agent keeps anywhere, and a list that was read while a profile that had no Threads of its own yet was in use looks through
     /// those as well (`sessions::Homes::here_for`), so a file like that is never taken for another account's here.
@@ -332,7 +347,11 @@ impl View<'_> {
     /// Whether a Thread whose file is `file` is one of the account that the task was judged for. It is where this Computer cannot say where that account keeps its Threads: nothing is held against
     /// a Thread for what is not known.
     pub fn keeps(&self, file: &Path) -> bool {
-        self.kept.is_none_or(|kept| kept.holds(file))
+        // An intermediate folder can now be an alias into a different
+        // profile, even when the last component is a regular file.
+        self.kept.is_none_or(|kept| {
+            kept.holds(file) && kept.resolved().is_some_and(|home| file.canonicalize().is_ok_and(|actual| home.holds(&actual)))
+        })
     }
 }
 

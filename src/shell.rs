@@ -203,6 +203,7 @@ mod window_capture_key_tests;
 mod ssh_questions_tests;
 // The remark key of a trial window: what is gathered at the press, the sheet and the keep (`remarks.rs`).
 mod remark;
+pub(crate) use remark::guide;
 #[cfg(all(test, feature = "offscreen", unix))]
 mod remark_tests;
 use point_words::{picture_added_to, picture_on_the_line};
@@ -1357,6 +1358,7 @@ impl Shell {
         // Whatever was to be brought to the front is no longer the question:
         // the user has decided.
         self.restore_front = None;
+        let came_home = self.active != 0 && ix == 0;
         if self.active != ix {
             self.computers_moved += 1;
         }
@@ -1372,6 +1374,9 @@ impl Shell {
                 workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
             }
             _ => window.focus(&self.focus, cx),
+        }
+        if came_home {
+            self.local().update(cx, |ws, cx| ws.read_versions_again(cx));
         }
         self.publish_extras(cx);
         // The window that was in front is a far one now and the one that is in front is not: the list of tabs is told the rows of each again.
@@ -1990,7 +1995,7 @@ impl Shell {
                 // This Mac's window is the one in front when it is the first of the list: only then is the tab seen, and only then may Return be
                 // pressed for the person (`agent_update_return`).
                 let (key, seen) = (*key, self.active == 0);
-                if !self.local().read(cx).agent_update_offered(key) {
+                if !self.local().update(cx, |ws, cx| ws.agent_update_available_here(key, cx)) {
                     self.local().update(cx, |workspace, cx| workspace.read_versions_again(cx));
                     return;
                 }
@@ -5805,6 +5810,8 @@ impl Render for Shell {
         crate::frame_log::count(crate::frame_log::FRAMES);
         crate::start_log::once("first_frame");
         self.note_window(window, cx);
+        #[cfg(target_os = "macos")]
+        self.follow_window_offer(cx);
         let body = match &self.list[self.active].slot {
             Slot::Ready { workspace, .. } => workspace.clone().into_any_element(),
             _ => self.render_status(self.active, window, cx),

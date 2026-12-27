@@ -437,6 +437,13 @@ pub fn read_messages(product: Product, path: &Path) -> Option<Vec<Said>> {
 /// What was said in the first `limit` bytes of the file (all of it, where there is none), added to what is in `said`. A file that Codex packed is read as what
 /// it unpacks to.
 fn read_part(product: Product, path: &Path, limit: Option<u64>, said: &mut Vec<Said>, bytes: &mut usize) -> Option<()> {
+    read_segment(product, path, limit, said, bytes, 0).map(|_| ())
+}
+
+/// Count the shared prefix during the same decode, retaining replay coordinates.
+pub(crate) fn read_segment(product: Product, path: &Path, limit: Option<u64>, said: &mut Vec<Said>, bytes: &mut usize, prefix: u64) -> Option<usize> {
+    let mut offset = 0u64;
+    let mut inherited = 0;
     let most = limit.map_or(MOST_READ, |limit| limit.min(MOST_READ));
     let mut reader = std::io::BufReader::new(crate::sessions::codex::open_rollout_within(path, most)?.take(most));
     let mut line: Vec<u8> = Vec::new();
@@ -445,6 +452,7 @@ fn read_part(product: Product, path: &Path, limit: Option<u64>, said: &mut Vec<S
         line.clear();
         // One byte over the bound: a line that is longer than it is let go of to its end.
         let read = (&mut reader).take(MOST_LINE as u64 + 1).read_until(b'\n', &mut line).ok()?;
+        offset += read as u64;
         if read == 0 {
             break;
         }
@@ -456,6 +464,7 @@ fn read_part(product: Product, path: &Path, limit: Option<u64>, said: &mut Vec<S
             loop {
                 let mut skipped = Vec::new();
                 let more = (&mut reader).take(1 << 20).read_until(b'\n', &mut skipped).ok()?;
+                offset += more as u64;
                 if more == 0 || skipped.last() == Some(&b'\n') {
                     break;
                 }
@@ -471,8 +480,11 @@ fn read_part(product: Product, path: &Path, limit: Option<u64>, said: &mut Vec<S
         }
         let Ok(value) = serde_json::from_slice::<Value>(&line) else { continue };
         said_in(product, &value, said, bytes);
+        if offset <= prefix {
+            inherited = said.len();
+        }
     }
-    Some(())
+    Some(inherited)
 }
 
 // ---- the index -----------------------------------------------------------------------------------------------------

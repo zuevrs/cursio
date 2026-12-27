@@ -501,6 +501,8 @@ pub fn system() -> Box<dyn Speaker> {
 mod windows;
 #[cfg(target_os = "macos")]
 mod piper;
+#[cfg(target_os = "macos")]
+pub(crate) use piper::{piper_model, piper_program, sample_rate};
 #[cfg(any(target_os = "macos", windows))]
 mod service;
 #[cfg(all(test, feature = "offscreen"))]

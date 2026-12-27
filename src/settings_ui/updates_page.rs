@@ -610,7 +610,19 @@ impl SettingsView {
                 (Press::Update, Says::Failed) => tr!("Retry"),
                 (Press::Update, _) => tr!("Update"),
             };
-            buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |_, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
+            // The row may have changed between pointer down and release.
+            // Never turn a manual remedy into an automatic install on a stale click.
+            let shown = newer.map(|offer| (offer.installed.clone(), offer.newest.clone()));
+            buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |this, _, cx| {
+                let current = this.about.agents.iter().find(|offer| offer.vendor == vendor);
+                let versions = current.map(|offer| (&offer.installed, &offer.newest));
+                if this.config.check_updates()
+                    && shown.as_ref().map(|(old, goal)| (old, goal)) == versions
+                    && this.agent_row(vendor, current).press == Some(press)
+                {
+                    cx.emit(SettingsEvent::UpdateAgent(key));
+                }
+            }));
         }
         // A second installer can leave the program used by Threads behind.
         // Keep the agent's own setup reachable after the notice is dismissed.
@@ -745,7 +757,7 @@ impl SettingsView {
 
     /// How many agents have an `Update` that the window runs in place, while none goes: where it is two or more, the page offers them all at once (the list of the window does the same).
     pub(super) fn updates_runnable(&self) -> usize {
-        let going = self.about.said.iter().any(|said| said.status == Status::Going);
+        let going = self.about.said.iter().any(|said| matches!(said.status, Status::Going | Status::Waits));
         if going {
             return 0;
         }

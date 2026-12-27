@@ -91,8 +91,23 @@ impl Reading {
         if self.stage != Stage::Reading {
             return;
         }
-        // Drain the pending result without starting the next sentence.
-        if self.advance(voice) {
+        let result = self.result(voice);
+        if let Some(id) = self.speaking.filter(|_| result.is_none()) {
+            voice.stop(id);
+        }
+        self.interrupted(result);
+    }
+
+    /// The floor has already stopped the device for a call. Only a result
+    /// available at the instant of interruption can complete this piece.
+    pub(super) fn interrupted(&mut self, result: Option<(SpeechId, Spoke)>) {
+        if self.stage != Stage::Reading {
+            return;
+        }
+        if let Some((id, how)) = result
+            && self.speaking == Some(id)
+        {
+            self.accept(how);
             if self.is_over() {
                 return;
             }
@@ -101,9 +116,7 @@ impl Reading {
                 return;
             }
         }
-        if let Some(id) = self.speaking.take() {
-            voice.stop(id);
-        }
+        self.speaking = None;
         self.stage = Stage::Paused;
     }
 
@@ -144,9 +157,18 @@ impl Reading {
         true
     }
 
+    fn result(&self, voice: &mut dyn Speaker) -> Option<(SpeechId, Spoke)> {
+        let current = self.speaking?;
+        voice.poll().into_iter().find(|(id, _)| *id == current)
+    }
+
     fn advance(&mut self, voice: &mut dyn Speaker) -> bool {
-        let Some(current) = self.speaking else { return false };
-        let Some((_, how)) = voice.poll().into_iter().find(|(id, _)| *id == current) else { return false };
+        let Some((_, how)) = self.result(voice) else { return false };
+        self.accept(how);
+        true
+    }
+
+    fn accept(&mut self, how: Spoke) {
         self.speaking = None;
         match how {
             Spoke::Finished => {
@@ -160,7 +182,6 @@ impl Reading {
                 }
             }
         }
-        true
     }
 
     pub(crate) fn stage(&self) -> &Stage {

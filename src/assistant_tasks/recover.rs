@@ -10,6 +10,11 @@ use super::phase::{Outcome, Phase, Reason};
 #[cfg(any(test, not(feature = "gui")))]
 use super::record::Child;
 
+#[path = "recover/receipt.rs"]
+mod receipt;
+pub(crate) use receipt::launch_stamp;
+pub(super) use receipt::confirmed;
+
 /// What a person says became of something that was sent and that could not be proven.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
@@ -47,7 +52,7 @@ impl Decision {
         match self {
             Self::Missing => matches!(op.phase, Phase::Running | Phase::NeedsAnswer) && op.child.is_some() && op.stopping.is_none() && op.start.is_none(),
             Self::Review | Self::Abandon => op.phase == Phase::Uncertain && op.reason == Some(Reason::StartUnproven)
-                && op.child.is_none() && op.has_start_claim() && op.stopping.is_none(),
+                && op.has_start_claim(),
             Self::Stopped | Self::Observe => op.phase == Phase::Uncertain && op.reason == Some(Reason::StopUnproven)
                 && op.child.is_some() && op.start.is_none()
                 && op.stopping.as_ref().is_some_and(|mark| op.stops > 0 && mark.attempt == op.stops && mark.key == op.id.stop_key(op.stops)),

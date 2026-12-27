@@ -236,3 +236,26 @@ fn a_folder_that_is_only_called_like_an_account_is_not_the_folder_of_that_accoun
     world.edit(|rows| rows[0]["account"] = serde_json::json!("work"));
     assert!(world.library_find("tokenizer", Some(&threads)).hits.is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn replacing_a_session_directory_with_a_link_revokes_the_row_until_recovery() {
+    let mut world = world_of_agents("folder-redirect");
+    let app = world.folder("app");
+    let owner = world.personal("Kay", &[&app]);
+    world.add(Spec::new(&owner, &app).account("").child("segment-private"));
+    let record = kept_by(&world, "", "segment-private", "A checksum mismatch");
+    let home = record.file.parent().unwrap().to_owned();
+    let moved = home_of(&world, "claude", "elsewhere");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    let threads = index(vec![record]);
+    let search = || world.library_find("checksum", Some(&threads));
+    let hit = search().hits[0].clone();
+    std::fs::rename(&home, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &home).unwrap();
+    assert!(search().hits.is_empty());
+    assert!(world.library().open(&hit).is_err());
+    std::fs::remove_file(&home).unwrap();
+    std::fs::rename(&moved, &home).unwrap();
+    assert_eq!(world.library().open(&hit), Ok(hit.source));
+}

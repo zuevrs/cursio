@@ -29,7 +29,7 @@ use super::record::Rule;
 use super::record::Grant;
 use super::refusal::Refused;
 use super::rule;
-use super::scope::{Class, Material};
+use super::scope::Class;
 use crate::assistant_tasks::dispatch::{Dispatched, Dispatcher, Here};
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::limits::Limits;
@@ -226,20 +226,48 @@ impl Handoffs<'_> {
             standing,
             preview,
         };
-        let offered = self.grants.change(|book, now| book.offer(offering, &settled, now));
+        // A retry can recover a recorded decision, but never answer a
+        // pending question, even if a use was returned in another window.
+        let offered = self.grants.change(|book, now| {
+            let previous = book.of_operation(&task.id);
+            match previous.map(|one| &one.state) {
+                Some(State::Declined { .. }) => return Err(Refused::Declined),
+                Some(State::Revoked { why, .. }) => return Err(Refused::Ended(*why)),
+                _ => {}
+            }
+            let first = previous.is_none();
+            let offered = book.offer(offering, &settled, now)?;
+            if first && let Some(id) = book.rule_for(&task.id, now) {
+                let people = self.people.read();
+                let grant = book.grant_for(&task.id)?;
+                if book.rule(&id).is_some_and(|one| rule::health(&people, one).is_ok())
+                    && guard::bound(grant, &task, &people, self.confinement).is_ok()
+                {
+                    book.use_rule(&id, &task.id, now)?;
+                }
+            }
+            Ok(offered)
+        });
         let offered = self.logged(&task.id, offered)?;
-        self.use_rules(&task);
-        let current = self.grants.read().grant(&offered.id).cloned();
-        let by_rule = current.as_ref().and_then(|grant| match (&grant.state, &grant.by) {
+        self.refresh();
+        let book = self.grants.read();
+        let current = book.grant_for(&task.id)?.clone();
+        if current.id != offered.id {
+            return Err(Refused::Changed("what you were shown"));
+        }
+        if matches!(current.by, Some(By::Rule { .. })) {
+            rule::reserved(&book, &self.people.read(), &current, self.grants.now()).map_err(Refused::Ended)?;
+        }
+        let by_rule = match (&current.state, &current.by) {
             (State::Given, Some(By::Rule { rule })) => Some(rule.clone()),
             _ => None,
-        });
+        };
         if by_rule.is_some() && task.phase == Phase::Proposed {
             // The yes of a rule is carried into the task the way a person's is. It starts nothing: the start is asked for apart.
             self.with_dispatcher(|dispatcher| dispatcher.approve(&task.id, here))?;
         }
         #[cfg(any(test, not(feature = "gui")))]
-        let shown = current.and_then(|grant| grant.shown);
+        let shown = current.shown;
         Ok(Offer {
             operation: task.id,
             #[cfg(any(test, not(feature = "gui")))]
@@ -249,23 +277,6 @@ impl Handoffs<'_> {
             preview: shown,
             by_rule,
         })
-    }
-
-    /// Gives the yes of a standing rule to the offered task, where one covers it and everything that a person's yes is checked against holds too. Where none does, nothing is changed: a person is
-    /// asked. Rules that no longer hold are ended first, in a write of their own, so that a refusal below does not undo it.
-    fn use_rules(&self, task: &Operation) {
-        self.refresh();
-        let people = self.people.read();
-        let _ = self.grants.change(|book, now| {
-            let Some(found) = book.rule_for(&task.id, now) else { return Ok(()) };
-            if book.rule(&found).is_none_or(|one| rule::health(&people, one).is_err()) {
-                return Ok(());
-            }
-            let grant = book.grant_for(&task.id)?.clone();
-            guard::bound(&grant, task, &people, self.confinement)?;
-            book.use_rule(&found, &task.id, now)?;
-            Ok(())
-        });
     }
 
     /// Says yes, as a person, to the preview whose digest is `seen`, for the task `operation`. Everything that the yes is bound to is looked at again now. The same yes again changes nothing, and a
@@ -307,15 +318,18 @@ impl Handoffs<'_> {
     /// a request is made again before one handoff, the rule is used once for it; where a person gave the yes it stays as it is. The task is withdrawn in each case. Work that was begun, or may have
     /// been, is left alone and says why.
     pub fn take_back(&self, operation: &OperationId) -> Result<(), Refused> {
-        let said = self.decline(operation);
-        if !matches!(said, Err(Refused::Changed(_))) {
-            return said;
-        }
-        let _ = self.grants.change(|book, now| book.give_back(operation, now));
-        match self.with_dispatcher(|dispatcher| dispatcher.withdraw(operation)) {
-            Ok(()) => Ok(()),
-            Err(_) => said,
-        }
+        // A start or a replacement must not slip between looking up the
+        // decision and recording the person's refusal.
+        self.grants.change(|book, now| {
+            let grant = book.grant_for(operation)?;
+            match (&grant.state, &grant.by) {
+                (State::Given, Some(By::Rule { .. })) => book.give_back(operation, now),
+                (State::Given, Some(By::Person)) => Ok(()),
+                _ => book.decline(operation, now),
+            }
+        })?;
+        self.with_dispatcher(|dispatcher| dispatcher.withdraw(operation))?;
+        Ok(())
     }
 
     /// Takes a yes back: nothing is started under it, and nothing more is handed to its Thread. A task that waits for its start is taken back with it. A Thread that works already is left to
@@ -333,7 +347,11 @@ impl Handoffs<'_> {
     pub fn start(&self, operation: &OperationId, here: &Here<'_>) -> Result<Dispatched, Refused> {
         let started = self.with_dispatcher(|dispatcher| dispatcher.dispatch(operation, here));
         if started.is_err() {
-            self.withdraw_orphans();
+            if self.grants.read().of_operation(operation).is_some_and(|grant| matches!(grant.by, Some(By::Rule { .. }))) {
+                self.refresh();
+            } else {
+                self.withdraw_orphans();
+            }
         }
         Ok(started?)
     }
@@ -376,14 +394,20 @@ impl Handoffs<'_> {
                 .grants()
                 .iter()
                 .filter(|one| matches!(one.state, State::Offered | State::Given))
-                .filter_map(|one| rule::held(&people, &one.owner, &one.project, &one.standing).err().map(|why| (one.id.clone(), why)))
+                .filter_map(|one| {
+                    let held = rule::held(&people, &one.owner, &one.project, &one.standing);
+                    held.and_then(|_| rule::reserved(book, &people, one, now)).err().map(|why| (one.id.clone(), why))
+                })
                 .collect();
-            let count = rules.len() + yeses.len();
+            let mut count = rules.len();
             for (id, why) in rules {
                 book.invalidate_rule(&id, why, now);
             }
             for (id, why) in yeses {
-                book.revoke(&id, why, now)?;
+                if book.grant(&id).is_some_and(|grant| grant.state.is_live()) {
+                    book.revoke(&id, why, now)?;
+                    count += 1;
+                }
             }
             Ok(count)
         });
@@ -454,16 +478,34 @@ impl Handoffs<'_> {
     /// A person's opt in to a standing rule, made from a yes that they gave themselves: as narrow as that yes, tied to the assistant's working part for this project, agent and account, and bounded
     /// in uses and time. The same rule again is the one that is there.
     pub fn remember(&self, from: &GrantId, bounds: Bounds) -> Result<RuleId, Refused> {
-        let grant = self.grants.read().grant(from).cloned().ok_or(Refused::NoGrant)?;
-        // A task that took the assistant's decisions along is asked for each time: nothing is tied to the assistant for it, so a refusal leaves no trace (`Book::make_rule` says the same).
-        if grant.material > Material::Files {
-            return Err(Refused::Rule("a task that takes the assistant's decisions along is asked for each time, so no rule is made from it"));
-        }
+        // A new binding can close the previous account's tie.
         let people = self.people.read();
+        let (grant, existing) = self.grants.change(|book, _| {
+            let grant = book.rule_source(from, bounds)?;
+            let previous = book.rules().iter().find(|one| &one.from == from);
+            if let Some(one) = previous {
+                if !one.is_active() || one.uses != bounds.uses || one.until.checked_sub(one.made) != Some(bounds.seconds) {
+                    return Err(Refused::Ended(Why::Rule));
+                }
+                rule::health(&people, one).map_err(Refused::Ended)?;
+            }
+            Ok((grant.clone(), previous.map(|one| one.id.clone())))
+        })?;
+        if let Some(id) = existing {
+            return Ok(id);
+        }
         let owner = rule::held_since(&people, &grant.owner, &grant.project, &grant.standing, grant.made).map_err(Refused::Ended)?;
         let who = Identity { host: grant.host.clone(), agent: owner.seat_for(Part::Works).agent.clone(), account: grant.account.clone() };
         let binding = self.people.bind(&grant.owner, Part::Works, &grant.project, &who).map_err(|fault| Refused::People(fault.to_string()))?;
-        self.grants.change(|book, now| book.make_rule(from, bounds, binding, now))
+        self.grants.change(|book, now| {
+            if let Some(previous) = book.rules().iter().find(|one| &one.from == from) {
+                if !previous.is_active() || previous.binding != binding {
+                    return Err(Refused::Ended(Why::Rule));
+                }
+                return Ok(previous.id.clone());
+            }
+            book.make_rule(from, bounds, binding, now)
+        })
     }
 
     /// Every rule that was made, the ones in use first, after those that no longer hold were ended.

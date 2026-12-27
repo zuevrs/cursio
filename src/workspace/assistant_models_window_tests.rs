@@ -364,3 +364,110 @@ fn attaching_twice_keeps_the_first_grant_and_both_models_on_the_right_assistant(
     }
     assert_eq!(kept.get(&second), unchanged.as_ref());
 }
+
+#[gpui_kit::test]
+fn the_saved_worker_retries_the_same_card_after_a_list_change(cx: &mut TestAppContext) {
+    use crate::chat_ui::DelegateAct;
+    use crate::assistant_tasks::record::Access;
+    use crate::wire::AgentState;
+    use super::assistants_tests::claude_thread;
+    use super::delegate::{Proposal, Proposed};
+
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, _original) = scene(cx, "model-retry", &[(BASE, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let root = project_folder("model-retry");
+    found_agents(cx, &ws, &["claude", "codex"]);
+    with(cx, handle, &ws, |ws, _, _| ws.delegate_on_records_for_test());
+    claude_thread(cx, &ws, BASE, &root, "review-session", AgentState::Working);
+    with(cx, handle, &ws, |ws, _, cx| ws.assistant_thread_for_test(BASE, "Review", &root, None, cx));
+    changed(cx, &ws);
+    let store = ws.read_with(cx, |ws, _| ws.assistants.store.clone());
+    let id = store.read().active().next().unwrap().id.clone();
+    let work = "west/review";
+    crate::small_jobs::seen("claude", listing(&[("east/chat", "Chat")]));
+    crate::small_jobs::seen("codex", listing(&[(work, "Review")]));
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-works-same");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-works-codex");
+    for line in ["assistant-sheet-model", "assistant-sheet-works-model"] {
+        click(cx, handle, "assistant-sheet", line);
+        press_key(cx, handle, "down");
+        press_key(cx, handle, "enter");
+    }
+    click(cx, handle, "assistant-sheet", "assistant-sheet-save");
+    let stored = store.read();
+    let bot = stored.get(&id).unwrap();
+    assert_eq!(bot.talks, seat_with("claude", "east/chat"));
+    assert_eq!(bot.works, Some(seat_with("codex", work)));
+    let ask = Proposal {
+        title: "Inspect exports".into(), statement: "Identify the public entry points.".into(),
+        passages: vec![], files: vec![], access: Access::Read, folder: Some(root), press: None, spoken: false,
+    };
+    let asked = with(cx, handle, &ws, |ws, window, cx| ws.delegate_propose(BASE, ask, window, cx)).unwrap();
+    let Proposed::Asked { op } = asked else { panic!("expected confirmation") };
+    crate::testkit::steps::settle(cx, handle);
+    let approve = |cx: &mut TestAppContext| {
+        with(cx, handle, &ws, |ws, window, cx| {
+            let cards = ws.delegation_of(BASE, cx);
+            let one = cards.offers.iter().find(|one| one.op == op).expect("pending offer");
+            let act = DelegateAct::Approve { key: one.key.clone(), op: op.clone(), digest: one.digest.clone() };
+            ws.delegate_event(BASE, act, window, cx);
+        });
+        crate::testkit::steps::settle(cx, handle);
+        crate::testkit::steps::settle(cx, handle);
+    };
+    let task = |cx: &mut TestAppContext| ws.read_with(cx, |ws, _| ws.delegate_tasks_for_test());
+    let saved = task(cx).pop().expect("a durable operation");
+    let recheck = |cx: &mut TestAppContext| ws.read_with(cx, |ws, _| ws.recheck_executor(&saved.owner, &saved.executor));
+    assert!(recheck(cx).is_ok());
+    // Both models are available. An edit during the worker's wait still
+    // invalidates its queued selection, even with the same provider.
+    crate::small_jobs::seen("codex", listing(&[(work, "Review"), ("west/plan", "Plan")]));
+    let change = |seat| {
+        let revision = store.read().get(&id).unwrap().revision;
+        store.edit(&id, revision, crate::assistants::lifecycle::Edit {
+            role: None, talks: None, works: Some(Some(seat)),
+        }).unwrap();
+    };
+    change(seat_with("codex", "west/plan"));
+    assert!(recheck(cx).is_err());
+    change(seat_with("codex", work));
+    assert!(recheck(cx).is_ok());
+    with(cx, handle, &ws, |ws, _, _| {
+        ws.delegate.health = Some(crate::testkit::assistants::health("codex", crate::agents_health::Found::default()));
+    });
+    assert!(recheck(cx).is_err());
+    approve(cx);
+    assert_eq!(task(cx)[0].phase, crate::assistant_tasks::phase::Phase::Proposed);
+    with(cx, handle, &ws, |ws, _, _| {
+        // The second window has the files and the test doors, but none of
+        // the transient preview edits or cached cards of the first window.
+        let stores = ws.delegate.stores.clone();
+        let mut reopened = super::delegate::Delegate::new(stores.people.clone());
+        reopened.stores = stores;
+        reopened.doors = ws.delegate.doors.clone();
+        reopened.health = Some(crate::testkit::assistants::health("codex", crate::testkit::assistants::signed_in()));
+        ws.delegate = reopened;
+    });
+    crate::small_jobs::seen("codex", listing(&[("east/review", "Review")]));
+    crate::small_jobs::seen("claude", listing(&[(work, "Review")]));
+    approve(cx);
+    assert!(recheck(cx).is_err());
+    approve(cx);
+    assert_eq!(task(cx)[0].phase, crate::assistant_tasks::phase::Phase::Proposed);
+    let grants = ws.read_with(cx, |ws, _| ws.delegate_grants_for_test());
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].state, crate::assistant_grants::record::State::Offered);
+    crate::small_jobs::seen("codex", listing(&[(work, "Review")]));
+    approve(cx);
+    assert!(recheck(cx).is_ok());
+    let tasks = task(cx);
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].id.as_str(), op.as_str());
+    assert!(tasks[0].child.is_some());
+    assert_eq!(tasks[0].executor.agent, "codex");
+    assert_eq!(tasks[0].executor.model.as_deref(), Some(work));
+    assert_eq!(store.read().get(&id).unwrap().works, bot.works);
+}

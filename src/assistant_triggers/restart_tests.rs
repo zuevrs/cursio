@@ -1,6 +1,6 @@
 //! What a person takes away from the background work of an assistant, or puts to sleep, stays so when the program starts again, and what is changed while it is on runs nothing until it is tried again.
 //! Every call of `Rig::run` is one run of the program, so each step of the clock here is a restart on the files as the last one left them. The stand-ins of `fixtures.rs` count how many times a model
-//! could have been asked and how many times the files were looked at; no agent is started and no disk is watched.
+//! could have been asked and how many times the files were looked at; no agent is started. The disk test uses a private project.
 
 use super::driver::{Stepped, Woke};
 use super::fixtures::{Rig, T0};
@@ -100,4 +100,133 @@ fn a_trigger_that_was_changed_while_it_was_on_runs_nothing_until_it_is_tried_and
     assert!(stepped(&rig, back + 5).woke.is_empty());
     assert_eq!(stepped(&rig, back + HOUR).woke, vec![(id.clone(), Woke::Started { n: 3 })]);
     assert_eq!(rig.agents.asked(), asked + 2, "the new trial, and the first hour after it");
+}
+
+#[test]
+fn disk_burst_after_sleep_retries_only_a_proven_non_start() {
+    use super::driver::Driver;
+    use super::fixtures::{How, Reply};
+    use super::watch::Disk;
+
+    let rig = Rig::new("disk-retry");
+    let id = armed(&rig, FILES, T0);
+    let path = rig.world.root.join("src/input.rs");
+    let write = |bytes: &[u8]| std::fs::write(&path, bytes).unwrap();
+    let run = |times: &[i64]| {
+        rig.run(|process| {
+            let driver = Driver::new(process.driver.triggers, process.driver.tasks, process.driver.door,
+                &Disk, process.driver.meter, process.driver.caps);
+            times.iter().flat_map(|at| driver.step(T0 + at).woke).collect::<Vec<_>>()
+        })
+    };
+    write(b"alpha");
+    let asked = rig.agents.asked();
+    assert!(run(&[5]).is_empty());
+    write(b"bravo");
+    assert!(run(&[10, HOUR]).is_empty());
+    write(b"alpha");
+    assert!(run(&[HOUR + 5, HOUR + 10]).is_empty());
+    assert_eq!(rig.agents.asked(), asked);
+
+    rig.agents.script([Reply::Nothing("launch refused"), Reply::Thread, Reply::LostAfter("connection closed")]);
+    write(b"delta");
+    assert!(matches!(run(&[3615, 3620]).as_slice(), [(_, Woke::Refused { n: Some(2), .. })]));
+    assert_eq!(rig.receipt(&id, 2).stage, super::record::Stage::Failed);
+    assert_eq!(run(&[3690, 3695]), vec![(id.clone(), Woke::Started { n: 3 })]);
+    rig.end(&rig.task_of(&id, 3), How::Done("checked"));
+    assert!(run(&[3700, 3705]).is_empty());
+    write(b"omega");
+    assert!(matches!(run(&[3710, 3715]).as_slice(), [(_, Woke::Unproven { .. })]));
+    assert!(run(&[7200, 7205, 7210]).is_empty());
+    assert_eq!(rig.agents.asked(), asked + 3);
+}
+
+#[test]
+fn a_fixed_offset_tick_after_sleep_is_consumed_once_across_clock_rollback() {
+    let rig = Rig::new("offset-sleep");
+    let id = armed(&rig, "daily 01:17", T0);
+    // Rig uses UTC+03:00. This local day begins on the previous UTC date.
+    let day = 24 * HOUR;
+    let due = T0.div_euclid(day) * day + 4 * day + 22 * HOUR + 17 * 60;
+    let asked = rig.agents.asked();
+    assert_eq!(stepped(&rig, due + 4).woke, vec![(id.clone(), Woke::Started { n: 2 })]);
+    assert_eq!(rig.book().get(&id).unwrap().cursor.handled, Some(due));
+    for at in [due - HOUR, due, due + 12] {
+        assert!(stepped(&rig, at).woke.is_empty());
+    }
+    assert_eq!(rig.agents.asked(), asked + 1);
+}
+
+#[test]
+fn quota_across_restart_keeps_the_latest_edit_until_a_person_pauses() {
+    use super::record::Quota;
+    use crate::assistant_tasks::record::Access;
+
+    let rig = Rig::new("held-pause");
+    let id = rig.trigger_with(FILES, Access::Read, Quota { per_day: 1, ..Quota::default() });
+    rig.run(|process| rig.arm(process, &id, T0));
+    let asked = rig.agents.asked();
+    stepped(&rig, T0 + 5);
+    let initial = rig.book().get(&id).unwrap().cursor.baseline.clone();
+    for at in [10, 100] {
+        rig.sight.files(&format!("revision-{at}"));
+        rig.run(|process| {
+            assert!(process.driver.step(T0 + at).woke.is_empty());
+            assert!(matches!(process.driver.step(T0 + at + 5).woke.as_slice(), [(_, Woke::Held(_))]));
+        });
+        assert_eq!(rig.book().get(&id).unwrap().cursor.baseline, initial);
+    }
+    rig.run(|process| process.driver.pause(&id, T0 + 120)).unwrap();
+    let next = T0 + 26 * HOUR;
+    assert_eq!(stepped(&rig, next).looks, 0);
+    rig.run(|process| process.driver.resume(&id, next)).unwrap();
+    rig.run(|process| {
+        assert!(process.driver.step(next + 5).woke.is_empty());
+        assert!(process.driver.step(next + 10).woke.is_empty());
+        assert_eq!(rig.agents.asked(), asked);
+        rig.sight.files("post-resume");
+        assert!(process.driver.step(next + 15).woke.is_empty());
+        assert!(matches!(process.driver.step(next + 20).woke.as_slice(), [(who, Woke::Started { .. })] if who == &id));
+    });
+    assert_eq!(rig.agents.asked(), asked + 1);
+}
+
+#[test]
+fn a_delayed_refusal_cannot_rewind_another_watch_or_a_newer_baseline() {
+    use super::claim::{Advance, Decision};
+    use super::door::{Barred, Launched};
+    use super::fixtures::{bare, bare_trigger, someone, time_want};
+    use super::limits::Caps;
+    use super::record::{Cause, Quota};
+    use crate::assistants::id::AssistantId;
+
+    let mut book = bare();
+    let owner = someone();
+    let other = AssistantId::fresh(|candidate| candidate == &owner).unwrap();
+    let first = bare_trigger(&mut book, &owner, FILES, Quota::default());
+    let second = bare_trigger(&mut book, &other, FILES, Quota::default());
+    for id in [&first, &second] {
+        book.set_baseline(id, "old").unwrap();
+    }
+    let mut claims = Vec::new();
+    for id in [&first, &second] {
+        let before = book.get(id).unwrap().clone();
+        let mut want = time_want(&book, id, T0 + 5);
+        want.cause = Cause::Files;
+        want.advance = Advance::Baseline("shared".into());
+        want.key = super::event::files_key("shared");
+        want.defer = true;
+        let Decision::Go(grant) = book.decide(&want, &Caps::default(), T0 + 5).unwrap() else { panic!() };
+        claims.push((before, want.advance, grant.n));
+    }
+    let refusal = Launched::Refused(Barred::NotStarted("declined".into()));
+    let (observed, advance, n) = &claims[0];
+    book.land_claim(observed, advance, *n, &refusal, T0 + 6).unwrap();
+    let baseline = |id: &TriggerId| book.get(id).unwrap().cursor.baseline.clone();
+    assert_eq!(baseline(&first).as_deref(), Some("old"));
+    assert_eq!(baseline(&second).as_deref(), Some("shared"));
+    book.set_baseline(&second, "later").unwrap();
+    let (observed, advance, n) = &claims[1];
+    book.land_claim(observed, advance, *n, &refusal, T0 + 7).unwrap();
+    assert_eq!(book.get(&second).unwrap().cursor.baseline.as_deref(), Some("later"));
 }

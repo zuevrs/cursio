@@ -332,3 +332,45 @@ fn a_relative_escape_cannot_supply_an_in_scope_path() {
     assert!(!scope.holds("app/../other/lib.rs"));
     assert!(!scope.holds("app/src/../../other/lib.rs"));
 }
+
+#[test]
+fn code_and_examples_are_distinct_even_with_spacing_and_non_ascii_names() {
+    for (name, quiet, disabled) in [
+        ("client.spec.ts", "const заметка = 'test.skip(\"demo\")';", "test . skip ( '読込', fn )"),
+        ("test_load.py", "result = f'pytest.mark.skip' # pytest.skip()", "@pytest.mark.skipif(platform == 'nt')"),
+        ("ReadTest.java", "@DisabledOnOsExample", "@org.junit.jupiter.api.Disabled(\"移行\")"),
+        ("tests/view.cpp", "int DISABLED_STATE = 0;", "TEST_F (Vista, DISABLED_Save) {}"),
+    ] {
+        let diff = added(name, 2, &[quiet, disabled]);
+        let flags = flag::read(&changes(vec![change(name, Kind::Modified)]), &patch(&diff), None);
+        assert_eq!(flags.len(), 1, "{name} {flags:?}");
+        assert_eq!(flags[0].link, Link::Diff { path: name.into(), line: Some(3) });
+    }
+}
+
+#[test]
+fn moved_skips_and_generated_declarations_do_not_hide_a_real_deletion() {
+    let name = "web/units.spec.ts";
+    let moved = block(name, &[hunk(2, &["it.skip('old', f)", "test('case', g)"], 2, &[]), hunk(9, &[], 8, &[" it . skip ('old', f)"])]);
+    let diff = moved + &added("bundle.min.js", 1, &["test('generated', g);"]);
+    let flags = flag::read(&changes(vec![change(name, Kind::Modified)]), &patch(&diff), None);
+    assert_eq!(signals(&flags), [(name, &Signal::FewerTests { removed: 2, added: 1 })]);
+}
+
+#[test]
+fn literal_guards_and_identifier_suffixes_are_not_disabled_tests() {
+    let path = "tests/test_flags.py";
+    let lines = ["@pytest.mark.skipif(False, reason='later')", "@unittest.skipUnless(True, 'required')", "pytest.mark.skipper", "client.pytest.skip('example')"];
+    assert!(flag::read(&changes(vec![change(path, Kind::Modified)]), &patch(&added(path, 3, &lines)), None).is_empty());
+}
+
+#[test]
+fn an_attribute_can_span_added_lines_but_cannot_jump_over_an_untouched_gap() {
+    let path = "src/parser.rs";
+    let lines = ["#[cfg_attr(", "    any(unix, windows),", "    ignore = \"slow\"", ")]"];
+    let file = changes(vec![change(path, Kind::Modified)]);
+    let warnings = flag::read(&file, &patch(&added(path, 4, &lines)), None);
+    assert_eq!(warnings.len(), 1);
+    let split = block(path, &[hunk(2, &[], 2, &lines[..1]), hunk(16, &[], 17, &lines[1..])]);
+    assert!(flag::read(&file, &patch(&split), None).is_empty());
+}

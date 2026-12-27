@@ -237,7 +237,8 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
                 asks.ring = frame.clone();
                 asks.ring_at = asks.window_at;
                 // The ring is bound to the frame that the point named: the Voice screen draws it only over the picture of that frame.
-                strip.apply(ui::Event::Pointed { frame: frame.clone(), highlight: ui::Highlight { rect: rect_of(rect), label: label_of(target), says: String::new(), doing: false } });
+                let highlight = ui::Highlight { rect: rect_of(rect), label: label_of(target), says: String::new(), doing: false };
+                strip.apply_at(ui::Event::Pointed { frame: frame.clone(), highlight }, asks.window_at.map(rect_of));
             }
             // The window named no place for this element, and the ring that stands is over the one that was pointed at before: it is taken off, not left to point at the wrong thing.
             None => {

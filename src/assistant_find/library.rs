@@ -66,7 +66,9 @@ impl Door for Library {
             Where::Nothing | Where::Unknown => Err(Gone::NoThread),
             Where::Here(product, native) => match &hit.source {
                 // The task must still have the Thread that the row was made from: another is never opened in its place.
-                Source::Message(was) if was.product != product || was.id != native || !was.file.is_file() => Err(Gone::NoThread),
+                Source::Message(was) if was.product != product || was.id != native || !was.file.symlink_metadata().is_ok_and(|meta| {
+                    meta.is_file() && (meta.len(), crate::session_index::stamp_of(&meta)) == was.seen
+                }) => Err(Gone::NoThread),
                 Source::Thread { product: was, id, .. } if *was != product || id != native => Err(Gone::NoThread),
                 // The file that the row was made from has to be where the account of the task keeps its Threads now: a row that was given for an account is not gone to for another.
                 Source::Message(was) if !view.keeps(&was.file) => Err(Gone::Closed),

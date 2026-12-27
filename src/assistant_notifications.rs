@@ -118,7 +118,43 @@ pub(crate) struct Delivery {
     pub event: Milestone,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Posting {
+    Fresh,
+    Restore,
+    Seen,
+}
+
 impl Delivery {
+    // Only opaque local ids and a single unread bit are stored. Resolve the
+    // title, question, owner and destination from the current book on replay.
+    fn receipt(&self) -> PathBuf {
+        crate::config::data_dir().join("assistant-notifications")
+            .join(self.event.key(self.id.as_str(), self.round))
+    }
+
+    pub(crate) fn unread(&self) -> bool {
+        std::fs::read(self.receipt()).as_deref().is_ok_and(|bytes| bytes == b"1")
+    }
+
+    pub(crate) fn acknowledge(&self) {
+        if self.unread() {
+            let _ = crate::atomic_file::write(&self.receipt(), b"0", crate::atomic_file::PRIVATE);
+        }
+    }
+
+    /// The first window owns interruption. On storage failure keep the
+    /// in-memory row and unread indication, but avoid a second banner.
+    pub(crate) fn claim(&self, watched: bool) -> Posting {
+        let unread = !watched && self.event != Milestone::Assigned;
+        let path = self.receipt();
+        match crate::atomic_file::write_new(&path, if unread { b"1" } else { b"0" }, crate::atomic_file::PRIVATE) {
+            Ok(true) => Posting::Fresh,
+            Ok(false) if !self.unread() => Posting::Seen,
+            Ok(false) | Err(_) => Posting::Restore,
+        }
+    }
+
     pub(crate) fn matches(&self, id: &crate::assistant_tasks::id::OperationId, round: u32, active: bool,
         outcome: Option<crate::assistant_tasks::phase::Outcome>, pending: impl FnOnce(u32) -> bool) -> bool {
         same_delivery(&self.id, self.round, Some((id, round))) && match self.event {
@@ -141,7 +177,8 @@ pub(crate) struct Recipient {
 impl Recipient {
     pub(crate) fn accepts(&self, thread: Option<&str>, current: Option<(&Self, &str)>) -> bool {
         let Some((recipient, session)) = current else { return false };
-        thread.is_some_and(|id| !id.is_empty() && id == session)
+        !self.assistant.is_empty() && !self.binding.is_empty()
+            && thread.is_some_and(|id| !id.is_empty() && id == session)
             && self.assistant == recipient.assistant && self.binding == recipient.binding
     }
 }
@@ -161,6 +198,8 @@ impl Receipts {
             *last = round;
             seen.clear();
         }
+        // The dispatcher may finish before a delayed start or ask arrives.
+        if seen.contains(&Milestone::Completed.key(task, round)) { return false }
         seen.insert(event.key(task, round))
     }
 }
@@ -168,6 +207,51 @@ impl Receipts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_windows_share_one_interruption_without_consuming_the_dot() {
+        use crate::assistant_tasks::id::OperationId;
+        let route = Delivery {
+            id: OperationId::parse("task-ba91735261ae4ae49aa52a62a70b648f").unwrap(),
+            round: 7,
+            event: Milestone::Completed,
+        };
+        let other = route.clone();
+        let outcomes = std::thread::scope(|scope| {
+            let first = scope.spawn(|| route.claim(false));
+            let second = other.claim(false);
+            [first.join().unwrap(), second]
+        });
+        assert!(outcomes.contains(&Posting::Fresh));
+        assert!(outcomes.contains(&Posting::Restore));
+        assert!(route.unread());
+        route.acknowledge();
+        assert_eq!(other.claim(false), Posting::Seen);
+    }
+
+    #[test]
+    fn restart_rehydrates_only_unread_and_never_renotifies() {
+        use crate::assistant_tasks::id::OperationId;
+        let mut route = Delivery {
+            id: OperationId::parse("task-51fe34d90ab42107beed72011a7c38fa").unwrap(),
+            round: 3,
+            event: Milestone::Permission(23),
+        };
+        assert_eq!(route.claim(false), Posting::Fresh);
+        let reopened = route.clone();
+        assert_eq!(reopened.claim(true), Posting::Restore);
+        assert!(reopened.unread());
+        reopened.acknowledge();
+        assert!(!route.unread());
+        assert_eq!(route.claim(false), Posting::Seen);
+        route.event = Milestone::Failed;
+        assert_eq!(route.claim(false), Posting::Fresh);
+        assert!(route.unread());
+        route.round += 1;
+        assert!(!route.unread());
+        assert_eq!(route.claim(true), Posting::Fresh);
+        assert!(!route.unread());
+    }
 
     #[test]
     fn background_results_and_requests_stay_local_until_seen() {
@@ -267,6 +351,8 @@ mod tests {
         assert!(receipts.take("a", 1, Permission(2)));
         assert!(receipts.take("a", 1, Failed));
         assert!(!receipts.take("a", 1, Completed));
+        assert!(!receipts.take("a", 1, Permission(91)));
+        assert!(!receipts.take("a", 1, Assigned));
         assert!(receipts.take("a", 2, Completed));
         assert!(!receipts.take("a", 1, Permission(3)));
         assert!(receipts.take("b", 1, Completed));

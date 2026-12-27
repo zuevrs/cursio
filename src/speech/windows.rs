@@ -22,6 +22,7 @@ mod facts;
 mod meter;
 #[cfg(windows)]
 mod online;
+pub(crate) mod playback;
 mod port;
 mod provider;
 #[cfg(windows)]

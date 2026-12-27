@@ -10,7 +10,7 @@
 //!   is not followed, and a folder that is a link to elsewhere is refused);
 //! - what the project's `.gitignore` leaves out is left out, as for the rest of the program's looks at files;
 //! - it stops at `MOST_WALKED` entries, `MOST_FILES` matching files, `MOST_READ` bytes of content and `BUDGET` of time, and says so (`Trouble::TooBroad`): a look that was cut is never taken for a change;
-//! - a file above `MOST_FILE_BYTES` is told apart by its size and time and never read, and what was read once is not read again while its size and time are the same (`Cache`, kept in memory only).
+//! - a file above `MOST_FILE_BYTES` is told apart by its size and time and never read, and what was read once is not read again while its identity, change time, size and modification time are known and unchanged (`Cache`, kept in memory only).
 
 mod stamp;
 
@@ -53,7 +53,7 @@ pub struct Seen {
     pub files: usize,
 }
 
-/// What was learned of the files at earlier looks and may be used again: a file whose size and time are as they were has the content hash that it had. Never written to a disk.
+/// What was learned of the files at earlier looks and may be used again: only reuse hashes with a matching change stamp. Never written to a disk.
 #[derive(Debug, Default)]
 pub struct Cache {
     files: BTreeMap<String, (stamp::Stamp, String)>,
@@ -151,7 +151,14 @@ impl Eyes for Disk {
             let stamp = stamp::Stamp::of(&meta);
             let hash = match cache.files.get(&name) {
                 Some((previous, hash)) if previous == &stamp && stamp.reusable() => hash.clone(),
-                _ => content(entry.path(), len, at, &mut read)?,
+                _ => {
+                    let hash = content(entry.path(), len, at, &mut read)?;
+                    let after = entry.path().symlink_metadata().map_err(|error| Trouble::Unreadable(crate::io_words::why(&error)))?;
+                    if !after.is_file() || stamp::Stamp::of(&after) != stamp {
+                        return Err(Trouble::Unreadable(crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::InvalidData))));
+                    }
+                    hash
+                }
             };
             text.push_str(&format!("{name}\0{len}\0{hash}\n"));
             kept.insert(name, (stamp, hash));

@@ -96,6 +96,9 @@ pub struct Assistant {
     /// When it was archived, none while it is in use. An archived assistant is kept as it is, with what it is tied to, and is brought back by `restore`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<u64>,
+    /// The revision at the last restore. A quick archive and restore can share a clock tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored_revision: Option<u64>,
     /// The names it had before it was renamed, the newest first and no more than `naming::MOST_FORMER_NAMES`: while it keeps one, no other assistant of its scope is given that name, and a
     /// mention of it says who is called what now instead of going to anyone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

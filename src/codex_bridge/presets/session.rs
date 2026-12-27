@@ -57,11 +57,14 @@ impl Registry {
         self.replace(if self.connections == 1 { State::Connected } else { State::Offline });
     }
 
-    fn refresh(&mut self, shown: &View) {
+    fn refresh(&mut self, shown: &View) -> Option<u64> {
+        self.expire(Instant::now());
         if self.view == *shown && !matches!(shown.state, State::Offline | State::Loading) {
             self.replace(State::Loading);
             self.queued = true;
+            return Some(self.view.generation)
         }
+        None
     }
 
     fn finish(&mut self, ticket: u64, reply: Option<Catalog>) {
@@ -84,7 +87,47 @@ pub(crate) fn view() -> View {
 }
 
 pub(crate) fn refresh(shown: &View) {
-    if let Ok(mut calls) = CALLS.lock() { calls.refresh(shown) }
+    if let Ok(mut calls) = CALLS.lock() { calls.refresh(shown); }
+}
+
+// Only the settings window that picked a candidate owns this review.
+// The intermediate read must be the immediate successor of that snapshot.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Review {
+    generation: u64,
+    pub(crate) target: String,
+    saved: String,
+    pub(crate) checked: bool,
+}
+
+impl View {
+    pub(crate) fn choose(&self, index: usize, saved: &str) -> Option<Review> {
+        let State::Ready(list) = &self.state else { return None };
+        let target = list.voices.get(index)?;
+        if target == saved || self != &view() { return None }
+        Some(Review { generation: self.generation, target: target.clone(), saved: saved.into(), checked: false })
+    }
+
+    pub(crate) fn current(&self, review: &Review, saved: &str) -> bool {
+        self.generation == review.generation && review.saved == saved
+            && matches!(&self.state, State::Ready(list) if list.voices.contains(&review.target))
+    }
+
+    pub(crate) fn removed(&self, review: &Review, saved: &str) -> bool {
+        self.generation == review.generation && review.saved == saved && review.checked
+            && matches!(&self.state, State::Ready(list) if !list.voices.contains(&review.target))
+    }
+
+    pub(crate) fn verify(&self, review: &Review, saved: &str) -> Option<Review> {
+        if !self.current(review, saved) { return None }
+        let ticket = CALLS.lock().ok()?.refresh(self)?;
+        Some(Review { generation: ticket + 1, checked: true, ..review.clone() })
+    }
+
+    pub(crate) fn verified(&self, review: &Review, saved: &str) -> bool {
+        self.current(review, saved) && review.checked
+            && matches!(&self.state, State::Ready(list) if list.selected == review.target)
+    }
 }
 
 // The service resolves auth and routing anew per request. A read can be
@@ -195,6 +238,70 @@ impl Drop for Connection {
 mod tests {
     use super::*;
 
+    fn answer(channel: &mut Connection, selected: &str, ids: &[&str], owner: bool) {
+        for step in [Read::Before, Read::Voices, Read::After] {
+            let now = Instant::now();
+            let (id, method) = channel.poll(now).unwrap();
+            assert_eq!(method, step);
+            assert!(matches!(method.method(), "account/read" | "account/voiceSettings/read"));
+            assert!(channel.receive(id, now, || step == Read::Before || owner, |live| {
+                Catalog::read(live, selected, ids.iter().copied().map(Some))
+            }));
+            assert!(channel.receive(id, now, || panic!(), |_| panic!()));
+        }
+    }
+
+    fn review_on(channel: &mut Connection) {
+        let options = ["dawn", "dusk"];
+        refresh(&view());
+        answer(channel, "dawn", &options, true);
+        let snapshot = view();
+        let index = |shown: &View, id: &str| {
+            let State::Ready(list) = &shown.state else { panic!() };
+            list.voices.iter().position(|v| v == id).unwrap()
+        };
+        assert!(snapshot.choose(usize::MAX, "").is_none());
+        assert!(snapshot.choose(index(&snapshot, "dawn"), "dawn").is_none());
+        let candidate = snapshot.choose(index(&snapshot, "dusk"), "").unwrap();
+        assert!(!snapshot.verified(&candidate, ""));
+        assert!(channel.poll(Instant::now()).is_none());
+        assert!(snapshot.verify(&candidate, "changed").is_none());
+        let attempt = snapshot.verify(&candidate, "").unwrap();
+        assert!(!view().verified(&attempt, ""));
+        assert!(snapshot.verify(&candidate, "").is_none());
+        answer(channel, "dawn", &options, true);
+        assert!(!view().verified(&attempt, ""));
+        let retry = view().verify(&attempt, "").unwrap();
+        answer(channel, "dusk", &options, false);
+        assert_eq!(view().state, State::Failed);
+        assert!(!view().verified(&retry, ""));
+        refresh(&view());
+        answer(channel, "dusk", &options, true);
+        assert!(!view().verified(&retry, ""));
+        let latest = view();
+        let selected = latest.choose(index(&latest, "dusk"), "dawn").unwrap();
+        let checked = view().verify(&selected, "dawn").unwrap();
+        answer(channel, "dusk", &["dusk"], true);
+        assert!(view().verified(&checked, "dawn"));
+        assert!(!view().verified(&checked, ""));
+        let gone = view().verify(&checked, "dawn").unwrap();
+        answer(channel, "dusk", &["dawn"], true);
+        assert!(!view().verified(&gone, "dawn"));
+        assert!(view().removed(&gone, "dawn"));
+        assert!(view().verify(&gone, "dawn").is_none());
+        let visible = view();
+        let draft = visible.choose(index(&visible, "dawn"), "").unwrap();
+        let busy = visible.verify(&draft, "").unwrap();
+        let (late, _) = channel.poll(Instant::now()).unwrap();
+        let other = Connection::new(vec!["dawn".into()]);
+        assert!(channel.receive(late, Instant::now(), || panic!(), |_| panic!()));
+        assert!(!view().verified(&busy, ""));
+        assert!(visible.verify(&draft, "").is_none());
+        assert!(view().choose(0, "").is_none());
+        assert!(view().verify(&checked, "dawn").is_none());
+        drop(other);
+    }
+
     #[test]
     fn simulated_connection_retries_and_isolates_overlapping_calls() {
         let now = Instant::now();
@@ -254,6 +361,9 @@ mod tests {
         let (new_id, _) = next.poll(later).unwrap();
         next.receive(new_id, later, || true, |_| panic!());
         drop(next);
+        let mut call = Connection::new(vec!["dawn".into(), "dusk".into()]);
+        review_on(&mut call);
+        drop(call);
         assert_eq!(view().state, State::Offline);
     }
 }

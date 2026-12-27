@@ -66,6 +66,8 @@ mod platform;
 mod presence;
 #[cfg(any(test, all(windows, feature = "windows-automation")))]
 mod receiver;
+#[cfg(any(test, all(windows, feature = "windows-automation")))]
+mod outcome;
 mod protect;
 mod revoke;
 #[cfg(all(windows, not(test)))]

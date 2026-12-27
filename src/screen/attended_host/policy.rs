@@ -89,6 +89,8 @@ impl GuardPolicy {
                     inner.lend(&facts, app, *expires_ms);
                 }
             }
+            Event::Held { thread, why: attended::Pause::Manual } => self.interrupt(thread, guard::HostEvent::Manual),
+            Event::Held { thread, why: attended::Pause::Focus } => self.interrupt(thread, guard::HostEvent::Foreground),
             Event::Ended { thread, .. } => {
                 let mut inner = self.inner.locked();
                 if inner.lent.as_ref().is_some_and(|lent| lent.thread == *thread) {
@@ -99,6 +101,15 @@ impl GuardPolicy {
                 }
             }
             _ => {}
+        }
+    }
+
+    pub(super) fn interrupt(&self, thread: &str, event: guard::HostEvent) {
+        let mut inner = self.inner.locked();
+        if inner.held.as_ref().is_some_and(|held| held.thread == thread) {
+            inner.cleared = None;
+            let now = inner.now;
+            inner.guard.event(event, now);
         }
     }
 
@@ -128,13 +139,17 @@ impl GuardPolicy {
         }
         let spends = weight_of(host.target.as_ref()) == Some(Risk::Payment);
         match verdict {
-            Verdict::Allow(permit) => match inner.guard.execute(permit, &facts, now) {
-                Ok(cleared) => {
-                    inner.cleared = Some((host.thread.clone(), cleared));
-                    Ok(())
+            Verdict::Allow(permit) => {
+                // A screen approval or a slow host lookup can span a takeover.
+                let current = self.facts(&inner, &host, &lease);
+                match inner.guard.execute(permit, &current, now) {
+                    Ok(cleared) => {
+                        inner.cleared = Some((host.thread.clone(), cleared));
+                        Ok(())
+                    }
+                    Err(why) => Err(refusal(why, &inner, now, spends)),
                 }
-                Err(why) => Err(refusal(why, &inner, now, spends)),
-            },
+            }
             Verdict::Deny(why) => Err(refusal(why, &inner, now, spends)),
         }
     }

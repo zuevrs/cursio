@@ -539,6 +539,9 @@ pub struct Ui {
     /// Only a choice made in a call belongs to it. A share opened from the Thread can outlive any call.
     call: Option<u64>,
     step: Step,
+    /// Only a controller point has a window snapshot. An unknown place
+    /// suppresses the panel even if an earlier point had a known window.
+    pub(crate) point_area: PointArea,
     owner: Option<String>,
     revision: u64,
     /// Changes to control invalidate an open menu or an outstanding hand-over. New pictures alone do not.
@@ -574,6 +577,15 @@ fn ring_is_left_behind(ring: &Rect, was: Option<Rect>, now: Rect) -> bool {
     !lies_over(&now) || was.is_some_and(|was| lies_over(&was))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PointArea {
+    /// Work and confirmation use the existing strip.
+    Standard,
+    /// The current point has no authorized window position.
+    Unknown,
+    Window(Rect),
+}
+
 impl Default for Ui {
     fn default() -> Self {
         Ui::new()
@@ -582,7 +594,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { call: None, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
+        Ui { call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -704,6 +716,7 @@ impl Ui {
             self.call = None;
         }
         self.access_epoch += 1;
+        self.point_area = PointArea::Standard;
         self.step = step;
         // A press of "Switch to" is for the share that it was made in.
         self.fronting = false;
@@ -737,6 +750,11 @@ impl Ui {
     /// What a press of the person means now, as a request for the controller, or none where it means nothing. A stop takes effect here at once and is
     /// then asked for: the screen never shows a share as going on that the person has ended.
     pub fn intend(&mut self, intent: Intent) -> Option<Request> {
+        // The strip and the Thread can both send a press before the controller replies.
+        // Keep the first press valid through the switch, including its access epoch.
+        if matches!(intent, Intent::Resume) && self.resume.is_some() {
+            return None;
+        }
         if matches!(intent, Intent::Access(Reach::Work)) && self.live().is_some_and(|live| live.paused.is_some()) {
             return None;
         }
@@ -869,6 +887,9 @@ impl Ui {
     fn with_live(&mut self, change: impl FnOnce(&mut Live)) {
         if let Step::Live(live) = &mut self.step {
             change(live);
+            if live.marking.is_none() {
+                self.point_area = PointArea::Standard;
+            }
             self.touch();
         }
     }
@@ -888,8 +909,20 @@ impl Ui {
 
     /// What the controller said. A share that is not going on takes nothing but its end: a late word of one that was stopped changes nothing.
     pub fn apply(&mut self, event: Event) {
+        let area = self.live().and_then(|live| live.frame);
+        self.apply_at(event, area);
+    }
+
+    /// The native controller knows the lease window at the time of the
+    /// point. A failed lookup must supersede any older frame on the strip.
+    pub(crate) fn apply_at(&mut self, event: Event, area: Option<Rect>) {
         if matches!(event, Event::Reach(_) | Event::Paused(_) | Event::Resumed | Event::Turned(_) | Event::Handed(_)) {
             self.access_epoch += 1;
+            // A switch worker with an obsolete epoch cannot report its refusal.
+            // Close its pending press here too, so a fresh press can retry.
+            if self.resume == Some(ResumePress::Switch) && matches!(event, Event::Handed(_) | Event::Turned(Turned::Front(_))) {
+                self.resume = None;
+            }
         }
         if let Event::Ended(why) = event {
             // A card has no lease to end: the person's stop that is heard while one is shown is the word of the share that the card took the place of (`Command::Select`), and it comes after the card does.
@@ -911,15 +944,24 @@ impl Ui {
                 let shown = Preview { picture: Some(picture), ..preview.clone() };
                 self.set(Step::Preview(shown));
             }
-            (Event::Moved(frame), Step::Live(_)) => self.with_live(|live| {
-                if live.marking.as_ref().is_some_and(|mark| ring_is_left_behind(&mark.rect, live.frame, frame)) {
-                    live.marking = None;
-                }
-                live.frame = Some(frame);
-            }),
+            (Event::Moved(frame), Step::Live(live)) => {
+                let was = match self.point_area {
+                    PointArea::Window(area) => Some(area),
+                    _ => live.frame,
+                };
+                self.with_live(|live| {
+                    if live.marking.as_ref().is_some_and(|mark| ring_is_left_behind(&mark.rect, was, frame)) {
+                        live.marking = None;
+                    }
+                    live.frame = Some(frame);
+                });
+            }
             (Event::Paused(why), Step::Live(_)) => {
                 self.flush();
-                self.with_live(|live| live.paused = Some(why));
+                self.with_live(|live| {
+                    live.paused = Some(why);
+                    live.turned = None;
+                });
             }
             // A delayed confirmation cannot release a newer hold.
             (Event::Resumed, Step::Live(live)) if live.paused.is_none() || self.resume.is_some() => {
@@ -939,10 +981,18 @@ impl Ui {
                 self.with_live(|live| live.reach = reach);
             }
             (Event::Marked(highlight), Step::Live(live)) if live.paused.is_none() => {
+                self.point_area = PointArea::Standard;
                 self.ring = None;
                 self.with_live(|live| live.marking = Some(highlight));
             }
             (Event::Pointed { frame, highlight }, Step::Live(live)) if live.paused.is_none() => {
+                self.point_area = if highlight.doing {
+                    PointArea::Standard
+                } else if live.scope.is_display() {
+                    PointArea::Unknown
+                } else {
+                    area.map_or(PointArea::Unknown, PointArea::Window)
+                };
                 self.ring = frame.map(|frame| Pinned { mark: highlight.clone(), frame, stage: Stage::Pointed });
                 self.with_live(|live| live.marking = Some(highlight));
             }
@@ -1313,7 +1363,8 @@ fn show(ui: &mut Ui, request: &Value) -> Value {
         Err(why) => return refuse(why),
     };
     let says = request.get("action").and_then(Value::as_str).unwrap_or_default().to_string();
-    ui.apply(Event::Marked(Highlight { rect: element.rect, label: element.label.clone(), says, doing: false }));
+    let highlight = Highlight { rect: element.rect, label: element.label.clone(), says, doing: false };
+    ui.apply(Event::Pointed { frame: None, highlight });
     answer(true, "", Some(json!({ "selector": element.selector, "marked": true })))
 }
 

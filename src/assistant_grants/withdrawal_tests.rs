@@ -347,6 +347,8 @@ fn a_new_project_allowance_requires_a_new_rule_and_a_persons_approval() {
     say_yes(&rig, &door, &first).unwrap();
     let bounds = super::book::Bounds { uses: 2, seconds: 3_600 };
     let old = door.remember(&first.grant, bounds).unwrap();
+    let reserved = offered(&rig, &door, "before-withdrawal");
+    assert_eq!(reserved.by_rule, Some(old.clone()));
     taken_back_and_allowed_again(&rig, || 2_000);
 
     let after = later(&rig, || 3_000);
@@ -354,7 +356,10 @@ fn a_new_project_allowance_requires_a_new_rule_and_a_persons_approval() {
     assert!(door.remember(&first.grant, bounds).is_err());
     let fresh = offered(&rig, &door, "press-2");
     assert!(fresh.by_rule.is_none());
-    assert_eq!(door.inspect(&old).unwrap().used, 0);
+    assert_eq!(door.inspect(&old).unwrap().used, 1);
+    assert_eq!(work(&rig, &reserved.operation).outcome, Some(Outcome::Withdrawn));
+    assert!(door.start(&reserved.operation, &rig.here()).is_err());
+    assert_eq!(rig.agents.threads(), 0);
     say_yes(&rig, &door, &fresh).unwrap();
     let new = door.remember(&fresh.grant, bounds).unwrap();
     assert_ne!(old, new);

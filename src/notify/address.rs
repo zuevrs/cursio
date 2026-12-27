@@ -193,6 +193,9 @@ pub fn arrive_local(told: u32, anchor: Option<&Anchor>, seats: &[Seat]) -> Arriv
 
 fn arrive_by(told: u32, anchor: Option<&Anchor>, seats: &[Seat], same: fn(&std::path::Path, &std::path::Path) -> bool) -> Arrival {
     let Some(anchor) = anchor else { return Arrival::Pane(told) };
+    // A seat has no assistant identity. Only the workspace can validate
+    // this address, even when the session and the pane number both match.
+    if anchor.recipient.is_some() { return Arrival::Gone }
     let in_project = |seat: &Seat| matches!((&anchor.project, &seat.project), (Some(was), Some(now)) if same(was, now));
     if let Some(thread) = anchor.thread.as_deref() {
         let holding: Vec<&Seat> = seats.iter().filter(|seat| seat.thread.as_deref() == Some(thread)).collect();
@@ -226,4 +229,26 @@ fn nearest(told: u32, panes: &[&Seat], in_project: impl Fn(&Seat) -> bool) -> Op
 /// The words with every email address taken out for a mask, while the window hides what is private; the words as they are otherwise.
 pub fn masked(hide: bool, words: &str) -> Cow<'_, str> {
     if hide { crate::privacy::hide_emails(words) } else { Cow::Borrowed(words) }
+}
+
+pub(crate) use super::assistant::lost_banner;
+
+#[cfg(test)]
+mod recipient_tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_navigation_cannot_downgrade_a_bound_address() {
+        let mut anchor = Anchor {
+            project: Some("shared".into()),
+            thread: Some("same".into()),
+            recipient: Some(crate::assistant_notifications::Recipient {
+                assistant: "owner".into(), binding: "original".into(), task: None,
+            }),
+        };
+        let seats = [Seat { pane: 7, project: anchor.project.clone(), thread: anchor.thread.clone(), carried: vec![] }];
+        assert_eq!(arrive(7, Some(&anchor), &seats), Arrival::Gone);
+        anchor.recipient = None;
+        assert_eq!(arrive(7, Some(&anchor), &seats), Arrival::Pane(7));
+    }
 }

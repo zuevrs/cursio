@@ -153,6 +153,11 @@ impl Engine {
         let Some(session) = self.session.clone() else {
             return;
         };
+        if !self.running_profile_intact() {
+            self.queue.push_front(prompt);
+            self.profile_blocked(out);
+            return;
+        }
         // Past the limit on how many Threads work at once the turn does not begin: it waits for room, first in the queue (`room.rs`).
         if let Err(full) = self.takes_a_place() {
             return self.hold_for_room(prompt, announce, full, out);
@@ -605,6 +610,9 @@ impl Engine {
 
     /// Notes the limit and rotates the account where that is asked. True when the account in use was switched to another.
     pub(super) fn note_rate_limit_in(&mut self, base: &Path, error_text: &str, out: &mut Vec<Out>) -> bool {
+        if !self.accepts_usage() {
+            return false;
+        }
         let now = crate::limits::now();
         let product = crate::accounts::product_for_command(&self.opts.command, &self.who);
         // The limit is the account's that the agent was begun on: the account in use, or the one the project has, may be another by now (`accounts::on_rate_limit_of_in`, `accounts::note_limit_of_project_in`).
@@ -1479,6 +1487,7 @@ impl Engine {
                 && let Some((method, params)) = self.vendor().and_then(|v| v.acp_quirks.follow_up_notice(self.opts.omp_rpc, &message.text))
                 // This notification carries the words before begin_turn can check the account.
                 && replacement.is_none()
+                && self.running_profile_intact()
             {
                 out.push(Out::Agent(notice(method, params)));
                 // The agent keeps its own copy of the words now: the message is not this queue's alone (`joined.rs`).

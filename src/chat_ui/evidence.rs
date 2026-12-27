@@ -51,6 +51,7 @@ pub enum Act {
 pub(crate) type ReviewAction = Rc<dyn Fn(Option<bool>, &mut App)>;
 
 pub(super) struct SavedPage {
+    pub files: bool,
     pub review: Option<(bool, ReviewAction)>,
     pub key: String,
     pub stamp: Option<String>,
@@ -241,6 +242,7 @@ fn signal_words(signal: &Signal) -> &'static str {
         Signal::TestFileDeleted => tr!("a test file was deleted"),
         Signal::FewerTests { .. } => tr!("fewer tests than before"),
         Signal::CheckStepRemoved { .. } => tr!("a step that runs checks was removed"),
+        Signal::ManifestChanged => tr!("a project manifest changed"),
     }
 }
 

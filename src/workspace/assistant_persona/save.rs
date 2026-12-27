@@ -1,14 +1,38 @@
 //! Loaded under assistants so the same private rules validator and revision guard as the full sheet apply.
-use super::{Fault, id::AssistantId, lifecycle::Edit, names, store::Store};
+#[cfg(test)]
+use super::id::AssistantId;
+use super::{Fault, lifecycle::Edit, names, store::Store};
 
 pub(crate) fn preview(role: &str, rules: &str) -> Result<(String, String), Fault> {
     Ok((names::line(role, "role", true)?, names::conversation_rules(rules)?))
 }
 
+#[cfg(test)]
 pub(crate) fn save(store: &Store, id: &AssistantId, seen: u64, role: String, rules: &str) -> Result<u64, Fault> {
+    let snapshot = store.read();
+    let one = snapshot.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+    if seen != one.revision {
+        return Err(Fault::Stale { revision: one.revision });
+    }
+    commit(store, one, role, rules)
+}
+
+pub(crate) fn same_owner(before: &super::record::Assistant, current: &super::record::Assistant) -> bool {
+    before.id == current.id && before.made == current.made && before.host == current.host && before.scope == current.scope
+}
+
+// A restored or manually edited record can reuse a revision. Compare the
+// fields shown when opening the editor inside the same transaction as the write.
+pub(crate) fn commit(
+    store: &Store, original: &super::record::Assistant, role: String, rules: &str,
+) -> Result<u64, Fault> {
     let (role, rules) = preview(&role, rules)?;
+    let id = &original.id;
     store.change(|snapshot, now| {
-        let one = snapshot.open_for_change(id, seen)?;
+        let one = snapshot.open_for_change(id, original.revision)?;
+        if original != &*one {
+            return Err(Fault::Stale { revision: one.revision });
+        }
         if one.conversation_rules != rules {
             one.conversation_rules = rules;
             one.revision += 1;
@@ -24,6 +48,46 @@ pub(crate) fn save(store: &Store, id: &AssistantId, seen: u64, role: String, rul
 mod tests {
     use super::*;
     use crate::assistants::fixtures::{personal, place, store_at};
+
+    #[test]
+    fn retry_cannot_retarget_another_owner_or_computer() {
+        let store = store_at(&place("persona-owner"));
+        let id = store.create(personal("Sable")).unwrap();
+        let other = store.create(personal("Kite")).unwrap();
+        let snapshot = store.read();
+        let one = snapshot.get(&id).unwrap();
+        let mut changed = one.clone();
+        assert!(same_owner(one, &changed));
+        assert!(!same_owner(one, snapshot.get(&other).unwrap()));
+        changed.scope = crate::assistants::fixtures::of_project("Marten", "/atlas").scope;
+        assert!(!same_owner(one, &changed));
+        changed.clone_from(one);
+        changed.host.push_str("elsewhere");
+        assert!(!same_owner(one, &changed));
+        changed.clone_from(one);
+        changed.made = one.made.wrapping_add(1);
+        assert!(!same_owner(one, &changed));
+    }
+
+    #[test]
+    fn restored_record_with_the_same_revision_needs_another_review() {
+        let store = store_at(&place("persona-manual"));
+        let id = store.create(personal("Owl")).unwrap();
+        let initial = store.read();
+        let one = initial.get(&id).unwrap();
+        store.change(|snapshot, _| {
+            snapshot.open_for_change(&id, one.revision)?.conversation_rules = "Keep the appendix".into();
+            Ok(())
+        }).unwrap();
+        let result = commit(&store, one, "Reader".into(), "");
+        assert!(matches!(result, Err(Fault::Stale { .. })));
+        let reopened = store.read();
+        let latest = reopened.get(&id).unwrap();
+        assert_eq!(latest.conversation_rules, "Keep the appendix");
+        commit(&store, latest, "Reader".into(), &latest.conversation_rules).unwrap();
+        let saved = store.read();
+        assert_eq!(saved.get(&id).unwrap().conversation_rules, latest.conversation_rules);
+    }
 
     #[test]
     fn reopen_and_revert_both_fields_only_at_the_committed_revision() {

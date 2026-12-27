@@ -22,14 +22,14 @@ fn told(cx: &mut TestAppContext, view: &Entity<ChatView>, hearing: &Hearing) -> 
 }
 
 #[gpui_kit::test]
-fn words_that_went_on_leave_no_line_and_words_that_were_refused_say_why_and_are_not_taken(cx: &mut TestAppContext) {
+fn ordinary_talk_goes_on_and_a_refusal_ends_the_turn_with_a_reason(cx: &mut TestAppContext) {
     let _alone = ALONE.locked();
     let (_guard, _handle, terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
     let before = lines(cx, &terminal);
     assert!(!told(cx, &view, &Hearing::Go), "the words go on as they always did");
     assert_eq!(lines(cx, &terminal), before, "and the Thread says nothing of them");
     let refused = Hearing::Refused { code: "paused".to_string(), reason: "The window is held back while you use it".to_string() };
-    assert!(!told(cx, &view, &refused), "the screen did nothing, so the words are still the agent's");
+    assert!(told(cx, &view, &refused), "the composer must not submit a refused request");
     let after = lines(cx, &terminal);
     assert_eq!(after.len(), before.len() + 1, "{after:?}");
     assert!(after.last().is_some_and(|line| line == "The window is held back while you use it"), "the reason is said as the screen control gave it: {after:?}");

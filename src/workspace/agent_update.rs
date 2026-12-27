@@ -40,9 +40,17 @@ use crate::layout::PaneId;
 use crate::terminal::TerminalEvent;
 use crate::update_check::follow::{self, Ending, Front, Seen, Stage};
 
+// A window may outlive the Settings sheet that requested an update.
+// Keep weak handles only. The installer lock in agent_update_run still
+// protects the worker, this prevents queuing a duplicate before it starts.
+#[derive(Default)]
+struct UpdateWindows(Vec<gpui_kit::WeakEntity<Workspace>>);
+
+impl gpui_kit::Global for UpdateWindows {}
+
 /// A feed refresh may finish while the installer is running. A failure
 /// belongs to the offer and the copy that were actually tried.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Attempt {
     offered: Option<String>,
     installed: Option<String>,
@@ -50,6 +58,13 @@ struct Attempt {
 }
 
 impl Attempt {
+    fn advances(&self, now: &str) -> bool {
+        match self.installed.as_deref() {
+            Some(old) => crate::update_version::is_newer(old, now),
+            None => crate::update_version::is_version(now) || crate::update_version::is_dated_build(now),
+        }
+    }
+
     fn accepts(&self, record: &crate::update_check::Record, key: &str, now: &str) -> bool {
         let current = record.agents.iter().find(|look| look.key == key).map(|look| look.installed.as_str());
         run::accepts(self.installed.as_deref(), current, self.file.as_deref() == record.file_of(key), now)
@@ -62,6 +77,17 @@ impl Attempt {
             file: record.file_of(key).map(str::to_owned),
         }
     }
+}
+
+/// Retire the manual fallback for this card only. The previous stamp
+/// describes the old copy, so force a fresh probe after reopening too.
+fn remember_verified(record: &mut crate::update_check::Record, key: &str, now: &str) {
+    let Some(look) = record.agents.iter_mut().find(|look| look.key == key) else { return };
+    look.installed = now.to_owned();
+    record.unstick(key);
+    let unrelated = |entry: &String| entry.split_once(' ').is_none_or(|(agent, _)| agent != key);
+    record.agents_files.retain(unrelated);
+    record.agents_by_hand.retain(unrelated);
 }
 
 /// One update that the window follows: the agent whose card has this key, the tab that its line was typed into, the version the row showed when
@@ -110,10 +136,184 @@ pub(super) struct Run {
     pub(super) asked_in: Vec<PaneId>,
 }
 
+/// Resolve on the worker, using exactly the launch policy of a new local
+/// Thread. Never use a path from the cached record as a command.
+fn selected_program(vendor: crate::vendors::VendorId, dirs: &[PathBuf], line: &[String]) -> Option<PathBuf> {
+    use crate::update_check::{thread_program, thread_tie::Next};
+    match thread_program::next_thread(vendor, dirs, line, &thread_program::person_says, crate::codex_bridge::is_cursio_itself()) {
+        Next::Found(program) => Some(program),
+        Next::Named(program) => {
+            // Background checks have no interactive confirmation. An
+            // adapter override can name a different tool or a script.
+            let name = program.file_name()?.to_str()?;
+            let spec = vendor.spec();
+            crate::vendors::without_program_extension(name).eq_ignore_ascii_case(spec.tui_binary).then_some(program)
+        }
+        Next::Unknown => crate::agents::find(vendor.spec().tui_binary, dirs),
+    }
+}
+
+/// A pinned Thread can keep using an old copy after PATH changes. Do not
+/// stamp the PATH shadow or let a failed probe erase the last good reading.
+pub(super) fn reread_selected(
+    record: &crate::update_check::Record,
+    dirs: &[PathBuf],
+    skip: &[&str],
+    config: &crate::config::Config,
+) -> Vec<crate::update_check::reread::Reread> {
+    use crate::update_check::{agents, reread::{self, Reread, Stamp}, thread_program};
+    let mut snapshot = record.clone();
+    let mut skipped = skip.to_vec();
+    let mut pinned = Vec::new();
+    for look in &record.agents {
+        let Some(vendor) = crate::vendors::by_key(&look.key) else { continue };
+        if vendor.spec().key != look.key {
+            continue;
+        }
+        let spec = vendor.spec();
+        if spec.version_args.is_none() || skipped.contains(&spec.key) {
+            continue;
+        }
+        let line = thread_program::line_of(vendor, config);
+        let Some(program) = selected_program(vendor, dirs, &line) else {
+            skipped.push(spec.key);
+            continue;
+        };
+        let retry = agents::offered(record, spec.key).is_some_and(|goal| record.is_stuck(spec.key, &goal) || record.is_by_hand(spec.key, &goal));
+        if retry {
+            // A wrapper can keep its own timestamp across a manual repair.
+            snapshot.agents_files.retain(|entry| entry.split_once(' ').is_none_or(|(key, _)| key != spec.key));
+        }
+        if crate::agents::find(spec.tui_binary, dirs).as_ref() == Some(&program) {
+            continue;
+        }
+        skipped.push(spec.key);
+        let Some(stamp) = Stamp::of(&program) else { continue };
+        if snapshot.keeps(spec.key, &stamp) {
+            continue;
+        }
+        if !pinned.is_empty() {
+            std::thread::sleep(agents::PAUSE);
+        }
+        let Ok(installed) = agents::read_exactly(vendor, &program) else { continue };
+        if selected_program(vendor, dirs, &line).as_ref() != Some(&program) {
+            continue;
+        }
+        pinned.push(Reread { vendor, program, file: stamp.word(), installed, channel_left: false });
+    }
+    let mut found = reread::reread(&snapshot, dirs, &skipped);
+    found.extend(pinned);
+    found
+}
+
+pub(super) fn selected_candidates(dirs: &[PathBuf], config: &crate::config::Config) -> Vec<crate::update_check::agents::Candidate> {
+    crate::update_check::agents::candidates(dirs).into_iter().filter_map(|mut candidate| {
+        let line = crate::update_check::thread_program::line_of(candidate.vendor, config);
+        candidate.program = selected_program(candidate.vendor, dirs, &line)?;
+        Some(candidate)
+    }).collect()
+}
+
 impl Workspace {
+    /// Only local windows sharing this check file can own the same action.
+    fn update_peers(&self, cx: &Context<Self>) -> Vec<Entity<Self>> {
+        if self.machine.is_some() || !self.update.keeps_file() || !self.config.check_updates() {
+            return Vec::new();
+        }
+        let Some(open) = cx.try_global::<UpdateWindows>() else { return Vec::new() };
+        open.0.iter().filter_map(|weak| weak.upgrade()).filter(|peer| {
+            if peer.entity_id() == cx.entity_id() {
+                return false;
+            }
+            let other = peer.read(cx);
+            other.machine.is_none() && other.update.path == self.update.path && other.config.check_updates()
+        }).collect()
+    }
+
+    pub(super) fn agent_update_elsewhere(&self, key: &str, cx: &Context<Self>) -> bool {
+        self.update_peers(cx).iter().any(|peer| peer.read(cx).agent_update_busy(key))
+    }
+
+    // A typed command is already a request for the person's attention.
+    // Keep ownership while Return is pending, including in another sheet.
+    fn update_page_states(&self) -> Vec<follow::Said> {
+        let mut said = self.agent_update_said();
+        // A partial upgrade or a later offer still needs an action after
+        // Settings is reopened, even if the notice has never been dismissed.
+        said.retain(|row| row.status != follow::Status::Took || crate::update_check::agents::offered(&self.update.record, row.key).is_none());
+        for follow in self.update.follows.iter().filter(|follow| follow.stage == Stage::Typed) {
+            said.retain(|row| row.key != follow.key);
+            said.push(follow::Said {
+                key: follow.key,
+                words: tr!("The update command is ready in Terminal.").to_string(),
+                status: follow::Status::Waits,
+            });
+        }
+        said
+    }
+
+    fn tell_update_pages(&self, cx: &mut Context<Self>) {
+        let mut said = self.update_page_states();
+        for peer in self.update_peers(cx) {
+            for active in peer.read(cx).update_page_states().into_iter().filter(|row| matches!(row.status, follow::Status::Going | follow::Status::Waits)) {
+                said.retain(|row| row.key != active.key);
+                said.push(active);
+            }
+        }
+        cx.emit(WorkspaceEvent::AgentUpdates(said));
+        cx.emit(WorkspaceEvent::AgentVersions(self.update.record.clone()));
+    }
+
+    /// Apply just the completed card. A different launcher, file or newer
+    /// local reading in another window must win over the delayed result.
+    fn share_agent_result(&self, key: &'static str, attempt: Attempt, cx: &mut Context<Self>) {
+        let peers = self.update_peers(cx);
+        if peers.is_empty() {
+            return;
+        }
+        let record = &self.update.record;
+        let result = Attempt::of(record, key);
+        let stuck = result.offered.as_deref().is_some_and(|goal| record.is_stuck(key, goal));
+        let manual = result.offered.as_deref().is_some_and(|goal| record.is_by_hand(key, goal));
+        let Some(vendor) = crate::vendors::by_key(key) else { return };
+        let launcher = self.agent_thread_line(vendor);
+        let path = self.update.path.clone();
+        cx.defer(move |cx| {
+            for peer in peers {
+                peer.update(cx, |ws, cx| {
+                    if ws.machine.is_some() || ws.update.path != path || !ws.config.check_updates()
+                        || !ws.agent_launcher_matches(key, &launcher) || ws.agent_update_busy(key)
+                    {
+                        return;
+                    }
+                    let mut record = ws.update.record.clone();
+                    if let Some(now) = &result.installed
+                        && attempt.advances(now) && attempt.accepts(&record, key, now)
+                    {
+                        remember_verified(&mut record, key, now);
+                        cx.emit(WorkspaceEvent::CommandEnded);
+                    } else if attempt == Attempt::of(&record, key) && let Some(goal) = &result.offered {
+                        if stuck {
+                            record.stick(key, goal);
+                        } else if manual {
+                            record.by_hand(key, goal);
+                        }
+                    }
+                    if record != ws.update.record {
+                        ws.update.record = record.clone();
+                        ws.update.learn(record);
+                        ws.update_list_ends_with_its_rows(cx);
+                        ws.tell_update_pages(cx);
+                        cx.notify();
+                    }
+                });
+            }
+        });
+    }
+
     /// `Update` was pressed on the row of the agent whose card has this key, and whose version was `before`: its update line is typed into a new
     /// tab, in the folder of the tab that is open, and the tab is followed. One update of an agent is followed at a time, so a second press
-    /// follows the new tab and the first one is only a tab. Return is pressed with the line only where the person asked for it
+    /// can supersede a previous tab after its line ends or before it starts. Return is pressed only where the person asked for it
     /// (`agent_update_return`), in this Mac's window that is in front (`in_front`: a Computer's window, or a window behind another, shows
     /// no tab to the person), and for a line that is plain words: the tab that runs it is the one that was just opened and selected.
     pub(super) fn agent_update(
@@ -125,8 +325,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A fresh tab can supersede a pending line or version read. Keep following a live installer.
+        // A fresh tab can supersede a draft or a finished command. Never lose track of a live installer.
         if !run::local_action(self.machine.is_some(), self.agent_update_run_busy(key))
+            || self.agent_update_elsewhere(key, cx)
             || self.update.follows.iter().any(|follow| follow.key == key && follow.stage == Stage::Running)
         {
             return;
@@ -159,8 +360,14 @@ impl Workspace {
     pub fn agent_update_offered(&self, key: &str) -> bool {
         self.machine.is_none()
             && self.config.check_updates()
+            && !self.agent_update_busy(key)
             && (self.agent_update_is_stuck(key)
                 || crate::update_check::agents::newer(&self.update.record).iter().any(|offer| offer.vendor.spec().key == key))
+    }
+
+    /// Revalidate before bringing a window forward for a manual action.
+    pub(crate) fn agent_update_available_here(&self, key: &str, cx: &Context<Self>) -> bool {
+        self.agent_update_offered(key) && !self.agent_update_elsewhere(key, cx)
     }
 
     /// The Agents page of Settings asks for the same Update as the notice's, by the card's key: the line is the card's (an agent whose card has none
@@ -168,6 +375,10 @@ impl Workspace {
     /// where the row says that it needs the person, the same button is the Terminal's way (`agent_update`).
     pub fn agent_update_by_key(&mut self, key: &str, in_front: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, line, before)) = self.agent_update_asked(key) else { return };
+        if self.agent_update_elsewhere(key, cx) || self.update.follows.iter().any(|follow| follow.key == key && !follow.stage.is_over()) {
+            self.agent_update_told(cx);
+            return;
+        }
         if self.agent_update_opens_a_tab(key) {
             let typed = self.agent_update_typed(key, line);
             return self.agent_update(key, typed, before, in_front, window, cx);
@@ -225,7 +436,7 @@ impl Workspace {
     /// and so is a tab that was followed.
     pub(super) fn agent_update_in_place(&mut self, key: &'static str, line: &'static str, before: Option<String>, cx: &mut Context<Self>) -> bool {
         let Some(vendor) = crate::vendors::by_key(key) else { return false };
-        if !run::local_action(self.machine.is_some(), self.agent_update_busy(key))
+        if !run::local_action(self.machine.is_some(), self.agent_update_busy(key) || self.agent_update_elsewhere(key, cx))
             || self.update.runs.iter().any(|run| run.key == key && matches!(run.state, run::State::Done { .. }))
         {
             return false;
@@ -262,6 +473,10 @@ impl Workspace {
         if !run.state.is_running() {
             return;
         }
+        let came = match came {
+            run::State::Done { now } if !run.attempt.advances(&now) => run::unread(crate::update_check::agents::OTHER_COPY),
+            other => other,
+        };
         if !self.agent_launcher_matches(key, &run.launcher)
             || matches!(&came, run::State::Done { now } if !run.attempt.accepts(&self.update.record, key, now))
         {
@@ -288,6 +503,7 @@ impl Workspace {
             run::State::Failed { .. } | run::State::NeedsTerminal(_) if current => self.agent_update_by_hand(key),
             _ => {}
         }
+        let attempt = self.update.runs[at].attempt.clone();
         match &came {
             run::State::Done { now } => {
                 self.agent_update_took(key, now, cx);
@@ -299,6 +515,9 @@ impl Workspace {
                 }));
             }
             _ => self.agent_update_run_noted(key, &came, cx),
+        }
+        if matches!(came, run::State::Done { .. }) || (current && came.needs_the_person()) {
+            self.share_agent_result(key, attempt, cx);
         }
         // The Thread that asked for the update with `/upgrade` is told how it came out, in its own line.
         for pane in asked_in {
@@ -333,6 +552,10 @@ impl Workspace {
             self.agent_update_says(pane, key, Some(tr!("It is installed on another computer: update it there").to_string()), cx);
             return;
         }
+        if self.agent_update_elsewhere(key, cx) || self.update.follows.iter().any(|follow| follow.key == key && !follow.stage.is_over()) {
+            self.agent_update_says(pane, key, Some(tr!(follow::UPDATING).to_string()), cx);
+            return;
+        }
         let tab_way = self.agent_update_opens_a_tab(key);
         self.agent_update_by_key(key, true, window, cx);
         if tab_way {
@@ -355,7 +578,7 @@ impl Workspace {
     fn agent_update_matches(&self, pane: PaneId, key: &str, cx: &gpui_kit::App) -> bool {
         let Some(pane) = self.panes.get(&pane) else { return false };
         let Some(chat) = pane.terminal.read(cx).chat() else { return false };
-        crate::vendors::by_name(&chat.who).is_none_or(|agent| agent.spec().key == key)
+        crate::vendors::by_name(&chat.who).is_some_and(|agent| agent.spec().key == key)
     }
 
     /// One line in the Thread at `pane` about the update of the agent with this key, as a plain note: the agent's name and what `said` says. None says nothing.
@@ -432,14 +655,14 @@ impl Workspace {
     /// `Update all` of the list: every row that has its `Update` now goes, one after the other in the order of the list. A failure does not stop the next one, and the
     /// list that is shut does not stop it either. A second press while it goes does nothing.
     pub(super) fn agent_update_all(&mut self, cx: &mut Context<Self>) {
-        if self.update.batch.is_some() || self.update.runs.iter().any(|run| run.state.is_running()) {
+        if self.machine.is_some() || self.update.batch.is_some() || self.update.runs.iter().any(|run| run.state.is_running()) {
             return;
         }
         let keys: Vec<&'static str> = self
             .update_rows()
             .iter()
             .filter_map(|row| match row.action {
-                super::update_notice::Action::RunLine { key, .. } if self.agent_update_button(key) && !self.agent_update_opens_a_tab(key) => Some(key),
+                super::update_notice::Action::RunLine { key, .. } if self.agent_update_button(key) && !self.agent_update_opens_a_tab(key) && !self.agent_update_elsewhere(key, cx) => Some(key),
                 _ => None,
             })
             .collect();
@@ -489,6 +712,11 @@ impl Workspace {
     /// `Open in Terminal` on a row that needs the person: what `Update` was before it ran in place. The line is typed into a tab of its own and the tab is followed.
     pub fn agent_update_open_in_terminal(&mut self, key: &str, in_front: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, line, before)) = self.agent_update_asked(key) else { return };
+        // An explicit new draft can supersede an old draft. Replaying a
+        // pending confirmation or pressing Return twice must never do so.
+        if (self.agent_update_opens_a_tab(key) || self.config.agent_update_return()) && self.agent_update_busy(key) {
+            return;
+        }
         let typed = self.agent_update_typed(key, line);
         self.agent_update(key, typed, before, in_front, window, cx);
     }
@@ -653,7 +881,18 @@ impl Workspace {
             self.agent_update_drop_read(at, cx);
             return;
         }
-        let ending = follow::ending(follow.before.as_deref(), read);
+        let attempt = follow.attempt.clone();
+        let key = follow.key;
+        if read.as_ref().ok().is_none_or(|now| attempt.installed.as_deref() == Some(now.as_str()))
+            && attempt != Attempt::of(&self.update.record, key)
+        {
+            self.agent_update_drop_read(at, cx);
+            return;
+        }
+        let ending = match follow::ending(follow.before.as_deref(), read) {
+            Ending::Took { now } if !attempt.advances(&now) => Ending::Unread { why: crate::update_check::agents::OTHER_COPY.into() },
+            other => other,
+        };
         match &ending {
             Ending::Took { now } => self.agent_update_took(self.update.follows[at].key, now, cx),
             // A line that ended in a tab and left the agent where it was is no more to be offered for this version than one that ended here (`agent_update_stuck`): the pair is kept, and the row is the
@@ -665,6 +904,9 @@ impl Workspace {
                 }
             }
             _ => {}
+        }
+        if matches!(ending, Ending::Took { .. } | Ending::DidNotTake { .. }) {
+            self.share_agent_result(key, attempt, cx);
         }
         self.agent_update_to(at, Stage::Over(ending), cx);
         cx.notify();
@@ -707,7 +949,12 @@ impl Workspace {
             self.agent_update_drop_read(at, cx);
             return false;
         }
-        self.agent_update_took(follow.key, &now, cx);
+        if !follow.attempt.advances(&now) {
+            return true;
+        }
+        let (key, attempt) = (follow.key, follow.attempt.clone());
+        self.agent_update_took(key, &now, cx);
+        self.share_agent_result(key, attempt, cx);
         self.agent_update_to(at, Stage::Over(Ending::Took { now }), cx);
         cx.notify();
         false
@@ -719,13 +966,7 @@ impl Workspace {
         // The installer can change which copy the shell finds. Use the same
         // catalogue refresh as a completed command in a visible Terminal.
         cx.emit(WorkspaceEvent::CommandEnded);
-        if let Some(look) = self.update.record.agents.iter_mut().find(|look| look.key == key) {
-            look.installed = now.to_string();
-        }
-        // A late poll can correct an early failure after the tab returned.
-        self.update.record.unstick(key);
-        // A successful manual retry retires the fallback for this agent only.
-        self.update.record.agents_by_hand.retain(|pair| pair.split_once(' ').is_none_or(|(agent, _)| agent != key));
+        remember_verified(&mut self.update.record, key, now);
         if !self.update.list {
             let record = self.update.record.clone();
             self.update.learn(record);
@@ -812,15 +1053,19 @@ impl Workspace {
         }
     }
 
-    /// The dim line under a row whose update took, where a pane of this window runs the agent: it was started before the update and keeps its old version until it restarts. A Thread
-    /// of the agent is one of them (it is the agent's own program that the Thread talks to, and that runs on). None for any other row.
+    /// The dim line under a row whose update took, where a local pane runs the agent: it was started before the update and keeps its old version until it restarts. A Thread
+    /// of the agent counts even where its pane has moved into an agent window.
     pub(super) fn agent_update_sessions_line(&self, key: &str, cx: &gpui_kit::App) -> Option<String> {
         let terminal_done = self.update.follows.iter().any(|follow| follow.key == key && matches!(follow.stage, Stage::Over(Ending::Took { .. })));
-        if !terminal_done && !self.update.runs.iter().any(|run| run.key == key && matches!(run.state, run::State::Done { .. })) {
+        let done = self.update.runs.iter().any(|run| run.key == key && matches!(run.state, run::State::Done { .. }));
+        if self.machine.is_some() || !(terminal_done || done) {
             return None;
         }
         let name = crate::vendors::by_key(key)?.spec().display_name;
-        let running = self.agents(cx).iter().any(|agent| agent.name == name && agent.outside.is_none() && agent.gone.is_none());
+        let running_here = |ws: &Workspace| ws.machine.is_none() && ws.agents(cx).iter().any(|agent| {
+            agent.name == name && agent.outside.is_none() && agent.gone.is_none()
+        });
+        let running = running_here(self) || self.agent_window_workspaces().iter().any(|peer| running_here(peer.read(cx)));
         running.then(|| tr!("Open sessions keep the old version until they restart.").to_string())
     }
 
@@ -862,16 +1107,81 @@ impl Workspace {
 
     /// Keep an open Settings window in sync on every transition, including pane closure and dismissal.
     pub(super) fn agent_update_told(&self, cx: &mut Context<Self>) {
-        cx.emit(WorkspaceEvent::AgentUpdates(self.agent_update_said()));
-        // And what stands behind the words: the versions as the window holds them now (an update that took, a pair that was tried), so that the page lists what is true when the words are gone.
-        cx.emit(WorkspaceEvent::AgentVersions(self.update.record.clone()));
+        if self.machine.is_none() && self.update.keeps_file() && self.config.check_updates() {
+            let here = cx.weak_entity();
+            let open = &mut cx.default_global::<UpdateWindows>().0;
+            if !open.contains(&here) {
+                open.push(here.clone());
+                cx.on_release(move |_, cx| {
+                    let open = &mut cx.default_global::<UpdateWindows>().0;
+                    open.retain(|peer| peer != &here);
+                    for other in open.clone() {
+                        cx.defer(move |cx| {
+                            let _ = other.update(cx, |ws, cx| {
+                                if ws.machine.is_none() && ws.config.check_updates() {
+                                    ws.tell_update_pages(cx);
+                                    cx.notify();
+                                }
+                            });
+                        });
+                    }
+                }).detach();
+            }
+            for peer in self.update_peers(cx) {
+                let weak = peer.downgrade();
+                cx.defer(move |cx| {
+                    let _ = weak.update(cx, |ws, cx| {
+                        ws.tell_update_pages(cx);
+                        cx.notify();
+                    });
+                });
+            }
+        }
+        self.tell_update_pages(cx);
     }
 }
 
 #[cfg(test)]
 mod attempt_tests {
-    use super::Attempt;
+    use super::{Attempt, remember_verified};
     use crate::update_check::{Record, agents::AgentLook};
+
+    #[test]
+    fn manual_recovery_releases_only_the_verified_card_and_invalidates_its_old_stamp() {
+        let mut record = Record::default();
+        for key in ["claude", "codex"] {
+            record.agents.push(AgentLook { key: key.into(), installed: "3.4.1".into(), newest: "3.4.8".into() });
+            record.keep_file(key, format!("57 833 /chosen/{key}"));
+            record.by_hand(key, "3.4.8");
+        }
+        let other = Attempt::of(&record, "codex");
+        remember_verified(&mut record, "claude", "3.4.6");
+        assert!(record.file_of("claude").is_none());
+        assert!(!record.is_by_hand("claude", "3.4.8"));
+        assert!(record.is_by_hand("codex", "3.4.8"));
+        assert!(Attempt::of(&record, "codex") == other);
+        assert_eq!(Attempt::of(&record, "claude").installed.as_deref(), Some("3.4.6"));
+    }
+
+    #[test]
+    fn only_a_forward_read_of_the_same_installation_can_retire_the_offer() {
+        let mut record = Record {
+            agents: vec![AgentLook { key: "codex".into(), installed: "0.91.7".into(), newest: "0.93.1".into() }],
+            ..Record::default()
+        };
+        record.keep_file("codex", "54 771 /bin with spaces/codex".into());
+        let attempt = Attempt::of(&record, "codex");
+        for bad in ["0.89.0", "0.91.7+other", "0.91.7", "99..0", "2.0.0; exit", ""] {
+            assert!(!attempt.advances(bad));
+        }
+        assert!(attempt.advances("0.92.0"));
+        assert!(attempt.accepts(&record, "codex", "0.92.0"));
+        record.keep_file("codex", "54 772 /other/codex".into());
+        assert!(!attempt.accepts(&record, "codex", "0.93.1"));
+        record.keep_file("codex", "54 771 /bin with spaces/codex".into());
+        record.agents[0].installed = "0.94.0".into();
+        assert!(!attempt.accepts(&record, "codex", "0.93.1"));
+    }
 
     #[test]
     fn failure_is_scoped_to_the_offer_and_the_selected_file() {

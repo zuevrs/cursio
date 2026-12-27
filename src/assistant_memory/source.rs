@@ -84,12 +84,50 @@ fn opened(binding: &Binding, source: &Source) -> Way {
 
 /// The assistant and the binding that have the conversation `conversation` of `agent` on the Computer `host`, one that ended too.
 fn owner_of_conversation<'a>(assistants: &'a Snapshot, host: &str, agent: &str, conversation: &str) -> Option<(&'a Assistant, &'a Binding)> {
-    assistants.all().iter().find_map(|one| {
-        one.bindings.iter().find(|have| have.who.host == host && have.who.agent == agent && have.conversation.as_deref() == Some(conversation)).map(|have| (one, have))
-    })
+    let mut claims = assistants.all().iter().flat_map(|one| {
+        one.bindings.iter().filter(move |have| have.who.host == host && have.who.agent == agent
+            && have.conversation.as_deref() == Some(conversation)).map(move |have| (one, have))
+    });
+    let first = claims.next()?;
+    claims.next().is_none().then_some(first)
 }
 
 /// The assistant and the binding that the task `task` was given in, one that ended too.
 fn owner_of_task<'a>(assistants: &'a Snapshot, task: &str) -> Option<(&'a Assistant, &'a Binding)> {
     assistants.all().iter().find_map(|one| one.bindings.iter().find(|have| have.tasks.iter().any(|given| given.id == task)).map(|have| (one, have)))
+}
+
+// Keep the immutable turn separate from editable words and the display title.
+// The extension map round-trips through old readers and through edit/undo.
+pub(super) const TURN: &str = "reply_fingerprints";
+
+pub(crate) fn save_reply(
+    book: &mut super::book::Book,
+    at: &super::scope::Anchor,
+    words: &str,
+    from: Source,
+    now: u64,
+    prompt: &str,
+    reply: &str,
+) -> Result<super::id::DecisionId, super::Fault> {
+    // A concurrent save must not attach this turn to a different decision.
+    let key = super::words::key(&super::words::clean(words)?);
+    if let Some(one) = book.of(at.assistant(), at.project()).find(|one| super::words::key(&one.text) == key) {
+        return Err(super::Fault::Stale { revision: one.revision });
+    }
+    let id = book.save(at, words, Some(from), now)?;
+    let one = book.decisions.iter_mut().find(|one| one.id == id).ok_or(super::Fault::NoId)?;
+    one.other.insert(TURN.into(), serde_json::Value::String(format!("{prompt}{reply}")));
+    Ok(id)
+}
+
+/// Missing means a legacy link. A damaged fingerprint must never downgrade to
+/// a positional jump.
+pub(crate) fn fingerprints(one: &Decision) -> Result<Option<(&str, &str)>, ()> {
+    let Some(value) = one.other.get(TURN) else { return Ok(None) };
+    let pair = value.as_str().ok_or(())?;
+    if pair.len() != 128 || !pair.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(());
+    }
+    Ok(Some(pair.split_at(64)))
 }

@@ -1,6 +1,6 @@
 //! What looks wrong in a diff, as warnings.
 //!
-//! Two things are looked for, and only in what the diff itself says: a path that is outside the folders that were agreed, and a test that the change turns off (a mark that skips or ignores it, a file of
+//! Several changes are looked for, and only in what the diff itself says: a path that is outside the folders that were agreed, and a test that the change turns off (a mark that skips or ignores it, a file of
 //! tests that is deleted, fewer tests declared than there were, a step of a workflow that ran the checks and is taken out). Each is a signal and not a proof: a test may be turned off for a good reason,
 //! and a file may be outside the folders for one. So each is a warning, with the line of the diff that it was read from, and none of them is ever more than that. Where no folders were agreed there is
 //! no scope to go beyond, and none is guessed.
@@ -28,6 +28,8 @@ pub enum Level {
 pub enum Signal {
     /// A file that is not inside any of the folders that were agreed (for a rename, either of its names).
     OutsideFolders,
+    /// An edit to the project definition or its dependencies.
+    ManifestChanged,
     /// A line that was put in turns a test off, by the mark that it has.
     TestTurnedOff { marker: String },
     /// A file of tests was deleted.
@@ -69,6 +71,7 @@ impl Flag {
             Signal::TestTurnedOff { .. } => 2,
             Signal::FewerTests { .. } => 3,
             Signal::CheckStepRemoved { .. } => 4,
+            Signal::ManifestChanged => 5,
         }
     }
 }
@@ -112,7 +115,7 @@ impl Agreed {
 
     /// Whether `path` (from the root of the Worktree, with `/`) is one of the folders or inside one.
     pub fn holds(&self, path: &str) -> bool {
-        if path.split('/').any(|part| matches!(part, "" | "." | "..")) {
+        if !super::changes::within(path) || path.contains(['\\', ':']) || path.chars().any(char::is_control) {
             return false;
         }
         self.folders.iter().any(|folder| path == folder || path.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('/')))
@@ -156,11 +159,8 @@ fn is_identifier(one: char) -> bool {
     one.is_alphanumeric() || one == '_' || one == '$'
 }
 
-/// Whether `mark` stands in `line` and, where it begins like a word, as a word of its own (`xit(` is not in `exit(`).
-fn has_mark(line: &str, mark: &str) -> bool {
-    let word = mark.chars().next().is_some_and(is_identifier);
-    line.match_indices(mark).any(|(at, _)| !word || line[..at].chars().next_back().is_none_or(|before| !is_identifier(before)))
-}
+mod syntax;
+use syntax::{code, generated, has_mark, manifest};
 
 fn is_comment(family: Family, line: &str) -> bool {
     match family {
@@ -257,18 +257,30 @@ fn turned_off(family: Family, text: &str) -> Option<&'static str> {
     let marks: &[&'static str] = match family {
         Family::Rust => return rust_ignore(line),
         Family::Script => &[
-            "it.skip(", "test.skip(", "describe.skip(", "context.skip(", "it.skip.each", "test.skip.each", "describe.skip.each", "xit(", "xtest(", "xdescribe(", "it.only(", "test.only(", "describe.only(", "fit(", "fdescribe(",
+            "it.todo(", "test.todo(", "it.skipIf(", "test.skipIf(", "it.fails(", "test.fails(", "it.skip(", "test.skip(", "describe.skip(", "context.skip(", "it.skip.each", "test.skip.each", "describe.skip.each", "xit(", "xtest(", "xdescribe(", "it.only(", "test.only(", "describe.only(", "fit(", "fdescribe(",
         ],
-        Family::Python => &["pytest.mark.skip", "pytest.mark.xfail", "unittest.skip", "unittest.expectedFailure", "pytest.skip(", ".skipTest(", "@skip(", "@skipIf(", "@skipUnless("],
+        Family::Python => &["pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail", "unittest.skip", "unittest.skipIf(", "unittest.skipUnless(", "unittest.expectedFailure", "pytest.skip(", ".skipTest(", "@skip(", "@skipIf(", "@skipUnless("],
         Family::Go => &["t.Skip(", "t.Skipf(", "t.SkipNow(", "b.Skip(", "b.Skipf("],
-        Family::Jvm => &["@Ignore", "@Disabled"],
-        Family::CSharp => &["[Ignore", "(Skip =", "(Skip="],
+        Family::Jvm => &["@Ignore", "@Disabled", "@org.junit.Ignore", "@org.junit.jupiter.api.Disabled"],
+        Family::CSharp => &["[Ignore", "(Skip=", ", Skip=", ",Skip="],
         Family::Ruby => &[],
         Family::Swift => &["XCTSkip(", ".disabled("],
         Family::Php => &["markTestSkipped(", "markTestIncomplete("],
-        Family::Dart => &["skip: true"],
+        Family::Dart => &["skip:true"],
         Family::Cpp => &["GTEST_SKIP(", "DISABLED_"],
     };
+    if family == Family::Python {
+        let condition = line.split_once('(').map(|(_, args)| args.split([',', ')']).next().unwrap_or("").trim());
+        if (line.starts_with("@pytest.mark.skipif(") || line.starts_with("@unittest.skipIf(") || line.starts_with("@skipIf("))
+            && matches!(condition, Some("False" | "0" | "None"))
+            || (line.starts_with("@unittest.skipUnless(") || line.starts_with("@skipUnless(")) && condition == Some("True")
+        {
+            return None;
+        }
+    }
+    if family == Family::Cpp && !declares(family, line) {
+        return has_mark(line, "GTEST_SKIP(").then_some("GTEST_SKIP(");
+    }
     if let Some(mark) = marks.iter().copied().find(|mark| has_mark(line, mark)) {
         return Some(mark);
     }
@@ -286,10 +298,11 @@ fn declares(family: Family, text: &str) -> bool {
     let starts = |marks: &[&str]| marks.iter().any(|mark| line.starts_with(mark));
     match family {
         Family::Rust => rust_test(line),
-        Family::Script => starts(&["it(", "test(", "it.each", "test.each"]),
-        Family::Python => starts(&["def test", "async def test"]),
-        Family::Go => starts(&["func Test"]),
-        Family::Jvm => starts(&["@Test"]),
+        Family::Script => starts(&["it(", "test(", "it.each(", "test.each(", "it.skip(", "test.skip(", "it.only(", "test.only(", "xit(", "xtest(", "fit("]),
+        Family::Python => line.strip_prefix("async ").unwrap_or(line).strip_prefix("def test").is_some_and(|tail| tail.contains('(')),
+        Family::Go => line.strip_prefix("func Test").is_some_and(|tail| tail.starts_with('(') || tail.starts_with(|ch: char| !ch.is_lowercase() && is_identifier(ch))),
+        Family::Jvm => ["@Test", "@ParameterizedTest", "@RepeatedTest", "@org.junit.Test", "@org.junit.jupiter.api.Test"]
+            .iter().any(|name| line.strip_prefix(name).is_some_and(|tail| !tail.starts_with(is_identifier))),
         Family::CSharp => starts(&["[Fact", "[Theory", "[Test]", "[Test(", "[TestMethod"]),
         Family::Ruby => starts(&["it ", "it(", "specify "]),
         Family::Swift => starts(&["func test", "@Test"]),
@@ -330,6 +343,8 @@ fn is_workflow(path: &str) -> bool {
 fn runs_a_check(line: &str) -> bool {
     let text = line.trim().trim_start_matches('-').trim();
     let command = text.strip_prefix("run:").unwrap_or(text).trim();
+    let command = command.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+        .or_else(|| command.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))).unwrap_or(command);
     !command.is_empty() && !command.starts_with('#') && super::check::is_check(command)
 }
 
@@ -350,7 +365,10 @@ pub fn read(changes: &Changes, patch: &Patch, agreed: Option<&Agreed>) -> Vec<Fl
                 found.push(Flag::at(Signal::OutsideFolders, &change.path, first(&change.path), None));
             }
         }
-        if change.kind == Kind::Deleted && family_of(&change.path).is_some() && is_test_path(&change.path) {
+        if manifest(&change.path) || change.was.as_deref().is_some_and(manifest) {
+            found.push(Flag::at(Signal::ManifestChanged, &change.path, first(&change.path), None));
+        }
+        if change.kind == Kind::Deleted && !generated(&change.path) && family_of(&change.path).is_some() && is_test_path(&change.path) {
             found.push(Flag::at(Signal::TestFileDeleted, &change.path, first(&change.path), None));
         }
     }
@@ -370,13 +388,32 @@ pub fn read(changes: &Changes, patch: &Patch, agreed: Option<&Agreed>) -> Vec<Fl
             }
         }
         let Some(family) = family else { continue };
-        for (number, text) in &seen.added {
-            if let Some(marker) = turned_off(family, text) {
+        if generated(block.path) {
+            continue;
+        }
+        // Match unchanged disable directives within this file, including
+        // changes of indentation and trailing comments. Keep duplicate counts.
+        let mut existing = BTreeMap::new();
+        let mut removed = 0;
+        for text in &seen.removed {
+            let (line, literals) = code(family, text);
+            removed += usize::from(declares(family, &line));
+            if turned_off(family, &line).is_some() {
+                *existing.entry((line, literals)).or_insert(0usize) += 1;
+            }
+        }
+        let mut added = 0;
+        for (number, text) in &syntax::joined(family, &seen.added) {
+            let (line, literals) = code(family, text);
+            added += usize::from(declares(family, &line));
+            if let Some(marker) = turned_off(family, &line) {
+                if let Some(count) = existing.get_mut(&(line, literals)) && *count > 0 {
+                    *count -= 1;
+                    continue;
+                }
                 found.push(Flag::at(Signal::TestTurnedOff { marker: marker.to_string() }, block.path, Some(*number), Some(excerpt(text))));
             }
         }
-        let added = seen.added.iter().filter(|(_, text)| declares(family, text)).count();
-        let removed = seen.removed.iter().filter(|text| declares(family, text)).count();
         if added + removed > 0 {
             declared.insert(block.path, (removed, added));
         }

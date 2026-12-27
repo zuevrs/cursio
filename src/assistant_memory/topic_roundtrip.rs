@@ -154,3 +154,146 @@ fn matching_sidecar_alone_cannot_destroy_user_text_on_invalidation() {
     }
     assert_eq!(kept, vec![draft.into_bytes()]);
 }
+
+#[test]
+fn editor_replacement_and_recreated_receipt_require_a_new_review_even_for_identical_bytes() {
+    let path = fixtures::place("topic-recreated");
+    let world = fixtures::people();
+    let at = world.anchor(&world.mira, &world.app);
+    let memory = fixtures::memory_at(&path);
+    let id = memory.change(|book, now| book.save(&at, "Use a glass liner", None, now)).unwrap();
+    let book = memory.inspect();
+    let row = book.get(&id).unwrap();
+    let doc = Document::projection(&path, &world.mira, &world.app, "Materials", &[(0, row)]).unwrap();
+    doc.open(None).unwrap();
+    let disk = doc.location().unwrap();
+    let base = disk.with_extension("base");
+    let generated = std::fs::read(&disk).unwrap();
+    let proposal = String::from_utf8(generated.clone()).unwrap().replace(&row.text, "Use a ceramic insert");
+    let write = |path: &std::path::Path, data: &[u8]| crate::atomic_file::write(path, data, crate::atomic_file::PRIVATE).unwrap();
+    write(&disk, proposal.as_bytes());
+    let apply = |review: &super::topic_files::Snapshot| memory.change(|book, now| {
+        review.apply(&doc, std::slice::from_ref(row), book, &at, now, || super::Fault::Text("stale".into()))
+    });
+    for file in [&disk, &base] {
+        let seen = doc.inspect().unwrap();
+        let same = std::fs::read(file).unwrap();
+        write(file, &same);
+        assert!(apply(&seen).is_err());
+        assert!(doc.open(Some(&seen)).is_err());
+        let again = doc.inspect().unwrap();
+        std::fs::remove_file(file).unwrap();
+        write(file, &same);
+        assert!(apply(&again).is_err());
+        assert!(doc.open(Some(&again)).is_err());
+        assert_eq!(memory.inspect().get(&id), Some(row));
+        assert_eq!(std::fs::read_to_string(&disk).unwrap(), proposal);
+    }
+    write(&disk, &generated);
+    assert!(doc.verify().is_err());
+    doc.open(None).unwrap();
+    write(&disk, proposal.as_bytes());
+    apply(&doc.inspect().unwrap()).unwrap();
+    let saved = memory.inspect();
+    let accepted = saved.get(&id).unwrap();
+    let next = Document::projection(&path, &world.mira, &world.app, "Materials", &[(0, accepted)]).unwrap();
+    next.open(None).unwrap();
+    assert_eq!(next.block(0).unwrap(), accepted.text);
+}
+
+#[test]
+fn competing_decision_returns_the_editor_save_to_review_without_rebinding_stale_rows() {
+    let path = fixtures::place("topic-competing");
+    let world = fixtures::people();
+    let at = world.anchor(&world.mira, &world.app);
+    let memory = fixtures::memory_at(&path);
+    let id = memory.change(|book, now| book.save(&at, "Record the departure", None, now)).unwrap();
+    let more = memory.change(|book, now| book.save(&at, "Check the platform", None, now)).unwrap();
+    let second = world.anchor(&world.ola, &world.app);
+    let sibling = memory.change(|book, now| book.save(&second, "Note the boarding time", None, now)).unwrap();
+    let book = memory.inspect();
+    let row = book.get(&id).unwrap();
+    let other = book.get(&more).unwrap();
+    let doc = Document::projection(&path, &world.mira, &world.app, "Itinerary", &[(0, other), (1, row)]).unwrap();
+    doc.open(None).unwrap();
+    let disk = doc.location().unwrap();
+    let proposal = std::fs::read_to_string(&disk).unwrap().replace(&row.text, "Record the arrival");
+    crate::atomic_file::write(&disk, proposal.as_bytes(), crate::atomic_file::PRIVATE).unwrap();
+    let reviewed = doc.inspect().unwrap();
+    memory.change(|book, now| book.edit(&at, &id, row.revision, "Record both times", now)).unwrap();
+    let current = memory.inspect();
+    let next = Document::projection(&path, &world.mira, &world.app, "Itinerary",
+        &[(0, current.get(&id).unwrap()), (1, current.get(&more).unwrap())]).unwrap();
+    let separate = Document::projection(&path, &world.ola, &world.app, "Itinerary",
+        &[(0, current.get(&sibling).unwrap())]).unwrap();
+    separate.open(None).unwrap();
+    assert_eq!(separate.block(0).unwrap(), current.get(&sibling).unwrap().text);
+    assert!(!disk.exists());
+    assert!(next.open(None).is_err());
+    assert_eq!(std::fs::read_to_string(&disk).unwrap(), proposal);
+    assert!(next.inspect().unwrap().edits.is_none());
+    assert!(next.open(Some(&reviewed)).is_err());
+    assert!(next.open(None).is_err());
+    next.open(Some(&next.inspect().unwrap())).unwrap();
+    next.open(None).unwrap();
+    assert_eq!(next.block(0).unwrap(), current.get(&id).unwrap().text);
+    separate.verify().unwrap();
+}
+
+#[test]
+fn rejection_of_a_later_replacement_leaves_even_the_in_memory_book_untouched() {
+    let path = fixtures::place("topic-batch");
+    let world = fixtures::people();
+    let at = world.anchor(&world.mira, &world.app);
+    let memory = fixtures::memory_at(&path);
+    let (a, b) = memory.change(|book, now| {
+        Ok((book.save(&at, "Keep the inlet open", None, now)?, book.save(&at, "Close the vent", None, now)?))
+    }).unwrap();
+    let mut book = memory.inspect();
+    let rows = [book.get(&a).unwrap().clone(), book.get(&b).unwrap().clone()];
+    let doc = Document::projection(&path, &world.mira, &world.app, "Ventilation", &[(0, &rows[0]), (1, &rows[1])]).unwrap();
+    doc.open(None).unwrap();
+    let disk = doc.location().unwrap();
+    let proposal = std::fs::read_to_string(&disk).unwrap().replace(&rows[0].text, "Check the airflow").replace(&rows[1].text, "Check the airflow");
+    crate::atomic_file::write(&disk, proposal.as_bytes(), crate::atomic_file::PRIVATE).unwrap();
+    let review = doc.inspect().unwrap();
+    assert!(review.edits.is_some());
+    assert!(review.apply(&doc, &rows, &mut book, &at, 2000, || super::Fault::Text("stale".into())).is_err());
+    assert_eq!(book.get(&a), Some(&rows[0]));
+    assert_eq!(book.get(&b), Some(&rows[1]));
+    assert_eq!(std::fs::read_to_string(&disk).unwrap(), proposal);
+}
+
+#[test]
+fn interrupted_after_invalidation_reoffers_the_proposal_only_against_the_unpublished_book() {
+    let path = fixtures::place("topic-publish");
+    let world = fixtures::people();
+    let at = world.anchor(&world.mira, &world.app);
+    let memory = fixtures::memory_at(&path);
+    let id = memory.change(|book, now| book.save(&at, "Use a paper sleeve", None, now)).unwrap();
+    let old = memory.inspect();
+    let one = old.get(&id).unwrap();
+    let doc = Document::projection(&path, &world.mira, &world.app, "Cover", &[(0, one)]).unwrap();
+    doc.open(None).unwrap();
+    let disk = doc.location().unwrap();
+    let proposal = std::fs::read_to_string(&disk).unwrap().replace(&one.text, "Use a cotton sleeve");
+    crate::atomic_file::write(&disk, proposal.as_bytes(), crate::atomic_file::PRIVATE).unwrap();
+    let seen = doc.inspect().unwrap();
+    let mut staged = old.clone();
+    seen.apply(&doc, std::slice::from_ref(one), &mut staged, &at, 2000, || super::Fault::Text("stale".into())).unwrap();
+    // Stop at the boundary between the two publications in Memory::change.
+    super::topic_files::Versions::of(&old).invalidate(&path, &staged).unwrap();
+    assert!(!disk.exists());
+    assert_eq!(memory.inspect().get(&id), Some(one));
+    assert!(doc.open(None).is_err());
+    assert_eq!(std::fs::read_to_string(&disk).unwrap(), proposal);
+    let fresh = doc.inspect().unwrap();
+    memory.change(|book, now| {
+        fresh.apply(&doc, std::slice::from_ref(one), book, &at, now, || super::Fault::Text("stale".into()))
+    }).unwrap();
+    let current = memory.inspect();
+    let next = Document::projection(&path, &world.mira, &world.app, "Cover", &[(0, current.get(&id).unwrap())]).unwrap();
+    next.open(None).unwrap();
+    next.open(None).unwrap();
+    assert_eq!(next.block(0).unwrap(), staged.get(&id).unwrap().text);
+}

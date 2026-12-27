@@ -85,14 +85,22 @@ fn simple(mut phrase: &str) -> Option<Choice> {
     } else if ordinal.is_some() && matches!(noun, "error" | "ошибка" | "ошибку") {
         ("error", label)
     } else {
-        let (label, noun) = phrase.rsplit_once(' ')?;
-        let role = role_of(noun)?;
+        let Some((label, noun)) = phrase.rsplit_once(' ') else {
+            return ordinal.map(|_| Choice::Clarify);
+        };
+        let Some(role) = role_of(noun) else {
+            return ordinal.map(|_| Choice::Clarify);
+        };
         // An imperative ending in a role belongs to the planner. Only
         // interpret a preposed name in an explicit pointing request.
-        if !pointing || label.split_whitespace().any(|word| matches!(word,
+        if !pointing {
+            return None;
+        }
+        // Keep mixed guidance local even when the name cannot be resolved.
+        if label.split_whitespace().any(|word| matches!(word,
             "how" | "to" | "click" | "press" | "open" | "delete" | "как" | "нажать" | "нажми" | "открой" | "удали"
         )) {
-            return None;
+            return Some(Choice::Clarify);
         }
         (role, label)
     };

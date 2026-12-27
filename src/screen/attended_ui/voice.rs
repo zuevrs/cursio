@@ -136,8 +136,23 @@ impl Ui {
         })
     }
 
+    /// Only the original recipient can reopen the picker from a failed share.
+    /// The new choice still needs its own preview and grant.
+    pub(crate) fn can_reselect(&self, thread: &str, agent: &str) -> bool {
+        self.is_of(thread) && matches!(&self.step, Step::Ended(ended)
+            if ended.agent == agent && matches!(ended.why, EndWhy::WindowGone | EndWhy::Lost(_) | EndWhy::Refused(_)))
+    }
+
     /// The Thread has the keyboard. Resuming control there needs to return it to the shared window.
     pub fn front_and_resume(&self, thread: &str) -> Option<Command> {
+        if self.resume.is_some() {
+            return None;
+        }
+        self.return_to_window(thread)
+    }
+
+    /// The controller rechecks the consumed press both before and after switching focus.
+    fn return_to_window(&self, thread: &str) -> Option<Command> {
         let live = self.live()?;
         (self.is_of(thread) && self.strip_up() && !self.fronting() && !live.handed && live.asking.is_none()
             && live.reach == Reach::Work && !live.scope.is_display()
@@ -146,7 +161,7 @@ impl Ui {
     }
 
     pub(crate) fn resuming(&self, thread: &str, scope: &Scope, epoch: u64) -> bool {
-        matches!(self.front_and_resume(thread), Some(Command::FrontAndResume { scope: now, epoch: stamp, .. })
+        matches!(self.return_to_window(thread), Some(Command::FrontAndResume { scope: now, epoch: stamp, .. })
             if stamp == epoch && now == *scope)
     }
 
@@ -203,12 +218,13 @@ impl Ui {
             Command::Stop => Intent::Stop,
             Command::Front => Intent::Front,
             Command::FrontAndResume { owner, scope, epoch } => {
-                if owner != thread || !self.resuming(thread, &scope, epoch) {
+                if self.resume.is_some() || owner != thread || !self.resuming(thread, &scope, epoch) {
                     return Ok(None);
                 }
                 // Consume this exact press without authorising an agent's own resume request.
                 self.access_epoch += 1;
                 self.resume = Some(ResumePress::Switch);
+                self.with_live(|live| live.turned = None);
                 return Ok(Some(Request::FrontAndResume { owner, scope, epoch: self.access_epoch }));
             }
             Command::WorkAndFront { owner, scope, epoch } => {

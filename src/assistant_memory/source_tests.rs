@@ -99,3 +99,41 @@ fn a_row_of_the_history_is_opened_by_the_same_rule_and_only_for_its_own_assistan
     let elsewhere = Source { host: "build-box".into(), ..source("conv-a") };
     assert_eq!(way_of(&world.all, &world.mira, Some(&elsewhere), ""), Way::Elsewhere { host: "build-box".into() });
 }
+
+#[test]
+fn the_selected_reply_survives_edit_undo_and_rename_but_never_moves_projects() {
+    use super::source::{fingerprints, save_reply};
+
+    let mut world = people();
+    world.conversation_of_mira("branch-9", "work");
+    let at = world.anchor(&world.mira, &world.app);
+    let path = super::fixtures::place("source-return");
+    let memory = super::fixtures::memory_at(&path);
+    let prompt = "ac".repeat(32);
+    let reply = "59".repeat(32);
+    let add = |book: &mut super::book::Book, now| {
+        save_reply(book, &at, "Keep timestamps", source("branch-9"), now, &prompt, &reply)
+    };
+    let id = memory.change(add).unwrap();
+    assert!(memory.change(add).is_err());
+    memory.change(|book, now| book.edit(&at, &id, 1, "Conserver les dates", now)).unwrap();
+    let read = super::fixtures::memory_at(&path).read();
+    let edited = read.get(&id).unwrap();
+    assert_eq!(fingerprints(edited), Ok(Some((prompt.as_str(), reply.as_str()))));
+    memory.change(|book, now| book.undo(&at, &id, edited.revision, now)).unwrap();
+    let mut one = memory.read().get(&id).unwrap().clone();
+    assert_eq!(one.text, "Keep timestamps");
+    let before = way(&world.all, &one, "");
+    assert!(matches!(before, Way::Open { .. }));
+    one.source.as_mut().unwrap().title = "Renamed".into();
+    assert_eq!(way(&world.all, &one, ""), before);
+    assert_eq!(fingerprints(&one), Ok(Some((prompt.as_str(), reply.as_str()))));
+    one.project = world.other_app.clone();
+    assert_eq!(way(&world.all, &one, ""), Way::NotYours);
+    one.project = world.app.clone();
+    one.owner = world.pavel.clone();
+    assert_eq!(way(&world.all, &one, ""), Way::NotYours);
+    let damaged = one.other.get_mut(super::source::TURN).unwrap();
+    *damaged = serde_json::Value::String("λ".repeat(64));
+    assert!(fingerprints(&one).is_err());
+}

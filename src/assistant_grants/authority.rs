@@ -27,11 +27,15 @@ impl Covering<'_> {
             return Err(refused);
         }
         let grant = book.grant_for(&task.id)?;
-        grant.covers(task, self.grants.now())?;
+        let now = self.grants.now();
+        grant.covers(task, now)?;
         if task.child.is_none() {
             super::guard::reviewed(grant, task)?;
         }
         let people = self.people.read();
+        if task.child.is_none() {
+            rule::reserved(&book, &people, grant, now).map_err(Refused::Ended)?;
+        }
         if rule::held_since(&people, &grant.owner, &grant.project, &grant.standing, task.made).is_err() {
             return Err(Refused::Standing);
         }

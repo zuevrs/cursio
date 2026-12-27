@@ -494,6 +494,11 @@ fn the_next_step_can_use_a_requested_fresh_observation_but_never_the_receipt_fra
         assert!(rig.call_error(press(old, save())).1);
     }
     assert_eq!(rig.desk.presses(), 1);
+    // A second dispatch has its own observation, even if the same control blinks again.
+    let mut second = shown(&rig.desk);
+    second["frame"] = "another-observation".into();
+    second["root"]["children"][0]["enabled"] = false.into();
+    looking_after(&rig, json!({"status":"changed"}), Some(second));
     assert!(!rig.call_error(press(fresh, save())).1);
     assert_eq!(rig.desk.presses(), 2);
     assert_eq!(rig.desk.asked("preview").len(), 2);
@@ -645,4 +650,164 @@ fn renewal_during_dispatch_never_attributes_the_old_effect_to_the_new_share() {
     assert!(!receipt.to_string().contains("other-share-control"));
     assert_eq!(rig.desk.presses(), 1);
     assert_eq!(rig.attended.frames_of(super::kit::THREAD), 1);
+}
+
+#[test]
+fn a_requested_continuation_reconciles_the_preview_before_returning_the_step() {
+    for fault in ["refused", "partial", "moved", "old", "paused", "duplicate", "disabled", "switched"] {
+        let mut rig = Rig::new();
+        let (frame, _) = rig.look();
+        let inner = rig.desk.core();
+        let original = frame.clone();
+        rig.attended.connect(move |request: &Value| {
+            let mut answer = inner.ask(request);
+            if request["op"] == "act" {
+                answer["evidence"]["result"] = json!({"status":"changed"});
+                answer["tree"]["window"] = request["window"].clone();
+                answer["tree"]["generation"] = request["generation"].clone();
+                answer["tree"]["frame"] = "receipt-id".into();
+                answer["tree"]["root"] = then(|rows| rows[0]["name"] = "Archive".into());
+            } else {
+                answer["tree"]["root"]["children"][0]["name"] = "Archive".into();
+                match fault {
+                    "refused" => return json!({"ok":false}),
+                    "paused" => return json!({"ok":false,"evidence":{"code":"paused"}}),
+                    "partial" => answer["tree"]["truncated"] = true.into(),
+                    "disabled" => answer["tree"]["root"]["children"][0]["enabled"] = false.into(),
+                    "switched" => answer["lease"] = "unrelated".into(),
+                    "old" => answer["tree"]["frame"] = original.clone().into(),
+                    "moved" => answer["tree"]["root"]["children"].as_array_mut().unwrap().swap(0, 1),
+                    "duplicate" => answer["tree"]["root"]["children"].as_array_mut().unwrap().push(json!({
+                        "id":"different","role":"button","name":"Archive"
+                    })),
+                    _ => unreachable!(),
+                }
+            }
+            answer
+        });
+        let mut first = press(&frame, save());
+        first["return_observation"] = true.into();
+        let (receipt, error) = rig.call_error(first);
+        assert!(error, "{fault}: {receipt}");
+        assert_eq!(receipt["evidence"]["next"], "stop_unverified");
+        assert_eq!(receipt["evidence"]["step"], 1);
+        assert_eq!(receipt["evidence"]["result"]["status"], "unverified");
+        assert!(receipt["evidence"]["result"].get("replacement").is_none());
+        assert!(receipt.get("tree").is_none());
+        assert_eq!(rig.attended.frames_of(super::kit::THREAD), 0);
+        assert_eq!(rig.attended.counts().observed, 0);
+        assert_eq!(rig.desk.asked("preview").len(), 2);
+        rig.attended.connect(rig.desk.core());
+        assert!(rig.call_error(json!({"op":"act","button":"Save"})).1);
+        assert_eq!(rig.desk.presses(), 1);
+        rig.host.lease = "fresh-grant".into();
+        let mut renewed = shown(&rig.desk);
+        renewed["root"]["children"][0]["enabled"] = false.into();
+        looking_after(&rig, json!({"status":"changed"}), Some(renewed));
+        let (resumed, error) = rig.call_error(json!({"op":"act","button":"Save"}));
+        assert!(!error, "{resumed}");
+        assert_eq!(resumed["evidence"]["next"], "check_goal");
+        assert_eq!(resumed["evidence"]["step"], 1);
+        assert_eq!(rig.desk.presses(), 2);
+        assert_eq!(rig.attended.counts().observed, 1);
+    }
+}
+
+#[test]
+fn one_observation_cannot_verify_two_dispatches() {
+    let rig = Rig::new();
+    let mut observation = shown(&rig.desk);
+    observation["root"]["children"][0]["enabled"] = false.into();
+    looking_after(&rig, json!({"status":"changed"}), Some(observation));
+    let ask = json!({"op":"act","button":"Save"});
+    let first = rig.call(ask.clone());
+    assert_eq!(first["evidence"]["next"], "check_goal");
+    let (second, error) = rig.call_error(ask.clone());
+    assert!(error);
+    assert_eq!(second["evidence"]["result"]["status"], "unverified");
+    assert_eq!(second["evidence"]["step"], 2);
+    assert!(rig.call_error(ask).1);
+    let counts = rig.attended.counts();
+    assert_eq!((counts.sent, counts.observed, rig.desk.presses()), (2, 1, 2));
+}
+
+#[test]
+fn interruption_after_delivery_preserves_dispatch_without_a_verified_effect_or_replay() {
+    let rig = Rig::new();
+    let inner = rig.desk.core();
+    rig.attended.connect(move |request: &Value| {
+        let answer = inner.ask(request);
+        if request["op"] == "act" {
+            return json!({"ok":false,"evidence":{"sent":true,"step":78,"verified":true,"code":"paused","result":{"status":"changed"}}});
+        }
+        answer
+    });
+    let ask = json!({"op":"act","button":"Save"});
+    let (answer, failed) = rig.call_error(ask.clone());
+    assert!(failed && answer["ok"] == false);
+    assert_eq!(answer["evidence"]["sent"], true);
+    assert_eq!(answer["evidence"]["result"]["status"], "unverified");
+    assert_eq!(answer["evidence"]["next"], "stop_unverified");
+    assert!(answer["evidence"].get("verified").is_none());
+    assert!(rig.call_error(ask).1);
+    assert_eq!(rig.desk.presses(), 1);
+    let counts = rig.attended.counts().to_json();
+    assert_eq!((counts["sent"].as_u64(), counts["observed"].as_u64()), (Some(1), Some(0)));
+}
+
+#[test]
+fn conflicting_metadata_cannot_confirm_a_transition() {
+    for extra in [
+        json!({"lease":"old"}), json!({"frame":"another"}), json!({"code":"interrupted"}),
+        json!({"evidence":{"sent":false}}), json!({"evidence":{"result":{"partial":true}}}),
+        json!({"evidence":{"done":"set_value"}}), json!({"evidence":{"result":{"code":"paused"}}}),
+    ] {
+        let rig = Rig::new();
+        let inner = rig.desk.core();
+        let mut tree = shown(&rig.desk);
+        tree["root"]["children"][0]["enabled"] = false.into();
+        rig.attended.connect(move |request: &Value| {
+            let mut reply = inner.ask(request);
+            if request["op"] == "act" {
+                reply.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+                reply["tree"] = tree.clone();
+                reply["evidence"]["result"]["status"] = "changed".into();
+            }
+            reply
+        });
+        let (reply, failed) = rig.call_error(json!({"op":"act","button":"Save"}));
+        assert!(failed, "{reply}");
+        assert_eq!(reply["evidence"]["next"], "stop_unverified");
+        assert_eq!(rig.attended.counts().observed, 0);
+    }
+}
+
+#[test]
+fn a_control_that_changes_position_and_turns_off_is_not_a_confirmed_disable() {
+    let rig = Rig::new();
+    let mut observation = shown(&rig.desk);
+    let controls = observation["root"]["children"].as_array_mut().unwrap();
+    controls[0]["enabled"] = false.into();
+    controls.swap(0, 1);
+    looking_after(&rig, json!({"status":"changed"}), Some(observation));
+    let (answer, failed) = rig.call_error(json!({"op":"act","button":"Save"}));
+    assert!(failed, "{answer}");
+    assert_eq!(answer["evidence"]["result"]["effect"], "unverified");
+    assert_eq!(answer["evidence"]["next"], "stop_unverified");
+    assert_eq!(rig.desk.presses(), 1);
+}
+
+#[test]
+fn an_intermediate_step_without_a_window_cannot_deliver_a_continuation() {
+    let rig = Rig::new();
+    let (frame, _) = rig.look();
+    looking_after(&rig, json!({"status":"gone"}), None);
+    let mut ask = press(&frame, save());
+    ask["return_observation"] = true.into();
+    let (answer, failed) = rig.call_error(ask);
+    assert!(failed);
+    assert_eq!(answer["evidence"]["result"]["status"], "gone");
+    assert_eq!(answer["evidence"]["next"], "stop_unverified");
+    assert_eq!(rig.desk.asked("preview").len(), 1);
+    assert_eq!(rig.desk.presses(), 1);
 }

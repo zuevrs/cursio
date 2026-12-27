@@ -262,3 +262,106 @@ fn a_follow_cannot_start_while_the_child_is_being_stopped() {
     assert!(rig.op(&id).follows.is_empty());
     assert!(rig.agents.messages().is_empty());
 }
+
+#[test]
+fn a_menu_press_is_bound_to_the_source_even_when_two_conversations_show_identical_words() {
+    use super::follow::FollowSource;
+    let original = FollowSource {
+        owner: "assistant".into(), scope: "project".into(), profile: 77, thread: "east".into(),
+        binding: "conversation".into(), project: "local".into(), item: 12, revision: "initial".into(), report: None,
+    };
+    assert!(original.accepts(&original.clone()));
+    for other in [
+        FollowSource { owner: "other".into(), ..original.clone() },
+        FollowSource { scope: "different".into(), ..original.clone() },
+        FollowSource { thread: "west".into(), ..original.clone() },
+        FollowSource { profile: 51, ..original.clone() },
+        FollowSource { binding: "rebound".into(), ..original.clone() },
+        FollowSource { project: "outside".into(), ..original.clone() },
+        FollowSource { item: 6, ..original.clone() },
+        FollowSource { revision: "replaced".into(), ..original.clone() },
+        FollowSource { report: Some("changed".into()), ..original.clone() },
+    ] {
+        assert!(!original.accepts(&other));
+    }
+}
+
+#[test]
+fn only_the_delivered_result_in_its_bound_conversation_can_seed_a_reply() {
+    let rig = Rig::new("follow-source");
+    let (id, native) = rig.running("map");
+    rig.ended(&id, Outcome::Done);
+    with_result(&rig, &id, &native, Delivery::Delivered { at: 9, receipt: "received".into() });
+    let mut op = rig.op(&id);
+    let key = id.report_key(op.round);
+    let thread = op.caller.thread.clone();
+    assert!(op.follow_result(&thread, &key).is_none());
+    op.caller.binding = Some(crate::assistants::id::BindingId::fresh(|_| false).unwrap());
+    assert_eq!(op.follow_result(&thread, &key).unwrap(), op.report.as_ref().unwrap());
+    assert!(op.follow_result(&format!("{thread}-other"), &key).is_none());
+    assert!(op.follow_result(&thread, &id.report_key(op.round + 1)).is_none());
+    op.delivery = Delivery::Owed;
+    assert!(op.follow_result(&thread, &key).is_none());
+    op.delivery = Delivery::Delivered { at: 11, receipt: "restored".into() };
+    op.report.as_mut().unwrap().kind = Kind::Blocker;
+    assert!(op.follow_result(&thread, &key).is_none());
+}
+
+#[test]
+fn a_refused_retry_survives_receipt_rotation_and_a_late_double_click() {
+    let rig = Rig::new("follow-rotate");
+    let (id, _) = rig.running("start");
+    let door = rig.dispatcher("first");
+    let again = say(&id, "retry", "Inspect the boundary");
+    rig.agents.script_follow([Reply::Nothing("busy")]);
+    assert!(matches!(door.follow_up(&again, &rig.here()), Err(Refused::NotSent(_))));
+    for n in 1..super::follow::MOST_FOLLOWS {
+        door.follow_up(&say(&id, &format!("other-{n}"), "Inspect a dependency"), &rig.here()).unwrap();
+    }
+    let Followed::Sent { seq } = door.follow_up(&again, &rig.here()).unwrap() else { panic!("retry was refused") };
+    let next = rig.dispatcher("next");
+    next.follow_up(&say(&id, "another", "Inspect the output"), &rig.here()).unwrap();
+    let before = rig.agents.messages().len();
+    assert_eq!(next.follow_up(&again, &rig.here()).unwrap(), Followed::Already { seq });
+    assert_eq!(rig.agents.messages().len(), before);
+}
+
+#[test]
+fn a_noncanonical_press_never_reaches_the_thread() {
+    let rig = Rig::new("follow-press");
+    let (id, _) = rig.running("start");
+    let ask = say(&id, "  duplicate  ", "Inspect the other folder");
+    assert!(rig.dispatcher("first").follow_up(&ask, &rig.here()).is_err());
+    assert!(rig.agents.messages().is_empty() && rig.op(&id).follows.is_empty());
+}
+
+#[test]
+fn a_retry_offered_while_running_cannot_resume_a_later_result() {
+    let rig = Rig::new("follow-earlier-turn");
+    let (id, native) = rig.running("handover");
+    let follow = say(&id, "inspect", "Review the boundary conditions");
+    rig.agents.script_follow([Reply::Nothing("busy")]);
+    assert!(matches!(rig.dispatcher("first").follow_up(&follow, &rig.here()), Err(Refused::NotSent(_))));
+    rig.ended(&id, Outcome::Done);
+    with_result(&rig, &id, &native, Delivery::Delivered { at: 6, receipt: "received".into() });
+    rig.agents.set(&native, Standing::Resting(None));
+    let next = rig.dispatcher("restart");
+    assert!(matches!(next.follow_up(&follow, &rig.here()), Err(Refused::Fault(Fault::Choice(_)))));
+    assert!(rig.agents.messages().is_empty());
+    assert!(rig.op(&id).report.is_some());
+    let fresh = say(&id, "inspect-again", follow.text);
+    assert!(matches!(next.follow_up(&fresh, &rig.here()), Ok(Followed::Sent { .. })));
+}
+
+#[test]
+fn an_interrupted_worker_with_an_open_access_card_cannot_take_a_reply() {
+    let rig = Rig::new("follow-card");
+    let (id, native) = rig.running("handover");
+    rig.asking(&native, "workspace-access", super::record::AskKind::Access);
+    let mut restored = rig.book();
+    let at = restored.slot(&id).unwrap();
+    restored.op_mut(at).phase = Phase::Interrupted;
+    let before = restored.get(&id).unwrap().clone();
+    assert!(matches!(restored.claim_follow(&id, "after", "next", "Continue the review", 22), Err(Fault::Phase { .. })));
+    assert_eq!(restored.get(&id), Some(&before));
+}

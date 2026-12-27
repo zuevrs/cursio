@@ -75,18 +75,27 @@ fn scope(owner: &AssistantId, project: &ProjectId) -> String {
     format!("{}-{}-", owner.as_str(), project.as_str())
 }
 
-#[derive(PartialEq, Eq)]
 pub(crate) struct Document {
     memory: PathBuf,
     filename: String,
     body: String,
+    opened: std::cell::RefCell<Option<(Version, Version)>>,
 }
+
+// The workspace compares a fresh authorized projection with the opened
+// document. Disk identity is a separate precondition of a local save.
+impl PartialEq for Document {
+    fn eq(&self, other: &Self) -> bool {
+        self.memory == other.memory && self.filename == other.filename && self.body == other.body
+    }
+}
+impl Eq for Document {}
 
 impl Document {
     fn new(memory: &Path, owner: &AssistantId, project: &ProjectId, name: &str, body: String) -> Self {
         let key = crate::sha256::hex(name.as_bytes());
         let filename = format!("{}{key}.md", scope(owner, project));
-        Self { memory: memory.into(), filename, body }
+        Self { memory: memory.into(), filename, body, opened: Default::default() }
     }
 
     pub(crate) fn location(&self) -> io::Result<PathBuf> {
@@ -99,15 +108,21 @@ impl Document {
     }
 
     /// Recheck the whole projection even if the timestamp and length match.
-    fn read(&self) -> io::Result<&str> {
+    fn read(&self, opening: bool) -> io::Result<&str> {
         let path = self.location()?;
         let hash = crate::sha256::hex(self.body.as_bytes());
         let base = path.with_extension("base");
-        if private_bytes(&base, 64)? != hash.as_bytes()
-            || private_bytes(&path, self.body.len() as u64)? != self.body.as_bytes()
-            || private_bytes(&base, 64)? != hash.as_bytes()
+        let (receipt, first) = read_private(&base, 64)?;
+        let (bytes, body) = read_private(&path, self.body.len() as u64)?;
+        let pair = (body, first);
+        if receipt != hash.as_bytes() || bytes != self.body.as_bytes()
+            || read_private(&base, 64)?.1 != pair.1
+            || !opening && self.opened.borrow().as_ref().is_some_and(|(body, base)| !body.moved(&pair.0) || !base.moved(&pair.1))
         {
             return Err(io::ErrorKind::InvalidData.into());
+        }
+        if opening {
+            self.opened.replace(Some(pair));
         }
         Ok(&self.body)
     }
@@ -136,13 +151,12 @@ impl Document {
     pub(crate) fn inspect(&self) -> io::Result<Snapshot> {
         let path = self.location()?;
         let receipt = receipt_at(&path)?;
-        let bytes = private_bytes(&path, LIMIT)?;
+        let (bytes, body) = read_private(&path, LIMIT)?;
         if receipt_at(&path)? != receipt {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let fingerprint = crate::sha256::hex(&bytes);
         let edits = std::str::from_utf8(&bytes).ok().and_then(|text| self.changes(text));
-        Ok(Snapshot { fingerprint, receipt, edits })
+        Ok(Snapshot { body, receipt, edits })
     }
 
     fn changes(&self, text: &str) -> Option<Vec<(usize, String)>> {
@@ -181,13 +195,13 @@ impl Document {
     }
 
     pub(crate) fn verify(&self) -> io::Result<()> {
-        self.read().map(|_| ())
+        self.read(false).map(|_| ())
     }
 
     /// Only read indented literals after matching the complete authorized
     /// projection. Headings and empty paragraphs cannot shift the chosen row.
     pub(crate) fn block(&self, index: usize) -> io::Result<String> {
-        let data = self.read()?;
+        let data = self.read(false)?;
         let section = data.split("\n## ").nth(index + 1).ok_or(io::ErrorKind::InvalidData)?;
         let (_, literal) = section.split_once("\n\n").ok_or(io::ErrorKind::InvalidData)?;
         let words = literal.lines().map_while(|line| line.strip_prefix("    ")).collect::<Vec<_>>().join("\n");
@@ -205,6 +219,11 @@ impl Document {
         let _held = hold_dir(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
         match fs::symlink_metadata(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound && reset.is_none() => {
+                // A book change may have detached an editor save before
+                // publication stopped. Give it back its live name for review.
+                if resume_pending(&path, &self.body)? {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
                 if let Some(old) = receipt_at(&path)? {
                     save_receipt(&path, &old)?;
                 }
@@ -218,7 +237,7 @@ impl Document {
             }
             Ok(_) => {
                 remember(&path, &self.body, true)?;
-                return self.verify();
+                return self.read(true).map(|_| ());
             }
             Err(error) => return Err(error),
         }
@@ -230,14 +249,14 @@ impl Document {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         remember(path, &self.body, false)?;
-        self.verify()
+        self.read(true).map(|_| ())
     }
 }
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct Snapshot {
-    fingerprint: String,
-    receipt: Option<String>,
+    body: Version,
+    receipt: Option<Version>,
     pub(crate) edits: Option<Vec<(usize, String)>>,
 }
 
@@ -255,11 +274,16 @@ impl Snapshot {
             return Err(stale());
         }
         self.verify(doc).map_err(|_| stale())?;
+        // A later duplicate, denied row or editor save must not leave the
+        // caller with a partly edited book, even before the store rolls back.
+        let mut staged = book.clone();
         for (index, words) in edits {
             let one = rows.get(*index).ok_or_else(&stale)?;
-            book.edit(at, &one.id, one.revision, words, now)?;
+            staged.edit(at, &one.id, one.revision, words, now)?;
         }
-        self.verify(doc).map_err(|_| stale())
+        self.verify(doc).map_err(|_| stale())?;
+        *book = staged;
+        Ok(())
     }
 
     fn verify(&self, doc: &Document) -> io::Result<()> {
@@ -273,6 +297,39 @@ impl Snapshot {
 const LIMIT: u64 = 2 * super::file::READ_AT_MOST;
 
 fn private_bytes(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    read_private(path, limit).map(|(bytes, _)| bytes)
+}
+
+// Keep the file open through review so unlink/recreate cannot recycle its
+// identity. Windows must still allow an editor to replace the name.
+struct Version {
+    _held: fs::File,
+    identity: (u64, u64),
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    changed: (i64, i64),
+    hash: String,
+}
+
+impl Version {
+    // Moving to recovery changes ctime, but not the object or its contents.
+    fn moved(&self, other: &Self) -> bool {
+        self.identity == other.identity && self.modified == other.modified && self.hash == other.hash
+    }
+}
+
+impl PartialEq for Version {
+    fn eq(&self, other: &Self) -> bool {
+        #[cfg(unix)]
+        if self.changed != other.changed {
+            return false;
+        }
+        self.moved(other)
+    }
+}
+impl Eq for Version {}
+
+fn read_private(path: &Path, limit: u64) -> io::Result<(Vec<u8>, Version)> {
     #[cfg(windows)]
     let _held = hold_dir(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     private_dir(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
@@ -322,7 +379,38 @@ fn private_bytes(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok(bytes)
+    #[cfg(unix)]
+    let identity = crate::os_fs::file_identity(&meta).ok_or(io::ErrorKind::InvalidData)?;
+    #[cfg(windows)]
+    let identity = expected;
+    #[cfg(windows)]
+    let held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Keep only an attribute handle after the deny-write read. Keeping
+        // the reader itself would block both editor saves and detachment.
+        let handle = fs::OpenOptions::new().access_mode(0).share_mode(7).custom_flags(0x00200000).open(path)?;
+        if crate::os_query::held_identity(&handle) != Some(expected) || redirected(&handle.metadata()?) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        handle
+    };
+    #[cfg(unix)]
+    let held = file;
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        let stamp = |m: &fs::Metadata| (m.ctime(), m.ctime_nsec());
+        if stamp(&meta) != stamp(&after) || stamp(&after) != stamp(&named) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        stamp(&after)
+    };
+    let version = Version {
+        _held: held, identity, modified: after.modified()?, hash: crate::sha256::hex(&bytes),
+        #[cfg(unix)]
+        changed,
+    };
+    Ok((bytes, version))
 }
 
 fn check_file(_file: &fs::File, meta: &fs::Metadata) -> io::Result<()> {
@@ -344,12 +432,12 @@ fn check_file(_file: &fs::File, meta: &fs::Metadata) -> io::Result<()> {
 }
 
 // Missing and damaged receipts must never turn an edit into generated data.
-fn receipt_at(path: &Path) -> io::Result<Option<String>> {
+fn receipt_at(path: &Path) -> io::Result<Option<Version>> {
     let receipt = path.with_extension("base");
     match fs::symlink_metadata(&receipt) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
-        Ok(_) => private_bytes(&receipt, LIMIT).map(|bytes| Some(crate::sha256::hex(&bytes))),
+        Ok(_) => read_private(&receipt, LIMIT).map(|(_, version)| Some(version)),
     }
 }
 
@@ -395,12 +483,95 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn save_receipt(path: &Path, expected: &str) -> io::Result<()> {
+// Never prune an unknown editor save. At capacity refuse another backup
+// before touching either live name. The caller serializes folder changes.
+const MAX_RECOVERY: usize = 64;
+
+fn backup_key(path: &Path) -> io::Result<String> {
+    let name = path.file_name().and_then(|name| name.to_str()).ok_or(io::ErrorKind::InvalidInput)?;
+    Ok(crate::sha256::hex(name.as_bytes()))
+}
+
+enum Backup {
+    Archive,
+    Review { before: String, after: Option<String> },
+}
+
+fn recovery(path: &Path, kind: Backup) -> io::Result<PathBuf> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    if receipt_at(path)?.as_deref() != Some(expected) {
+    let key = backup_key(path)?;
+    let archive = format!("recovery-{key}");
+    let review = format!("pending-{key}");
+    let mut count = 0;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(&archive) || name.starts_with(&review) {
+            count += 1;
+            if count >= MAX_RECOVERY {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+        }
+    }
+    let stem = match kind {
+        Backup::Archive => archive,
+        Backup::Review { before, after } => format!("{review}-{before}-{}", after.as_deref().unwrap_or("retry")),
+    };
+    atomic_file::fresh_private_folder(dir, &stem)
+}
+
+// A local edit may move a decision to the top of the authorized view.
+// Order can affect import, but must not hide a conflict on reopen.
+fn review_key(body: &str) -> String {
+    let mut sections = body.split("\n## ");
+    let title = sections.next().unwrap_or_default();
+    let mut rows = sections.collect::<Vec<_>>();
+    rows.sort_unstable();
+    crate::sha256::hex(format!("{title}\n## {}", rows.join("\n## ")).as_bytes())
+}
+
+fn resume_pending(path: &Path, body: &str) -> io::Result<bool> {
+    let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let key = backup_key(path)?;
+    let prefix = format!("pending-{key}-");
+    // Match only the authorized projection on either side of the interrupted
+    // write. A confirmed proposal needs a retry only if the old book survived.
+    let digest = review_key(body);
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let candidate = entry.file_name();
+        let candidate = candidate.to_string_lossy();
+        let Some((before, rest)) = candidate.strip_prefix(&prefix).and_then(|tail| tail.split_once('-')) else { continue };
+        let Some((after, _)) = rest.split_once('-') else { continue };
+        if before != digest && after != digest {
+            continue;
+        }
+        let backup = entry.path();
+        private_dir(&backup)?;
+        let saved = backup.join(name);
+        match fs::symlink_metadata(&saved) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+            Ok(_) => move_new(&saved, path)?,
+        }
+        // A crash between moves is just a missing receipt. Never attach a
+        // sidecar to a competing save or overwrite a recreated name.
+        if receipt_at(path)?.is_none() && receipt_at(&saved)?.is_some() {
+            move_new(&saved.with_extension("base"), &path.with_extension("base"))?;
+        }
+        let _ = fs::remove_dir(backup);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn save_receipt(path: &Path, expected: &Version) -> io::Result<()> {
+    if receipt_at(path)?.as_ref() != Some(expected) {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let backup = atomic_file::fresh_private_folder(dir, "recovery")?;
+    let backup = recovery(path, Backup::Archive)?;
     let saved = backup.join(path.file_name().ok_or(io::ErrorKind::InvalidInput)?);
     let receipt = path.with_extension("base");
     let saved_base = saved.with_extension("base");
@@ -408,7 +579,7 @@ fn save_receipt(path: &Path, expected: &str) -> io::Result<()> {
         let _ = fs::remove_dir(backup);
         return Err(error);
     }
-    if receipt_at(&saved)?.as_deref() != Some(expected) || receipt_at(path)?.is_some() {
+    if receipt_at(&saved)?.is_none_or(|saved| !expected.moved(&saved)) || receipt_at(path)?.is_some() {
         if move_new(&saved_base, &receipt).is_ok() {
             let _ = fs::remove_dir(backup);
         }
@@ -428,7 +599,7 @@ fn remember(path: &Path, body: &str, repair: bool) -> io::Result<()> {
         if !repair {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        if old == expected {
+        if old.hash == expected {
             return Ok(());
         }
         // Repair only an exact projection. Preserve even a partial sidecar.
@@ -450,7 +621,9 @@ fn binding(filename: &str, one: &Decision) -> String {
 // The receipt is editable too. Even a matching pair may be destroyed only
 // when the old decisions can reproduce it byte for byte. Never use disk
 // headings to select rows for an import. This check is for erasure alone.
-fn rebuildable(book: &Book, path: &Path, owner: &AssistantId, project: &ProjectId, bytes: &[u8]) -> Option<bool> {
+fn previous_projection<'a>(
+    book: &'a Book, path: &Path, owner: &'a AssistantId, project: &'a ProjectId, bytes: &[u8],
+) -> Option<(Document, String, Vec<(usize, &'a Decision)>)> {
     let filename = path.file_name()?.to_str()?;
     let text = std::str::from_utf8(bytes).ok()?;
     let (title, sections) = text.strip_prefix("# ")?.split_once("\n\n## ")?;
@@ -468,7 +641,34 @@ fn rebuildable(book: &Book, path: &Path, owner: &AssistantId, project: &ProjectI
         rows.push((rows.len(), known.remove(mark)?));
     }
     let doc = Document::projection(path, owner, project, &name, &rows)?;
-    Some(doc.filename == filename && doc.body.as_bytes() == bytes)
+    (doc.filename == filename).then_some((doc, name, rows))
+}
+
+// Only an exact, already incorporated proposal can skip another review.
+// A removal must never re-expose an old row when the topic is recreated.
+fn pending_edit(old: &Book, next: &Book, path: &Path, owner: &AssistantId, project: &ProjectId, bytes: &[u8]) -> Backup {
+    let Some((doc, name, rows)) = previous_projection(old, path, owner, project, bytes) else {
+        return Backup::Archive;
+    };
+    if doc.body.as_bytes() == bytes {
+        return Backup::Archive;
+    }
+    let mut current = Vec::new();
+    for (_, row) in rows {
+        let Some(now) = next.get(&row.id) else { return Backup::Archive };
+        if !now.is_accepted() || &now.owner != owner || &now.project != project || now.reach != row.reach || now.required != row.required {
+            return Backup::Archive;
+        }
+        current.push((current.len(), now));
+    }
+    let edits = std::str::from_utf8(bytes).ok().and_then(|text| doc.changes(text));
+    let incorporated = edits.is_some_and(|edits| edits.iter().all(|(index, text)| current[*index].1.text == *text));
+    let after = if incorporated {
+        None
+    } else {
+        Document::projection(path, owner, project, &name, &current).map(|new| review_key(&new.body))
+    };
+    Backup::Review { before: review_key(&doc.body), after }
 }
 
 // Both index and book invalidation run before publication under the same
@@ -489,14 +689,22 @@ fn previous_book(memory: &Path) -> Option<Book> {
 // A reset publishes inside the rollback boundary. Invalidation can only
 // request erasure after inspecting the detached bytes against the old book.
 fn retire(path: &Path, expected: Option<&Snapshot>, detached: impl FnOnce(&[u8]) -> io::Result<bool>) -> io::Result<()> {
-    let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    retire_checked(path, expected, |_| Backup::Archive, detached)
+}
+
+fn retire_checked(
+    path: &Path, expected: Option<&Snapshot>, pending: impl FnOnce(&[u8]) -> Backup,
+    detached: impl FnOnce(&[u8]) -> io::Result<bool>,
+) -> io::Result<()> {
     let receipt = path.with_extension("base");
     let base = receipt_at(path)?;
-    let hash = crate::sha256::hex(&private_bytes(path, LIMIT)?);
-    if expected.is_some_and(|seen| seen.fingerprint != hash || seen.receipt != base) {
+    let (original, body) = read_private(path, LIMIT)?;
+    let hash = &body.hash;
+    if expected.is_some_and(|seen| seen.body != body || seen.receipt != base) {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let backup = atomic_file::fresh_private_folder(dir, "recovery")?;
+    let backup = recovery(path, pending(&original))?;
+    drop(original);
     let saved = backup.join(path.file_name().ok_or(io::ErrorKind::InvalidInput)?);
     let saved_base = saved.with_extension("base");
     let mut moved_base = false;
@@ -509,13 +717,15 @@ fn retire(path: &Path, expected: Option<&Snapshot>, detached: impl FnOnce(&[u8])
         }
         move_new(path, &saved)?;
         moved_body = true;
-        let bytes = private_bytes(&saved, LIMIT)?;
-        if receipt_at(&saved)? != base || crate::sha256::hex(&bytes) != hash
+        let (bytes, moved) = read_private(&saved, LIMIT)?;
+        let saved_receipt = receipt_at(&saved)?;
+        if !body.moved(&moved) || base.is_some() != saved_receipt.is_some()
+            || base.iter().zip(&saved_receipt).any(|(old, new)| !old.moved(new))
             || receipt_at(path)?.is_some() || path.try_exists()?
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if expected.is_none() && base != Some(crate::sha256::hex(hash.as_bytes())) {
+        if expected.is_none() && base.as_ref().is_none_or(|one| one.hash != crate::sha256::hex(hash.as_bytes())) {
             return Ok(false);
         }
         detached(&bytes)
@@ -526,7 +736,7 @@ fn retire(path: &Path, expected: Option<&Snapshot>, detached: impl FnOnce(&[u8])
             // A competing save wins its name. Leave anything we cannot safely
             // put back in the private recovery folder for the next inspection.
             let restored = !moved_body || move_new(&saved, path).is_ok();
-            if restored && moved_base && private_bytes(path, LIMIT).is_ok_and(|bytes| crate::sha256::hex(&bytes) == hash) {
+            if restored && moved_base && read_private(path, LIMIT).is_ok_and(|(_, live)| body.moved(&live)) {
                 let _ = move_new(&saved_base, &receipt);
             }
             let _ = fs::remove_dir(backup);
@@ -537,7 +747,7 @@ fn retire(path: &Path, expected: Option<&Snapshot>, detached: impl FnOnce(&[u8])
     let held = hold_dir(&backup)?;
     if erase && expected.is_none()
         && private_bytes(&saved_base, 64)? == hash.as_bytes()
-        && crate::sha256::hex(&private_bytes(&saved, LIMIT)?) == hash
+        && body.moved(&read_private(&saved, LIMIT)?.1)
     {
         fs::remove_file(saved)?;
         fs::remove_file(saved_base)?;
@@ -551,6 +761,10 @@ fn retire(path: &Path, expected: Option<&Snapshot>, detached: impl FnOnce(&[u8])
 // Drop the projection BEFORE replacing the book or index. A failed second
 // write leaves the old authority intact and a missing, rebuildable document.
 pub(crate) fn discard(memory: &Path, owner: &AssistantId, project: Option<&ProjectId>) -> io::Result<()> {
+    invalidate_files(memory, owner, project, None)
+}
+
+fn invalidate_files(memory: &Path, owner: &AssistantId, project: Option<&ProjectId>, next: Option<&Book>) -> io::Result<()> {
     if !memory.is_absolute() {
         return Ok(());
     }
@@ -587,9 +801,15 @@ pub(crate) fn discard(memory: &Path, owner: &AssistantId, project: Option<&Proje
             continue;
         }
         let path = entry.path();
-        retire(&path, None, |bytes| {
-            let book = original.get_or_init(|| previous_book(&authority));
-            Ok(book.as_ref().and_then(|book| rebuildable(book, &path, owner, &place, bytes)) == Some(true))
+        let previous = || original.get_or_init(|| previous_book(&authority)).as_ref();
+        retire_checked(&path, None, |bytes| {
+            match (next, previous()) {
+                (Some(next), Some(old)) => pending_edit(old, next, &path, owner, &place, bytes),
+                _ => Backup::Archive,
+            }
+        }, |bytes| {
+            Ok(previous().and_then(|old| previous_projection(old, &path, owner, &place, bytes))
+                .is_some_and(|(doc, _, _)| doc.body.as_bytes() == bytes))
         })?;
     }
     Ok(())
@@ -618,7 +838,7 @@ impl Versions {
         }
         changed.extend(self.0.into_values().map(|(owner, project, _)| (owner, project)));
         for (owner, project) in changed {
-            discard(memory, &owner, Some(&project))?;
+            invalidate_files(memory, &owner, Some(&project), Some(book))?;
         }
         Ok(())
     }
@@ -802,6 +1022,65 @@ mod tests {
         assert_eq!(fs::read(&base).unwrap(), b"pending");
         assert!(doc.open(None).is_err());
         assert_eq!(fs::read(&base).unwrap(), b"pending");
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn full_private_recovery_refuses_reset_before_either_move_and_is_scoped_to_the_topic() {
+        let home = atomic_file::fresh_private_folder(&std::env::temp_dir(), "topic-capacity").unwrap();
+        let owner = AssistantId::fresh(|_| false).unwrap();
+        let place = ProjectId::of("desk", &home);
+        let make = |name| Document::new(&home.join("book"), &owner, &place, name, "original".into());
+        let doc = make("Drafts");
+        doc.open(None).unwrap();
+        let path = doc.location().unwrap();
+        let base = path.with_extension("base");
+        let before = fs::read(&base).unwrap();
+        let mut saved = Vec::new();
+        for _ in 0..MAX_RECOVERY {
+            let folder = recovery(&path, Backup::Archive).unwrap();
+            private_dir(&folder).unwrap();
+            saved.push(folder);
+        }
+        atomic_file::write(&path, b"external", atomic_file::PRIVATE).unwrap();
+        let seen = doc.inspect().unwrap();
+        assert_eq!(doc.open(Some(&seen)).unwrap_err().kind(), io::ErrorKind::StorageFull);
+        assert_eq!(fs::read(&path).unwrap(), b"external");
+        assert_eq!(fs::read(&base).unwrap(), before);
+        let separate = make("Drawings");
+        separate.open(None).unwrap();
+        discard(&home.join("book"), &owner, Some(&place)).unwrap_err();
+        assert_eq!(fs::read(&path).unwrap(), b"external");
+        fs::remove_dir(saved.pop().unwrap()).unwrap();
+        doc.open(Some(&seen)).unwrap();
+        doc.verify().unwrap();
+        assert!(fs::read_dir(path.parent().unwrap()).unwrap().filter_map(Result::ok)
+            .any(|entry| private_bytes(&entry.path().join(&doc.filename), LIMIT).is_ok_and(|bytes| bytes == b"external")));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn pending_recovery_preserves_a_recreated_name_and_resumes_after_an_interrupted_move() {
+        let home = atomic_file::fresh_private_folder(&std::env::temp_dir(), "topic-resume").unwrap();
+        let owner = AssistantId::fresh(|_| false).unwrap();
+        let place = ProjectId::of("studio", &home);
+        let doc = Document::new(&home.join("book"), &owner, &place, "Ink", "original".into());
+        doc.open(None).unwrap();
+        let path = doc.location().unwrap();
+        let backup = recovery(&path, Backup::Review { before: review_key(&doc.body), after: None }).unwrap();
+        let saved = backup.join(&doc.filename);
+        atomic_file::write(&path, b"draft", atomic_file::PRIVATE).unwrap();
+        move_new(&path, &saved).unwrap();
+        assert!(atomic_file::write_new(&path, b"replacement", atomic_file::PRIVATE).unwrap());
+        assert!(doc.open(None).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"replacement");
+        assert_eq!(fs::read(&saved).unwrap(), b"draft");
+        fs::remove_file(&path).unwrap();
+        assert!(doc.open(None).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"draft");
+        assert!(!saved.exists());
+        doc.open(Some(&doc.inspect().unwrap())).unwrap();
+        doc.verify().unwrap();
         fs::remove_dir_all(home).unwrap();
     }
 

@@ -25,13 +25,32 @@ impl Workspace {
             return;
         }
         let (record, dirs, busy) = (self.update.record.clone(), self.update.places(), self.update_going());
-        let omp_line = crate::update_check::thread_program::line_of(crate::vendors::VendorId::Omp, &self.config);
+        let config = self.config.clone();
+        let omp_line = crate::update_check::thread_program::line_of(crate::vendors::VendorId::Omp, &config);
         self.update.reread = Some(cx.spawn(async move |this, cx| {
+            let (snapshot, setup, selection) = (record.clone(), config.clone(), crate::agents::copies::generation());
             let found = cx.background_executor().spawn(async move {
                 crate::update_check::thread_program::repair_reread(&record, &dirs, &busy, &omp_line);
-                reread::reread(&record, &dirs, &busy)
+                super::agent_update::reread_selected(&record, &dirs, &busy, &config)
             }).await;
-            let _ = this.update(cx, |this, cx| this.update_reread_finished(found, cx));
+            let _ = this.update(cx, |this, cx| {
+                if this.machine.is_some() {
+                    this.update.reread = None;
+                    this.update.reread_pending = false;
+                    return;
+                }
+                let mut found = found;
+                found.retain(|read| {
+                    let key = read.vendor.spec().key;
+                    let current = &this.update.record;
+                    let same = crate::update_check::thread_program::line_of(read.vendor, &setup) == crate::update_check::thread_program::line_of(read.vendor, &this.config);
+                    let installed = |record: &crate::update_check::Record| record.agents.iter().find(|look| look.key == key).map(|look| look.installed.clone());
+                    let keep = selection == crate::agents::copies::generation() && same && snapshot.file_of(key) == current.file_of(key) && installed(&snapshot) == installed(current);
+                    this.update.reread_pending |= !keep;
+                    keep
+                });
+                this.update_reread_finished(found, cx);
+            });
         }));
     }
 
@@ -43,9 +62,11 @@ impl Workspace {
         }
     }
 
-    /// The keys of the agents whose update goes now or whose end is still shown: their rows say what the update came to, and their version is read at the end of it.
+    /// An ended failure must not block a new reading after a manual repair.
     fn update_going(&self) -> Vec<&'static str> {
-        self.update.runs.iter().map(|run| run.key).chain(self.update.follows.iter().map(|follow| follow.key)).collect()
+        self.update.runs.iter().filter(|run| run.state.is_running()).map(|run| run.key)
+            .chain(self.update.follows.iter().filter(|follow| !follow.stage.is_over()).map(|follow| follow.key))
+            .collect()
     }
 
     /// What the read came to: for each agent that was read, the version and the file in the record (`reread::apply`), and the rows made again from it. An agent whose update began while the read went on is

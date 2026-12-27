@@ -129,10 +129,10 @@ fn nothing_is_pointed_at_on_a_display_or_while_held_or_when_nothing_is_lent() {
 }
 
 #[test]
-fn a_window_with_no_error_leaves_the_words_to_the_agent() {
+fn a_missing_error_asks_for_a_visible_target_without_delegating() {
     let calm = json!({"ref": "e0", "role": "window", "children": [{"ref": "e1", "role": "button", "name": "Save"}, {"ref": "e2", "role": "textfield", "name": "Name"}]});
     let out = asked(&seeing(calm), "покажи ошибку");
-    assert_eq!((route(&out), why_of(&out), out["consume"].as_bool()), ("pass", "no_error_seen", Some(false)));
+    assert_eq!((route(&out), why_of(&out), out["consume"].as_bool()), ("refuse", "missing_target", Some(false)));
     assert!(out.get("request").is_none());
 }
 
@@ -156,7 +156,7 @@ fn a_tree_is_read_only_so_far() {
     let mut wide: Vec<Value> = (0..super::super::find::MOST_NODES + 10).map(|at| json!({"ref": format!("b{at}"), "role": "button", "name": "Plain"})).collect();
     wide.push(json!({"ref": "late", "role": "alert", "name": "Error"}));
     let out = asked(&seeing(json!({"ref": "e0", "role": "window", "children": wide})), "покажи ошибку");
-    assert_eq!((route(&out), why_of(&out)), ("pass", "no_error_seen"));
+    assert_eq!((route(&out), why_of(&out)), ("refuse", "missing_target"));
 
     // And as deep: an element below the deepest that is read is not found either.
     let mut deep = json!({"ref": "bottom", "role": "alert", "name": "Error"});
@@ -164,7 +164,7 @@ fn a_tree_is_read_only_so_far() {
         deep = json!({"ref": format!("g{at}"), "role": "group", "children": [deep]});
     }
     let out = asked(&seeing(deep), "покажи ошибку");
-    assert_eq!((route(&out), why_of(&out)), ("pass", "no_error_seen"));
+    assert_eq!((route(&out), why_of(&out)), ("refuse", "missing_target"));
 }
 
 #[test]
@@ -267,4 +267,40 @@ fn free_goals_pass_whole_and_old_finals_cannot_resume_a_newer_hold() {
     assert_eq!(handle(&command)["why"], "stale");
     command["utterance"]["seq"] = 4.into();
     assert_eq!(handle(&command)["request"]["op"], "resume");
+}
+
+#[test]
+fn incomplete_pointing_stays_local_until_a_unique_current_answer() {
+    let mut facts = seeing(json!({"children":[{"role":"tab","title":"Lunar atlas","ref":"luna"}]}));
+    for turn in ["Point to the second visible", "Highlight the last", "Show me how to press the tab"] {
+        let reply = asked(&facts, turn);
+        assert_eq!(reply["code"], "ambiguous");
+        assert!(reply.get("request").is_none());
+    }
+    let turn = "Highlight the Lunar atlas tab";
+    assert_eq!(asked(&facts, turn)["request"]["selector"], json!({"ref":"luna"}));
+    facts["seen"]["tree"]["children"][0]["title"] = "Orbit".into();
+    assert_eq!(asked(&facts, turn)["code"], "not_found");
+    facts["seen"]["tree"]["children"][0]["ref"] = "orbit".into();
+    let retry = asked(&facts, "Highlight the Orbit tab");
+    assert_eq!(retry["request"]["selector"], json!({"ref":"orbit"}));
+    assert!(retry.get("next").is_none());
+    facts["lease"]["thread"] = "another".into();
+    assert_eq!(asked(&facts, turn)["route"], "pass");
+}
+
+#[test]
+fn final_pointing_without_a_partial_interrupts_outstanding_input_once() {
+    let mut facts = seeing(tree());
+    facts["lease"]["authority"] = "do".into();
+    facts["voice"] = json!({"working":true});
+    for turn in ["Point to the tab", "Highlight the link or the field", "Where is the error?"] {
+        let reply = asked(&facts, turn);
+        assert_eq!(reply["request"]["op"], "pause");
+        assert_eq!(reply["consume"], true);
+        assert!(reply.get("next").is_none());
+    }
+    facts["lease"]["paused"] = true.into();
+    assert_eq!(asked(&facts, "Point to the tab")["code"], "paused");
+    assert_eq!(asked(&facts, "cancel")["request"]["op"], "stop");
 }

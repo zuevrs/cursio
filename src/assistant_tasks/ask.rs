@@ -73,7 +73,7 @@ pub(super) fn plain(text: &str) -> String {
 }
 
 /// A question as it is kept: plain, and no more than `MOST_QUESTION` bytes.
-fn clean(text: &str) -> String {
+pub(super) fn clean(text: &str) -> String {
     crate::graphemes::head_bytes(&plain(text), MOST_QUESTION).to_string()
 }
 
@@ -107,7 +107,7 @@ impl Book {
 
     #[cfg(any(test, not(feature = "gui")))]
     fn waiting_for(&self, who: &Caller, kind: AskKind) -> Vec<Route> {
-        let mine = |caller: &Caller| caller.host == who.host && caller.agent == who.agent && caller.thread == who.thread;
+        let mine = |caller: &Caller| caller == who;
         self.operations
             .iter()
             .filter(|one| mine(&one.caller))

@@ -98,6 +98,8 @@ fn a_thread_whose_file_is_gone_is_not_gone_to() {
     let threads = index(vec![record]);
     let hit = world.library_find("tokenizer", Some(&threads)).hits[0].clone();
     assert!(world.library().open(&hit).is_ok());
+    std::fs::write(&file, b"{}\n{}").unwrap();
+    assert_eq!(world.library().open(&hit), Err(Gone::NoThread));
     std::fs::remove_file(&file).unwrap();
     assert_eq!(world.library().open(&hit), Err(Gone::NoThread));
 }

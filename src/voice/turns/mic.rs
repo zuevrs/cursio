@@ -138,11 +138,12 @@ struct Open {
     asked: Option<Instant>,
     /// The recognizer was asked for its last words, once: it is not asked again.
     stopped: bool,
+    playback: Option<super::echo::Playback>,
 }
 
 impl Open {
     fn new(id: CaptureId, ear: Box<dyn Ear>, heard: UnboundedReceiver<Heard>) -> Open {
-        Open { id, ear, heard, queue: VecDeque::new(), over: false, talking: Talking::default(), shown: None, asked: None, stopped: false }
+        Open { id, ear, heard, queue: VecDeque::new(), over: false, talking: Talking::default(), shown: None, asked: None, stopped: false, playback: None }
     }
 
     /// Takes in what has come, and reads the levels in it at the moment that they were taken in, and the words when they changed.
@@ -153,7 +154,12 @@ impl Open {
         let mut levels = Vec::new();
         loop {
             match self.heard.try_recv() {
-                Ok(heard) => {
+                Ok(mut heard) => {
+                    if let Some(playback) = &mut self.playback
+                        && let Heard::Words(text) | Heard::Said(text) = &mut heard
+                    {
+                        playback.revise(text);
+                    }
                     if let Heard::Level(level) = &heard {
                         levels.push(*level);
                     }
@@ -350,7 +356,9 @@ impl Microphone for SenseMic {
             Err(_) if reply.trim().is_empty() => return self.watch(id),
             Err(why) => return Err(why),
         };
-        self.duplex = Some(Duplex { input: Open::new(id, ear, heard), reply: reply.into(), latest: None, frames: 0, peak: 0.0 });
+        let mut input = Open::new(id, ear, heard);
+        input.playback = Some(super::echo::Playback::new(reply));
+        self.duplex = Some(Duplex { input, reply: reply.into(), latest: None, frames: 0, peak: 0.0 });
         Ok(())
     }
 

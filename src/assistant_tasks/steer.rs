@@ -46,6 +46,21 @@ impl Actor<'_> {
     }
 }
 
+/// A restored result may be quoted only in the conversation that received
+/// this exact round. The window also checks the live binding and the grant.
+impl Operation {
+    pub(crate) fn follow_result(&self, thread: &str, key: &str) -> Option<&super::record::Report> {
+        use super::record::{Delivery, Kind};
+
+        let report = self.report.as_ref()?;
+        (self.phase == super::phase::Phase::Ended && matches!(self.delivery, Delivery::Delivered { .. })
+            && report.kind == Kind::Result && self.id.report_key(self.round) == key
+            && !thread.is_empty() && thread == self.caller.thread && self.caller.binding.is_some()
+            && !self.asks.iter().any(|ask| ask.is_live()))
+            .then_some(report)
+    }
+}
+
 /// A message for the Thread of a task.
 #[derive(Clone, Copy, Debug)]
 #[cfg(any(test, not(feature = "gui")))]
@@ -109,7 +124,20 @@ impl Dispatcher<'_> {
         }
         let sending = match self.tasks.change(|book, now| {
             let current = book.get(ask.id).ok_or_else(|| Fault::Unknown(ask.id.clone()))?;
-            if current.child != op.child || current.round != op.round || current.phase != op.phase || current.stops != op.stops {
+            // The finder may block while a card is answered or a retry finishes.
+            // Revalidate the snapshot that passed the gate under the write lock.
+            if !ask.by.may_steer(current) {
+                return Err(Fault::Choice("the conversation that handed over this task changed"));
+            }
+            if current != &op {
+                if let Some(have) = current.follows.iter().find(|have| have.press == ask.press && have.digest == digest)
+                    && matches!(have.state, FollowState::Sent { .. })
+                {
+                    return Ok(Claim::Sent { seq: have.seq });
+                }
+                if let Some(busy) = current.follows.iter().find(|have| have.state == FollowState::Claimed) {
+                    return Err(Fault::Following { here: busy.run == self.run });
+                }
                 return Err(Fault::Phase { id: op.id.clone(), phase: current.phase, doing: "followed up" });
             }
             book.claim_follow(ask.id, self.run, ask.press, ask.text, now)
@@ -190,5 +218,95 @@ impl Dispatcher<'_> {
                 Err(Refused::StopUnproven(super::one_line(&why)))
             }
         }
+    }
+}
+
+impl Dispatcher<'_> {
+    /// Reconcile the card the worker is showing in one transaction. Reopening
+    /// a view loses its previous observation, but the book still knows which
+    /// requests were live. Never resolve a delayed observation by native id alone.
+    pub(crate) fn observe_card(
+        &self,
+        id: &OperationId,
+        key: &str,
+        link: &super::record::Link,
+        card: Option<&super::ask::Question<'_>>,
+    ) -> Result<Option<u32>, Fault> {
+        use super::ask::Raise;
+        use super::record::AskState;
+
+        self.tasks.change(|book, now| {
+            let at = book.slot(id)?;
+            let task = &book.all()[at];
+            if task.id.report_key(task.round) != key || !matches!(task.phase, super::phase::Phase::Running | super::phase::Phase::NeedsAnswer) {
+                return Ok(None);
+            }
+            if task.host != link.host || task.executor.agent != link.agent
+                || task.child.as_ref().is_none_or(|child| child.native != link.thread)
+                || book.all().iter().any(|other| other.id != *id && other.host == link.host && other.executor.agent == link.agent
+                    && other.child.as_ref().is_some_and(|child| child.native == link.thread))
+            {
+                return Err(Fault::NoQuestion);
+            }
+            // Only retire open cards. A send whose outcome is unknown still
+            // needs its own proof, even if a replay shows no pending request.
+            let stale: Vec<_> = task.asks.iter()
+                .filter(|ask| ask.state == AskState::Open)
+                .filter(|ask| card.is_none_or(|next| next.request != ask.request || next.kind != ask.kind
+                    || ask.text != super::ask::clean(next.text)))
+                .map(|ask| ask.request.clone())
+                .collect();
+            for request in stale {
+                book.close_ask(id, &request, now)?;
+            }
+            let Some(card) = card else { return Ok(None) };
+            match book.raise(id, card, now)? {
+                Raise::New { seq } => Ok(Some(seq)),
+                Raise::Again { .. } => Ok(None),
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod card_tests {
+    use super::*;
+    use crate::assistant_tasks::ask::Question;
+    use crate::assistant_tasks::fakes::Rig;
+    use crate::assistant_tasks::fixtures::child;
+    use crate::assistant_tasks::record::AskKind;
+
+    #[test]
+    fn reattach_then_replace_and_cancel_the_same_request() {
+        let rig = Rig::new("card-reattach");
+        let (id, native) = rig.running("observe");
+        let here = child(&native);
+        let round = rig.op(&id).round;
+        let key = id.report_key(round);
+        let card = Question { request: "53", text: "Choose an output", kind: AskKind::Question, until: None };
+        let first = rig.dispatcher("first");
+        let seq = first.observe_card(&id, &key, &here, Some(&card)).unwrap().unwrap();
+        let next = rig.dispatcher("next");
+        assert_eq!(next.observe_card(&id, &key, &here, Some(&card)), Ok(None));
+        let access = Question { kind: AskKind::Access, ..card };
+        let replaced = next.observe_card(&id, &key, &here, Some(&access)).unwrap().unwrap();
+        assert_ne!(seq, replaced);
+        let caller = rig.op(&id).caller;
+        assert!(rig.book().questions_for(&caller).is_empty());
+        assert_eq!(rig.book().approvals_for(&caller).len(), 1);
+        let binding = crate::assistants::id::BindingId::fresh(|id| Some(id) == caller.binding.as_ref()).unwrap();
+        let rebound = Caller { binding: Some(binding), ..caller.clone() };
+        assert_ne!(caller.binding, rebound.binding);
+        assert!(rig.book().approvals_for(&rebound).is_empty());
+        let foreign = Caller { agent: format!("{}-other", caller.agent), ..caller };
+        assert!(rig.book().approvals_for(&foreign).is_empty());
+        let elsewhere = super::super::record::Link { host: "elsewhere".into(), ..here.clone() };
+        assert!(next.observe_card(&id, &key, &elsewhere, None).is_err());
+        assert_eq!(next.observe_card(&id, &id.report_key(round + 1), &here, None), Ok(None));
+        assert!(rig.op(&id).live_ask(card.request).is_some());
+        next.observe_card(&id, &key, &here, None).unwrap();
+        assert!(rig.op(&id).live_ask(card.request).is_none());
+        assert_eq!(rig.op(&id).phase, Phase::Running);
+        assert!(next.observe_card(&id, &key, &here, Some(&card)).unwrap().is_some());
     }
 }

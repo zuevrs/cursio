@@ -103,12 +103,25 @@ impl Branches {
         true
     }
 
+    // A disclosure click can move the same selection across the viewport.
+    // Invalidate only that branch, never a sibling the reader is browsing.
+    fn invalidate_reveal(&mut self, owner: &str) {
+        let target = self.revealed.get_mut();
+        if target.as_ref().is_some_and(|(key, _)| {
+            key == owner || key.strip_prefix(owner).is_some_and(|suffix| suffix.starts_with('-'))
+        }) {
+            *target = None;
+        }
+    }
+
     pub fn toggle_open(&mut self, owner: &str) {
+        self.invalidate_reveal(owner);
         toggle(&mut self.open, owner);
         self.dirty.get_mut().open.insert(owner.to_owned());
     }
 
     pub fn toggle_all(&mut self, owner: &str) {
+        self.invalidate_reveal(owner);
         toggle(&mut self.all, owner);
         self.dirty.get_mut().all.insert(owner.to_owned());
     }
@@ -209,6 +222,7 @@ pub fn recent_indices(count: usize, all: bool, selected: Option<usize>, unread: 
 pub struct ThreadList {
     order: BTreeMap<String, usize>,
     page: Vec<String>,
+    pins: Vec<String>,
     changed: bool,
     pending_count: usize,
 }
@@ -265,6 +279,15 @@ impl ThreadList {
 
     pub fn display_rank(&self, key: &str, pinned: bool) -> (bool, usize) {
         (!pinned, self.rank(key))
+    }
+
+    // A promoted unread row is sticky after reading, but a change to the
+    // pinned prefix must recompute the compact page even if its first row stays.
+    pub fn sync_pins(&mut self, pins: &[&str]) {
+        if self.pins.iter().map(String::as_str).ne(pins.iter().copied()) {
+            self.page.clear();
+            self.pins = pins.iter().map(|key| (*key).to_owned()).collect();
+        }
     }
 
     pub fn indices(&mut self, keys: &[&str], open: bool, all: bool, selected: Option<usize>, unread: Option<usize>) -> Vec<usize> {
@@ -476,6 +499,38 @@ mod tests {
             assert_eq!(list.rank("pending-8"), usize::MAX);
             assert!(list.rank("new") < list.rank("paused"));
         }
+    }
+
+    #[test]
+    fn folding_retargets_only_the_selected_owner_and_survives_restart() {
+        let mut state = Branches::default();
+        let owner = "asst-abc";
+        let target = (format!("{owner}-pending-17"), 18);
+        state.toggle_open(owner);
+        state.revealed.replace(Some(target.clone()));
+        state.toggle_open("asst-ab");
+        assert_eq!(state.revealed.borrow().as_ref(), Some(&target));
+        state.toggle_open(owner);
+        let folded = (target.0.clone(), 2);
+        assert_eq!(reveal_index(state.revealed.borrow().as_ref(), Some(&folded)), Some(2));
+        state.revealed.replace(Some(folded.clone()));
+        assert_eq!(reveal_index(Some(&folded), Some(&target)), None);
+        let restored = Branches::decode(&state.encode(), |_| true);
+        assert!(!restored.open.contains(owner));
+        assert_eq!(projection(21, false, false, Some(17), Some(9)), [17]);
+    }
+
+    #[test]
+    fn pin_changes_refresh_a_sticky_page_with_the_same_leader() {
+        let mut list = ThreadList::default();
+        let keys = ["q", "r", "s", "t", "u"];
+        list.sync_pins(&keys[..1]);
+        list.indices(&keys, true, false, Some(3), Some(4));
+        let changed = ["q", "s", "r", "t", "u"];
+        list.sync_pins(&changed[..2]);
+        assert_eq!(list.indices(&changed, true, false, Some(3), None), [0, 1, 3]);
+        list.sync_pins(&keys[..1]);
+        assert_eq!(list.indices(&keys, true, false, Some(3), None), [0, 1, 3]);
     }
 
     #[test]

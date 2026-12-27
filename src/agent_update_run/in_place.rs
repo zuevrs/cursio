@@ -9,7 +9,7 @@ use crate::update_check::{agents, thread_program};
 use crate::vendors::VendorId;
 use std::path::{Path, PathBuf};
 
-/// Runs the update of `vendor`'s agent as `Update` was pressed for it: `line` is the card's (or the jump to a newer major line that the row stands for), `dirs` the places that agents are looked for in,
+/// Runs the update of `vendor`'s agent as `Update` was pressed for it: `line` is the card's, `dirs` the places that agents are looked for in,
 /// and `before` the version that the row showed, none where it did not know one.
 ///
 /// The program is the one that the window launches (`agents::find`). The card's own line updates the copy of its own installer; a copy that Homebrew or npm put there is updated by theirs
@@ -32,18 +32,17 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     let installer = INSTALLERS.lock().unwrap_or_else(|error| error.into_inner()).entry(vendor).or_default().clone();
     let _guard = installer.lock().unwrap_or_else(|error| error.into_inner());
     let spec = vendor.spec();
-    // Never pass another card's self-update arguments to this launcher.
-    if super::update_args(line).is_some() && spec.update_line != Some(line) {
+    // Only the selected card can supply a command. Derive the package
+    // manager from the measured installation below, never from caller text.
+    if spec.update_line != Some(line) {
         return State::NeedsTerminal(Needs::Way);
     }
     // A configured direct launcher is authoritative even when PATH has a
     // saved preference. Never fall back to another installation if it vanishes.
-    let direct = spec.default_acp_command.and_then(|cmd| cmd.split_whitespace().next()) == Some(spec.tui_binary);
+    let direct = direct_launcher(vendor, way.line());
     let says = |name: &str| way.says(name);
     let next = thread_program::next_thread(vendor, dirs, way.line(), &says, crate::codex_bridge::is_cursio_itself());
-    // An absolute agent command also bypasses the default adapter.
-    let named_directly = matches!(&next, Next::Named(path) if way.line().first().is_some_and(|word| Path::new(word) == path.as_path()));
-    let pinned = !way.line().is_empty() && (direct || named_directly);
+    let pinned = direct && !way.line().is_empty();
     let program = if pinned {
         match &next {
             Next::Named(path) if path.is_absolute() => Some(path.clone()),
@@ -52,30 +51,22 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     } else {
         crate::agents::find(spec.tui_binary, dirs)
     };
-    if vendor == VendorId::Omp && program.as_deref().is_none_or(|path| !path.is_absolute()) {
+    let Some(program) = program.as_deref().filter(|path| path.is_absolute()) else {
         return State::NeedsTerminal(Needs::Way);
-    }
-    let line = match program.as_deref().filter(|_| spec.update_line == Some(line)) {
-        Some(program) => match line_for(spec, came_of(program)) {
-            Some(line) => line,
-            None => return State::NeedsTerminal(Needs::Way),
-        },
-        None => line.to_string(),
+    };
+    let Some(line) = line_for(spec, came_of(program)) else {
+        return State::NeedsTerminal(Needs::Way);
     };
     // A package manager has its own target. An explicit path is only
     // actionable when the card supplies a self-update for this very binary.
     if pinned && super::update_args(&line).is_none() {
         return State::NeedsTerminal(Needs::Way);
     }
-    let read = || match program.as_deref() {
-        Some(program) if pinned || vendor == VendorId::Omp => agents::read_exactly(vendor, program),
-        Some(program) => agents::read_at(vendor, program, dirs),
-        None => agents::read_again(vendor, dirs),
-    };
+    let read = || if direct { agents::read_exactly(vendor, program) } else { agents::read_at(vendor, program, dirs) };
     // An adapter can already be on the target version. Equality after the
     // command proves availability, but only a transition proves a change.
     let named_before = match &next {
-        Next::Named(path) if !pinned && program.as_deref() != Some(path.as_path()) => {
+        Next::Named(path) if !pinned && program != path.as_path() => {
             Some(agents::read_exactly(vendor, path))
         }
         _ => None,
@@ -88,22 +79,20 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     };
     // A shim can print the target once and then fail, including after an
     // interrupted attempt. Check it before either skipping or running the card.
-    if vendor == VendorId::Omp
-        && let Err(why) = effective_omp(way, vendor, dirs, program.as_deref(), Some(&baseline))
-    {
+    if direct && let Err(why) = verified_launcher(way, vendor, dirs, Some(program), Some(&baseline)) {
         return unread(&why);
     }
     // Only skip a known offer for the launcher we actually measured.
     // A package managed CLI and its named adapter can differ.
-    if named_before.is_none() && program.is_some() && super::verification::covered(before, target, &baseline) {
-        if vendor == VendorId::Omp {
+    if named_before.is_none() && super::verification::covered(before, target, &baseline) {
+        if direct {
             return State::Done { now: baseline };
         }
-        return tied_to_thread(State::Done { now: baseline }, way, vendor, program.as_deref(), dirs);
+        return tied_to_thread(State::Done { now: baseline }, way, vendor, Some(program), dirs);
     }
     let before = Some(baseline.as_str());
-    let mut came = update_of(way, &line, program.as_deref(), spec.install, before, read);
-    let mut recovered = false;
+    let mut came = update_of(way, &line, Some(program), spec.install, before, read);
+    let mut expected = program.to_path_buf();
     let stayed = match &came {
         State::Stayed { still, .. } => Some(still.clone()),
         _ => None,
@@ -114,30 +103,26 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
             Ok(now) if now != still => came = State::Done { now },
             Err(why) => came = unread(&why),
             Ok(_) => {
-                if !pinned && let Some(first) = program.as_deref()
-                    && let Some(now) = thread_program::recover(vendor, dirs, way.line(), first, &still)
-                {
-                    recovered = true;
+                if !pinned && let Some(now) = thread_program::recover(vendor, dirs, way.line(), program, &still) {
+                    // Only recovery may switch launchers. The next Thread
+                    // must use that saved choice even if a shadow reports the same version.
+                    let places = crate::agents::with_shell_dirs(dirs);
+                    let Some(choice) = thread_program::preferred(spec.tui_binary, &places) else { return unread(agents::OTHER_COPY) };
+                    expected = choice;
                     came = State::Done { now };
                 }
-                if let (Some(first), State::Stayed { elsewhere, .. }) = (program.as_deref(), &mut came) {
-                    *elsewhere = newer_copy(vendor, first, &still, dirs);
+                if let State::Stayed { elsewhere, .. } = &mut came {
+                    *elsewhere = newer_copy(vendor, program, &still, dirs);
                 }
             }
         }
     }
-    if let Some(program) = program.as_deref() {
-        crate::catalogue::forget_version_of(program);
-    }
+    crate::catalogue::forget_version_of(program);
     // A successful exit can still leave an older launcher in place.
-    if vendor == VendorId::Omp && let State::Done { now } = &came
-        && crate::update_version::is_newer(now, &baseline)
-    {
-        return State::Failed { why: tr_f!("omp went from {} to {}. Check the CLI path before retrying.", baseline, now) };
+    if let State::Done { now } = &came && crate::update_version::is_newer(now, &baseline) {
+        return State::Failed { why: tr_f!("{} went from {} to {}. Check the CLI path before retrying.", spec.display_name, baseline, now) };
     }
-    // Only recovery has verified a different launcher and committed a choice.
-    let expected = program.as_deref().filter(|_| !recovered);
-    let result = tied_to_thread(came, way, vendor, expected, dirs);
+    let result = tied_to_thread(came, way, vendor, Some(&expected), dirs);
     if let (State::Done { now }, Some(previous)) = (&result, named_before) {
         match previous {
             Ok(still) if still == *now => return State::Stayed { still, elsewhere: None },
@@ -154,8 +139,8 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
 /// row says so. Nothing is moved and nothing is written: the person's word is only read.
 pub(super) fn tied_to_thread(came: State, way: &Way, vendor: VendorId, program: Option<&Path>, dirs: &[PathBuf]) -> State {
     let State::Done { now } = &came else { return came };
-    if vendor == VendorId::Omp {
-        return match effective_omp(way, vendor, dirs, program, Some(now)) {
+    if direct_launcher(vendor, way.line()) {
+        return match verified_launcher(way, vendor, dirs, program, Some(now)) {
             Ok(_) => came,
             Err(why) => unread(&why),
         };
@@ -165,7 +150,21 @@ pub(super) fn tied_to_thread(came: State, way: &Way, vendor: VendorId, program: 
     let Some(updated) = updated else { return unread(agents::OTHER_COPY) };
     let says = |name: &str| way.says(name);
     match thread_program::tie_to_thread(vendor, dirs, way.line(), &says, crate::codex_bridge::is_cursio_itself(), &updated, now) {
-        Tie::Took => came,
+        Tie::Took => {
+            // The adapter tie skips a probe for the same file. A package
+            // shim can keep that file while changing what it starts.
+            let places = crate::agents::with_shell_dirs(dirs);
+            let resolve = || thread_program::next_thread(vendor, &places, way.line(), &says, crate::codex_bridge::is_cursio_itself());
+            let actual = match resolve() {
+                Next::Unknown => return came,
+                Next::Found(path) if path != updated => return unread(agents::OTHER_COPY),
+                Next::Named(path) | Next::Found(path) => path,
+            };
+            match verify_launch(Some(&actual), Some(now), resolve, |path| agents::read_exactly(vendor, path)) {
+                Ok(_) => came,
+                Err(why) => unread(&why),
+            }
+        }
         Tie::Stayed { still, elsewhere } => State::Stayed { still, elsewhere: elsewhere.map(|(first, at)| Elsewhere { first, at, now: now.clone() }) },
         Tie::Unread { why } => unread(&why),
     }
@@ -182,13 +181,38 @@ fn newer_copy(vendor: VendorId, first: &Path, still: &str, dirs: &[PathBuf]) -> 
     })
 }
 
+fn direct_launcher(vendor: VendorId, line: &[String]) -> bool {
+    let spec = vendor.spec();
+    // An absolute CLI command bypasses an adapter. Use the same binary
+    // comparison as next_thread, including Windows executable extensions.
+    if let Some(word) = line.first()
+        && Path::new(word).is_absolute()
+        && crate::vendors::without_program_extension(crate::os_paths::last_part(word)).eq_ignore_ascii_case(spec.tui_binary)
+    {
+        return true;
+    }
+    spec.default_acp_command.and_then(|command| command.split_whitespace().next()) == Some(spec.tui_binary)
+}
+
 /// Re-resolve after the installer, including a saved choice or an explicit
 /// launcher. A link can change targets even if its pathname stays the same.
-fn effective_omp(way: &Way, vendor: VendorId, dirs: &[PathBuf], expected: Option<&Path>, version: Option<&str>) -> Result<String, String> {
+fn verified_launcher(way: &Way, vendor: VendorId, dirs: &[PathBuf], expected: Option<&Path>, version: Option<&str>) -> Result<String, String> {
     let dirs = crate::agents::with_shell_dirs(dirs);
     let resolve = || {
         thread_program::next_thread(vendor, &dirs, way.line(), &|name| way.says(name), crate::codex_bridge::is_cursio_itself())
     };
+    verify_launch(expected, version, resolve, |path| {
+        crate::catalogue::forget_version_of(path);
+        agents::read_exactly(vendor, path)
+    })
+}
+
+fn verify_launch(
+    expected: Option<&Path>,
+    version: Option<&str>,
+    resolve: impl Fn() -> Next,
+    read: impl Fn(&Path) -> Result<String, String>,
+) -> Result<String, String> {
     let path = match resolve() {
         Next::Named(path) | Next::Found(path) if path.is_absolute() => path,
         _ => return Err(agents::OTHER_COPY.into()),
@@ -196,30 +220,93 @@ fn effective_omp(way: &Way, vendor: VendorId, dirs: &[PathBuf], expected: Option
     if expected.is_some_and(|selected| selected != path.as_path()) {
         return Err(agents::OTHER_COPY.into());
     }
-    crate::catalogue::forget_version_of(&path);
-    let now = agents::read_exactly(vendor, &path)?;
-    // A terminal following an explicit path has no prior PATH reading.
-    // Require a second successful launch of the pin in that case too.
-    let second = version.is_none().then(|| agents::read_exactly(vendor, &path)).transpose()?;
+    let target = std::fs::canonicalize(&path).map_err(|error| crate::io_words::why(&error))?;
+    let now = read(&path)?;
+    // A passive terminal observation has no prior measurement.
+    let second = version.is_none().then(|| read(&path)).transpose()?;
     if version.or(second.as_deref()) != Some(now.as_str()) {
         return Err(agents::OTHER_COPY.into());
     }
     match resolve() {
-        Next::Named(next) | Next::Found(next) if next == path => Ok(now),
+        Next::Named(next) | Next::Found(next) if next == path && std::fs::canonicalize(&next).ok().as_ref() == Some(&target) => Ok(now),
         _ => Err(agents::OTHER_COPY.into()),
     }
 }
 
 pub(crate) fn terminal_version(vendor: VendorId, dirs: &[PathBuf], before: Option<&str>, line: &[String]) -> Result<String, String> {
-    if vendor != VendorId::Omp {
-        return agents::read_after_update(vendor, dirs, before, line);
-    }
-    // A pinned Thread must never be measured against the PATH shadow.
     let way = Way::system().with_line(line.to_vec());
-    let observed = line.is_empty().then(|| agents::read_after_update(vendor, dirs, before, line)).transpose()?;
-    let now = effective_omp(&way, vendor, dirs, None, observed.as_deref())?;
+    let now = if direct_launcher(vendor, line) {
+        // The poll also runs before Enter and after cancellation. A passive
+        // observation must never commit a different PATH preference.
+        verified_launcher(&way, vendor, dirs, None, None)?
+    } else {
+        let version = agents::read_after_update(vendor, dirs, before, line)?;
+        let places = crate::agents::with_shell_dirs(dirs);
+        let resolve = || thread_program::next_thread(vendor, &places, line, &|name| way.says(name), crate::codex_bridge::is_cursio_itself());
+        match resolve() {
+            Next::Unknown => version,
+            Next::Named(path) | Next::Found(path) => {
+                verify_launch(Some(&path), Some(&version), resolve, |path| agents::read_exactly(vendor, path))?
+            }
+        }
+    };
     if before.is_some_and(|old| crate::update_version::is_newer(&now, old)) {
         return Err(agents::OTHER_COPY.into());
     }
     Ok(now)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::testkit::fake_update::Computer;
+
+    #[test]
+    fn a_shim_retargeted_during_the_probe_needs_a_fresh_attempt() {
+        let computer = Computer::new("changed-link");
+        let link = computer.root().join("launcher");
+        let first = computer.root().join("first");
+        let second = computer.root().join("second");
+        for file in [&first, &second] {
+            std::fs::write(file, "8.3.2").unwrap();
+        }
+        std::os::unix::fs::symlink(&first, &link).unwrap();
+        let resolve = || Next::Found(link.clone());
+        let probe = |path: &Path| std::fs::read_to_string(path).map_err(|error| error.to_string());
+        let changed = verify_launch(Some(&link), Some("8.3.2"), resolve, |path| {
+            let version = probe(path)?;
+            std::fs::remove_file(path).unwrap();
+            std::os::unix::fs::symlink(&second, path).unwrap();
+            Ok(version)
+        });
+        assert!(changed.is_err());
+        assert_eq!(verify_launch(Some(&link), Some("8.3.2"), resolve, probe), Ok("8.3.2".into()));
+        assert!(verify_launch(Some(&link), Some("8.4.0"), resolve, probe).is_err());
+    }
+
+    #[test]
+    fn a_passive_read_needs_two_matching_launches_and_a_stable_choice() {
+        let computer = Computer::new("passive-probe");
+        let selected = computer.root().join("selected");
+        let shadow = computer.root().join("shadow");
+        std::fs::write(&selected, "3.7.2").unwrap();
+        std::fs::write(&shadow, "3.7.2").unwrap();
+        let resolve = || Next::Named(selected.clone());
+        let probe = |path: &Path| std::fs::read_to_string(path).map_err(|error| error.to_string());
+        assert!(verify_launch(Some(&selected), None, || Next::Found(shadow.clone()), |_| panic!("unselected")).is_err());
+        let interrupted = verify_launch(None, None, resolve, |path| {
+            let version = probe(path)?;
+            std::fs::write(path, "3.6.1").unwrap();
+            Ok(version)
+        });
+        assert!(interrupted.is_err());
+        assert_eq!(verify_launch(None, None, resolve, probe), Ok("3.6.1".into()));
+    }
+
+    #[test]
+    fn a_package_line_from_another_card_is_refused_before_lookup() {
+        let way = Way::system();
+        let line = VendorId::Gemini.spec().update_line.unwrap();
+        assert_eq!(in_place(&way, VendorId::Omp, line, &[], None), State::NeedsTerminal(Needs::Way));
+    }
 }

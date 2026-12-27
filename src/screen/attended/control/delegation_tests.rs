@@ -174,6 +174,7 @@ fn a_list_stops_on_uncertainty_and_cannot_move_to_the_next_turn() {
         });
         assert!(answer.is_some());
         assert_eq!(requests, ["Save"]);
+        if !replace { assert!(!press(&rig, &grant, "Delete")); }
         assert_eq!(rig.fake.clicks(), ["Save"]);
         assert!(turn.report().is_none());
     }

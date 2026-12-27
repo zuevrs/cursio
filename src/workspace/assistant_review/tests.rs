@@ -326,3 +326,36 @@ fn retirement_is_atomic_scoped_and_reversible_after_reopening_the_book() {
     assert_eq!(restored.get(&old), Some(&expected));
     assert_eq!(retire::retired(&restored, &at), [inactive.get(&obsolete).unwrap().clone()]);
 }
+
+#[test]
+fn a_neighbour_edit_cannot_postpone_a_weekly_review_or_supply_a_comparison() {
+    let mut snapshot = fixtures::empty();
+    let mut draft = fixtures::personal("Dana");
+    draft.allowed.push(fixtures::allowed("/work/source"));
+    draft.allowed.push(fixtures::allowed("/work/output"));
+    let first = draft.allowed[0].project.clone();
+    let second = draft.allowed[1].project.clone();
+    let owner = snapshot.create(draft, 1).unwrap();
+    let here = Anchor::check(&snapshot, &owner, &first).unwrap();
+    let there = Anchor::check(&snapshot, &owner, &second).unwrap();
+    let memory = Memory::at(fixtures::place("review-project-clock"));
+    let prefs_path = fixtures::place("review-two-roots");
+    let empty = Preferences::read(&prefs_path).unwrap();
+    let mut prefs = empty.clone();
+    prefs.configure(first.as_str(), true, 0);
+    prefs.set_weekly(first.as_str(), true);
+    empty.replace(&prefs_path, &prefs).unwrap();
+    let now = age::DAY;
+    memory.change(|book, _| book.save(&here, "Write logs to /archive", None, 1)).unwrap();
+    assert_eq!(prefs.scan(&prefs_path, &here, &memory.inspect(), now), Ok(true));
+    let saved = Preferences::read(&prefs_path).unwrap();
+    memory.change(|book, _| book.save(&there, "Write logs to /scratch", None, 2)).unwrap();
+    let book = memory.inspect();
+    assert_eq!(saved.scan(&prefs_path, &here, &book, now + 1), Ok(false));
+    assert!(classify(book.all().iter().collect(), &here, &saved, now, true).iter().all(|row| row.peer.is_none()));
+    memory.change(|book, _| book.save(&here, "Write logs to /scratch", None, 3)).unwrap();
+    assert_eq!(saved.scan(&prefs_path, &here, &memory.inspect(), now + 2), Ok(true));
+    let after = Preferences::read(&prefs_path).unwrap();
+    assert_eq!(after.scans[first.as_str()].2, 1);
+    assert!(!after.scans.contains_key(second.as_str()));
+}

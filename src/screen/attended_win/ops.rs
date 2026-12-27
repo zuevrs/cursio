@@ -439,7 +439,7 @@ impl<B: Backend> Adapter<B> {
         let halts = self.halts;
         let until = self.until;
         let mut expired = false;
-        let done = self.backend.checked(known.identity.hwnd, &found, &work.action.to_do(), |backend, snapshot| {
+        let done = self.backend.checked(known.identity.hwnd, &found, &work.action.to_do(), until, |backend, snapshot| {
             let Ok((live, geometry)) = vouched(backend, &known.identity, Some(&known.class), true) else { return false };
             let current = live.window.title == known.frame.title && geometry == known.frame.geometry
                 && lookup::current(&known.frame, snapshot, &known.identity, &found)
@@ -466,13 +466,22 @@ impl<B: Backend> Adapter<B> {
             if mode == Mode::Live {
                 self.remember(&work.who.thread, &known.identity);
             }
+            self.unhalted()?;
+            // A provider can return into a different foreground or a reused
+            // HWND. Compare with the original lease before reporting success.
+            let live = self.vouch(&known.identity, Some(&known.class), true);
+            self.failed(lease, live)?;
+            self.unhalted()?;
+            if self.backend.now() >= until {
+                return Err(Refusal::new("perform_failed", "the call may have taken effect after consent expired"));
+            }
         }
         match done {
             Ok(()) => {}
             Err(DoError::Gone) => return Err(self.settle(lease, Trouble::End(Refusal::new("window_gone", "that window went away before the call")))),
             Err(DoError::Changed) => return Err(Refusal::new("element_changed", "that element is no longer what it was")),
             Err(DoError::Denied) => return Err(Refusal::new("denied", "that program did not let the call through")),
-            Err(DoError::Failed(why)) => return Err(Refusal::new("perform_failed", format!("the call failed: {}", said(&why)))),
+            Err(DoError::Failed(_)) => return Err(Refusal::new("perform_failed", "the action may have taken effect. Check the window before continuing")),
         }
         Ok(Done::new("done").evidence(json!({
             "window": known.identity.token(), "generation": work.generation, "frame": known.frame.token,

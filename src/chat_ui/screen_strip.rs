@@ -15,6 +15,7 @@ use super::*;
 use crate::panel::{self, Look, Native};
 use crate::quick_terminal::{overlap, usable};
 use crate::screen::attended_ui as share;
+use crate::shell::guide;
 use crate::summon::Frame;
 use futures::StreamExt as _;
 use gpui_kit::{AnyWindowHandle, CursorStyle, Global, MouseDownEvent, px};
@@ -352,13 +353,24 @@ fn at(x: f64, y: f64, w: f64, h: f64) -> Div {
 impl Render for Marks {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let (mark, ask) = share::with(|ui| ui.live().map(|live| (live.marking.clone(), live.asking.clone())).unwrap_or((None, None)));
+        let (mark, ask) = share::with(|ui| {
+            let mark = guide::panel_mark(ui).map(|(mark, area)| (mark.clone(), area));
+            (mark, ui.live().and_then(|live| live.asking.clone()))
+        });
         let within = (self.whole.w, self.whole.h);
         let mut root = div().size_full().relative().overflow_hidden();
         // What the agent points at, with what it calls it and says of it; and what it is about to work, with the step it is about to take, in the colour of what is not only shown. The
         // question's element is on top.
         let mut things: Vec<(share::Rect, String, String, bool)> = Vec::new();
-        if let Some(mark) = mark {
+        if let Some((mark, Some(area))) = &mark {
+            let display = share::Rect::new(0.0, 0.0, within.0, within.1);
+            let area = local(area, &self.whole, self.ceiling);
+            let element = local(&mark.rect, &self.whole, self.ceiling);
+            if let Some(step) = guide::layout(area, element, display, RING_GAP) {
+                root = guide::draw(root, theme, step, &mark.label);
+            }
+        }
+        if let Some((mark, None)) = mark {
             if mark.doing {
                 things.push((mark.rect, screen_ask::step_text(&mark.says, &mark.label), String::new(), true));
             } else {
@@ -580,6 +592,11 @@ pub(super) fn sync(cx: &mut App) {
 /// The displays are not what they were (one was plugged in or taken out, or made another size or scale): the same, and the strip is brought into sight whatever its height, the marks go where what they
 /// mark is now, and are not drawn where it is on no display.
 fn displays_changed(cx: &mut App) {
+    share::with(|ui| {
+        if ui.point_area != share::PointArea::Standard && ui.live().is_some_and(|live| live.marking.is_some()) {
+            ui.apply(share::Event::Unmarked);
+        }
+    });
     keep(true, cx);
 }
 
@@ -590,7 +607,13 @@ fn keep(displays_moved: bool, cx: &mut App) {
     let mut held = std::mem::take(cx.global_mut::<Panels>());
     let mut lost = false;
     if let Some(theme) = held.theme {
-        match share::with(|ui| plan(ui.step())) {
+        match share::with(|ui| {
+            let mut wanted = plan(ui.step())?;
+            if !wanted.asking && ui.point_area != share::PointArea::Standard {
+                wanted.pointed = guide::panel_mark(ui).and_then(|(mark, area)| guide::target(area?, mark.rect));
+            }
+            Some(wanted)
+        }) {
             None => {
                 for opened in [held.strip.take(), held.marks.take()].into_iter().flatten() {
                     close(opened, cx);

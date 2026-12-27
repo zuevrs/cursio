@@ -169,3 +169,27 @@ fn a_claim_and_its_verdict_serialize_and_read_back() {
     let back: Vec<Claim> = serde_json::from_str(&text).unwrap();
     assert_eq!(back, found);
 }
+
+#[test]
+fn uncertainty_questions_and_word_fragments_are_not_completed_checks() {
+    for sentence in ["Тесты не запускались?", "Сборка прошла частично", "Проверки в прошлом месяце", "Tests passed with skipped cases", "not runnable"] {
+        assert!(said(sentence).is_empty(), "{sentence}");
+    }
+}
+
+#[test]
+fn a_new_build_cannot_refresh_an_older_suite() {
+    let checks = [counted("suite", Ended::Failed, Currency::AfterEdit), counted("build", Ended::Zero, Currency::Current)];
+    let report = claims("All checks passed.", &checks);
+    assert!(matches!(report[0].verdict, Verdict::Partly { others: 1, .. }));
+}
+
+#[test]
+fn lint_alone_neither_confirms_nor_contradicts_a_test_report() {
+    for ended in [Ended::Zero, Ended::Failed] {
+        let checks = [counted("cargo clippy", ended, Currency::Current)];
+        for sentence in ["Тесты прошли.", "The tests passed."] {
+            assert_eq!(claims(sentence, &checks)[0].verdict, Verdict::Unsupported);
+        }
+    }
+}

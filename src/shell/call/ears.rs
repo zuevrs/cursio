@@ -183,13 +183,13 @@ mod tests {
     }
 
     #[test]
-    fn words_that_cannot_be_done_go_on_with_the_reason_to_be_told_and_a_stop_is_still_taken() {
+    fn a_refusal_is_told_once_and_a_stop_is_still_taken() {
         let rig = Rig::over(Fake::new("Fixture").with_element(Element::new("alert", "Build failed: 3 errors")));
         let grant = rig.grant_for(THREAD, Authority::Do, 600_000);
         rig.look(THREAD, &grant);
         rig.controller.signal(Signal::ManualInput);
         let (mut ears, number, overheard) = heard_by(&rig, THREAD, 1);
-        assert!(!carry(&mut ears, number, &overheard, "c1", "show me the error"), "the screen did nothing, so the words are still the agent's");
+        assert!(carry(&mut ears, number, &overheard, "c1", "show me the error"), "the call must not submit the refused request");
         assert!(matches!(waiting(&overheard).as_slice(), [Hearing::Refused { code, .. }] if code == "paused"), "{:?}", waiting(&overheard));
         assert!(rig.fake.shown().is_empty(), "a held window is not pointed at");
         assert!(carry(&mut ears, number, &overheard, "c1", "stop"));

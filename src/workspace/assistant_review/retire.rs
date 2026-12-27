@@ -26,7 +26,7 @@ pub(super) fn apply(batch: &batch::Batch, rows: &[Candidate], book: &mut Book, a
         {
             return Err(stale());
         }
-        // A punctuation match is only a hint. Preserve the exact comparison
+        // A wording match is only a hint. Preserve the exact comparison
         // copy the person saw, even when it also qualifies by age.
         if let Some((key, _)) = &shown.peer {
             let survivor = rows.iter().find(|row| receipt(&row.note) == *key).ok_or_else(stale)?;

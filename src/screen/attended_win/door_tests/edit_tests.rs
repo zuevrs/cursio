@@ -207,3 +207,46 @@ fn the_edit_stops_before_dispatch_when_show_answers_for_another_window() {
     assert!(!session.world.ops().iter().any(|op| op == "act"));
     session.world.nothing_was_done();
 }
+
+#[test]
+fn a_press_that_reorders_the_controls_requires_a_fresh_edit_and_a_unique_peer() {
+    let session = lent(Authority::Do);
+    looked(&session);
+    let old = frame_of(&session).expect("before press");
+    let (button, input) = session.world.fake(|fake| (fake.element_mut(2).clone(), fake.element_mut(3).clone()));
+    let press = said(&session, &json!({
+        "op": "act", "frame": old, "selector": { "role": button.role, "name": button.name },
+        "action": { "kind": "press" },
+    }));
+    assert!(is_ok(&press), "{press}");
+    session.world.fake(|fake| {
+        let children = &mut fake.tree_mut(WINDOW).roots[0].children;
+        children.reverse();
+        let mut peer = input.clone();
+        peer.runtime_id.push(-27);
+        children.insert(0, peer);
+    });
+    let text = "虹 · ς";
+    let write = |frame: &str| said(&session, &json!({
+        "op": "act", "frame": frame, "selector": { "role": input.role, "name": input.name },
+        "action": { "kind": "set_value", "value": text },
+    }));
+    assert!(!is_ok(&write(&old)));
+    looked(&session);
+    let crowded = frame_of(&session).expect("new peers");
+    assert!(!is_ok(&write(&crowded)));
+    session.world.fake(|fake| {
+        fake.tree_mut(WINDOW).roots[0].children.remove(0);
+        fake.element_mut(3).focused = true;
+        assert_eq!(fake.done.len(), 1);
+    });
+    looked(&session);
+    let fresh = frame_of(&session).expect("unique selection");
+    assert!(!is_ok(&write(&crowded)));
+    let reply = write(&fresh);
+    assert!(is_ok(&reply), "{reply}");
+    assert!(!is_ok(&write(&fresh)));
+    assert_eq!(session.world.fake(|fake| fake.done.clone()), [
+        (WINDOW, button.runtime_id, Do::Invoke), (WINDOW, input.runtime_id, Do::SetValue(text.into())),
+    ]);
+}

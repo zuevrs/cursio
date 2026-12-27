@@ -63,6 +63,18 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     (named(macos, "MacOS") && named(contents, "Contents") && is_app).then(|| app.to_path_buf())
 }
 
+/// A tool in the same MacOS directory must not speak for the bundle's entry point.
+pub(super) fn launch_bundle(exe: &Path) -> Option<PathBuf> {
+    let app = bundle_of(exe)?;
+    let contents = app.join("Contents");
+    if !super::real_folder(&app) || !super::real_folder(&contents) || !super::real_folder(&contents.join("MacOS"))
+        || !contents.join("Info.plist").symlink_metadata().ok()?.is_file() || !exe.symlink_metadata().ok()?.is_file()
+    {
+        return None;
+    }
+    (super::standing::program_of(&app)? == exe).then_some(app)
+}
+
 /// Whether the program at `exe` (already resolved to its real place) is made to stay where it is, as the name of its place says: it is not in an app on a disk image or another disk, which go when they are ejected, nor in the
 /// temporary place that macOS runs a downloaded app from, which goes at the next start. A program that outlives its window, as the session server of a Mac does, must not be made from such an app (a window that runs from one
 /// asks the server to turn into it): it would stop with the place, and the panes that it holds with it. A program that is not in an app (a build that is run from `target/`, wherever that stands) is not asked about, and stays.

@@ -12,6 +12,8 @@ mod fake;
 mod for_a_window;
 mod output_switch;
 mod reading;
+#[path = "../../../../speech/windows/recovery_tests.rs"]
+mod recovery;
 mod sources;
 mod voices;
 #[cfg(windows)]

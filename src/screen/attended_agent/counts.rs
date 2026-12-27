@@ -41,9 +41,9 @@ impl Counts {
         self.requests += 1;
         *self.by_op.entry(op).or_default() += 1;
         let accepted = answer.get("ok").and_then(Value::as_bool) == Some(true);
-        if accepted && op == "act" {
+        if op == "act" && (accepted || answer.pointer("/evidence/sent") == Some(&Value::Bool(true))) {
             self.sent += 1;
-            if answer.pointer("/evidence/next").and_then(Value::as_str) == Some("check_goal") {
+            if accepted && answer.pointer("/evidence/next").and_then(Value::as_str) == Some("check_goal") {
                 self.observed += 1;
             }
         }
@@ -74,6 +74,8 @@ impl Counts {
         let words = |map: &BTreeMap<&'static str, u64>| Value::Object(map.iter().map(|(key, count)| ((*key).to_string(), Value::from(*count))).collect::<Map<_, _>>());
         json!({
             "requests": self.requests,
+            "sent": self.sent,
+            "observed": self.observed,
             "refused": self.refused,
             "by_op": words(&self.by_op),
             "why": Value::Object(self.why.iter().map(|(key, count)| (key.clone(), Value::from(*count))).collect::<Map<_, _>>()),

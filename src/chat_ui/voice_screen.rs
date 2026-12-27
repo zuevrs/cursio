@@ -307,7 +307,16 @@ impl ChatView {
         let tip = widgets::tip_of(tr_f!("Show another window to {agent}", agent = voice.agent), None, theme);
         let target = named(widgets::list_button("voice-target-list", target, Anchor::TopLeft, list, tip), || "voice-target".to_string());
 
-        let access = access_of(voice);
+        let mut access = access_of(voice);
+        let reason = share::with(|ui| {
+            let live = ui.live()?;
+            (ui.is_of(&owner) && (live.paused.is_some() || live.turned.is_some()))
+                .then(|| super::screen_strip::head_words(live))
+        });
+        if let Some(words) = &reason {
+            access.words = words.clone();
+            access.dot = Dot::Waiting;
+        }
         let dot = match access.dot {
             Dot::Allowed => theme.done,
             Dot::Quiet => theme.text_faint,
@@ -325,7 +334,7 @@ impl ChatView {
             theme.text,
             cx,
         );
-        let tip = widgets::tip_of(tr_f!("What {agent} may do", agent = voice.agent), None, theme);
+        let tip = widgets::tip_of(reason.unwrap_or_else(|| tr_f!("What {agent} may do", agent = voice.agent)), None, theme);
         // Reopening the menu after granting control counts as taking over the mouse.
         // Ask for control and focus together only when the person chooses that row.
         let menu = AccessMenu { view, owner, scope: voice.scope.clone(), call, generation: share::with(|ui| ui.control_stamp().0) };

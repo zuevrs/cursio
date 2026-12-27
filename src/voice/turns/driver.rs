@@ -614,10 +614,13 @@ impl Turns {
                         voiceless = false;
                         #[cfg(target_os = "macos")]
                         if let Some((expected, reply)) = self.machine.as_mut().and_then(|m| m.audio.ready.take()) && expected == id {
-                            self.playing = super::realtime::Playing::start(id, reply);
-                            if self.playing.is_none() {
-                                voiceless = true;
-                                queue.push_back(Input::Spoke { speech: id, how: Spoke::Failed(super::NoVoice::Unavailable) });
+                            match super::realtime::Playing::start(id, reply) {
+                                Ok(player) => self.playing = Some(player),
+                                Err(how) => {
+                                    self.playing = None;
+                                    voiceless = true;
+                                    queue.push_back(Input::Spoke { speech: id, how });
+                                }
                             }
                             continue;
                         }

@@ -7,7 +7,11 @@
 //! (`Terminal::seed_chat_meta`) in the same turn that makes it, so that the window never shows the pane's shell, or the start line typed in
 //! it, for a frame. Where no agent is found the Thread opens with no agent (`ChatLog::agentless`) and its room says so.
 
+mod launch;
 mod pending;
+mod recovery;
+#[cfg(all(test, feature = "offscreen"))]
+mod recovery_tests;
 #[cfg(test)]
 mod account_tests;
 
@@ -1102,12 +1106,36 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
-        let waiting = self.panes.get(&pane).map(|held| super::forms::waiting_messages_of(held.terminal.read(cx))).unwrap_or_default();
+        let held = self.panes.get(&pane)?;
+        let source = held.terminal.read(cx);
+        if !self.switch_link_up(source) {
+            self.handoff_switch_over(pane, cx);
+            self.say_why(pane, launch::link_down().to_string(), true, cx);
+            return None;
+        }
+        let waiting = super::forms::waiting_messages_of(source);
+        let former = held.terminal.clone();
         let Some(new_pane) = self.replace_chat_in_pane(pane, line, cwd.clone(), entry.name.clone(), items, note, prelude, first_prompt, window, cx) else {
             self.handoff_switch_over(pane, cx);
             return None;
         };
-        self.note_agent_used(cwd.as_deref(), &entry.id, cx);
+        // Move the log only after the pane was replaced. A refusal leaves its
+        // live conversation, queue, attachments and cancellation state intact.
+        if let Some(mut original) = former.update(cx, |terminal, _| terminal.take_switch_history()) {
+            let log = &mut original.log;
+            if let Some(at) = log.early_row() {
+                log.items.remove(at);
+                log.early_words = None;
+            }
+            for _ in 0..waiting.len() {
+                log.apply(chat::Event::Unqueued { at: 0 });
+            }
+            if !log.over {
+                log.apply(chat::Event::Over);
+            }
+            log.ready = false;
+            self.watch_launch(new_pane, original, cwd, entry.id.clone(), cx);
+        }
         if !waiting.is_empty()
             && let Some(chat) = self.panes.get(&new_pane).and_then(|held| held.chat.clone())
         {
@@ -1133,7 +1161,7 @@ impl Workspace {
             let items = pending::sent_history(&log.items, log.early_row());
             let seed = crate::chat_restart::seed_for_switch(&items);
             let kept = seed.by_authors(log);
-            let source = (held.terminal.entity_id(), log.items.mark(), log.who.clone(), log.early_row());
+            let source = (held.terminal.entity_id(), log.items.mark(), log.who.clone(), log.early_row(), log.over, log.ready, log.session.clone());
             Some((items, log.who.clone(), log.session.clone(), kept, seed.from, log.voices.last().map(|(_, name)| name.clone()), source))
         }) else {
             return;
@@ -1267,7 +1295,7 @@ impl Workspace {
                     let terminal = held.terminal.read(cx);
                     let log = terminal.chat()?;
                     let folder = terminal.cwd.clone().or_else(|| log.folder());
-                    Some(((held.terminal.entity_id(), log.items.mark(), log.who.clone(), log.early_row()), folder))
+                    Some(((held.terminal.entity_id(), log.items.mark(), log.who.clone(), log.early_row(), log.over, log.ready, log.session.clone()), folder))
                 });
                 let Some((source, folder_now)) = current else {
                     if then == Then::Switch {
@@ -1278,7 +1306,7 @@ impl Workspace {
                 if !pending.accepts(source, || {
                     let merged = catalogue::merged(&this.config);
                     let target = merged.entries.iter().find(|candidate| candidate.id == entry.id)?;
-                    if target != &entry || folder_now != cwd {
+                    if target != &entry || folder_now != cwd || this.session.is_manager(pane) || !this.is_switchable_thread(pane, cx) {
                         return None;
                     }
                     if let Some(model) = switch.model.as_deref()

@@ -33,12 +33,15 @@ fn suggestion(reply: &str) -> Option<String> {
 }
 
 mod answer;
+mod locate;
+mod return_to;
+pub(crate) use return_to::Destination;
 pub(super) mod provenance;
 use answer::completed;
 
 impl Turn {
-    fn answer(&self, log: &ChatLog) -> Option<(String, u32)> {
-        if log.over || log.working.is_some() || log.replays != self.replays || log.history > self.at
+    fn answer(&self, log: &ChatLog) -> Option<(String, u32, String)> {
+        if log.previewing() || log.over || log.working.is_some() || log.replays != self.replays || log.history > self.at
             || log.session.as_ref() != Some(&self.session)
         {
             return None;
@@ -53,7 +56,7 @@ impl Turn {
         }
         let words = suggestion(reply)?;
         let message = log.items.iter().take(self.at + 1).filter(|row| matches!(row, Item::User { queued: false, .. })).count();
-        Some((words, u32::try_from(message).ok()?))
+        Some((words, u32::try_from(message).ok()?, fingerprint(reply)))
     }
 }
 
@@ -80,13 +83,13 @@ impl Workspace {
         // A failed or interrupted turn consumes the watch too. No later event can reuse it.
         let Some(mut turn) = self.assistants.notes.turns.remove(&pane) else { return };
         if turn.request.choice().is_some() { return; }
-        let Some((text, _)) = self.checked_answer(pane, &turn, cx) else { return };
-        turn.request.finish(fingerprint(&text));
+        let Some((_, _, reply)) = self.checked_answer(pane, &turn, cx) else { return };
+        turn.request.finish(reply);
         self.assistants.notes.turns.insert(pane, turn);
         cx.notify();
     }
 
-    fn checked_answer(&self, pane: PaneId, turn: &Turn, cx: &Context<Self>) -> Option<(String, u32)> {
+    fn checked_answer(&self, pane: PaneId, turn: &Turn, cx: &Context<Self>) -> Option<(String, u32, String)> {
         let log = self.panes.get(&pane)?.terminal.read(cx).chat()?;
         let answer = turn.answer(log)?;
         let base = self.assistants.store.read();
@@ -111,9 +114,9 @@ impl Workspace {
         for (&pane, turn) in &self.assistants.notes.turns {
             if &turn.of.assistant != id || &turn.of.project != project { continue; }
             let Some(choice) = turn.request.choice() else { continue };
-            let Some((text, _)) = self.checked_answer(pane, turn, cx) else { continue };
+            let Some((text, _, reply)) = self.checked_answer(pane, turn, cx) else { continue };
             let key = words::key(&text);
-            if !turn.request.matches(&choice, &fingerprint(&text))
+            if !turn.request.matches(&choice, &reply)
                 || book.of(id, project).any(|one| words::key(&one.text) == key)
             {
                 continue;
@@ -139,12 +142,15 @@ impl Workspace {
         {
             return;
         }
-        let Some((text, message)) = self.checked_answer(pane, turn, cx) else { return };
-        if !turn.request.matches(press, &fingerprint(&text)) { return; }
+        let Some((text, message, reply)) = self.checked_answer(pane, turn, cx) else { return };
+        if !turn.request.matches(press, &reply) { return; }
         if save {
             let session = turn.session.clone();
             let agent = turn.of.agent.clone();
             let revision = turn.revision;
+            let project_id = turn.of.project.clone();
+            let binding_id = turn.of.binding.clone();
+            let prompt = turn.fingerprint.clone();
             let title = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat())
                 .and_then(|log| log.title.as_deref())
                 .and_then(provenance::public_title)
@@ -152,7 +158,8 @@ impl Workspace {
             let made = self.notes_change(|book, now, snapshot, who, project| {
                 let at = super::assistant_notes::anchor_of(snapshot, who, project)?;
                 if !snapshot.sole_holder_of(&session).is_some_and(|(one, binding)|
-                    &one.id == who && one.revision == revision && binding.part == Part::Talks && one.talks.agent == agent)
+                    &one.id == who && binding.project == project_id && binding_id.as_ref() == Some(&binding.id)
+                    && one.revision == revision && binding.part == Part::Talks && one.talks.agent == agent)
                 {
                     return Err(crate::assistant_memory::Fault::Scope(tr!("That assistant is not there any more")));
                 }
@@ -160,7 +167,7 @@ impl Workspace {
                     host: String::new(), agent, thread: session, message: Some(message),
                     task: None, title: title.clone(), at: now,
                 };
-                book.save(&at, &text, Some(from), now)
+                crate::assistant_memory::source::save_reply(book, &at, &text, from, now, &prompt, &reply)
             }, cx);
             if made.is_err() { return; }
         }

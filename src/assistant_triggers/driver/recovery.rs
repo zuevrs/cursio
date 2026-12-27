@@ -137,3 +137,56 @@ fn an_older_saved_cursor_cannot_start_a_run_before_the_first_enabled_interval() 
     });
     assert_eq!(rig.agents.asked(), asked + 1);
 }
+
+#[test]
+fn a_returning_folder_establishes_a_baseline_and_the_next_change_dispatches_once() {
+    use super::super::watch::Trouble;
+
+    let rig = Rig::new("returning-folder");
+    let id = rig.trigger(r#"on file_changed "docs/*.md" debounce 5s"#);
+    rig.run(|process| {
+        rig.arm(process, &id, T0);
+        rig.sight.files("before");
+        process.driver.step(T0 + 10);
+        rig.sight.fail(Trouble::Missing("offline".into()));
+        process.driver.step(T0 + 20);
+    });
+    let asked = rig.agents.asked();
+    assert!(rig.book().get(&id).unwrap().cursor.baseline.is_none());
+    rig.sight.files("while-away");
+    rig.run(|process| {
+        for offset in [100, 110] {
+            assert!(process.driver.step(T0 + offset).woke.is_empty());
+        }
+        assert_eq!(rig.agents.asked(), asked);
+        rig.sight.files("after-return");
+        assert!(process.driver.step(T0 + 120).woke.is_empty());
+        assert_eq!(process.driver.step(T0 + 130).woke, vec![(id.clone(), Woke::Started { n: 3 })]);
+        rig.end(&rig.task_of(&id, 3), How::Done("checked"));
+    });
+    rig.run(|process| {
+        for offset in [140, 150] {
+            assert!(process.driver.step(T0 + offset).woke.is_empty());
+        }
+    });
+    assert_eq!(rig.agents.asked(), asked + 1);
+}
+
+#[test]
+fn a_suspended_worker_cannot_dispatch_a_claim_already_closed_by_another_window() {
+    use super::Granted;
+
+    let rig = Rig::new("closed-claim");
+    let id = rig.trigger("every 2h");
+    rig.run(|process| rig.arm(process, &id, T0));
+    let before = rig.last(&id);
+    let asked = rig.agents.asked();
+    rig.run(|process| {
+        let book = rig.book();
+        let one = book.get(&id).unwrap();
+        let stale = Granted { trigger: id.clone(), n: before.n };
+        assert!(matches!(process.driver.start(one, &stale, None, None, T0 + 1), Woke::Quiet(_)));
+    });
+    assert_eq!(rig.agents.asked(), asked);
+    assert_eq!(rig.last(&id), before);
+}

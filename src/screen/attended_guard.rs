@@ -193,7 +193,7 @@ pub(crate) enum Channel {
 pub(crate) enum HostEvent {
     /// The person used the keyboard or the mouse.
     Manual,
-    /// The window in front changed: another came to the front, or this one came back.
+    /// The host verified that focus crossed the selected window boundary.
     Foreground,
     /// The voice changed: it began or stopped listening or speaking.
     Voice,
@@ -205,6 +205,8 @@ pub(crate) enum HostEvent {
     ThreadChanged,
     /// The screen was locked, or the computer is going to sleep.
     Locked,
+    /// The platform lost access to the window or can no longer detect takeover.
+    AccessLost,
     /// The Escape key was pressed. Two in quick succession take the lease back.
     Escape,
 }
@@ -214,29 +216,9 @@ pub(crate) enum HostEvent {
 pub(crate) enum Cause {
     /// The agent asked for it.
     Agent,
-    Manual,
-    Foreground,
     Voice,
     Clarify,
-    Thread,
-    Locked,
     Escape,
-}
-
-impl HostEvent {
-    /// What the event holds a lease still for, if it does: an answer only lets go.
-    fn cause(self) -> Option<Cause> {
-        match self {
-            HostEvent::Manual => Some(Cause::Manual),
-            HostEvent::Foreground => Some(Cause::Foreground),
-            HostEvent::Voice => Some(Cause::Voice),
-            HostEvent::Clarify => Some(Cause::Clarify),
-            HostEvent::Answered => None,
-            HostEvent::ThreadChanged => Some(Cause::Thread),
-            HostEvent::Locked => Some(Cause::Locked),
-            HostEvent::Escape => Some(Cause::Escape),
-        }
-    }
 }
 
 /// What can not be taken back once it is done, and so needs its own yes of the person, on the screen, every time. They
@@ -1379,14 +1361,13 @@ impl Guard {
         })
     }
 
-    /// Takes what the host saw happen. Each of them holds the lease still and flushes what was allowed before, and
-    /// work goes on only when the agent asks for it, after it has been quiet and everything has been checked again.
+    /// A physical takeover, a change of owner or a lock ends control. Only a
+    /// temporary interruption can be resumed under the same grant.
     /// What makes less possible is taken whatever the clock says: a time that went back is taken as the latest.
     pub(crate) fn event(&mut self, event: HostEvent, now: Millis) {
         let now = now.max(self.last_now);
         self.last_now = now;
         self.expire(now);
-        self.flush();
         match event {
             HostEvent::Answered => {
                 if let Some(hold) = self.lease.as_mut().and_then(|lease| lease.hold.as_mut()) {
@@ -1398,17 +1379,20 @@ impl Guard {
                 if self.last_escape.is_some_and(|before| now.saturating_sub(before) <= DOUBLE_ESCAPE_MS) {
                     self.last_escape = None;
                     self.end(Reason::LeaseRevoked);
-                } else {
-                    self.last_escape = Some(now);
-                    self.hold_still(Cause::Escape, now);
+                    return;
                 }
+                self.last_escape = Some(now);
+                self.hold_still(Cause::Escape, now);
             }
-            other => {
-                if let Some(cause) = other.cause() {
-                    self.hold_still(cause, now);
-                }
+            HostEvent::Voice => self.hold_still(Cause::Voice, now),
+            HostEvent::Clarify => self.hold_still(Cause::Clarify, now),
+            HostEvent::Manual | HostEvent::Foreground | HostEvent::ThreadChanged
+            | HostEvent::Locked | HostEvent::AccessLost => {
+                self.end(Reason::LeaseRevoked);
+                return;
             }
         }
+        self.flush();
     }
 
     /// Holds the lease still, if there is one. A question that is open stays open.
@@ -1509,7 +1493,7 @@ impl Guard {
         self.tick(now)?;
         let request = Request::parse(request)?;
         self.expire(now);
-        if let Some(risk) = self.gate(&request, facts, now)? {
+        if let Some(risk) = self.check_control(&request, facts, now, false)? {
             if self.refused.as_ref().is_some_and(|no| no.request == request && now < no.until) {
                 return Err(Reason::AskRefused);
             }
@@ -1552,16 +1536,22 @@ impl Guard {
         if now.saturating_sub(at) > MOST_PERMIT_MS {
             return Err(Reason::PermitOld);
         }
-        // Giving a lease up, holding it still and going on took effect when they were allowed, and there is nothing left
-        // to check but the flush. What is checked first is what says most: a lease that ran out is told as that, and
-        // not as a flush, which is what it also is.
-        let risk = if matches!(request.op, Op::Stop | Op::Pause | Op::Resume) {
+        // A superseded permit can still explain its refusal, but its snapshot
+        // cannot revoke the next turn. Resume already lifted the hold at admission.
+        let risk = if matches!(request.op, Op::Stop | Op::Pause) {
             None
+        } else if epoch != self.epoch {
+            if request.op == Op::Resume {
+                return Err(Reason::Flushed);
+            }
+            self.gate(&request, facts, now, false)?
         } else {
-            self.gate(&request, facts, now).inspect_err(|_| {
+            self.check_control(&request, facts, now, request.op == Op::Resume).inspect_err(|_| {
                 // A failed live check invalidates queued input even if focus returns.
-                // A permit from an earlier turn cannot cancel the current one.
-                if matches!(request.op, Op::Act | Op::Replay) && epoch == self.epoch {
+                if epoch == self.epoch && matches!(request.op, Op::Act | Op::Replay | Op::Resume) {
+                    if request.op == Op::Resume {
+                        self.hold_still(Cause::Agent, now);
+                    }
                     self.flush();
                 }
             })?
@@ -1600,9 +1590,28 @@ impl Guard {
         self.selected.retain(|note| !(note.window == window && note.run == run && note.release == Some(id)));
     }
 
+    /// A host observation of lost ownership ends control even on the first check of
+    /// the next step. Only the authenticated holder asking about its own window can
+    /// supply that observation. A stale frame or changed element just needs a new look.
+    fn check_control(&mut self, request: &Request, facts: &Facts, now: Millis, resuming: bool) -> Result<Option<Risk>, Reason> {
+        let result = self.gate(request, facts, now, resuming);
+        let lost = match result {
+            Err(Reason::ThreadNotSelected | Reason::WindowGone | Reason::AppChanged | Reason::NotForeground | Reason::OwnWindow) => true,
+            // A secret field blocks input locally. A protected window is off limits altogether.
+            Err(Reason::ProtectedInput) => facts.window.as_ref().is_some_and(|window| window.protected),
+            _ => false,
+        };
+        if lost && matches!(request.op, Op::Act | Op::Replay | Op::Resume)
+            && self.lease.as_ref().is_some_and(|lease| request.window.as_ref() == Some(&lease.window))
+        {
+            self.end(Reason::LeaseRevoked);
+        }
+        result
+    }
+
     /// Everything that a request must satisfy, against the host's facts. It reads and changes nothing. What it answers
     /// is the risk of what is asked, if it can not be taken back and so needs the person's yes.
-    fn gate(&self, request: &Request, facts: &Facts, now: Millis) -> Result<Option<Risk>, Reason> {
+    fn gate(&self, request: &Request, facts: &Facts, now: Millis, resuming: bool) -> Result<Option<Risk>, Reason> {
         // The Thread is the host's to say. The request only claims one, and a claim that is not the host's is refused
         // before anything else of the request is looked at.
         match facts.thread.as_deref() {
@@ -1635,7 +1644,7 @@ impl Guard {
             Op::Act | Op::Replay | Op::Resume => {
                 let lease = self.lease_of(request)?;
                 match (&lease.hold, request.op) {
-                    (None, Op::Resume) => return Err(Reason::NotPaused),
+                    (None, Op::Resume) if !resuming => return Err(Reason::NotPaused),
                     (Some(hold), Op::Resume) => hold.lets_go(now)?,
                     (Some(_), _) => return Err(Reason::Paused),
                     (None, _) => {}

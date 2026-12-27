@@ -350,6 +350,13 @@ impl Workspace {
             SpaceAct::Open(Go::Background(id)) => self.open_background_run(tie.assistant, &tie.project, id, window, cx),
             SpaceAct::Open(Go::Task(key)) => self.open_task_row(pane, &tie, &key, window, cx),
             SpaceAct::Open(Go::TaskThread { key, stamp, source }) => self.result_thread(pane, &key, &stamp, Some(source), window, cx),
+            SpaceAct::Open(Go::TaskFiles { key, stamp }) => {
+                if let Some(task) = self.receipt_task(pane, &key, &stamp, cx) {
+                    self.assistant_result_files(pane, task, stamp, window, cx);
+                } else {
+                    self.space_says(tr!("That task is not there any more").to_string(), cx);
+                }
+            }
             SpaceAct::Open(Go::TaskReport { key, stamp, details }) => {
                 if details {
                     self.result_thread(pane, &key, &stamp, None, window, cx);
@@ -529,6 +536,7 @@ impl Workspace {
             let from = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
             cx.spawn_in(window, async move |this, cx| {
                 let key = place.key.clone();
+                let exact = place.exact();
                 let hit = cx.background_executor().spawn(async move { request.job.open(&place) }).await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     if from != this.tabs.get(this.active).map(|tab| (tab.id, tab.focused)) {
@@ -559,7 +567,7 @@ impl Workspace {
                         } else {
                             None
                         };
-                        this.open_found_message(&hit, false, line, false, false, window, cx);
+                        this.open_found_message(&hit, false, line, Some(exact), false, false, window, cx);
                         if let Some(holder) = holder {
                             this.space_leave(holder, cx);
                         }

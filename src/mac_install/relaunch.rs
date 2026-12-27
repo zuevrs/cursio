@@ -44,16 +44,31 @@ identity() {
 folder() {
   [ -d "$1" ] && [ ! -L "$1" ] && identity "$1"
 }
-program_id() {
+file_id() {
   case "$(uname -s)" in
-    Darwin) stat -f '%d:%i:%z:%m' "$1" ;;
-    *) stat -c '%d:%i:%s:%Y' "$1" ;;
+    Darwin) stat -f '%d:%i:%z:%m:%c' "$1" ;;
+    *) stat -c '%d:%i:%s:%Y:%Z' "$1" ;;
   esac
+}
+program_id() {
+  contents="$1/Contents"
+  info="$contents/Info.plist"
+  seal="$contents/_CodeSignature"
+  [ -f "$info" ] && [ ! -L "$info" ] && [ ! -L "$seal" ] || return 1
+  resources=none
+  if [ -e "$seal" ]; then
+    [ -d "$seal" ] && [ ! -L "$seal/CodeResources" ] || return 1
+    if [ -e "$seal/CodeResources" ]; then
+      [ -f "$seal/CodeResources" ] || return 1
+      resources=$(file_id "$seal/CodeResources") || return 1
+    fi
+  fi
+  printf '%s,%s,%s' "$(file_id "$contents/MacOS/$2")" "$(file_id "$info")" "$resources"
 }
 same_build() {
   [ "$(folder "$1")" = "$2" ] && [ ! -L "$1/Contents" ] && [ ! -L "$1/Contents/MacOS" ] &&
     [ -f "$1/Contents/MacOS/$3" ] && [ ! -L "$1/Contents/MacOS/$3" ] &&
-    [ "$(program_id "$1/Contents/MacOS/$3")" = "$4" ]
+    [ "$(program_id "$1" "$3")" = "$4" ]
 }
 in_place() {
   [ "$(folder "${app%/*}")" = "$parent" ] && same_build "$app" "$placed" "$program" "$binary"
@@ -90,7 +105,7 @@ n=0
 until ( set -C; echo "$$" > "$lock" ) 2>/dev/null; do
   ours || exit 0
   n=$((n + 1))
-  [ "$n" -lt 25 ] || exit 0
+  [ "$n" -lt 25 ] || exit 1
   sleep 0.2
 done
 owner=$(identity "$lock") || exit 1
@@ -104,19 +119,26 @@ same_build "$backup" "$kept" "$old_program" "$old_binary" || exit 0
 stage=${aside%/*}
 [ ! -L "$stage" ] && [ ! -L "${stage%/*}" ] && [ ! -L "${backup%/*}" ] || exit 1
 mkdir -p "$stage" || exit 1
+[ "$(folder "${app%/*}")" = "$parent" ] || exit 1
 move_free() {
   [ ! -e "$2" ] && [ ! -L "$2" ] && [ "$(folder "$1")" = "$3" ] &&
     mv -n "$1" "$2" && [ "$(folder "$2")" = "$3" ]
 }
 destination=$aside
-if [ "$backup" = "$aside" ]; then destination="$aside.moving"; fi
+if [ "$backup" = "$aside" ]; then
+  destination="$aside.moving"
+elif [ -e "$aside" ] || [ -L "$aside" ]; then
+  # A separate backup can return directly. A completed rollback must
+  # not leave a .moving entry that blocks recovery of the older backup.
+  destination="$aside.failed"
+fi
 ours && in_place || exit 0
 move_free "$app" "$destination" "$placed" || exit 1
 if ! same_build "$backup" "$kept" "$old_program" "$old_binary" || ! move_free "$backup" "$app" "$kept"; then
   move_free "$destination" "$app" "$placed"
   exit 1
 fi
-if [ "$destination" != "$aside" ]; then move_free "$destination" "$aside" "$placed"; fi
+if [ "$backup" = "$aside" ]; then move_free "$destination" "$aside" "$placed"; fi
 same_build "$app" "$kept" "$old_program" "$old_binary" || exit 1
 set -C
 [ ! -L "$note" ] && [ ! -e "$note" ] && printf '%s\n%s\n%s\n' "$version" "$why" "${12}" > "$note"
@@ -148,6 +170,9 @@ pub(super) fn spawn(programs: &Programs, pid: u32, root: &Path, app: &Path, vers
         return Err(io_words::why(&std::io::ErrorKind::InvalidInput.into()));
     }
     let marker = receipt(app, version).map_err(|error| io_words::why(&error))?;
+    if marker.len() >= MAX_RECEIPT as usize {
+        return Err(io_words::why(&std::io::ErrorKind::InvalidData.into()));
+    }
     let kept = build_id(&replaced.previous).map_err(|error| io_words::why(&error))?;
     super::available(root)?;
     if note.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
@@ -276,6 +301,12 @@ pub(super) fn folder_id(app: &Path) -> std::io::Result<String> {
 /// A bundle can be moved without changing its inode, or updated in place while the helper waits.
 /// Keep the original slot and executable with the receipt. The helper treats names only as data.
 pub(super) fn build_id(app: &Path) -> std::io::Result<String> {
+    build_stamp(app, false)
+}
+
+// The helper of the release that starts this update already has its script
+// in memory. It still expects the original executable-only fingerprint.
+fn build_stamp(app: &Path, legacy: bool) -> std::io::Result<String> {
     let invalid = || std::io::Error::from(std::io::ErrorKind::InvalidData);
     let contents = app.join("Contents");
     let info = contents.join("Info.plist");
@@ -289,6 +320,25 @@ pub(super) fn build_id(app: &Path) -> std::io::Result<String> {
         return Err(invalid());
     }
     let program = macos.join(&name);
+    let binary = file_id(&program)?;
+    if legacy {
+        let (original, _) = binary.rsplit_once(':').ok_or_else(invalid)?;
+        return Ok(format!("{}\t{original}\t{name}", folder_id(app)?));
+    }
+    let seal = contents.join("_CodeSignature");
+    let resources = match seal.symlink_metadata() {
+        Ok(meta) if meta.is_dir() => match file_id(&seal.join("CodeResources")) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => "none".into(),
+            result => result?,
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => "none".into(),
+        _ => return Err(invalid()),
+    };
+    Ok(format!("{}\t{binary},{},{resources}\t{name}", folder_id(app)?, file_id(&info)?))
+}
+
+fn file_id(program: &Path) -> std::io::Result<String> {
+    let invalid = || std::io::Error::from(std::io::ErrorKind::InvalidData);
     let metadata = program.symlink_metadata()?;
     if !metadata.is_file() {
         return Err(invalid());
@@ -298,20 +348,28 @@ pub(super) fn build_id(app: &Path) -> std::io::Result<String> {
     #[cfg(unix)]
     let (device, inode) = crate::os_fs::file_identity(&metadata).ok_or_else(invalid)?;
     let modified = metadata.modified()?.duration_since(std::time::UNIX_EPOCH).map_err(|_| invalid())?.as_secs();
-    Ok(format!("{}\t{device}:{inode}:{}:{modified}\t{name}", folder_id(app)?, metadata.len()))
+    #[cfg(unix)]
+    let changed = std::os::unix::fs::MetadataExt::ctime(&metadata);
+    #[cfg(windows)]
+    let changed = modified;
+    Ok(format!("{device}:{inode}:{}:{modified}:{changed}", metadata.len()))
 }
 
 pub(super) fn receipt(app: &Path, version: &str) -> std::io::Result<String> {
+    receipt_for(app, version, false)
+}
+
+fn receipt_for(app: &Path, version: &str, legacy: bool) -> std::io::Result<String> {
     let parent = app.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
     let name = app.file_name().ok_or(std::io::ErrorKind::InvalidInput)?;
     let slot: String = name.as_encoded_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(format!("{version}\n{}\t{slot}\t{}\n", folder_id(parent)?, build_id(app)?))
+    Ok(format!("{version}\n{}\t{slot}\t{}\n", folder_id(parent)?, build_stamp(app, legacy)?))
 }
 
 const MAX_RECEIPT: u64 = 2048;
 
 pub fn came_up(root: &Path, own: &str) -> bool {
-    acknowledge(root, own, || super::running::bundle_of(&std::env::current_exe().ok()?))
+    acknowledge(root, own, || super::running::launch_bundle(&std::env::current_exe().ok()?))
 }
 
 pub(super) fn acknowledge(root: &Path, own: &str, running: impl FnOnce() -> Option<std::path::PathBuf>) -> bool {
@@ -330,7 +388,10 @@ pub(super) fn acknowledge(root: &Path, own: &str, running: impl FnOnce() -> Opti
     // Compare the entire receipt so partial identities and extra fields never match.
     if let Some(identity) = lines.next() {
         let Some(app) = running() else { return false };
-        let expected = if identity.contains('\t') { receipt(&app, own) } else { marker_for(&app, own) };
+        let expected = match identity.split('\t').nth(3) {
+            Some(binary) => receipt_for(&app, own, !binary.contains(',')),
+            None => marker_for(&app, own),
+        };
         if expected.as_ref().ok() != Some(&text) {
             return false;
         }
@@ -351,7 +412,7 @@ pub(super) fn acknowledge(root: &Path, own: &str, running: impl FnOnce() -> Opti
 /// The note that a start which did not come up left, taken away as it is read: the version that was tried and the sentence that tells it. None where there is none, or where it is not a note. The helper
 /// that left it put the old build back, so the way back that the update had put aside (`replace_keeping`) goes back with it.
 pub fn take_note(root: &Path) -> Option<(String, String)> {
-    note_for(root, || super::running::bundle_of(&std::env::current_exe().ok()?))
+    note_for(root, || super::running::launch_bundle(&std::env::current_exe().ok()?))
 }
 
 pub(super) fn note_for(root: &Path, running: impl FnOnce() -> Option<std::path::PathBuf>) -> Option<(String, String)> {
@@ -364,7 +425,7 @@ pub(super) fn note_for(root: &Path, running: impl FnOnce() -> Option<std::path::
     let text = crate::os_fs::read_text_up_to(&path, 2048)?;
     // Older notes have only two lines. Leave an addressed note for the restored copy.
     if let Some(owner) = text.lines().nth(2)
-        && build_id(&running()?).ok()?.as_str() != owner
+        && build_stamp(&running()?, owner.split('\t').nth(1).is_some_and(|id| !id.contains(','))).ok()?.as_str() != owner
     {
         return None;
     }

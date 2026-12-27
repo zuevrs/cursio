@@ -55,6 +55,7 @@ struct Task {
     blocks: Arc<AtomicUsize>,
     thread: String,
     live: Arc<Live>,
+    policy: Arc<GuardPolicy>,
     bridge: Arc<Bridge>,
     /// What the window said of the Thread when the person pressed Go: its agent, its pane and whether a person is at it. What the person agreed to was that, and no other.
     facts: Arc<ThreadFacts>,
@@ -111,7 +112,12 @@ impl Sight for Looking {
     }
 
     fn foreground(&self) -> bool {
-        self.platform.standing() == Standing::Running
+        // Use the native check for the specific lent window, even within
+        // one process. A busy poll leaves the final check to the adapter.
+        self.platform.access_lost().is_none()
+            && self.platform.window_lost().is_none()
+            && self.platform.lent_app_in_front() != Some(false)
+            && self.platform.standing() == Standing::Running
     }
 }
 
@@ -178,7 +184,7 @@ impl Station {
         }
     }
 
-    /// The Thread the person has open in front of them, or none. A lease of another Thread is held still: it goes on only when the person says so.
+    /// The Thread the person has open in front of them, or none. Changing Threads retires control before the queued hold is released.
     pub fn select(&self, thread: Option<&str>) {
         {
             let mut seen = self.seen.locked();
@@ -187,18 +193,22 @@ impl Station {
             }
             seen.selected = thread.map(str::to_string);
         }
-        self.queue_hold(thread);
+        self.queue_hold(thread, true);
     }
 
-    fn queue_hold(&self, except: Option<&str>) {
+    fn queue_hold(&self, except: Option<&str>, switched: bool) {
         let job = {
             let task = self.task.locked();
             let Some(task) = task.as_ref().filter(|task| except != Some(task.thread.as_str())) else { return };
             task.blocks.fetch_add(1, Ordering::SeqCst);
             let blocks = task.blocks.clone();
+            let policy = task.policy.clone();
             let live = task.live.clone();
             let thread = task.thread.clone();
             move || {
+                if switched {
+                    policy.interrupt(&thread, crate::screen::attended_guard::HostEvent::ThreadChanged);
+                }
                 live.hold(&thread);
                 blocks.fetch_sub(1, Ordering::SeqCst);
             }
@@ -244,7 +254,25 @@ impl Station {
             Some(live) => live.call(sender, arguments),
             None => closed(),
         };
-        if let Some(start) = timing { println!("Window tool {kind} {} ms", start.elapsed().as_millis()); }
+        if let Some(start) = timing {
+            println!("Window tool {kind} {} ms", start.elapsed().as_millis());
+            if result["isError"] == true {
+                // Classify local refusals without logging screen data, user words or tool arguments.
+                let mode = if arguments.get("buttons").is_some() { "ordered" }
+                    else if arguments.get("button").is_some() { "named" }
+                    else if arguments.get("selector").is_some() { "selector" } else { "other" };
+                let data = result.pointer("/content/0/text").and_then(Value::as_str)
+                    .and_then(|text| serde_json::from_str::<Value>(text).ok());
+                let code = data.as_ref().and_then(|d| d.pointer("/evidence/code")).and_then(Value::as_str);
+                let name = match code {
+                    Some(c @ ("malformed" | "stale" | "bad_request" | "denied" | "paused" | "no_match"
+                        | "scope" | "no_lease" | "not_connected" | "ambiguous" | "view_only" | "unsupported"
+                        | "wrong_frame" | "missing" | "pending" | "unconfirmed" | "lost" | "busy")) => c,
+                    _ => "other",
+                };
+                println!("Window refused {mode} {name}");
+            }
+        }
         result
     }
 
@@ -436,7 +464,7 @@ impl Station {
                 station.finish(serial);
             }
         });
-        Ok(Task { serial, blocks, thread: owner.to_string(), live, bridge, facts: facts.clone() })
+        Ok(Task { serial, blocks, thread: owner.to_string(), live, policy, bridge, facts: facts.clone() })
     }
 
     /// Closes what is open: the lease is taken back, the Thread is let go, the doors are shut and nothing is left behind. Only the task `serial` names: an end that was
@@ -485,7 +513,7 @@ impl ui::Controller for Station {
             self.forget_preview();
         }
         if matches!(request, ui::Request::Pause) {
-            return self.queue_hold(None);
+            return self.queue_hold(None, false);
         }
         // Everything else is about a share that is open. What is pressed when none is open is not a yes to anything.
         let bridge = self.task.locked().as_ref().map(|task| {

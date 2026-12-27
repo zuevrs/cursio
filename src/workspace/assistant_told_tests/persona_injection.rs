@@ -15,7 +15,7 @@ fn saved_personality_follows_the_recipient_once_per_edit(cx: &mut TestAppContext
     let edit = |rules: &str| {
         let snapshot = store.read();
         let one = snapshot.get(&mira.id).unwrap();
-        crate::assistants::persona_save::save(&store, &mira.id, one.revision, one.role.clone(), rules).unwrap();
+        crate::assistants::persona_save::commit(&store, &one, one.role.clone(), rules).unwrap();
     };
     let first = says(cx, handle, &ws, &mira, "first");
     assert_eq!(first[0].matches("PrivateMiraDecision").count(), 1);

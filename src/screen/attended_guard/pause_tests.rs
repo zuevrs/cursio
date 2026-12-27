@@ -5,13 +5,9 @@ use super::*;
 use serde_json::json;
 
 /// The events that hold a lease still, with what each holds it for.
-const HOLDS: [(HostEvent, Cause); 7] = [
-    (HostEvent::Manual, Cause::Manual),
-    (HostEvent::Foreground, Cause::Foreground),
+const HOLDS: [(HostEvent, Cause); 3] = [
     (HostEvent::Voice, Cause::Voice),
     (HostEvent::Clarify, Cause::Clarify),
-    (HostEvent::ThreadChanged, Cause::Thread),
-    (HostEvent::Locked, Cause::Locked),
     (HostEvent::Escape, Cause::Escape),
 ];
 
@@ -20,7 +16,7 @@ fn paused_of(guard: &Guard, at: Millis) -> Option<Cause> {
 }
 
 #[test]
-fn every_event_that_matters_holds_the_lease_still() {
+fn temporary_interruptions_hold_the_lease_still() {
     for (event, cause) in HOLDS {
         let mut guard = held_still_by(event);
         assert_eq!(paused_of(&guard, AT), Some(cause), "{event:?}");
@@ -46,7 +42,7 @@ fn an_event_voids_what_was_allowed_before_it() {
 
 #[test]
 fn a_look_goes_on_while_the_lease_is_held_still() {
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     for (op, at) in [(Op::Preview, AT + 1), (Op::Show, AT + 10)] {
         let permit = allowed(&mut guard, op, at);
         assert!(guard.execute(permit, &facts(), at + 1).is_ok(), "{}", op.word());
@@ -55,7 +51,7 @@ fn a_look_goes_on_while_the_lease_is_held_still() {
 
 #[test]
 fn work_goes_on_after_it_has_been_quiet_and_not_before() {
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     for at in [AT, AT + 1, AT + RESUME_QUIET_MS - 1] {
         assert_eq!(denied(guard.decide(&minimal(Op::Resume), &facts(), at)), Reason::TooSoon, "at {at}");
         assert!(guard.holder(at).is_some_and(|holder| holder.paused.is_some()), "a refusal does not go on");
@@ -69,7 +65,7 @@ fn work_goes_on_after_it_has_been_quiet_and_not_before() {
 fn what_was_allowed_before_the_pause_stays_void_after_going_on() {
     let mut guard = held();
     let before = allowed(&mut guard, Op::Act, NOW + 1);
-    guard.event(HostEvent::Manual, AT);
+    guard.event(HostEvent::Voice, AT);
     let on = AT + RESUME_QUIET_MS;
     assert!(guard.decide(&minimal(Op::Resume), &facts(), on).is_allowed());
     assert_eq!(denied_of(guard.execute(before, &facts(), on)), Reason::Flushed);
@@ -77,7 +73,7 @@ fn what_was_allowed_before_the_pause_stays_void_after_going_on() {
 
 #[test]
 fn every_new_thing_starts_the_quiet_again() {
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     guard.event(HostEvent::Voice, AT + 1_000);
     let quiet_ends = AT + 1_000 + RESUME_QUIET_MS;
     assert_eq!(denied(guard.decide(&minimal(Op::Resume), &facts(), quiet_ends - 1)), Reason::TooSoon);
@@ -91,7 +87,7 @@ fn a_question_holds_the_lease_until_it_is_answered() {
     let long_after = AT + 30_000;
     assert_eq!(denied(guard.decide(&minimal(Op::Resume), &facts(), long_after)), Reason::AwaitingAnswer);
     // Other things that happen do not answer it, and nor does the agent's own pause.
-    guard.event(HostEvent::Manual, long_after + 1);
+    guard.event(HostEvent::Voice, long_after + 1);
     assert!(guard.decide(&minimal(Op::Pause), &facts(), long_after + 2).is_allowed());
     assert_eq!(denied(guard.decide(&minimal(Op::Resume), &facts(), long_after + 3)), Reason::AwaitingAnswer);
     // The answer lets go, and then it must be quiet as it must be after anything.
@@ -123,9 +119,9 @@ fn the_agent_may_hold_its_own_lease_and_go_on_at_once() {
 #[test]
 fn a_pause_does_not_change_what_already_holds_the_lease() {
     // The agent cannot make a hold of the person's shorter by asking for one of its own.
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     assert!(guard.decide(&minimal(Op::Pause), &facts(), AT + 1).is_allowed());
-    assert_eq!(paused_of(&guard, AT + 1), Some(Cause::Manual));
+    assert_eq!(paused_of(&guard, AT + 1), Some(Cause::Voice));
     assert_eq!(denied(guard.decide(&minimal(Op::Resume), &facts(), AT + 1)), Reason::TooSoon);
 }
 
@@ -140,14 +136,20 @@ fn going_on_looks_at_everything_again() {
         ("the window is gone", Reason::WindowGone, Facts { window: None, ..facts() }),
     ];
     for (what, reason, host) in cases {
-        let mut guard = held_still_by(HostEvent::Manual);
+        let mut guard = held_still_by(HostEvent::Voice);
         assert_eq!(denied(guard.decide(&minimal(Op::Resume), &host, on)), reason, "{what}");
-        assert!(paused_of(&guard, on).is_some(), "{what}: a refusal does not go on");
+        if matches!(reason, Reason::StaleGeneration | Reason::StaleFrame) {
+            assert_eq!(paused_of(&guard, on), Some(Cause::Voice), "{what}");
+        } else {
+            assert_eq!(guard.holder(on), None, "{what}");
+        }
     }
     // Nor is it for a Thread that the person does not have open, a window that the lease is not for, or a display.
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     let not_open = Facts { selected: Some(OTHER.into()), ..facts() };
     assert_eq!(denied(guard.decide(&minimal(Op::Resume), &not_open, on)), Reason::ThreadNotSelected);
+    assert_eq!(guard.holder(on), None);
+    let mut guard = held_still_by(HostEvent::Voice);
     let elsewhere = with(minimal(Op::Resume), "window", json!("window-2"));
     let host = host_with(|window| window.id = "window-2".into());
     assert_eq!(denied(guard.decide(&elsewhere, &host, on)), Reason::WrongWindow);
@@ -173,10 +175,10 @@ fn a_lease_may_be_given_up_while_it_is_held_still() {
 
 #[test]
 fn a_lease_that_runs_out_while_held_still_is_told_as_that() {
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     let end = NOW + TTL;
     assert_eq!(denied(guard.decide(&minimal(Op::Resume), &facts(), end)), Reason::LeaseExpired);
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     guard.event(HostEvent::Voice, end);
     assert_eq!(denied(guard.decide(&minimal(Op::Act), &facts(), end)), Reason::LeaseExpired);
     assert_eq!(guard.holder(end), None);
@@ -184,13 +186,13 @@ fn a_lease_that_runs_out_while_held_still_is_told_as_that() {
 
 #[test]
 fn a_lease_that_is_held_still_is_held() {
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     assert_eq!(guard.give(Grant { lease: "lease-2".into(), ..grant() }, AT + 1), Err(Reason::LeaseBusy));
 }
 
 #[test]
 fn a_hold_does_not_go_with_a_lease_to_the_next() {
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     assert!(guard.decide(&minimal(Op::Stop), &facts(), AT + 1).is_allowed());
     guard.give(Grant { lease: "lease-2".into(), ..grant() }, AT + 2).expect("the next lease is given");
     let request = with(minimal(Op::Act), "lease", json!("lease-2"));
@@ -214,8 +216,8 @@ fn an_event_with_no_lease_flushes_and_holds_nothing_for_the_next() {
 fn an_event_is_taken_whatever_the_clock_says() {
     let mut guard = held();
     assert!(guard.decide(&minimal(Op::Act), &facts(), NOW + 5_000).is_allowed());
-    guard.event(HostEvent::Manual, NOW);
-    assert_eq!(paused_of(&guard, NOW + 5_000), Some(Cause::Manual));
+    guard.event(HostEvent::Voice, NOW);
+    assert_eq!(paused_of(&guard, NOW + 5_000), Some(Cause::Voice));
     // It counts from the latest time that the guard has been told, so the quiet is not made shorter by a clock that
     // went back.
     assert_eq!(denied(guard.decide(&minimal(Op::Resume), &facts(), NOW + 5_000)), Reason::TooSoon);
@@ -226,16 +228,16 @@ fn an_event_is_taken_whatever_the_clock_says() {
 #[test]
 fn an_event_on_a_lease_that_ran_out_ends_it_as_run_out() {
     let mut guard = held();
-    guard.event(HostEvent::Manual, NOW + TTL);
+    guard.event(HostEvent::Voice, NOW + TTL);
     assert_eq!(guard.holder(NOW + TTL), None);
     assert_eq!(denied(guard.decide(&minimal(Op::Act), &facts(), NOW + TTL)), Reason::LeaseExpired);
 }
 
 #[test]
 fn the_latest_thing_is_what_the_lease_is_held_for() {
-    let mut guard = held_still_by(HostEvent::Manual);
-    guard.event(HostEvent::Foreground, AT + 10);
-    assert_eq!(paused_of(&guard, AT + 10), Some(Cause::Foreground));
+    let mut guard = held_still_by(HostEvent::Voice);
+    guard.event(HostEvent::Clarify, AT + 10);
+    assert_eq!(paused_of(&guard, AT + 10), Some(Cause::Clarify));
 }
 
 #[test]

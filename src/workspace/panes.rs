@@ -1624,7 +1624,7 @@ impl Workspace {
     pub(super) fn sync_focus(&mut self, window: &Window, cx: &gpui_kit::App) -> bool {
         // Whatever rang is in front of the user now counts as seen once it has been there for a second, but for a pane that was marked as unread while it was in front: it is left alone
         // until it has been left (`settle_seen`, `unread_marks.rs`).
-        self.settle_seen(window);
+        self.settle_seen(window, cx);
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
         };

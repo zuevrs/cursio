@@ -15,6 +15,17 @@
 
 mod filter;
 mod topic;
+
+/// Read labels for decisions already authorised by the caller.
+pub(super) fn review_topics<'a>(owner: &crate::assistants::id::AssistantId,
+    rows: impl Iterator<Item = &'a crate::assistant_memory::record::Decision>) -> Option<std::collections::BTreeMap<String, String>>
+{
+    let index = topic::Index::load(owner).ok()?;
+    Some(rows.filter(|one| &one.owner == owner).filter_map(|one| {
+        index.group(&one.id).map(|name| (one.id.as_str().to_owned(), name.to_owned()))
+    }).collect())
+}
+
 #[cfg(test)]
 mod personality_tests;
 use filter::Filter;
@@ -26,12 +37,12 @@ use crate::assistant_memory::Fault;
 use crate::assistant_triggers::record::TriggerId;
 use crate::assistant_memory::book::Book;
 use crate::assistant_memory::file::Found;
-use crate::assistant_memory::history::{Kind, Outcome, Row, Spend, Why};
+use crate::assistant_memory::history::{Kind, Outcome, Spend, Why};
 use crate::assistant_memory::id::DecisionId;
 use crate::assistant_memory::keeper::Decided;
 use crate::assistant_memory::record::{Decision, Reach, State};
 use crate::assistant_memory::scope::{Anchor, Standing};
-use crate::assistant_memory::source::{Way, way, way_of};
+use crate::assistant_memory::source::{Way, way};
 use crate::assistant_memory::store::Memory;
 use crate::assistants::agent::Part;
 use crate::assistants::binding::Ended;
@@ -106,6 +117,7 @@ pub(super) struct Edit {
     pub(super) id: DecisionId,
     pub(super) seen: u64,
     pub(super) field: Entity<Field>,
+    file: Option<Rc<crate::assistant_memory::topic_files::Document>>,
 }
 
 /// The card while it is open.
@@ -115,6 +127,7 @@ pub(super) struct Card {
     filter: Filter,
     removing: Option<(DecisionId, u64)>,
     recovery: Option<String>,
+    recovery_row: Option<DecisionId>,
     pub(super) id: AssistantId,
     name: String,
     /// The agents that the assistant works with (by the key of their cards): a decision can be made to hold for one of them only.
@@ -133,7 +146,8 @@ pub(super) struct Card {
     /// Read on inspection, never from the render loop.
     pub(super) inspected_rule: Option<crate::assistant_triggers::record::Trigger>,
     /// What it did, newest first, as `Wake` said at the last look.
-    pub(super) history: Vec<Row>,
+    pub(super) history: super::assistant_space::run_history::Journal,
+    pub(super) history_scroll: gpui_kit::ScrollHandle,
     history_zone: crate::zone::Zone,
     /// The line that a new decision is typed in.
     pub(super) draft: Entity<Field>,
@@ -489,13 +503,14 @@ impl Workspace {
         } else {
             wake.shown(&id, self.notes_now())
         };
-        let history = wake.rows(&id);
+        let history = places.get(at).map(|place| wake.journal(&id, &place.project)).unwrap_or_default();
         let book = self.assistants.notes.memory.read();
         let focus = cx.focus_handle();
         // The keyboard goes where the list has a place for it: the line of a new decision, and else the card itself, so that Escape still leaves from a list that has no line.
         let first = if view == View::Decisions && !places.is_empty() { draft.read(cx).focus.clone() } else { focus.clone() };
         // A card that is open and is made over again keeps what was typed in its lines, for the assistant and the binding it was typed for.
         self.notes_set_lines_aside(cx);
+        self.nav.journal_return = None;
         self.assistants.notes.card = Some(Card {
             topics: topic::Topics::open(&id),
             id,
@@ -503,6 +518,7 @@ impl Workspace {
             filter: Filter::All,
             removing: None,
             recovery: None,
+            recovery_row: None,
             name: one.name.clone(),
             agents,
             places,
@@ -515,6 +531,7 @@ impl Workspace {
             expanded_wake: target,
             removing_wake: None,
             history,
+            history_scroll: gpui_kit::ScrollHandle::new(),
             history_zone: crate::zone::Zone::local(),
             draft,
             when,
@@ -579,14 +596,19 @@ impl Workspace {
             card.expanded_wake = None;
         }
         card.inspected_rule = card.expanded_wake.as_ref().and_then(|id| wake.original(id));
-        card.history = wake.rows(&card.id);
+        card.history = card.project().map(|project| wake.journal(&card.id, project)).unwrap_or_default();
         card.base = base;
+        let interrupted = card.topics.retry_pending();
         card.topics.refresh(&owner);
         card.book = book;
         card.removing = None;
         card.clearing = None;
         card.choosing = None;
-        self.open_markdown(false);
+        if interrupted && card.topics.document.is_some() {
+            card.topics.invalidate_file(std::io::ErrorKind::InvalidData);
+        } else {
+            self.open_markdown(false);
+        }
     }
 
     /// Makes `change` to the decisions as the file and the assistants are NOW, under the turn that two windows take, and reads everything again after it, whatever came of it. What it was refused
@@ -618,7 +640,11 @@ impl Workspace {
         });
         // What a Thread of an assistant is told with its first words is made from what the decisions are now, not from what they were when it last looked (`assistant_told.rs`).
         self.assistants.forget_decisions();
+        if made.is_ok() && let Some(card) = self.assistants.notes.card.as_mut() {
+            card.topics.clear_approval();
+        }
         self.notes_reload();
+        self.watch_topic(cx);
         self.review_front(cx);
         // A hand-off that was made and is not read yet says what is kept now, not what was kept when it was made (`handoff_waiting.rs`).
         self.mend_waiting_hand_offs();
@@ -775,8 +801,7 @@ impl Workspace {
         let Some((seen, text)) = card.book.get(&id).map(|one| (one.revision, one.text.clone())) else { return };
         let text = if card.topics.document.is_some() && card.topics.file.is_some() {
             let Some(words) = self.document_words(card, &id) else {
-                self.reload_topic_rows();
-                cx.notify();
+                self.disk_conflict(cx);
                 return;
             };
             words
@@ -791,7 +816,9 @@ impl Workspace {
             card.choosing = None;
             card.clearing = None;
             card.removing = None;
-            card.edit = Some(Edit { id, seen, field });
+            let file = card.topics.document.as_ref()
+                .and_then(|_| card.topics.file.as_ref()?.as_ref().ok().cloned());
+            card.edit = Some(Edit { id, seen, field, file });
             card.fault = None;
         }
         window.focus(&focus, cx);
@@ -843,14 +870,22 @@ impl Workspace {
     pub(super) fn notes_pick_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
         let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        if card.topics.document.is_some() && let Some(edit) = &card.edit {
+            let focus = edit.field.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            return;
+        }
+        card.topics.stop_watch();
         card.topics.close();
         card.topics.document = None;
         card.removing_wake = None;
         card.view = view;
         if view == View::History {
             // Another window may have recorded or removed a wake since this card opened.
-            card.history = self.assistants.notes.wake.rows(&card.id);
+            card.base = Rc::new(self.assistants.store.read());
+            card.history = card.project().map(|project| self.assistants.notes.wake.journal(&card.id, project)).unwrap_or_default();
             card.history_zone = crate::zone::Zone::local();
+            card.fault = None;
         }
         card.removing = None;
         card.choosing = None;
@@ -899,14 +934,20 @@ impl Workspace {
         }
         card.topics.close();
         card.topics.document = None;
+        card.topics.stop_watch();
         card.at = at;
+        if card.view == View::History {
+            card.history_scroll = gpui_kit::ScrollHandle::new();
+            card.base = Rc::new(self.assistants.store.read());
+            card.history = card.project().map(|project| self.assistants.notes.wake.journal(&card.id, project)).unwrap_or_default();
+        }
         card.filter = Filter::All;
         card.search.update(cx, |field, cx| field.clear(window, cx));
         card.removing = None;
         card.choosing = None;
         card.clearing = None;
         card.fault = None;
-        let focus = if card.project().is_some() { card.draft.read(cx).focus.clone() } else { card.focus.clone() };
+        let focus = if card.view == View::Decisions && card.project().is_some() { card.draft.read(cx).focus.clone() } else { card.focus.clone() };
         if !on_a_choice {
             window.focus(&focus, cx);
         }
@@ -1193,21 +1234,20 @@ impl Workspace {
             .then(|| anatomy::sub(if warn { theme.warn } else { theme.text_dim }).w_full().min_w_0().child(SharedString::from(facts.join(JOINT))));
         // A long Thread title used to push Keep and Dismiss beyond the card. Only the title can shrink.
         let origin = if let (Way::Open { agent, session, message }, Some(source)) = (came, one.source.as_ref()) {
-            let title = if !source.title.trim().is_empty() && !source.title.chars().any(char::is_control) && crate::report::redact(&source.title) == source.title {
-                source.title.trim().to_string()
-            } else if source.task.is_none() {
-                self.notes_live_title(card, one, &session, &agent, cx).unwrap_or_else(|| tr!("a Thread").to_string())
-            } else {
-                tr!("a Thread").to_string()
-            };
+            let safe_title = super::assistant_proposal::provenance::public_title;
+            let live = source.task.is_none().then(|| self.notes_live_title(card, one, &session, &agent, cx)).flatten();
+            let title = live.as_deref().and_then(safe_title)
+                .or_else(|| safe_title(&source.title))
+                .unwrap_or_else(|| tr!("a Thread")).to_string();
             let words = tr_f!("From {title}", title = title);
             let jump = match message {
+                _ if matches!(crate::assistant_memory::source::fingerprints(one), Ok(Some(_))) => tr!("Open reply").to_string(),
                 Some(number) => tr_f!("Open message {n}", n = number),
                 None => tr!("Open Thread").to_string(),
             };
-            let task = source.task.clone();
+            let shown = one.clone();
             let button = self.notes_button(format!("assistant-notes-source-{at}"), jump, widgets::Kind::Secondary, cx, move |this, window, cx| {
-                this.notes_open_place(task.clone(), agent.clone(), session.clone(), message, window, cx);
+                this.return_to_decision(&shown, window, cx);
             });
             let label = anatomy::sub(theme.text_dim).flex_1().min_w_0().truncate().id(SharedString::from(format!("assistant-notes-origin-{at}")))
                 .tooltip(widgets::tip_of(words.clone(), None, theme)).child(SharedString::from(words));
@@ -1222,7 +1262,20 @@ impl Workspace {
             let save = if card.topics.document.is_none() { tr!("Save") }
                 else if card.topics.review.is_some() { tr!("Confirm edit") }
                 else { tr!("Review edit") };
-            acts.push(self.notes_button(format!("assistant-notes-edit-save-{at}"), save, widgets::Kind::Primary, cx, |this, window, cx| this.notes_save_edit(window, cx)));
+            let displayed = card.topics.review.clone();
+            let editor = card.edit.as_ref().map(|one| one.field.clone());
+            acts.push(self.notes_button(format!("assistant-notes-edit-save-{at}"), save, widgets::Kind::Primary, cx, move |this, window, cx| {
+                if this.assistants.notes.card.as_ref().is_some_and(|card| {
+                    card.edit.as_ref().map(|one| &one.field) == editor.as_ref()
+                        && match (&displayed, &card.topics.review) {
+                            (None, None) => true,
+                            (Some(before), Some(now)) => Rc::ptr_eq(before, now),
+                            _ => false,
+                        }
+                }) {
+                    this.notes_save_edit(window, cx);
+                }
+            }));
             acts.push(self.notes_button(format!("assistant-notes-edit-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| this.notes_end_edit(window, cx)));
         } else if card.edit.is_some() {
             // The open editor owns this revision until Save or Escape.
@@ -1455,6 +1508,7 @@ impl Workspace {
                 if card.project().is_none() || !card.draft.read(cx).text().is_empty() {
                     card.fault = Some(tr!("Save your draft first.").to_string());
                 } else if let Some(words) = card.recovery.take() {
+                    card.recovery_row = None;
                     card.draft.update(cx, |field, cx| field.preset(&words, window, cx));
                     let focus = card.draft.read(cx).focus.clone();
                     window.focus(&focus, cx);
@@ -1519,13 +1573,20 @@ impl Workspace {
     fn notes_history_view(&self, card: &Card, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let moment = now();
-        if card.history.is_empty() {
-            return vec![Self::notes_line(tr!("Nothing has run in the background yet").to_string(), theme.text_dim)];
+        let mut out = Vec::new();
+        if card.places.len() > 1 {
+            let chips: Vec<_> = card.places.iter().enumerate().map(|(at, place)| self.notes_place_chip(card, at, place.chip(), cx)).collect();
+            out.push(div().flex().flex_wrap().gap(px(design::XS)).children(chips).into_any_element());
+        }
+        if card.history.rows.is_empty() {
+            out.push(Self::notes_line(tr!("Nothing has run in the background yet").to_string(), theme.text_dim));
+            return out;
         }
         let zone = &card.history_zone;
-        let mut out = vec![Self::notes_line(tr!("A look that finds nothing new asks no model and costs nothing. Spend is only what the agent reported").to_string(), theme.text_dim)];
+        out.push(Self::notes_line(tr!("A look that finds nothing new asks no model and costs nothing. Spend is only what the agent reported").to_string(), theme.text_dim));
         let rows: Vec<gpui_kit::AnyElement> = card
             .history
+            .rows
             .iter()
             .take(MOST_HISTORY)
             .enumerate()
@@ -1567,29 +1628,7 @@ impl Workspace {
                     lines.push(Self::notes_line(tr_n!(row.repeats, "Came {n} more time and was left alone", "Came {n} more times and was left alone"), theme.text_faint));
                 }
                 lines.push(Self::notes_line(spend_words(row.spend), theme.text_faint));
-                // The way back to the Thread of the work, only where it is one of this assistant's, on this Computer.
-                if let Way::Open { message, .. } = way_of(&card.base, &card.id, row.source.as_ref(), "") {
-                    let owner = card.id.clone();
-                    if row.source.as_ref().is_some_and(|source| source.task.is_some()) {
-                        let assistant = owner.clone();
-                        let selected = row.clone();
-                        lines.push(self.notes_button(
-                            format!("assistant-notes-history-source-{at}"),
-                            tr!("Source Thread").to_string(),
-                            widgets::Kind::Quiet,
-                            cx,
-                            move |this, window, cx| this.history_result(&assistant, &selected, true, window, cx),
-                        ));
-                    }
-                    let seen = row.clone();
-                    lines.push(self.notes_button(
-                        format!("assistant-notes-history-thread-{at}"),
-                        message.map_or_else(|| tr!("Open its Thread").to_string(), |number| tr_f!("Open message {n}", n = number)),
-                        widgets::Kind::Quiet,
-                        cx,
-                        move |this, window, cx| this.history_result(&owner, &seen, false, window, cx),
-                    ));
-                }
+                lines.extend(self.history_threads(card, row, at, cx));
                 lines.extend(self.history_rule(card, row, at, cx));
                 let boxed = div()
                     .id(SharedString::from(format!("assistant-notes-history-{at}")))
@@ -1682,6 +1721,7 @@ impl Workspace {
             .gap(px(controls::MD))
             .overflow_y_scroll()
             .max_h(px((room - 2.0 * anatomy::SHEET_PAD - 250.0).max(96.0)))
+            .when(card.view == View::History, |body| body.track_scroll(&card.history_scroll))
             .children(body);
         let scroll = probe::named(scroll, || "assistant-notes-body".to_string());
         let pinned = if card.view == View::Decisions && card.edit.is_none() && card.clearing.is_none() {

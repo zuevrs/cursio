@@ -3,6 +3,10 @@
 //! (`remark_picture.rs`, made a PNG while the person writes). Return keeps them beside the words, off the window's thread, and the sheet gives way to a line at the foot that says
 //! what came of it; Escape keeps nothing. A second press while the sheet is up or the keep is being written does nothing, and the keyboard goes back to where it was.
 
+// Live guidance belongs to the attended panel. It never opens the trial
+// remark sheet or gathers a picture for it.
+pub(crate) mod guide;
+
 use super::*;
 use crate::remark_picture;
 use crate::remark_ui::{RemarkEvent, RemarkView};

@@ -204,6 +204,23 @@ impl ChatView {
                 let warning = screen_ask::over_warns(&ended.why);
                 let sign = if warning { Sign::Warn } else { Sign::Info };
                 let mut ways = vec![dismiss];
+                // The call owns the field while it is open. Reopen its picker without
+                // dismissing the reason or lending the previous window again.
+                if self.local && self.screen_call().is_some() && self.attended_agent(cx).is_some()
+                    && let Some(agent) = self.share_agent(cx)
+                    && share::with(|ui| ui.can_reselect(&owner, &agent))
+                {
+                    let picker = self.screen_picker(agent, cx);
+                    ways.push(Way::new("chat-screen-reselect", tr!("Show a window"), cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        let owner = this.share_owner(cx);
+                        let (available, generation) = share::with(|ui| (ui.can_reselect(&owner, &picker.agent), ui.control_stamp().0));
+                        if available && this.attended_agent(cx).is_some()
+                            && picker.current(this.share_agent(cx).as_deref(), this.share_generation(cx), this.screen_call(), generation)
+                        {
+                            this.call_screen_open(picker.agent.clone(), super::screen_share::Stand::Free, event.position(), window, cx);
+                        }
+                    })));
+                }
                 if cfg!(target_os = "macos") && matches!(ended.why, share::EndWhy::Refused(_) | share::EndWhy::Lost(_)) {
                     ways.push(Way::new("chat-screen-recover", tr!("Open macOS permissions"), cx.listener(|_, _: &ClickEvent, _, cx| {
                         cx.emit(ChatEvent::OpenPermissions);

@@ -45,12 +45,25 @@ pub(super) fn missing_location(index: usize) -> Vec<Row> {
 }
 
 pub(super) fn unavailable(retry: Page) -> Vec<Row> {
-    vec![
+    let mut out = vec![
         note(tr!("This file or folder is no longer available."), "missing"),
-        button(tr!("Retry"), "retry", retry),
-        button(tr!("Files"), "folder", Page::Browse(Folder::default())),
-        button(tr!("Switch folder…"), "locations", Page::Locations),
-    ]
+        button(tr!("Retry"), "retry", retry.clone()),
+    ];
+    // Keep an exact retry even when several levels disappeared. Back
+    // walks up within this scope or returns to the same sealed result.
+    let back = match retry.origin() {
+        Page::File(folder, ..) => Some(Page::Browse(folder.clone())),
+        Page::Browse(folder) | Page::Filter(folder) => folder.relative.parent().map(|parent| {
+            Page::Browse(Folder { relative: parent.to_owned(), ..Folder::default() })
+        }),
+        Page::Result(offset, id, key, Some(_), _) => Some(Page::Result(*offset, id.clone(), key.clone(), None, 0)),
+        Page::Result(offset, ..) => Some(Page::Changes(*offset)),
+        _ => None,
+    };
+    if let Some(page) = back { out.push(button(tr!("Back"), "back", page)); }
+    out.push(button(tr!("Files"), "folder", Page::Browse(Folder::default())));
+    out.push(button(tr!("Switch folder…"), "locations", Page::Locations));
+    out
 }
 
 fn title(folder: &Path) -> String {
@@ -130,6 +143,7 @@ pub(super) fn changes(tasks: &[&Operation], offset: usize) -> Vec<Row> {
 
 pub(super) fn results(root: &Path, names: &[String], offset: usize, start: usize, result: impl Fn(Option<String>, usize) -> Page) -> Vec<Row> {
     let mut out = vec![button(tr!("Back"), "back", Page::Changes(offset))];
+    out.push(button(tr!("Refresh"), "refresh", result(None, start)));
     for (index, file) in names.iter().skip(start).take(PAGE).enumerate() {
         let key = format!("result-{}", start + index);
         if path::resolve(root, file).is_some() {
@@ -140,6 +154,29 @@ pub(super) fn results(root: &Path, names: &[String], offset: usize, start: usize
     }
     pages(&mut out, start, names.len(), |at| result(None, at));
     out
+}
+
+// A source line can span several menu rows. Pagination uses displayed
+// rows, while chat links count source lines from one.
+fn wrapped(words: &str, limit: Option<usize>) -> Option<Vec<&str>> {
+    let mut lines = Vec::new();
+    for line in words.lines().take(limit.unwrap_or(usize::MAX)) {
+        let mut rest = line;
+        while rest.len() > 56 {
+            let chunk = crate::graphemes::head(rest, 56);
+            if chunk.is_empty() { return None }
+            if chunk.len() == rest.len() { break }
+            lines.push(chunk);
+            rest = &rest[chunk.len()..];
+        }
+        lines.push(rest);
+    }
+    Some(lines)
+}
+
+pub(super) fn linked_offset(content: &Preview, line: Option<usize>, start: usize) -> usize {
+    let (Preview::Text(words), Some(line)) = (content, line) else { return start };
+    wrapped(words, Some(line.saturating_sub(1))).map_or(0, |before| before.len() / PAGE * PAGE)
 }
 
 pub(super) fn preview(name: &str, content: Preview, start: usize, back: Page, page: impl Fn(usize) -> Page) -> Vec<Row> {
@@ -153,21 +190,10 @@ pub(super) fn preview(name: &str, content: Preview, start: usize, back: Page, pa
         Preview::Binary => out.push(note(tr!("Text preview is unavailable for this file."), "binary")),
         Preview::Text(words) if words.is_empty() => out.push(note(tr!("Empty file"), "empty")),
         Preview::Text(words) => {
-            let mut lines = Vec::new();
-            for line in words.lines() {
-                let mut rest = line;
-                while rest.len() > 56 {
-                    let chunk = crate::graphemes::head(rest, 56);
-                    if chunk.is_empty() {
-                        out.push(note(tr!("Text preview is unavailable for this file."), "binary"));
-                        return out;
-                    }
-                    if chunk.len() == rest.len() { break }
-                    lines.push(chunk);
-                    rest = &rest[chunk.len()..];
-                }
-                lines.push(rest);
-            }
+            let Some(lines) = wrapped(&words, None) else {
+                out.push(note(tr!("Text preview is unavailable for this file."), "binary"));
+                return out;
+            };
             let at = start.min(lines.len().saturating_sub(1) / PAGE * PAGE);
             pages(&mut out, at, lines.len(), page);
             for (index, line) in lines.into_iter().skip(at).take(PAGE).enumerate() {
@@ -184,6 +210,27 @@ mod tests {
 
     fn pick(rows: Vec<Row>, key: &str) -> Page {
         rows.into_iter().find(|row| row.1 == key).unwrap().2.unwrap()
+    }
+
+    #[test]
+    fn missing_link_keeps_retry_and_walks_back_inside_the_same_folder() {
+        let folder = Folder { relative: PathBuf::from("drafts").join("local"), ..Folder::default() };
+        let page = Page::Linked(Box::new(Page::File(folder.clone(), "entry".into(), 0)), 9);
+        let Page::Linked(file, 9) = pick(unavailable(page.clone()), "retry") else { panic!() };
+        assert!(matches!(*file, Page::File(held, name, 0) if held.relative == folder.relative && name == "entry"));
+        let back = pick(unavailable(page), "back");
+        assert!(matches!(&back, Page::Browse(held) if held.relative == folder.relative));
+        let up = pick(unavailable(back), "back");
+        assert!(matches!(up, Page::Browse(held) if held.relative == folder.relative.parent().unwrap()));
+    }
+
+    #[test]
+    fn links_count_source_lines_before_paging_wrapped_rows() {
+        let words = format!("{}\n{}target", "x".repeat(90), "a\n".repeat(PAGE - 2));
+        let content = Preview::Text(words);
+        assert_eq!(linked_offset(&content, Some(PAGE), 0), PAGE);
+        assert_eq!(linked_offset(&content, Some(1), PAGE), 0);
+        assert_eq!(linked_offset(&content, None, PAGE), PAGE);
     }
 
     #[test]
@@ -289,6 +336,7 @@ mod tests {
             if name.is_some() { Page::Changes(at) } else { Page::Retry }
         });
         for _ in 0..2 {
+            assert!(matches!(pick(show(), "refresh"), Page::Retry));
             std::fs::write(base.join("memo"), "saved").unwrap();
             assert!(matches!(pick(show(), &format!("result-{PAGE}")), Page::Changes(PAGE)));
             assert!(show().iter().any(|row| row.1 == format!("result-{}", PAGE + 1) && row.2.is_none()));

@@ -51,7 +51,6 @@ pub(crate) mod why {
     pub(crate) const STOP: Why = Why::yes("stop", "stop, and take the lease back");
     pub(crate) const LOOK_FIRST: Why = Why::yes("look_first", "look at the window first: the tree, before anything is pointed at");
     pub(crate) const SHOW_ERROR: Why = Why::yes("show_error", "point at the error: looking only, with no input");
-    pub(crate) const NO_ERROR_SEEN: Why = Why::yes("no_error_seen", "no error is to be seen in the window, so the words are the agent's");
     pub(crate) const TALKING_OVER: Why = Why::yes("talking_over", "the person is speaking over the agent at work: the window is held back until they say to go on");
     pub(crate) const RESUME: Why = Why::yes("resume", "the person says to go on: the window is looked at again first");
     pub(crate) const NOT_HELD: Why = Why::yes("not_held", "nothing is held back, so the words are the agent's");
@@ -188,6 +187,17 @@ fn lent(ctx: &Context, nothing: Why) -> Result<&Lease, Decision> {
     }
 }
 
+/// Some recognizers deliver only a final. Hold outstanding input before
+/// resolving a new target, even when the target needs clarification. Never
+/// retry that utterance against the frame after the hold.
+fn for_pointing<'a>(ctx: &'a Context, said: &Said, nothing: Why) -> Result<&'a Lease, Decision> {
+    let lease = lent(ctx, nothing)?;
+    if ctx.state() == State::Acting && ctx.working == Some(true) && (ctx.pending.is_some() || current(ctx, lease).is_some()) {
+        return Err(Decision::Ask(Ask::of(why::PAUSE, request(ctx, lease, Op::Pause), said)));
+    }
+    Ok(lease)
+}
+
 /// The last look, when it is the one the lease holds: the frame that a pointing has to carry.
 fn current<'a>(ctx: &'a Context, lease: &Lease) -> Option<&'a Seen> {
     ctx.seen.as_ref().filter(|seen| lease.frame.as_deref() == Some(seen.frame.as_str()))
@@ -239,12 +249,12 @@ fn resume(ctx: &Context, said: &Said) -> Decision {
 /// frame the lease holds), and it is the element's `ref` that is pointed at, so no word of the window and no place on the screen is ever sent. A display is looked at and not
 /// pointed at, and a lease that is held back waits for the person.
 fn show_error(ctx: &Context, said: &Said) -> Decision {
-    let lease = match lent(ctx, why::NOT_SHARED) {
+    let lease = match for_pointing(ctx, said, why::NOT_SHARED) {
         Ok(lease) => lease,
         Err(decision) => return decision,
     };
     let Some(seen) = current(ctx, lease) else { return look_first(ctx, lease, said) };
-    let Some(found) = find::error_in(&seen.tree) else { return Decision::Pass(why::NO_ERROR_SEEN) };
+    let Some(found) = find::error_in(&seen.tree) else { return Decision::Refuse(MISSING) };
     let mut show = request(ctx, lease, Op::Show);
     show.insert("frame".into(), json!(seen.frame));
     show.insert("selector".into(), json!({ "ref": found.reference }));
@@ -313,7 +323,7 @@ fn follow_up(ctx: &Context, said: &Said) -> Decision {
     let Some(lease) = &ctx.lease else { return Decision::Pass(why::NOT_FOR_THE_SCREEN) };
     let phrase = grammar::words(&said.text).join(" ");
     let Some(choice) = choice::parse(&phrase) else { return Decision::Pass(why::NOT_FOR_THE_SCREEN) };
-    if let Err(decision) = lent(ctx, why::NOT_SHARED) {
+    if let Err(decision) = for_pointing(ctx, said, why::NOT_SHARED) {
         return decision;
     }
     let (frame, selector) = match choice {

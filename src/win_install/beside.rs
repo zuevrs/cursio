@@ -10,12 +10,15 @@
 //! Nothing here ends a window or a session server, and nothing writes to the folder of a build that runs: the launcher and the small program at the root of the install are never
 //! written by an update from a window (they are not in what `put_beside` opens), so a release that has to change them says to run the setup again.
 
+pub(super) mod recovery;
+
 use super::says::{self, Language, Said};
 use super::{Applied, CURRENT, EXE, Install, PREVIOUS, STUB, Writer, version_that_runs, way_back_text};
 use crate::io_words;
 use crate::update_check::lineage::Origin;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 /// The install that the program at `exe` belongs to, when it is one that can take a build beside it: `exe` is `<root>\<build>\cursio.exe`, and the small program and the pointer stand in
 /// `<root>`. A program that is run from a build folder (`target\release`) or from anywhere else has none, and its window says nothing of updating itself.
@@ -34,6 +37,7 @@ impl Install {
     // the requested build, but only with this window's build as its way back.
     pub(super) fn check_running(&self, target: &str) -> std::io::Result<()> {
         let Some((source, origin)) = &self.running else { return Ok(()) };
+        recovery::recover(self)?;
         let active = self.current().ok_or(std::io::ErrorKind::NotFound)?;
         let retry = active.eq_ignore_ascii_case(target) && self.previous().is_some_and(|back| back.eq_ignore_ascii_case(source));
         if (active.eq_ignore_ascii_case(source) || retry)
@@ -50,7 +54,10 @@ pub fn this_install() -> Option<Install> {
     if !cfg!(windows) {
         return None;
     }
-    install_around(&std::env::current_exe().ok()?)
+    let install = install_around(&std::env::current_exe().ok()?)?;
+    // A held pointer can be retried by check_running after startup.
+    let _ = recovery::before_open(&install);
+    Some(install)
 }
 
 /// A build that is beside the others and has answered: what the card needs to know before it asks the person.
@@ -121,21 +128,46 @@ pub fn switch(install: &Install, version: &str) -> Result<Applied, String> {
 
 #[cfg(test)]
 pub fn switch_for_restart(install: &Install, version: &str) -> Result<(Pointers, Applied), String> {
-    begin_restart(install, version).map(|(restart, applied)| (restart.before, applied))
+    begin_restart(install, version).map(|(restart, applied)| (restart.before.clone(), applied))
 }
 
 /// Keep the same writer across the background switch, the window's last
-/// check and the result of the launcher. Dropping the handoff releases it.
+/// check and the result of the launcher. A dropped window hands the
+/// selection back while it still owns the writer.
 pub struct Restart {
     install: Install,
     version: String,
     before: Pointers,
+    verified: Option<Origin>,
+    decision: Mutex<Decision>,
+    receipt: Option<Vec<u8>>,
     _writer: Writer,
+}
+
+#[derive(PartialEq, Eq)]
+enum Decision {
+    Waiting,
+    Refused,
+    Finished,
 }
 
 impl Restart {
     pub fn give_back(&self) -> Result<(), String> {
-        restore(&self.install, &self.before, &self.version)
+        let mut decision = self.decision.lock().unwrap_or_else(|error| error.into_inner());
+        if *decision == Decision::Finished {
+            return Ok(());
+        }
+        // Refusal is final even when the pointer replacement has to wait.
+        *decision = Decision::Refused;
+        if self.receipt.as_deref().is_some_and(|record| !recovery::owns(&self.install, record)) {
+            return Err(io_words::why(&std::io::ErrorKind::InvalidData.into()));
+        }
+        restore(&self.install, &self.before, &self.version)?;
+        *decision = Decision::Finished;
+        if let Some(record) = &self.receipt {
+            recovery::finish(&self.install, record).map_err(|error| io_words::why(&error))?;
+        }
+        Ok(())
     }
 
     /// The stub exits after spawning the selected program. Keep the writer
@@ -144,14 +176,42 @@ impl Restart {
         self.launch_with(Command::status)
     }
 
-    pub(super) fn launch_with(self, run: impl FnOnce(&mut Command) -> std::io::Result<std::process::ExitStatus>) -> Result<(), String> {
-        start_with(&self.install, run).map_err(|reason| self.failed_restart(reason))
+    pub(super) fn launch_with(mut self, run: impl FnOnce(&mut Command) -> std::io::Result<std::process::ExitStatus>) -> Result<(), String> {
+        let allowed = *self.decision.get_mut().unwrap_or_else(|error| error.into_inner()) == Decision::Waiting;
+        let launch = || {
+            if !allowed
+                || self.receipt.as_deref().is_some_and(|record| !recovery::owns(&self.install, record))
+                || self.install.current().as_deref() != Some(self.version.as_str())
+                || self.verified.as_ref().is_none_or(|origin| {
+                    self.install.local_program(&self.version).is_none_or(|exe| !origin.matches(self.install.root(), &exe))
+                })
+            {
+                return Err(io_words::why(&std::io::ErrorKind::InvalidData.into()));
+            }
+            start_with(&self.install, run)
+        };
+        launch().map_err(|reason| self.failed_restart(reason))?;
+        // Never run cancellation on Drop once the stub has reported success.
+        *self.decision.get_mut().unwrap_or_else(|error| error.into_inner()) = Decision::Finished;
+        if let Some(record) = &self.receipt {
+            let _ = recovery::commit(&self.install, record);
+        }
+        Ok(())
     }
 
     pub fn failed_restart(&self, reason: String) -> String {
         match self.give_back() {
             Ok(()) => reason,
             Err(stuck) => format!("{reason}\n{stuck}"),
+        }
+    }
+}
+
+impl Drop for Restart {
+    fn drop(&mut self) {
+        // A cancelled background task may never return to the window.
+        if self.receipt.is_some() {
+            let _ = self.give_back();
         }
     }
 }
@@ -185,8 +245,29 @@ pub fn begin_checked(install: &Install, version: &str, verified: Option<&Origin>
         return Err(io_words::why(&std::io::Error::from(std::io::ErrorKind::NotFound)));
     }
     let plan = install.plan(version)?;
-    let applied = install.apply_locked(&plan, &writer).map_err(|error| io_words::why(&error))?;
-    Ok((Restart { install: install.clone(), version: version.to_owned(), before, _writer: writer }, applied))
+    let switched = before.ran.as_deref().is_some_and(|ran| !ran.eq_ignore_ascii_case(version));
+    let receipt = if switched && install.running.is_some() {
+        Some(recovery::remember(install, &before, version).map_err(|error| io_words::why(&error))?)
+    } else {
+        None
+    };
+    let applied = install.apply_locked(&plan, &writer).map_err(|error| {
+        // The first write may have survived a failed replacement of current.
+        if receipt.is_some() {
+            let _ = recovery::recover(install);
+        }
+        io_words::why(&error)
+    })?;
+    let restart = Restart {
+        install: install.clone(),
+        version: version.to_owned(),
+        before,
+        verified: verified.cloned(),
+        receipt,
+        decision: Mutex::new(Decision::Waiting),
+        _writer: writer,
+    };
+    Ok((restart, applied))
 }
 
 /// What the two pointers said before `switch`: the bytes that were in them (none where a pointer was not there) and the builds that they read as (`Install::current`, and
@@ -243,21 +324,36 @@ fn restore(install: &Install, was: &Pointers, version: &str) -> Result<(), Strin
     }
     let words = |error: &std::io::Error| tr_f!("the earlier version could not be made current: {why}", why = io_words::why(error));
     let now = checked_pointers(install).map_err(|error| words(&error))?;
-    if now.ran.as_deref() != Some(version) || now.way_back.is_some_and(|name| Some(name) != was.ran) {
+    let (Some(ran), Some(current)) = (was.ran.as_deref(), was.current.as_deref()) else { return Ok(()) };
+    let Some(kept) = way_back_text(ran, was.way_back.as_deref()) else { return Ok(()) };
+    // Only the two-line intermediate belongs to us once current is back.
+    let returned = now.current == was.current && now.previous.as_deref() == Some(kept.as_bytes());
+    if !returned && now.ran.as_deref() != Some(version) {
         return Ok(());
     }
-    let (Some(ran), Some(current)) = (was.ran.as_deref(), was.current.as_deref()) else { return Ok(()) };
+    if !returned && now.way_back != was.ran {
+        return if install.running.is_some() { Err(words(&std::io::ErrorKind::InvalidData.into())) } else { Ok(()) };
+    }
     if install.local_program(ran).is_none() {
         return Err(tr_f!("the new build {version} is not in its folder", version = ran));
     }
-    let Some(kept) = way_back_text(ran, was.way_back.as_deref()) else { return Ok(()) };
-    let write = |name: &str, bytes: &[u8]| crate::atomic_file::write(&install.root().join(name), bytes, crate::atomic_file::Mode::Usual).map_err(|error| words(&error));
-    write(PREVIOUS, kept.as_bytes())?;
-    write(CURRENT, current)?;
-    let _ = match &was.previous {
+    let write = |name: &str, bytes: &[u8]| {
+        crate::atomic_file::write(&install.root().join(name), bytes, crate::atomic_file::Mode::Usual).map_err(|error| words(&error))
+    };
+    if now.previous.as_deref() != Some(kept.as_bytes()) {
+        if install.running.is_some() && now.previous != super::pointer_text(ran).map(String::into_bytes) {
+            return Err(words(&std::io::ErrorKind::InvalidData.into()));
+        }
+        write(PREVIOUS, kept.as_bytes())?;
+    }
+    if !returned {
+        write(CURRENT, current)?;
+    }
+    match &was.previous {
+        Some(bytes) if bytes == kept.as_bytes() => Ok(()),
         Some(bytes) => write(PREVIOUS, bytes),
         None => std::fs::remove_file(install.root().join(PREVIOUS)).map_err(|error| words(&error)),
-    };
+    }?;
     Ok(())
 }
 
@@ -285,6 +381,7 @@ pub fn start_command(install: &Install) -> Command {
 /// Wait only for the launcher, never for the window. A successful CreateProcess
 /// for the launcher can still be followed by a refusal to run the selected build.
 pub fn start(install: &Install) -> Result<(), String> {
+    recovery::before_open(install).map_err(|error| io_words::why(&error))?;
     start_with(install, Command::status)
 }
 
@@ -304,3 +401,5 @@ fn start_with(install: &Install, run: impl FnOnce(&mut Command) -> std::io::Resu
 
 #[cfg(test)]
 mod late_refusal_tests;
+#[cfg(test)]
+mod recovery_tests;

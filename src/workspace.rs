@@ -1672,7 +1672,7 @@ mod assistant_review;
 mod assistant_notes_background;
 // What the first message of a conversation with an assistant tells of who it is and of what its person decided for it (`chat_ui::standing`).
 mod assistant_told;
-mod assistant_proposal;
+pub(crate) mod assistant_proposal;
 #[cfg(all(test, feature = "offscreen"))]
 mod assistant_notes_tests;
 #[cfg(all(test, feature = "offscreen"))]

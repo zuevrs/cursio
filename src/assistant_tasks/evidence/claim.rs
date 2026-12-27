@@ -61,20 +61,20 @@ pub struct Claim {
 /// What is named in a sentence that says checks passed: whole words, and the stems of a Russian word.
 const NOUNS: &[&str] = &[
     "test", "tests", "suite", "suites", "check", "checks", "build", "builds", "lint", "linter", "clippy", "typecheck", "tsc", "compile", "compiles", "ci", "pipeline", "pytest", "jest", "vitest", "cargo", "npm",
-    "clippy", "specs",
+    "specs",
 ];
 const NOUN_STEMS: &[&str] = &["тест", "провер", "сборк", "линт", "компил"];
 
 /// What is said of them when they passed.
-const SUCCESS: &[&str] = &["pass", "passes", "passed", "passing", "green", "succeeds", "succeeded", "success", "successful", "successfully", "clean", "ok", "okay"];
-const SUCCESS_STEMS: &[&str] = &["прош", "проход", "пройден", "зелен", "зелён", "успешн"];
+const SUCCESS: &[&str] = &["pass", "passes", "passed", "passing", "green", "succeeds", "succeeded", "success", "successful", "successfully", "clean", "ok", "okay", "прошёл", "прошел", "прошли", "прошла", "прошло"];
+const SUCCESS_STEMS: &[&str] = &["проходят", "проходит", "пройден", "зелен", "зелён", "успешн"];
 
 /// Words that make a sentence no claim of what happened: it says the opposite, or asks, or looks ahead.
 const NOT_A_CLAIM: &[&str] = &[
     "not", "never", "cannot", "unable", "if", "should", "would", "will", "need", "needs", "please", "once", "until", "when", "whether", "might", "maybe", "hopefully", "before", "после", "не", "если", "нужно", "надо",
     "должен", "должны", "проверь", "убедись", "упал", "упали", "бы",
 ];
-const NOT_A_CLAIM_STEMS: &[&str] = &["провал", "сломан"];
+const NOT_A_CLAIM_STEMS: &[&str] = &["провал", "сломан", "пропущ", "частич", "skip", "partial", "pending"];
 
 /// How an assistant says that checks were not run, after "n't" is read as "not".
 const NOT_RUN: &[&str] = &[
@@ -104,13 +104,20 @@ fn takes_back(words: &[&str]) -> bool {
 /// What a sentence claims, if it claims anything.
 fn claim_of(sentence: &str) -> Option<Said> {
     let lowered = sentence.to_lowercase().replace("n't", " not").replace("n’t", " not");
-    if NOT_RUN.iter().any(|phrase| lowered.contains(phrase)) {
-        return Some(Said::NotRun);
-    }
     if lowered.contains('?') {
         return None;
     }
     let words = words_of(&lowered);
+    if NOT_RUN.iter().any(|phrase| {
+        let phrase = words_of(phrase);
+        let Some((&last, prefix)) = phrase.split_last() else { return false };
+        words.windows(phrase.len()).any(|part| {
+            let word = part[prefix.len()];
+            part.starts_with(prefix) && (word == last || !last.is_ascii() && word.starts_with(last))
+        })
+    }) {
+        return Some(Said::NotRun);
+    }
     let says_pass = words.iter().any(|word| is_a(word, SUCCESS, SUCCESS_STEMS)) || lowered.contains("no failures") || lowered.contains("no errors") || lowered.contains("all good");
     (words.iter().any(|word| is_a(word, NOUNS, NOUN_STEMS)) && says_pass && !takes_back(&words)).then_some(Said::Passed)
 }
@@ -148,15 +155,31 @@ fn names(checks: &[&Check]) -> Vec<String> {
     checks.iter().take(MOST_BY).map(|check| check.seen.name.clone()).collect()
 }
 
+// A clean lint or compile alone cannot verify a claim about running tests.
+// Keep opaque service names eligible: their workflow may be the suite.
+fn unrelated_to_tests(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let words = words_of(&lower);
+    let other = words.windows(2).any(|pair| matches!(pair, ["cargo" | "deno", "check"]))
+        || words.iter().any(|word| matches!(*word, "build" | "compile" | "lint" | "clippy" | "typecheck" | "tsc" | "fmt" | "eslint" | "ruff" | "mypy"));
+    other && !words.iter().any(|word| matches!(*word, "test" | "tests" | "unit" | "pytest" | "jest" | "vitest" | "integration" | "suite"))
+}
+
 /// What the checks make of a claim that checks passed. Only a check that counts speaks: one that a later check of its name replaced, or that is older than the files, does not.
 pub fn judge(statement: &Statement, checks: &[Check]) -> Verdict {
     if statement.said == Said::NotRun {
         return Verdict::Noted;
     }
-    let counting: Vec<&Check> = checks.iter().filter(|check| check.currency == Currency::Current).collect();
+    let lowered = statement.text.to_lowercase();
+    let tests = words_of(&lowered).iter().any(|word| matches!(*word, "test" | "tests" | "pytest" | "vitest" | "jest") || word.starts_with("тест"));
+    let counting: Vec<&Check> = checks.iter().filter(|check| {
+        check.currency == Currency::Current && !(tests && unrelated_to_tests(&check.seen.name))
+    }).collect();
     let passed: Vec<&Check> = counting.iter().copied().filter(|check| check.outcome == Outcome::Passed).collect();
     let failed: Vec<&Check> = counting.iter().copied().filter(|check| check.outcome == Outcome::Failed).collect();
-    let others = counting.len() - passed.len() - failed.len();
+    // A rerun replaces its predecessor. A different check from the old
+    // snapshot still leaves part of an aggregate claim unverified.
+    let others = counting.len() - passed.len() - failed.len() + tally(checks).stale;
     if !failed.is_empty() {
         return Verdict::Contradicted { by: names(&failed) };
     }

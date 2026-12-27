@@ -270,21 +270,23 @@ fn a_conversation_that_begins_silences_a_reading_by_the_voice_of_windows_and_non
     .unwrap();
     beat(cx);
     cx.update_window(handle, |_, window, cx| {
-        assert!(!view.read(cx).is_reading_aloud(), "and the reading is over, not waiting for the call to end");
+        // A call now keeps the place, with Stop available throughout.
+        assert!(view.read(cx).is_reading_aloud());
+        let controls = drawn(window, cx);
+        assert!(controls.iter().any(|id| id == "chat-reading-stop"));
+        assert!(!controls.iter().any(|id| id == "chat-reading-continue"));
         window.render_frame(cx);
         let first = answers(&view, cx)[0];
         read_from(&view, first, "tests were run again", window, cx);
         assert_eq!(engine.said(), [SECOND], "nothing was said over the conversation");
         assert!(view.read(cx).read_aloud_words().is_some(), "the person is told why");
+        assert!(view.read(cx).is_reading_aloud());
         floor::call_ends();
     })
     .unwrap();
-    // The word goes, and a reading begins again once the conversation is over.
-    crate::widgets::advance_clock(Duration::from_secs(10));
     beat(cx);
     cx.update_window(handle, |_, window, cx| {
-        let first = answers(&view, cx)[0];
-        read_from(&view, first, "tests were run again", window, cx);
+        click_named(window, cx, "chat-reading-continue");
         assert_eq!(engine.said(), [SECOND, SECOND]);
         assert!(view.read(cx).is_reading_aloud());
         nothing_else_was_touched(&view, sent_before, cx);

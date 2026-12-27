@@ -9,6 +9,29 @@ use std::time::{Duration, Instant};
 const RATE: u32 = 24_000;
 const BLOCK: usize = 12_288;
 const LIMIT: usize = 256;
+const GRACE: Duration = Duration::from_secs(2);
+
+// Producers can continue scheduling buffers on a route whose clock has
+// stopped. A later enqueue is never evidence of playback progress.
+#[derive(Default)]
+struct Progress(Cell<Option<(Option<f64>, Instant)>>);
+
+impl Progress {
+    fn expired(&self, sample: Option<f64>, now: Instant) -> bool {
+        if let Some((last, since)) = self.0.get() {
+            if sample.is_none() || sample <= last { return now.duration_since(since) >= GRACE }
+        }
+        self.0.set(Some((sample, now)));
+        false
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QueueState {
+    Quiet,
+    Pending,
+    Lost,
+}
 
 pub(super) struct Output {
     rate: u32,
@@ -19,7 +42,8 @@ pub(super) struct Output {
     spans: Vec<(f64, f64)>,
     end_sample: Option<f64>,
     expected: Option<Instant>,
-    stalled: Cell<bool>,
+    progress: Progress,
+    state: Cell<QueueState>,
 }
 
 impl Output {
@@ -42,7 +66,8 @@ impl Output {
             return None;
         }
         let free = (0..LIMIT).map(|_| AtomicBool::new(true)).collect();
-        Some(Self { rate, queue, buffers: Vec::new(), free, low: None, spans: Vec::new(), end_sample: None, expected: None, stalled: Cell::new(false) })
+        Some(Self { rate, queue, buffers: Vec::new(), free, low: None, spans: Vec::new(), end_sample: None, expected: None,
+            progress: Progress::default(), state: Cell::new(QueueState::Quiet) })
     }
 
     fn take(&mut self) -> Option<*mut Buffer> {
@@ -64,6 +89,7 @@ impl Output {
 
     /// The caller drops this reply on any failure, including when a producer outruns the pool.
     pub(super) fn push(&mut self, pcm: &[u8]) -> bool {
+        if self.state.get() == QueueState::Lost { return false }
         let mut low = self.low.take();
         let ok = frames(&mut low, pcm, |first, rest| {
             let Some(buffer) = self.take() else { return false };
@@ -91,6 +117,7 @@ impl Output {
                 self.spans.push((end - samples, end));
             }
             let now = Instant::now();
+            self.state.set(QueueState::Pending);
             self.expected = Some(self.expected.unwrap_or(now).max(now) + Duration::from_secs_f64(samples / self.rate as f64));
             true
         });
@@ -111,21 +138,34 @@ impl Output {
         (frames * 1000. / self.rate as f64) as usize
     }
 
+    // Poll even while the producer is open. An empty queue between
+    // packets or the first half of a split frame has no outstanding work.
+    pub(super) fn stalled(&self) -> bool {
+        self.busy();
+        self.state.get() == QueueState::Lost
+    }
+
     pub(super) fn busy(&self) -> bool {
+        if self.state.get() != QueueState::Pending { return false }
         let Some(expected) = self.expected else { return false };
         let returned = self.free[..self.buffers.len()].iter().all(|f| f.load(Ordering::Acquire));
-        let position = self.end_sample.filter(|_| returned).and_then(|end| {
-            let mut stamp = Stamp::default();
-            let mut discontinuity = 0;
-            // SAFETY: the queue is live and both output pointers refer to writable storage.
-            let status = unsafe { AudioQueueGetCurrentTime(self.queue, null(), &mut stamp, &mut discontinuity) };
-            if status != 0 || discontinuity != 0 { return None }
-            stamp.sample().map(|sample| sample >= end)
-        });
-        match drain(returned, position, Instant::now() >= expected + Duration::from_secs(2)) {
+        let mut stamp = Stamp::default();
+        let mut discontinuity = 0;
+        // SAFETY: the queue is live and both output pointers refer to writable storage.
+        let status = unsafe { AudioQueueGetCurrentTime(self.queue, null(), &mut stamp, &mut discontinuity) };
+        if discontinuity != 0 {
+            self.state.set(QueueState::Lost);
+            return false
+        }
+        let sample = (status == 0).then(|| stamp.sample()).flatten();
+        let position = sample.zip(self.end_sample).map(|(now, end)| now >= end);
+        let now = Instant::now();
+        let expired = now >= expected + GRACE || self.progress.expired(sample, now);
+        match drain(returned, position, expired) {
             None => true,
             Some(delivered) => {
-                self.stalled.set(!delivered);
+                self.progress.0.set(None);
+                self.state.set(if delivered { QueueState::Quiet } else { QueueState::Lost });
                 false
             }
         }
@@ -133,7 +173,7 @@ impl Output {
 
     /// Check only once the producer has ended and the queue is quiet.
     pub(super) fn failed(&self) -> bool {
-        self.stalled.get() || self.low.is_some() || self.expected.is_none()
+        self.state.get() == QueueState::Lost || self.low.is_some() || self.expected.is_none()
     }
 }
 

@@ -14,22 +14,33 @@ const MOST_LINES: usize = MOST_TREE_ELEMENTS + 8;
 /// The most digits of an element's number.
 const MOST_DIGITS: usize = 6;
 
+/// The native snapshot numbers its entries from one. Keep the spelling used by
+/// the selector as well, so two different handles cannot select the same node.
+pub(super) fn handle(number: &str) -> Option<usize> {
+    if number.len() > MOST_DIGITS || !matches!(number.as_bytes().first(), Some(b'1'..=b'9')) {
+        return None;
+    }
+    number.parse().ok().filter(|index| *index <= MOST_TREE_ELEMENTS)
+}
+
 /// The elements of the outline as one tree. With more than one element at the top, they are the children of a window that has the title it was given; with none,
 /// there is no tree.
 pub fn parse(text: &str, title: &str) -> Option<Value> {
     let mut flat: Vec<(usize, Map<String, Value>)> = Vec::new();
     let mut left_out = 0usize;
+    let mut handles = std::collections::HashSet::new();
     for line in text.lines().take(MOST_LINES) {
         if let Some(count) = left_out_by(line) {
-            left_out += count;
-        } else if let Some(entry) = element_of(line) {
-            if flat.len() < MOST_TREE_ELEMENTS {
-                flat.push(entry);
-            } else {
-                left_out += 1;
+            left_out = left_out.saturating_add(count);
+        } else if let Some((index, level, element)) = element_of(line) {
+            // Neither label can safely identify a repeated handle. A new
+            // preview starts with a new set, even after a broken reply.
+            if !handles.insert(index) {
+                return None;
             }
+            flat.push((level, element));
         } else if !line.trim().is_empty() && line.trim() != "no elements" {
-            left_out += 1;
+            left_out = left_out.saturating_add(1);
         }
     }
     if flat.is_empty() {
@@ -51,13 +62,11 @@ fn left_out_by(line: &str) -> Option<usize> {
 }
 
 /// One element line: its level (from the indent) and the element.
-fn element_of(line: &str) -> Option<(usize, Map<String, Value>)> {
+fn element_of(line: &str) -> Option<(usize, usize, Map<String, Value>)> {
     let body = line.trim_start_matches(' ');
     let level = (line.len() - body.len()) / 2;
     let (number, rest) = body.strip_prefix('[')?.split_once(']')?;
-    if number.is_empty() || number.len() > MOST_DIGITS || !number.bytes().all(|digit| digit.is_ascii_digit()) {
-        return None;
-    }
+    let index = handle(number)?;
     let rest = rest.strip_prefix(' ')?;
     let (role, mut rest) = rest.split_once(' ').unwrap_or((rest, ""));
     if role.is_empty() {
@@ -95,7 +104,7 @@ fn element_of(line: &str) -> Option<(usize, Map<String, Value>)> {
             _ => break,
         }
     }
-    Some((level, node))
+    Some((index, level, node))
 }
 
 /// Text up to the closing quote, where a quote inside it is written `\"`, and what comes after. Text that never closes (a label that ends in a backslash does that,

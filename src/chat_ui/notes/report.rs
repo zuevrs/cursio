@@ -80,6 +80,29 @@ pub(in crate::chat_ui) fn row(ix: usize, pane: u32, name: &str, state: AgentStat
     }
     // What the window made of the task that the helper did stands under the words: the files, the checks that were seen to end and where the result no longer stands (`evidence.rs`).
     let evidence = view.read_with(cx, |this, cx| this.evidence_block(ix, pane, said, state, theme, view, cx)).ok().flatten();
+    let reply = view.read_with(cx, |this, cx| {
+        let source = this.follow_source(ix, cx)?;
+        source.report.as_ref()?;
+        let probe = format!("chat-report-follow-{ix}");
+        let handle = this.stop_handle(&probe, cx);
+        let on = view.clone();
+        let button = div()
+            .id(("report-follow", ix))
+            .flex_none()
+            .cursor_pointer()
+            .text_size(px(THREAD_META))
+            .text_color(ink)
+            .hover(move |style| style.text_color(theme.text))
+            .child(tr!("Follow up"))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                on.update(cx, |_, cx| cx.emit(ChatEvent::FollowItem(source.clone()))).ok();
+            });
+        let name = probe.clone();
+        Some(named(crate::controls::key_stop(button, &handle, probe, &theme), move || name.clone()))
+    }).ok().flatten();
+    if reply.is_none() {
+        forget_named(&format!("chat-report-follow-{ix}"));
+    }
     div()
         .w_full()
         .relative()
@@ -89,6 +112,7 @@ pub(in crate::chat_ui) fn row(ix: usize, pane: u32, name: &str, state: AgentStat
         .child(width_mark(&seen, view))
         .child(named(mark_of(name, kin.as_ref().and_then(|kin| kin.mark.clone()), theme), move || format!("chat-report-mark-{ix}")))
         .child(div().flex_1().min_w_0().flex().flex_col().child(line).children(evidence))
+        .children(reply)
         .children(chevron)
         .into_any_element()
 }

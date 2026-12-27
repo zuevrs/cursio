@@ -150,3 +150,24 @@ fn a_file_too_large_to_read_is_told_by_its_size_and_the_look_goes_on() {
     write(&root, "src/a.rs", "fn a() { 2 }");
     assert_ne!(seen(&root, GLOB).unwrap().fingerprint, looked.fingerprint, "the small file is still told by what is in it");
 }
+
+#[test]
+fn replacing_a_watched_file_with_its_old_timestamp_is_compared_by_content() {
+    let root = project("preserve-time");
+    let path = root.join("src/nested/module.rs");
+    write(&root, "src/nested/module.rs", "abcd");
+    let at = path.metadata().unwrap().modified().unwrap();
+    let mut cache = Cache::default();
+    let mut scan = || Disk.look(&root, GLOB, &mut cache).unwrap();
+    let original = scan();
+    assert_eq!(original.files, 1);
+    for text in ["abcd", "axcd", "abcd"] {
+        let next = root.join("replacement");
+        std::fs::write(&next, text).unwrap();
+        std::fs::File::options().write(true).open(&next).unwrap().set_modified(at).unwrap();
+        crate::os_fs::rename_over(next, &path).unwrap();
+        let now = scan();
+        assert_eq!(now == original, text == "abcd");
+        assert_eq!(now, seen(&root, GLOB).unwrap());
+    }
+}

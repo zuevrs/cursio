@@ -485,3 +485,40 @@ fn an_abandoned_receipt_allows_a_fresh_attempt_without_crediting_the_sibling() {
     assert_eq!(who(&world.app), "new");
     assert_eq!(who(&world.replaced.previous), "old");
 }
+
+#[test]
+fn only_the_entry_point_can_confirm_and_a_previous_helper_can_finish_its_update() {
+    let world = world("mac-start-entry-point");
+    let pending = pending_file(&world.root);
+    let contents = world.app.join("Contents");
+    let main = contents.join("MacOS/cursio");
+    let tool = contents.join("MacOS/other");
+    std::fs::hard_link(&main, &tool).unwrap();
+    let marker = super::relaunch::receipt(&world.app, VERSION).unwrap();
+    std::fs::write(&pending, &marker).unwrap();
+    let confirm = |path: &Path| super::relaunch::acknowledge(&world.root, VERSION, || super::running::launch_bundle(path));
+    assert!(!confirm(&tool));
+    let info = contents.join("Info.plist");
+    std::fs::rename(&info, world.base.join("saved.plist")).unwrap();
+    std::fs::copy(world.base.join("saved.plist"), &info).unwrap();
+    assert!(!confirm(&main));
+    assert_eq!(std::fs::read_to_string(&pending).unwrap(), marker);
+
+    // Recreate the previous release's wire format independently of the reader.
+    use std::os::unix::fs::MetadataExt as _;
+    let meta = main.metadata().unwrap();
+    let executable = format!("{}:{}:{}:{}", meta.dev(), meta.ino(), meta.len(), meta.mtime());
+    let receipt = super::relaunch::receipt(&world.app, VERSION).unwrap();
+    let mut fields: Vec<_> = receipt.trim_end().split('\t').collect();
+    fields[3] = &executable;
+    std::fs::write(&pending, format!("{}\n", fields.join("\t"))).unwrap();
+    assert!(!confirm(&tool));
+    let detached = world.base.join("program");
+    std::fs::rename(&main, &detached).unwrap();
+    std::os::unix::fs::symlink(&detached, &main).unwrap();
+    assert!(super::running::launch_bundle(&main).is_none());
+    std::fs::remove_file(&main).unwrap();
+    std::fs::rename(detached, &main).unwrap();
+    assert!(confirm(&main));
+    assert!(!pending.exists());
+}

@@ -71,6 +71,7 @@ struct Walk {
     pid: u32,
     walker: IUIAutomationTreeWalker,
     left: usize,
+    until: u64,
     wanted: Option<Vec<i32>>,
     selected: Option<IUIAutomationElement>,
 }
@@ -111,7 +112,7 @@ impl Walk {
     #[allow(non_upper_case_globals)]
     fn visit(&mut self, node: &IUIAutomationElement, depth: usize, root: bool) -> Result<Option<Element>, TreeError> {
         self.left = self.left.checked_sub(1).ok_or(TreeError::Denied)?;
-        if super::HALTS.waiting() {
+        if super::HALTS.waiting() || System.now() >= self.until {
             return Err(TreeError::Denied);
         }
         let Some(native) = self.owned_handle(node, root) else {
@@ -121,6 +122,13 @@ impl Walk {
         unsafe {
             let password = node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool();
             if password {
+                // A hidden focused field must not look like the absence of a
+                // keyboard owner during an action or its confirmation.
+                if self.until != u64::MAX || self.wanted.is_some() {
+                    if node.CurrentHasKeyboardFocus().map_or(true, |v| v.as_bool()) {
+                        return Err(TreeError::Denied);
+                    }
+                }
                 return Ok(None);
             }
             let runtime_id = runtime(node).ok_or(TreeError::Denied)?;
@@ -193,7 +201,7 @@ impl Walk {
 }
 
 /// Keep the apartment alive until the selected proxy and any pattern have been released.
-fn walk(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize, wanted: Option<&[i32]>) -> Result<(Snapshot, Walk), TreeError> {
+fn walk(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize, until: u64, wanted: Option<&[i32]>) -> Result<(Snapshot, Walk), TreeError> {
     let facts = System.window(hwnd).ok_or(TreeError::Gone)?;
     if facts.pid != owner_pid || facts.root != hwnd {
         return Err(TreeError::Gone);
@@ -212,7 +220,7 @@ fn walk(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize, wanted: Option<&
         let root = client.ElementFromHandle(owner).map_err(|_| TreeError::Denied)?;
         let mut walk = Walk {
             owner, pid: facts.pid, walker: client.ControlViewWalker().map_err(|_| TreeError::Denied)?,
-            left: count, wanted: wanted.map(Vec::from), selected: None,
+            left: count, until, wanted: wanted.map(Vec::from), selected: None,
         };
         let root = walk.visit(&root, depth.saturating_sub(1), true)?.ok_or(TreeError::Denied)?;
         super::ops::vouched(&System, &identity, Some(&facts.class), wanted.is_some()).map_err(|_| TreeError::Denied)?;
@@ -222,46 +230,63 @@ fn walk(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize, wanted: Option<&
 
 pub(super) fn read(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize) -> Result<Snapshot, TreeError> {
     let _apartment = apartment()?;
-    walk(hwnd, owner_pid, depth, count, None).map(|(tree, _)| tree)
+    walk(hwnd, owner_pid, depth, count, u64::MAX, None).map(|(tree, _)| tree)
 }
 
-pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, current: impl FnOnce(&Snapshot) -> bool) -> Result<(), DoError> {
+pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, current: impl FnOnce(&Snapshot) -> bool) -> Result<(), DoError> {
     if !matches!(what, Do::Invoke | Do::Focus | Do::SetValue(_)) {
         return Err(DoError::Denied);
     }
     let _apartment = apartment().map_err(|_| DoError::Denied)?;
-    let (snapshot, mut walk) = walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, Some(&target.runtime_id)).map_err(|_| DoError::Changed)?;
+    let (snapshot, mut walk) = walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, until, Some(&target.runtime_id)).map_err(|_| DoError::Changed)?;
+    if !super::outcome::clear_focus(&snapshot) {
+        return Err(DoError::Changed);
+    }
     let node = walk.selected.take().ok_or(DoError::Changed)?;
     let proxy = Proxy(&node);
-    super::receiver::send(&proxy, what, |write| {
-        walk.wanted = None;
-        if !walk.attached(&node, target) {
-            return false;
-        }
-        walk.left = 1;
-        let Ok(Some(item)) = walk.visit(&node, 0, false) else { return false };
-        if !target.still_matches(&item) || (matches!(what, Do::Invoke) && !item.patterns.invoke)
-            || (matches!(what, Do::Focus) && !item.focusable) {
-            return false;
-        }
-        // SAFETY: the retained pattern, element and walker are in this apartment.
-        // Leave only the host's deadline, stop and exposure check after UIA.
-        unsafe {
-            if let Some((value, _)) = write {
-                if item.role != "Edit" || !item.patterns.value || item.patterns.read_only
-                    || value.CurrentIsReadOnly().map_or(true, |v| v.as_bool())
-                    || node.CurrentIsPassword().map_or(true, |v| v.as_bool()) {
-                    return false;
-                }
-                let Ok(before) = value.CurrentValue() else { return false };
-                if before.len() > super::wire::MOST_SET * 2 || item.edit_before.is_none()
-                    || item.edit_before != String::try_from(&before).ok() {
-                    return false;
-                }
+    super::outcome::verified(|| {
+        super::receiver::send(&proxy, what, |write| {
+            walk.wanted = None;
+            if !walk.attached(&node, target) {
+                return false;
             }
-            !node.CurrentIsPassword().map_or(true, |v| v.as_bool()) && walk.owned_handle(&node, target.ancestors.is_empty()) == Some(target.native)
-                && runtime(&node).as_ref() == Some(&target.runtime_id) && current(&snapshot)
-        }
+            walk.left = 1;
+            let Ok(Some(item)) = walk.visit(&node, 0, false) else { return false };
+            if !target.still_matches(&item) || (matches!(what, Do::Invoke) && !item.patterns.invoke)
+                || (matches!(what, Do::Focus) && !item.focusable) {
+                return false;
+            }
+            // SAFETY: the retained pattern, element and walker are in this apartment.
+            // Leave only the host's deadline, stop and exposure check after UIA.
+            unsafe {
+                if let Some((value, _)) = write {
+                    if item.role != "Edit" || !item.patterns.value || item.patterns.read_only
+                        || value.CurrentIsReadOnly().map_or(true, |v| v.as_bool())
+                        || node.CurrentIsPassword().map_or(true, |v| v.as_bool()) {
+                        return false;
+                    }
+                    let Ok(before) = value.CurrentValue() else { return false };
+                    if before.len() > super::wire::MOST_SET * 2 || item.edit_before.is_none()
+                        || item.edit_before != String::try_from(&before).ok() {
+                        return false;
+                    }
+                }
+                !node.CurrentIsPassword().map_or(true, |v| v.as_bool()) && walk.owned_handle(&node, target.ancestors.is_empty()) == Some(target.native)
+                    && runtime(&node).as_ref() == Some(&target.runtime_id)
+                    && node.CurrentHasKeyboardFocus().is_ok_and(|value| value.as_bool() == target.focused)
+                    && current(&snapshot)
+            }
+        })
+    }, || {
+        // Keep the original apartment and the addressed proxy alive. Poll only
+        // observations, never resolve the selector again to send another call.
+        let deadline = until.min(System.now().saturating_add(400));
+        let active = || !super::HALTS.waiting() && System.now() < deadline
+            && System.input_desktop_is_default() && System.foreground() == Some(hwnd);
+        super::outcome::settled(&snapshot, target, what, active, || {
+            self::walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, deadline, None)
+                .ok().map(|(tree, _)| tree)
+        }, || std::thread::sleep(std::time::Duration::from_millis(16)))
     })
 }
 

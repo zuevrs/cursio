@@ -10,9 +10,59 @@ pub(super) struct Block<'a> {
     pub path: &'a str,
     /// The name it had before, for a rename or a copy.
     pub was: Option<&'a str>,
-    /// Where the block begins in the patch, in bytes.
-    pub at: usize,
     pub text: &'a str,
+}
+
+/// Git may C-quote non-ASCII names even with explicit prefixes. Decode
+/// octal UTF-8 only in metadata. Never turn escaped controls into patch syntax.
+pub(super) fn headers(patch: &str) -> std::borrow::Cow<'_, str> {
+    if !patch.contains('\\') {
+        return patch.into();
+    }
+    let mut out = String::with_capacity(patch.len());
+    let mut metadata = false;
+    for line in patch.split_inclusive('\n') {
+        if line.starts_with("diff --git ") {
+            metadata = true;
+        } else if line.starts_with("@@") {
+            metadata = false;
+        }
+        let decoded = metadata.then(|| decode_side(line.trim_end_matches('\n'))).flatten();
+        if let Some(side) = decoded {
+            out.push_str(&side);
+            if line.ends_with('\n') {
+                out.push('\n');
+            }
+        } else {
+            out.push_str(line);
+        }
+    }
+    out.into()
+}
+
+fn decode_side(line: &str) -> Option<String> {
+    let prefix = ["--- ", "+++ ", "rename from ", "rename to ", "copy from ", "copy to "]
+        .into_iter().find(|prefix| line.starts_with(prefix))?;
+    let quoted = line[prefix.len()..].strip_prefix('"')?.strip_suffix('"')?;
+    let mut bytes = Vec::new();
+    let mut input = quoted.bytes();
+    while let Some(byte) = input.next() {
+        if byte != b'\\' {
+            bytes.push(byte);
+            continue;
+        }
+        let mut value = 0u8;
+        for _ in 0..3 {
+            let digit = input.next()?.checked_sub(b'0').filter(|n| *n < 8)?;
+            value = value.checked_mul(8)?.checked_add(digit)?;
+        }
+        if value < 128 {
+            return None;
+        }
+        bytes.push(value);
+    }
+    let name = String::from_utf8(bytes).ok()?;
+    Some(format!("{prefix}{name}"))
 }
 
 /// The name that a `---` or a `+++` line gives: without the `a/` or `b/` before it, without the tab that git puts after a name that holds a blank, and none for `/dev/null`.
@@ -70,7 +120,7 @@ pub(super) fn split(patch: &str) -> Vec<Block<'_>> {
         let end = starts.get(index + 1).copied().unwrap_or(patch.len());
         let text = &patch[*start..end];
         if let Some((path, was)) = names(text) {
-            blocks.push(Block { path, was, at: *start, text });
+            blocks.push(Block { path, was, text });
         }
     }
     blocks
@@ -135,19 +185,18 @@ pub(super) fn private_path(path: &str) -> bool {
 }
 
 /// The patch with the lines of every file that is a private name taken out: the header of each stays, so that the file is still named and its place in the patch is the same.
-pub(super) fn without_private(patch: &str) -> String {
-    let mut out = String::with_capacity(patch.len());
-    let mut done = 0;
-    for block in split(patch) {
-        if !(private_path(block.path) || block.was.is_some_and(private_path)) {
-            continue;
+pub(super) fn without_private(blocks: &[Block<'_>]) -> String {
+    let mut out = String::new();
+    for block in blocks {
+        if private_path(block.path) || block.was.is_some_and(private_path) {
+            for line in block.text.lines().take_while(|line| !line.starts_with("@@")) {
+                out.push_str(line);
+                out.push('\n');
+            }
+            out.push_str("@@ -0,0 +0,0 @@ private name: its lines are not kept\n");
+        } else {
+            out.push_str(block.text);
         }
-        out.push_str(&patch[done..block.at]);
-        let head: Vec<&str> = block.text.lines().take_while(|line| !line.starts_with("@@")).collect();
-        out.push_str(&head.join("\n"));
-        out.push_str("\n@@ -0,0 +0,0 @@ private name: its lines are not kept\n");
-        done = block.at + block.text.len();
     }
-    out.push_str(&patch[done..]);
     out
 }

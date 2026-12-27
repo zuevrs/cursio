@@ -193,7 +193,7 @@ pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witne
     let unplaced = incomplete || matches!(standing, Standing::Unproven);
     if unplaced || matches!(standing, Standing::Stale { .. }) {
         for check in &mut checks {
-            if check.currency == Currency::Current && matches!(check.seen.source, Source::Thread { .. }) {
+            if check.currency == Currency::Current && (incomplete || matches!(check.seen.source, Source::Thread { .. })) {
                 check.currency = if unplaced { Currency::Unplaced } else { Currency::Changed };
             }
         }

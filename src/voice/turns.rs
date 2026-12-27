@@ -64,6 +64,8 @@ mod press;
 mod reply;
 mod route;
 mod speak;
+#[cfg(target_os = "macos")]
+pub(crate) use speak::{piper_model, piper_program, sample_rate};
 mod state;
 mod thread;
 

@@ -857,7 +857,7 @@ impl Workspace {
         self.look_at_later(crate::limits::now(), cx);
         // A finish that nobody looked at for a day counts as seen, and a pane the person has had in front for a second is looked at: the window may be quiet for longer than that
         // (`needs_order`).
-        if self.let_go_of_old_finishes(cx) | self.settle_seen(window) {
+        if self.let_go_of_old_finishes(cx) | self.settle_seen(window, cx) {
             self.report_attention(cx);
             cx.notify();
         }
@@ -967,7 +967,7 @@ impl Workspace {
 
     /// What the person looks at counts as seen once the pane has been in front, in a window that is in front, for as long as `needs_order::seen_after` says: a pane that is only passed
     /// through keeps its ring. The pane in front has its time noted, and every other pane loses what it had. Whether a ring went out is given back.
-    pub(super) fn settle_seen(&mut self, window: &Window) -> bool {
+    pub(super) fn settle_seen(&mut self, window: &Window, cx: &gpui_kit::App) -> bool {
         let Some(front) = self.tabs.get(self.active).map(|tab| tab.focused) else {
             return false;
         };
@@ -984,6 +984,15 @@ impl Workspace {
             if pane.attention && needs_order::seen_by(since.elapsed(), after) {
                 pane.attention = false;
                 went = true;
+            }
+        }
+        if went && !self.notices_list.task_routes.is_empty() {
+            let tasks = self.notice_tasks();
+            for route in self.notices_list.task_routes.values() {
+                if let Some(task) = tasks.get(&route.id)
+                    && task.round == route.round && self.task_destination(task, cx).is_some_and(|(pane, _)| pane == front) {
+                    route.acknowledge();
+                }
             }
         }
         went

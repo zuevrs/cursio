@@ -634,6 +634,9 @@ impl Engine {
             // goes on (`sign_in_by_agent_told`), which would put every window back to waiting for a browser, with the question that is to be answered under it.
             self.enter(Phase::Auth(0));
         }
+        if self.profile_blocked(out) {
+            return;
+        }
         // The sign-in went well and the provider refused the account all the same: another way in from the same list would meet the same words, so it is not asked for again.
         if failure.refuses_the_account() {
             return self.account_refused(&failure, out);
@@ -1098,7 +1101,7 @@ impl Engine {
         if (self.signed_in || self.waking || self.recovery.reviewing || self.switching.is_some() || self.opts.resume.is_some()) && self.profile_blocked(out) {
             return;
         }
-        if self.recovery.reviewing && self.wrong_return(&result) {
+        if self.wrong_return(&result) {
             self.return_pending(out);
             return self.fatal_offering(tr!("The original session did not open. Resume this Thread again.").to_string(), None, false, out);
         }

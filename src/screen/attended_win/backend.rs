@@ -161,7 +161,7 @@ pub(super) struct Patterns {
 }
 
 /// One element of the tree of UI Automation, as it was read.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Element {
     /// `UIA_RuntimeIdPropertyId`: what names the element for as long as it lives.
     pub runtime_id: Vec<i32>,
@@ -194,7 +194,7 @@ pub(super) struct Element {
 }
 
 /// The tree of one window.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Snapshot {
     pub roots: Vec<Element>,
 }
@@ -289,10 +289,14 @@ pub(super) fn within_approval(shown: u64, now: u64, lifetime: u64, until: u64, c
 }
 
 impl Found {
-    pub(super) fn still_matches(&self, item: &Element) -> bool {
+    pub(super) fn same_control(&self, item: &Element) -> bool {
         self.owner_pid != 0 && self.owner_pid == item.pid && self.native == item.native && !self.runtime_id.is_empty() && item.runtime_id == self.runtime_id && item.rect == Some(self.rect)
             && item.name == self.name && item.role == self.role && item.automation_id == self.id
-            && item.edit_before == self.edit_before && item.focused == self.focused && item.enabled && !item.offscreen && !item.password
+            && item.enabled && !item.offscreen && !item.password
+    }
+
+    pub(super) fn still_matches(&self, item: &Element) -> bool {
+        self.same_control(item) && item.edit_before == self.edit_before && item.focused == self.focused
     }
 }
 
@@ -386,7 +390,7 @@ pub(super) trait Backend {
 
     /// Keep the resolved provider object through the final tree, lease and
     /// deadline checks. Never fall back to keyboard or pointer input.
-    fn checked(&mut self, _hwnd: Hwnd, _target: &Found, _what: &Do, _current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), DoError>
+    fn checked(&mut self, _hwnd: Hwnd, _target: &Found, _what: &Do, _until: u64, _current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), DoError>
     where Self: Sized {
         Err(DoError::Denied)
     }

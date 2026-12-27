@@ -51,9 +51,30 @@ pub(crate) fn can_open(name: &str, has_recipient: bool) -> bool {
     has_recipient || !name.rsplit_once('#').is_some_and(|(_, suffix)| suffix.starts_with('r'))
 }
 
+/// A rejected Open may explain how to recover, but the incoming name is
+/// never a source of authority for a pane, a machine or an answer.
+pub(crate) fn lost_banner(name: &str, action: Option<&str>) -> bool {
+    action.is_none_or(|id| id == notify::Action::Open.id())
+        && !can_open(name, false)
+        && name.rsplit_once('#').is_some_and(|(_, suffix)| serial(suffix))
+        && notify::untag(name).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_bound_open_can_offer_recovery() {
+        let tag = notify::tag(None, 108);
+        let name = banner_name(&tag, 192, true);
+        assert!(lost_banner(&name, None));
+        assert!(lost_banner(&name, Some(notify::Action::Open.id())));
+        assert!(!lost_banner(&name, Some(notify::Action::Allow.id())));
+        assert!(!lost_banner(&banner_name(&tag, 193, false), None));
+        assert!(!lost_banner(&format!("{name}/.."), None));
+        assert!(!lost_banner("outside#r15", None));
+    }
 
     #[test]
     fn a_lost_address_must_not_reveal_a_reused_pane() {

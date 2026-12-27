@@ -23,7 +23,9 @@ impl Stamp {
     }
 
     pub(super) fn reusable(&self) -> bool {
-        self.modified.is_some()
+        // A replacement on Windows can carry the old length and timestamp.
+        // Only the Unix stamp also includes identity and change time.
+        cfg!(unix) && self.modified.is_some()
     }
 }
 
@@ -46,7 +48,7 @@ fn replacing_a_file_with_preserved_size_and_time_invalidates_the_cached_read() {
     let next = root.join("next.rs");
     std::fs::write(&path, b"old").unwrap();
     let before = Stamp::of(&path.metadata().unwrap());
-    assert!(before.reusable());
+    assert_eq!(before.reusable(), cfg!(unix));
     std::fs::write(&next, b"new").unwrap();
     File::options().write(true).open(&next).unwrap().set_modified(before.modified.unwrap()).unwrap();
     crate::os_fs::rename_over(next, &path).unwrap();

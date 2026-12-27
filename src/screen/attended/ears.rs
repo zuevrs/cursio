@@ -22,16 +22,16 @@ pub enum Hearing {
     /// The words go on as they always did: they are not for the screen, or they mean nothing to it now, or nobody listens for it. Where they were talk to the agent, a lease that the
     /// Thread holds was held back by them.
     Go,
-    /// The words were for the screen, which would not do what they ask, and why. They go on as they always did, and the person is told why nothing was done.
+    /// The words were for the screen, which would not do what they ask, and why. Tell the person why it failed without submitting the request again.
     Refused { code: String, reason: String },
     /// The words were for the screen and are not also a message to the agent: what they asked is done, or waits for the person's hand on the screen (`Told::needs`).
     Taken(Told),
 }
 
 impl Hearing {
-    /// Whether the words go on to where they would have gone, the agent or the field. Only words that the screen took do not.
+    /// Whether the words go on to where they would have gone, the agent or the field. A refusal also ends the turn.
     pub fn goes_on(&self) -> bool {
-        !matches!(self, Hearing::Taken(_))
+        matches!(self, Hearing::Go)
     }
 }
 

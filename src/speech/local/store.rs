@@ -372,3 +372,203 @@ mod tests {
         assert!(!store.path(&model).exists());
     }
 }
+
+/// Piper publishes a pair of files together. Its partial directory becomes
+/// resumable only once the receipt for both empty files is on disk.
+#[cfg(target_os = "macos")]
+pub(crate) mod piper {
+    use std::fs::{self, File, OpenOptions};
+    use std::io::{self, Seek as _, SeekFrom, Write};
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
+    use std::path::{Path, PathBuf};
+
+    /// A failed create or receipt write must not occupy the retry path.
+    /// Only remove names we created, never sweep an unrecognised directory.
+    pub(crate) fn prepare<E: From<io::Error>>(
+        stage: &Path,
+        names: [&str; 2],
+        receipt: &str,
+        initialize: impl FnOnce(&Path) -> Result<(), E>,
+    ) -> Result<(), E> {
+        if stage.try_exists()? {
+            return Ok(());
+        }
+        let temp = crate::atomic_file::staging_beside(stage);
+        fs::DirBuilder::new().mode(0o700).create(&temp)?;
+        let result = initialize(&temp).and_then(|()| {
+            crate::os_fs::rename_over(&temp, stage).map_err(E::from)
+        });
+        if result.is_err() {
+            for name in names.into_iter().chain([receipt]) {
+                let _ = fs::remove_file(temp.join(name));
+            }
+            let _ = fs::remove_dir(temp);
+        }
+        result
+    }
+
+    /// Keep the same handle across the network wait, verification and sync.
+    /// A name checked before the request can point elsewhere on return.
+    pub(crate) struct Part {
+        path: PathBuf,
+        file: File,
+        synced: Option<fs::Metadata>,
+    }
+
+    impl Part {
+        pub(crate) fn open(path: &Path) -> io::Result<Self> {
+            let file = OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(path)?;
+            let part = Self { path: path.to_owned(), file, synced: None };
+            part.ensure_current()?;
+            Ok(part)
+        }
+
+        pub(crate) fn ensure_current(&self) -> io::Result<()> {
+            let held = self.file.metadata()?;
+            let named = self.path.symlink_metadata()?;
+            if !named.is_file()
+                || held.nlink() != 1
+                || held.mode() & 0o177 != 0
+                || (held.dev(), held.ino()) != (named.dev(), named.ino())
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            // A second writer can change the bytes without replacing the inode
+            // while the other half of the pair is still in flight.
+            if let Some(before) = &self.synced
+                && (held.len(), held.mtime(), held.mtime_nsec(), held.ctime(), held.ctime_nsec())
+                    != (before.len(), before.mtime(), before.mtime_nsec(), before.ctime(), before.ctime_nsec())
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            Ok(())
+        }
+
+        pub(crate) fn reset(&self) -> io::Result<()> {
+            self.ensure_current()?;
+            self.file.set_len(0)
+        }
+
+        /// A 200 reply to a range starts at zero. Overwrite in place so
+        /// a second disconnect before the first byte retains the prefix.
+        pub(crate) fn restart_at(&mut self, start: u64) -> io::Result<()> {
+            self.ensure_current()?;
+            if start > self.file.metadata()?.len() {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            self.file.seek(SeekFrom::Start(start))?;
+            Ok(())
+        }
+
+        /// A previous attempt can leave all bytes present even when sync
+        /// failed. Retry the flush before trusting a complete local part.
+        pub(crate) fn finish(&mut self) -> io::Result<()> {
+            self.ensure_current()?;
+            self.file.sync_all()?;
+            self.synced = Some(self.file.metadata()?);
+            Ok(())
+        }
+    }
+
+    impl Write for Part {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            // Cancellation and progress callbacks can run between chunks.
+            self.ensure_current()?;
+            self.file.write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::testkit::scratch::Scratch;
+
+        fn empty(path: &Path) -> io::Result<File> {
+            OpenOptions::new().mode(0o600).create_new(true).write(true).open(path)
+        }
+
+        #[test]
+        fn failure_before_the_receipt_does_not_block_retry_or_adopt_a_stranger() {
+            let temp = Scratch::new("piper-stage");
+            let stage = temp.create().join("pending");
+            let names = ["model", "sidecar"];
+            let result = prepare(&stage, names, ".receipt", |dir| {
+                empty(&dir.join(names[0]))?;
+                Err(io::Error::from(io::ErrorKind::StorageFull))
+            });
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::StorageFull);
+            assert!(!stage.exists());
+            prepare(&stage, names, ".receipt", |dir| -> io::Result<()> {
+                for name in names {
+                    empty(&dir.join(name))?;
+                }
+                empty(&dir.join(".receipt"))?;
+                Ok(())
+            })
+            .unwrap();
+            let model = stage.join(names[0]);
+            let mut part = Part::open(&model).unwrap();
+            part.write_all(b"kept").unwrap();
+            prepare::<io::Error>(&stage, names, ".receipt", |_| panic!("already staged")).unwrap();
+            assert_eq!(fs::read(model).unwrap(), b"kept");
+        }
+
+        #[test]
+        fn a_disconnect_after_a_range_was_ignored_keeps_the_existing_prefix() {
+            let temp = Scratch::new("piper-prefix");
+            let path = temp.create().join("model");
+            empty(&path).unwrap().write_all(b"prior").unwrap();
+            let mut part = Part::open(&path).unwrap();
+            part.restart_at(0).unwrap();
+            part.write_all(b"pr").unwrap();
+            drop(part);
+            assert_eq!(fs::read(&path).unwrap(), b"prior");
+            let mut retry = Part::open(&path).unwrap();
+            assert!(retry.restart_at(6).is_err());
+            retry.restart_at(5).unwrap();
+            retry.write_all(b"ity").unwrap();
+            retry.finish().unwrap();
+            assert_eq!(fs::read(path).unwrap(), b"priority");
+        }
+
+        #[test]
+        fn verification_expires_when_another_writer_changes_the_same_file() {
+            let temp = Scratch::new("piper-overwrite");
+            let path = temp.create().join("model");
+            let mut other = empty(&path).unwrap();
+            let mut part = Part::open(&path).unwrap();
+            part.write_all(b"verified").unwrap();
+            part.finish().unwrap();
+            part.ensure_current().unwrap();
+            other.set_len(0).unwrap();
+            other.write_all(b"other content").unwrap();
+            assert!(part.ensure_current().is_err());
+            assert!(part.reset().is_err());
+            assert_eq!(fs::read(path).unwrap(), b"other content");
+        }
+
+        #[test]
+        fn a_replacement_during_transfer_cannot_receive_bytes_or_be_reset() {
+            let temp = Scratch::new("piper-swap");
+            let path = temp.create().join("staged");
+            empty(&path).unwrap();
+            let mut part = Part::open(&path).unwrap();
+            part.write_all(b"partial").unwrap();
+            let original = temp.path().join("before");
+            crate::os_fs::rename_over(&path, &original).unwrap();
+            empty(&path).unwrap().write_all(b"personal").unwrap();
+            assert!(part.write_all(b"tail").is_err());
+            assert!(part.reset().is_err());
+            assert!(part.finish().is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"personal");
+            assert_eq!(fs::read(&original).unwrap(), b"partial");
+        }
+    }
+}

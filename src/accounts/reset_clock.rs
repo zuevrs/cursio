@@ -82,6 +82,7 @@ fn clock_of(text: &str) -> Option<(i64, &str)> {
         minute = after[..2].parse().ok()?;
         rest = &after[2..];
     }
+    rest = rest.trim_start_matches(' ');
     let (morning, after) = match rest.strip_prefix("am") {
         Some(after) => (true, after),
         None => (false, rest.strip_prefix("pm")?),
@@ -114,7 +115,7 @@ fn day_and_clock(text: &str) -> Option<(On, i64, &str)> {
             return None;
         }
         let day: i64 = after[..digits].parse().ok()?;
-        if !(1..=31).contains(&day) {
+        if !(1..=31).contains(&day) || !after[digits..].starts_with([',', ' ']) {
             return None;
         }
         on = On::Date { month, day };

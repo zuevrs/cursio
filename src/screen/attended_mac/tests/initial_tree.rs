@@ -176,3 +176,79 @@ fn a_lost_reply_cannot_repeat_delivery_with_the_same_reference() {
     assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
     assert_eq!(rig.fixture.pressed.len(), 2);
 }
+
+#[test]
+fn a_warm_read_recovers_roots_and_disambiguates_only_within_the_requested_role() {
+    let mut rig = Rig::armed(true);
+    rig.frame();
+    rig.fixture.trees.get_mut(&FIXTURE_WINDOW).unwrap().clear();
+    rig.fixture.during_first_look = Some(Box::new(|mac| {
+        let mut roots = form();
+        let children = &mut roots[0].children;
+        for index in [0, 3, 5] {
+            children[index].title = "資料   Δ".into();
+        }
+        mac.trees.insert(FIXTURE_WINDOW, roots);
+    }));
+    let frame = rig.frame();
+    let selector = json!({ "role": "AXButton", "label": "資料 Δ" });
+    let press = rig.request("act", json!({ "frame": frame, "selector": selector, "action": "press" }));
+    assert_eq!(code(&rig.ask(press)), "ambiguous");
+    assert!(rig.fixture.pressed.is_empty());
+    let mut chosen = selector;
+    chosen["nth"] = json!(1);
+    assert_eq!(rig.act(chosen)["ok"], true);
+    assert_eq!(rig.fixture.pressed, [(FIXTURE_WINDOW, vec![0, 5])]);
+}
+
+#[test]
+fn a_state_change_during_dispatch_requires_a_fresh_choice() {
+    let mut rig = Rig::armed(true);
+    let control = save_of(&mut rig.fixture);
+    control.role = "AXCheckBox".into();
+    control.value = Some("0".into());
+    let frame = rig.frame();
+    rig.fixture.while_the_path_is_walked = Some(Box::new(|mac| {
+        save_of(mac).value = Some("1".into());
+    }));
+    let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+    assert_eq!(code(&rig.ask(request.clone())), "stale_frame");
+    assert_eq!(code(&rig.ask(request)), "stale_frame");
+    assert!(rig.fixture.pressed.is_empty());
+    assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+    assert_eq!(rig.fixture.pressed.len(), 1);
+}
+
+#[test]
+fn equal_display_names_cannot_hide_a_replacement_at_the_same_path() {
+    let mut rig = Rig::armed(true);
+    let control = save_of(&mut rig.fixture);
+    control.title = "北  مساء".into();
+    let label = control.label();
+    let frame = rig.frame();
+    let replacement = save_of(&mut rig.fixture);
+    replacement.description = std::mem::take(&mut replacement.title);
+    assert_eq!(replacement.label(), label);
+    let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+    assert_eq!(code(&rig.ask(request)), "stale_frame");
+    assert!(rig.fixture.pressed.is_empty());
+    assert_eq!(rig.act(json!({ "role": "AXButton", "label": label }))["ok"], true);
+}
+
+#[test]
+fn a_field_changed_after_delivery_is_confirmed_before_reporting_the_result() {
+    let mut rig = Rig::armed(true);
+    assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+    let before = rig.fixture.trees_read.get();
+    rig.fixture.during_first_look = Some(Box::new(|mac| {
+        mac.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children[1].value = Some("Δ".into());
+        mac.during_first_look = Some(Box::new(|mac| {
+            mac.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children[1].value = Some("Δλ".into());
+        }));
+    }));
+    let preview = rig.request("preview", json!({}));
+    assert_eq!(code(&rig.ask(preview)), "stale_frame");
+    assert_eq!(rig.fixture.trees_read.get() - before, 3);
+    rig.frame();
+    assert_eq!(rig.fixture.pressed.len(), 1);
+}

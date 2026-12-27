@@ -5,6 +5,7 @@ pub(super) struct Tests {
     failed: bool,
     passed: bool,
     empty: bool,
+    omitted: bool,
     ran: Option<usize>,
 }
 
@@ -29,13 +30,35 @@ impl Tests {
         for raw in output.lines() {
             let clean = strip_colors(raw);
             let line = clean.trim();
-            if line.starts_with("FAILED (") || line.starts_with("FAIL: ") || line.starts_with("ERROR: test_")
+            if let Some(after) = line.strip_prefix("OK (skipped=")
+                && let Some(n) = after.strip_suffix(')').and_then(|n| n.parse::<usize>().ok())
+                && n > 0
+            {
+                self.omitted = true;
+                self.passed |= self.ran.is_some_and(|ran| ran > n);
+            }
+            if let Some(totals) = line.strip_prefix("Tests run: ") {
+                let mut skipped = 0;
+                for part in totals.split(',').skip(1) {
+                    let Some((label, value)) = part.trim().split_once(':') else { continue };
+                    let Some(count) = value.split_whitespace().next().and_then(|n| n.parse::<usize>().ok()) else { continue };
+                    match label {
+                        "Failures" | "Errors" if count > 0 => self.failed = true,
+                        "Skipped" => skipped = count,
+                        _ => {}
+                    }
+                }
+                if let Some(ran) = totals.split(',').next().and_then(|n| n.parse::<usize>().ok()) {
+                    self.empty |= ran == 0;
+                    self.passed |= ran > skipped;
+                    self.omitted |= skipped > 0;
+                }
+            }
+            if line == "FAIL" || line.starts_with("FAILED (") || line.starts_with("FAIL: ") || line.starts_with("ERROR: test_")
                 || line.starts_with("FAIL ") || line.starts_with("--- FAIL:") {
                 self.failed = true;
             }
-            if line.contains("[no tests to run]") || line.starts_with("OK (skipped=") && self.ran.is_some_and(|ran| {
-                line.strip_prefix("OK (skipped=").and_then(|n| n.strip_suffix(')')).and_then(|n| n.parse().ok()) == Some(ran)
-            }) {
+            if line.ends_with("[no tests to run]") {
                 self.empty = true;
             }
             if let Some(after) = line.strip_prefix("Ran ") {
@@ -58,33 +81,55 @@ impl Tests {
                 Some(counts)
             });
             let summary = line.strip_prefix("test result: ok.")
+                .or_else(|| line.strip_prefix("Test Suites:"))
                 .or_else(|| line.strip_prefix("Tests:"))
                 .or_else(|| line.strip_prefix("Tests  "))
                 .or_else(|| line.strip_prefix("==="))
                 .or(totals);
             let Some(summary) = summary else { continue };
             let mut count = None;
+            let mut positive = false;
             for word in summary.split_whitespace() {
                 let number = count.take();
                 match word.trim_end_matches([',', ';', '.']) {
                     "failed" | "error" | "errors" if number.is_some_and(|n| n > 0) => self.failed = true,
                     "passed" if number == Some(0) => self.empty = true,
-                    "passed" if number.is_some() => self.passed = true,
-                    "skipped" | "ignored" if number.is_some_and(|n| n > 0) => self.empty = true,
+                    "passed" if number.is_some() => positive = true,
+                    "skipped" | "ignored" | "pending" | "todo" | "xfailed" | "deselected" | "filtered" if number.is_some_and(|n| n > 0) => self.omitted = true,
                     "no" => count = Some(0),
                     "tests" if number == Some(0) => self.empty = true,
                     _ => count = word.parse::<usize>().ok(),
                 }
             }
+            self.passed |= positive;
         }
     }
 
-    pub(super) fn failed(&self) -> bool {
+    pub(super) fn finish(&self, zero: bool, uncertain: bool) -> super::Ended {
+        use super::Ended;
+        if self.failed() {
+            Ended::Failed
+        } else if uncertain || self.partial() {
+            Ended::Unsaid
+        } else if self.skipped() {
+            Ended::Skipped
+        } else if zero {
+            Ended::Zero
+        } else {
+            Ended::NoCode
+        }
+    }
+
+    fn partial(&self) -> bool {
+        self.omitted && self.passed && !self.failed
+    }
+
+    fn failed(&self) -> bool {
         self.failed
     }
 
-    pub(super) fn skipped(&self) -> bool {
-        self.empty && !self.passed && !self.failed
+    fn skipped(&self) -> bool {
+        (self.empty || self.omitted) && !self.passed && !self.failed
     }
 }
 
@@ -104,7 +149,7 @@ mod tests {
         assert!(tests.skipped());
         let mut mixed = Tests::default();
         mixed.read("Ran 3 tests in 0.1s\nOK (skipped=2)");
-        assert!(!mixed.skipped() && !mixed.failed());
+        assert!(mixed.partial() && !mixed.skipped() && !mixed.failed());
     }
 
     #[test]
@@ -117,6 +162,15 @@ mod tests {
         tests.read("test result: FAILED. 0 passed; 1 failed");
         tests.read("test result: ok. 3 passed; 0 failed");
         assert!(tests.failed());
+    }
+
+    #[test]
+    fn incomplete_runs_are_neither_green_nor_failed() {
+        for line in ["Tests run: 6, Failures: 0, Errors: 0, Skipped: 2", "Tests: 2 passed, 1 skipped", "3 passed, 2 deselected in 0.21s", "test result: ok. 8 passed; 0 failed; 0 ignored; 1 filtered out"] {
+            let mut tests = Tests::default();
+            tests.read(line);
+            assert!(tests.partial() && !tests.skipped() && !tests.failed(), "{line}");
+        }
     }
 
     #[test]

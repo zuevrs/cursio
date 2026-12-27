@@ -195,3 +195,30 @@ fn a_file_that_only_has_another_time_is_no_change_and_the_index_is_left_as_it_wa
     assert_eq!(state(&tree.root), before, "git was not left to mend the time of a file in the index, which writes it");
     assert!(!tree.root.join(".git/index.lock").exists());
 }
+
+#[test]
+fn scoped_manifest_and_disabled_tests_survive_quoted_paths_and_a_retry() {
+    let Some(tree) = tree("review-changes") else { return };
+    let folder = "модуль";
+    let name = "модуль/счёт.spec.ts";
+    write(&tree.root, name, "test('сумма', () => {})\n");
+    git(&tree.root, &["add", "--", name]);
+    let place = place(&tree.root, &tree.base);
+    let observe = || GitWitness::default().look(&place).unwrap();
+    let before = observe();
+    write(&tree.root, name, "test . skip ('сумма', () => {})\n");
+    write(&tree.root, "Cargo.toml", "[workspace]\n");
+    let after = observe();
+    assert!(after.patch.whole);
+    assert_ne!(before.anchor.state, after.anchor.state);
+    let scope = Agreed::named(&[folder]).unwrap();
+    let warnings = |found: &Found| flag::read(&found.changes, &found.patch, Some(&scope));
+    let flags = warnings(&after);
+    assert_eq!(flags, warnings(&observe()));
+    assert!(flags.iter().any(|flag| flag.path == name && matches!(flag.signal, Signal::TestTurnedOff { .. })));
+    assert!(flags.iter().any(|flag| flag.path == "Cargo.toml" && flag.signal == Signal::ManifestChanged));
+    assert!(flags.iter().any(|flag| flag.path == "Cargo.toml" && flag.signal == Signal::OutsideFolders));
+    write(&tree.root, name, "test('сумма', () => {})\n");
+    std::fs::remove_file(tree.root.join("Cargo.toml")).unwrap();
+    assert!(warnings(&observe()).is_empty());
+}

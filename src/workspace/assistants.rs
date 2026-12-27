@@ -1186,6 +1186,16 @@ impl Workspace {
 
     /// Puts the assistant away: it is kept whole and is out of the lines and the list until it is brought back. The conversations are not touched.
     pub(super) fn archive_assistant(&mut self, id: &AssistantId, seen: u64, cx: &mut Context<Self>) {
+        // Keep the task controls reachable until a live or uncertain attempt settles.
+        use crate::assistant_tasks::phase::Phase;
+        let tasks = self.delegate.stores.tasks.read();
+        if tasks.all().iter().any(|op| {
+            &op.owner == id && (matches!(op.phase, Phase::Running | Phase::NeedsAnswer | Phase::Uncertain)
+                || (op.phase == Phase::Waiting && op.start.is_some()))
+        }) {
+            self.say_here(tr!("Stop or resolve this assistant’s running task before archiving.").to_string(), true, cx);
+            return;
+        }
         match self.assistants.store.archive(id, seen) {
             Ok(()) => {
                 // What waited for its yes goes with it: nothing stands for a handoff of an assistant that is put away.
@@ -1214,7 +1224,7 @@ impl Workspace {
                 self.mend_waiting_hand_offs();
                 // The lines under its results that were held back while it was put away are looked at anew.
                 self.delegate_hold_lines(cx);
-                self.say_plain_here(tr!("Brought back").to_string(), cx)
+                self.say_plain_here(tr!("Restored and paused. Review settings before turning the assistant on.").to_string(), cx)
             }
             Err(fault) => self.say_here(fault.to_string(), true, cx),
         }

@@ -119,7 +119,7 @@ fn the_apps_own_windows_are_not_looked_at_or_worked_in() {
     for op in [Op::Preview, Op::Show, Op::Act, Op::Replay] {
         assert_eq!(denied(held().decide(&minimal(op), &host, NOW + 1)), Reason::OwnWindow, "{}", op.word());
     }
-    let mut guard = held_still_by(HostEvent::Manual);
+    let mut guard = held_still_by(HostEvent::Voice);
     let on = AT + RESUME_QUIET_MS;
     assert_eq!(denied(guard.decide(&minimal(Op::Resume), &host, on)), Reason::OwnWindow);
 }

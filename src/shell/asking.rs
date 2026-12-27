@@ -157,6 +157,10 @@ impl Shell {
     /// still on show. A script cannot press a banner of the system, so it calls this same function (the step `banner`).
     pub fn banner_pressed(&mut self, name: &str, action_id: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(response) = self.notifier.respond(name, action_id) else {
+            if notify::address::lost_banner(name, action_id) {
+                self.local().update(cx, |ws, cx| ws.say_here(
+                    tr!("This notification expired. Open Notices to check pending tasks.").to_string(), true, cx));
+            }
             return;
         };
         match Command::of(&response) {

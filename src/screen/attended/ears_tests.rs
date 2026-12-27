@@ -105,7 +105,7 @@ fn typed_words_are_heard_as_spoken_ones_are() {
 }
 
 #[test]
-fn words_that_cannot_be_done_go_on_and_say_why_and_a_stop_still_stops() {
+fn refusal_ends_the_turn_and_a_stop_still_stops() {
     let rig = Rig::over(Fake::new("Fixture").with_element(Element::new("alert", "Build failed: 3 errors")));
     let grant = rig.grant_for(THREAD, Authority::Do, 600_000);
     rig.look(THREAD, &grant);
@@ -113,7 +113,7 @@ fn words_that_cannot_be_done_go_on_and_say_why_and_a_stop_still_stops() {
     let mut ears = ears(&rig);
     let heard = ears.said("c1", "show me the error");
     assert!(matches!(&heard, Hearing::Refused { code, .. } if code == "paused"), "{heard:?}");
-    assert!(heard.goes_on(), "the screen did nothing, and the words are still the person's to the agent");
+    assert!(!heard.goes_on(), "a refused screen request must not be sent again");
     assert!(rig.fake.shown().is_empty());
     assert!(done(&ears.said("c1", "stop")));
     assert_eq!(rig.controller.lease_of(THREAD), None);

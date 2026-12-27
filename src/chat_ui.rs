@@ -1539,6 +1539,8 @@ pub enum ChatEvent {
     /// each, in the order they were sent, for the Thread that takes the pane's place to give back in its field (the window cannot
     /// read them in the list any more).
     RestartFrom { keep: usize, say: Option<(String, Vec<String>)>, waiting: Vec<(String, Vec<String>)> },
+    /// Quote the selected item in the originating conversation.
+    FollowItem(crate::assistant_tasks::follow::FollowSource),
     /// Open, on a row of the roster of the panes this chat started (`family_bar`): go to that pane.
     FamilyOpen(u32),
     /// Stop, on a row of that roster: interrupt that pane.
@@ -2683,6 +2685,10 @@ fn initial_chat_tools(folder: Option<&Path>, who: &str) -> (crate::config::ChatT
 }
 
 impl ChatView {
+    pub(crate) fn discard_switch_prelude(&mut self) {
+        self.restart_prelude = None;
+    }
+
     pub fn new(terminal: Entity<Terminal>, theme: Theme, mono: SharedString, local: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)

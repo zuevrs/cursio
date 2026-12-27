@@ -519,7 +519,7 @@ pub struct Receipt {
 
 impl Receipt {
     /// After a restart a claim can lack a task id. Once recorded, it must agree with the run and its owner before we read a reply or offer a link.
-    pub(super) fn task_in<'a>(&self, tasks: &'a [Operation]) -> Option<&'a Operation> {
+    pub(crate) fn task_in<'a>(&self, tasks: &'a [Operation]) -> Option<&'a Operation> {
         let press = press_of(&self.trigger, self.n);
         tasks.iter().find(|task| {
             task.press == press

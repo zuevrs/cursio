@@ -141,6 +141,9 @@ impl Dispatcher<'_> {
     /// Every rule that stands between a task and a start, asked now and changing nothing: the Computer and the account are what was said yes to, the assistant may be used for the folder with this
     /// agent and account (`assistants::permit`), what the task would run as is what the yes was bound to, a grant covers it, and the budget is not spent.
     pub(super) fn gate(&self, op: &Operation, here: &Here<'_>) -> Result<Gated, Refused> {
+        if !crate::assistant_availability::current(op.owner.as_str(), op.made) {
+            return Err(Refused::NotStarted(tr!("This task is from an earlier active period. Create a new task.").to_string()));
+        }
         let computer = self.starter.computer();
         if computer != op.host {
             return Err(Refused::Elsewhere { approved: op.host.clone(), here: computer.to_string() });

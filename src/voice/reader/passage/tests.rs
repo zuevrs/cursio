@@ -210,3 +210,20 @@ fn a_place_a_fraction_of_the_way_down_is_a_unit() {
     assert_eq!(passage.unit_at(1.0), Some(2));
     assert_eq!(Passage::of("", "").unit_at(0.5), None);
 }
+
+#[test]
+fn a_replayed_reply_keeps_both_selection_positions_but_reads_to_one_boundary() {
+    let reply = "Сначала проверяем входные данные.\n\nThen compare the output.";
+    let replay = format!("{reply}\n\n{reply}");
+    let once = said(reply, 0);
+    assert_eq!(said(&replay, 0), once);
+    assert_eq!(said(&replay, 1), once[1..]);
+    assert_eq!(said(&replay, 2), once);
+    assert_eq!(said(&replay, 3), once[1..]);
+    let repeated = format!("{replay}\n\n{reply}");
+    assert_eq!(said(&repeated, 0), once);
+    assert_eq!(said(&repeated, 3), once[1..]);
+    assert_eq!(said("A single line.\nA single line.", 0), said("A single line.", 0));
+    let changed = format!("{reply}\n\n{reply} More follows.");
+    assert_eq!(said(&changed, 0), [once.clone(), said(&format!("{reply} More follows."), 0)].concat());
+}

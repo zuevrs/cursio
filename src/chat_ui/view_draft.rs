@@ -837,6 +837,7 @@ impl ChatView {
         }
         keys.push(pane_draft_key(machine, to));
         draft_owner::for_switch(&state_dir, &mut keys, machine, agent, cwd);
+        draft_owner::message_keys(&state_dir, &mut keys, session, false, true);
         let mut draft = crate::scrollsave::read_chat_draft_in(&state_dir, &keys).unwrap_or_default();
         let text = crate::vendors::draft_frame::joined(&draft.text, words);
         if text == draft.text {
@@ -871,6 +872,7 @@ impl ChatView {
         if let Some((agent, cwd)) = source {
             draft_owner::for_switch(&state_dir, &mut keys, machine, agent, cwd);
         }
+        draft_owner::message_keys(&state_dir, &mut keys, session, false, true);
         let saved = crate::scrollsave::read_chat_draft_in(&state_dir, &own_first(&keys)).unwrap_or_default();
         Self::keep_waiting_in(&state_dir, &keys, saved, waiting)
     }
@@ -897,11 +899,19 @@ impl ChatView {
                 keys
             }
         };
-        for key in self.draft_keys_all(cx) {
+        let current = self.draft_keys_all(cx);
+        let assistant = self.terminal.read(cx).draft_scope_for(session).is_some();
+        if assistant {
+            for key in &mut keys {
+                *key = self.draft_owner.assistant_key(&state_dir, key);
+            }
+        }
+        for key in current {
             if !keys.contains(&key) {
                 keys.push(key);
             }
         }
+        draft_owner::message_keys(&state_dir, &mut keys, session, assistant, true);
         let mut live = self.draft_now(cx);
         live.edits.clear();
         live.open_edit = None;
@@ -925,6 +935,9 @@ impl ChatView {
         let Some(draft) = draft_waiting::put_first(saved, &words, placing::chips_of(&places), &files) else {
             return Ok(false);
         };
+        if keys.is_empty() {
+            return Err(crate::scrollsave::NotKept::Failed(std::io::ErrorKind::NotConnected.into()));
+        }
         crate::scrollsave::write_chat_draft_whole_in(state_dir, keys, &draft)?;
         Ok(true)
     }
@@ -1025,13 +1038,22 @@ impl ChatView {
         let mut keys = self.current_draft_keys(cx);
         // Once the pane announces a reserved session, a bare key from its
         // first frame cannot provide queued or scheduled messages for it.
-        if keys.is_empty() || self.terminal.read(cx).draft_scope().is_some() {
-            return keys;
-        }
-        for old in &self.draft_keys {
-            if self.owned_before(old) && !keys.contains(old) {
-                keys.push(old.clone());
+        let terminal = self.terminal.read(cx);
+        let assistant = terminal.draft_scope().is_some();
+        if !keys.is_empty() && !assistant {
+            for old in &self.draft_keys {
+                if self.owned_before(old) && !keys.contains(old) {
+                    keys.push(old.clone());
+                }
             }
+        }
+        if let Some(state) = crate::scrollsave::draft_state_dir() {
+            if assistant {
+                for key in &mut keys {
+                    *key = self.draft_owner.assistant_key(&state, key);
+                }
+            }
+            draft_owner::message_keys(&state, &mut keys, terminal.session(), assistant, false);
         }
         keys
     }

@@ -34,10 +34,7 @@ impl Source {
     }
 
     fn command(&self, pace: Pace) -> Option<(Command, u32)> {
-        if !local_file(&self.binary)
-            || self.binary.metadata().ok()?.permissions().mode() & 0o111 == 0
-            || self.model.extension()? != "onnx" || !local_file(&self.model) || self.model.metadata().ok()?.len() == 0
-        {
+        if !piper_program(&self.binary) || !piper_model(&self.model) {
             return None;
         }
         let rate = sample_rate(&self.model.with_extension("onnx.json"))?;
@@ -95,7 +92,15 @@ fn local_file(path: &Path) -> bool {
     unsafe { libc::statfs(name.as_ptr(), &mut stat) == 0 && stat.f_flags & libc::MNT_LOCAL as u32 != 0 }
 }
 
-fn sample_rate(path: &Path) -> Option<u32> {
+pub(crate) fn piper_program(path: &Path) -> bool {
+    local_file(path) && path.metadata().is_ok_and(|info| info.permissions().mode() & 0o111 != 0)
+}
+
+pub(crate) fn piper_model(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "onnx") && local_file(path) && path.metadata().is_ok_and(|info| info.len() > 0)
+}
+
+pub(crate) fn sample_rate(path: &Path) -> Option<u32> {
     if !local_file(path) || path.metadata().ok()?.len() > 1_048_576 { return None; }
     let file = std::fs::File::open(path).ok()?;
     let data: serde_json::Value = serde_json::from_reader(std::io::BufReader::new(file.take(1_048_576))).ok()?;

@@ -1693,10 +1693,14 @@ fn window_lost_in(session: &mut Session, mac: &impl Mac) -> Option<String> {
         return None;
     };
     let (identity, lease) = (armed.identity, armed.grant.lease.clone());
-    match live_window(armed, mac, &session.registry) {
+    let windows = mac.windows().ok()?;
+    match approved_window(armed, mac, &session.registry, &windows) {
         Ok(window) => {
             session.missing = None;
-            leave_a_mark_behind(session, &lease, &window);
+            let covered = session.mark().as_ref().is_some_and(|shown| {
+                shown.until > mac.now_ms() && uncovered(&window, shown.highlight.at, &windows).is_err()
+            });
+            leave_a_mark_behind(session, &lease, &window, covered);
             None
         }
         Err(Refusal::TwinWindow) => {
@@ -1705,10 +1709,8 @@ fn window_lost_in(session: &mut Session, mac: &impl Mac) -> Option<String> {
         }
         Err(Refusal::Mismatch(_)) => Some(REPLACED_WORDS.to_string()),
         Err(Refusal::NoWindow) => {
-            let taken = mac.windows().is_ok_and(|windows| {
-                windows.iter().any(|one| {
-                    one.id == identity.window && (one.pid != identity.pid || mac.started(one.pid).is_some_and(|start| start != identity.started))
-                })
+            let taken = windows.iter().any(|one| {
+                one.id == identity.window && (one.pid != identity.pid || mac.started(one.pid).is_some_and(|start| start != identity.started))
             });
             if taken {
                 return Some(REPLACED_WORDS.to_string());
@@ -1729,11 +1731,11 @@ fn window_lost_in(session: &mut Session, mac: &impl Mac) -> Option<String> {
 /// off here, and the lease it was made for is told where it was (`left_behind_in`), so that the ring that the host drew from it is taken off with it. What is seen of the window is what
 /// `window_lost_in` has read already, so nothing is read for this; and where that cannot prove that the window moved (no mark, a mark of a lease that was paused, stopped or replaced since,
 /// a place that is not a number) the mark is left as it is. A mark is held to its window for as long as the host keeps its ring, which is longer than the few seconds of the mark.
-fn leave_a_mark_behind(session: &mut Session, lease: &str, now: &Window) {
+fn leave_a_mark_behind(session: &mut Session, lease: &str, now: &Window, covered: bool) {
     let at = {
         let mut mark = session.mark();
         let Some(shown) = mark.as_ref() else { return };
-        if !session.interlock.unchanged_since(shown.epoch) || !has_moved(&shown.window, now) {
+        if !session.interlock.unchanged_since(shown.epoch) || (!covered && !has_moved(&shown.window, now)) {
             return;
         }
         let at = shown.highlight.at;
@@ -1973,7 +1975,11 @@ fn live_window(armed: &Armed, mac: &impl Mac, registry: &Registry) -> Result<Win
         return Err(Refusal::Scope);
     }
     let windows = mac.windows().map_err(Refusal::Platform)?;
-    let found = target::unique(&windows, armed.identity.window, |one| one.id)
+    approved_window(armed, mac, registry, &windows)
+}
+
+fn approved_window(armed: &Armed, mac: &impl Mac, registry: &Registry, windows: &[Window]) -> Result<Window, Refusal> {
+    let found = target::unique(windows, armed.identity.window, |one| one.id)
         .filter(|one| one.pid == armed.identity.pid && one.visible())
         .ok_or(Refusal::NoWindow)?
         .clone();
@@ -1987,7 +1993,7 @@ fn live_window(armed: &Armed, mac: &impl Mac, registry: &Registry) -> Result<Win
     if registry.current(armed.identity) != Some(armed.creation) {
         return Err(Refusal::Mismatch("generation"));
     }
-    if has_a_twin(&found, &windows) {
+    if has_a_twin(&found, windows) {
         return Err(Refusal::TwinWindow);
     }
     Ok(found)
@@ -2071,7 +2077,7 @@ fn display_lines(displays: &[Display]) -> String {
 }
 
 /// A word for a look at the window that a change of anything an agent could act on makes another word: the lease and its epoch, and for
-/// each element what it is, what it is called, whether it is on and can be pressed, and where it is in the window. What is typed in a
+/// each element what it is, what it is called, whether it is on and can be pressed, and where it is in the window. Control values count. What is typed in a
 /// field and where the cursor is do not count, so that a window that only blinks is the same look. The screens count: a look from
 /// before one was plugged in, taken out or set to another scale is not of the screen there is now.
 fn frame_token(
@@ -2089,13 +2095,15 @@ fn frame_token(
     let mut text = format!("{context:?}\n{surface:?}\n{}", display_lines(displays));
     for entry in &snapshot.refs {
         let node = node_at(roots, &entry.path);
+        let name = node.map(target::name);
+        let value = node.and_then(target::control_value);
         let on = node.and_then(|node| node.enabled);
         let subrole = node.and_then(|node| node.subrole.as_deref());
         let place = entry.frame.map(|(x, y, width, height)| {
             format!("{}:{}:{}:{}", (x - window.x).round(), (y - window.y).round(), width.round(), height.round())
         });
         text.push_str(&format!(
-            "{}|{:?}|{:?}|{:?}|{on:?}|{}|{place:?}|{subrole:?}\n",
+            "{}|{:?}|{:?}|{:?}|{on:?}|{}|{place:?}|{subrole:?}|{name:?}|{value:?}\n",
             entry.index, entry.path, entry.role, entry.label, entry.can_press
         ));
     }
@@ -2156,11 +2164,10 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     still_the_window(&armed, mac, &session.registry, &window)?;
     // Settle only a new, unbound observation. A selector, a picture and
     // every press must still refer to the exact frame the caller saw.
-    if session.initial_tree != Some(epoch) && request.frame.is_none() && request.selector.is_none() && request.image.is_none() {
+    if request.frame.is_none() && request.selector.is_none() && request.image.is_none() {
         // A press may replace all content below an already populated window.
-        let mut delayed = settle::pending(&seen.roots);
-        if session.initial_tree.is_some() || delayed {
-            seen = settle::stable(seen, |tree| &tree.frame, || {
+        if let Some(mut delayed) = settle::confirmation(session.initial_tree, epoch, &seen.roots) {
+            seen = settle::stable(seen, || {
                 mac.settle_window_controls(delayed, &interlock, epoch);
                 if !interlock.unchanged_since(epoch) {
                     return Err(Refusal::Interrupted);
@@ -2219,6 +2226,8 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
         session.pictures.forget_all();
         return Err(Refusal::NoAccess);
     }
+    // A slow AX read or picture can outlast the grant.
+    gate(session, mac, request, false)?;
     Ok(done(Some(seen.outline), evidence))
 }
 
@@ -2801,15 +2810,20 @@ fn seeable(window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result
         if !now.displays.iter().any(|display| display.holds(x, y)) {
             return Err(Refusal::OffScreen);
         }
-        if super::at(&now.windows, x, y).map(|top| top.id) != Some(window.id) {
+    }
+    uncovered(window, entry.frame.ok_or(Refusal::Occluded)?, &now.windows)
+}
+
+fn uncovered(window: &Window, frame: (f64, f64, f64, f64), windows: &[Window]) -> Result<(), Refusal> {
+    for (x, y) in places(frame).ok_or(Refusal::Occluded)? {
+        if super::at(windows, x, y).map(|top| top.id) != Some(window.id) {
             return Err(Refusal::Occluded);
         }
     }
     // A narrow panel can fall between all five samples. Check the
     // interior they enclose, stopping at the shared window in z order.
     let bounds = |w: &Window| [w.x, w.y, w.width, w.height];
-    let frame = entry.frame.ok_or(Refusal::Occluded)?;
-    let above = now.windows.iter().take_while(|w| w.id != window.id);
+    let above = windows.iter().take_while(|w| w.id != window.id);
     if above.filter(|w| w.visible() && !w.is_the_systems())
         .any(|w| target::covers_interior([frame.0, frame.1, frame.2, frame.3], bounds(w))) {
         return Err(Refusal::Occluded);
@@ -2870,20 +2884,31 @@ fn show(session: &mut Session, mac: &impl Mac, request: &Request) -> Result<Valu
         return Err(Refusal::Stale);
     }
     let (entry, node) = find(&seen, selector)?;
+    // Check the process start and window creation again after the AX walk.
+    // Use this same z order for visibility, including any newly opened panel.
     let now = scene(mac)?;
+    approved_window(&armed, mac, &session.registry, &now.windows)?;
     seeable(&window, &seen, entry, &now)?;
+    gate(session, mac, request, false)?;
     let at = entry.frame.ok_or(Refusal::Occluded)?;
     if !interlock.unchanged_since(epoch) {
         return Err(Refusal::Interrupted);
     }
     let label = one_line(&entry.label, MOST_ELEMENT_TEXT);
-    *session.mark() = Some(Shown { highlight: Highlight { window: window.id, label, at }, epoch, until: mac.now_ms() + SHOWN_FOR_MS, window: window.clone() });
+    let now_ms = mac.now_ms();
+    let remaining = armed.ends_at.saturating_sub(now_ms);
+    if remaining == 0 {
+        return Err(Refusal::Expired);
+    }
+    let duration = remaining.min(SHOWN_FOR_MS);
+    let until = now_ms + duration;
+    *session.mark() = Some(Shown { highlight: Highlight { window: window.id, label, at }, epoch, until, window: window.clone() });
     // What was found of the mark before this one is of a ring that this point rings over again: it is not told after it.
     session.left = None;
     let mut shown = element_evidence(entry, node, &window);
     if let Some(object) = shown.as_object_mut() {
         object.insert("screen".into(), json!([at.0.round(), at.1.round(), at.2.round(), at.3.round()]));
-        object.insert("for_ms".into(), json!(SHOWN_FOR_MS));
+        object.insert("for_ms".into(), json!(duration));
     }
     Ok(done(None, json!({ "state": State::Running.word(), "highlight": shown })))
 }
@@ -2974,7 +2999,7 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     // during it makes the press old, as it makes everything else that was in flight.
     let meant = |boundary: &_, found: &Found| {
         interlock.unchanged_since(epoch) && is_the_window(&window, found.window_number, found.window_frame) && is_the_element(entry, &found.element)
-            && node.subrole == found.element.subrole
+            && node.subrole == found.element.subrole && target::name(node) == target::name(&found.element)
             && at_dispatch(boundary, &armed, &window, &seen, entry, &interlock, epoch)
     };
     if !mac.can_control() {

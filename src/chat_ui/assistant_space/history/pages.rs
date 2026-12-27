@@ -7,19 +7,19 @@ pub(super) enum Turn {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct Pages {
-    prior: Vec<usize>,
-    current: usize,
+pub(super) struct Pages<T = usize> {
+    prior: Vec<T>,
+    current: T,
     pub(super) reload: bool,
 }
 
-impl Pages {
-    pub(super) fn start(&mut self) -> usize {
+impl<T: Copy + Ord> Pages<T> {
+    pub(super) fn start(&mut self) -> T {
         self.reload = false;
         self.current
     }
 
-    pub(super) fn destination(&self, turn: Turn, next: Option<usize>) -> Option<usize> {
+    pub(super) fn destination(&self, turn: Turn, next: Option<T>) -> Option<T> {
         if self.reload {
             return None;
         }
@@ -30,7 +30,7 @@ impl Pages {
         }
     }
 
-    pub(super) fn turn(&mut self, turn: Turn, next: Option<usize>) -> bool {
+    pub(super) fn turn(&mut self, turn: Turn, next: Option<T>) -> bool {
         let Some(offset) = self.destination(turn, next) else { return false };
         match turn {
             Turn::Back => { self.prior.pop(); }

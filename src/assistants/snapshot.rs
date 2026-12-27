@@ -115,6 +115,7 @@ impl Snapshot {
             changed: now,
             revision: 1,
             archived: None,
+            restored_revision: None,
             former_names: Vec::new(),
             bindings: Vec::new(),
             other: Map::new(),

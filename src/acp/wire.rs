@@ -43,7 +43,8 @@ impl Failure {
         ];
         !self.refuses_the_account()
             && (self.code == AUTH_REQUIRED
-                || self.message.split(|ch: char| !ch.is_alphanumeric()).any(|word| WORDS.iter().any(|known| word.eq_ignore_ascii_case(known))))
+                || self.message.split(|ch: char| !ch.is_alphanumeric()).any(|word| WORDS.iter().any(|known| word.eq_ignore_ascii_case(known)))
+                    && !crate::accounts::login_failure::incidental_auth(&self.said()))
     }
 
     /// Whether the agent answers that its provider does not take this KIND of account in this program, in the provider's own words: Gemini CLI says

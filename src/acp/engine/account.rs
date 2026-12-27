@@ -12,11 +12,13 @@ use crate::agents::recovery::login::installation::Profile;
 
 pub(super) mod identity;
 mod authentication;
+mod destination;
+use destination::Destination;
 
 /// Starting the new process reads the store a second time. Compare full directories,
 /// not display names. Keep the queue recoverable while there is no session.
 pub(super) struct Switch {
-    target: PathBuf,
+    target: Destination,
     pub(super) waiting: Vec<String>,
     source: Option<String>,
 }
@@ -24,7 +26,7 @@ pub(super) struct Switch {
 /// Until the new session exists, only a deliberate return to the same Thread on
 /// the chosen profile may offer these messages. The previous profile's list stays separate.
 pub(super) struct Transfer {
-    target: PathBuf,
+    target: Destination,
     pub(super) key: String,
 }
 
@@ -37,7 +39,6 @@ impl Watch {
         let original = self.began_with.as_deref();
         (self.profile_id.matches(original) && self.matches_selection(original)).then_some(original)
     }
-
 }
 
 impl Engine {
@@ -54,11 +55,7 @@ impl Engine {
 
 impl Switch {
     fn name(&self) -> String {
-        self.target.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
-    }
-
-    fn accepts(&self, started: Option<&Path>) -> bool {
-        started == Some(self.target.as_path())
+        self.target.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
     }
 }
 
@@ -135,7 +132,7 @@ impl Engine {
     /// Nothing is kept while the agent is being begun again for another account (`switching`): the process that told is on its way out, and what it says reaches this engine before and after the new one
     /// is begun, at a time when the account in use here is already the new one's. Which login told it can no longer be said, so it is let go of, and what was kept before stays as it was.
     pub(super) fn keep_allowance(&self, told: &crate::limits::Limits, now: i64) {
-        if self.switching.is_some() {
+        if !self.accepts_usage() {
             return;
         }
         if let Some(folder) = self.account_folder() {
@@ -181,19 +178,15 @@ impl Engine {
             return None;
         }
         let current = || crate::accounts::codex_profile_matches(&watch.base, watch.folder.as_deref(), profile);
-        if !current() {
-            return None;
-        }
-        let owner = read()?;
-        (owner.thread_id == *session && current()).then_some(owner)
+        destination::read_current(watch.profile_id, profile, current, read).filter(|owner| owner.thread_id == *session)
     }
 
     pub(super) fn replacement(&self) -> Option<PathBuf> {
-        self.switching.as_ref().map(|switch| switch.target.clone()).or_else(|| self.account_moved())
+        self.switching.as_ref().map(|switch| switch.target.path.clone()).or_else(|| self.account_moved())
     }
 
     pub(super) fn transfer_changed(&self, to: Option<&Path>) -> bool {
-        self.transfer.as_ref().is_some_and(|transfer| Some(transfer.target.as_path()) != to)
+        self.transfer.as_ref().is_some_and(|transfer| !transfer.target.accepts(to))
             && self.queue.iter().any(|message| message.for_replacement)
     }
 
@@ -213,14 +206,28 @@ impl Engine {
         if crate::scrollsave::queue_path(&self.queue_home(), &key).try_exists()? {
             return Err(std::io::ErrorKind::AlreadyExists.into());
         }
-        self.transfer = Some(Transfer { target: to.to_owned(), key });
+        let target = self.switching.as_ref().map(|switch| switch.target.clone()).unwrap_or_else(|| Destination::capture(to));
+        if !target.accepts(Some(to)) {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        self.transfer = Some(Transfer { target, key });
         Ok(true)
     }
 
     /// A retry of the same session must use exactly its original process profile.
     /// Only an explicit switch may replace it and start a different session.
     pub(crate) fn same_process_profile(&self, actual: Option<&Path>) -> bool {
-        self.account.as_ref().is_none_or(|watch| identity::same_profile(watch.began_with.as_deref(), actual))
+        self.account.as_ref().is_none_or(|watch| identity::same_profile(watch.began_with.as_deref(), actual) && watch.profile_id.matches(actual))
+    }
+
+    /// A late usage update belongs to the running directory even after a
+    /// selection change, but never to its successor at the same path.
+    pub(super) fn accepts_usage(&self) -> bool {
+        self.switching.is_none() && self.running_profile_intact()
+    }
+
+    pub(super) fn running_profile_intact(&self) -> bool {
+        self.account.as_ref().is_none_or(|watch| watch.profile_id.matches(watch.began_with.as_deref()))
     }
 
     fn selected_process(&self, target: &Path) -> bool {
@@ -235,7 +242,7 @@ impl Engine {
     /// Its own waiting list was never loaded. Only our exact transfer may occupy that file.
     pub(super) fn check_replacement_queue(&mut self, session: &str, out: &mut Vec<Out>) -> std::io::Result<()> {
         // Check before moving the queue or replaying settings into a replacement.
-        if self.switching.as_ref().is_some_and(|switch| !self.selected_process(&switch.target)) {
+        if self.switching.as_ref().is_some_and(|switch| !self.selected_process(&switch.target.path)) {
             self.window(out, chat::Event::Note { text: tr!("The account changed during startup. No messages were sent.").to_string(), bad: true });
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
@@ -321,7 +328,9 @@ impl Engine {
     /// asked for it when it is up (`session.rs`), except a wider access that was picked and that nobody answered, which is not what the Thread had and is taken back (`scope_drops_unanswered_pick`). The helpers that ran apart
     /// in the process that is left, and the questions that it asked and nobody has answered, are what is told at once: they ended with it, and no frame will say so.
     fn restart_for_account(&mut self, to: &Path, out: &mut Vec<Out>) {
-        self.switching = Some(Switch { target: to.to_owned(), waiting: self.queue_keys(), source: self.session.clone() });
+        let target = self.transfer.as_ref().filter(|_| self.queue.iter().any(|message| message.for_replacement))
+            .map(|transfer| transfer.target.clone()).unwrap_or_else(|| Destination::capture(to));
+        self.switching = Some(Switch { target, waiting: self.queue_keys(), source: self.session.clone() });
         // next() removed the first turn from the file before discovering the switch.
         // Include it again with its attachments until the right process accepts it.
         self.save_queue();
@@ -402,7 +411,7 @@ impl Engine {
             return;
         }
         match result {
-            Ok(began_with) if self.switching.as_ref().is_some_and(|switch| !switch.accepts(began_with.as_deref())) => {
+            Ok(began_with) if self.switching.as_ref().is_some_and(|switch| !switch.target.accepts(began_with.as_deref())) => {
                 // Even an omp queue removal contains the text of the message. Give it
                 // only to the window and stop before sending anything to this process.
                 self.return_pending(out);
@@ -410,9 +419,9 @@ impl Engine {
                 self.fatal(tr!("The account changed during startup. No messages were sent.").to_string(), out);
             }
             Ok(began_with) => {
-                if let Some(watch) = self.account.as_mut() && self.switching.is_some() {
+                if let (Some(watch), Some(switch)) = (self.account.as_mut(), self.switching.as_ref()) {
                     // The explicit handover above verified this exact target.
-                    watch.profile_id = Profile::at(began_with.as_deref());
+                    watch.profile_id = switch.target.profile;
                     watch.began_with = began_with;
                 } else {
                     self.began_with(began_with);
@@ -483,6 +492,49 @@ mod profile_tests {
     }
 
     #[test]
+    fn replacing_the_destination_before_initialize_returns_the_turn_to_its_pane() {
+        use crate::acp::tests::{Talk, chatty};
+        use crate::sessions::Product;
+        let scratch = crate::testkit::scratch::Scratch::new("restart-reused");
+        let base = scratch.create().join("profiles");
+        let product = Product::Claude;
+        for name in ["personal", "shared"] {
+            crate::accounts::add_in(&base, product, name, 0).unwrap();
+        }
+        let source = crate::accounts::profile_dir_in(&base, product, "personal");
+        let target = crate::accounts::profile_dir_in(&base, product, "shared");
+        let mut pane = Talk::new(chatty());
+        pane.engine.watch_account(base.clone(), product, Some(source));
+        pane.up();
+        crate::accounts::use_profile_in(&base, product, "shared", 0).unwrap();
+        pane.says(chat::Input::Say { text: "private draft".into(), files: Vec::new() });
+        assert!(pane.engine.switching.is_some());
+        let before = pane.sent.len();
+        std::fs::rename(&target, base.join("archived")).unwrap();
+        std::fs::create_dir(&target).unwrap();
+        pane.ev(Ev::Restarted(Ok(Some(target.clone()))));
+        assert_eq!(pane.sent.len(), before);
+        assert!(pane.heard().iter().any(|event| matches!(event,
+            chat::Event::QueueDropped { texts, .. } if texts == &["private draft"]
+        )));
+        let mut fresh = Talk::new(chatty());
+        fresh.engine.watch_account(base, product, Some(target.clone()));
+        fresh.up();
+        assert!(fresh.engine.selected_process(&target));
+        assert!(fresh.engine.accepts_usage());
+        std::fs::rename(&target, scratch.create().join("retired")).unwrap();
+        std::fs::create_dir(&target).unwrap();
+        assert!(!fresh.engine.accepts_usage());
+        assert!(!fresh.engine.same_process_profile(Some(&target)));
+        let sent = fresh.sent.len();
+        fresh.says(chat::Input::Say { text: "next draft".into(), files: Vec::new() });
+        assert_eq!(fresh.sent.len(), sent);
+        assert!(fresh.heard().iter().any(|event| matches!(event,
+            chat::Event::QueueDropped { texts, .. } if texts == &["next draft"]
+        )));
+    }
+
+    #[test]
     fn failed_restart_returns_each_draft_once_without_contacting_the_replacement() {
         let scratch = crate::testkit::scratch::Scratch::new("restart-failure");
         let base = scratch.create().join("profiles");
@@ -491,7 +543,7 @@ mod profile_tests {
             let target = base.join("work");
             engine.watch_account(base.clone(), crate::sessions::Product::Codex, Some(target.clone()));
             engine.phase = Phase::Init(0);
-            engine.switching = Some(Switch { target, waiting: Vec::new(), source: None });
+            engine.switching = Some(Switch { target: Destination::capture(&target), waiting: Vec::new(), source: None });
             engine.queue.push_back(Saying::words("first".into()));
             engine.queue.push_back(Saying::words("second".into()));
             let mut out = Vec::new();
@@ -533,8 +585,12 @@ mod profile_tests {
     #[test]
     fn authentication_cannot_rebind_an_existing_thread() {
         let mut engine = Engine::new(crate::acp::tests::chatty());
-        let work = Path::new("one/work");
-        engine.watch_account("one".into(), crate::sessions::Product::Codex, Some(work.into()));
+        let scratch = crate::testkit::scratch::Scratch::new("profile-root");
+        let base = scratch.create();
+        let folder = base.join("work");
+        std::fs::create_dir(&folder).unwrap();
+        let work = folder.as_path();
+        engine.watch_account(base.to_owned(), crate::sessions::Product::Codex, Some(work.into()));
         assert!(engine.same_process_profile(Some(work)));
         assert!(!engine.same_process_profile(Some(Path::new("two/work"))));
         assert!(!engine.same_process_profile(None));
@@ -598,7 +654,13 @@ mod login_boundary_tests {
     }
 
     #[test]
-    fn success_after_a_profile_switch_cannot_start_the_other_session() {
+    fn replies_after_a_profile_switch_cannot_start_the_other_session() {
+        for success in [true, false] {
+            finish_after_switch(success);
+        }
+    }
+
+    fn finish_after_switch(success: bool) {
         use crate::sessions::Product;
         let scratch = crate::testkit::scratch::Scratch::new("auth-selection");
         let base = scratch.create().join("profiles");
@@ -624,7 +686,13 @@ mod login_boundary_tests {
         assert_eq!(talk.sent.last().unwrap()["method"], "authenticate");
         crate::accounts::use_profile_in(&base, Product::Claude, "alpha", 0).unwrap();
         let before = talk.sent.len();
-        talk.hears(json!({"jsonrpc":"2.0","id":auth,"result":{}}));
+        if success {
+            talk.hears(json!({"jsonrpc":"2.0","id":auth,"result":{}}));
+        } else {
+            deny(&mut talk, auth);
+            assert!(talk.engine.asks.is_empty());
+            assert!(talk.exit.is_some());
+        }
         assert_eq!(talk.sent.len(), before);
         assert!(!talk.engine.signed_in);
         assert!(prompts_sent(&talk).is_empty());

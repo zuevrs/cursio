@@ -221,8 +221,8 @@ impl Backend for System {
     }
 
     #[cfg(feature = "windows-automation")]
-    fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &super::backend::Do, current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), super::backend::DoError> {
-        super::automation::dispatch(hwnd, target, what, |snapshot| current(self, snapshot))
+    fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &super::backend::Do, until: u64, current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), super::backend::DoError> {
+        super::automation::dispatch(hwnd, target, what, until, |snapshot| current(self, snapshot))
     }
 }
 

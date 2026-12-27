@@ -1,5 +1,5 @@
 use super::super::*;
-use super::Index;
+use super::{Index, preview::Preview};
 
 impl Workspace {
     pub(super) fn current_topic<'a>(&self, card: &'a Card, name: &str) -> Option<Vec<(usize, &'a Decision)>> {
@@ -32,8 +32,14 @@ pub(super) struct Disk {
 }
 
 impl Disk {
+    fn matches(&self, card: &Card, name: &str, rows: &[(usize, &Decision)]) -> bool {
+        self.base == card.base.revision() && self.revision == card.book.revision() && self.index == card.topics.index
+            && card.project().and_then(|project| Document::projection(&file::place(), &card.id, project, name, rows))
+                .as_ref() == Some(self.file.as_ref())
+    }
+
     pub(super) fn active(self: &Rc<Self>, card: &Card) -> bool {
-        card.view == View::Decisions && card.edit.is_none() && card.recovery.is_none() && card.topics.panel.is_none()
+        card.view == View::Decisions && card.edit.is_none() && card.can_review_topic() && card.topics.panel.is_none()
             && card.removing.is_none() && card.choosing.is_none() && card.topics.disk.as_ref().is_some_and(|now| Rc::ptr_eq(now, self))
     }
 }
@@ -87,31 +93,56 @@ impl Workspace {
             })
         };
         if let Some(card) = self.assistants.notes.card.as_mut() {
-            card.topics.preview = false;
+            card.topics.stop_watch();
+            card.topics.preview = None;
+            card.topics.conflict = false;
             card.topics.disk = disk;
             card.topics.file = opened;
             card.topics.review = None;
         }
     }
 
-    pub(super) fn confirm_disk_edits(&mut self, reviewed: &Rc<Disk>, cx: &mut Context<Self>) {
+    pub(super) fn review_disk_edits(&mut self, disk: &Rc<Disk>, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let Some(name) = card.topics.document.as_deref() else { return };
+        if !disk.active(card) || card.topics.preview.is_some() { return; }
+        let Some(edits) = disk.snapshot.edits.as_deref() else { return };
+        let preview = self.current_topic(card, name)
+            .filter(|rows| disk.matches(card, name, rows))
+            .and_then(|rows| Preview::begin(disk, edits, rows.len()))
+            .filter(|_| disk.file.inspect().is_ok_and(|latest| latest == disk.snapshot));
+        let Some(preview) = preview else {
+            self.disk_conflict(cx);
+            return;
+        };
+        if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.topics.preview = Some(preview);
+            card.topics.conflict = false;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn confirm_disk_edits(&mut self, preview: &Rc<Preview<Disk>>, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
         let Some(name) = card.topics.document.as_deref() else { return };
         let Some(project) = card.project().cloned() else { return };
-        if !card.topics.preview || !reviewed.active(card) {
+        let reviewed = &preview.source;
+        if !reviewed.active(card) || !preview.active(card.topics.preview.as_ref(), card.topics.disk.as_ref()) {
             return;
         }
-        if reviewed.snapshot.edits.is_none() { return; }
-        let Some(rows) = self.current_topic(card, name) else {
-            self.reload_topic_rows();
-            cx.notify();
+        let Some(rows) = self.current_topic(card, name).filter(|rows| reviewed.matches(card, name, rows)) else {
+            self.disk_conflict(cx);
             return;
         };
+        if !reviewed.file.inspect().is_ok_and(|latest| latest == reviewed.snapshot) {
+            self.disk_conflict(cx);
+            return;
+        }
         let owner = card.id.clone();
         let topic = name.to_owned();
         let originals = rows.into_iter().map(|(_, row)| row.clone()).collect::<Vec<_>>();
         let store = self.assistants.store.clone();
-        let _ = self.notes_change(|book, now, _, who, place| {
+        let applied = self.notes_change(|book, now, _, who, place| {
             let snapshot = store.inspect();
             let at = anchor_of(&snapshot, who, place)?;
             let stale = || Fault::Text(tr!("Memory changed. Check the topics and Project access, then try again.").into());
@@ -124,6 +155,11 @@ impl Workspace {
             }
             reviewed.snapshot.apply(&reviewed.file, &originals, book, &at, now, stale)
         }, cx);
+        if applied.is_err() && self.assistants.notes.card.as_ref().is_some_and(|card| {
+            card.id == owner && card.project() == Some(&project) && card.topics.document.as_ref() == Some(&topic)
+        }) {
+            self.disk_conflict(cx);
+        }
     }
 
     pub(in super::super) fn document_words(&self, card: &Card, id: &DecisionId) -> Option<String> {
@@ -143,15 +179,17 @@ impl Workspace {
         let Some(name) = card.topics.document.as_deref() else { return };
         let Some(project) = card.project() else { return };
         let file = match &card.topics.file {
-            Some(Ok(file)) => Some(file.clone()),
-            Some(Err(_)) => {
-                self.reload_topic_rows();
-                cx.notify();
+            Some(Ok(file)) if edit.file.as_ref().is_some_and(|start| Rc::ptr_eq(start, file))
+                && file.verify().is_ok() => Some(file.clone()),
+            None if edit.file.is_none() => None,
+            _ => {
+                self.keep_topic_draft(window, cx);
+                self.disk_conflict(cx);
                 return;
             }
-            None => None,
         };
         let Some(rows) = self.current_topic(card, name) else {
+            self.keep_topic_draft(window, cx);
             if let Some(card) = self.assistants.notes.card.as_mut() {
                 card.topics.review = None;
                 card.fault = Some(tr!("Memory changed. Check the topics and Project access, then try again.").into());
@@ -160,12 +198,7 @@ impl Workspace {
             return;
         };
         let Some((_, row)) = rows.iter().find(|(_, one)| one.id == edit.id && one.revision == edit.seen) else {
-            let recovery = edit.field.read(cx).text().to_string();
-            if let Some(card) = self.assistants.notes.card.as_mut() {
-                card.recovery = Some(recovery);
-            }
-            self.notes_end_edit(window, cx);
-            cx.notify();
+            self.keep_topic_draft(window, cx);
             return;
         };
         let words = match crate::assistant_memory::words::clean(edit.field.read(cx).text()) {
@@ -192,9 +225,9 @@ impl Workspace {
             self.notes_end_edit(window, cx);
             return;
         }
-        if card.topics.review.as_ref() != Some(&review) {
+        if card.topics.review.as_deref() != Some(&review) {
             if let Some(card) = self.assistants.notes.card.as_mut() {
-                card.topics.review = Some(review);
+                card.topics.review = Some(Rc::new(review));
                 card.fault = None;
                 window.focus(&card.focus, cx);
             }
@@ -216,6 +249,11 @@ impl Workspace {
         }, cx);
         if made.is_ok() {
             self.notes_end_edit(window, cx);
+        } else if self.assistants.notes.card.as_ref().is_some_and(|card| {
+            card.id == review.owner && card.project() == Some(&review.project)
+                && (matches!(card.topics.file, Some(Err(_))) || card.book.get(&review.id) != Some(&original))
+        }) {
+            self.keep_topic_draft(window, cx);
         }
     }
 }

@@ -16,7 +16,7 @@ mod tests;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use tests::WindowsStandIn;
 
-use super::{Choice, Prefs, Relay, Voice, choose_for, locked, preferences};
+use super::{Prefs, Relay, Voice, choose_for, locked, preferences};
 use crate::voice::turns::{NoVoice, Speaker, SpeechId, Spoke};
 use engine::Engine;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -38,9 +38,8 @@ enum Catalog {
 enum Command {
     /// A reading is about to begin: the voices are listed again and the output is opened.
     Prepare,
-    /// Say `text` as the text numbered `seq`. `choice` is the voice that the window chose, or none where the window did not yet know the voices and the room chooses (by what the person chose,
-    /// `prefs`, which also says the pace).
-    Say { seq: usize, text: String, language: String, choice: Option<Choice>, prefs: Prefs },
+    /// Capture window preferences here. The room resolves them after earlier catalog refreshes.
+    Say { seq: usize, text: String, language: String, prefs: Prefs },
     /// Silence what is being said.
     Silence,
     /// Tell the sender when everything before this has been handled and the engine was asked how its texts ended (tests only).
@@ -167,11 +166,11 @@ impl WindowsVoice {
     }
 
     /// The voice for a text, where the voices are known and with what the person chose: none where there is none that speaks it.
-    fn choice(&self, prefs: &Prefs, text: &str, language: &str) -> Result<Option<Choice>, NoVoice> {
+    fn check(&self, prefs: &Prefs, text: &str, language: &str) -> Result<(), NoVoice> {
         match &*locked(&self.shared.catalog) {
-            Catalog::Unknown => Ok(None),
+            Catalog::Unknown => Ok(()),
             Catalog::Unavailable => Err(NoVoice::Unavailable),
-            Catalog::Listed(voices) => choose_for(prefs, text, language, voices).map(Some),
+            Catalog::Listed(voices) => choose_for(prefs, text, language, voices).map(|_| ()),
         }
     }
 
@@ -208,10 +207,12 @@ impl WindowsVoice {
 
 impl Speaker for WindowsVoice {
     fn prepare(&mut self) {
-        // A PC that said that it has no voice is asked again: what was missing may be there now.
+        // A preview immediately follows prepare, before a reinstalled voice
+        // can appear in the window's list. Let the room check that exact id.
+        let preview = preferences().anywhere;
         {
             let mut catalog = locked(&self.shared.catalog);
-            if matches!(*catalog, Catalog::Unavailable) {
+            if preview || matches!(*catalog, Catalog::Unavailable) || matches!(&*catalog, Catalog::Listed(voices) if voices.is_empty()) {
                 *catalog = Catalog::Unknown;
             }
         }
@@ -221,21 +222,17 @@ impl Speaker for WindowsVoice {
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
         // What the person chose is read here, on the window's own thread, where it was set.
         let prefs = preferences();
-        let choice = match self.choice(&prefs, text, language) {
-            Ok(choice) => choice,
-            Err(no) => {
-                // A text that no voice speaks takes the place of what is being said all the same: that does not go on, where nothing that knows of it is left to stop it.
-                if !self.shared.relay.is_quiet() {
-                    self.cut();
-                }
-                return Err(no);
+        if let Err(no) = self.check(&prefs, text, language) {
+            if !self.shared.relay.is_quiet() {
+                self.cut();
             }
-        };
+            return Err(no);
+        }
         self.asked += 1;
         let seq = self.asked;
         self.shared.relay.begin(seq, id);
         self.shared.want(seq);
-        if let Err(no) = self.send(Command::Say { seq, text: text.to_string(), language: language.to_string(), choice, prefs }) {
+        if let Err(no) = self.send(Command::Say { seq, text: text.to_string(), language: language.to_string(), prefs }) {
             self.let_go();
             return Err(no);
         }

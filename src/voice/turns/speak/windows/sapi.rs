@@ -9,10 +9,11 @@
 use super::super::{Pace, Voice};
 use super::catalog::{Token, voice_of};
 use super::engine::{Ended, Endpoint, Engine, Fault, Output, Stream, rate_of};
+use crate::speech::windows::playback::{Playback, installed_category, token_of};
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
 use windows::Win32::Media::Speech::{
-    ISpObjectToken, ISpObjectTokenCategory, ISpVoice, SPCAT_VOICES, SPEI_END_INPUT_STREAM, SPEI_RESERVED1, SPEI_RESERVED2, SPEVENT, SPEVENTENUM, SPF_ASYNC, SPF_IS_NOT_XML, SPF_PURGEBEFORESPEAK,
-    SpObjectToken, SpObjectTokenCategory, SpVoice,
+    ISpObjectToken, ISpVoice, SPEI_END_INPUT_STREAM, SPEI_RESERVED1, SPEI_RESERVED2, SPEVENTENUM, SPF_ASYNC, SPF_IS_NOT_XML, SPF_PURGEBEFORESPEAK,
+    SpVoice,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
 use windows::core::{IUnknown, PCWSTR, PWSTR, w};
@@ -24,16 +25,11 @@ const fn bit(event: SPEVENTENUM) -> u64 {
 /// The events that are asked for: the two that SAPI always wants set (`SPFEI_FLAGCHECK`) and the end of a text.
 const INTEREST: u64 = bit(SPEI_RESERVED1) | bit(SPEI_RESERVED2) | bit(SPEI_END_INPUT_STREAM);
 
-const END_OF_TEXT: i32 = SPEI_END_INPUT_STREAM.0;
-
 /// A text is said as it is (never read as markup), without waiting for it, and in the place of what was queued.
 pub(super) const SAY: u32 = (SPF_ASYNC.0 | SPF_PURGEBEFORESPEAK.0 | SPF_IS_NOT_XML.0) as u32;
 
 /// What silences: nothing to say, and what is queued is purged.
 pub(super) const SILENCE: u32 = SPF_PURGEBEFORESPEAK.0 as u32;
-
-/// How many events are taken from SAPI at a time.
-const BATCH: usize = 8;
 
 /// The error that Windows gives for an endpoint that is not there (`E_NOTFOUND`).
 const NO_ENDPOINT: u32 = 0x8007_0490;
@@ -127,8 +123,7 @@ fn failed(error: &windows::core::Error) -> Fault {
 unsafe fn list() -> windows::core::Result<Vec<Voice>> {
     // SAFETY: as in `Sapi::voices`; the strings that SAPI hands out are copied and freed by `take`.
     unsafe {
-        let category: ISpObjectTokenCategory = CoCreateInstance(&SpObjectTokenCategory, None::<&IUnknown>, CLSCTX_ALL)?;
-        category.SetId(SPCAT_VOICES, false)?;
+        let category = installed_category()?;
         let default = category.GetDefaultTokenId().ok().and_then(take);
         let tokens = category.EnumTokens(PCWSTR::null(), PCWSTR::null())?;
         let mut count = 0u32;
@@ -168,20 +163,10 @@ fn take(text: PWSTR) -> Option<String> {
     }
 }
 
-/// The token of the voice with this id.
-unsafe fn token_of(id: &str) -> windows::core::Result<ISpObjectToken> {
-    // SAFETY: the id is a zero-ended string that lives for the call.
-    unsafe {
-        let token: ISpObjectToken = CoCreateInstance(&SpObjectToken, None::<&IUnknown>, CLSCTX_ALL)?;
-        let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
-        token.SetId(PCWSTR::null(), PCWSTR(wide.as_ptr()), false)?;
-        Ok(token)
-    }
-}
-
 /// The voice of SAPI, which says to the default output of the PC.
 struct Speech {
     voice: ISpVoice,
+    playback: Playback,
     /// The voice that the PC itself uses, to go back to for a text that has no language to choose a voice by.
     own: Option<ISpObjectToken>,
     /// The id of the voice that was set last, none while it is the PC's own.
@@ -210,7 +195,7 @@ impl Speech {
             if voice.GetRate(&mut own_rate).is_err() {
                 own_rate = 0;
             }
-            Ok(Speech { voice, own, set: None, own_rate, requested_rate: own_rate, plays_to })
+            Ok(Speech { voice, playback: Playback::default(), own, set: None, own_rate, requested_rate: own_rate, plays_to })
         }
     }
 
@@ -219,7 +204,7 @@ impl Speech {
         // SAFETY: plain calls on the interfaces that this value holds, from the thread that made them.
         unsafe {
             pick_voice(&mut self.set, wanted, self.own.as_ref(),
-                |id| token_of(id).map_err(|_| Fault::Unavailable),
+                |id| token_of(id, take).map_err(|error| failed(&error))?.ok_or(Fault::Unavailable),
                 |token| self.voice.SetVoice(token).map_err(|error| failed(&error)),
             )
         }
@@ -266,39 +251,31 @@ impl Output for Speech {
                 return Err(Fault::Unavailable);
             }
             self.voice.Speak(PCWSTR(wide.as_ptr()), SAY, Some(std::ptr::from_mut(&mut stream))).map_err(|error| failed(&error))?;
+            self.playback.start(stream);
             Ok(stream)
         }
     }
 
     fn silence(&mut self) {
-        // SAFETY: a plain call on the interface that this value holds. Errors are no matter here: what is being silenced is silenced or was not being said.
-        let _ = unsafe { self.voice.Speak(PCWSTR::null(), SILENCE, None) };
+        // SAFETY: null text with purge stops the queue on the owning COM thread.
+        let result = unsafe { self.voice.Speak(PCWSTR::null(), SILENCE, None) };
+        self.playback.purge(result.is_ok());
     }
 
     fn ended(&mut self) -> Vec<(Stream, Ended)> {
-        let mut told = Vec::new();
-        let mut events = [SPEVENT::default(); BATCH];
-        loop {
-            let mut fetched = 0u32;
-            // SAFETY: `events` has room for the number that is asked, and `fetched` is where SAPI says how many it wrote. The only event asked for carries no object that is to be let go of.
-            let got = unsafe { self.voice.GetEvents(events.len() as u32, events.as_mut_ptr(), &mut fetched) };
-            let fetched = usize::try_from(fetched).unwrap_or(0).min(events.len());
-            if got.is_err() || fetched == 0 {
-                break;
-            }
-            for event in &events[..fetched] {
-                if (event._bitfield & 0xffff) == END_OF_TEXT {
-                    told.push((event.ulStreamNum, Ended::Finished));
-                }
-            }
-            if fetched < events.len() {
-                break;
-            }
-        }
-        told
+        self.playback.ended(&self.voice).map(|(stream, result)| {
+            let how = match result {
+                Ok(()) => Ended::Finished,
+                Err(error) => Ended::Failed(failed(&error)),
+            };
+            (stream, how)
+        }).into_iter().collect()
     }
 
     fn moved(&mut self) -> bool {
+        if self.playback.discard() {
+            return true;
+        }
         let Some((devices, was)) = &self.plays_to else { return false };
         was.moved_to(&playing_to(devices))
     }

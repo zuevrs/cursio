@@ -85,6 +85,7 @@ impl Snapshot {
         if let Some(one) = self.assistants.iter_mut().find(|one| &one.id == id) {
             one.archived = None;
             one.revision += 1;
+            one.restored_revision = Some(one.revision);
             one.changed = now;
         }
         if let Some(name) = name {

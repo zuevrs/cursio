@@ -104,3 +104,15 @@ fn a_long_outline_is_cut_at_the_most_elements_there_are() {
     assert_eq!(tree["children"].as_array().map(Vec::len), Some(crate::screen::tree::MOST_TREE_ELEMENTS));
     assert!(tree["omitted"].as_u64().is_some_and(|left| left > 0), "{}", tree["omitted"]);
 }
+
+#[test]
+fn ambiguous_handles_do_not_survive_a_preview_or_poison_the_next_one() {
+    let view = "[7] AXButton \"East\"";
+    assert!(parse(&format!("{view}\n[7] AXButton \"West\""), "").is_none());
+    for invalid in ["0", "+7", "07", "18446744073709551616"] {
+        let tree = parse(&format!("{view}\n[{invalid}] AXGroup"), "").unwrap();
+        assert_eq!(tree["ref"], "7");
+        assert_eq!(tree["omitted"], 1);
+    }
+    assert_eq!(parse(&view, "").unwrap()["ref"], "7");
+}
