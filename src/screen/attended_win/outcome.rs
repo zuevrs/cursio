@@ -34,10 +34,16 @@ fn confirms(prior: &[&Element], after: &Snapshot, target: &Found, action: &Do, w
     }
     let mut branch = after.roots.as_slice();
     for ancestor in &target.ancestors {
-        if items.iter().filter(|node| node.runtime_id == ancestor.runtime_id).count() != 1 {
+        // A matching leaf cannot attest to a replaced or blocked container.
+        let mut providers = items.iter().copied().filter(|node| node.runtime_id == ancestor.runtime_id);
+        let parent = providers.next()?;
+        if ancestor.runtime_id.is_empty() || providers.next().is_some()
+            || parent.pid != target.owner_pid || parent.window != window
+            || !parent.enabled || parent.offscreen || parent.password
+            || !branch.iter().any(|node| std::ptr::eq(node, parent))
+            || Ancestor::from(parent) != *ancestor {
             return None;
         }
-        let Some(parent) = branch.iter().find(|node| Ancestor::from(*node) == *ancestor) else { return None };
         branch = &parent.children;
     }
     if !branch.iter().any(|node| std::ptr::eq(node, item)) {
@@ -311,6 +317,24 @@ mod tests {
         updated.roots[0].children[0].edit_before = Some("নদী".into());
         let mut later = updated.clone();
         later.roots[0].children[1].name.push('π');
+        // An identical field can move under a different owner or be reported
+        // beside a duplicate provider while the value is settling.
+        for change in [
+            (|node: &mut Element| node.pid += 1) as fn(&mut Element),
+            |node| node.window += 1,
+            |node| node.enabled = false,
+            |node| node.offscreen = true,
+            |node| node.password = true,
+        ] {
+            let mut swapped = later.clone();
+            change(&mut swapped.roots[0]);
+            assert!(!observe(&second, &focused, write.clone(), &[updated.clone(), swapped]));
+        }
+        let mut duplicate = later.clone();
+        let mut peer = duplicate.roots[0].clone();
+        peer.children.clear();
+        duplicate.roots[0].children.push(peer);
+        assert!(!observe(&second, &focused, write.clone(), &[updated.clone(), duplicate]));
         for change in [
             (|node: &mut Element| node.enabled = false) as fn(&mut Element),
             |node| node.focused = false,

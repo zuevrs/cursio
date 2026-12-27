@@ -273,7 +273,8 @@ pub(super) fn may_return(ours: u32, foreground: &WindowFacts, approved: &WindowF
     ours != 0 && foreground.pid == ours && foreground.root == foreground.hwnd && foreground.hwnd != approved.hwnd
         && now.pid != 0 && now.pid != ours && now.thread != 0 && now.hwnd != 0
         && now.hwnd == approved.hwnd && now.root == approved.hwnd && now.pid == approved.pid
-        && now.thread == approved.thread && now.class == approved.class && now.rect == approved.rect
+        && now.thread == approved.thread && now.class == approved.class && now.title == approved.title
+        && now.rect == approved.rect
         && now.dpi == approved.dpi && now.enabled && now.visible && !now.minimized && !now.cloaked && !now.capture_blocked
 }
 
@@ -463,6 +464,9 @@ mod coverage {
             |window: &mut WindowFacts| window.pid += 1,
             |window: &mut WindowFacts| window.thread += 1,
             |window: &mut WindowFacts| window.capture_blocked = true,
+            |window: &mut WindowFacts| window.title.push_str("別の文書"),
+            |window: &mut WindowFacts| window.minimized = true,
+            |window: &mut WindowFacts| window.enabled = false,
             |window: &mut WindowFacts| window.dpi += 48,
             |window: &mut WindowFacts| window.rect.x += 1,
         ] {
