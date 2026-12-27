@@ -101,6 +101,33 @@ impl Book {
         claims.next().is_some_and(|op| &op.id == id) && claims.next().is_none()
     }
 
+    /// Only open requests belong to the card mirror. A send in doubt
+    /// requires separate proof even if its card disappears during replay.
+    pub(super) fn sync_cards(&mut self, id: &OperationId, cards: &[Question<'_>], now: u64) -> Result<Vec<u32>, Fault> {
+        let at = self.slot(id)?;
+        let task = &self.operations[at];
+        let stale: Vec<_> = task.asks.iter()
+            .filter(|ask| ask.state == AskState::Open)
+            .filter(|ask| !cards.iter().any(|next| next.request == ask.request && next.kind == ask.kind
+                && ask.text == clean(next.text) && ask.until == next.until))
+            .map(|ask| ask.request.clone())
+            .collect();
+        for request in stale {
+            self.close_ask(id, &request, now)?;
+        }
+        self.expire_asks(id, now)?;
+        let mut fresh = Vec::new();
+        for card in cards {
+            if card.until.is_some_and(|until| until <= now) {
+                continue;
+            }
+            if let Raise::New { seq } = self.raise(id, card, now)? {
+                fresh.push(seq);
+            }
+        }
+        Ok(fresh)
+    }
+
     /// The questions that wait for an answer in the conversation `who`: those of the tasks that this very Thread handed out, and of no other Thread's.
     #[cfg(any(test, not(feature = "gui")))]
     pub fn questions_for(&self, who: &Caller) -> Vec<Route> {

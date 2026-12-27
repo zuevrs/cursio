@@ -1,4 +1,4 @@
-//! Mirror the foremost ACP card into the task record. The card remains the sole
+//! Mirror live ACP cards into the task record. The card remains the sole
 //! place that owns the pending request and knows how to submit its answer.
 
 use crate::assistant_tasks::record::AskKind;
@@ -30,7 +30,7 @@ impl Pending {
 /// card. Only advance the observation after the task file accepted the change.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Watch {
-    saved: Option<Option<Pending>>,
+    saved: Option<Vec<Pending>>,
     writing: bool,
     replaying: bool,
 }
@@ -42,12 +42,41 @@ impl Watch {
         Self { replaying: waiting, ..Self::default() }
     }
 
-    pub fn snapshot(&mut self, card: Option<&Ask>, ready: bool, progressed: bool) -> Option<Option<Pending>> {
-        if self.replaying && !progressed && card.is_none_or(|ask| ask.shape.later) {
+    /// The dock shows the last unanswered row. Earlier cards can still be
+    /// waiting behind it. Cache the bounded set until the transcript changes.
+    #[cfg(feature = "gui")]
+    pub fn capture(&mut self, log: &crate::chat::ChatLog, progressed: bool) -> Option<Vec<Pending>> {
+        if self.writing {
+            return None;
+        }
+        let cards = if log.asked().is_some() {
+            log.items.memo("delegate-pending-cards", |rows| Self::pending(rows.iter().rev().filter_map(|row| match row {
+                crate::chat::Item::Ask(ask) => Some(ask.as_ref()),
+                _ => None,
+            })))
+        } else {
+            Vec::new()
+        };
+        self.snapshot(cards, !log.over && (log.ready || log.working.is_some()), progressed)
+    }
+
+    fn pending<'a>(front_first: impl Iterator<Item = &'a Ask>) -> Vec<Pending> {
+        front_first.filter(|ask| ask.answer.is_none() && !ask.shape.later)
+            .take(crate::assistant_tasks::ask::MOST_ASKS)
+            .map(Pending::from_card)
+            .collect()
+    }
+
+    fn snapshot(&mut self, current: Vec<Pending>, ready: bool, progressed: bool) -> Option<Vec<Pending>> {
+        if self.replaying && !progressed && current.is_empty() {
             return None;
         }
         self.replaying = false;
-        self.observe(card, ready)
+        if self.writing || (current.is_empty() && !ready) || self.saved.as_ref() == Some(&current) {
+            return None;
+        }
+        self.writing = true;
+        Some(current)
     }
 
     pub fn writing(&self) -> bool {
@@ -55,22 +84,10 @@ impl Watch {
     }
 
     pub fn started() -> Self {
-        Self { saved: Some(None), ..Self::default() }
+        Self { saved: Some(Vec::new()), ..Self::default() }
     }
 
-    pub fn observe(&mut self, card: Option<&Ask>, ready: bool) -> Option<Option<Pending>> {
-        if self.writing || (card.is_none_or(|ask| ask.shape.later) && !ready) {
-            return None;
-        }
-        let current = card.filter(|ask| !ask.shape.later).map(Pending::from_card);
-        if self.saved.as_ref() == Some(&current) {
-            return None;
-        }
-        self.writing = true;
-        Some(current)
-    }
-
-    pub fn complete(&mut self, current: Option<Pending>, written: bool) {
+    pub fn complete(&mut self, current: Vec<Pending>, written: bool) {
         self.writing = false;
         // A failed replace can leave the outcome unknown. Reconcile even
         // when the next frame happens to match the older snapshot.
@@ -87,20 +104,38 @@ mod tests {
     }
 
     #[test]
+    fn closing_the_visible_card_reveals_the_previous_one_even_after_a_failed_write() {
+        let earlier = card(257, Card::Question);
+        let mut active = card(72, Card::Permission);
+        let mut watch = Watch::started();
+        let both = Watch::pending([&active, &earlier].into_iter());
+        let writing = watch.snapshot(both, true, true).unwrap();
+        assert_eq!(writing[0].kind, AskKind::Access);
+        assert_eq!(writing[1].kind, AskKind::Question);
+        active.answer = Some(crate::chat::Answer { label: None, ok: false });
+        let remaining = Watch::pending([&active, &earlier].into_iter());
+        assert!(watch.snapshot(remaining.clone(), true, true).is_none());
+        watch.complete(writing, false);
+        assert_eq!(watch.snapshot(remaining.clone(), true, true), Some(vec![Pending::from_card(&earlier)]));
+        watch.complete(remaining.clone(), true);
+        assert!(watch.snapshot(remaining, true, true).is_none());
+    }
+
+    #[test]
     fn a_reused_number_cannot_turn_an_approval_into_a_text_route() {
         let mut watch = Watch::started();
         let mut ask = card(37, Card::Question);
-        let first = watch.observe(Some(&ask), false).unwrap();
-        assert_eq!(first.as_ref().unwrap().kind, AskKind::Question);
+        let first = watch.snapshot(Watch::pending([&ask].into_iter()), false, true).unwrap();
+        assert_eq!(first[0].kind, AskKind::Question);
         watch.complete(first, true);
         ask.what = Card::Permission;
-        let access = watch.observe(Some(&ask), false).unwrap().unwrap();
-        assert_eq!(access.kind, AskKind::Access);
-        watch.complete(Some(access), true);
-        assert!(watch.observe(None, false).is_none());
-        assert_eq!(watch.observe(None, true), Some(None));
-        watch.complete(None, true);
-        assert!(watch.observe(Some(&ask), true).is_some());
+        let access = watch.snapshot(Watch::pending([&ask].into_iter()), false, true).unwrap();
+        assert_eq!(access[0].kind, AskKind::Access);
+        watch.complete(access, true);
+        assert!(watch.snapshot(vec![], false, true).is_none());
+        assert_eq!(watch.snapshot(vec![], true, true), Some(vec![]));
+        watch.complete(vec![], true);
+        assert!(watch.snapshot(Watch::pending([&ask].into_iter()), true, true).is_some());
     }
 
     #[test]
@@ -111,53 +146,53 @@ mod tests {
         assert!(private.words.is_empty());
         assert_eq!(private.kind, AskKind::Access);
         ask.shape.later = true;
-        assert!(Watch::started().observe(Some(&ask), true).is_none());
+        assert!(Watch::started().snapshot(Watch::pending([&ask].into_iter()), true, true).is_none());
     }
 
     #[test]
     fn reopening_and_retry_do_not_consume_a_card_before_commit() {
         let mut watch = Watch::default();
-        assert_eq!(watch.observe(None, false), None);
-        assert_eq!(watch.observe(None, true), Some(None));
-        assert_eq!(watch.observe(None, true), None);
-        watch.complete(None, false);
-        assert_eq!(watch.observe(None, true), Some(None));
-        watch.complete(None, true);
-        assert_eq!(watch.observe(None, true), None);
+        assert_eq!(watch.snapshot(vec![], false, true), None);
+        assert_eq!(watch.snapshot(vec![], true, true), Some(vec![]));
+        assert_eq!(watch.snapshot(vec![], true, true), None);
+        watch.complete(vec![], false);
+        assert_eq!(watch.snapshot(vec![], true, true), Some(vec![]));
+        watch.complete(vec![], true);
+        assert_eq!(watch.snapshot(vec![], true, true), None);
     }
 
     #[test]
     fn idle_replay_cannot_retire_a_question_before_the_worker_returns() {
         let prompt = card(613, Card::Question);
         let mut before = Watch::started();
-        let held = before.snapshot(Some(&prompt), true, true).unwrap();
+        let held = before.snapshot(Watch::pending([&prompt].into_iter()), true, true).unwrap();
         before.complete(held.clone(), true);
 
         let mut restart = Watch::reattached(true);
-        assert!(restart.snapshot(None, true, false).is_none());
-        assert_eq!(restart.snapshot(Some(&prompt), true, false), Some(held.clone()));
+        assert!(restart.snapshot(vec![], true, false).is_none());
+        assert_eq!(restart.snapshot(Watch::pending([&prompt].into_iter()), true, false), Some(held.clone()));
         restart.complete(held, true);
-        assert!(restart.snapshot(Some(&prompt), true, true).is_none());
-        assert_eq!(restart.snapshot(None, true, true), Some(None));
-        restart.complete(None, true);
-        assert!(restart.snapshot(None, true, true).is_none());
+        assert!(restart.snapshot(Watch::pending([&prompt].into_iter()), true, true).is_none());
+        assert_eq!(restart.snapshot(vec![], true, true), Some(vec![]));
+        restart.complete(vec![], true);
+        assert!(restart.snapshot(vec![], true, true).is_none());
 
         // The reply landed before the crash but the book still held the card.
         let mut after = Watch::reattached(true);
-        assert_eq!(after.snapshot(None, true, true), Some(None));
-        after.complete(None, true);
-        assert!(after.snapshot(None, true, true).is_none());
+        assert_eq!(after.snapshot(vec![], true, true), Some(vec![]));
+        after.complete(vec![], true);
+        assert!(after.snapshot(vec![], true, true).is_none());
     }
 
     #[test]
     fn cancellation_during_an_uncertain_write_rechecks_the_book() {
         let mut watch = Watch::started();
         let card = card(811, Card::Plan);
-        let write = watch.observe(Some(&card), true).unwrap();
+        let write = watch.snapshot(Watch::pending([&card].into_iter()), true, true).unwrap();
         assert!(watch.writing());
-        assert_eq!(watch.observe(None, true), None);
+        assert_eq!(watch.snapshot(vec![], true, true), None);
         watch.complete(write, false);
-        assert_eq!(watch.observe(None, true), Some(None));
+        assert_eq!(watch.snapshot(vec![], true, true), Some(vec![]));
     }
 }
 

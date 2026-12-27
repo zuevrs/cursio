@@ -1877,7 +1877,7 @@ impl Workspace {
             }
             // Exit can erase the card without answering it. Let finish withdraw
             // the persisted request in the same write as the blocker.
-            if let Some(card) = one.asked.snapshot(log.asked(), !log.over && (log.ready || log.working.is_some()), log.working.is_some() || turn.how.is_some()) {
+            if let Some(card) = one.asked.capture(log, log.working.is_some() || turn.how.is_some()) {
                 events.push((one.link.clone(), DelegateEvent::Card { id: one.op.clone(), key: one.report_key.clone(), pane: one.pane, card }));
             }
             // A successful footer while the book still waits would be recorded as blocked.
@@ -1941,15 +1941,21 @@ impl Workspace {
                         }
                     }
                     DelegateEvent::Card { id, key, pane, card } => {
-                        let ask = card.as_ref().map(|one| Question { request: &one.request, text: &one.words, kind: one.kind, until: None });
-                        let saved = dispatcher.observe_card(&id, &key, &link, ask.as_ref());
-                        if let Ok(Some(seq)) = &saved
+                        let asks: Vec<_> = card.iter().map(|one| Question {
+                            request: &one.request, text: &one.words, kind: one.kind, until: None,
+                        }).collect();
+                        let saved = dispatcher.observe_cards(&id, &key, &link, &asks);
+                        if let Ok(seqs) = &saved && !seqs.is_empty()
                             && let Some(task) = stores.tasks.read().get(&id)
                             && key == id.report_key(task.round) && task.is_active()
-                            && task.asks.iter().any(|ask| ask.seq == *seq && pending_request(
-                                matches!(ask.state, crate::assistant_tasks::record::AskState::Open), ask.until, stores.tasks.now()))
                         {
-                            notices.push(Route::reserve(&id, task.round, Milestone::Permission(*seq)));
+                            for ask in &task.asks {
+                                if seqs.contains(&ask.seq) && pending_request(
+                                    matches!(ask.state, crate::assistant_tasks::record::AskState::Open), ask.until, stores.tasks.now())
+                                {
+                                    notices.push(Route::reserve(&id, task.round, Milestone::Permission(ask.seq)));
+                                }
+                            }
                         }
                         observed.push((id, key, pane, card, saved.is_ok()));
                     }
@@ -2267,7 +2273,7 @@ impl Workspace {
 enum DelegateEvent {
     #[cfg(test)]
     Asked { request: String, words: String },
-    Card { id: OperationId, key: String, pane: PaneId, card: Option<questions::Pending> },
+    Card { id: OperationId, key: String, pane: PaneId, card: Vec<questions::Pending> },
     Ended { key: String, how: Ending, words: String },
 }
 
