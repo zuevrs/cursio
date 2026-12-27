@@ -209,7 +209,7 @@ pub(super) fn linked_offset(content: &Preview, line: Option<usize>, start: usize
     wrapped(words, Some(line.saturating_sub(1))).map_or(0, |before| before.len() / PAGE * PAGE)
 }
 
-pub(super) fn preview(name: &str, content: Preview, start: usize, back: Page, page: impl Fn(usize) -> Page) -> Vec<Row> {
+pub(super) fn preview(name: &str, content: Preview, start: usize, back: Page, same_project: bool, page: impl Fn(usize) -> Page) -> Vec<Row> {
     let mut out = vec![
         button(tr!("Back"), "back", back),
         note(&crate::graphemes::middle(name, 52), "inspect"),
@@ -224,6 +224,10 @@ pub(super) fn preview(name: &str, content: Preview, start: usize, back: Page, pa
                 out.push(note(tr!("Text preview is unavailable for this file."), "binary"));
                 return out;
             };
+            if same_project && !words.trim().is_empty() {
+                let draft = Page::Draft(Box::new(page(start)), std::sync::Arc::from(words.as_str()));
+                out.push(button(tr!("Edit a copy in this Thread’s draft"), "draft", draft));
+            }
             let at = start.min(lines.len().saturating_sub(1) / PAGE * PAGE);
             pages(&mut out, at, lines.len(), page);
             for (index, line) in lines.into_iter().skip(at).take(PAGE).enumerate() {
@@ -345,7 +349,7 @@ mod tests {
             assert_eq!(folder.query, file);
             let Preview::Text(words) = root.inspect(&file).unwrap() else { panic!() };
             assert_eq!(words, project);
-            let Page::Browse(back) = pick(preview(&file, Preview::Text(words), 0, Page::Browse(folder), |_| Page::Retry), "back")
+            let Page::Browse(back) = pick(preview(&file, Preview::Text(words), 0, Page::Browse(folder), true, |_| Page::Retry), "back")
                 else { panic!() };
             assert_eq!(back.query, file);
             let Page::Browse(clear) = pick(browse(&root, back).unwrap(), "clear") else { panic!() };
@@ -386,7 +390,7 @@ mod tests {
             }).unwrap();
             let Page::File(folder, file, _) = pick(browse(&root, folder).unwrap(), "file-0") else { panic!() };
             let text = root.inspect(&file).unwrap();
-            let rows = preview(&file, text, 0, Page::Browse(folder), |_| Page::Retry);
+            let rows = preview(&file, text, 0, Page::Browse(folder), true, |_| Page::Retry);
             let Page::Browse(back) = pick(rows, "back") else { panic!() };
             assert_eq!(back.extension, "rs");
             let Page::Browse(all) = pick(filters(&root, back).unwrap(), "all") else { panic!() };
@@ -406,7 +410,7 @@ mod tests {
         let mut action = pick(browse(&root, Folder::default()).unwrap(), "file-0");
         for text in ["second", "third"] {
             let Page::File(folder, name, start) = action else { panic!() };
-            let rows = preview(&name, root.inspect(&name).unwrap(), start, Page::Browse(folder.clone()),
+            let rows = preview(&name, root.inspect(&name).unwrap(), start, Page::Browse(folder.clone()), true,
                 |at| Page::File(folder.clone(), name.clone(), at));
             let refresh = pick(rows, "refresh");
             std::fs::remove_file(&file).unwrap();
@@ -442,10 +446,45 @@ mod tests {
     }
 
     #[test]
+    fn only_a_current_project_preview_can_seed_an_editable_copy() {
+        let temp = std::env::temp_dir().join(format!("files-copy-{}", std::process::id()));
+        std::fs::create_dir(&temp).unwrap();
+        let base = crate::os_fs::canonical(&temp).unwrap();
+        let file = base.join("review.md");
+        let read = |same_project| {
+            let directory = path::Directory::project(&base)?;
+            let content = reference::inspect(&directory, "review.md")?;
+            preview("review.md", content, PAGE, Page::Retry, same_project, |at| {
+                Page::File(Folder::default(), "review.md".into(), at)
+            }).into_iter().find_map(|row| match row.2 {
+                Some(Page::Draft(_, words)) => Some(words),
+                _ => None,
+            })
+        };
+        let mut editor = String::new();
+        for version in ["α\n", "β\n"] {
+            let original = version.repeat(PAGE + 2);
+            std::fs::write(&file, &original).unwrap();
+            assert!(read(false).is_none());
+            let snapshot = read(true).unwrap();
+            std::fs::write(&file, format!("{original}updated")).unwrap();
+            assert!(reference::reviewed(&snapshot, read(true).as_deref()).is_none());
+            std::fs::remove_file(&file).unwrap();
+            assert!(reference::reviewed(&snapshot, read(true).as_deref()).is_none());
+            std::fs::write(&file, &original).unwrap();
+            editor.push_str(reference::reviewed(&snapshot, read(true).as_deref()).unwrap());
+            editor.push_str("edited");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+            editor.clear();
+        }
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn paging_inspection_returns_to_the_same_offset() {
         let data = "row\n".repeat(90);
         for (start, action, expected) in [(0, "next", PAGE), (PAGE, "previous", 0)] {
-            let lines = preview("file", Preview::Text(data.clone()), start, Page::Retry, Page::Changes);
+            let lines = preview("file", Preview::Text(data.clone()), start, Page::Retry, true, Page::Changes);
             assert!(matches!(pick(lines, action), Page::Changes(at) if at == expected));
         }
     }

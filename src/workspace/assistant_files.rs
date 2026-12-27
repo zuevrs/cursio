@@ -33,6 +33,7 @@ struct Folder {
 #[derive(Clone)]
 enum Page {
     Browse(Folder),
+    Draft(Box<Page>, std::sync::Arc<str>),
     Linked(Box<Page>, usize),
     Handoff(PathBuf),
     Filter(Folder),
@@ -280,6 +281,11 @@ impl Workspace {
             } else {
                 page
             };
+            // Run the same read again, including the task receipt and grant checks.
+            let (page, requested) = match page {
+                Page::Draft(source, seen) => (*source, Some(seen)),
+                other => (other, None),
+            };
             let retry = page.clone();
             let ready = cx.background_executor().spawn(async move {
                 // The worker may have waited while another window removed a grant.
@@ -313,7 +319,7 @@ impl Workspace {
                         let label = held.folder.path().file_name()?.to_str()?;
                         let title = format!("{label} · {}", file.display());
                         let start = rows::linked_offset(&content, line, start);
-                        Some(rows::preview(&title, content, start, back, |at| Page::File(folder.clone(), name.clone(), at)))
+                        Some(rows::preview(&title, content, start, back, held.selected == held.current, |at| Page::File(folder.clone(), name.clone(), at)))
                     }
                     Page::Changes(offset) => {
                         let book = stores.tasks.read();
@@ -352,7 +358,7 @@ impl Workspace {
                             let content = reference::inspect(&path::Directory::project(&root)?, &file)?;
                             if !current() { return None }
                             let start = rows::linked_offset(&content, line, start);
-                            rows::preview(&file, content, start, result(None, index / rows::PAGE * rows::PAGE), |at| result(Some(file.clone()), at))
+                            rows::preview(&file, content, start, result(None, index / rows::PAGE * rows::PAGE), true, |at| result(Some(file.clone()), at))
                         } else {
                             rows::results(&root, &proof.paths, offset, start, result)
                         };
@@ -366,7 +372,7 @@ impl Workspace {
                         let root = &people.get(&held.tie.assistant)?.allowed.get(index)?.root;
                         Some(rows::confirm_switch(index, *file, root))
                     }
-                    Page::Handoff(_) | Page::Linked(..) | Page::Find(_) | Page::Task(..) | Page::Restore(_) | Page::Retry | Page::Project | Page::Locations | Page::Select(_) => None,
+                    Page::Draft(..) | Page::Handoff(_) | Page::Linked(..) | Page::Find(_) | Page::Task(..) | Page::Restore(_) | Page::Retry | Page::Project | Page::Locations | Page::Select(_) => None,
                 }
             }).await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -384,6 +390,34 @@ impl Workspace {
                 // A saved task can outlive its worktree. Navigation reads the
                 // task again and grants no access to the missing worktree.
                 let mut rows = ready.unwrap_or_else(|| rows::unavailable(retry.clone()));
+                if let Some(seen) = requested {
+                    let actual = rows.iter().find_map(|row| match &row.2 {
+                        Some(Page::Draft(_, text)) => Some(text.as_ref()),
+                        _ => None,
+                    });
+                    if let Some(words) = reference::reviewed(&seen, actual) {
+                        let owner = format!("{}:{}", scope.tie.assistant.as_str(), scope.tie.project.as_str());
+                        let chat = this.panes.get(&pane).filter(|held| {
+                            held.shows_chat() && held.terminal.read(cx).draft_scope() == Some(owner.as_str())
+                        }).and_then(|held| held.chat.clone());
+                        if let Some(chat) = chat
+                            && this.draft_scope_of(pane, cx).as_deref() == Some(owner.as_str())
+                            && !this.assistant_waits_for_tie(pane)
+                            && !this.draft_edits.iter().any(|edit| edit.thread == pane)
+                            && chat.read(cx).editing_draft(cx).is_none()
+                            && !chat.read(cx).has_draft(cx) && chat.read(cx).draft(cx).is_empty()
+                        {
+                            this.space_conversation(pane, &scope.tie.assistant, cx);
+                            chat.update(cx, |chat, cx| chat.add_text(words, window, cx));
+                            this.close_tab_menu(window, cx);
+                            this.focus_current(window, cx);
+                            return;
+                        }
+                        rows.insert(0, Row(tr!("Open this Thread with an empty draft to edit a copy.").into(), "occupied".into(), None));
+                    } else {
+                        rows.insert(0, Row(tr!("The file changed. Review it again before editing a copy.").into(), "changed".into(), None));
+                    }
+                }
                 if let Page::Result(_, id, key, _, _) = retry.origin() {
                     rows.insert(1, Row(tr!("Task").into(), "open-task".into(), Some(Page::Task(id.clone(), key.clone()))));
                 }

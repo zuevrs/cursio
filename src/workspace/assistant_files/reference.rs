@@ -37,6 +37,12 @@ fn stable(root: &Directory, name: &str, read: impl FnOnce() -> Option<Preview>) 
     }
 }
 
+// Compare the redacted preview, including its off-screen pages. Only the
+// reviewed bytes can enter the local editor, even after a failed retry.
+pub(super) fn reviewed<'a>(seen: &'a str, latest: Option<&str>) -> Option<&'a str> {
+    (!seen.trim().is_empty() && latest == Some(seen)).then_some(seen)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,4 +85,18 @@ mod tests {
         }
         fs::remove_dir_all(base).unwrap();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn draft_requires_the_complete_reviewed_version() {
+    let source = "Δ\n".repeat(150);
+    let mut editor = String::new();
+    for current in [None, Some(""), Some(&source[..source.len() - 1]), Some("changed")] {
+        assert!(reviewed(&source, current).is_none());
+    }
+    editor.push_str(reviewed(&source, Some(&source)).unwrap());
+    editor.push_str("local revision");
+    assert!(reviewed(&source, Some(&editor)).is_none());
+    assert!(reviewed(" ", Some(" ")).is_none());
 }
