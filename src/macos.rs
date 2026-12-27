@@ -745,9 +745,15 @@ fn style_panel(panel: &NSWindow, appearance: Appearance, plan: &PanelPlan) {
 
 /// Share panels have no glass. A style change can resize the GPUI view synchronously, so
 /// this runs between app updates. Keep the panel's own responder without activating it.
-pub fn finish_share_panel(panel: &NSWindow, appearance: Appearance, frame: Frame) {
+pub fn finish_share_panel(panel: &NSWindow, appearance: Appearance, frame: Frame, through: bool) {
     let responder = panel.firstResponder();
-    style_panel(panel, appearance, &quick_plan());
+    // A floating utility window can cover the only place to review or stop a step.
+    // Use the rail's status level for the controls. Keep the pass-through marks underneath.
+    let mut plan = quick_plan();
+    if !through {
+        plan.level = railplan::LEVEL;
+    }
+    style_panel(panel, appearance, &plan);
     panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
     set_sharing(panel, true);
     if let Some(responder) = responder {

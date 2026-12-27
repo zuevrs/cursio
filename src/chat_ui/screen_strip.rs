@@ -1,7 +1,7 @@
 //! The strip that floats over the screen while an agent is shown a window or a screen, and the marks it draws over what is shown.
 //!
 //! The person is mostly in the app that is shown, not in the Thread, so what says that an agent is looking, and what stops it, cannot be a card in the Thread. The strip is a panel of its own, of
-//! the quick terminal's kind: over every app and on every Space, never taking the keyboard, left out of what the system shares of the screen (the agent is not shown its own strip), and
+//! the rail's height: above floating tools and on every Space, never taking the keyboard, left out of what the system shares of the screen (the agent is not shown its own strip), and
 //! movable by its left part to wherever it is least in the way. It says who sees what and whether it is paused, and has the microphone, Pause and Stop; while the agent asks about its next step the question stands under it, with
 //! its answers, so that it is answered where the person is. The marks are a second panel over one display that lets every press through: a ring round the element the agent points at or is
 //! about to work, with its name and what the agent says of it.
@@ -495,7 +495,7 @@ fn open_strip(theme: Theme, asking: bool, cx: &mut App) -> Option<Opened> {
     let frame = first_frame(&area, strip_height(asking));
     let mut options = panel::options(frame, ceiling, false);
     options.is_movable = true;
-    // The quick terminal's kind of panel: over ordinary windows, on every Space and beside a full-screen window, so that what says an agent is looking is in sight wherever the person goes; and
+    // The screen controls stay above floating windows, on every Space and beside a full-screen window, so that what says an agent is looking is in sight wherever the person goes; and
     // left out of what the system shares of the screen, so that the agent is not shown its own strip.
     match panel::open_share(options, theme.appearance, frame, false, cx, move |window, cx| {
         #[cfg(not(target_os = "macos"))]

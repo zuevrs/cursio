@@ -329,7 +329,7 @@ pub fn open_share<V: Render>(
     })?;
     #[cfg(target_os = "macos")]
     after_panel_open(opened.0, cx, Native::of, move |native| {
-        crate::macos::finish_share_panel(&native.window, appearance, frame);
+        crate::macos::finish_share_panel(&native.window, appearance, frame, through);
     });
     Ok(opened)
 }
