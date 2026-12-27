@@ -304,14 +304,19 @@ fn a_real_worktree_gives_files_flags_and_checks_and_stays_stale_after_a_change()
     write(&tree.root, "src/lib.rs", "pub fn one() -> u32 {\n    2\n}\n");
     std::fs::remove_file(tree.root.join("tests/one.rs")).unwrap();
     write(&tree.root, "tests/new.rs", "#[test]\n#[ignore]\nfn later() {}\n");
-    write(&tree.root, ".env", "TOKEN=supersecretvalue123\n");
-    write(&tree.root, "config/secrets.json", "{\"token\": \"supersecretvalue456\"}\n");
-    git(&tree.root, &["add", "config/secrets.json"]);
-    git(&tree.root, &["commit", "-q", "-m", "secrets"]);
     let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(101)])];
     let facts = with_thread("thread-r1", &rows);
 
     let witness = GitWitness::default();
+    // A failed check contradicts the report while the whole patch is visible.
+    let complete = assess(&task, clock(), &Open::default(), &witness, &facts);
+    assert_eq!(complete.details.claims[0].verdict, Verdict::Contradicted { by: vec!["cargo test".into()] });
+    // Private paths deliberately leave the patch incomplete. A check without a
+    // snapshot cannot be attributed to the newly observed files in that case.
+    write(&tree.root, ".env", "TOKEN=supersecretvalue123\n");
+    write(&tree.root, "config/secrets.json", "{\"token\": \"supersecretvalue456\"}\n");
+    git(&tree.root, &["add", "config/secrets.json"]);
+    git(&tree.root, &["commit", "-q", "-m", "secrets"]);
     let kept = witness.look(task.place.as_ref().unwrap()).unwrap();
     assert!(!kept.patch.text.contains("supersecretvalue"), "no line of a private name is read, committed or not");
     assert!(kept.patch.text.contains("tests/new.rs"), "a file that git does not know yet is in the patch as lines that were put in");
@@ -320,7 +325,9 @@ fn a_real_worktree_gives_files_flags_and_checks_and_stays_stale_after_a_change()
     assert_eq!(summary.revision.as_deref(), Some(git(&tree.root, &["rev-parse", "HEAD"]).as_str()));
     assert_eq!((summary.files.files, summary.files.deleted, summary.files.untracked), (5, 1, 2), "{:?}", first.details.files.rows.iter().map(|row| &row.change.path).collect::<Vec<_>>());
     assert_eq!(summary.dirty.map(|dirty| (dirty.edited, dirty.fresh)), Some((2, 2)));
-    assert_eq!(first.details.claims[0].verdict, Verdict::Contradicted { by: vec!["cargo test".into()] });
+    assert!(!kept.patch.whole);
+    assert_eq!(first.details.checks.rows[0].check.currency, Currency::Unplaced);
+    assert_eq!(first.details.claims[0].verdict, Verdict::Outdated);
     assert!(summary.gaps.contains(&Gap::NoScope));
     assert!(summary.standing.is_current(), "{:?}", summary.standing);
 
