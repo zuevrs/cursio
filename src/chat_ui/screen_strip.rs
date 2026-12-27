@@ -497,7 +497,21 @@ fn open_strip(theme: Theme, asking: bool, cx: &mut App) -> Option<Opened> {
     options.is_movable = true;
     // The quick terminal's kind of panel: over ordinary windows, on every Space and beside a full-screen window, so that what says an agent is looking is in sight wherever the person goes; and
     // left out of what the system shares of the screen, so that the agent is not shown its own strip.
-    match panel::open_share(options, theme.appearance, frame, false, cx, move |_, cx| cx.new(|_| Strip::new(theme))) {
+    match panel::open_share(options, theme.appearance, frame, false, cx, move |window, cx| {
+        #[cfg(not(target_os = "macos"))]
+        let _ = window;
+        cx.new(|_cx| {
+            #[cfg(target_os = "macos")]
+            {
+                _cx.observe_window_bounds(window, |_, window, _| {
+                    let asking = share::with(|ui| ui.live().is_some_and(|live| live.asking.is_some()));
+                    publish_strip(Native::of(window).as_ref(), asking);
+                }).detach();
+                publish_strip(Native::of(window).as_ref(), asking);
+            }
+            Strip::new(theme)
+        })
+    }) {
         Ok((handle, _)) => Some(Opened { handle, over: None }),
         Err(error) => {
             eprintln!("cursio: could not open the strip of the screen share: {error:#}");
@@ -578,19 +592,52 @@ pub(super) fn marks_over(cx: &App) -> Option<(Frame, f64)> {
 /// would bring back a strip that a display took with it. The window is taken out of the update and changed by a task that does nothing else, after it: changed in the middle of an update, GPUI would
 /// not hear of its new size and would draw the strip clipped to the old one (`macos::native`).
 fn fit_strip(opened: &Opened, asking: bool, displays_moved: bool, cx: &mut App) {
-    let Ok(Some(native)) = opened.handle.update(cx, |_, window, _| Native::of(window)) else { return };
-    let Some(now) = native.frame() else { return };
-    let screens = displays_now();
-    let frees: Vec<Frame> = screens.iter().map(|display| display.free).collect();
-    let next = strip_frame(&now, asking, displays_moved, &frees);
-    #[cfg(target_os = "macos")]
-    crate::screen::attended_mac::review::position(asking.then(|| {
-        let frame = next.as_ref().unwrap_or(&now);
-        (frame.x, crate::quick_terminal::ceiling(&screens) - frame.y - frame.h, frame.w, frame.h)
-    }));
-    if let Some(frame) = next {
-        cx.spawn(async move |_| native.show(&Look { frame, shapes: Vec::new(), parts: None })).detach();
+    let Ok(Some(native)) = opened.handle.update(cx, |_, window, _| Native::of(window)) else {
+        #[cfg(target_os = "macos")]
+        publish_strip(None, false);
+        return;
+    };
+    let Some(now) = native.frame() else {
+        #[cfg(target_os = "macos")]
+        publish_strip(None, false);
+        return;
+    };
+    let frees: Vec<Frame> = displays_now().iter().map(|display| display.free).collect();
+    if let Some(frame) = strip_frame(&now, asking, displays_moved, &frees) {
+        #[cfg(target_os = "macos")]
+        publish_strip(None, false);
+        let handle = opened.handle;
+        cx.spawn(async move |cx| {
+            // A withdrawal or a replacement strip can precede this deferred resize.
+            let current = handle.update(cx, |_, _, _| {
+                share::with(|ui| ui.live().is_some_and(|live| live.asking.is_some() == asking))
+            });
+            if !matches!(current, Ok(true)) { return }
+            native.show(&Look { frame, shapes: Vec::new(), parts: None });
+            #[cfg(target_os = "macos")]
+            publish_strip(Some(&native), asking);
+        }).detach();
+    } else {
+        #[cfg(target_os = "macos")]
+        publish_strip(Some(&native), asking);
     }
+}
+
+/// AppKit can constrain the requested frame or move it without a share event.
+/// The event tap uses Quartz points measured down from the primary display.
+#[cfg(target_os = "macos")]
+fn publish_strip(native: Option<&Native>, asking: bool) {
+    let screens = crate::macos::displays();
+    let rect = review_rect(native.and_then(Native::frame), asking, screens.first().map(|d| d.whole.y + d.whole.h));
+    crate::screen::attended_mac::review::position(rect);
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn review_rect(frame: Option<Frame>, asking: bool, ceiling: Option<f64>) -> Option<(f64, f64, f64, f64)> {
+    let frame = frame?;
+    let top = ceiling? - frame.y - frame.h;
+    (asking && usable(&frame) && top.is_finite() && (frame.h - strip_height(true)).abs() <= 0.5)
+        .then_some((frame.x, top, frame.w, frame.h))
 }
 
 /// Brings the panels to what the share asks of the screen now: both are opened for a share that goes on and closed for one that does not; the strip grows for a question and the marks go to the
@@ -625,6 +672,8 @@ fn keep(displays_moved: bool, cx: &mut App) {
             Some(wanted)
         }) {
             None => {
+                #[cfg(target_os = "macos")]
+                crate::screen::attended_mac::review::position(None);
                 for opened in [held.strip.take(), held.marks.take()].into_iter().flatten() {
                     close(opened, cx);
                 }

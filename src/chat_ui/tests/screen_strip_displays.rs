@@ -2,7 +2,7 @@
 //! what is missing, left alone while it is in sight and while only the share has news; and which display a thing that an agent points at is on. Pure: synthetic frames in the system's own coordinates
 //! (up from the bottom of the main display), no window, and no size of a look is pinned, only what has to hold whatever the sizes are.
 
-use crate::chat_ui::screen_strip::{display_of, first_frame, in_sight, strip_frame, strip_height};
+use crate::chat_ui::screen_strip::{display_of, first_frame, in_sight, review_rect, strip_frame, strip_height};
 use crate::screen::attended_ui as share;
 use crate::summon::Frame;
 
@@ -176,4 +176,24 @@ fn a_thing_that_hangs_off_a_display_is_on_the_one_that_holds_most_of_it_and_one_
     // A display that was unplugged leaves what was on it on none.
     assert_eq!(display_of(&share::Rect::new(1600.0, 100.0, 120.0, 30.0), &[main], ceiling), None);
     assert_eq!(display_of(&share::Rect::new(1600.0, 100.0, 120.0, 30.0), &[], ceiling), None);
+}
+
+#[test]
+fn review_tracks_the_current_panel_across_displays_and_withdrawal() {
+    let [main, other] = desk();
+    let ceiling = main.y + main.h;
+    let bar = first_frame(&main, strip_height(false));
+    let moved = first_frame(&other, strip_height(true));
+    let read = |frame| review_rect(frame, true, Some(ceiling));
+    assert_eq!(read(Some(bar)), None);
+    assert_eq!(read(None), None);
+    assert_eq!(read(Some(Frame { x: f64::NAN, ..moved })), None);
+    assert_eq!(review_rect(Some(moved), true, None), None);
+    assert_eq!(review_rect(Some(moved), false, Some(ceiling)), None);
+    for area in [other, main, other] {
+        let panel = first_frame(&area, strip_height(true));
+        let (left, top, width, height) = read(Some(panel)).unwrap();
+        assert_eq!((left, width, height), (panel.x, panel.w, panel.h));
+        assert_eq!(top + height, ceiling - panel.y);
+    }
 }
