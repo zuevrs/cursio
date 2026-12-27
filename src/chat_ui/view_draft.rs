@@ -977,6 +977,9 @@ impl ChatView {
     /// What the field tells of a change, and what is read again where the library told nobody (`composer_settle`, `composer_let_go`): the field is empty or not, the draft is to be
     /// kept and the menu of what is written (`/`, `@`) follows the word at the caret.
     pub(super) fn composer_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.handover_words.as_ref().is_some_and(|words| words != &self.draft(cx)) {
+            self.handover_words = None;
+        }
         // A letter typed is the last step now: Undo takes it back, and not the chip that was taken off before it, nor the chip that a paste made; and Redo is the field's own, not the chip that Undo took away.
         self.detached.clear();
         self.pasted = None;
@@ -2164,6 +2167,7 @@ impl ChatView {
 
     /// The field is emptied, and its draft with it: what was written was sent, or was run as a command (`slash`).
     pub(super) fn clear_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.handover_words = None;
         // What was being changed went with the words (`edit_session`): the session is over.
         self.edit_session = None;
         self.recall.let_go();

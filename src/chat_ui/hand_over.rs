@@ -81,6 +81,9 @@ impl ChatView {
 
     /// The rows of the assistants that go with `typed`, as the window has them.
     pub(super) fn assistant_rows(&self, typed: &str, cx: &App) -> Vec<chat_offer::AssistantRow> {
+        if self.handover_words.as_ref().is_some_and(|words| words == &self.draft(cx)) {
+            return Vec::new();
+        }
         self.assistants_source.as_ref().map(|source| source(typed, cx)).unwrap_or_default()
     }
 
@@ -173,6 +176,9 @@ impl ChatView {
     /// Return anywhere in a draft with full names opens the same review as a menu choice.
     pub(super) fn review_mentions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let draft = self.draft(cx);
+        if self.handover_words.as_deref() == Some(draft.as_str()) {
+            return false;
+        }
         for word in namings(&draft) {
             let key = crate::assistants::names::typed_key(&word.name);
             let mut rows = self.assistant_rows(&word.name, cx).into_iter()

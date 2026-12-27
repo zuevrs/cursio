@@ -588,7 +588,11 @@ impl Workspace {
                 // The pill of a link that has been picked up again for long: the window tries the link now, as the chip of its computer does.
                 ChatEvent::ReconnectNow => this.reconnect_now(cx),
                 // An assistant was chosen in the list of `@`: the card that says what would be handed over, and to whom, comes before anything is (`handover_card.rs`).
-                ChatEvent::HandOver(handing) => this.show_handover(id, (**handing).clone(), window, cx),
+                ChatEvent::HandOver(handing) => {
+                    if this.pending_handover(id, handing, &[], cx) {
+                        this.show_handover(id, (**handing).clone(), window, cx);
+                    }
+                }
                 // `Make an assistant...` on the card of a range of messages: the sheet that makes one, with the role that those messages propose and nothing else chosen for the person.
                 ChatEvent::AssistantFromMessages { role, picked } => this.open_assistant_sheet_from_messages(role.clone(), *picked, window, cx),
                 // A press on the card of work that the assistant of this Thread would hand to another agent: the yes, the no, a part left out, a rule kept (`delegate.rs`).
@@ -602,7 +606,11 @@ impl Workspace {
                 // The page of the assistant of this Thread: how it was left, a line of it pressed, or the `...` of its head (`workspace/assistant_space.rs`).
                 ChatEvent::AssistantSpace(act) => this.assistant_space_acted(id, act.clone(), window, cx),
                 // Two assistants were named in the field of the Thread: one card for both, that says what each would be handed (`handover_card.rs`).
-                ChatEvent::HandOverPair(both) => this.show_handover_pair(id, both.to_vec(), window, cx),
+                ChatEvent::HandOverPair(both) => {
+                    if both.first().is_some_and(|first| this.pending_handover(id, first, &[], cx)) {
+                        this.show_handover_pair(id, both.to_vec(), window, cx);
+                    }
+                }
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

@@ -29,7 +29,7 @@ impl Workspace {
     pub(super) fn pending_handover(&self, pane: PaneId, handing: &crate::chat_ui::Handing, removed: &[std::ops::Range<usize>], cx: &gpui_kit::App) -> bool {
         let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.as_ref()) else { return false };
         let view = chat.read(cx);
-        crate::assistants::mentions::review::pending(
+        view.handover_source_ready() && crate::assistants::mentions::review::pending(
             &handing.draft, &view.draft(cx), removed, handing.at, &handing.typed,
         ) && view.attached() == handing.files && view.bar_words().unwrap_or_default() == handing.selection
     }
@@ -115,9 +115,21 @@ mod tests {
         assert_eq!(target(cx), None);
         assert_eq!(chat.read_with(cx, |view, cx| view.draft(cx)), "draft @Mira");
         choose(cx, own.as_str());
-        assert_eq!(target(cx), Some(own));
+        assert_eq!(target(cx).as_ref(), Some(&own));
         with(cx, handle, &ws, |ws, window, cx| ws.leave_handover_card(window, cx));
         assert_eq!(target(cx), None);
         assert_eq!(chat.read_with(cx, |view, cx| view.draft(cx)), "draft @Mira");
+        cx.update_window(handle, |_, window, cx| chat.update(cx, |view, cx| view.send_written(window, cx))).unwrap();
+        cx.run_until_parked();
+        assert_eq!(target(cx), Some(own));
+        let before = ws.read_with(cx, |ws, _| ws.panes.len());
+        // A late reference is not yet in attached(), even while the draft text is unchanged.
+        with(cx, handle, &ws, |ws, window, cx| {
+            chat.update(cx, |chat, _| chat.start_reference_for_test("pending.md".into()));
+            ws.confirm_handover(window, cx);
+        });
+        assert_eq!(target(cx), None);
+        assert_eq!(chat.read_with(cx, |view, cx| view.draft(cx)), "draft @Mira");
+        assert_eq!(ws.read_with(cx, |ws, _| ws.panes.len()), before);
     }
 }

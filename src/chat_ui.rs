@@ -1900,6 +1900,8 @@ pub struct ChatView {
     assistant_page: assistant_space::Shown,
     /// What the window says the assistant of this Thread is told of who it is (`standing.rs`): none where nothing gave it, which is no assistant's.
     standing_source: Option<standing::Source>,
+    /// The reviewed recipient draft may contain inline names even after a refused send.
+    handover_words: Option<String>,
     /// Live review of a draft handed to this specific assistant Thread.
     pub(crate) handover_check: Option<std::rc::Rc<dyn Fn(&App, &[String]) -> bool>>,
     /// The note as it was asked at the last frame, and where it is on its way to the agent: it goes in front of one message and is not told again while this Thread stays open (`standing_latch.rs`).
@@ -2943,6 +2945,7 @@ impl ChatView {
             space_source: None,
             assistant_page: assistant_space::Shown::default(),
             standing_source: None,
+            handover_words: None,
             handover_check: None,
             standing: standing_latch::Latch::default(),
             delegate: delegate::State::default(),

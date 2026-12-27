@@ -434,7 +434,7 @@ impl Workspace {
                         }));
                     }
                     chat.attach(&files, cx);
-                    if !chat.handover_matches(&message, &handing.files, cx) {
+                    if !chat.stage_handover(&message, &handing.files, cx) {
                         chat.draft_save_now(cx);
                         return false;
                     }

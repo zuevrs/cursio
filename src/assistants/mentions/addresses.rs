@@ -24,6 +24,32 @@ fn after_quote(text: &str, end: char) -> Option<usize> {
     None
 }
 
+/// A shorter run, or a delimiter embedded in a sample, cannot close a
+/// fenced block. Otherwise addresses later in the sample become recipients.
+fn after_code(rest: &str, fence: &str, block: bool) -> Option<usize> {
+    let mark = fence.chars().next()?;
+    if block {
+        let mut offset = 0;
+        for line in rest.split_inclusive(['\r', '\n']) {
+            let trimmed = line.trim();
+            if offset > 0 && trimmed.starts_with(fence) && trimmed.trim_start_matches(mark).is_empty() {
+                return Some(offset + line.len());
+            }
+            offset += line.len();
+        }
+        return None;
+    }
+    let mut offset = 0;
+    while let Some(start) = rest[offset..].find(mark) {
+        let begin = offset + start;
+        offset = rest.len() - rest[begin..].trim_start_matches(mark).len();
+        if offset - begin == fence.len() {
+            return Some(offset);
+        }
+    }
+    None
+}
+
 fn candidates(draft: &str) -> Vec<Naming> {
     let mut found = Vec::new();
     let mut from = 0;
@@ -49,8 +75,11 @@ fn candidates(draft: &str) -> Vec<Naming> {
         if mark == '`' || (line_start && draft[begin..].starts_with("~~~")) {
             let rest = draft[begin..].trim_start_matches(mark);
             let fence = &draft[begin..draft.len() - rest.len()];
-            let Some(close) = rest.find(fence) else { break };
-            from = draft.len() - rest.len() + close + fence.len();
+            let first_line = rest.split(['\r', '\n']).next().unwrap_or_default();
+            let block = line_start && fence.len() >= 3 && !first_line.contains(mark);
+            let Some(width) = after_code(rest, fence, block) else { break };
+            from = draft.len() - rest.len() + width;
+            indent = block;
             continue;
         }
         if mark != '@' {
@@ -115,6 +144,20 @@ mod tests {
             for (at, token) in literal.match_indices("@Vega") {
                 assert!(!chosen_word(literal, &(at..at + token.len())), "{literal}");
             }
+        }
+    }
+
+    #[test]
+    fn embedded_delimiters_do_not_expand_the_group() {
+        for sample in [
+            "~~~~lang\n~~~\n@隼 x\n~~~~",
+            "```\nexample ``` @隼 x\n```",
+            "``a ``` @隼 x``",
+        ] {
+            let draft = format!("@Nox read\n{sample}\n@Sol");
+            let at = draft.find("@隼").unwrap();
+            assert!(!chosen_word(&draft, &(at..at + "@隼".len())));
+            assert_eq!(namings(&draft).iter().map(|item| item.name.as_str()).collect::<Vec<_>>(), ["Nox", "Sol"]);
         }
     }
 
