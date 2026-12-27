@@ -124,6 +124,11 @@ impl Delegation {
         true
     }
 
+    // A successful tool envelope alone must never move a voice order forward.
+    pub(super) fn ready_for(&self, epoch: u64, index: usize) -> bool {
+        !self.refused && self.pending(epoch) && self.sent == index && self.observed == index
+    }
+
     pub(super) fn dispatched(&self) -> usize { self.sent }
 
     pub(crate) fn refuse(&mut self) {

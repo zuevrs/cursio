@@ -27,7 +27,7 @@ impl Request {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Status { Local, Spoken, Replied, Refused, Check, Approval, Window(Option<u8>) }
+pub(crate) enum Status { Local, Spoken, Replied, Refused, Check, Approval, Window(Option<u8>), WindowTitle(u8) }
 
 impl Status {
     pub(super) fn speech(self, ru: bool) -> String {
@@ -36,6 +36,10 @@ impl Status {
             (Self::Window(Some(n)), true) if n > 0 => return format!("Подтверждено нажатий: {n}."),
             (Self::Window(Some(1)), false) => "Verified 1 button press.",
             (Self::Window(Some(n)), false) if n > 1 => return format!("Verified {n} button presses."),
+            (Self::WindowTitle(0), true) => "Ничего не нажал. Как точно называется первая кнопка?",
+            (Self::WindowTitle(0), false) => "I didn’t press anything. What’s the exact name of the first button?",
+            (Self::WindowTitle(n), true) => return format!("Подтверждено нажатий: {n}. Как точно называется следующая кнопка?"),
+            (Self::WindowTitle(n), false) => return format!("Verified {n} so far. What’s the exact name of the next button?"),
             (Self::Window(_), true) => "Не удалось подтвердить результат в выбранном окне.",
             (Self::Window(_), false) => "I could not verify the result in the selected window.",
             (Self::Replied, true) => "Агент ответил в треде.",
@@ -174,8 +178,8 @@ impl Dispatch {
         let status = match pending.reply.try_recv() {
             // Only the window executor can attest to an effect. Losing its
             // channel after enqueue says nothing about how many actions ran.
-            Ok(Status::Window(count)) if pending.window => Status::Window(count),
-            Ok(Status::Window(_)) => Status::Check,
+            Ok(value @ (Status::Window(_) | Status::WindowTitle(_))) if pending.window => value,
+            Ok(Status::Window(_) | Status::WindowTitle(_)) => Status::Check,
             Ok(Status::Replied | Status::Local | Status::Spoken) if pending.window => Status::Window(None),
             Ok(value) => value,
             Err(mpsc::TryRecvError::Disconnected) if pending.window => Status::Window(None),

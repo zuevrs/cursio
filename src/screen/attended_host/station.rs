@@ -671,7 +671,7 @@ pub use spoken_press::voice_press;
 
 /// The realtime agent may hand off a request, never a program to run.
 /// Keep the original task and the original permission throughout the turn.
-pub(crate) fn window_handoff(thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>) -> Option<u8> {
+pub(crate) fn window_handoff(thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>) -> Option<crate::screen::attended::SpokenResult> {
     let station = station_for_the_wait()?;
     let selected = || {
         let seen = station.seen.locked();

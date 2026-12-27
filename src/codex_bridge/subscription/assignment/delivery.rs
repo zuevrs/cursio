@@ -9,6 +9,22 @@ fn target() -> (WindowPress, Receiver<Request>) {
 }
 
 #[test]
+fn a_title_question_waits_for_quiet_and_does_not_repeat_the_work() {
+    let (window, inbox) = target();
+    let mut dispatch = Dispatch::default();
+    for verified in [0, 1, 7] {
+        dispatch.new_turn();
+        assert!(dispatch.route("Choose an option in the window", Some(&window), true));
+        let request = inbox.try_recv().unwrap();
+        request.answer.send(Status::WindowTitle(verified)).unwrap();
+        assert!(dispatch.ready_result(false).is_none());
+        assert_eq!(dispatch.ready_result(true), Some(Status::WindowTitle(verified).speech(false)));
+        assert!(dispatch.ready_result(true).is_none());
+        assert!(inbox.try_recv().is_err());
+    }
+}
+
+#[test]
 fn only_a_verified_window_receipt_can_supply_a_count_once() {
     let (window, inbox) = target();
     let mut dispatch = Dispatch::default();

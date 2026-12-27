@@ -246,7 +246,7 @@ mod voice_handoff_tests;
 
 pub use approval::APPROVAL_MS;
 pub use budget::{Cause, ImageBound, MOST_IMAGE_BYTES, MOST_IMAGE_RETRIES, MOST_IMAGES, MOST_LOOKS_PER_MINUTE, Receipt, Stats};
-pub(crate) use control::DelegatedTurn;
+pub(crate) use control::{DelegatedTurn, SpokenResult};
 pub use control::{Controller, DOUBLE_ESC_MS, Grant, Heard, Mic, Signal};
 pub use ears::{Ears, Hearing, Told, thread_name};
 pub use lease::{Ended, Pause};

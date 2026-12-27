@@ -22,8 +22,15 @@ fn the_tool_lists_only_what_an_agent_may_say() {
     assert_eq!(schema["additionalProperties"], false);
     assert_eq!(schema["required"], json!(["op"]));
     let said: Vec<&String> = schema["properties"].as_object().map(|map| map.keys().collect()).unwrap_or_default();
-    // A verified selector action can request the next observation in its receipt.
-    assert_eq!(said, ["op", "button", "scope", "frame", "selector", "action", "return_observation", "image"]);
+    // The live host now accepts an ordered list under one spoken delegation.
+    assert_eq!(said, ["op", "button", "buttons", "scope", "frame", "selector", "action", "return_observation", "image"]);
+    let list = &schema["properties"]["buttons"];
+    assert_eq!(list["type"], "array");
+    assert_eq!(list["items"]["type"], "string");
+    assert_eq!(list["items"]["minLength"], 1);
+    assert_eq!(list["minItems"], 2);
+    assert_eq!(list["maxItems"], 8);
+    assert_eq!(list["uniqueItems"], true);
     for host_key in ["v", "thread", "lease", "window", "generation"] {
         assert!(schema["properties"].get(host_key).is_none(), "{host_key} is the host's to say");
     }

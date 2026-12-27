@@ -11,6 +11,7 @@ mod delegation;
 #[cfg(test)]
 mod delegation_tests;
 mod scope;
+pub(crate) use scope::SpokenResult;
 pub(super) use delegation::Delegation;
 pub(crate) use delegation::DelegatedTurn;
 mod replay;

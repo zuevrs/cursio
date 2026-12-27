@@ -200,7 +200,7 @@ fn verified_actions_finish_one_spoken_list_and_do_not_replay() {
 
 #[test]
 fn a_window_handoff_uses_observed_controls_and_never_treats_a_message_as_an_effect() {
-    for confirmed in [false, true] {
+    for (confirmed, missing) in [(false, false), (true, false), (true, true)] {
         let rig = Rig::over(Fake::new("Studio").with_element(Element::new("button", "draft"))
             .with_element(Element::new("button", "proof")));
         let grant = rig.grant(OWNER, Authority::Do);
@@ -220,9 +220,18 @@ fn a_window_handoff_uses_observed_controls_and_never_treats_a_message_as_an_effe
                     json!({"isError":false,"content":[{"type":"text","text":body.to_string()}]})
                 })
             });
+        use super::SpokenResult;
         assert_eq!(run("Choose draft or proof"), None);
+        assert_eq!(run("Choose missing then proof"), Some(SpokenResult::NeedsTitle(0)));
         assert!(rig.fake.clicks().is_empty());
-        assert_eq!(run("Choose draft then proof"), confirmed.then_some(2));
+        // A missing second control can now request clarification with the verified prefix.
+        if missing {
+            assert_eq!(run("Choose draft then archive"), Some(SpokenResult::NeedsTitle(1)));
+            assert_eq!(rig.fake.clicks(), ["draft"]);
+            assert!(!press(&rig, &grant, "proof"));
+            continue;
+        }
+        assert_eq!(run("Choose draft then proof"), confirmed.then_some(SpokenResult::Pressed(2)));
         if confirmed {
             assert_eq!(rig.fake.clicks(), ["draft", "proof"]);
         } else {

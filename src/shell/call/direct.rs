@@ -163,10 +163,20 @@ impl Tasks {
                     station::window_handoff(&owner, &mark, &request.words, request.cancelled.clone())
                 } else { None };
                 if !request.cancelled.load(Ordering::Acquire) {
+                    use crate::screen::attended::SpokenResult;
+                    let reply = match result {
+                        Some(SpokenResult::Pressed(n)) => Status::Window(Some(n)),
+                        Some(SpokenResult::NeedsTitle(n)) => Status::WindowTitle(n),
+                        None => Status::Window(None),
+                    };
                     if crate::codex_bridge::subscription::assignment::tracing() {
-                        println!("Window verified {}", result.unwrap_or_default());
+                        match result {
+                            Some(SpokenResult::NeedsTitle(n)) => println!("Window needs title after {n}"),
+                            Some(SpokenResult::Pressed(n)) => println!("Window verified {n}"),
+                            None => println!("Window unconfirmed"),
+                        }
                     }
-                    let _ = request.answer.try_send(Status::Window(result));
+                    let _ = request.answer.try_send(reply);
                 }
             }).detach();
             return;

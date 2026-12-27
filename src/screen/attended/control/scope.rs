@@ -29,6 +29,14 @@ impl Drop for PinnedTurn {
     fn drop(&mut self) { LIST_TURN.with(|slot| slot.take()); }
 }
 
+/// Only a confirmed press can contribute to either count. A missing or
+/// ambiguous target ends this turn. A clarification is always a new order.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SpokenResult {
+    Pressed(u8),
+    NeedsTitle(u8),
+}
+
 impl Controller {
     /// Called only by the host, before delivering the final user transcript.
     /// No grant at admission means a text-only turn, including if a window
@@ -60,7 +68,7 @@ impl Controller {
     pub(crate) fn follow_spoken_controls(
         &self, thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>,
         mut call: impl FnMut(&Value) -> Value,
-    ) -> Option<u8> {
+    ) -> Option<SpokenResult> {
         if LIST_TURN.with(|slot| slot.borrow().is_some()) { return None }
         let turn = self.delegate_voice(thread, Some(mark), words, cancelled.clone())?;
         let id = {
@@ -83,14 +91,21 @@ impl Controller {
                 if lease.thread != thread || lease.pause.is_some() || desk.slate.pending.is_some()
                     || crate::screen::attended_agent::mcp::mark_of(&lease.id) != mark { return None }
                 let plan = desk.delegated.get(thread)?;
-                if !Arc::ptr_eq(&id, plan.identity()) || plan.dispatched() != index { return None }
-                plan.expected(desk.epoch, button_names(lease)?.into_iter())?
+                if !Arc::ptr_eq(&id, plan.identity()) || !plan.ready_for(desk.epoch, index) { return None }
+                let names = button_names(lease)?;
+                let Some(title) = plan.expected(desk.epoch, names.iter().copied()) else {
+                    return Some(SpokenResult::NeedsTitle(index as u8))
+                };
+                if names.iter().filter(|name| name.to_lowercase() == title).count() != 1 {
+                    return Some(SpokenResult::NeedsTitle(index as u8))
+                }
+                title
             };
             // The adapter performs its own lookup and approval. A tool envelope,
             // a model reply, or even a dispatched click is not a receipt.
             let reply = call(&json!({"op":"act","button":label}));
             if cancelled.load(std::sync::atomic::Ordering::Acquire) || reply["isError"] != false { return None }
-            if turn.report().is_some() { return Some((index + 1) as u8) }
+            if turn.report().is_some() { return Some(SpokenResult::Pressed((index + 1) as u8)) }
             observed_change(&reply)?;
         }
         None
