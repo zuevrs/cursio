@@ -65,6 +65,7 @@ struct Voiced {
 
 pub struct Turns {
     mic: Box<dyn Microphone>,
+    pub(super) input: super::route::Selection,
     speaker: Box<dyn Speaker>,
     routes: Box<dyn Routes>,
     tap: ReplyTap,
@@ -86,12 +87,14 @@ pub struct Turns {
 
 impl Turns {
     pub fn new(mic: Box<dyn Microphone>, speaker: Box<dyn Speaker>) -> Turns {
-        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, voiced: None, pace: Pace::default(), #[cfg(target_os = "macos")] playing: None, spoke: None }
+        Turns { mic, input: Default::default(), speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, voiced: None, pace: Pace::default(), #[cfg(target_os = "macos")] playing: None, spoke: None }
     }
 
     /// A conversation by the system's own microphone and recognizer, and, where the build has one, its voice.
     pub fn system() -> Turns {
-        Turns::new(super::mic::system(), super::speak::system()).with_routes(Box::new(SystemRoutes))
+        let mut turns = Turns::new(super::mic::system(), super::speak::system()).with_routes(Box::new(SystemRoutes));
+        turns.input = super::route::Selection::system();
+        turns
     }
 
     /// The conversation is told where the voice goes by `routes`. Without it the route is not known, which is no claim either way (`Route::Unknown`).
@@ -150,6 +153,7 @@ impl Turns {
             return Err(Refused::Target);
         }
         self.end(now);
+        self.input.select();
         self.parked.clear();
         self.pace = Pace::default();
         self.spoke = None;
@@ -166,6 +170,7 @@ impl Turns {
     /// Ends the conversation that is going, whatever it was doing: the microphone closes, the voice stops, the reply is no longer waited for.
     pub fn end(&mut self, now: Instant) {
         self.run([Input::End], now);
+        self.input.disconnect();
         self.tap.disarm();
         self.machine = None;
         self.parked.clear();
@@ -176,6 +181,7 @@ impl Turns {
     /// The window is closing or quitting.
     pub fn quit(&mut self, now: Instant) {
         self.run([Input::Quit], now);
+        self.input.disconnect();
         self.tap.disarm();
         self.machine = None;
         self.parked.clear();
@@ -218,6 +224,9 @@ impl Turns {
     // The person.
 
     pub fn key_down(&mut self, repeat: bool, composing: bool, now: Instant) -> Option<Submission> {
+        if !repeat && !composing && self.machine.as_ref().is_some_and(|m| m.mode() == super::Mode::PushToTalk && m.open_capture().is_none() && m.watching().is_none()) {
+            self.input.select();
+        }
         self.run([Input::KeyDown { repeat, composing }], now)
     }
 
@@ -226,6 +235,11 @@ impl Turns {
     }
 
     pub fn listen(&mut self, now: Instant) -> Option<Submission> {
+        if self.machine.as_ref().is_some_and(|m| m.phase() == super::Phase::Idle && m.mode() == super::Mode::HandsFree)
+            && self.snapshot(now).is_some_and(|s| !s.armed)
+        {
+            self.input.select();
+        }
         self.run([Input::Listen], now)
     }
 
@@ -251,6 +265,9 @@ impl Turns {
     }
 
     pub fn resume(&mut self, now: Instant) -> Option<Submission> {
+        if self.machine.as_ref().is_some_and(|m| matches!(m.phase(), super::Phase::Paused(_))) {
+            self.input.select();
+        }
         self.run([Input::Resume], now)
     }
 
@@ -419,7 +436,8 @@ impl Turns {
                 self.parked.push((id, since));
             }
         }
-        for event in self.mic.poll() {
+        let active = self.machine.as_ref().and_then(|m| m.open_capture().or_else(|| m.watching()));
+        for event in super::mic::poll_selected(&mut self.input, self.mic.as_mut(), active) {
             inputs.push(match event {
                 MicEvent::Heard(capture, heard) => Input::Heard { capture, heard },
                 MicEvent::Access(answer) => Input::Access(answer),
@@ -490,6 +508,9 @@ impl Turns {
     fn begin_capture(&mut self, id: CaptureId) -> Option<Input> {
         match self.mic.access() {
             Access::Ready => {
+                if !self.input.check() {
+                    return Some(Input::MicLost { capture: id, why: super::mic::gone() });
+                }
                 // The sound of the talk begins from here, and not from when the key was pressed or the voice went quiet: the ears are told, before any word of it, that it is no older.
                 if let Some(ears) = self.ears.as_mut() {
                     ears.opened(id, Duration::ZERO);
@@ -499,6 +520,11 @@ impl Turns {
                 } else {
                     self.mic.open(id, &self.language, self.on_device)
                 };
+                // The default may change while the native stream starts.
+                if opened.is_ok() && !self.input.check() {
+                    self.mic.cancel(id);
+                    return Some(Input::MicLost { capture: id, why: super::mic::gone() });
+                }
                 #[cfg(target_os = "macos")]
                 if opened.is_ok() && self.on_device && let Some(m) = self.machine.as_mut()
                     && m.audio.endpoint.is_some() && m.mode() == super::Mode::HandsFree
@@ -653,6 +679,10 @@ impl Turns {
                     Effect::Watch { .. } if voiceless => {}
                     Effect::Watch { id } => match self.mic.access() {
                         Access::Ready => {
+                            if !self.input.check() {
+                                queue.push_back(Input::MicLost { capture: id, why: super::mic::gone() });
+                                continue;
+                            }
                             let reply = self.machine.as_ref().and_then(Machine::duplex_reply).filter(|_| self.on_device);
                             let start = match reply {
                                 Some(text) => self.mic.watch_reply(id, &self.language, text),
@@ -660,6 +690,9 @@ impl Turns {
                             };
                             if let Err(why) = start {
                                 queue.push_back(Input::OpenFailed { capture: id, why });
+                            } else if !self.input.check() {
+                                self.mic.unwatch(id);
+                                queue.push_back(Input::MicLost { capture: id, why: super::mic::gone() });
                             } else if self.machine.as_ref().is_some_and(|m| m.measuring_speakers()) {
                                 if reply.is_some_and(|text| !text.trim().is_empty()) && let Some(m) = self.machine.as_mut() {
                                     m.require_watch_words(id);
@@ -684,6 +717,11 @@ impl Turns {
                         self.mic.unwatch(id)
                     }
                     Effect::Adopt { watch, id, preroll } => {
+                        if !self.input.check() {
+                            self.mic.unwatch(watch);
+                            queue.push_back(Input::MicLost { capture: id, why: super::mic::gone() });
+                            continue;
+                        }
                         // The talk has the sound from `preroll` before now, which is where its words may begin.
                         if let Some(ears) = self.ears.as_mut() {
                             ears.opened(id, preroll);

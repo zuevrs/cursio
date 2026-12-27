@@ -13,6 +13,16 @@
 use super::barge::Route;
 use super::ports::Routes;
 
+mod input;
+pub(super) use input::Selection;
+
+#[cfg(target_os = "macos")]
+use mac::input_id;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::input_id;
+
 /// How a device is joined to the Mac.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transport {

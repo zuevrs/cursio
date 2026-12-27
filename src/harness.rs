@@ -453,13 +453,14 @@ fn call_gear_seed(phase: &str, with_gear: bool) -> (crate::call_panel::Model, Op
     let phase = match phase {
         "speaking" => Phase::Speaking,
         "paused" => Phase::Paused(Pause::Person),
+        "input-lost" => Phase::Paused(Pause::Device),
         _ => Phase::Idle,
     };
     let snapshot = Snapshot {
         call: Call(1),
         binding: Binding { thread: 1, host: String::new(), agent: Agent::Codex, account: String::new(), generation: 0 },
         phase,
-        mode: Mode::PushToTalk,
+        mode: if phase == Phase::Paused(Pause::Device) { Mode::HandsFree } else { Mode::PushToTalk },
         armed: false,
         muted: false,
         listening: false,

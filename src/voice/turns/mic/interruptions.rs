@@ -181,3 +181,54 @@ fn withdrawal_during_handover_is_quiet_only_on_a_verified_watch() {
     }
     PROCESSING.with(|state| state.set(Some(true)));
 }
+
+#[test]
+fn a_route_change_retires_the_duplex_receiver_before_any_handover() {
+    use crate::voice::turns::route::Selection;
+    thread_local! {
+        static SOURCE: Cell<u32> = const { Cell::new(0) };
+    }
+    let mut input = Selection::new(|| Some(("array".into(), Some(SOURCE.get()))));
+    let mut mic = mic();
+    let call = Call::next();
+    let watch = CaptureId::new(call, 1);
+    let talk = CaptureId::new(call, 2);
+    input.select();
+    mic.watch_reply(watch, "", "Reply in progress").unwrap();
+    let previous = channel();
+    previous.unbounded_send(Heard::Level(0.7)).unwrap();
+    previous.unbounded_send(Heard::Words("Independent request".into())).unwrap();
+    SOURCE.set(9);
+    assert!(matches!(poll_selected(&mut input, &mut mic, Some(watch)).as_slice(), [MicEvent::Lost(id, _)] if *id == watch));
+    assert!(!mic.busy());
+    assert!(mic.adopt(watch, talk, Duration::from_millis(180), "", true).is_err());
+    input.select();
+    let next = CaptureId::new(Call::next(), 1);
+    mic.open_processed(next, "", true).unwrap();
+    assert!(previous.unbounded_send(Heard::Said("late".into())).is_err());
+    let fresh = Heard::Said("Updated request".into());
+    channel().unbounded_send(fresh.clone()).unwrap();
+    assert_eq!(poll_selected(&mut input, &mut mic, Some(next)), [MicEvent::Heard(next, fresh)]);
+    assert!(!mic.busy());
+}
+
+#[test]
+fn a_dead_stream_invalidates_a_queued_final_even_when_the_default_has_returned() {
+    struct Disconnected;
+    impl Ear for Disconnected {
+        fn stop(&self) {}
+        fn cancel(&self) {}
+        fn lost(&self) -> Option<String> { Some(gone()) }
+    }
+
+    let mut mic = mic().with_processed(|_, sink| {
+        sink.unbounded_send(Heard::Words("partial".into())).unwrap();
+        sink.unbounded_send(Heard::Said("complete".into())).unwrap();
+        Ok(Box::new(Disconnected))
+    });
+    let capture = CaptureId::new(Call::next(), 1);
+    mic.open_processed(capture, "", true).unwrap();
+    assert_eq!(mic.poll(), [MicEvent::Lost(capture, gone())]);
+    assert!(!mic.busy());
+    assert!(mic.poll().is_empty());
+}

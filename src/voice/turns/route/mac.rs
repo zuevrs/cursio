@@ -115,6 +115,19 @@ fn default_device(selector: u32) -> Option<ObjectId> {
     number(SYSTEM, selector, GLOBAL).filter(|device| *device != 0)
 }
 
+/// Compare the whole input UID and source, even when both routes classify alike.
+pub(super) fn input_id() -> Option<(String, Option<u32>)> {
+    let device = default_device(DEFAULT_INPUT)?;
+    let name = uid(device).filter(|name| !name.is_empty())?;
+    let source = number(device, SOURCE, INPUT);
+    // The default can move between the three property reads. A reattached
+    // device can also retain its UID while the original stream is dead.
+    if default_device(DEFAULT_INPUT)? != device {
+        return None;
+    }
+    Some((format!("{device}:{name}"), source))
+}
+
 /// The jack can switch without changing the device id.
 pub(in crate::voice::turns) fn playback_device() -> Option<(u32, Option<u32>)> {
     let device = default_device(DEFAULT_OUTPUT)?;

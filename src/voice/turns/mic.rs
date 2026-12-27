@@ -42,6 +42,34 @@ pub fn system() -> Box<dyn Microphone> {
     Box::new(SenseMic::system())
 }
 
+pub(super) fn gone() -> String {
+    use crate::speech::MIC_GONE;
+    tr!(MIC_GONE).to_string()
+}
+
+/// Validate the whole callback batch before a level, partial or final can
+/// reach the conversation or its other listeners. A terminal callback may
+/// already have released the port, so use the machine's capture identity.
+pub(super) fn poll_selected(
+    input: &mut super::route::Selection,
+    mic: &mut dyn Microphone,
+    active: Option<CaptureId>,
+) -> Vec<MicEvent> {
+    let Some(id) = active else { return mic.poll() };
+    let mut events = mic.poll();
+    if !input.check() {
+        // Close the receiver before the driver can act on this batch.
+        mic.cancel(id);
+        mic.unwatch(id);
+        // A concurrent permission answer still belongs to the person.
+        events.retain(|event| matches!(event, MicEvent::Access(_)));
+        events.push(MicEvent::Lost(id, gone()));
+    } else if events.iter().any(|event| matches!(event, MicEvent::Lost(capture, _) if *capture == id)) {
+        input.disconnect();
+    }
+    events
+}
+
 /// How long the microphone of a talk stays open after it was asked to stop, at the least, so that the end of the last word is not cut off with it: a person lets go of the key a moment before they have done.
 /// The recognizer is asked for its last words when this is over, and the sound of the time between is part of what it recognizes. A talk that is settled (`SETTLED`) has no end of a word to wait for,
 /// and is not kept open for it.
@@ -481,6 +509,18 @@ impl Microphone for SenseMic {
             }
         }
         for open in &mut self.open {
+            // A queued final can set over in the same poll that the engine
+            // stops. A dead stream cannot validate that final. A deliberately
+            // stopped engine, in contrast, owns its finalization callbacks.
+            if !open.stopped
+                && open.queue.iter().any(|heard| matches!(heard, Heard::Said(_)))
+                && let Some(why) = open.ear.lost()
+            {
+                open.ear.cancel();
+                open.over = true;
+                events.push(MicEvent::Lost(open.id, why));
+                continue;
+            }
             while let Some(heard) = open.queue.pop_front() {
                 match heard {
                     Heard::Access(answer) => events.push(MicEvent::Access(answer)),
