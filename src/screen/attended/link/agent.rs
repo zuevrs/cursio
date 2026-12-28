@@ -194,6 +194,16 @@ fn told(answer: &Value) -> Value {
         Some(Value::Object(map)) => map.clone(),
         _ => Map::new(),
     };
+    // The controller uses process facts when granting a lease. Only the app and title
+    // describe the window to the agent. Leave unexpected keys for same_share to reject.
+    if let Some(Value::Object(window)) = evidence.get_mut("window") {
+        if window.get("pid").is_some_and(Value::is_u64) {
+            window.remove("pid");
+        }
+        if window.get("bundle").is_some_and(|bundle| bundle.is_null() || bundle.is_string()) {
+            window.remove("bundle");
+        }
+    }
     if let Some(code) = said.code {
         evidence.insert("code".to_string(), json!(code.word()));
     }

@@ -267,6 +267,16 @@ impl Chain {
         mcp::call_with(&self.attended, &self.host, &arguments)
     }
 
+    fn preview_frame(&self) -> String {
+        let reply = self.says(json!({ "op": "preview" }));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["tree"]["scope"], "display", "{reply}");
+        let details = &reply["evidence"]["window"];
+        assert!(details["app"].is_string() && details["title"].is_string(), "{reply}");
+        assert!(details.get("pid").is_none() && details.get("bundle").is_none(), "{reply}");
+        reply["tree"]["frame"].as_str().unwrap_or_else(|| panic!("{reply}")).to_owned()
+    }
+
     /// The same, as the answer that is in the text of the result.
     fn says(&self, arguments: Value) -> Value {
         said(&self.whole(arguments)).0
@@ -276,7 +286,7 @@ impl Chain {
 #[test]
 fn a_picture_that_was_handed_over_stays_counted_through_the_door_and_its_screen_is_not_pictured_twice() {
     let chain = Chain::of(the_display());
-    let frame = chain.says(json!({ "op": "preview" }))["tree"]["frame"].clone();
+    let frame = chain.preview_frame();
     let given = chain.whole(json!({ "op": "preview", "frame": frame, "image": allowed() }));
     assert_eq!(given["content"][1]["type"], "image", "{given}");
     let again = chain.says(json!({ "op": "preview", "frame": frame, "image": allowed() }));
@@ -288,7 +298,7 @@ fn a_picture_that_was_handed_over_stays_counted_through_the_door_and_its_screen_
 #[test]
 fn a_picture_that_the_controller_offered_and_the_adapter_did_not_hand_over_is_given_back_and_its_screen_is_pictured_again() {
     let chain = Chain::of(the_display());
-    let frame = chain.says(json!({ "op": "preview" }))["tree"]["frame"].clone();
+    let frame = chain.preview_frame();
     // The agent of the Thread is switched while the window makes the picture: it is the picture of the one that asked, and the one that has the Thread now is not given it.
     let switching = Arc::new(AtomicBool::new(false));
     let (attended, switch) = (Arc::downgrade(&chain.attended), Arc::clone(&switching));
@@ -308,7 +318,7 @@ fn a_picture_that_the_controller_offered_and_the_adapter_did_not_hand_over_is_gi
     assert_eq!((stats.images, stats.images_given_back), (0, 1), "a picture that was offered and not handed over was given back to the yes");
 
     // The agent that has the Thread now looks, and is given the picture of the same screen, which the yes held as given until the word came.
-    let frame = chain.says(json!({ "op": "preview" }))["tree"]["frame"].clone();
+    let frame = chain.preview_frame();
     let retried = chain.whole(json!({ "op": "preview", "frame": frame, "image": allowed() }));
     assert_eq!(retried["content"][1]["type"], "image", "{retried}");
     let stats = chain.rig.controller.stats(THREAD);
