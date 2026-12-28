@@ -141,6 +141,7 @@ struct FindJob {
 
 /// What a worker asks of the window, with the way back to it.
 enum Job {
+    Follow(OperationId, String, String, String, SyncSender<Result<Started, Failed>>),
     Start(StartJob, SyncSender<Result<Started, Failed>>),
     Stop(StopJob, SyncSender<Result<(), Failed>>),
     Tell(TellJob, SyncSender<Result<String, Failed>>),
@@ -188,6 +189,18 @@ impl Starter for Bridge {
             None => Err(Failed::Nothing(tr!("The window is closed").to_string())),
             Some(Ok(done)) => done,
             Some(Err(())) => Err(Failed::Unknown(tr!("The window did not say that the Thread was there").to_string())),
+        }
+    }
+
+    fn follow_up(&self, request: &crate::assistant_tasks::ports::FollowUpRequest<'_>) -> Result<(), Failed> {
+        if !request.host.is_empty() || !request.account.is_empty() || request.agent.is_empty() {
+            return Err(Failed::Nothing(tr!("This task is unavailable").to_string()));
+        }
+        match self.ask(START_WAIT + WINDOW_WAIT, |back| Job::Follow(request.id.clone(), request.key.into(),
+            request.native.into(), request.message.into(), back)) {
+            None => Err(Failed::Nothing(tr!("The window is closed").to_string())),
+            Some(Ok(done)) => done.map(|_| ()),
+            Some(Err(())) => Err(Failed::Unknown(tr!("The worker did not confirm the brief. Review the task before trying again.").to_string())),
         }
     }
 
@@ -477,6 +490,7 @@ struct Starting {
     key: String,
     agent: String,
     pane: PaneId,
+    after: Option<(usize, u32)>,
     brief: delivery::Brief,
     check: Box<dyn Fn(&Workspace, &crate::terminal::Terminal) -> Result<(), String>>,
     back: SyncSender<Result<Started, Failed>>,
@@ -1614,6 +1628,14 @@ impl Workspace {
     /// What a worker asked of the window.
     fn delegate_serve(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
         match job {
+            Job::Follow(id, key, native, message, back) => {
+                let Some(start) = self.queued_turn(id, key, native, message, back.clone(), cx) else {
+                    let _ = back.send(Err(Failed::Nothing(tr!("This task is unavailable").to_string())));
+                    return;
+                };
+                self.delegate.starting.push(start);
+                self.delegate_watch(window, cx);
+            }
             Job::Start(job, back) => self.delegate_start_here(job, back, window, cx),
             Job::Stop(job, back) => {
                 let done = self.delegate_stop_here(&job, cx);
@@ -1728,7 +1750,7 @@ impl Workspace {
         };
         self.delegate.starting.push(Starting {
             id: job.id, key: job.key, agent: job.agent, pane, back, since: Instant::now(),
-            brief: delivery::Brief::new(job.first_message), check: Box::new(check),
+            after: None, brief: delivery::Brief::new(job.first_message), check: Box::new(check),
         });
         self.delegate_watch(window, cx);
         cx.notify();
@@ -1898,7 +1920,10 @@ impl Workspace {
                 let over = terminal.chat().is_some_and(|log| log.over);
                 let expired = start.since.elapsed() >= START_WAIT;
                 if let (Some(native), Some(log)) = (terminal.session(), terminal.chat()) {
-                    let turns = log.items.iter().skip(log.history).filter_map(|item| match item {
+                    if start.after.is_some_and(|(at, replay)| replay != log.replays || at > log.items.len()) {
+                        return Err(unsent());
+                    }
+                    let turns = log.items.iter().skip(start.after.map_or(log.history, |(at, _)| at)).filter_map(|item| match item {
                         chat::Item::User { text, queued: false, .. } => Some(text.as_str()),
                         _ => None,
                     });
@@ -1916,7 +1941,9 @@ impl Workspace {
             })();
             match outcome {
                 Ok(Some(native)) => {
-                    self.delegate.begun.push(Begun { id: start.id, key: start.key, agent: start.agent, native: native.clone() });
+                    if start.after.is_none() {
+                        self.delegate.begun.push(Begun { id: start.id, key: start.key, agent: start.agent, native: native.clone() });
+                    }
                     let _ = start.back.send(Ok(Started { native }));
                 }
                 Ok(None) => self.delegate.starting.push(start),
@@ -2059,6 +2086,7 @@ impl Workspace {
                     for (route, posting) in notices {
                         let Some(task) = tasks.get(&route.id).filter(|task| task.round == route.round) else { continue };
                         this.record_task_notice(task, route.event, Some(route.resume(posting)), window, cx);
+                        this.wake_worker(task, window, cx);
                     }
                 }
                 this.delegate.forget();
@@ -2112,6 +2140,10 @@ impl Workspace {
         let owed = tasks.all().iter().any(|task| task.phase == Phase::Ended && task.delivery == Delivery::Owed
             && task.caller.thread == session && task.caller.agent == provider);
         if !first && !owed {
+            for task in tasks.all().iter().filter(|task| task.queued()
+                && (task.caller.thread == session || task.child.as_ref().is_some_and(|child| child.native == session))) {
+                self.wake_worker(task, window, cx);
+            }
             return;
         }
         let doors = self.delegate_doors(window, cx);
@@ -2137,6 +2169,11 @@ impl Workspace {
                 if !restored {
                     // A read or write failed. The next session announcement can retry.
                     this.delegate.restored = false;
+                }
+                if restored {
+                    for task in this.notice_tasks().all().iter().filter(|task| task.queued()) {
+                        this.wake_worker(task, window, cx);
+                    }
                 }
                 if first {
                     // Either conversation can arrive during the background read.
@@ -2239,9 +2276,33 @@ impl Workspace {
         held.into_iter().map(|(_, job)| job).collect()
     }
 
+    // These are local rows only. Never send a replay or a sibling recap to a worker.
+    fn project_notices(&self, pane: PaneId, cx: &gpui_kit::App) -> Vec<chat::Item> {
+        let Ok((owner, caller)) = self.delegate_caller(pane, cx) else { return Vec::new() };
+        let people = self.delegate.stores.people.read();
+        if self.delegate_parent_from(&caller, &people, cx) != Some(pane) { return Vec::new() }
+        let book = self.delegate.stores.tasks.read();
+        let now = self.delegate.stores.tasks.now();
+        let mut rows = Vec::new();
+        for task in book.all().iter().filter(|task| task.caller == caller && task.owner == owner && task.phase == Phase::NeedsAnswer) {
+            if self.question_parent(task, &people, cx) != Some(pane) { continue }
+            let Some(child) = &task.child else { continue };
+            let worker = self.delegate_pane_of(&child.native, &task.executor.agent, cx).unwrap_or_default();
+            for (key, said) in task.pending_questions(now) {
+                rows.push(chat::Item::Report { pane: worker, name: crate::report::redact(&task.title),
+                    state: crate::wire::AgentState::Waiting, said, task_key: Some(key) });
+            }
+        }
+        if let Some(packet) = crate::assistants::handover::sibling_context(&people, &book, &owner, &caller, now) {
+            rows.push(chat::Item::Report { pane: 0, name: tr!("Tasks in this Project").to_string(),
+                state: crate::wire::AgentState::Done, said: packet.text, task_key: Some(packet.receipt) });
+        }
+        rows
+    }
+
     /// The Thread of `pane` was told its session again, or was made anew for it: its results are put back when its rows stand still (`delegate_settle_results`). Says whether there is any to wait for.
     pub(super) fn delegate_restore_later(&mut self, pane: PaneId, cx: &gpui_kit::App) -> bool {
-        if self.delegate_held(pane, cx).is_empty() {
+        if self.delegate_held(pane, cx).is_empty() && self.project_notices(pane, cx).is_empty() {
             return false;
         }
         self.delegate.settling.retain(|one| one.pane != pane);
@@ -2271,8 +2332,16 @@ impl Workspace {
     fn delegate_restore_results(&mut self, pane: PaneId, cx: &mut Context<Self>) -> usize {
         let held = self.delegate_held(pane, cx);
         let Some(terminal) = self.panes.get(&pane).map(|found| found.terminal.clone()) else { return 0 };
-        let Some((replays, standing)) = terminal.read(cx).chat().map(|log| (log.replays, standing_reports(log))) else { return 0 };
+        let Some((replays, mut standing)) = terminal.read(cx).chat().map(|log| (log.replays, standing_reports(log))) else { return 0 };
         let mut put = Vec::new();
+        for row in self.project_notices(pane, cx) {
+            if let chat::Item::Report { name, state, said, task_key: Some(key), .. } = &row
+                && standing.insert(key.clone())
+            {
+                put.push((name.clone(), *state, said.clone()));
+                terminal.update(cx, |terminal, cx| terminal.chat_put(row, cx));
+            }
+        }
         for job in held {
             let (state, said) = row_words(job.kind, &job.text, job.cut);
             if standing.contains(&job.key) {
@@ -2385,5 +2454,86 @@ impl Workspace {
     pub(super) fn access_withdraw_orphans(&self) {
         with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.withdraw_orphans());
         self.delegate.forget();
+    }
+}
+
+impl Workspace {
+    /// Quick entry can reach a busy worker before its engine is ready.
+    /// Keep plain text for a read-only turn. Attachments stay with the composer.
+    pub(super) fn queue_worker_message(&self, pane: PaneId, text: &str, cx: &gpui_kit::App) -> Result<bool, String> {
+        use crate::assistant_tasks::steer::FollowUp;
+        let Some(terminal) = self.panes.get(&pane).map(|p| p.terminal.read(cx)) else { return Ok(false) };
+        let Some(id) = terminal.assistant_worker.as_ref() else { return Ok(false) };
+        let stores = &self.delegate.stores;
+        let tasks = stores.tasks.read();
+        let unavailable = || tr!("This task is unavailable").to_string();
+        let task = tasks.get(id).ok_or_else(unavailable)?;
+        if task.access != Access::Read { return Ok(false) }
+        if task.caller.binding.is_none() || task.child.is_none() || !self.question_worker(task, pane, false, cx)
+            || !super::assistant_toolbox::worker::current(task, &stores.people.read()) {
+            return Err(unavailable());
+        }
+        let cover = crate::assistant_grants::authority::Covering { grants: &stores.grants, people: &stores.people };
+        let door = Dispatcher::new(&stores.tasks, &stores.people, &Idle, &Idle, &self.delegate.run).granting(&cover);
+        let ask = FollowUp { id, by: Actor::Person, press: &crate::assistant_tasks::id::run_token(), text };
+        door.queue_follow_up(&ask, &self.delegate_where(&task.owner).here()).map_err(|why| why.to_string())?;
+        self.delegate.forget();
+        Ok(true)
+    }
+
+    fn wake_worker(&mut self, task: &crate::assistant_tasks::record::Operation, window: &mut Window, cx: &mut Context<Self>) {
+        if !task.queued() || task.access != Access::Read || task.phase != Phase::Ended || task.caller.binding.is_none()
+            || !task.account.is_empty() || !task.host.is_empty() || task.owes_delivery() { return }
+        let Some(child) = &task.child else { return };
+        let Ok(Some(pane)) = self.assistant_holder(&child.native, &task.executor.agent, cx) else { return };
+        if !self.question_worker(task, pane, true, cx) { return }
+        let place = self.delegate_where(&task.owner);
+        let doors = self.delegate_doors(window, cx);
+        let (stores, run, id, native) = (self.delegate.stores.clone(), self.delegate.run.clone(), task.id.clone(), child.native.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let sent = cx.background_executor().spawn(async move {
+                let cover = crate::assistant_grants::authority::Covering { grants: &stores.grants, people: &stores.people };
+                Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).granting(&cover).metered(&*doors)
+                    .wake_queued(&id, &place.here(), false)
+            }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.delegate.forget();
+                if matches!(sent, Ok(Some(crate::assistant_tasks::steer::Followed::Sent { .. }))) {
+                    if this.delegate_relink(&this.notice_tasks(), &native, pane, cx) { this.delegate_watch(window, cx); }
+                } else if let Err(why) = sent {
+                    this.say_here(why.to_string(), true, cx);
+                }
+            });
+        }).detach();
+    }
+
+    fn queued_turn(&self, id: OperationId, key: String, native: String, message: String,
+        back: SyncSender<Result<Started, Failed>>, cx: &gpui_kit::App) -> Option<Starting> {
+        use super::assistant_toolbox::worker;
+        let tasks = self.notice_tasks();
+        let task = tasks.get(&id)?.clone();
+        let pane = self.assistant_holder(&native, &task.executor.agent, cx).ok()??;
+        if task.access != Access::Read || task.phase != Phase::Ended || !self.question_worker(&task, pane, true, cx)
+            || !task.follows.iter().any(|f| f.key == key && f.run == self.delegate.run && f.text.as_deref() == Some(&message)
+                && f.state == crate::assistant_tasks::record::FollowState::Claimed) { return None }
+        let log = self.panes.get(&pane)?.terminal.read(cx).chat()?;
+        let after = Some((log.items.len(), log.replays));
+        let agent = task.executor.agent.clone();
+        let check = move |this: &Workspace, terminal: &crate::terminal::Terminal| {
+            let stores = &this.delegate.stores;
+            let tasks = stores.tasks.read();
+            let people = stores.people.read();
+            if tasks.get(&task.id) != Some(&task) || terminal.session() != Some(native.as_str())
+                || terminal.assistant_worker.as_ref() != Some(&task.id) || Self::assistant_provider(terminal) != Some(&task.executor.agent)
+                || !worker::current(&task, &people) || !worker::exclusive(&task, &native, &people, &tasks)
+                || !worker::model_matches(terminal, task.executor.model.as_deref())
+                || !worker::authorized(&task, &people, &stores.grants, None)
+                || !terminal.chat().is_some_and(|log| log.working.is_none() && log.asked().is_none()
+                    && log.folder().is_some_and(|cwd| worker::location(&task, &cwd))) {
+                return Err(tr!("This task is unavailable").to_string());
+            }
+            this.recheck_executor(&task.owner, &task.executor)
+        };
+        Some(Starting { id, key, agent, pane, after, brief: delivery::Brief::new(message), check: Box::new(check), back, since: Instant::now() })
     }
 }

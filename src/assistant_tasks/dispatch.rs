@@ -61,12 +61,21 @@ pub struct Dispatcher<'a> {
     pub limits: Limits,
     /// What this run of Cursio marks its tries with (`id::run_token`): a try that another run marked is one that a restart interrupted.
     pub run: &'a str,
+    pub(super) wake: Option<Here<'a>>,
 }
 
 impl<'a> Dispatcher<'a> {
     /// The doors with nothing granted and no budget looked at: every yes and every start is refused until `granting` puts the owner of the grants in place.
     pub fn new(tasks: &'a Tasks, people: &'a People, starter: &'a dyn Starter, finder: &'a dyn Finder, run: &'a str) -> Dispatcher<'a> {
-        Dispatcher { tasks, people, authority: &NoGrants, starter, finder, spend: &Unmetered, parent: &NoParent, limits: Limits::default(), run }
+        Dispatcher { tasks, people, authority: &NoGrants, starter, finder, spend: &Unmetered, parent: &NoParent, limits: Limits::default(), run,
+            wake: None,
+        }
+    }
+
+    /// Background observers have no account or executor facts. Only a
+    /// dispatcher with a live session can release a queued instruction.
+    pub fn waking(self, here: Here<'a>) -> Self {
+        Self { wake: Some(here), ..self }
     }
 
     /// The same, with this owner of the grants.

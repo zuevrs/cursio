@@ -162,6 +162,15 @@ impl Dispatcher<'_> {
                 }
             }
         }
+        for op in self.tasks.read().all().iter().filter(|task| task.queued()) {
+            if let Some(here) = self.wake {
+                if let Err(super::refusal::Refused::Fault(fault)) = self.wake_queued(&op.id, &here, false) {
+                    return Err(fault);
+                }
+                continue;
+            }
+            self.invalidate_carry(op, None)?;
+        }
         Ok(done)
     }
 

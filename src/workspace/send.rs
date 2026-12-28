@@ -116,6 +116,10 @@ impl Workspace {
             if log.over {
                 return Err(tr!("That Thread has ended").to_string());
             }
+            if carry.attach.is_empty() && (log.working.is_some() || !log.ready || terminal.read(cx).lost)
+                && self.queue_worker_message(id, text, cx)? {
+                return Ok(());
+            }
             if !log.ready {
                 return Err(tr!("That Thread is not ready for a message yet").to_string());
             }

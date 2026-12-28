@@ -9,21 +9,16 @@ use super::book::Book;
 use super::id::OperationId;
 use super::life::Claimed;
 use super::phase::{Phase, Reason};
-#[cfg(any(test, not(feature = "gui")))]
 use super::phase::Outcome;
-#[cfg(any(test, not(feature = "gui")))]
 use super::propose::packet_ok;
 use super::record::{FollowState, Start};
-#[cfg(any(test, not(feature = "gui")))]
 use super::record::{Delivery, Follow};
 
 /// The most follow-ups that are kept with a task. A new one lets go of the oldest that is settled.
-#[cfg(any(test, not(feature = "gui")))]
 pub const MOST_FOLLOWS: usize = 8;
 
 /// A message that is to be sent: its number among the task's, and its key at the door.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg(any(test, not(feature = "gui")))]
 pub struct Sending {
     pub seq: u32,
     pub key: String,
@@ -31,7 +26,6 @@ pub struct Sending {
 
 /// What a claim for a message came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg(any(test, not(feature = "gui")))]
 pub enum Claim {
     /// Send it, with this key.
     Send(Sending),
@@ -52,7 +46,6 @@ impl Book {
     /// Marks a message for the Thread of the task `id`, known by `press`, before it is sent. The task has to have a Thread and to be running, interrupted, or over with its result delivered (a task
     /// that is over is taken up again when the message is sent). The same press with the same message is the same follow-up: one that was sent is answered, one that is being sent or whose
     /// fate cannot be told is refused, and one that the door refused for certain may be tried again, with a key of its own.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn claim_follow(&mut self, id: &OperationId, run: &str, press: &str, text: &str, now: u64) -> Result<Claim, Fault> {
         let at = self.slot(id)?;
         let canonical = super::line(press, "press key", false)?;
@@ -144,13 +137,11 @@ impl Book {
     }
 
     /// The index of the follow-up known by `press` in the task at `at`.
-    #[cfg(any(test, not(feature = "gui")))]
     fn follow_slot(&self, at: usize, press: &str) -> Result<usize, Fault> {
         self.operations[at].follows.iter().position(|have| have.press == press).ok_or(Fault::Choice("no message was sent with that press"))
     }
 
     /// The Thread has the message. A task that was interrupted or over runs again. The same news again changes nothing.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn follow_sent(&mut self, id: &OperationId, press: &str, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let slot = self.follow_slot(at, press)?;
@@ -193,7 +184,6 @@ impl Book {
     }
 
     /// The door refused the message, for certain: nothing was sent, and the same press may try again.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn follow_refused(&mut self, id: &OperationId, press: &str, why: &str, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let slot = self.follow_slot(at, press)?;
@@ -211,7 +201,6 @@ impl Book {
     }
 
     /// The message may have been sent and it cannot be told: it is not sent again for this press until a person says what became of it. The task stays where it is.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn follow_unproven(&mut self, id: &OperationId, press: &str, why: &str, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let slot = self.follow_slot(at, press)?;

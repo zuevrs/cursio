@@ -10,22 +10,16 @@
 
 use super::Fault;
 use super::dispatch::Dispatcher;
-#[cfg(any(test, not(feature = "gui")))]
 use super::dispatch::Here;
 use super::follow::StopClaim;
-#[cfg(any(test, not(feature = "gui")))]
 use super::follow::Claim;
 use super::id::OperationId;
-#[cfg(any(test, not(feature = "gui")))]
 use super::phase::Phase;
 use super::ports::{Failed, StopRequest};
-#[cfg(any(test, not(feature = "gui")))]
 use super::ports::{Found, FollowUpRequest};
 use super::record::{Caller, Operation};
-#[cfg(any(test, not(feature = "gui")))]
 use super::record::FollowState;
 use super::refusal::Refused;
-#[cfg(any(test, not(feature = "gui")))]
 use std::path::Path;
 
 /// Who asks for a follow-up or a stop.
@@ -63,7 +57,6 @@ impl Operation {
 
 /// A message for the Thread of a task.
 #[derive(Clone, Copy, Debug)]
-#[cfg(any(test, not(feature = "gui")))]
 pub struct FollowUp<'a> {
     pub id: &'a OperationId,
     pub by: Actor<'a>,
@@ -74,8 +67,8 @@ pub struct FollowUp<'a> {
 
 /// What a follow-up came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg(any(test, not(feature = "gui")))]
 pub enum Followed {
+    Queued,
     /// The Thread has the message, now.
     Sent { seq: u32 },
     /// The Thread had this very message already (a double press, a duplicate event): nothing was sent.
@@ -96,7 +89,12 @@ impl Dispatcher<'_> {
     /// Thread has it. Where the Thread cannot be shown to be there, or the folder it works in is not, nothing is sent.
     #[cfg(any(test, not(feature = "gui")))]
     pub fn follow_up(&self, ask: &FollowUp<'_>, here: &Here<'_>) -> Result<Followed, Refused> {
+        self.send_follow(ask, here, None)
+    }
+
+    pub(super) fn send_follow(&self, ask: &FollowUp<'_>, here: &Here<'_>, queued: Option<&Operation>) -> Result<Followed, Refused> {
         let op = self.task(ask.id)?;
+        if queued.is_some_and(|expected| expected != &op) { return Err(Fault::NotClaimed(op.id).into()) }
         if !ask.by.may_steer(&op) {
             return Err(Refused::ForeignThread);
         }
@@ -107,13 +105,19 @@ impl Dispatcher<'_> {
         {
             return Ok(Followed::Already { seq: have.seq });
         }
+        if queued.is_none() && (op.queued() || op.caller.binding.is_some() && matches!(op.phase, Phase::Running | Phase::NeedsAnswer)) {
+            return self.queue_follow_up(ask, here);
+        }
         if !matches!(op.phase, Phase::Running | Phase::Interrupted | Phase::Ended) {
             return Err(Fault::Phase { id: op.id.clone(), phase: op.phase, doing: "followed up" }.into());
         }
         self.gate(&op, here)?;
         crate::assistant_availability::check(op.owner.as_str()).map_err(Refused::NotStarted)?;
         match self.finder.find(&self.lookup(&op, None, Some(&child.native))) {
+            Found::Live { .. } if queued.is_some() => return Ok(Followed::Queued),
+            Found::Unknown if queued.is_none() && op.caller.binding.is_some() => return self.queue_follow_up(ask, here),
             Found::Live { native } | Found::Resting { native, .. } if native == child.native => {}
+            #[cfg(any(test, not(feature = "gui")))]
             Found::Gone => return Err(Refused::NoThread),
             _ => return Err(Refused::Unasked),
         }
@@ -144,6 +148,7 @@ impl Dispatcher<'_> {
                 }
                 return Err(Fault::Phase { id: op.id.clone(), phase: current.phase, doing: "followed up" });
             }
+            if queued.is_some() { book.take_carry(&op, ask)? }
             book.claim_follow(ask.id, self.run, ask.press, ask.text, now)
         })? {
             Claim::Sent { seq } => return Ok(Followed::Already { seq }),
@@ -170,7 +175,11 @@ impl Dispatcher<'_> {
             }
             match &reply {
                 Ok(()) => book.follow_sent(ask.id, ask.press, now),
-                Err(Failed::Nothing(why)) => book.follow_refused(ask.id, ask.press, why, now),
+                Err(Failed::Nothing(why)) => {
+                    book.follow_refused(ask.id, ask.press, why, now)?;
+                    if queued.is_some() { book.keep_refused(&op)? }
+                    Ok(())
+                }
                 Err(Failed::Unknown(why)) => book.follow_unproven(ask.id, ask.press, why, now),
             }
         })?;

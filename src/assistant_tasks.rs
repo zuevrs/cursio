@@ -172,13 +172,10 @@ pub enum Fault {
     /// A person said what became of a task, and that is not a thing that can have become of it in the place it is in (the words say which).
     Choice(&'static str),
     /// The result of the task's last round was not delivered yet, so the task is not taken up again.
-    #[cfg(any(test, not(feature = "gui")))]
     Owed(OperationId),
     /// A follow-up message is being sent right now by this run (`here`), or was when Cursio last stopped.
-    #[cfg(any(test, not(feature = "gui")))]
     Following { here: bool },
     /// A follow-up with this press may or may not have arrived.
-    #[cfg(any(test, not(feature = "gui")))]
     FollowUnproven,
     /// A stop of the task is being made right now.
     StopBusy,
@@ -227,13 +224,9 @@ impl std::fmt::Display for Fault {
             Fault::ChildTaken => out.write_str("that Thread is the Thread of another task"),
             Fault::Limit(limit) => std::fmt::Display::fmt(limit, out),
             Fault::Choice(words) => out.write_str(words),
-            #[cfg(any(test, not(feature = "gui")))]
             Fault::Owed(_) => out.write_str("the result of the task's last round was not delivered yet: deliver it before the task is taken up again"),
-            #[cfg(any(test, not(feature = "gui")))]
             Fault::Following { here: true } => out.write_str("a follow-up is being sent right now"),
-            #[cfg(any(test, not(feature = "gui")))]
             Fault::Following { here: false } => out.write_str("a follow-up was being sent when Cursio last stopped: say what became of it before another is sent"),
-            #[cfg(any(test, not(feature = "gui")))]
             Fault::FollowUnproven => out.write_str("it cannot be told whether the follow-up with this press arrived: say what became of it before it is sent again"),
             Fault::StopBusy => out.write_str("the task is being stopped right now"),
             Fault::PlaceTaken => out.write_str("that Worktree is the Worktree of another task"),

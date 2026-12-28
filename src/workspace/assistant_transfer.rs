@@ -35,6 +35,13 @@ fn candidate(tie: &Of, one: &Assistant, task: &Operation) -> Option<Transfer> {
     let destination = tie.binding.as_ref()?;
     let report = task.report.as_ref()?;
     if task.project != tie.project && one.scope.project().is_some() { return None }
+    if !crate::assistant_tasks::recover::current_agents(task, one) || task.account != tie.account
+        || !matches!(task.delivery, Delivery::Delivered { .. }) { return None }
+    if task.access == crate::assistant_tasks::record::Access::Edit {
+        let proof = crate::assistant_tasks::evidence::saved::Proof::read(task)?;
+        if task.project != tie.project || !proof.has_snapshot() || proof.partial || !proof.transferable()
+            || proof.reviewed(task) == Some(false) { return None }
+    }
     if source == destination || one.id != tie.assistant || !one.is_active()
         || task.owner != one.id || !matches!(task.origin, Origin::OnDemand)
         || !task.caller.host.is_empty() || !tie.host.is_empty() || !tie.account.is_empty()
@@ -76,7 +83,7 @@ fn candidate(tie: &Of, one: &Assistant, task: &Operation) -> Option<Transfer> {
 }
 
 pub(super) fn populate(space: &mut Space, tie: &Of, one: &Assistant, snapshot: &Snapshot, tasks: &[Operation]) {
-    if tie.binding.is_none() || !crate::assistants::opening::readable(snapshot) { return }
+    if tie.binding.is_none() || !super::assistant_computer::local_owner(snapshot, tie) || !crate::assistants::opening::readable(snapshot) { return }
     let allowed: std::collections::HashSet<_> = one.bindings.iter()
         .filter(|binding| crate::assistants::reopen::eligible(snapshot, &one.id, binding))
         .map(|binding| binding.id.as_str()).collect();
@@ -94,6 +101,32 @@ pub(super) fn populate(space: &mut Space, tie: &Of, one: &Assistant, snapshot: &
 
 impl Workspace {
     pub(super) fn transfer_result(&mut self, pane: PaneId, rows: Vec<Transfer>, window: &mut Window, cx: &mut Context<Self>) {
+        let tasks = self.delegate.stores.tasks.read();
+        let edits = rows.iter().filter_map(|row| tasks.get(&crate::assistant_tasks::id::OperationId::parse(&row.task)?))
+            .filter(|task| task.access == crate::assistant_tasks::record::Access::Edit).cloned().collect::<Vec<_>>();
+        if edits.is_empty() {
+            return self.finish_transfer(pane, rows, edits, window, cx);
+        }
+        let people = self.assistants.store.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let checked = cx.background_executor().spawn(async move {
+                for task in &edits {
+                    people.still(task)?;
+                    crate::assistant_tasks::checkout::review_source(task)?;
+                    if !crate::assistant_tasks::evidence::saved::unchanged(task) {
+                        return Err(tr!("The Worktree changed after review. Compare the current diff and request a fresh result before applying.").to_string());
+                    }
+                }
+                Ok(edits)
+            }).await;
+            let _ = this.update_in(cx, |this, window, cx| match checked {
+                Ok(edits) => this.finish_transfer(pane, rows, edits, window, cx),
+                Err(why) => this.say_here(why, true, cx),
+            });
+        }).detach();
+    }
+
+    fn finish_transfer(&mut self, pane: PaneId, rows: Vec<Transfer>, edits: Vec<Operation>, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.get(self.active).is_none_or(|tab| tab.focused != pane) {
             return;
         }
@@ -108,9 +141,13 @@ impl Workspace {
             && view.transfer_pending(&rows) && crate::assistants::opening::readable(&snapshot);
         let accepted = Transfer::authorize(&rows, history, view.transfer_editing(), |row| {
             let tie = tie.as_ref()?;
+            if !super::assistant_computer::local_owner(&snapshot, tie) { return None }
             let one = snapshot.get(&tie.assistant)?;
             let id = crate::assistant_tasks::id::OperationId::parse(&row.task)?;
             let task = tasks.get(&id)?;
+            if tasks.checked_worker(task).is_err() || task.access == crate::assistant_tasks::record::Access::Edit && !edits.contains(task) {
+                return None;
+            }
             let source = one.bindings.iter().find(|b| b.id.as_str() == row.source)?;
             if self.assistants.store.still(task).is_err() || !crate::assistants::reopen::eligible(&snapshot, &one.id, source) {
                 return None;

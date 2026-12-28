@@ -246,7 +246,7 @@ impl Workspace {
         if self.machine.is_some() {
             return None;
         }
-        if self.tie_of_pane(pane, snapshot, cx).as_ref() != Some(tie) {
+        if !super::assistant_computer::local_owner(snapshot, tie) || self.tie_of_pane(pane, snapshot, cx).as_ref() != Some(tie) {
             return None;
         }
         let anchor = Anchor::check(snapshot, &tie.assistant, &tie.project).ok()?;

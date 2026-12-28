@@ -211,7 +211,15 @@ impl Dispatcher<'_> {
         if saved.delivery == Delivery::Owed && !self.return_allowed(&saved) {
             return Ok(Told::Waiting { why: "the original conversation cannot receive this result".into() });
         }
-        self.deliver_saved(&saved)
+        let told = self.deliver_saved(&saved)?;
+        if saved.queued() && matches!(told, Told::Delivered { .. } | Told::Already { .. })
+            && let Some(here) = self.wake
+        {
+            // Delivery already succeeded. A refusal of the next message
+            // has its own receipt and cannot undo the previous one.
+            let _ = self.wake_queued(id, &here, false);
+        }
+        Ok(told)
     }
 
     /// The caller has checked access for this snapshot. The claim below

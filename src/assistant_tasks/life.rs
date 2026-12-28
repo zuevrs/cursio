@@ -138,7 +138,7 @@ impl Book {
 
     /// Lets go of the oldest task that is over and has nothing more owed for it, to make room for a new one.
     fn make_room(&mut self) -> Result<(), Fault> {
-        let oldest = self.operations.iter().enumerate().filter(|(_, one)| one.is_settled()).min_by_key(|(_, one)| one.changed).map(|(at, _)| at);
+        let oldest = self.operations.iter().enumerate().filter(|(_, one)| one.is_settled() && !one.queued()).min_by_key(|(_, one)| one.changed).map(|(at, _)| at);
         let Some(at) = oldest else { return Err(Fault::Full { what: "tasks", most: super::MOST_OPERATIONS }) };
         self.operations.remove(at);
         self.dirty = true;

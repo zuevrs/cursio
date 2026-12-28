@@ -26,6 +26,20 @@ struct Details {
     folders: Vec<(String, bool)>,
 }
 
+/// A named pane must still have its unique original conversation before
+/// Settings can expose a folder or accept a review action.
+pub(super) fn local_owner(people: &crate::assistants::snapshot::Snapshot, tie: &Of) -> bool {
+    let Some(one) = people.get(&tie.assistant) else { return false };
+    if !one.is_active() || !one.host.is_empty() || !tie.host.is_empty() || !tie.account.is_empty()
+        || one.talks.agent != tie.agent { return false }
+    let Some(id) = &tie.binding else { return true };
+    let Some(binding) = one.bindings.iter().find(|binding| &binding.id == id) else { return false };
+    binding.is_active() && binding.part == Part::Talks && binding.project == tie.project
+        && binding.who.host == tie.host && binding.who.agent == tie.agent && binding.who.account == tie.account
+        && binding.conversation.as_deref().and_then(|thread| people.sole_holder_of(thread))
+            .is_some_and(|(owner, current)| owner.id == tie.assistant && current == binding)
+}
+
 impl Workspace {
     fn computer_details(&self, pane: PaneId, tie: &Of, cx: &gpui_kit::App) -> Option<Details> {
         if self.tabs.get(self.active)?.focused != pane {
@@ -37,7 +51,7 @@ impl Workspace {
         }
         let one = people.get(&tie.assistant)?;
         if !location::local(self.machine.is_some(), &tie.host, &one.host)
-            || !one.is_active() || one.talks.agent != tie.agent || self.tie_of_pane(pane, &people, cx).as_ref() != Some(tie) {
+            || !local_owner(&people, tie) || self.tie_of_pane(pane, &people, cx).as_ref() != Some(tie) {
             return None;
         }
         let projects = one.allowed.iter().map(|place| &place.project).collect::<Vec<_>>();

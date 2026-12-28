@@ -351,7 +351,7 @@ pub(super) fn worker_line(agent: &str, model: Option<&str>, access: super::Acces
 
 #[cfg(feature = "gui")]
 impl Workspace {
-    fn question_worker(&self, task: &crate::assistant_tasks::record::Operation, pane: PaneId, opening: bool, cx: &gpui_kit::App) -> bool {
+    pub(super) fn question_worker(&self, task: &crate::assistant_tasks::record::Operation, pane: PaneId, opening: bool, cx: &gpui_kit::App) -> bool {
         let Some(child) = &task.child else { return false };
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.read(cx)) else { return false };
         let Some((agent, session)) = Self::assistant_provider(terminal).zip(terminal.session()) else { return false };

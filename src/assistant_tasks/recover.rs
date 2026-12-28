@@ -10,9 +10,11 @@ use super::phase::{Outcome, Phase, Reason};
 #[cfg(any(test, not(feature = "gui")))]
 use super::record::Child;
 
+mod carry;
+
 #[path = "recover/supervisor.rs"]
 mod supervisor;
-pub(crate) use supervisor::supervised_by;
+pub(crate) use supervisor::{current_agents, supervised_by};
 
 #[path = "recover/receipt.rs"]
 mod receipt;
@@ -204,3 +206,6 @@ impl Book {
 #[cfg(test)]
 #[path = "recover/storage.rs"]
 mod storage;
+
+#[cfg(test)]
+mod conversation_tests;

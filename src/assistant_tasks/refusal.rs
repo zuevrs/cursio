@@ -38,13 +38,10 @@ pub enum Refused {
     #[cfg(any(test, not(feature = "gui")))]
     NoThread,
     /// The Computer could not be asked whether the Thread of the task is there.
-    #[cfg(any(test, not(feature = "gui")))]
     Unasked,
     /// A message was refused at the door, for certain: nothing was sent.
-    #[cfg(any(test, not(feature = "gui")))]
     NotSent(String),
     /// A message may have been sent, and it cannot be told: it is not sent again for the same press until a person says what became of it.
-    #[cfg(any(test, not(feature = "gui")))]
     SendUnproven(String),
     /// A stop was refused at the door, for certain: the Thread is as it was.
     NotStopped(String),
@@ -99,11 +96,8 @@ impl fmt::Display for Refused {
             Refused::NoBrief => out.write_str("the brief of the task is no longer kept: take the task back and ask for it again"),
             #[cfg(any(test, not(feature = "gui")))]
             Refused::NoThread => out.write_str("the Thread of the task is not there any more: ask for a new task"),
-            #[cfg(any(test, not(feature = "gui")))]
             Refused::Unasked => out.write_str("the Computer could not be asked whether the Thread of the task is there"),
-            #[cfg(any(test, not(feature = "gui")))]
             Refused::NotSent(why) => write!(out, "nothing was sent: {why}"),
-            #[cfg(any(test, not(feature = "gui")))]
             Refused::SendUnproven(why) => write!(out, "it cannot be told whether the message arrived, so it is not sent again for this press until you say what became of it: {why}"),
             Refused::NotStopped(why) => write!(out, "the Thread was not stopped: {why}"),
             Refused::StopUnproven(why) => write!(out, "it cannot be told whether the Thread was stopped: {why}"),

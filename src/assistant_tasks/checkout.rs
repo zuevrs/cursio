@@ -332,3 +332,32 @@ mod tests {
 #[cfg(test)]
 #[path = "checkout/delivery.rs"]
 mod delivery;
+
+/// Resolve the original source again on a background worker. The project
+/// may have advanced since launch. Only a descendant can be reviewed and
+/// the return writer still checks each selected path against the base.
+pub(crate) fn review_source(task: &super::record::Operation) -> Result<(), String> {
+    let changed = || "Check the original Project branch and Worktree. Both folders were left unchanged.".to_owned();
+    if task.access != super::record::Access::Edit || !task.host.is_empty() || task.caller.host != task.host
+        || task.digest != task.basis().digest() || task.tree.is_none() {
+        return Err(changed());
+    }
+    let place = task.place.as_ref().ok_or_else(changed)?;
+    let project = Path::new(&task.folder);
+    let worker = Path::new(&place.path);
+    for folder in [project, worker, Path::new(&place.cwd)] {
+        let metadata = folder.metadata().map_err(|error| crate::io_words::why(&error))?;
+        if !metadata.is_dir() { return Err(changed()) }
+    }
+    if !super::dispatch::in_scope(task, Path::new(&place.cwd), false)
+        || !before_prompt(project, worker, Path::new(&place.cwd), &place.branch, &place.from, &place.commit)
+        || within(project, &["merge-base", &place.commit, "HEAD"]).as_deref() != Some(&place.commit)
+        || [project, worker].iter().any(|folder| within(folder, &["ls-files", "-u", "-z"]).as_deref() != Some(""))
+    {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod review_tests;

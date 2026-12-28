@@ -330,3 +330,13 @@ fn verify(snapshot: &Snapshot, shown: &Preview, host: &str, folder: &Path, facts
     }
     Ok(())
 }
+
+/// Only a named destination can receive a recap. Keep it separate from
+/// the approved parcel so a replay cannot change what the person sent.
+pub(crate) fn sibling_context(snapshot: &Snapshot, tasks: &crate::assistant_tasks::book::Book,
+    owner: &AssistantId, caller: &crate::assistant_tasks::record::Caller, now: u64,
+) -> Option<crate::assistant_tasks::book::SiblingWork> {
+    let mut packet = tasks.sibling_work(snapshot, owner, caller, now)?;
+    packet.text = quoted(&packet.text);
+    Some(packet)
+}

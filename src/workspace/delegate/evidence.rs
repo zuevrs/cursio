@@ -378,8 +378,12 @@ fn permitted_for(people: &People, task: &crate::assistant_tasks::record::Operati
     if !task.host.is_empty() || task.caller.host != task.host || people.still(task).is_err() {
         return false;
     }
-    let Some(id) = &task.caller.binding else { return true };
     let people = people.read();
+    if task.access == Access::Edit && (!task.account.is_empty()
+        || !people.get(&task.owner).is_some_and(|one| crate::assistant_tasks::recover::current_agents(task, one))) {
+        return false;
+    }
+    let Some(id) = &task.caller.binding else { return true };
     people.get(&task.owner).is_some_and(|one| one.bindings.iter().any(|binding| {
         binding.id == *id && report_binding(binding.retired.map(|r| r.why), history) && binding.project == task.project && binding.who.host == task.caller.host
             && binding.who.agent == task.caller.agent && binding.who.account == task.account
@@ -426,6 +430,7 @@ fn reviewable(task: &Operation, proof: &Proof, result: &Assessment, shown: usize
         && proof.paths.len() == shown && proof.matches(result) && result.summary.files.odd == 0
         && result.details.files.rows.iter().all(|row| row.change.form == crate::assistant_tasks::evidence::Form::Text)
         && result.details.files.rows.iter().map(|row| &row.change.path).eq(proof.paths.iter())
+        && crate::assistant_tasks::checkout::review_source(task).is_ok()
 }
 
 pub(super) fn record_review(stores: &Stores, task: &Operation, approve: bool) -> bool {
@@ -617,6 +622,9 @@ impl Workspace {
                     lines.push(tr!("Changes unverified").to_string());
                 }
                 let can_review = !proof.returned(&task) && same && reviewable(&task, &proof, &result, paths.len());
+                if !can_review && !proof.returned(&task) && let Err(why) = crate::assistant_tasks::checkout::review_source(&task) {
+                    lines.push(why);
+                }
                 if can_review {
                     if proof.checks.failed > 0 {
                         lines.push(tr!("Inspect failed checks in the task Thread before applying.").to_string());

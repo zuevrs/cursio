@@ -116,7 +116,6 @@ pub struct StartRequest<'a> {
 
 /// A message for the Thread that a task already has.
 #[derive(Clone, Copy, Debug)]
-#[cfg(any(test, not(feature = "gui")))]
 pub struct FollowUpRequest<'a> {
     pub id: &'a OperationId,
     /// What this message is known by (`OperationId::follow_key`): the door treats a second request with the same key as the first.
@@ -184,7 +183,6 @@ pub trait Starter: Sync {
     fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed>;
 
     /// Sends a message to the Thread that exists, as its next message. A door that cannot do it refuses for certain, which is what it does until someone makes it.
-    #[cfg(any(test, not(feature = "gui")))]
     fn follow_up(&self, _request: &FollowUpRequest<'_>) -> Result<(), Failed> {
         Err(Failed::Nothing("this door does not send to a Thread that exists".to_string()))
     }

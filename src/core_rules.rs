@@ -165,19 +165,20 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/assistant_grants/record.rs", Kind::Gate,       2, TASK_DOORS),
     ("src/assistant_grants/scope.rs",  Kind::Gate,       1, TASK_DOORS),
     // One gate less here and no row for `src/assistants/store.rs`, the fact of a deliberate change: the look at what a helper changed and ran (`evidence`) is built into the app, so its module and the question of whether an assistant may still be used in a folder stand in every build.
-    ("src/assistant_tasks.rs",         Kind::Gate,      19, TASK_DOORS),
+    // The window now shares the durable follow-up claims with the session server.
+    ("src/assistant_tasks.rs",         Kind::Gate,      12, TASK_DOORS),
     ("src/assistant_tasks/answer.rs",  Kind::Gate,       9, TASK_DOORS),
     ("src/assistant_tasks/ask.rs",     Kind::Gate,      11, TASK_DOORS),
     ("src/assistant_tasks/book.rs",    Kind::Gate,       1, TASK_DOORS),
     ("src/assistant_tasks/deliver.rs", Kind::Gate,       3, TASK_DOORS),
-    ("src/assistant_tasks/follow.rs",  Kind::Gate,      12, TASK_DOORS),
+    ("src/assistant_tasks/follow.rs",  Kind::Gate,       1, TASK_DOORS),
     ("src/assistant_tasks/phase.rs",   Kind::Gate,       2, TASK_DOORS), // lowered to the new fact: the words of a reason are built into the app now
-    ("src/assistant_tasks/ports.rs",   Kind::Gate,       7, TASK_DOORS),
+    ("src/assistant_tasks/ports.rs",   Kind::Gate,       5, TASK_DOORS),
     ("src/assistant_tasks/recover.rs", Kind::Gate,       4, TASK_DOORS),
-    ("src/assistant_tasks/refusal.rs", Kind::Gate,      12, TASK_DOORS),
+    ("src/assistant_tasks/refusal.rs", Kind::Gate,       6, TASK_DOORS),
     ("src/assistant_tasks/report.rs",  Kind::Gate,       4, TASK_DOORS),
     ("src/assistant_tasks/restore.rs", Kind::Gate,       5, TASK_DOORS),
-    ("src/assistant_tasks/steer.rs",   Kind::Gate,      10, TASK_DOORS),
+    ("src/assistant_tasks/steer.rs",   Kind::Gate,       3, TASK_DOORS),
     // A NEW row, the fact of a deliberate change: the trigger checks are built into the app, and the refusals of a message, an answer and a missing Thread stay behind the gate. The row of `src/assistants/boundary.rs` is out: that file holds none now.
     ("src/assistant_triggers/door.rs", Kind::Gate,       2, TASK_DOORS),
     ("src/browser.rs",                 Kind::Gate,       1, NATIVE),
