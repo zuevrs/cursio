@@ -416,14 +416,18 @@ fn overlay<R>(ui: &share::Ui, read: impl FnOnce(Option<share::Rect>, Option<&sha
 }
 
 fn overlay_target(ui: &share::Ui) -> Option<share::Rect> {
+    // A background window may sit behind the call controls. Raising a full-display
+    // panel for its border alone can take their focus before the person confirms.
+    let live = ui.live()?;
+    if live.paused.is_some() { return None; }
     overlay(ui, |place, badge, scene| {
         if let Some(badge) = badge {
             return Some(share::Rect::new(badge.crosshair.0, badge.crosshair.1, 1.0, 1.0));
         }
-        if let Some(place) = place { return Some(place); }
+        if live.handed && let Some(place) = place { return Some(place); }
         let area = scene.bounds()?;
         Some(share::Rect::new(area.x, area.y, area.width, area.height))
-    }).flatten().or_else(|| ui.live().and_then(window_place))
+    }).flatten().or_else(|| if live.handed { window_place(live) } else { None })
 }
 
 impl Render for Marks {
