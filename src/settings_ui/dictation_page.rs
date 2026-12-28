@@ -74,7 +74,93 @@ fn input_pane() -> &'static str {
     crate::screen::SOUND_PANE
 }
 
+fn runtime() -> voice_health::RuntimeBadges {
+    crate::speech::local::live::health_snapshot().into()
+}
+
+fn summary(state: &voice_health::VoiceHealthState) -> String {
+    use crate::speech::local::bundle_health::{ModelHealth, ProgramHealth};
+    let health = match &state.summary {
+        None => return tr!("Checking…").to_owned(),
+        Some(Err(_)) => return tr!("Unavailable").to_owned(),
+        Some(Ok(health)) => health,
+    };
+    let program = match health.program {
+        ProgramHealth::Ready => tr!("Ready"),
+        ProgramHealth::Missing => tr!("Missing"),
+        ProgramHealth::Unsupported | ProgramHealth::SystemTooOld | ProgramHealth::SystemUnknown => tr!("Unavailable"),
+        _ => tr!("Needs attention"),
+    };
+    let model = match health.model {
+        ModelHealth::Installed => tr!("Ready"),
+        ModelHealth::Partial { .. } => tr!("Incomplete"),
+        ModelHealth::Missing => tr!("Missing"),
+        _ => tr!("Needs attention"),
+    };
+    tr_f!("Engine {program} · Notices {ready}/{total} · Parakeet {model} · Piper {verified} verified, {partial} incomplete, {bad} damaged",
+        program = program, ready = health.notices_ready, total = health.notices_total, model = model,
+        verified = health.verified, partial = health.incomplete, bad = health.tampered)
+}
+
 impl SettingsView {
+    pub(super) fn inspect_voice_health(&mut self, cx: &mut Context<Self>) {
+        if self.page != Page::Dictation || cfg!(test) || crate::flavour::offscreen() { return }
+        let scan = self.voice_health.inspect_in_background(cx.background_executor());
+        cx.spawn(async move |view, cx| {
+            let result = scan.await;
+            let _ = view.update(cx, |view, cx| {
+                view.voice_health.finish(result);
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub(super) fn sync_voice_health(&mut self, cx: &mut Context<Self>) {
+        self.voice_runtime_watch = None;
+        if self.page != Page::Dictation || cfg!(test) || crate::flavour::offscreen() { return }
+        self.inspect_voice_health(cx);
+        // Watch only the in-memory state while this page is open. Never hash assets on a timer.
+        let mut last = runtime();
+        self.voice_runtime_watch = Some(cx.spawn(async move |view, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                let next = runtime();
+                if last.phase == next.phase && last.backend == next.backend && last.idle_unloaded == next.idle_unloaded {
+                    continue;
+                }
+                last = next;
+                if view.update(cx, |view, cx| {
+                    view.voice_health.refresh_runtime();
+                    cx.notify();
+                }).is_err() { break }
+            }
+        }));
+    }
+
+    fn voice_health_row(&self, cx: &mut Context<Self>) -> Item {
+        let mut actions = div().flex().flex_wrap().gap(px(controls::SM));
+        let phase = runtime().phase;
+        let ready = matches!(&self.voice_health.summary, Some(Ok(health))
+            if health.program == crate::speech::local::bundle_health::ProgramHealth::Ready
+                && health.model == crate::speech::local::bundle_health::ModelHealth::Installed);
+        if ready && self.config.voice.model_idle_seconds != Some(0) && phase == voice_health::Phase::Idle {
+            let warm = widgets::button("voice-warm", tr!("Warm up"), Kind::Secondary, self.theme)
+                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                    view.voice_health.trigger_prewarm(view.config.voice.model_idle_seconds);
+                    cx.notify();
+                }));
+            actions = actions.child(named(warm, || "voice-warm".to_string()));
+        } else if phase != voice_health::Phase::Idle {
+            let unload = widgets::button("voice-unload", tr!("Unload now"), Kind::Secondary, self.theme)
+                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                    view.voice_health.trigger_unload();
+                    cx.notify();
+                }));
+            actions = actions.child(named(unload, || "voice-unload".to_string()));
+        }
+        self.calm_drawn(tr!("Local speech"), Some((summary(&self.voice_health), self.theme.text_dim)), voice_models::WORDS, actions)
+    }
+
     /// The page: `Dictation` and, when it is on, its key, what the system says of the microphone when it is not yes, the language, the microphone and the voice that reads a reply (its pace and a
     /// sample), the card that tries them, and behind `More` what is set once: how the key is held, the Return after the words, the voice that stays on the computer, and which spoken words send (a
     /// block of its own, `send_words_row.rs`). On Windows the rows that only typed dictation reads, and the key, are not drawn (`mac_only::ABSENT`; the entries of the search say the same,
@@ -100,6 +186,9 @@ impl SettingsView {
         if on {
             // The recognizer that runs on this computer, where one is offered, chosen or has a model on the disk: nothing else is drawn for it.
             items.extend(self.local_speech_items(cx));
+            if self.local_speech_shown() {
+                items.push(self.voice_health_row(cx));
+            }
             // A card that tries the microphone, the language and the recognizer before they are trusted in a Thread: a Mac's recognizer hears it, and so do the recognizers that Windows lists.
             if dictation_test::offered() {
                 items.extend(self.dictation_test_items(cx));
@@ -155,7 +244,7 @@ impl SettingsView {
         if typed {
             let voice_mode = self.segments(
                 "voice-mode",
-                &[(tr!("Hold"), config::VoiceMode::Hold), (tr!("Toggle"), config::VoiceMode::Toggle)],
+                &[(tr!("Hold"), config::VoiceMode::Hold), (tr!("Toggle"), config::VoiceMode::Toggle), (tr!("Auto"), config::VoiceMode::Auto)],
                 voice.mode,
                 Pick::DictationMode,
                 cx,
@@ -175,6 +264,8 @@ impl SettingsView {
             cx,
         );
         rows.push(self.calm_row(calm::Row::new(CALL_MODE_TITLE).hint(call_mode_about()).words(CALL_MODE_WORDS), call_mode));
+        let raw = self.switch("voice-raw-audio", voice.raw_audio, Pick::VoiceRawAudio, cx);
+        rows.push(self.calm_row(calm::Row::new(tr_const!("Raw audio")).words("voice recording microphone audio"), raw));
         let voice_device = self.switch("voice-device", voice.on_device, Pick::DictationOnDevice, cx);
         rows.push(self.calm_row(calm::Row::new(device_title()).hint(device_about()).words(DEVICE_WORDS), voice_device));
         // A second try needs a recognizer on this computer, and a switch for it is drawn only where there is one to be had.

@@ -153,6 +153,7 @@ pub mod windows;
 
 /// The recognizer that runs on this computer, an option that is offered only where a result shows it is worth having (`local.rs`).
 pub mod local;
+pub mod mic_priority;
 pub(crate) mod providers;
 
 /// The last stretch of what a watch heard, held in memory for the talk that may begin in it.

@@ -6,6 +6,7 @@
 //! type) comes back as [`Effect`]s.
 
 use crate::config::VoiceMode as Mode;
+use crate::speech::mic_priority::{HoldOrToggle, Recording};
 use std::time::{Duration, Instant};
 
 // The words that send: a word said last that presses Return in place of being typed (`voice.send_words`, b3379).
@@ -21,6 +22,7 @@ mod span;
 pub use span::Span;
 // The sound of one failed talk, held in memory for a short while when the person asked for that (`[voice] keep_failed`), and what hears it again on this computer.
 pub mod again;
+pub mod cleanup;
 pub mod keep;
 
 /// A key held for this long was held to talk; for less, it was tapped.
@@ -132,7 +134,47 @@ enum Phase {
     },
 }
 
+// There is one live dictation per UI thread. The strip follows that talk across
+// panes and needs only its language, never the transcript or the full config.
+thread_local! {
+    pub(crate) static FILLER_LANGUAGE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+#[derive(Default)]
+pub(crate) struct TranscriptOptions {
+    pub(crate) filler_language: Option<String>,
+    cleanup_enabled: bool,
+}
+
+impl TranscriptOptions {
+    pub(crate) fn from_voice(voice: &crate::config::VoiceConfig) -> Self {
+        let filler_language = voice.strip_fillers.then(|| {
+            #[cfg(any(target_os = "macos", windows, test))]
+            let language = crate::voice::language_for(&voice.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language()));
+            #[cfg(not(any(target_os = "macos", windows, test)))]
+            let language = voice.language.clone();
+            if language.is_empty() { crate::host::system_languages().into_iter().next().unwrap_or_default() } else { language }
+        });
+        Self { filler_language, cleanup_enabled: voice.cleanup_enabled }
+    }
+
+    fn finish(&self, mut typed: Typing) -> Typing {
+        if let Some(language) = &self.filler_language && !typed.text.is_empty() {
+            typed.text = cleanup::strip_fillers(&typed.text, language);
+            if typed.text.is_empty() { typed.send = false; }
+        }
+        let options = cleanup::CleanupOptions { enabled: self.cleanup_enabled };
+        if let Some(request) = options.request(&typed.text, "") {
+            // No cleanup service is configured here. Keep the local transcript without sending context.
+            typed.text = request.skip();
+        }
+        typed
+    }
+}
+
 pub struct Dictation {
+    gesture: HoldOrToggle,
+    transcript: TranscriptOptions,
     mode: Mode,
     draft_only: bool,
     phase: Phase,
@@ -152,7 +194,7 @@ pub fn tidy(words: &str) -> String {
 
 impl Dictation {
     pub fn new(mode: Mode) -> Dictation {
-        Dictation { mode, draft_only: false, phase: Phase::Idle, finish_wait: FINISH }
+        Dictation { gesture: HoldOrToggle::default(), transcript: TranscriptOptions::default(), mode, draft_only: false, phase: Phase::Idle, finish_wait: FINISH }
     }
 
     /// How long the last words are waited for after the audio has ended, from the next time it does: the recognizer that hears the talk that is about to begin says how long it takes.
@@ -165,7 +207,8 @@ impl Dictation {
         if self.draft_only {
             typing(words, false, &[])
         } else {
-            typing(words, send, commands)
+            // Resolve send commands before removing fillers so cleanup can never create a command.
+            self.transcript.finish(typing(words, send, commands))
         }
     }
 
@@ -182,6 +225,15 @@ impl Dictation {
     pub fn step(&mut self, input: Input, now: Instant) -> Vec<Effect> {
         match (input, &mut self.phase) {
             (Input::Down, Phase::Idle) => {
+                #[cfg(not(test))]
+                {
+                    self.transcript = TranscriptOptions::from_voice(&crate::config::Config::load().0.voice);
+                    FILLER_LANGUAGE.set(self.transcript.filler_language.clone());
+                }
+                if self.mode == Mode::Auto {
+                    self.gesture.reset();
+                    let _ = self.gesture.down(now);
+                }
                 self.draft_only = false;
                 self.phase = Phase::Listening {
                     since: now,
@@ -191,6 +243,11 @@ impl Dictation {
                 };
                 vec![Effect::Listen, Effect::Show(Caption::Listening(String::new()))]
             }
+            (Input::Down, Phase::Listening { held, .. }) if self.mode == Mode::Auto => {
+                let _ = self.gesture.down(now);
+                *held = true;
+                Vec::new()
+            }
             // The key again: that was enough.
             (Input::Down, Phase::Listening { text, .. }) => {
                 let text = std::mem::take(text);
@@ -198,7 +255,9 @@ impl Dictation {
             }
             (Input::Up, Phase::Listening { since, held, text, .. }) if *held => {
                 *held = false;
-                if self.mode == Mode::Hold && now.saturating_duration_since(*since) >= HOLD {
+                let elapsed = now.saturating_duration_since(*since);
+                if (self.mode == Mode::Hold && elapsed >= HOLD)
+                    || (self.mode == Mode::Auto && self.gesture.up(now) == Some(Recording::Stop)) {
                     let text = std::mem::take(text);
                     self.finish(text, now)
                 } else {
@@ -294,6 +353,32 @@ impl Dictation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_ignores_repeat_and_resets_after_cancellation() {
+        let mut d = Dictation::new(Mode::Auto);
+        let now = Instant::now();
+        d.step(Input::Down, now);
+        assert!(d.step(Input::Down, now).is_empty());
+        assert!(d.step(Input::Up, now).is_empty());
+        d.step(Input::Down, now);
+        assert!(d.step(Input::Up, now).contains(&Effect::Stop));
+        d.step(Input::Cancel, now);
+        d.step(Input::Down, now);
+        assert!(d.step(Input::Up, now + secs(1)).contains(&Effect::Stop));
+    }
+
+    #[test]
+    fn fillers_cannot_authorize_return_or_change_recovered_words() {
+        let mut d = Dictation::new(Mode::Auto);
+        d.transcript = TranscriptOptions { filler_language: Some("en".into()), cleanup_enabled: true };
+        let commands = ["send".to_string()];
+        assert_eq!(d.delivery("um edit send", false, &commands), Typing { text: "edit".into(), send: true });
+        assert_eq!(d.delivery("edit send uh", false, &commands), Typing { text: "edit send".into(), send: false });
+        assert_eq!(d.delivery("uh", true, &commands), Typing { text: String::new(), send: false });
+        d.draft_only = true;
+        assert_eq!(d.delivery("um send", true, &commands), Typing { text: "um send".into(), send: false });
+    }
 
     #[test]
     fn only_a_nonempty_final_can_authorize_return() {

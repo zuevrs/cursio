@@ -1,4 +1,4 @@
-//! Optional Piper data. Preview, download, select and enable are separate
+//! Optional Piper data. Selecting a verified model and enabling Piper are separate
 //! decisions. A settings window owns its inputs and cancels its own work.
 #[cfg(test)]
 use super::voice_terms_page::ENGINE_WORDS;
@@ -60,7 +60,7 @@ mod lifecycle_tests;
 enum Work {
     List,
     Preview(Source),
-    Download(Plan, bool),
+    Download(Plan, bool, Option<voice_health::DownloadAndUse>),
     Select(String),
     Remove(String, String),
 }
@@ -95,7 +95,7 @@ fn perform(work: Work, stop: &Cancel, report: impl Fn(News)) -> store::Result<Do
     match work {
         Work::List => store::library(&dir).map(Done::Listed),
         Work::Preview(source) => store::preview(source, &https::Https::new(stop, None)?).map(Done::Sized),
-        Work::Download(plan, pinned) => {
+        Work::Download(plan, pinned, _) => {
             let road = https::Https::new(stop, pinned.then_some(&plan))?;
             let mut last = Instant::now();
             let total = plan.sizes.iter().sum::<u64>();
@@ -262,6 +262,11 @@ impl SettingsView {
             }
             _ => tr!("Checking local files").to_string(),
         };
+        let mut work = work;
+        let mut requested = match &mut work {
+            Work::Download(_, true, request) => request.take(),
+            _ => None,
+        };
         let stop = Cancel::new();
         let token = stop.clone();
         let (send, mut inbox) = unbounded();
@@ -304,13 +309,20 @@ impl SettingsView {
                                 }
                                 // Dropping the finished job also sets its token. Snapshot the user decision first.
                                 let cancelled = token_for_view.is_cancelled();
-                                if let Some(path) = state.finish(result)
+                                let changed = matches!(result, Ok(Done::Installed(_) | Done::Removed(_)));
+                                let verified = match &result {
+                                    Ok(Done::Installed(key)) => requested.take().and_then(|request| request.verified(key)),
+                                    _ => None,
+                                };
+                                if let Some(path) = state.finish(result).or(verified)
                                     && !cancelled
                                     && selection(&view.config.voice) == previous_voice
                                 {
+                                    state.note.clear();
                                     let choice = catalog_choice(&view.config.voice, path);
                                     view.pick(choice, cx);
                                 }
+                                if changed { view.inspect_voice_health(cx); }
                             }
                         }
                         cx.notify();
@@ -482,12 +494,22 @@ impl SettingsView {
                 };
                 buttons = buttons.child(named(div().child(size(size_bytes)), || "voice-pack-size".to_string()));
                 if next_step(&state.packs, &id, state.interrupted) != Step::Installed {
+                    if pinned {
+                        let request = plan.clone();
+                        buttons = buttons.child(self.pack_action("voice-pack-download-use", tr!("Download & use"), cx, move |view, cx| {
+                            let state = &view.voice_download;
+                            if !state.manual && state.plan.as_ref() == Some(&request) {
+                                let use_pack = voice_health::DownloadAndUse::new(request.source.key());
+                                view.pack_work(Work::Download(request.clone(), true, Some(use_pack)), cx);
+                            }
+                        }));
+                    }
                     buttons = buttons.child(self.pack_action("voice-pack-download", label, cx, move |view, cx| {
                         let state = &view.voice_download;
                         if state.plan.as_ref() == Some(&plan)
                             && (pinned || state.source(cx).as_ref() == Ok(&plan.source))
                         {
-                            view.pack_work(Work::Download(plan.clone(), pinned), cx);
+                            view.pack_work(Work::Download(plan.clone(), pinned, None), cx);
                         }
                     }));
                 } else {

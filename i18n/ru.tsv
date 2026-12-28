@@ -13642,3 +13642,14 @@ Visual double-click review	Проверка двойного щелчка по �
 Visual drag review	Проверка перетаскивания по изображению
 Visual scroll review	Проверка прокрутки по изображению
 Approve visual action	Разрешить действие по изображению
+Raw audio	Исходное аудио
+Warm up	Загрузить модель
+Unload now	Выгрузить сейчас
+Local speech	Локальное распознавание
+Missing	Отсутствует
+CPU fallback	Резервный режим ЦП
+Prewarming	Загрузка модели
+Warm	Модель загружена
+Unloaded	Модель выгружена
+Download & use	Скачать и использовать
+Engine {program} · Notices {ready}/{total} · Parakeet {model} · Piper {verified} verified, {partial} incomplete, {bad} damaged	Движок {program} · Уведомления {ready}/{total} · Parakeet {model} · Piper проверено {verified}, не завершено {partial}, повреждено {bad}

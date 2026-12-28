@@ -31,6 +31,7 @@ pub mod audio;
 pub mod bundle_health;
 pub mod cancel;
 pub mod catalogue;
+pub mod cli_health;
 pub mod disk;
 pub mod ear;
 pub mod engine;

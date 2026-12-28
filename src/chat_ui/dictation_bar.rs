@@ -70,6 +70,11 @@ impl ChatView {
     /// to no other.
     pub fn set_dictation(&mut self, bar: Option<Bar>, cx: &mut Context<Self>) {
         if self.dictation != bar {
+            #[cfg(test)]
+            if bar.as_ref().is_some_and(|bar| bar.stage == Stage::Listening) {
+                let options = crate::dictation::TranscriptOptions::from_voice(&config_of_the_thread().voice);
+                crate::dictation::FILLER_LANGUAGE.set(options.filler_language);
+            }
             self.dictation = bar;
             cx.notify();
         }
@@ -111,7 +116,10 @@ impl ChatView {
         let end = |probe: &'static str, icon: &'static str, tip: &'static str, command: Command| Way::icon(probe, icon, tip, move |_: &ClickEvent, _, _| send(command));
         let card = match bar.stage {
             Stage::Listening => {
-                let heard = if bar.words.is_empty() { tr!("Listening…").to_string() } else { latest(&bar.words, words_room(self.foot_width())) };
+                let filtered = crate::dictation::FILLER_LANGUAGE.with_borrow(|language| language.as_deref()
+                    .map(|language| crate::dictation::cleanup::strip_fillers(&bar.words, language)));
+                let words = filtered.as_deref().unwrap_or(&bar.words);
+                let heard = if words.is_empty() { tr!("Listening…").to_string() } else { latest(words, words_room(self.foot_width())) };
                 let bars = div().flex_none().h(px(BAR_MOST)).flex().items_center().gap(px(BAR_GAP)).children(
                     chart(&bar.levels).into_iter().map(|high| div().w(px(BAR_WIDTH)).h(px(high)).flex_none().bg(dim(theme))),
                 );

@@ -171,6 +171,8 @@ mod computer_looks_rows;
 // The Dictation page's block `Words that send` (`voice.send_words`, b3379).
 mod send_words_row;
 mod voice_models;
+mod voice_health;
+mod screen_doctor;
 // The Dictation page's block `Corrected words` (`[[voice_term]]`): the list of what a person put right in dictated words, to change, take out and undo.
 pub(crate) mod voice_terms_page;
 #[cfg(target_os = "macos")]
@@ -1624,6 +1626,9 @@ pub struct SettingsView {
     /// The list of corrected words on the Dictation page (`voice_terms_page.rs`): its search, the two fields of the line that is open and the way back from the last change.
     voice_terms: voice_terms_page::Terms,
     voice_models: voice_models::Models,
+    voice_health: voice_health::VoiceHealthState,
+    voice_runtime_watch: Option<gpui_kit::Task<()>>,
+    screen_doctor: screen_doctor::ScreenDoctor,
     subscription_watch: std::cell::OnceCell<Task<()>>,
     subscription_review: Option<crate::codex_bridge::presets::Review>,
     #[cfg(target_os = "macos")]
@@ -1874,6 +1879,9 @@ impl SettingsView {
             _keys_filter_changes: keys_filter_changes,
             send_words,
             voice_terms,
+            voice_health: Default::default(),
+            voice_runtime_watch: None,
+            screen_doctor: Default::default(),
             voice_models: voice_models::Models::new(config, theme, window, cx),
             subscription_watch: Default::default(),
             subscription_review: None,
@@ -1895,6 +1903,7 @@ impl SettingsView {
         window.focus(&view.focus, cx);
         let mut view = view;
         view.open_what_is_set(view.page);
+        view.sync_voice_health(cx);
         if view.page == Page::Schedules {
             view.look_at_schedules(cx);
         }
@@ -2150,6 +2159,7 @@ impl SettingsView {
         self.keys_page.pointed = None;
         self.test_page_changes(page, cx);
         self.page = page;
+        self.sync_voice_health(cx);
         // A page behind the line `Advanced` is shown with its line open.
         self.pages_advanced = calm::fold_open_for(page, self.pages_advanced);
         // A page that Back or Forward walked to is the one the list stands on, so it is no new visit.

@@ -1017,6 +1017,7 @@ pub enum Pick {
     /// and leaves it written down); `folders` is the whole list of the folders there that hold clones of projects. What is none is not touched, and a Computer that has no entry is added with no workers unless
     /// the pick says how many: a Computer is never allowed by being left out of a pick.
     ComputerForWork { name: String, workers: Option<u32>, folders: Option<Vec<String>> },
+    VoiceRawAudio(bool),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1196,10 +1197,12 @@ impl Pick {
                     match mode {
                         config::VoiceMode::Hold => "hold",
                         config::VoiceMode::Toggle => "toggle",
+                        config::VoiceMode::Auto => "auto",
                     }
                     .to_string(),
                 ),
             ),
+            Pick::VoiceRawAudio(on) => one("voice", "raw_audio", Setting::Bool(*on)),
             Pick::DictationSend(on) => one("voice", "send", Setting::Bool(*on)),
             Pick::DictationSendWords(words) => one("voice", "send_words", Setting::List(words.clone())),
             Pick::DictationOnDevice(on) => one("voice", "on_device", Setting::Bool(*on)),
@@ -3750,6 +3753,18 @@ mod tests {
             assert!(!Config::parse(&off).unwrap().agents_may_focus, "{off}");
             assert_eq!(off.lines().filter(|line| line.starts_with("agents_may_focus")).count(), 1, "{off}");
         }
+    }
+
+    #[test]
+    fn voice_options_preserve_existing_settings() {
+        let old = Config::parse("[voice]\nenabled = false").unwrap().voice;
+        assert!(old.mic_priority.is_empty() && !old.cleanup_enabled && !old.strip_fillers && !old.raw_audio);
+        let changes = [Pick::VoiceRawAudio(true).changes(), Pick::DictationMode(config::VoiceMode::Auto).changes()].concat();
+        let text = apply("[voice]\nenabled = false\nmic_priority = ['usb']\nstrip_fillers = true", &changes).unwrap();
+        let voice = Config::parse(&text).unwrap().voice;
+        assert_eq!(voice.mode, config::VoiceMode::Auto);
+        assert_eq!(voice.mic_priority, ["usb"]);
+        assert!(voice.raw_audio && voice.strip_fillers && !voice.enabled && !voice.cleanup_enabled);
     }
 
     #[test]

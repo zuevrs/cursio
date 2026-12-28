@@ -212,14 +212,19 @@ impl SettingsView {
                 idle = idle.child(self.provider_button(id, title, Choice::Idle(seconds), cx));
             }
             let delay = voice.model_idle_seconds.map_or_else(|| tr!("Never").to_owned(), crate::elapsed::span);
-            let cpu = crate::speech::local::live::held_host().is_some_and(|host| {
-                matches!(host.backend(), crate::speech::local::engine::Backend::Cpu)
-            });
-            let hint = if cpu {
-                format!("{} · {} · {delay}", tr!("CPU"), tr!("Idle"))
-            } else {
-                format!("{} · {} → {} · {} · {delay}", tr!("Auto"), tr!("GPU"), tr!("CPU"), tr!("Idle"))
+            use voice_health::{BackendBadge, Phase, RuntimeBadges};
+            let runtime = RuntimeBadges::from(crate::speech::local::live::health_snapshot());
+            let backend = match runtime.backend {
+                BackendBadge::CpuFallback => tr!("CPU fallback"),
+                BackendBadge::Auto => tr!("Auto"),
             };
+            let phase = match runtime.phase {
+                Phase::Prewarming => tr!("Prewarming"),
+                Phase::Warm => tr!("Warm"),
+                Phase::Idle if runtime.idle_unloaded => tr!("Unloaded"),
+                Phase::Idle => tr!("Idle"),
+            };
+            let hint = format!("{backend} · {phase} · {delay}");
             rows.push(self.calm_drawn(tr!("Memory"), Some((hint, self.theme.text_dim)), WORDS, idle));
         }
         rows

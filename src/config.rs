@@ -2336,6 +2336,8 @@ pub enum VoiceMode {
     Hold,
     /// Press to start, press to stop.
     Toggle,
+    /// A short tap toggles recording. A longer press records until release.
+    Auto,
 }
 
 /// How a spoken conversation begins from the wave button of a Thread. Hands-free listens as soon as the person presses Start and again after each reply, and sends after a short pause; hold to
@@ -2465,6 +2467,12 @@ pub struct VoiceConfig {
     /// Explicit cloud dictation. Never inferred from a configured account.
     pub cloud_input: Option<voice_provider::CloudInput>,
     pub raw_audio: bool,
+    #[serde(default)]
+    pub mic_priority: Vec<String>,
+    #[serde(default)]
+    pub cleanup_enabled: bool,
+    #[serde(default)]
+    pub strip_fillers: bool,
     /// None keeps the local host, zero releases it after the last user.
     pub model_idle_seconds: Option<u32>,
     /// Keep the sound of a dictation that failed in memory for two minutes, so that it can be heard again on this computer (`dictation::keep`). Off until it is turned on: the sound is never saved,
@@ -2509,6 +2517,9 @@ impl Default for VoiceConfig {
             recognizer: VoiceRecognizer::System,
             cloud_input: None,
             raw_audio: false,
+            mic_priority: Vec::new(),
+            cleanup_enabled: false,
+            strip_fillers: false,
             model_idle_seconds: None,
             keep_failed: false,
         }
@@ -7934,6 +7945,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # piper_model = ""  # An absolute path or pack:<installed voice id>
 # model_idle_seconds = 300
 # raw_audio = false
+# mic_priority = []
+# cleanup_enabled = false
+# strip_fillers = false
 # cloud_input = { provider = "openai", key_env = "OPENAI_API_KEY" }
 # Other providers are elevenlabs, grok and openrouter (also requires model).
 # Optional on Mac and Windows. Set the three values below for a trusted local server and opt in

@@ -97,7 +97,11 @@ impl Routes for SystemRoutes {
         {
             mac::read()
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        {
+            windows::output_route()
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             Route::Unknown
         }
