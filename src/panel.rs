@@ -390,7 +390,7 @@ impl Native {
         #[cfg(windows)]
         {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            let RawWindowHandle::Win32(handle) = window.window_handle().ok()?.as_raw() else { return None };
+            let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
             Some(Native { hwnd: HWND(handle.hwnd.get() as *mut _) })
         }
         #[cfg(not(any(target_os = "macos", windows)))]
