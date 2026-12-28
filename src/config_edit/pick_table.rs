@@ -31,7 +31,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("MenuBarIcon", vec![Pick::MenuBarIcon(true), Pick::MenuBarIcon(false)]),
         ("AppIcon", vec![Pick::AppIcon(config::ShowAppIcon::DockAndMenuBar), Pick::AppIcon(config::ShowAppIcon::DockOnly), Pick::AppIcon(config::ShowAppIcon::MenuBarOnly)]),
         ("Dictation", vec![Pick::Dictation(true), Pick::Dictation(false)]),
-        ("DictationMode", vec![Pick::DictationMode(config::VoiceMode::Hold), Pick::DictationMode(config::VoiceMode::Toggle)]),
+        ("DictationMode", vec![Pick::DictationMode(config::VoiceMode::Hold), Pick::DictationMode(config::VoiceMode::Toggle), Pick::DictationMode(config::VoiceMode::Auto)]),
         ("DictationSend", vec![Pick::DictationSend(true), Pick::DictationSend(false)]),
         ("DictationSendWords", vec![Pick::DictationSendWords(vec!["alpha".to_string()]), Pick::DictationSendWords(vec!["beta".to_string(), "gamma".to_string()]), Pick::DictationSendWords(Vec::new())]),
         ("DictationOnDevice", vec![Pick::DictationOnDevice(true), Pick::DictationOnDevice(false)]),
@@ -295,6 +295,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("SpeechRate", vec![Pick::SpeechRate(config::SpeechRate::Slow), Pick::SpeechRate(config::SpeechRate::Normal), Pick::SpeechRate(config::SpeechRate::Fast)]),
         ("CallMode", vec![Pick::CallMode(config::CallMode::HandsFree), Pick::CallMode(config::CallMode::Hold)]),
         ("DictationRecognizer", vec![Pick::DictationRecognizer(config::VoiceRecognizer::System), Pick::DictationRecognizer(config::VoiceRecognizer::Local)]),
+        ("VoiceRawAudio", vec![Pick::VoiceRawAudio(true), Pick::VoiceRawAudio(false)]),
         (
             "SidebarList",
             vec![

@@ -40,8 +40,7 @@ impl PrOfferState {
     }
 
     /// The button owns the snapshot it displayed, even if the task changes before dispatch.
-    #[cfg(feature = "gui")]
-    pub fn press(&self, _: &gpui_kit::ClickEvent) -> Press {
+    pub fn press_from_button(&self) -> Press {
         Press(self.clone())
     }
 }

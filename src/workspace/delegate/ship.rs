@@ -30,11 +30,11 @@ impl ShipState {
         }
     }
 
-    pub fn press(&mut self, shown: &PrOfferState, event: &ClickEvent) -> Option<Press> {
+    pub fn press(&mut self, shown: &PrOfferState, _event: &ClickEvent) -> Option<Press> {
         if self.pending || self.offer.as_ref() != Some(shown) { return None; }
         self.pending = true;
         self.offer = None;
-        Some(shown.press(event))
+        Some(shown.press_from_button())
     }
 
     /// On the worker thread, after re-reading both the task book and repository.
