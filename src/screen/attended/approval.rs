@@ -41,6 +41,7 @@ pub(super) struct Pending {
     pub expires_ms: u64,
     /// What the person is shown.
     pub asking: Asking,
+    pub review: super::Review,
 }
 
 /// A yes, waiting for the agent to ask again.

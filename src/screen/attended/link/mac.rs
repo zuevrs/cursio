@@ -107,6 +107,9 @@ impl Adapter for Mac {
             Ok(pair) => pair,
             Err(refusal) => return Response::from(refusal).to_value(),
         };
+        if matches!(request.action, Some(Action::Key(_))) && call["host"]["approval"].as_str().is_none_or(str::is_empty) {
+            return no(Code::Denied, "review the key first");
+        }
         if let Some(known) = self.first_look(&request, &host) {
             return known;
         }
@@ -166,7 +169,7 @@ fn asked(request: &Request, host: &Host, seat: Option<&Seat>) -> Result<Value, R
         out.insert("selector".to_string(), selector_of(selector)?);
     }
     if let Some(action) = &request.action {
-        if matches!(action, Action::Type(_) | Action::Scroll(-1 | 1)) {
+        if matches!(action, Action::Type(_) | Action::Key(_) | Action::Scroll(-1 | 1)) {
             if matches!(action, Action::Scroll(_)) && host.caller == Caller::Agent && recipient.is_none() {
                 return Err(Refusal::new(Code::Denied, "scroll needs the current agent"));
             }
@@ -192,6 +195,9 @@ fn asked(request: &Request, host: &Host, seat: Option<&Seat>) -> Result<Value, R
                 return Err(Refusal::new(Code::Denied, "the selected control is unavailable"));
             }
             let work = match action {
+                Action::Key(keys) if keys.len() == 1 && crate::screen::attended_guard::canonical_key(&keys[0])
+                    && matches!(target["role"].as_str(), Some("AXTextField" | "AXTextArea")) =>
+                    json!({"kind":"key","key":keys[0]}),
                 Action::Type(text) if matches!(target["role"].as_str(), Some("AXTextField" | "AXTextArea")) =>
                     json!({ "kind": "type", "text": text }),
                 Action::Scroll(lines) if target["role"] == "AXScrollArea" =>
@@ -290,7 +296,7 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
         if request.image && request.scope == Scope::Window && matches!(word, "bad_request" | "unknown_key") {
             return no(Code::Failed, "the Mac gives no picture of a window as bytes yet: the tree says what the window shows");
         }
-        if word == "unconfirmed" && matches!(&request.action, Some(Action::Type(_) | Action::Scroll(_))) {
+        if word == "unconfirmed" && matches!(&request.action, Some(Action::Type(_) | Action::Key(_) | Action::Scroll(_))) {
             let mut stopped = Response::no(Code::Failed, "The field may have changed. Check the window before continuing.");
             stopped.evidence = Some(json!({"sent":true,"verified":false}));
             return stopped.to_value();
@@ -301,11 +307,12 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
         }
         return no(code, reason.unwrap_or("the Mac did not do it"));
     }
-    if matches!(&request.action, Some(Action::Type(_) | Action::Scroll(_))) {
+    if matches!(&request.action, Some(Action::Type(_) | Action::Key(_) | Action::Scroll(_))) {
         let Some(target) = host.target.as_ref() else { return no(Code::Stale, "missing control reference") };
         let acted = &reply["evidence"]["acted"];
         if said("window") != request.window.as_deref() || said("generation") != request.generation.as_deref()
             || said("state") != Some("running") || !match &request.action {
+                Some(Action::Key(_)) => acted["action"] == "key",
                 Some(Action::Scroll(lines)) => acted["action"] == "scroll" && acted["lines"] == *lines,
                 _ => acted["action"] == "set_value",
             } || acted["verified"] != true
@@ -333,7 +340,7 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
         }
     }
     let mut facts = facts_of(evidence);
-    if matches!(&request.action, Some(Action::Type(_) | Action::Scroll(_))) {
+    if matches!(&request.action, Some(Action::Type(_) | Action::Key(_) | Action::Scroll(_))) {
         facts.insert("verified".into(), json!(true));
     }
     if request.scope == Scope::Display {

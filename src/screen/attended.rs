@@ -172,7 +172,7 @@ use std::sync::{Arc, Mutex};
 
 mod approval;
 mod budget;
-mod control;
+pub(in crate::screen) mod control;
 mod ears;
 mod lease;
 mod link;
@@ -254,6 +254,9 @@ pub(crate) use control::{DelegatedTurn, SpokenResult};
 pub(crate) enum WindowChoice {
     Press(usize),
     TypeText(String),
+    Scroll { target: usize, delta: i32 },
+    PressKey { chord: Vec<String> },
+    Wait { ms: u64 },
     Block(Vec<WindowChoice>),
     Finish,
 }
@@ -268,6 +271,9 @@ impl std::fmt::Debug for WindowChoice {
         match self {
             Self::Press(n) => f.debug_tuple("Press").field(n).finish(),
             Self::TypeText(_) => f.write_str("TypeText(..)"),
+            Self::Scroll { target, delta } => write!(f, "Scroll({target}, {delta})"),
+            Self::PressKey { .. } => f.write_str("PressKey(..)"),
+            Self::Wait { ms } => write!(f, "Wait({ms})"),
             Self::Block(steps) => f.debug_tuple("Block").field(&steps.len()).finish(),
             Self::Finish => f.write_str("Finish"),
         }
@@ -572,6 +578,34 @@ pub struct Ancestor {
     pub name: Option<String>,
 }
 
+/// Local-only details of a single outstanding decision. Never part of an agent reply or event log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Review {
+    pub target: String,
+    pub kind: &'static str,
+    pub preview: Option<String>,
+}
+
+impl std::fmt::Debug for Review {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Review").field("kind", &self.kind).finish_non_exhaustive()
+    }
+}
+
+impl Review {
+    fn new(target: &Target, kind: &'static str, action: &Action) -> Self {
+        use crate::screen::attended_agent::scoped::{looks_secret, says_secret};
+        let preview = match action {
+            Action::Type(text) if !target.secure && !says_secret(&target.name) && !looks_secret(text) => Some(text.clone()),
+            Action::Key(keys) => Some(keys.join(" ")),
+            Action::Wait(ms) => Some(format!("{ms} ms")),
+            Action::Scroll(lines) => Some(lines.to_string()),
+            _ => None,
+        };
+        Self { target: target.name.clone(), kind, preview }
+    }
+}
+
 /// What is done to the element.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -579,6 +613,7 @@ pub enum Action {
     Type(String),
     Key(Vec<String>),
     Scroll(i64),
+    Wait(u64),
     Focus,
 }
 
@@ -590,6 +625,7 @@ impl Action {
             Action::Type(_) => "type",
             Action::Key(_) => "key",
             Action::Scroll(_) => "scroll",
+            Action::Wait(_) => "wait",
             Action::Focus => "focus",
         }
     }
@@ -746,7 +782,8 @@ impl Action {
             "type" => &["kind", "text"],
             "key" => &["kind", "keys"],
             "scroll" => &["kind", "lines"],
-            other => return Err(Refusal::bad(format!("`{other}` is not a kind of action (click, type, key, scroll, focus)"))),
+            "wait" => &["kind", "ms"],
+            other => return Err(Refusal::bad(format!("`{other}` is not a kind of action (click, type, key, scroll, wait, focus)"))),
         };
         only_keys(map, takes, "action")?;
         Ok(match kind {
@@ -764,6 +801,10 @@ impl Action {
                 }
                 _ => return Err(Refusal::bad(format!("key has 1 to {MOST_KEYS} keys"))),
             },
+            "wait" => match map.get("ms").and_then(Value::as_u64) {
+                Some(ms @ 50..=3000) => Action::Wait(ms),
+                _ => return Err(Refusal::bad("wait takes 50 to 3000 milliseconds")),
+            },
             _ => match map.get("lines").and_then(Value::as_i64) {
                 Some(lines) if lines != 0 && lines.unsigned_abs() <= MOST_LINES as u64 => Action::Scroll(lines),
                 _ => return Err(Refusal::bad(format!("scroll has lines, not 0, at most {MOST_LINES} either way"))),
@@ -776,6 +817,7 @@ impl Action {
             Action::Click | Action::Focus => json!({ "kind": self.kind() }),
             Action::Type(text) => json!({ "kind": "type", "text": text }),
             Action::Key(keys) => json!({ "kind": "key", "keys": keys }),
+            Action::Wait(ms) => json!({ "kind": "wait", "ms": ms }),
             Action::Scroll(lines) => json!({ "kind": "scroll", "lines": lines }),
         }
     }

@@ -37,7 +37,7 @@
 //!
 //! What is read has to be the window's own: its elements lie in its frame, and a window that has a twin (the same app, title and place)
 //! is not worked on, since the system could not tell which of the two is meant. `show` only says where an element is (`highlight`), for
-//! the host to draw. Field replacement uses AXValue on one control. No keyboard or mouse events are posted.
+//! the host to draw. Field replacement uses AXValue on one control. A reviewed key targets only the focused application.
 //!
 //! A replacement needs a current numeric reference. AX success alone does not advance the sequence. The same window, field,
 //! keyboard focus and full string must be observed after delivery. A timeout or lost receipt retires the reference.
@@ -171,6 +171,7 @@ enum Action {
     Press,
     SetValue(String),
     Scroll(i64),
+    Key(String),
 }
 
 impl std::fmt::Debug for Action {
@@ -185,6 +186,7 @@ impl Action {
             Self::Press => "press",
             Self::SetValue(_) => "set_value",
             Self::Scroll(_) => "scroll",
+            Self::Key(_) => "key",
         }
     }
 }
@@ -492,6 +494,12 @@ impl Request {
             None => None,
             Some(Value::String(word)) if word == "press" => Some(Action::Press),
             Some(Value::Object(map)) if op == Op::Act && scope == Scope::Window
+                && map.len() == 2 && map.get("kind").and_then(Value::as_str) == Some("key") => {
+                let key = map.get("key").and_then(Value::as_str).filter(|k| super::attended_guard::canonical_key(k))
+                    .ok_or_else(|| Refusal::BadRequest("invalid key chord".into()))?;
+                Some(Action::Key(key.into()))
+            }
+            Some(Value::Object(map)) if op == Op::Act && scope == Scope::Window
                 && map.len() == 2 && map.get("kind").and_then(Value::as_str) == Some("type") => {
                 let text = map.get("text").and_then(Value::as_str)
                     .filter(|s| field::valid(s, super::attended::MOST_TEXT))
@@ -527,7 +535,7 @@ impl Request {
             bounded,
             recipient: word("recipient")?,
         };
-        if matches!(&request.action, Some(Action::SetValue(_))) && !matches!(&request.selector, Some(Selector::Ref(_))) {
+        if matches!(&request.action, Some(Action::SetValue(_) | Action::Key(_))) && !matches!(&request.selector, Some(Selector::Ref(_))) {
             return Err(Refusal::BadRequest("a field edit needs the reference from the current look".into()));
         }
         if matches!(&request.action, Some(Action::Scroll(_))) && !matches!(&request.selector, Some(Selector::Ref(_))) {
@@ -2996,6 +3004,10 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     match action {
         Action::Press if !node.can_press => return Err(Refusal::NoAction),
         Action::Press => {}
+        Action::Key(_) => {
+            if mac.secure_input() != Some(false) { return Err(Refusal::Secret) }
+            if !node.focused || !field::eligible(&seen.roots, &entry.path) { return Err(Refusal::NoAction) }
+        }
         Action::Scroll(_) => {
             if mac.secure_input() != Some(false) { return Err(Refusal::Secret) }
             if !scroll::eligible(&seen.roots, &entry.path, node) { return Err(Refusal::NoAction) }
@@ -3056,7 +3068,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     }
     let delivered: Result<Pressed, Refusal> = match action {
         Action::Press => mac.press(&window, &entry.path, &meant).map_err(Refusal::Platform),
-        Action::SetValue(_) | Action::Scroll(_) => {
+        Action::SetValue(_) | Action::Key(_) | Action::Scroll(_) => {
             let current = |boundary: &M| {
                 boundary.can_control() && boundary.can_watch() && boundary.watching() && boundary.secure_input() == Some(false)
                     && boundary.now_ms() < armed.ends_at
@@ -3074,7 +3086,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
                 let same = match action {
                     Action::SetValue(text) => field::eligible(&fresh.roots, &again.path) && field::matches(node, live, text),
                     Action::Scroll(_) => scroll::eligible(&fresh.roots, &again.path, node),
-                    Action::Press => false,
+                    Action::Press | Action::Key(_) => false,
                 };
                 same && fresh.displays == seen.displays && again.path == entry.path
                     && scene(boundary).is_ok_and(|now| !has_a_twin(&window, &now.windows)
@@ -3082,6 +3094,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
                     && still_the_window(&armed, boundary, &session.registry, &window).is_ok()
             };
             let delivery = match action {
+                Action::Key(key) => mac.key(&window, &entry.path, node, key, &|boundary| authorized(boundary, false), &current),
                 Action::SetValue(text) => mac.replace_field(&window, &entry.path, node, text, &authorized, &current),
                 Action::Scroll(lines) => mac.scroll(&window, &entry.path, node, *lines, &authorized, &current),
                 Action::Press => unreachable!(),
@@ -3279,6 +3292,8 @@ trait Mac {
     /// Presses the element at the end of `path` in the window, but only if `meant` says that what is found there at that moment is the one
     /// that was looked at: a path says where to look, and nothing says that what stands at its end now is what stood there before.
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String>;
+    fn key(&self, _: &Window, _: &[usize], _: &AxNode, _: &str, _: &dyn Fn(&Self) -> bool,
+        _: &dyn Fn(&Self) -> bool) -> field::Delivery { field::Delivery::Blocked }
     fn scroll(&mut self, window: &Window, path: &[usize], original: &AxNode, lines: i64,
         authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery;
     fn replace_field(&mut self, window: &Window, path: &[usize], original: &AxNode, text: &str,
@@ -3391,6 +3406,10 @@ impl Mac for RealMac {
     }
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
         platform::press_element_if(window, path, &|found| platform::can_control() && meant(self, found))
+    }
+    fn key(&self, window: &Window, path: &[usize], original: &AxNode, key: &str,
+        authorized: &dyn Fn(&Self) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery {
+        super::tree::mac::field_ax::key(window, path, original, key, &|| authorized(self), &|| current(self))
     }
     fn scroll(&mut self, window: &Window, path: &[usize], original: &AxNode, lines: i64,
         authorized: &dyn Fn(&Self, bool) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery {
@@ -5813,7 +5832,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_adapter_has_no_way_to_move_the_mouse_type_or_post_an_event() {
+    fn the_adapter_only_sends_reviewed_keys_to_the_focused_process() {
         let source = include_str!("attended_mac.rs");
         let code = source.split("#[cfg(test)]").next().expect("the code comes first");
         for word in [
@@ -5839,7 +5858,7 @@ pub(crate) mod tests {
         // It may hear the person's hands (that came with the take-over), and only hear: a tap that cannot change or drop what it hears.
         assert!(code.contains("CGEventTapOptions::ListenOnly"));
         // Of the platform it uses the list of windows, the app in front, the tree, the press of one element, and (for the pictures) the
-        // permission, the capture and the shrinking of one: nothing that clicks at a place or types a key. The last three came with the
+        // permission, the capture and the shrinking of one. Keys have a separate checked AX receiver. The last three came with the
         // pictures. The three names of the listening (`watch`, `unwatch`, `watching`) in the list below came with the take-over: they hear the
         // person and do nothing to the computer. The press is `press_element_if`, which judges what it finds before it presses; the plain
         // `press_element` of the command line is not used.
@@ -5873,11 +5892,16 @@ pub(crate) mod tests {
                 "display_png",
                 "displays",
                 "front",
+                // The focused AX receiver can now take one reviewed chord.
+                "key",
                 "note",
                 "now_ms",
                 "own_pid",
                 "picture_dir",
                 "press",
+                // The native receiver also supports AX field writes and scroll steps.
+                "replace_field",
+                "scroll",
                 "secure_input",
                 // The first window read can wait for lazy controls. It adds no input capability.
                 "settle_window_controls",

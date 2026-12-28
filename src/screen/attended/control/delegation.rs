@@ -7,9 +7,10 @@ use std::collections::VecDeque;
 use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}};
 
 struct Entry {
+    approval: String,
     reference: String,
     role: String,
-    text: String,
+    action: super::Action,
 }
 
 impl std::fmt::Debug for Entry {
@@ -101,18 +102,18 @@ impl Delegation {
         self.advising && self.remaining.is_empty() && self.ready_for(epoch, index)
     }
 
-    pub(super) fn reviewed_action(&mut self, label: String, frame: String, entry: Option<(String, String, String)>) {
-        self.entry = entry.map(|(reference, role, text)| Entry { reference, role, text });
+    pub(super) fn reviewed_action(&mut self, label: String, frame: String, approval: String, entry: Option<(String, String, super::Action)>) {
+        self.entry = entry.map(|(reference, role, action)| Entry { approval, reference, role, action });
         self.reviewed = Some((frame, std::thread::current().id()));
         self.remaining.push_back(label);
     }
 
-    pub(super) fn matches_entry(&self, reference: &str, role: &str, text: &str) -> bool {
+    pub(super) fn matches_entry(&self, reference: &str, role: &str, action: &super::Action) -> bool {
         self.advising && self.entry.as_ref().is_some_and(|entry|
-            entry.reference == reference && entry.role == role && entry.text == text)
+            entry.reference == reference && entry.role == role && &entry.action == action)
     }
 
-    pub(super) fn entering(&self) -> bool { self.entry.is_some() }
+    pub(super) fn entry_approval(&self) -> Option<&str> { self.entry.as_ref().map(|entry| entry.approval.as_str()) }
 
     pub(super) fn permitted_here(&self, frame: Option<&str>) -> bool {
         !self.advising || self.reviewed.as_ref().is_some_and(|(seen, worker)| {

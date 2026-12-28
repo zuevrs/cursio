@@ -66,7 +66,8 @@ impl Controller {
 
     /// Checks the window after a step that was done, when this controller is told to. `Err` when the lease lapsed meanwhile: the step was sent and nothing was
     /// checked after it, and the window is not looked at under a lease that is held, gone or run out.
-    pub(super) fn look_after(&self, adapter: &Arc<dyn Adapter>, asker: &Asker, lease: &Lease, request: &Request, epoch: u64) -> Result<Option<After>, Refusal> {
+    pub(super) fn look_after(&self, adapter: &Arc<dyn Adapter>, asker: &Asker, lease: &Lease, request: &Request, epoch: u64,
+        target: &super::Target, verified: bool) -> Result<Option<After>, Refusal> {
         let Some(&wait) = self.wait_after.get() else { return Ok(None) };
         let held = lease.seen.as_ref().filter(|kept| Some(&kept.frame) == request.frame.as_ref());
         self.held_since(epoch)?;
@@ -88,6 +89,14 @@ impl Controller {
             }
             let after = self.observe(adapter, asker, lease, request, epoch)?;
             let After::Seen { tree, .. } = &after else { return Ok(Some(after)) };
+            if let Some(matches) = super::readback::confirmed(request.action.as_ref(), target, held.map(|seen| &seen.tree), tree, verified) {
+                if matches { return Ok(Some(after)) }
+                if retries == 0 || !wait.is_zero() && started.elapsed() >= limit {
+                    return Ok(Some(After::Unseen { why: "The control did not confirm the change. Check the window before continuing.".into(), code: None }));
+                }
+                retries -= 1;
+                continue;
+            }
             if original.is_empty() {
                 return Ok(Some(after));
             }

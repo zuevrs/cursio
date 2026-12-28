@@ -46,13 +46,14 @@ pub struct State {
     /// How its last lease ended, until another is lent: a stop is said clearly, and the agent is not let go on from it.
     pub ended: Option<Ended>,
     pub asking: Option<Asking>,
+    pub review: Option<super::Review>,
     /// What it did last. Events say it; `Controller::state` does not know it.
     pub last: Option<Doing>,
 }
 
 impl State {
     pub fn new(thread: &str) -> State {
-        State { thread: thread.to_string(), lent: None, ended: None, asking: None, last: None }
+        State { thread: thread.to_string(), lent: None, ended: None, asking: None, review: None, last: None }
     }
 
     /// Takes one event into the state. What is of another Thread changes nothing.
@@ -74,6 +75,7 @@ impl State {
                 if let Some(lent) = self.lent.as_mut() {
                     lent.held = Some(*why);
                 }
+                self.review = None;
                 self.asking = None;
             }
             Event::Resumed { .. } => {
@@ -83,15 +85,18 @@ impl State {
             }
             Event::Ended { why, .. } => {
                 self.lent = None;
+                self.review = None;
                 self.asking = None;
                 self.ended = Some(*why);
             }
             Event::Refused { op, code, reason, .. } => self.last = Some(Doing::Refused { op: *op, code: *code, reason: reason.clone() }),
             Event::Approval { id, target, kind, why, .. } => {
+                self.review = None;
                 self.asking = Some(Asking { id: id.clone(), target: target.clone(), kind, why: why.clone() });
             }
             Event::Approved { id, .. } | Event::Declined { id, .. } | Event::Withdrawn { id, .. } => {
                 if self.asking.as_ref().is_some_and(|asking| asking.id == *id) {
+                    self.review = None;
                     self.asking = None;
                 }
             }

@@ -153,6 +153,7 @@ impl Walk {
                 UIA_HyperlinkControlTypeId => "Hyperlink",
                 UIA_TextControlTypeId => "Text",
                 UIA_CheckBoxControlTypeId => "CheckBox",
+                UIA_RadioButtonControlTypeId => "RadioButton",
                 UIA_ListItemControlTypeId => "ListItem",
                 UIA_ListControlTypeId => "List",
                 UIA_PaneControlTypeId => "Pane",
@@ -172,6 +173,18 @@ impl Walk {
                 patterns.vertical = position(&scroll);
             }
             let mut edit_before = None;
+            if enabled && !offscreen && role == "CheckBox"
+                && let Ok(pattern) = node.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                && let Ok(state) = pattern.CurrentToggleState() {
+                patterns.toggle = true;
+                edit_before = Some(state.0.to_string());
+            }
+            if enabled && !offscreen && role == "RadioButton"
+                && let Ok(pattern) = node.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+                && let Ok(state) = pattern.CurrentIsSelected() {
+                patterns.select = true;
+                edit_before = Some(u8::from(state.as_bool()).to_string());
+            }
             if enabled && !offscreen && role == "Edit" && let Ok(value) = node.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
                 patterns.read_only = value.CurrentIsReadOnly().map_or(true, |v| v.as_bool());
                 if !patterns.read_only && !node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool()
@@ -193,6 +206,7 @@ impl Walk {
                 focused: node.CurrentHasKeyboardFocus().map_err(|_| TreeError::Denied)?.as_bool(),
                 focusable: node.CurrentIsKeyboardFocusable().is_ok_and(|v| v.as_bool()),
                 rect,
+                value: if patterns.toggle || patterns.select { edit_before.clone() } else { None },
                 patterns, edit_before,
                 ..Default::default()
             };
@@ -256,7 +270,7 @@ pub(super) fn read(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize) -> Re
 }
 
 pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, current: impl FnOnce(&Snapshot) -> bool) -> Result<(), DoError> {
-    if !matches!(what, Do::Invoke | Do::Focus | Do::SetValue(_) | Do::Scroll(-1 | 1)) {
+    if !matches!(what, Do::Invoke | Do::Key(_) | Do::Toggle | Do::Select | Do::Focus | Do::SetValue(_) | Do::Scroll(-1 | 1)) {
         return Err(DoError::Denied);
     }
     let _apartment = apartment().map_err(|_| DoError::Denied)?;
@@ -265,7 +279,7 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
         return Err(DoError::Changed);
     }
     let node = walk.selected.take().ok_or(DoError::Changed)?;
-    let proxy = Proxy(&node);
+    let proxy = Proxy(&node, hwnd);
     super::outcome::verified(|| {
         super::receiver::send(&proxy, what, |write, scroll| {
             walk.wanted = None;
@@ -275,6 +289,7 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
             walk.left = 1;
             let Ok(Some(item)) = walk.visit(&node, 0, false) else { return false };
             if !target.still_matches(&item) || (matches!(what, Do::Invoke) && !item.patterns.invoke)
+                || (matches!(what, Do::Key(_)) && (!item.focused || item.role != "Edit"))
                 || (matches!(what, Do::Focus) && !item.focusable) {
                 return false;
             }
@@ -320,7 +335,7 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
 }
 
 /// A borrowed proxy cannot outlive the apartment of the tree that selected it.
-struct Proxy<'a>(&'a IUIAutomationElement);
+struct Proxy<'a>(&'a IUIAutomationElement, Hwnd);
 
 fn unconfirmed(_: windows::core::Error) -> DoError {
     DoError::Failed("Windows could not confirm the action".into())
@@ -363,6 +378,26 @@ impl super::receiver::Receiver for Proxy<'_> {
         unsafe { pattern.Invoke() }.map_err(unconfirmed)
     }
 
+    fn targeted(&self, what: &Do, check: impl FnOnce() -> bool) -> Result<(), DoError> {
+        // Resolve the pattern before rechecking the receiver and its grant.
+        unsafe {
+            match what {
+                Do::Toggle => {
+                    let toggle = self.0.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId).map_err(|_| DoError::Denied)?;
+                    if !check() { return Err(DoError::Changed) }
+                    toggle.Toggle().map_err(unconfirmed)
+                }
+                Do::Select => {
+                    let option = self.0.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId).map_err(|_| DoError::Denied)?;
+                    if !check() { return Err(DoError::Changed) }
+                    option.Select().map_err(unconfirmed)
+                }
+                Do::Key(key) => keyboard(self.1, key, check),
+                _ => Err(DoError::Denied),
+            }
+        }
+    }
+
     fn focus(&self) -> Result<(), DoError> {
         // SAFETY: SetFocus is addressed only to this validated element.
         unsafe { self.0.SetFocus() }.map_err(unconfirmed)
@@ -372,4 +407,40 @@ impl super::receiver::Receiver for Proxy<'_> {
         // SAFETY: the checked provider and BSTR both live through this single call.
         unsafe { pattern.SetValue(&text) }.map_err(unconfirmed)
     }
+}
+
+/// Map Command to Control on Windows. The Windows logo key is never injected.
+fn keyboard(hwnd: Hwnd, key: &str, check: impl FnOnce() -> bool) -> Result<(), DoError> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    if !crate::screen::attended_guard::canonical_key(key) { return Err(DoError::Denied) }
+    let control = key.contains('+');
+    let code = match key {
+        "enter" => VK_RETURN, "escape" => VK_ESCAPE, "tab" => VK_TAB,
+        "up" => VK_UP, "down" => VK_DOWN, "left" => VK_LEFT, "right" => VK_RIGHT,
+        "delete" => VK_DELETE, "backspace" => VK_BACK,
+        _ if control => VIRTUAL_KEY(key.as_bytes().last().unwrap().to_ascii_uppercase() as u16),
+        _ => return Err(DoError::Denied),
+    };
+    let event = |w_vk, flags| INPUT {
+        r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: w_vk, dwFlags: flags, ..Default::default() } },
+    };
+    let mut batch = Vec::new();
+    if control { batch.push(event(VK_CONTROL, KEYBD_EVENT_FLAGS(0))); }
+    let flags = if matches!(code, VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_DELETE) { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) };
+    batch.push(event(code, flags));
+    batch.push(event(code, flags | KEYEVENTF_KEYUP));
+    if control { batch.push(event(VK_CONTROL, KEYEVENTF_KEYUP)); }
+    if !check() || super::HALTS.waiting() || !System.input_desktop_is_default() { return Err(DoError::Changed) }
+    // SAFETY: the batch contains one balanced chord and no mouse input.
+    unsafe {
+        if [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].iter().any(|vk| GetAsyncKeyState(vk.0.into()) < 0)
+            || System.foreground() != Some(hwnd) { return Err(DoError::Changed) }
+        let size = std::mem::size_of::<INPUT>() as i32;
+        let sent = SendInput(&batch, size) as usize;
+        if sent != batch.len() {
+            if sent > 0 { SendInput(&batch[sent.max(batch.len() / 2)..], size); }
+            return Err(DoError::Failed("incomplete key delivery".into()))
+        }
+    }
+    Ok(())
 }

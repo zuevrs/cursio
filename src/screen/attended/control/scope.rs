@@ -14,8 +14,9 @@ fn observed_change(reply: &Value) -> Option<Value> {
     let text = reply.pointer("/content/0/text")?.as_str()?;
     let data: Value = serde_json::from_str(text).ok()?;
     let facts = &data["evidence"];
-    (data["ok"] == true && facts["next"] == "check_goal" && facts["result"]["status"] == "changed"
-        && matches!(facts["result"]["effect"].as_str(), Some("disabled" | "replaced" | "page_changed" | "text_entered"))).then_some(data)
+    (data["ok"] == true && facts["next"] == "check_goal" && (facts["result"]["status"] == "changed"
+        || facts["result"]["status"] == "unchanged" && matches!(facts["result"]["effect"].as_str(), Some("waited" | "scrolled" | "key_sent" | "text_entered")))
+        && matches!(facts["result"]["effect"].as_str(), Some("disabled" | "replaced" | "page_changed" | "text_entered" | "toggled" | "scrolled" | "waited" | "key_sent"))).then_some(data)
 }
 
 // A named press does its own preview before submitting the act. When an
@@ -237,7 +238,7 @@ impl Controller {
         } else {
             None
         };
-        SpokenStep { controller: self, thread: &asker.thread, id, label: None, failed: true }
+        SpokenStep { controller: self, thread: &asker.thread, id, label: None, approval: None, failed: true }
     }
 }
 
@@ -252,6 +253,7 @@ pub(super) struct SpokenStep<'a> {
     thread: &'a str,
     id: Option<Arc<AtomicBool>>,
     label: Option<String>,
+    pub(super) approval: Option<String>,
     failed: bool,
 }
 
@@ -267,8 +269,8 @@ impl SpokenStep<'_> {
         if !self.id.as_ref().is_some_and(|id| Arc::ptr_eq(id, plan.identity())) { return Err(outside()) }
         if !plan.permitted_here(lease.frame.as_deref()) { return Err(outside()) }
         let expected = plan.expected(epoch, names.into_iter()).ok_or_else(outside)?;
-        if plan.entering() {
-            let Some(Action::Type(value)) = &request.action else { return Err(outside()) };
+        if let Some(approval) = plan.entry_approval() {
+            let Some(value) = &request.action else { return Err(outside()) };
             let Some(reference) = request.selector.as_ref().and_then(|s| s.reference.as_deref()) else { return Err(outside()) };
             let target = Target::of(facts);
             if source != WorkSource::Live || target.secure || facts["enabled"] != true
@@ -277,6 +279,7 @@ impl SpokenStep<'_> {
                 return Err(outside());
             }
             self.label = Some(expected);
+            self.approval = Some(approval.to_owned());
             return Ok(());
         }
         drop(desk);
@@ -342,6 +345,7 @@ impl Drop for SpokenStep<'_> {
 
 fn button(role: &str) -> bool {
     role.eq_ignore_ascii_case("button") || role.eq_ignore_ascii_case("AXButton")
+        || super::readback::toggle_role(role)
 }
 
 // Only host-observed button titles are candidates. The second pass

@@ -102,6 +102,8 @@ pub(super) enum Kind {
     SetValue,
     Select,
     Scroll,
+    PressKey,
+    Wait,
 }
 
 impl Kind {
@@ -112,16 +114,18 @@ impl Kind {
             Kind::SetValue => "set_value",
             Kind::Select => "select",
             Kind::Scroll => "scroll",
+            Kind::PressKey => "press_key",
+            Kind::Wait => "wait",
         }
     }
 
     fn from_word(word: &str) -> Option<Kind> {
-        [Kind::Press, Kind::Focus, Kind::SetValue, Kind::Select, Kind::Scroll].into_iter().find(|kind| kind.word() == word)
+        [Kind::Press, Kind::Focus, Kind::SetValue, Kind::Select, Kind::Scroll, Kind::PressKey, Kind::Wait].into_iter().find(|kind| kind.word() == word)
     }
 
     /// Whether it needs a word to go with it (what to type, which option, which way to scroll) and whether it may have one.
     pub(super) fn takes_value(self) -> bool {
-        matches!(self, Kind::SetValue | Kind::Select | Kind::Scroll)
+        matches!(self, Kind::SetValue | Kind::Select | Kind::Scroll | Kind::PressKey | Kind::Wait)
     }
 }
 
@@ -270,10 +274,11 @@ fn action(value: &Value) -> Result<Action, Refused> {
             "kind" => {
                 let word = text("action.kind", one, 20, false)?;
                 kind = Some(Kind::from_word(&word).ok_or_else(|| {
-                    Refused::new("malformed", "action.kind is one of press, focus, set_value, select, scroll")
+                    Refused::new("malformed", "action.kind is one of press, focus, set_value, select, scroll, press_key, wait")
                 })?);
             }
             "value" => said = Some(text("action.value", one, MOST_VALUE, true)?),
+            "chord" | "delta" | "ms" => {}
             "explain" => explain = Some(text("action.explain", one, MOST_EXPLAIN, false)?),
             place if PLACES.contains(&place) => {
                 return Err(Refused::new("place", "an action says what to do to an element, never where on the screen"));
@@ -282,6 +287,25 @@ fn action(value: &Value) -> Result<Action, Refused> {
         }
     }
     let kind = kind.ok_or_else(|| Refused::new("malformed", "an action has a kind"))?;
+    let invalid = || Refused::new("malformed", "expected one supported chord, one scroll step or a wait of 50 to 3000 ms");
+    let extra: Vec<_> = ["chord", "delta", "ms"].into_iter().filter(|k| map.contains_key(*k)).collect();
+    if !extra.is_empty() || matches!(kind, Kind::PressKey | Kind::Wait) {
+        if said.is_some() { return Err(invalid()) }
+        said = Some(match (kind, extra.as_slice()) {
+            (Kind::PressKey, ["chord"]) => {
+                let parts = value["chord"].as_array().filter(|a| a.len() <= 2).ok_or_else(invalid)?;
+                let keys = parts.iter().map(|v| text("key", v, 12, false)).collect::<Result<Vec<_>, _>>()?;
+                crate::screen::attended_guard::reviewed_chord(&keys).ok_or_else(invalid)?
+            }
+            (Kind::Scroll, ["delta"]) => match value["delta"].as_i64() {
+                Some(-1) => "up".into(), Some(1) => "down".into(), _ => return Err(invalid()),
+            },
+            (Kind::Wait, ["ms"]) => value["ms"].as_u64().filter(|ms| (50..=3000).contains(ms)).ok_or_else(invalid)?.to_string(),
+            _ => return Err(invalid()),
+        });
+    }
+    if kind == Kind::SetValue && said.as_deref() == Some("") { return Err(Refused::new("malformed", "expected non-empty text")) }
+    if kind == Kind::Scroll && !matches!(said.as_deref(), Some("up" | "down")) { return Err(invalid()) }
     if kind.takes_value() && said.is_none() {
         return Err(Refused::new("malformed", format!("{} has a value", kind.word())));
     }

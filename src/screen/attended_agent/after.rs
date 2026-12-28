@@ -9,6 +9,7 @@
 //! `unverified` and says so. `unchanged` is no failure (a step may show nothing, or take a moment): it only says that the window looks as it did.
 
 use super::request::{Kind, Request, clean};
+use crate::screen::attended::control::readback::toggle_role;
 use super::scoped::{Frame, NOTE, Node, same, scope};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -104,7 +105,7 @@ pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: 
         Some(status @ ("changed" | "unchanged")) => {
             let result = &said["evidence"]["result"];
             if result.get("why").is_some() || result.get("code").is_some()
-                || request.action.as_ref().is_some_and(|action| matches!(action.kind, Kind::Press | Kind::SetValue))
+                || request.action.as_ref().is_some_and(|action| matches!(action.kind, Kind::Press | Kind::SetValue | Kind::Scroll | Kind::PressKey))
                     && said["evidence"].get("target").is_some_and(|target| !dispatch_target(target, node))
             {
                 return Observation::unknown();
@@ -240,15 +241,27 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     let current = target(&after, &shown, before, node, alike);
     // A window-wide delta includes clocks and other unrelated updates. Report only
     // observable control transitions, never infer that the person's goal was met.
-    let effect = if !changed {
-        "unchanged"
+    let verified = said["evidence"]["verified"] == true;
+    let kind = request.action.as_ref().map(|action| action.kind);
+    let effect = if kind == Some(Kind::Wait) && verified {
+        "waited"
+    } else if kind == Some(Kind::Scroll) && verified {
+        "scrolled"
+    } else if kind == Some(Kind::PressKey) && verified && node.focused && !node.protected {
+        "key_sent"
+    } else if kind == Some(Kind::Press) && toggle_role(&node.role) {
+        if changed && toggled(before, &after, node) { "toggled" } else { "unverified" }
     } else if let Some(action) = request.action.as_ref().filter(|a| a.kind == Kind::SetValue) {
         // Read back through the same scoped projection used for a preview. A
         // successful dispatch or an unrelated redraw is not an entry receipt.
         let confirmed = action.value.as_deref().is_some_and(|text| {
-            entry_matches(before, &after, node, &current, text)
+            entry_matches(before, &after, node, &raw["root"], text, changed, verified)
         });
         if confirmed { "text_entered" } else { "unverified" }
+    } else if matches!(kind, Some(Kind::Wait | Kind::PressKey | Kind::Scroll)) {
+        "unverified"
+    } else if !changed {
+        "unchanged"
     } else if request.action.as_ref().is_some_and(|action| action.kind == Kind::Press) {
         let effect = press_effect(before, &after, node, &mut out);
         if effect == "unverified" && page_transition(before, &after, node) {
@@ -259,6 +272,9 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     } else {
         "unverified"
     };
+    if effect == "unverified" && (kind != Some(Kind::Press) || toggle_role(&node.role)) {
+        out.insert("status".into(), "unverified".into());
+    }
     out.insert("effect".into(), effect.into());
     out.insert("target".into(), current);
     if changed {
@@ -277,7 +293,17 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     Ok((out, Some(after)))
 }
 
-fn entry_matches(before: &Frame, after: &Frame, node: &Node, result: &Value, text: &str) -> bool {
+fn toggled(before: &Frame, after: &Frame, node: &Node) -> bool {
+    let matching = |candidate: &&Node| same(&node.role, &candidate.role) && same(&node.name, &candidate.name);
+    let mut peers = after.nodes.iter().filter(matching);
+    let Some(current) = peers.next() else { return false };
+    node.enabled && !node.protected && !node.name.trim().is_empty() && before.nodes.iter().filter(matching).count() == 1
+        && peers.next().is_none() && !current.protected && current.role == node.role && current.name == node.name
+        && context(before, node).eq(context(after, current))
+        && node.toggle.zip(current.toggle).is_some_and(|(old, new)| old != new)
+}
+
+fn entry_matches(before: &Frame, after: &Frame, node: &Node, root: &Value, text: &str, changed: bool, verified: bool) -> bool {
     let matching = |candidate: &&Node| same(&node.role, &candidate.role) && same(&node.name, &candidate.name);
     let mut fields = after.nodes.iter().filter(matching);
     let Some(current) = fields.next() else { return false };
@@ -286,7 +312,10 @@ fn entry_matches(before: &Frame, after: &Frame, node: &Node, result: &Value, tex
         && before.nodes.iter().filter(matching).count() == 1 && fields.next().is_none()
         && current.enabled && !current.protected && current.name == node.name && current.role == node.role
         && context(before, node).eq(context(after, current))
-        && result["found"] == true && result["focused"] == true && result["value"] == text
+        && node.focused && current.focused && find(root, &current.id).is_some_and(|field| match field.get("value") {
+            Some(value) => changed && value == text,
+            None => verified && node.role == "Edit",
+        })
 }
 
 fn button(node: &Node) -> bool {
@@ -494,14 +523,13 @@ mod tests {
         for (name, value, focused, valid) in [("Notes", "January", true, true), ("Notes", "Jan", true, false),
             ("Notes", "January", false, false), ("Other", "January", true, false)] {
             let (after, shown) = page("b", name, value, focused);
-            let result = target(&after, &shown, &before, selected, None);
-            assert_eq!(entry_matches(&before, &after, selected, &result, "January"), valid);
+            assert_eq!(entry_matches(&before, &after, selected, &shown["root"], "January", true, false), valid);
             let mut hidden = after.clone();
             hidden.nodes[1].protected = true;
-            assert!(!entry_matches(&before, &hidden, selected, &result, "January"));
+            assert!(!entry_matches(&before, &hidden, selected, &shown["root"], "January", true, false));
             let mut ambiguous = after.clone();
             ambiguous.nodes.push(ambiguous.nodes[1].clone());
-            assert!(!entry_matches(&before, &ambiguous, selected, &result, "January"));
+            assert!(!entry_matches(&before, &ambiguous, selected, &shown["root"], "January", true, false));
         }
     }
 

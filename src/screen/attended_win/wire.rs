@@ -91,6 +91,7 @@ pub(super) enum Action {
     Focus,
     Scroll(i32),
     SetValue(String),
+    Key(String),
 }
 
 impl Action {
@@ -103,6 +104,7 @@ impl Action {
             Action::Select => "select",
             Action::Focus => "focus",
             Action::Scroll(_) => "scroll",
+            Action::Key(_) => "key",
             Action::SetValue(_) => "set_value",
         }
     }
@@ -116,6 +118,7 @@ impl Action {
             Action::Select => Do::Select,
             Action::Focus => Do::Focus,
             Action::Scroll(lines) => Do::Scroll(*lines),
+            Action::Key(key) => Do::Key(key.clone()),
             Action::SetValue(text) => Do::SetValue(text.clone()),
         }
     }
@@ -289,6 +292,7 @@ fn action(value: &Value) -> Result<Action, Refusal> {
     let Some(kind) = object.get("kind").and_then(Value::as_str) else { return Err(bad_action("`action` has a `kind`".into())) };
     let allowed: &[&str] = match kind {
         "scroll" => &["kind", "lines"],
+        "key" => &["kind", "key"],
         "set_value" => &["kind", "text"],
         _ => &["kind"],
     };
@@ -302,6 +306,10 @@ fn action(value: &Value) -> Result<Action, Refusal> {
         "collapse" => Action::Collapse,
         "select" => Action::Select,
         "focus" => Action::Focus,
+        "key" => match object.get("key").and_then(Value::as_str) {
+            Some(key) if crate::screen::attended_guard::canonical_key(key) => Action::Key(key.into()),
+            _ => return Err(bad_action("unsupported chord".into())),
+        },
         "scroll" => match object.get("lines").and_then(Value::as_i64) {
             Some(lines @ (-1 | 1)) => Action::Scroll(lines as i32),
             _ => return Err(bad_action("one vertical UIA step requires -1 or 1".into())),

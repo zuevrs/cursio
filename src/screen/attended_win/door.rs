@@ -364,6 +364,7 @@ impl<G: Gate> Door<G> {
             (Some(Standing::Paused(_)), "failed") => "interrupted",
             (_, word) => word,
         };
+        if code == "perform_failed" { return no("unconfirmed", reason) }
         no(word, reason)
     }
 
@@ -496,6 +497,10 @@ impl<G: Gate> Door<G> {
         }
         let (word, action) = match request.get("action").and_then(Value::as_str) {
             Some("press") => ("press", json!({ "kind": "invoke" })),
+            Some("key") => match request.get("key").and_then(Value::as_str) {
+                Some(key) if crate::screen::attended_guard::canonical_key(key) => ("key", json!({"kind":"key","key":key})),
+                _ => return no("bad_request", "unsupported key"),
+            },
             Some("scroll") => match request.get("lines").and_then(Value::as_i64) {
                 Some(lines @ (-1 | 1)) => ("scroll", json!({ "kind": "scroll", "lines": lines })),
                 _ => return no("bad_request", "scroll requires one step up or down"),
@@ -522,8 +527,13 @@ impl<G: Gate> Door<G> {
         if elem.secure {
             return no("secret_field", "that field is typed by the person");
         }
+        let action = match (word, elem.role.as_str()) {
+            ("press", "CheckBox") if elem.actions.iter().any(|a| a == "toggle") => json!({"kind":"toggle"}),
+            ("press", "RadioButton") if elem.actions.iter().any(|a| a == "select") => json!({"kind":"select"}),
+            _ => action,
+        };
         if word != "press" {
-            if request.keys().any(|key| !(word == "scroll" && key == "lines") && !matches!(key.as_str(),
+            if request.keys().any(|key| !(word == "scroll" && key == "lines") && !(word == "key" && key == "key") && !matches!(key.as_str(),
                 "v" | "op" | "scope" | "thread" | "window" | "lease" | "generation" | "frame" | "selector" | "expected" | "action" | "text")) {
                 return no("bad_request", "unsupported action field");
             }
@@ -558,7 +568,7 @@ impl<G: Gate> Door<G> {
         }
         let confirmed = |reply: &Value| {
             let facts = &reply["evidence"];
-            Self::confirms(&armed, reply) && facts["frame"] == frame && facts["action"]["kind"] == action["kind"]
+            (word != "key" || facts["action"] == action) && Self::confirms(&armed, reply) && facts["frame"] == frame && facts["action"]["kind"] == action["kind"]
                 && (word != "scroll" || (facts["action"] == action && facts["element"]["ref"] == elem.number
                     && elem.viewport.as_ref() == facts["element"].get("at")))
                 && facts["element"]["role"] == elem.role && facts["element"]["name"] == elem.name

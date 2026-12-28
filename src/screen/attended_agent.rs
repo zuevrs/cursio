@@ -36,7 +36,7 @@ pub(crate) mod mcp;
 mod recipe;
 mod reply;
 mod request;
-mod scoped;
+pub(super) mod scoped;
 #[cfg(test)]
 mod tests;
 
@@ -420,7 +420,10 @@ impl Attended {
             if !node.enabled {
                 return reply::refusal(&Refused::new("disabled", "that element is switched off"));
             }
-            if action.kind == Kind::SetValue && node.protected {
+            if action.kind == Kind::PressKey && (!node.focused || !matches!(node.role.as_str(), "AXTextField" | "AXTextArea" | "Edit")) {
+                return reply::refusal(&Refused::new("focus", "a key needs the focused edit control"));
+            }
+            if matches!(action.kind, Kind::SetValue | Kind::PressKey) && node.protected {
                 return reply::refusal(&Refused::new("protected", "a password or a secret is typed by the person, never by an agent"));
             }
         }
@@ -455,7 +458,7 @@ impl Attended {
                 let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
                     return reply::interrupted(said);
                 };
-                if said["ok"] == true {
+                if said["ok"] == true && !matches!(action.kind, Kind::Wait | Kind::PressKey) {
                     held.journal.note(&node, alike, action);
                 } else {
                     held.journal.gap();

@@ -22,7 +22,7 @@ fn same_root(before: &Snapshot, after: &Snapshot, target: &Found, window: u64) -
 /// ValuePattern is addressed directly and need not own focus. Never accept
 /// an unrelated focus transfer as confirmation of an edit.
 fn confirms(prior: &[&Element], after: &Snapshot, target: &Found, action: &Do, window: u64) -> Option<bool> {
-    if matches!(action, Do::Invoke) {
+    if matches!(action, Do::Invoke | Do::Key(_)) {
         // Invoke may remove the entire group. Only the provider can acknowledge it.
         return Some(clear_focus(after));
     }
@@ -59,6 +59,11 @@ fn confirms(prior: &[&Element], after: &Snapshot, target: &Found, action: &Do, w
     let owner = focused.next();
     if focused.next().is_some() {
         return None;
+    }
+    if matches!(action, Do::Toggle | Do::Select) {
+        let old = target.edit_before.as_deref()?;
+        let new = item.edit_before.as_deref()?;
+        return Some(matches!(old, "0" | "1" | "2") && matches!(new, "0" | "1" | "2") && old != new);
     }
     if matches!(action, Do::Focus) {
         return Some(item.focusable && item.focused && target.edit_before == item.edit_before);
@@ -140,7 +145,7 @@ pub(super) fn settled(
         if !active() {
             return false;
         }
-        if matches!(action, Do::Invoke | Do::Scroll(_)) && !same_root(before, &tree, target, original.window) {
+        if matches!(action, Do::Invoke | Do::Scroll(_) | Do::Key(_) | Do::Toggle | Do::Select) && !same_root(before, &tree, target, original.window) {
             return false;
         }
         let Some(ready) = confirms(&prior, &tree, target, action, original.window) else { return false };
@@ -149,7 +154,7 @@ pub(super) fn settled(
             // read. A changing status label elsewhere need not settle too.
             // Invoke and scrolling may replace the contents. Require two
             // stable trees in addition to the scroll position check.
-            if previous.is_some() && (!matches!(action, Do::Invoke | Do::Scroll(_)) || previous.as_ref() == Some(&tree)) {
+            if previous.is_some() && (!matches!(action, Do::Invoke | Do::Scroll(_) | Do::Key(_) | Do::Toggle | Do::Select) || previous.as_ref() == Some(&tree)) {
                 return active();
             }
             previous = Some(tree);

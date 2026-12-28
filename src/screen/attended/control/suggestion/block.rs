@@ -5,17 +5,25 @@ use std::collections::VecDeque;
 
 pub(super) struct Proposal {
     target: Target,
-    text: Option<String>,
+    choice: WindowChoice,
 }
 
 impl Proposal {
     pub(super) fn resolve(self, buttons: &[(&str, Target)], field: Option<&(String, Target)>) -> Option<WindowChoice> {
-        if let Some(text) = self.text {
-            return (field?.1 == self.target).then_some(WindowChoice::TypeText(text))
+        use WindowChoice::*;
+        let number = || buttons.iter().position(|(_, target)| target == &self.target).map(|i| i + 1);
+        match self.choice {
+            Press(_) => Some(Press(number()?)),
+            Scroll { delta, .. } => Some(Scroll { target: number()?, delta }),
+            choice @ (TypeText(_) | PressKey { .. }) => (field?.1 == self.target).then_some(choice),
+            choice @ Wait { .. } => Some(choice),
+            _ => None,
         }
-        let index = buttons.iter().position(|(_, target)| target == &self.target)?;
-        Some(WindowChoice::Press(index + 1))
     }
+}
+
+pub(super) fn scrollable(target: &Target) -> bool {
+    matches!(target.role.as_str(), "AXScrollArea" | "Pane" | "List" | "Document" | "DataGrid" | "Tree")
 }
 
 pub(super) fn bind(
@@ -27,16 +35,26 @@ pub(super) fn bind(
     let mut receiver = field;
     let mut queue = VecDeque::new();
     for step in steps {
-        let (target, text) = match step {
+        let target = match &step {
             WindowChoice::Press(n) => {
                 let (_, target) = buttons.get(n.checked_sub(1)?)?;
-                if !pressed.insert(target.name.to_lowercase()) { return None }
-                (target, None)
+                if !super::button(&target.role) || !pressed.insert(target.name.to_lowercase()) { return None }
+                target.clone()
             }
-            WindowChoice::TypeText(text) if spoken_text(words, &text) => (&receiver.take()?.1, Some(text)),
+            WindowChoice::TypeText(text) if spoken_text(words, text) => receiver.take()?.1.clone(),
+            WindowChoice::Scroll { target, delta: -1 | 1 } => {
+                let (_, area) = buttons.get(target.checked_sub(1)?)?;
+                if !scrollable(area) { return None }
+                area.clone()
+            }
+            WindowChoice::PressKey { chord } => {
+                crate::screen::attended_guard::reviewed_chord(chord)?;
+                field?.1.clone()
+            }
+            WindowChoice::Wait { ms: 50..=3000 } => Target::default(),
             _ => return None,
         };
-        queue.push_back(Proposal { target: target.clone(), text });
+        queue.push_back(Proposal { target, choice: step });
     }
     Some(queue)
 }

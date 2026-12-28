@@ -165,6 +165,14 @@ fn action_of(action: &Value) -> Result<Value, Refusal> {
     match kind {
         "press" => Ok(json!({ "kind": "click" })),
         "focus" => Ok(json!({ "kind": "focus" })),
+        "press_key" => match said.get("value").and_then(Value::as_str) {
+            Some(key) if crate::screen::attended_guard::canonical_key(key) => Ok(json!({"kind":"key","keys":[key]})),
+            _ => Err(bad("unsupported chord")),
+        },
+        "wait" => match said.get("value").and_then(Value::as_str).and_then(|ms| ms.parse::<u64>().ok()) {
+            Some(ms @ 50..=3000) => Ok(json!({"kind":"wait","ms":ms})),
+            _ => Err(bad("invalid wait")),
+        },
         "scroll" => match said.get("value").and_then(Value::as_str) {
             Some("up") => Ok(json!({ "kind": "scroll", "lines": -1 })),
             Some("down") => Ok(json!({ "kind": "scroll", "lines": 1 })),
@@ -223,7 +231,7 @@ fn element(value: &Value, root: bool) -> Option<Value> {
     };
     let mut out = Map::new();
     out.insert("id".to_string(), json!(id));
-    for key in ["role", "name", "value", "secure", "protected", "enabled", "focused", "omitted", "truncated"] {
+    for key in ["role", "name", "value", "secure", "protected", "enabled", "focused", "checked", "selected", "omitted", "truncated"] {
         if let Some(said) = map.get(key) {
             out.insert(key.to_string(), said.clone());
         }

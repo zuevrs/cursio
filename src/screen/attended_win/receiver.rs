@@ -15,6 +15,7 @@ pub(super) trait Receiver {
     fn edit(&self, text: &str) -> Result<Self::Edit, DoError>;
     fn invoke(&self, pattern: Self::Invoke) -> Result<(), DoError>;
     fn focus(&self) -> Result<(), DoError>;
+    fn targeted(&self, _: &Do, _: impl FnOnce() -> bool) -> Result<(), DoError> { Err(DoError::Denied) }
     fn replace(&self, edit: Self::Edit) -> Result<(), DoError>;
 }
 
@@ -33,6 +34,7 @@ pub(super) fn send<R: Receiver>(
             }
             receiver.scroll(pattern, *lines)
         }
+        Do::Key(_) | Do::Toggle | Do::Select => receiver.targeted(what, || check(None, None)),
         Do::Invoke => {
             let button = receiver.button()?;
             if !check(None, None) {

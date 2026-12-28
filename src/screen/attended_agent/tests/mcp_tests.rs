@@ -51,7 +51,8 @@ fn the_action_schema_excludes_extra_values_before_tool_review() {
                 words(&shape["properties"]["kind"]["enum"]).contains(&kind)
                     && if supplied { accepts } else { !required }
             }).count();
-            let mut action = json!({"kind": kind});
+            let mut action = example(&kind);
+            action.as_object_mut().unwrap().remove("value");
             if supplied {
                 action["value"] = json!("Save");
             }
@@ -82,15 +83,14 @@ fn every_word_the_tool_lists_is_a_word_the_adapter_reads() {
         assert!(read(&request).is_ok(), "{op}: {:?}", read(&request));
     }
     let kinds = words(&schema["properties"]["action"]["properties"]["kind"]["enum"]);
-    // The protocol still decodes five kinds. The only live MCP host is
-    // the Mac press adapter, so both schema views must offer exactly that.
-    assert_eq!(kinds, ["press"]);
+    // The native links now accept reviewed edits, scrolling, chords and waits.
+    assert_eq!(kinds, ["press", "set_value", "scroll", "press_key", "wait"]);
     let variants = schema["properties"]["action"]["oneOf"].as_array().unwrap();
     let nested: Vec<_> = variants.iter().flat_map(|v| words(&v["properties"]["kind"]["enum"])).collect();
     assert_eq!(nested, kinds);
-    assert!(schema["properties"]["action"]["properties"].get("value").is_none());
+    assert!(schema["properties"]["action"]["properties"].get("value").is_some());
     for kind in kinds {
-        let action = if matches!(kind.as_str(), "press" | "focus") { json!({ "kind": kind }) } else { json!({ "kind": kind, "value": "x" }) };
+        let action = example(&kind);
         let request = with(json!({ "op": "act", "frame": "f", "selector": { "id": "e1" }, "action": action }));
         assert!(read(&request).is_ok(), "{kind}: {:?}", read(&request));
     }
@@ -216,4 +216,14 @@ fn pending_approval_blocks_dispatch_but_allows_stop() {
     assert_eq!(rig.call(json!({"op":"stop"}))["ok"], true);
     assert_eq!(rig.attended.frames_of(&rig.host.thread), 0);
     drop(pending);
+}
+
+fn example(kind: &str) -> Value {
+    match kind {
+        "press_key" => json!({"kind":kind,"chord":["Enter"]}),
+        "wait" => json!({"kind":kind,"ms":100}),
+        "scroll" => json!({"kind":kind,"delta":1}),
+        "set_value" => json!({"kind":kind,"value":"Save"}),
+        _ => json!({"kind":kind}),
+    }
 }

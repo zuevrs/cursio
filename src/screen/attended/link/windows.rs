@@ -5,7 +5,7 @@ use crate::screen::attended::{Action, Authority, Caller, Code, Op, Platform, Req
 use serde_json::{Value, json};
 
 pub(super) fn action(platform: &dyn Platform, call: &Value) -> Option<Value> {
-    if call["op"] != "act" || !matches!(call["action"]["kind"].as_str(), Some("type" | "focus" | "scroll")) {
+    if call["op"] != "act" || !matches!(call["action"]["kind"].as_str(), Some("type" | "focus" | "scroll" | "key")) {
         return None;
     }
     Some(perform(platform, call).to_value())
@@ -54,6 +54,11 @@ fn perform(platform: &dyn Platform, call: &Value) -> Response {
             work["action"] = json!("scroll");
             work["lines"] = json!(lines);
         }
+        Some(Action::Key(keys)) if keys.len() == 1 && crate::screen::attended_guard::canonical_key(&keys[0])
+            && target["role"] == "Edit" && call["host"]["approval"].as_str().is_some_and(|id| !id.is_empty()) => {
+            work["action"] = json!("key");
+            work["key"] = json!(keys[0]);
+        }
         Some(Action::Focus) => work["action"] = json!("focus"),
         Some(Action::Type(text)) if target["role"] == "Edit" => {
             work["action"] = json!("set_value");
@@ -64,6 +69,11 @@ fn perform(platform: &dyn Platform, call: &Value) -> Response {
     let reply = platform.call(&work);
     let evidence = &reply["evidence"];
     if reply["ok"] != true {
+        if evidence["code"] == "unconfirmed" {
+            let mut answer = Response::no(Code::Failed, "Check the window before continuing");
+            answer.evidence = Some(json!({"sent":true,"verified":false}));
+            return answer;
+        }
         let code = match evidence["code"].as_str() {
             Some("paused" | "interrupted") => Code::Paused,
             Some("revoked" | "stopped" | "not_armed") => Code::Revoked,
@@ -91,6 +101,6 @@ fn perform(platform: &dyn Platform, call: &Value) -> Response {
     let mut done = Response::yes("done");
     done.window = Some(lease.window);
     done.generation = Some(lease.generation);
-    done.evidence = Some(json!({ "target": target, "state": "running" }));
+    done.evidence = Some(json!({ "target": target, "state": "running", "verified":true }));
     done
 }

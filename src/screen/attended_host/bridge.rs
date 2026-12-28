@@ -461,12 +461,19 @@ impl Bridge {
         let ended_as = self.ended_as(event);
         // What the controller holds is read before the strip or the questions are, so that no lock of the bridge is held while the controller is asked.
         let held = held_by(self.live.controller(), event);
+        let review = if let attended::Event::Approval { id, .. } = event {
+            let state = self.live.controller().state(event.thread());
+            state.review.filter(|_| state.asking.as_ref().is_some_and(|ask| ask.id == *id))
+        } else { None };
         // So is the place of the window, for the two words that draw an outline over it: the outline is stamped with where the window stood as it was drawn, which a move is told against (`tell_moved`).
         let at = matches!(event, attended::Event::Pointed { .. } | attended::Event::Approval { .. }).then(|| self.live.window_place_of(event.thread())).flatten();
         {
             let mut asks = self.asks.locked();
             asks.window_at = at;
-            self.face.with(&mut |strip| tell_of(strip, &mut asks, event, ended_as.clone(), held.as_deref()));
+            self.face.with(&mut |strip| {
+                tell_of(strip, &mut asks, event, ended_as.clone(), held.as_deref());
+                if review.is_some() { strip.set_review(review.clone()); }
+            });
         }
         // Another app in front takes the screen back from the app that the person handed it to: what they said to the agent from the strip is heard no more. The person's hands do not: pressing the strip's own
         // microphone is a hand on the mouse, and the lease is held back for it as it is for any (`Takeover`), which stops what the agent does and is not the end of what the person chose to say from there.

@@ -328,7 +328,7 @@ fn a_key_is_spelled_as_the_boundary_says_or_it_is_refused() {
         "del", "forwarddelete", "help", "home", "end", "pageup", "pgup", "pagedown", "pgdn", "up", "down", "left",
         "right", "equal", "plus", "minus", "dash", "quote", "semicolon", "backslash", "comma", "slash", "period", "dot",
         "grave", "backtick", "cmd-s", "CMD-S", "command-s", "super-s", "meta-s", "shift-tab", "ctrl-a", "control+a",
-        "alt-up", "opt-up", "option-up", "ctrl+alt-delete", "cmd-shift-4", "cmd-plus", "ctrl-alt-shift-cmd-forwarddelete",
+        "alt-up", "opt-up", "option-up", "cmd-shift-4", "cmd-plus",
     ];
     for key in known {
         let given = json!({ "kind": "key", "keys": [key] });
@@ -336,8 +336,9 @@ fn a_key_is_spelled_as_the_boundary_says_or_it_is_refused() {
     }
     // A name that the guard does not know can not be told from a key that sends, and a part that is left empty is
     // dropped by a host that reads it so: both are refused, whatever they look like.
+    // A session security chord is rejected even when every key is spelled correctly.
     let unknown = [
-        "return-", "-return", "cmd--s", "cmd-", "-", "+", "--", "cmd--", "cmd-+", "cmd+shift+", "ctrl-m-", "kpenter",
+        "ctrl+alt-delete", "ctrl-alt-shift-cmd-forwarddelete", "return-", "-return", "cmd--s", "cmd-", "-", "+", "--", "cmd--", "cmd-+", "cmd+shift+", "ctrl-m-", "kpenter",
         "kp_enter", "numpadenter", "page_down", "page-down", "f0", "f21", "f01", "ff", "ab", "enterx", "xenter",
         "x-enter", "cmd-cmd", "ctrl", "shift", "cmd-s-t", "cmd_s", "cmd s", " enter", "enter ", "enter\n", "ret", "cr",
         "lf", "newline", "linefeed", "carriagereturn", "cmd-\u{ff53}", "\u{432}", "ctrl+c;rm", "cmd-s\0",

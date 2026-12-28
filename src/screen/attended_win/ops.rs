@@ -411,7 +411,7 @@ impl<B: Backend> Adapter<B> {
         self.unhalted()?;
         let known = self.known(work)?;
         let lease = work.who.lease.as_str();
-        if mode == Mode::Replay && matches!(work.action, Action::Scroll(_)) {
+        if mode == Mode::Replay && matches!(work.action, Action::Scroll(_) | Action::Key(_)) {
             return Err(Refusal::new("denied", "review the scroll in a live window"));
         }
         if known.mode.is_some_and(|current| current != mode) {
@@ -578,6 +578,7 @@ fn reviewed(found: &Found, geometry: &Geometry, work: &Work) -> Value {
 /// An action as the person is told of it.
 fn describe(action: &Action) -> Value {
     match action {
+        Action::Key(key) => json!({"kind":"key","key":key}),
         Action::Scroll(lines) => json!({ "kind": action.word(), "lines": lines }),
         Action::SetValue(text) => json!({ "kind": action.word(), "chars": text.chars().count() }),
         other => json!({ "kind": other.word() }),

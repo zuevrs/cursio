@@ -554,6 +554,7 @@ enum ResumePress {
 /// The screen's side of one share. One at a time: there is one lease on the desktop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ui {
+    review: Option<(u64, super::attended::Review)>,
     /// Only a choice made in a call belongs to it. A share opened from the Thread can outlive any call.
     call: Option<u64>,
     step: Step,
@@ -614,7 +615,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, voice_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
+        Ui { review: None, call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, voice_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -694,6 +695,22 @@ impl Ui {
             && self.live().is_some_and(|live| live.paused.is_none())
             && matches!(done.action.as_str(), "press" | "click") && done.came == Some(Came::Changed));
         (self.steps_done, title.map(|done| done.label.clone()))
+    }
+
+    pub fn pending_review(&self) -> Option<&super::attended::Review> {
+        let ask = self.live()?.asking.as_ref()?;
+        self.review.as_ref().filter(|(id, _)| *id == ask.id).map(|(_, details)| details)
+    }
+
+    pub(crate) fn set_review(&mut self, details: Option<super::attended::Review>) {
+        let Some(ask) = self.live().and_then(|live| live.asking.as_ref()) else { return };
+        self.review = Some(ask.id).zip(details);
+        if let Some((_, review)) = &self.review && let Some(preview) = &review.preview {
+            let action = format!("{} “{}”", review.kind, preview);
+            self.with_live(|live| {
+                if let Some(ask) = &mut live.asking { ask.target.action = action; }
+            });
+        }
     }
 
     pub fn live(&self) -> Option<&Live> {
@@ -967,6 +984,7 @@ impl Ui {
     /// The native controller knows the lease window at the time of the
     /// point. A failed lookup must supersede any older frame on the strip.
     pub(crate) fn apply_at(&mut self, event: Event, area: Option<Rect>) {
+        if matches!(event, Event::Unasked(_) | Event::Asks(_) | Event::Ended(_) | Event::Paused(_)) { self.review = None; }
         if matches!(event, Event::Reach(_) | Event::Paused(_) | Event::Resumed | Event::Turned(_) | Event::Handed(_)) {
             self.access_epoch += 1;
             // The bridge discards queued resumes when the keyboard state
@@ -1507,5 +1525,7 @@ mod chosen_tests;
 mod picture_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod voice_tests;

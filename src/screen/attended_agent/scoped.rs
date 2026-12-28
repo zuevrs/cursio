@@ -50,6 +50,8 @@ pub(super) struct Node {
     pub name: String,
     /// Only the public text of a static label, for reconciling a changed page.
     pub label: Option<String>,
+    pub toggle: Option<u8>,
+    pub focused: bool,
     pub enabled: bool,
     /// Its value was not given, and the agent does not type into it.
     pub protected: bool,
@@ -206,7 +208,7 @@ impl Frames {
 }
 
 /// Whether a label says that what the element holds is a secret.
-fn says_secret(label: &str) -> bool {
+pub(in crate::screen) fn says_secret(label: &str) -> bool {
     let lower = label.to_lowercase();
     let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
     let joined = words.join(" ");
@@ -221,7 +223,7 @@ fn takes_typing(role: &str) -> bool {
 }
 
 /// Whether a role is a secure field of a platform (`AXSecureTextField`, a password box).
-fn is_secure_role(role: &str) -> bool {
+pub(in crate::screen) fn is_secure_role(role: &str) -> bool {
     let lower = role.to_lowercase();
     ["secure", "password", "passcode"].iter().any(|word| lower.contains(word))
 }
@@ -242,7 +244,7 @@ fn is_card_number(text: &str) -> bool {
 }
 
 /// Whether a value is one that must not leave the window: a key, a token, a private key (even one that is cut short), a password in an address, the number of a card.
-fn looks_secret(value: &str) -> bool {
+pub(in crate::screen) fn looks_secret(value: &str) -> bool {
     let head = crate::graphemes::head(value, MOST_LOOKED_AT);
     head.contains("-----BEGIN ") || crate::report::redact(head) != head || is_card_number(head.trim())
 }
@@ -284,28 +286,30 @@ fn walk(raw: &Value, depth: usize, parent: Option<usize>, state: &mut Walk) -> O
         role => role,
     };
     let name = text("name", MOST_ELEMENT_TEXT);
-    let value = match map.get("value") {
-        Some(Value::String(text)) => Some(text.clone()),
-        Some(Value::Number(number)) => Some(number.to_string()),
-        Some(Value::Bool(flag)) => Some(flag.to_string()),
-        _ => None,
-    };
     let marked = map.get("secure").and_then(Value::as_bool) == Some(true) || map.get("protected").and_then(Value::as_bool) == Some(true);
-    let by_label = (value.is_some() || takes_typing(&role)) && says_secret(&name);
+    let by_label = (map.contains_key("value") || takes_typing(&role)) && says_secret(&name);
     // The name of an element can be a secret as much as its value is (a line of a terminal, the title of a link). It is looked at as it was said, before it was cut,
     // and then not given at all: the element is protected, and has no name for a recipe or a selector to carry on.
     let named_by_a_secret = looks_secret(map.get("name").and_then(Value::as_str).unwrap_or(""));
     // Native controls can expose their text again as a child of a secure field.
     let inherited = parent.is_some_and(|at| state.nodes[at].protected);
-    let protected = inherited || marked || is_secure_role(&role) || by_label || named_by_a_secret || value.as_deref().is_some_and(looks_secret);
+    let protected = inherited || marked || is_secure_role(&role) || by_label || named_by_a_secret;
+    let value = match map.get("value").filter(|_| !protected) {
+        Some(Value::String(text)) => Some(text.clone()),
+        Some(Value::Number(number)) => Some(number.to_string()),
+        Some(Value::Bool(flag)) => Some(flag.to_string()),
+        _ => None,
+    };
+    let protected = protected || value.as_deref().is_some_and(looks_secret);
     let name = if inherited || named_by_a_secret { String::new() } else { name };
+    let toggle = if protected { None } else { crate::screen::attended::control::readback::toggle(raw) };
     let value = value.filter(|_| !protected).map(|text| clean(&text, MOST_ELEMENT_TEXT)).filter(|text| !text.is_empty());
     let enabled = map.get("enabled").and_then(Value::as_bool).unwrap_or(true);
     let focused = map.get("focused").and_then(Value::as_bool) == Some(true);
     let at = state.nodes.len();
     let label = (!protected && ["AXStaticText", "StaticText", "text", "label", "status"].iter().any(|r| same(&role, r)))
         .then(|| value.clone().unwrap_or_else(|| name.clone())).filter(|text| !text.trim().is_empty());
-    state.nodes.push(Node { parent, id: id.clone(), role: role.clone(), name: name.clone(), label, enabled, protected });
+    state.nodes.push(Node { parent, toggle, focused, id: id.clone(), role: role.clone(), name: name.clone(), label, enabled, protected });
 
     let mut shown = Map::new();
     shown.insert("id".into(), id.into());
@@ -322,6 +326,7 @@ fn walk(raw: &Value, depth: usize, parent: Option<usize>, state: &mut Walk) -> O
     if !enabled {
         shown.insert("enabled".into(), false.into());
     }
+    if !protected && map.get("scrollable") == Some(&Value::Bool(true)) { shown.insert("scrollable".into(), true.into()); }
     if focused {
         shown.insert("focused".into(), true.into());
     }

@@ -124,6 +124,7 @@ fn actions_of(element: &Element) -> Vec<&'static str> {
         return actions;
     }
     let patterns = element.patterns;
+    if element.focused && element.role == "Edit" { actions.push("key"); }
     if patterns.vertical.is_some() {
         actions.push("scroll");
     }
@@ -189,7 +190,7 @@ fn observed(item: &Flat<'_>) -> Listed {
         depth: item.depth,
         focused: element.focused,
         vertical: element.patterns.vertical,
-        value: if element.patterns.value && !element.password { element.edit_before.clone().or_else(|| element.value.clone()) } else { None },
+        value: if (element.patterns.value || element.patterns.toggle || element.patterns.select) && !element.password { element.edit_before.clone().or_else(|| element.value.clone()) } else { None },
         runtime_id: element.runtime_id.clone(),
         role: element.role.clone(),
         name: element.name.clone(),
@@ -344,6 +345,7 @@ pub(super) fn ready(snapshot: &Snapshot, identity: &Identity, found: &Found, act
         Action::Expand | Action::Collapse => patterns.expand,
         Action::Select => patterns.select,
         Action::Scroll(lines) => patterns.vertical.is_some_and(|position| position.allows(*lines)),
+        Action::Key(_) => element.focused && element.role == "Edit",
         Action::Focus => element.focusable,
         Action::SetValue(_) => patterns.value && !patterns.read_only,
     };

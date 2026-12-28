@@ -63,7 +63,7 @@ impl Attended {
         let mut result = observation.result;
         let mut preview = Value::Null;
         let confirm = request.return_observation || result["effect"] == "page_changed";
-        if confirm && next == "check_goal" && result["status"] == "changed" {
+        if confirm && next == "check_goal" && (result["status"] == "changed" || matches!(result["effect"].as_str(), Some("waited" | "scrolled" | "key_sent" | "text_entered"))) {
             let look = Request {
                 op: Op::Preview, frame: None, selector: None, action: None,
                 image: None, return_observation: false, ..request.clone()
@@ -116,7 +116,7 @@ fn disposition(observation: &after::Observation) -> &'static str {
     if observation.dispatch_only {
         return "dispatch_only";
     }
-    if result["status"] == "changed" && !matches!(result["effect"].as_str(), Some("disabled" | "replaced" | "page_changed" | "text_entered")) {
+    if result["status"] == "changed" && !matches!(result["effect"].as_str(), Some("disabled" | "replaced" | "page_changed" | "text_entered" | "toggled" | "scrolled" | "waited" | "key_sent")) {
         return "stop_unverified";
     }
     next(result["status"].as_str(), result.get("why").is_some() || result.get("partial").is_some())

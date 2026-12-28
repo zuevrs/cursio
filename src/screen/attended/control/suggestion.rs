@@ -6,11 +6,18 @@ use crate::screen::attended::{WindowChoice, spoken_text};
 
 #[path = "suggestion/block.rs"]
 mod block;
+#[cfg(test)]
+#[path = "suggestion/action_tests.rs"]
+mod action_tests;
 
 // The model sees only the existing public button list and the spoken task.
 // Locate the keyboard receiver independently in both projections of this frame.
 // Never guess a field by index, move focus or replace existing text.
 fn receiver<'a>(tree: &'a Value, key: &str) -> Option<(&'a str, Target)> {
+    focused(tree, key, true)
+}
+
+fn focused<'a>(tree: &'a Value, key: &str, empty: bool) -> Option<(&'a str, Target)> {
     let mut walk = vec![(tree, true)];
     let mut found = None;
     // Focus can move between two identical empty fields while a button is
@@ -32,12 +39,17 @@ fn receiver<'a>(tree: &'a Value, key: &str) -> Option<(&'a str, Target)> {
         if node["focused"] != true { continue }
         let name = node["name"].as_str()?;
         if found.is_some() || !visible || name.trim().is_empty() || name.len() > 96 || name.contains(char::is_control)
-            || map.get("value").is_some_and(|v| v != "") { return None }
+            || empty && map.get("value").is_some_and(|v| v != "") { return None }
         let id = node[key].as_str()?;
         if id.trim() != id { return None }
         found = Some((id, Target::of(node)));
     }
     found.filter(|(id, target)| !id.is_empty() && fields.get(&target.name.trim().to_lowercase()) == Some(&1))
+}
+
+fn candidate(node: &Value) -> bool {
+    node["role"].as_str().is_some_and(button) || node["role"] == "AXScrollArea"
+        || node["scrollable"] == true && block::scrollable(&Target::of(node))
 }
 
 fn options(tree: &Value) -> Option<Vec<(&str, Target)>> {
@@ -62,7 +74,7 @@ fn options(tree: &Value) -> Option<Vec<(&str, Target)>> {
         if let Some(children) = node.get("children") {
             todo.extend(children.as_array()?.iter().rev().map(|child| (child, visible)));
         }
-        if !node["role"].as_str().is_some_and(button) { continue }
+        if !candidate(node) { continue }
         let Some(name) = node["name"].as_str().filter(|s| !s.trim().is_empty()) else { continue };
         // Named dispatch matches even an unavailable sibling after trimming.
         if !names.insert(name.trim().to_lowercase()) { return None }
@@ -97,7 +109,7 @@ fn public_titles(root: &Value) -> Option<std::collections::HashMap<String, Strin
         if let Some(children) = node.get("children") {
             nodes.extend(children.as_array()?.iter().map(|child| (child, visible)));
         }
-        if visible && node["role"].as_str().is_some_and(button) {
+        if visible && candidate(node) {
             let key = node["id"].as_str()?;
             let Some(name) = node.get("name") else { continue };
             if titles.insert(key.to_owned(), name.as_str()?.to_owned()).is_some() { return None }
@@ -154,10 +166,12 @@ impl Controller {
             let frame = seen.frame.clone();
             let Some(mut targets) = options(&seen.tree) else { return stop() };
             let mut field = None;
+            let mut can_type = false;
             if preview.get("content").is_some() {
                 let Some(root) = scoped_tree(&preview, &frame, &window, &generation) else { return stop() };
                 let Some(public) = public_titles(&root) else { return stop() };
-                if let (Some((key, target)), Some((visible, other))) = (receiver(&seen.tree, "ref"), receiver(&root, "id"))
+                can_type = receiver(&seen.tree, "ref").is_some() && receiver(&root, "id").is_some();
+                if let (Some((key, target)), Some((visible, other))) = (focused(&seen.tree, "ref", false), focused(&root, "id", false))
                     && key == visible && target.name == other.name && target.role == other.role {
                     field = Some((key.to_owned(), target));
                 }
@@ -184,6 +198,7 @@ impl Controller {
                 let Some((choice, last)) = advise(&used, &names) else { return stop() };
                 completes = last;
                 if let WindowChoice::Block(steps) = choice {
+                    if !can_type && steps.iter().any(|step| matches!(step, WindowChoice::TypeText(_))) { return stop() }
                     let Some(queue) = block::bind(steps, words, &used, &targets, field.as_ref()) else { return stop() };
                     remaining = queue;
                     let Some(action) = remaining.pop_front()?.resolve(&targets, field.as_ref()) else { return stop() };
@@ -204,17 +219,43 @@ impl Controller {
             if index >= WindowChoice::MAX_TURN { return stop() }
             let (target, entry, args, title) = match choice {
                 WindowChoice::Press(n) if (1..=targets.len()).contains(&n) => {
-                    let (_, target) = targets.swap_remove(n - 1);
+                    let (key, target) = targets.swap_remove(n - 1);
+                    if !button(&target.role) { return stop() }
                     let label = target.name.to_lowercase();
                     if used.iter().flatten().any(|s| s.to_lowercase() == label) { return stop() }
-                    (target, None, json!({"op":"act","button":label}), Some(names[n - 1].clone()))
+                    if preview.get("content").is_some() {
+                        let args = json!({"op":"act","frame":frame,"selector":{"id":key},"action":{"kind":"press"}});
+                        let entry = Some((key.to_owned(), target.role.clone(), Action::Click));
+                        (target, entry, args, Some(names[n - 1].clone()))
+                    } else {
+                        (target, None, json!({"op":"act","button":label}), Some(names[n - 1].clone()))
+                    }
                 }
-                WindowChoice::TypeText(value) if spoken_text(words, &value) => {
+                WindowChoice::TypeText(value) if can_type && spoken_text(words, &value) => {
                     let Some((key, target)) = field else { return stop() };
                     let args = json!({"op":"act","frame":frame,"selector":{"id":key},
                         "action":{"kind":"set_value","value":value}});
-                    let entry = Some((key, target.role.clone(), value));
+                    let entry = Some((key, target.role.clone(), Action::Type(value)));
                     (target, entry, args, None)
+                }
+                WindowChoice::PressKey { chord } => {
+                    let key = crate::screen::attended_guard::reviewed_chord(&chord)?;
+                    let (reference, target) = field?;
+                    let args = json!({"op":"act","frame":frame,"selector":{"id":reference},"action":{"kind":"press_key","chord":chord}});
+                    let entry = Some((reference, target.role.clone(), Action::Key(vec![key])));
+                    (target, entry, args, None)
+                }
+                WindowChoice::Scroll { target, delta: delta @ (-1 | 1) } => {
+                    let (reference, area) = targets.get(target.checked_sub(1)?)?;
+                    if !block::scrollable(area) { return stop() }
+                    let args = json!({"op":"act","frame":frame,"selector":{"id":reference},"action":{"kind":"scroll","delta":delta}});
+                    (area.clone(), Some((reference.to_string(), area.role.clone(), Action::Scroll(delta.into()))), args, None)
+                }
+                WindowChoice::Wait { ms: ms @ 50..=3000 } => {
+                    let (reference, anchor) = field.or_else(|| targets.first().map(|(id, t)| (id.to_string(), t.clone())))?;
+                    let args = json!({"op":"act","frame":frame,"selector":{"id":reference},"action":{"kind":"wait","ms":ms}});
+                    let entry = Some((reference, anchor.role.clone(), Action::Wait(ms)));
+                    (anchor, entry, args, None)
                 }
                 _ => return stop(),
             };
@@ -236,14 +277,17 @@ impl Controller {
                     || desk.slate.declined.as_ref().is_some_and(|no| no.frame == frame && no.lease == live.id) {
                     return None
                 }
-                let (kind, why) = if entry.is_some() {
-                    ("type", tr!("Enter the spoken text in the focused field"))
-                } else {
-                    ("click", tr!("Review the suggested button"))
+                let action = entry.as_ref().map(|(_, _, a)| a).unwrap_or(&Action::Click);
+                let kind = action.kind();
+                let why = match action {
+                    Action::Type(_) => tr!("Enter the spoken text in the focused field"),
+                    Action::Click => tr!("Review the suggested button"),
+                    _ => tr!("Review the suggested action"),
                 };
+                let review = crate::screen::attended::Review::new(&target, kind, action);
                 let asking = Asking { id: question.clone(), target, kind, why: why.to_string() };
                 desk.slate.pending = Some(Pending {
-                    id: question.clone(), lease: live.id.clone(), frame: frame.clone(),
+                    review, id: question.clone(), lease: live.id.clone(), frame: frame.clone(),
                     fingerprint: approval::suggestion(&question), expires_ms: now.saturating_add(APPROVAL_MS), asking: asking.clone(),
                 });
                 desk.outbox.push(approval::question(thread, &asking));
@@ -276,7 +320,7 @@ impl Controller {
                         if !desk.slate.ticket.as_ref().is_some_and(|t| t.id == question && t.lease == lease.id
                             && t.frame == frame && t.fingerprint == approval::suggestion(&question)) { return None }
                         desk.slate.ticket = None;
-                        desk.delegated.get_mut(thread)?.reviewed_action(label, frame.clone(), entry);
+                        desk.delegated.get_mut(thread)?.reviewed_action(label, frame.clone(), question, entry);
                         break;
                     }
                 }
@@ -292,7 +336,15 @@ impl Controller {
                 return (prefix == index).then_some(SpokenResult::Covered(prefix as u8));
             }
             let receipt = observed_change(&result)?;
-            if (receipt["evidence"]["result"]["effect"] == "text_entered") != title.is_none() { return None }
+            let effect = &receipt["evidence"]["result"]["effect"];
+            let matches = match args["action"]["kind"].as_str() {
+                Some("set_value") => effect == "text_entered",
+                Some("scroll") => effect == "scrolled",
+                Some("wait") => effect == "waited",
+                Some("press_key") => effect == "key_sent",
+                _ => matches!(effect.as_str(), Some("disabled" | "replaced" | "page_changed" | "toggled")),
+            };
+            if !matches { return None }
             {
                 let mut desk = self.desk.locked();
                 desk.expire(self.now());

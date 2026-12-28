@@ -198,7 +198,7 @@ impl Controller {
             return Err(Refusal::new(Code::NotFound, "there is nothing to replay"));
         }
         if self.wait_after.get().is_some() && steps.iter().skip(start).any(|step| {
-            matches!(step.action, Action::Key(_) | Action::Scroll(_))
+            matches!(step.action, Action::Key(_) | Action::Scroll(_) | Action::Wait(_))
                 || step.selector.name.as_deref().is_none_or(|name| name.trim().is_empty())
                 || step.selector.reference.is_some() || step.selector.nth.is_some()
         }) {
@@ -273,7 +273,7 @@ impl Controller {
                     Action::Click => true,
                     Action::Focus => !view[at].focused,
                     Action::Type(text) => field(seen.tree.as_ref(), at).is_some_and(|old| old != text.as_str()),
-                    Action::Key(_) | Action::Scroll(_) => false,
+                    Action::Key(_) | Action::Scroll(_) | Action::Wait(_) => false,
                 };
                 if !observable || view[at].secure || !view[at].enabled {
                     return stopped(Response::no(Code::Failed, "this action has no observable replay result"), progress(done));
@@ -303,7 +303,7 @@ impl Controller {
                     Action::Focus => receipt::focused(&view, current, at),
                     Action::Type(text) => &view == current
                         && field(said.tree.as_ref(), at) == Some(text.as_str()),
-                    Action::Key(_) | Action::Scroll(_) => false,
+                    Action::Key(_) | Action::Scroll(_) | Action::Wait(_) => false,
                 }) {
                     *checkpoint = after;
                 } else {

@@ -12,11 +12,10 @@ use serde_json::{Value, json};
 /// The agents that attended actions are offered to: the three that a Thread is mostly run with, whose recorded starts are in `src/acp/tests/wires`.
 pub(crate) const OFFERED_TO: [VendorId; 3] = [VendorId::Claude, VendorId::Codex, VendorId::Omp];
 
-/// Whether `agent` is told in its Thread that the person may lend it a window (`briefing::Fact::Window`): the agents of `OFFERED_TO`, on the computers where this program has a window to lend, which is
-/// the Mac (the station and the tool's command are Unix, and only the Mac has a platform to answer them). It adds no agent to the list and lends nothing: what the agent is told is that nothing is lent
-/// before the person says yes in its Thread.
+/// Only advertise a compiled native backend to supported agents.
 pub(crate) fn offered_here(agent: VendorId) -> bool {
-    cfg!(target_os = "macos") && OFFERED_TO.contains(&agent)
+    let backend = cfg!(target_os = "macos") || cfg!(all(target_os = "windows", feature = "windows-automation"));
+    backend && OFFERED_TO.contains(&agent)
 }
 
 /// What the agent of a Thread said at its start, as the answer to `initialize` that `discover` reads, made from what a window is told of it (`session_actions::Said`: the agent's own program keeps the

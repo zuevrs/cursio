@@ -93,7 +93,8 @@ fn a_type_is_looked_at_after_as_a_press_is_and_what_was_typed_is_not_told() {
     let done = rig.act(THREAD, &grant, &frame, json!({ "role": "textfield", "name": "Name" }), json!({ "kind": "type", "text": "Ada" }));
     assert_eq!(done["ok"], true, "{done}");
     assert_eq!(rig.fake.typed(), [("Name".to_string(), "Ada".to_string())]);
-    assert_eq!(status(&done), "unchanged", "the fake holds no value, so what it shows is what it showed: {done}");
+    // A dispatch without field readback cannot establish that the text landed.
+    assert_eq!(status(&done), "unverified", "{done}");
     let told = format!("{:?}{}", rig.told(), rig.logged());
     assert!(!told.contains("Ada"), "what was typed is not told: {told}");
 }

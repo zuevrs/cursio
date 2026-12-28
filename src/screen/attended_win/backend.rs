@@ -237,7 +237,7 @@ pub(super) enum TreeError {
     Failed(String),
 }
 
-/// The one thing that is done to an element: a call of a pattern, or setting the focus inside the window. Nothing here is a key or a click.
+/// The one thing that is done to an element: a call of a pattern, or setting the focus inside the window. A key is bound to the focused receiver.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Do {
     Invoke,
@@ -248,6 +248,7 @@ pub(super) enum Do {
     Focus,
     Scroll(i32),
     SetValue(String),
+    Key(String),
 }
 
 /// Why a call on an element did not happen.

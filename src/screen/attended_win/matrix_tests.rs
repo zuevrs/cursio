@@ -90,6 +90,7 @@ fn lawful(world: &Fake, hwnd: Hwnd, element: &[i32], what: &Do) -> Option<String
         Do::Expand | Do::Collapse => patterns.expand,
         Do::Select => patterns.select,
         Do::Scroll(lines) => patterns.vertical.is_some_and(|position| position.allows(*lines)),
+        Do::Key(_) => found.focused && found.role == "Edit",
         Do::Focus => found.focusable,
         Do::SetValue(_) => patterns.value && !patterns.read_only,
     };

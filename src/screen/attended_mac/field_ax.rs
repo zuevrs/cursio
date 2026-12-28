@@ -203,3 +203,34 @@ pub(crate) fn scroll_area(
         AXUIElementPerformAction(ax(bar), action.as_concrete_TypeRef()) == K_AX_ERROR_SUCCESS
     })
 }
+
+/// Resolve the exact AX keyboard owner immediately before process-local delivery.
+pub(crate) fn key(window: &Window, path: &[usize], original: &AxNode, chord: &str,
+    authorized: &dyn Fn() -> bool, current: &dyn Fn() -> bool) -> Delivery {
+    use crate::screen;
+    let Ok(key) = screen::parse_key(chord) else { return Delivery::Blocked };
+    let receiver = || {
+        let (app, shared) = target_pair(window).ok()?;
+        let mut node = shared.clone();
+        for &index in path {
+            plain(ax(&node))?;
+            node = attr_children(ax(&node)).into_iter().nth(index)?;
+            if !owned_by(&node, window.pid) { return None }
+        }
+        let live = plain(ax(&node))?;
+        (live.role == original.role && live.subrole == original.subrole
+            && attr_bool(ax(&node), "AXEnabled") == Some(true)
+            && attr_bool(ax(&node), "AXFocused") == Some(true)
+            && copy_attr(ax(&node), "AXWindow").as_ref() == Some(&shared)
+            && copy_attr(ax(&app), "AXFocusedWindow").as_ref() == Some(&shared)
+            && attr_bool(ax(&app), "AXFrontmost") == Some(true)
+            && copy_attr(ax(&app), "AXFocusedUIElement").as_ref() == Some(&node)).then_some(node)
+    };
+    let Some(owner) = receiver() else { return Delivery::Blocked };
+    if !authorized() || receiver().as_ref() != Some(&owner) || !current() { return Delivery::Blocked }
+    if screen::platform::press(&[key], screen::Delivery::Process(window.pid)).is_ok() && current() {
+        Delivery::Verified
+    } else {
+        Delivery::Unconfirmed
+    }
+}

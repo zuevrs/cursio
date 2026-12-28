@@ -442,6 +442,7 @@ pub(crate) enum Action {
     Key { keys: Vec<String> },
     /// Scroll the element; below zero is up.
     Scroll { lines: i32 },
+    Wait { ms: u64 },
 }
 
 impl Action {
@@ -487,6 +488,13 @@ impl Action {
                     _ => Err(bad),
                 }
             }
+            "wait" => {
+                only(&["ms"])?;
+                match object.and_then(|m| m.get("ms")).and_then(Value::as_u64) {
+                    Some(ms @ 50..=3000) => Ok(Action::Wait { ms }),
+                    _ => Err(bad),
+                }
+            }
             "scroll" => {
                 only(&["lines"])?;
                 match object.and_then(|object| object.get("lines")).and_then(Value::as_i64) {
@@ -514,7 +522,7 @@ impl Action {
     /// action, takes away what was selected.
     fn risk(&self) -> Option<Risk> {
         match self {
-            Action::Press | Action::Click | Action::Scroll { .. } => None,
+            Action::Press | Action::Click | Action::Scroll { .. } | Action::Wait { .. } => None,
             Action::Type { text } => text.contains(['\n', '\r']).then_some(Risk::Send),
             Action::Key { keys } => {
                 let own = keys.iter().filter_map(|key| key_risk(key)).max();
@@ -535,7 +543,7 @@ impl Action {
     /// costs the text.
     fn leaves_something_selected(&self, selected: bool) -> bool {
         match self {
-            Action::Press | Action::Click | Action::Scroll { .. } => selected,
+            Action::Press | Action::Click | Action::Scroll { .. } | Action::Wait { .. } => selected,
             Action::Type { .. } => false,
             Action::Key { keys } => {
                 let mut any = selected;
@@ -570,7 +578,7 @@ impl Action {
                 }
                 None
             }
-            Action::Press | Action::Click | Action::Scroll { .. } => None,
+            Action::Press | Action::Click | Action::Scroll { .. } | Action::Wait { .. } => None,
         }
     }
 }
@@ -706,9 +714,43 @@ fn is_typeable(text: &str) -> bool {
         && text.chars().all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
 }
 
+/// A proposal describes one chord. Do not interpret a sequence of keys as modifiers.
+pub(crate) fn reviewed_chord(parts: &[String]) -> Option<String> {
+    if !(1..=2).contains(&parts.len()) || parts.iter().any(|s| s.len() > 12 || !s.is_ascii()) { return None }
+    let lower: Vec<_> = parts.iter().map(|s| s.to_ascii_lowercase()).collect();
+    let key = lower.last()?.as_str();
+    if let [modifier, _] = lower.as_slice() {
+        let modifier = match modifier.as_str() {
+            "cmd" | "command" => "cmd",
+            "ctrl" | "control" => "ctrl",
+            _ => return None,
+        };
+        return matches!(key, "c" | "v" | "z" | "s" | "f").then(|| format!("{modifier}+{key}"))
+    }
+    Some(match key {
+        "return" => "enter",
+        "esc" => "escape",
+        "arrowleft" => "left",
+        "arrowright" => "right",
+        "arrowdown" => "down",
+        "arrowup" => "up",
+        "enter" | "tab" | "escape" | "left" | "right" | "up" | "down" | "delete" | "backspace" => key,
+        _ => return None,
+    }.into())
+}
+
+pub(crate) fn canonical_key(key: &str) -> bool {
+    key.len() <= MOST_KEY_BYTES && reviewed_chord(&key.split('+').map(str::to_owned).collect::<Vec<_>>()).as_deref() == Some(key)
+}
+
 /// Whether a word is a spelling of a key of the boundary: `cmd-s`, `ctrl-alt-up`, `f5`.
 fn is_key(key: &str) -> bool {
-    chord_of(key).is_some()
+    let key_alt = key.to_ascii_lowercase().split(['-', '+']).any(|s| matches!(s, "alt" | "opt" | "option"));
+    chord_of(key).is_some_and(|key| {
+        !(key.command && matches!(key.name.as_str(), "q" | "tab" | "space" | "w")
+            || key.held && key.name == "f4"
+            || key.ctrl && key.held && matches!(key.name.as_str(), "delete" | "del" | "forwarddelete") && key_alt)
+    })
 }
 
 /// Whether a word may be an id: opaque, short, printable and ASCII, so that no two ids look alike and none can hide
@@ -1794,6 +1836,9 @@ mod rig;
 #[cfg(test)]
 #[path = "attended_guard/shape_tests.rs"]
 mod shape_tests;
+
+#[cfg(test)]
+mod chord_tests;
 #[cfg(test)]
 #[path = "attended_guard/lease_tests.rs"]
 mod lease_tests;

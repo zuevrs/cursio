@@ -7,6 +7,7 @@
 //! away, so they never wait for a request that is in the middle of the window.
 
 mod after;
+pub(in crate::screen) mod readback;
 mod delegation;
 #[cfg(test)]
 mod delegation_tests;
@@ -287,6 +288,7 @@ impl Controller {
                         expires_ms: lease.expires_ms,
                         held: lease.pause,
                     });
+                    state.review = desk.slate.pending.as_ref().map(|pending| pending.review.clone());
                     state.asking = desk.slate.pending.as_ref().map(|pending| pending.asking.clone());
                 }
                 None if desk.lease.is_none() => {
@@ -769,10 +771,11 @@ impl Controller {
         }
         let id = (self.ids)("approval");
         desk.slate.withdraw(&lease.thread, &mut desk.outbox);
+        let review = super::Review::new(&target, kind, request.action.as_ref().unwrap_or(&Action::Click));
         let asking = Asking { id, target, kind, why: why.to_string() };
         desk.outbox.push(approval::question(&lease.thread, &asking));
         desk.slate.pending =
-            Some(Pending { id: asking.id.clone(), lease: lease.id.clone(), frame, fingerprint, expires_ms: now.saturating_add(APPROVAL_MS), asking });
+            Some(Pending { review, id: asking.id.clone(), lease: lease.id.clone(), frame, fingerprint, expires_ms: now.saturating_add(APPROVAL_MS), asking });
         Refusal::new(Code::NeedsApproval, "the person is asked: wait for the yes, then ask again").into()
     }
 
@@ -985,6 +988,10 @@ impl Controller {
         }
         let Some(guard) = self.guard.clone() else { return not_connected("the policy").into() };
         let mut sent = forwarded(&intent.forward(request), &host);
+        // The spoken step checked the exact frame, caller, selector and action above.
+        // Spend its one-shot screen decision through the normal guard.
+        let reviewed = step.approval.is_some();
+        if let Some(id) = &step.approval { sent[HOST_KEY]["approval"] = json!(id); }
         let mut decided = self.ask(&guard, &sent);
         // A provider step can reveal a different set of controls. Keep the
         // policy's refusals and require one reviewed direction even on Allow.
@@ -993,6 +1000,9 @@ impl Controller {
         let review_scroll = self.live_window;
         #[cfg(not(target_os = "macos"))]
         let review_scroll = cfg!(all(windows, feature = "windows-automation"));
+        if review_scroll && !reviewed && decided.ok && matches!(intent, Intent::Work(Action::Key(_) | Action::Type(_))) {
+            decided = Response::no(Code::NeedsApproval, "Review the keyboard action");
+        }
         if review_scroll && let Intent::Work(Action::Scroll(lines)) = &intent {
             if target.secure || (cfg!(windows) && target.rect.is_none()) {
                 return Refusal::new(Code::Denied, "look again for a visible scroll control").into();
@@ -1003,7 +1013,7 @@ impl Controller {
                 _ => return Refusal::new(Code::BadRequest, "one scroll step at a time").into(),
             };
             review = Some(step);
-            if decided.ok {
+            if decided.ok && !reviewed {
                 decided = Response::no(Code::NeedsApproval, step);
             }
         }
@@ -1038,7 +1048,23 @@ impl Controller {
         if request.op == Op::Act && let Err(refusal) = step.spend(epoch) {
             return refusal.into();
         }
-        let done = self.ask(&adapter, &sent);
+        // Waiting is shared by both platforms. It never posts input or holds the desk lock.
+        let done = if let Intent::Work(Action::Wait(ms)) = &intent {
+            let start = std::time::Instant::now();
+            let duration = Duration::from_millis(*ms);
+            loop {
+                self.desk.locked().expire(self.now());
+                if let Err(why) = self.still(epoch) { return why.into() }
+                let left = duration.saturating_sub(start.elapsed());
+                if left.is_zero() { break }
+                std::thread::sleep(left.min(Duration::from_millis(25)));
+            }
+            let mut waited = Response::yes("waited");
+            waited.evidence = Some(json!({"verified":true}));
+            waited
+        } else {
+            self.ask(&adapter, &sent)
+        };
         if !done.ok && matches!(intent, Intent::Work(Action::Click)) && declines_a_press(done.code) {
             // The platform declined the press and nothing was pressed. It is not tried again, by any way of asking, until the person asks the agent again. This request still holds the turn, so the
             // next one is looked at only after this is written. Nothing is retried here, and the lease is not held back: the agent that is told says so in the Thread.
@@ -1058,7 +1084,7 @@ impl Controller {
                 // A step that was done is looked at once more, so that the agent is told what it came to and not only that it was sent. A lease that lapsed while the
                 // step was under way leaves nothing to look under, and is told as that: nothing is kept of the step, and no word of success is given for it.
                 let after = if source != WorkSource::Replay && done.ok && matches!(intent, Intent::Work(_)) {
-                    match self.look_after(&adapter, asker, &lease, request, epoch) {
+                    match self.look_after(&adapter, asker, &lease, request, epoch, &target, done.evidence.as_ref().is_some_and(|e| e["verified"] == true)) {
                         Ok(after) => after,
                         Err(lapsed) => {
                             // Not a success and not a step that was not made either: it went out, and the answer says so for the agent that must not make it twice.
@@ -1076,7 +1102,8 @@ impl Controller {
                     }
                     let thread = asker.thread.clone();
                     let came = after.as_ref().map(|after| after.came());
-                    if came.is_some_and(|result| result != super::route::Came::Changed) {
+                    if came.is_some_and(|result| result != super::route::Came::Changed)
+                        && !matches!(intent, Intent::Work(Action::Wait(_) | Action::Key(_) | Action::Scroll(_) | Action::Type(_))) {
                         step.retire();
                     }
                     self.announce(match intent {
