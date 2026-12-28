@@ -116,69 +116,49 @@ fn target_words(voice: &share::Voice) -> String {
 
 // ---- what the screen keeps between frames -------------------------------------------------------------------------------------
 
-/// What the screen holds for the one Thread that has it up: the Thread, and the image made of the picture last drawn, for the word that names it. A picture is decoded once and not in every frame,
-/// and what was made of it is given back when it is replaced and when the screen goes. A screen with no picture (the head alone, or nothing handed to the agent yet) holds the Thread and no image.
+/// Frame IDs are local to a lease. A window-scoped GPUI state retires
+/// automatically when its view disappears, including on Thread close.
 struct Held {
-    owner: String,
-    picture: Option<(String, Arc<Image>)>,
+    generation: u64,
+    frame: String,
+    png: std::sync::Weak<Vec<u8>>,
+    image: Arc<Image>,
 }
 
-thread_local! {
-    static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
-}
-
-/// The screen of `owner` is up and holds `frame` (none where it has no picture to draw): the image made of it, once for each picture, and the image that it no longer holds, to be given back.
-fn keep(owner: &str, frame: Option<&share::Frame>) -> (Option<Arc<Image>>, Option<Arc<Image>>) {
-    HELD.with(|held| {
-        let mut held = held.borrow_mut();
-        let mut gone = None;
-        if held.as_ref().is_none_or(|have| have.owner != owner) {
-            gone = held.take().and_then(|old| old.picture).map(|(_, image)| image);
-            *held = Some(Held { owner: owner.to_string(), picture: None });
-        }
-        let held = held.as_mut().expect("the screen holds this Thread");
-        let Some(frame) = frame else {
-            return (None, held.picture.take().map(|(_, image)| image).or(gone));
-        };
-        if let Some((id, image)) = held.picture.as_ref()
-            && *id == frame.id
-        {
-            return (Some(image.clone()), gone);
-        }
-        gone = held.picture.take().map(|(_, image)| image).or(gone);
-        let image = Arc::new(Image::from_bytes(ImageFormat::Png, frame.png.to_vec()));
-        held.picture = Some((frame.id.clone(), image.clone()));
-        (Some(image), gone)
-    })
-}
-
-/// An image that the screen no longer holds is given back once the frame that no longer draws it is done.
-fn give_back(gone: Option<Arc<Image>>, window: &Window, cx: &mut App) {
-    if let Some(old) = gone {
-        window.defer(cx, move |window, cx| crate::picture_cache::let_go_of_this(&old, window, cx));
+impl Held {
+    fn matches(&self, generation: u64, frame: &share::Frame) -> bool {
+        self.generation == generation && self.frame == frame.id && self.png.ptr_eq(&Arc::downgrade(&frame.png))
     }
 }
 
-/// The image of the picture `frame` for the Thread `owner`.
-fn image_of(owner: &str, frame: &share::Frame, window: &Window, cx: &mut App) -> Arc<Image> {
-    let (image, gone) = keep(owner, Some(frame));
-    give_back(gone, window, cx);
-    image.expect("a frame has an image")
-}
-
-/// The screen of `owner` is not up: what it kept is let go of, and the names that it left for a script are forgotten. Another Thread's screen is left as it is.
-fn let_go(owner: &str, window: &Window, cx: &mut App) {
-    let held = HELD.with(|held| {
-        let mut held = held.borrow_mut();
-        if held.as_ref().is_some_and(|have| have.owner == owner) { held.take() } else { None }
+fn image_of(owner: &str, frame: &share::Frame, window: &mut Window, cx: &mut App) -> Arc<Image> {
+    let generation = share::with(|ui| ui.control_stamp().0);
+    let key = SharedString::from(format!("voice-picture-{owner}"));
+    let state = window.use_keyed_state(key, cx, |window, cx: &mut Context<Option<Held>>| {
+        let handle = window.window_handle();
+        cx.on_release(move |held, cx| {
+            if let Some(old) = held.take() {
+                cx.defer(move |cx| {
+                    if handle.update(cx, |_, window, cx| crate::picture_cache::let_go_of_this(&old.image, window, cx)).is_err() {
+                        old.image.remove_asset(cx);
+                    }
+                });
+            }
+        }).detach();
+        None
     });
-    if let Some(held) = held {
-        forget_named("voice-");
-        give_back(held.picture.map(|(_, image)| image), window, cx);
+    if let Some(held) = state.read(cx).as_ref().filter(|held| held.matches(generation, frame)) {
+        return held.image.clone();
     }
+    let image = Arc::new(Image::from_bytes(ImageFormat::Png, frame.png.to_vec()));
+    let old = state.update(cx, |held, _| held.replace(Held {
+        generation, frame: frame.id.clone(), png: Arc::downgrade(&frame.png), image: image.clone(),
+    }));
+    if let Some(old) = old && old.image.id != image.id {
+        window.defer(cx, move |window, cx| crate::picture_cache::let_go_of_this(&old.image, window, cx));
+    }
+    image
 }
-
-// ---- the screen ----------------------------------------------------------------------------------------------------------------
 
 impl ChatView {
     /// What this Thread's Voice screen shows, where it is up: the Thread is on this computer and its share of a window goes on. A share that is chosen, started or over, and a Thread that holds
@@ -209,8 +189,9 @@ impl ChatView {
         self.show_call_picture(&voice, cx).then_some(voice)
     }
 
-    fn show_call_picture(&self, voice: &share::Voice, cx: &App) -> bool {
-        if self.screen_call().is_none() {
+    fn show_call_picture(&self, voice: &share::Voice, cx: &Context<Self>) -> bool {
+        let owner = self.share_owner(cx);
+        if !recovery::combined(self.screen_call(), share::with(|ui| ui.call_of(&owner))) {
             return false;
         }
         if voice.asking.is_some() {
@@ -230,14 +211,15 @@ impl ChatView {
     pub(super) fn voice_screen(&mut self, margin: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<(AnyElement, Option<AnyElement>)> {
         let owner = self.share_owner(cx);
         let Some(voice) = self.voice_state(cx) else {
-            let_go(&owner, window, cx);
+            if !share::with(|ui| ui.live().is_some()) {
+                forget_named("voice-");
+            }
             return None;
         };
         forget_named("voice-");
         let head = self.voice_head(margin, &voice, cx);
         if !self.show_call_picture(&voice, cx) {
             // The Thread is visible: the person has the head to pause, stop or change the window from, and the Thread keeps its list. No picture is held for it.
-            give_back(keep(&owner, None).1, window, cx);
             return Some((head, None));
         }
         let middle = self.voice_middle(margin, &voice, &owner, window, cx);
@@ -337,15 +319,15 @@ impl ChatView {
         let tip = widgets::tip_of(reason.unwrap_or_else(|| tr_f!("What {agent} may do", agent = voice.agent)), None, theme);
         // Reopening the menu after granting control counts as taking over the mouse.
         // Ask for control and focus together only when the person chooses that row.
-        let menu = AccessMenu { view, owner, scope: voice.scope.clone(), call, generation: share::with(|ui| ui.control_stamp().0) };
-        let Some((epoch, toggle)) = menu.toggle(self) else { return div().into_any_element() };
+        let menu = AccessMenu { active: self.screen_call(), session: self.share_generation(cx), view, owner, scope: voice.scope.clone(), call, generation: share::with(|ui| ui.control_stamp().0) };
+        let Some((epoch, toggle)) = menu.toggle(self, cx) else { return div().into_any_element() };
         let label = toggle_words(&toggle);
         let rows = access_rows(menu.clone(), theme);
         let access_button = named(widgets::list_button("voice-access-list", access_button, Anchor::TopRight, rows, tip), || "voice-access".to_string());
 
         let pause = self.voice_chip("voice-toggle-button", label, theme.text, cx)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                if menu.toggle(this) == Some((epoch, toggle.clone())) {
+                if this.share_owner(cx) == menu.owner && menu.toggle(this, cx) == Some((epoch, toggle.clone())) {
                     this.voice_command(toggle.clone(), window, cx);
                 }
             }));
@@ -397,7 +379,7 @@ impl ChatView {
             Some(frame) => {
                 let room = (self.foot_width().max(1.0), preview);
                 let size = picture_size(frame, room);
-                let source = crate::picture_cache::source_of_bytes(&image_of(owner, frame, window, cx));
+                let source = gpui_kit::ImageSource::Image(image_of(owner, frame, window, cx));
                 let words = move || div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child(tr!("The picture could not be drawn")).into_any_element();
                 let mut picture = div().relative().flex_none().w(px(size.0)).h(px(size.1)).child(super::pictures::laid_over(source, words));
                 if voice.paused.is_some() {
@@ -443,6 +425,8 @@ fn ring_of(ring: &share::Ring, theme: Theme) -> AnyElement {
 /// A menu can outlive its target. Check the recipient call and scope again on press.
 #[derive(Clone)]
 struct AccessMenu {
+    active: Option<u64>,
+    session: u64,
     owner: String,
     generation: u64,
     view: WeakEntity<ChatView>,
@@ -451,8 +435,10 @@ struct AccessMenu {
 }
 
 impl AccessMenu {
-    fn state(&self, this: &ChatView) -> Option<(u64, share::Voice, Option<share::Command>, Option<share::Command>)> {
-        if !this.local || !share::connected() { return None }
+    fn state(&self, this: &ChatView, cx: &App) -> Option<(u64, share::Voice, Option<share::Command>, Option<share::Command>)> {
+        if !this.local || !share::connected() || self.active != this.screen_call() || self.session != this.share_generation(cx) {
+            return None;
+        }
         share::with(|ui| {
             let (generation, epoch) = ui.control_stamp();
             let voice = ui.voice(&self.owner)?;
@@ -467,8 +453,8 @@ impl AccessMenu {
         })
     }
 
-    fn toggle(&self, this: &ChatView) -> Option<(u64, share::Command)> {
-        let (epoch, voice, _, resume) = self.state(this)?;
+    fn toggle(&self, this: &ChatView, cx: &App) -> Option<(u64, share::Command)> {
+        let (epoch, voice, _, resume) = self.state(this, cx)?;
         let command = recovery::toggle(voice.paused.is_some(), resume, share::Command::Pause, share::Command::Resume);
         Some((epoch, command))
     }
@@ -493,7 +479,7 @@ fn access_row(menu: &AccessMenu, epoch: u64, name: &'static str, words: String, 
     .disabled(!enabled)
     .on_click(move |_, window, cx| {
         menu.view.update(cx, |this, cx| {
-            let Some((now, current, work, _)) = menu.state(this) else { return };
+            let Some((now, current, work, _)) = menu.state(this, cx) else { return };
             if !enabled || this.share_owner(cx) != menu.owner { return }
             // Stopping and withdrawing control remain available throughout this lease.
             if now != epoch && !matches!(command, share::Command::Stop | share::Command::Access(share::Reach::Look)) {
@@ -525,7 +511,7 @@ fn access_rows(view: AccessMenu, theme: Theme) -> impl Fn(PopupMenu, &mut Window
     move |menu, _, cx| {
         let Some(entity) = view.view.upgrade() else { return menu };
         let this = entity.read(cx);
-        let Some((epoch, voice, handoff, _)) = view.state(this) else { return menu };
+        let Some((epoch, voice, handoff, _)) = view.state(this, cx) else { return menu };
         let reach = voice.access;
         let can_work = this.can_hand_over_share(view.call)
             && voice.paused.is_none() && voice.scope.as_ref().is_some_and(|scope| !scope.is_display());
@@ -546,7 +532,7 @@ fn access_rows(view: AccessMenu, theme: Theme) -> impl Fn(PopupMenu, &mut Window
         let snapshot = painted.clone();
         let target = view.clone();
         let toggle = crate::controls::menu_item(move |_, cx| {
-            let action = target.view.upgrade().and_then(|entity| target.toggle(entity.read(cx)));
+            let action = target.view.upgrade().and_then(|entity| target.toggle(entity.read(cx), cx));
             let words = action.as_ref().map(|(_, command)| toggle_words(command));
             snapshot.replace(action);
             let row = div().id("voice-access-pause").w_full().flex().items_center().gap(px(S2))
@@ -556,7 +542,7 @@ fn access_rows(view: AccessMenu, theme: Theme) -> impl Fn(PopupMenu, &mut Window
             let target = view.clone();
             move |_, window, cx| {
                 target.view.update(cx, |this, cx| {
-                    let Some(action) = target.toggle(this) else { return };
+                    let Some(action) = target.toggle(this, cx) else { return };
                     if painted.borrow().as_ref() == Some(&action) && this.share_owner(cx) == target.owner {
                         this.voice_command(action.1, window, cx);
                     }
@@ -571,3 +557,5 @@ fn access_rows(view: AccessMenu, theme: Theme) -> impl Fn(PopupMenu, &mut Window
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod mode_tests;

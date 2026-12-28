@@ -37,6 +37,7 @@
 mod choice;
 mod context;
 mod decide;
+mod directives;
 mod find;
 mod grammar;
 mod progress;

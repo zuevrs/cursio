@@ -52,6 +52,7 @@ fn cut(text: &str, most: usize) -> String {
 
 /// The words of a window: lines stay lines (a tab too), no other control character stays, and a blank text is none.
 fn bounded_text(text: &str) -> Option<String> {
+    let text = graphemes::without_unseen_keeping_joiners(graphemes::head(text, MOST_TEXT * 2));
     let clean: String = text.chars().filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t')).collect();
     let clean = clean.trim();
     (!clean.is_empty()).then(|| cut(clean, MOST_TEXT))
@@ -61,6 +62,15 @@ impl Glimpse {
     /// A window of `app` called `title`, and what it shows when that was read. The names are one line each, the words are bounded.
     pub fn new(app: &str, title: &str, text: Option<&str>) -> Glimpse {
         Glimpse { app: short_line(app, MOST_APP), title: short_line(title, MOST_TITLE), text: text.and_then(bounded_text) }
+    }
+
+    /// On-screen enumeration confirms visibility on a current Space. Keep
+    /// signed point coordinates so a display left of the main one stays left.
+    #[cfg(any(not(windows), test))]
+    pub(crate) fn locate(&mut self, window: &crate::screen::Window, displays: &str) {
+        let position = format!("Current Space, window at {},{} {}x{} points. Displays: {}\n",
+            window.x, window.y, window.width, window.height, displays);
+        self.text = bounded_text(&format!("{position}{}", self.text.as_deref().unwrap_or_default()));
     }
 
     /// What the chip is called: the app and the title (`Notes · Shopping list`), each cut short, or the one of them that there is.
@@ -107,7 +117,7 @@ impl Glimpse {
         if app.is_empty() && title.is_empty() {
             return None;
         }
-        Some(Glimpse { app, title, text })
+        Some(Glimpse::new(&app, &title, text.as_deref()))
     }
 }
 

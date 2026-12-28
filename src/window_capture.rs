@@ -7,6 +7,8 @@
 //!
 //! It is off until a person switches it on (Settings, macOS permissions: `[capture] enabled`); until then the key is not registered with the system at all.
 
+mod observation;
+
 use crate::glimpse::Glimpse;
 use crate::screen::leave::{Build, Kind};
 use crate::screen::{self, Front, Leave, Window};
@@ -107,6 +109,12 @@ pub trait Eyes: Send + Sync {
     fn text(&self, _window: &Window) -> Option<String> {
         None
     }
+    fn enrich(&self, window: &Window, _bytes: &mut Vec<u8>) -> Result<Option<String>, Refusal> {
+        Ok(self.text(window))
+    }
+    fn layout(&self) -> Option<String> {
+        None
+    }
     /// When the program `pid` began, in microseconds since 1970, as the system keeps it: none for a program that is gone or that the system will not say. A number is given to another program when
     /// one ends, so a list of windows notes it beside each program that it shows (`screen::Program`), and the press that chooses a window holds the list to it. It reads one row of the system's
     /// table and waits for nothing.
@@ -140,7 +148,20 @@ impl Eyes for Mac {
     }
 
     fn picture(&self, window: &Window, out: &Path) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        return screen::leave::capture_png(window.id, out);
+        #[cfg(not(target_os = "macos"))]
         screen::picture_of_window(window, out)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn layout(&self) -> Option<String> {
+        observation::layout()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn enrich(&self, window: &Window, bytes: &mut Vec<u8>) -> Result<Option<String>, Refusal> {
+        observation::enrich(window, bytes)
     }
 
     fn refused_a_picture(&self) {
@@ -151,6 +172,7 @@ impl Eyes for Mac {
         screen::access().accessibility
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn text(&self, window: &Window) -> Option<String> {
         screen::words_of_window(window, crate::glimpse::MOST_TEXT)
     }
@@ -374,6 +396,10 @@ pub fn capture_front(eyes: &dyn Eyes, into: &Path, with_text: bool) -> Result<Sh
 /// A picture of `window`, kept in the file `into`: made beside it first, so that `into` is whole or not there (`atomic_file`), and readable by the person alone. The words that the
 /// window shows are asked of Accessibility after the picture, and only when `with_text` is so and macOS has let Cursio read other apps: a picture is never held back for them.
 pub fn take(eyes: &dyn Eyes, window: &Window, into: &Path, with_text: bool) -> Result<Shot, Refusal> {
+    let recording = screen::leave::recording_generation();
+    let began = eyes.began(window.pid);
+    let layout = eyes.layout();
+    observation::current(eyes, window, began)?;
     let Some(folder) = into.parent() else {
         return Err(Refusal::Failed(tr!("the folder of the pictures is not known").to_string()));
     };
@@ -383,33 +409,43 @@ pub fn take(eyes: &dyn Eyes, window: &Window, into: &Path, with_text: bool) -> R
         return Err(Refusal::Failed(tr_f!("{folder} cannot be made: {why}", folder = folder.display(), why = why)));
     }
     // The system writes its own file; it starts with a dot, which the folder's tidying leaves alone, and is gone when it has been read.
-    let made = folder.join(format!(".{name}.shot"));
-    let _ = std::fs::remove_file(&made);
-    let asked = eyes.picture(window, &made).map_err(|why| {
+    let serial = MADE.fetch_add(1, Ordering::Relaxed);
+    let made = observation::Temporary(folder.join(format!(".{name}.{}.{serial}.shot", std::process::id())));
+    let asked = eyes.picture(window, &made.0).map_err(|why| {
         eyes.refused_a_picture();
         explained(eyes, why)
     });
     let read = asked.and_then(|()| {
-        std::fs::read(&made).map_err(|error| Refusal::Failed(tr_f!("the picture cannot be read: {why}", why = crate::io_words::why(&error))))
+        observation::read(&made.0).map_err(|error| Refusal::Failed(tr_f!("the picture cannot be read: {why}", why = crate::io_words::why(&error))))
     });
-    let _ = std::fs::remove_file(&made);
-    let bytes = read?;
+    drop(made);
+    let mut bytes = read?;
     if bytes.is_empty() {
         return Err(Refusal::Failed(tr!("the window made an empty picture").to_string()));
+    }
+    let may = with_text && eyes.may_read();
+    let words = if may { eyes.enrich(window, &mut bytes)? } else { None };
+    observation::current(eyes, window, began)?;
+    if recording != screen::leave::recording_generation() {
+        return Err(Refusal::Unchecked);
+    }
+    if layout != eyes.layout() {
+        return Err(Refusal::NoWindow);
     }
     if let Err(error) = crate::atomic_file::write(into, &bytes, crate::atomic_file::PRIVATE) {
         return Err(Refusal::Failed(tr_f!("{path} cannot be written: {why}", path = into.display(), why = crate::io_words::why(&error))));
     }
     crate::kept_pictures::kept(into, folder);
-    let may = with_text && eyes.may_read();
-    let words = if may { eyes.text(window) } else { None };
-    let about = Glimpse::new(&window.app, &window.title, words.as_deref());
+    let mut about = Glimpse::new(&window.app, &window.title, words.as_deref());
     let text = match (with_text, may, about.text.is_some()) {
         (false, ..) => Text::NotAsked,
         (true, false, _) => Text::NoLeave,
         (true, true, true) => Text::Taken,
         (true, true, false) => Text::Nothing,
     };
+    if let Some(displays) = layout && may {
+        about.locate(window, &displays);
+    }
     Ok(Shot { path: into.to_path_buf(), about, text })
 }
 

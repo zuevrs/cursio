@@ -49,6 +49,7 @@ pub(crate) mod why {
     pub(crate) const NOTHING_TO_STOP: Why = Why::yes("nothing_to_stop", "nothing is lent to this Thread, so there is nothing to stop");
     pub(crate) const PAUSE: Why = Why::yes("pause", "hold window actions without ending the conversation");
     pub(crate) const STOP: Why = Why::yes("stop", "stop, and take the lease back");
+    pub(crate) const DESCRIBE: Why = Why::yes("describe", "describe the current window from a fresh observation");
     pub(crate) const LOOK_FIRST: Why = Why::yes("look_first", "look at the window first: the tree, before anything is pointed at");
     pub(crate) const SHOW_ERROR: Why = Why::yes("show_error", "point at the error: looking only, with no input");
     pub(crate) const TALKING_OVER: Why = Why::yes("talking_over", "the person is speaking over the agent at work: the window is held back until they say to go on");
@@ -136,6 +137,18 @@ pub(crate) fn decide(ctx: &Context, said: &Said) -> Decision {
             None => Decision::Pass(why::NOT_SHARED),
         },
         Some(Intent::Stop) => stop(ctx, said),
+        Some(intent @ (Intent::Inspect | Intent::Describe)) => {
+            let lease = match for_pointing(ctx, said, why::NOT_SHARED) {
+                Ok(lease) => lease,
+                Err(decision) => return decision,
+            };
+            let why = if intent == Intent::Describe {
+                why::DESCRIBE
+            } else {
+                Why::yes("inspect", "inspect the current window without input")
+            };
+            Decision::Ask(Ask::of(why, request(ctx, lease, Op::Preview), said))
+        }
         Some(Intent::ShowError) => show_error(ctx, said),
         Some(Intent::Resume) => resume(ctx, said),
         Some(Intent::DoIt) => do_it(ctx, said),

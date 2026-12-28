@@ -278,6 +278,11 @@ impl Second {
         self.said.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// A forgotten recording permission also invalidates pending captures.
+    fn generation(&self) -> u64 {
+        self.state().generation
+    }
+
     /// The answer that is still good at `now`, none where there is none or it has gone stale. Nothing is begun: this is for the call that does not wait.
     pub fn kept(&self, now: Instant) -> Option<Look> {
         good(&self.state(), now)
@@ -548,4 +553,40 @@ fn run_within(mut command: std::process::Command, within: Duration) -> Option<(S
     child.stdout.take()?.read_to_end(&mut said).ok()?;
     child.stderr.take()?.read_to_end(&mut complained).ok()?;
     Some((String::from_utf8_lossy(&said).into_owned(), String::from_utf8_lossy(&complained).into_owned()))
+}
+
+/// Resolve the exact window again after the AX walk. The general inspector can
+/// choose a nearby sibling, which is unsafe for an attachment.
+#[cfg(target_os = "macos")]
+pub(crate) fn attachment_tree(window: &super::Window) -> Option<Vec<super::AxNode>> {
+    super::tree::mac::read_shared_tree(window, super::MOST_TREE_DEPTH).ok()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn capture_png(id: u32, out: &Path) -> Result<(), String> {
+    use std::process::Stdio;
+    let mut child = crate::os_exec::command("/usr/sbin/screencapture")
+        .args(["-x", "-o", "-t", "png", "-l", &id.to_string()])
+        .arg(out).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .spawn().map_err(|error| crate::io_words::why(&error))?;
+    let until = Instant::now() + SECOND_WITHIN;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(_)) => return Err(format!("the window {id} could not be pictured")),
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+            result => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(result.err().map_or_else(|| "window capture timed out".into(), |error| crate::io_words::why(&error)));
+            }
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use super::tree::AxNode as AttachmentNode;
+
+pub(crate) fn recording_generation() -> u64 {
+    second().generation()
 }

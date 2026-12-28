@@ -15,6 +15,8 @@ pub(super) enum Intent {
     Pause,
     /// Point at the error that is on the window, and nothing else.
     ShowError,
+    Inspect,
+    Describe,
     /// Go on, after being held back.
     Resume,
     /// Do the step that was proposed: it is shown first, and the person's yes is given on the screen, never here.
@@ -222,8 +224,8 @@ pub(super) fn classify(words: &[String]) -> Option<Intent> {
         return Some(Intent::Stop);
     }
     let core = core(words)?;
-    // Allow courtesy inside a complete interruption. Never generalize
-    // activation, replay or resume this way.
+    // Courtesy may occur inside a complete clause. Keep the original
+    // words for the proposal grammar so it cannot acquire new approvals.
     let interruption: Vec<_> = core.iter().copied().filter(|w| !matches!(*w, "please" | "пожалуйста")).collect();
     if ends_share(&interruption) || is_one_of(&interruption, STOP) {
         return Some(Intent::Stop);
@@ -232,6 +234,9 @@ pub(super) fn classify(words: &[String]) -> Option<Intent> {
     // utterance distinguishes a temporary hold from a request to revoke access.
     if is_one_of(&interruption, &["wait a moment", "погоди минутку", "pause", "hang on", "wait a second", "секунду", "погоди ка", "подожди", "погоди", "поставь на паузу", "пауза", "wait", "hold on", "pause control"]) {
         return Some(Intent::Pause);
+    }
+    if let Some(intent) = super::directives::parse(&interruption) {
+        return Some(intent);
     }
     if is_one_of(&core, SHOW_ERROR) {
         return Some(Intent::ShowError);

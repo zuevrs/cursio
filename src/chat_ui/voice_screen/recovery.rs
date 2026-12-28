@@ -1,3 +1,9 @@
+/// A live Thread may preview its independent share without transferring
+/// authority. A call-bound picture belongs only to the same conversation.
+pub(super) fn combined(active: Option<u64>, recipient: Option<u64>) -> bool {
+    active.is_some() && (recipient.is_none() || active == recipient)
+}
+
 /// Only a controller-issued handoff may bring another app forward.
 pub(super) fn toggle<T>(paused: bool, handoff: Option<T>, pause: T, resume: T) -> T {
     if paused { handoff.unwrap_or(resume) } else { pause }
