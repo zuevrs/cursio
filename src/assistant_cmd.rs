@@ -17,6 +17,9 @@ cursio assistant status <task> [--assistant <id> --binding <id>] [--json]
     On either command, give both IDs to require that exact assistant and Thread. They never select a different pane.
     Says where the task stands: `asked`, `waiting`, `running`, `blocked` (a question waits), `uncertain`, `stopped`, `failed`, `complete`, `withdrawn` or `dropped`, with what its Thread asks and, once it
     ended, what it said. It reads the record of the tasks and asks no window.
+cursio assistant active|queued|memory --assistant <id> --binding <id> [--json]
+    Inspect local tasks, queued message counts or memory review and journal counts for this Project.
+    Memory uses the default review interval. Message text, paths and account names stay private.
 ";
 
 /// `cursio assistant ...`.
@@ -39,12 +42,13 @@ pub fn command(rest: &[String]) -> i32 {
     match verb {
         "hand" => hand(&words, target.as_ref()),
         "status" => status(&words, target.as_ref()),
+        "active" | "queued" | "memory" => inspect(verb, &words, target.as_ref()),
         "--help" | "-h" | "help" => {
             print!("{HELP}");
             0
         }
         other => {
-            eprintln!("cursio assistant: {other}? (hand or status)");
+            eprintln!("cursio assistant: {other}? (hand, status, active, queued or memory)");
             2
         }
     }
@@ -323,6 +327,113 @@ fn status(words: &[String], target: Option<&Target>) -> i32 {
         }
     }
 }
+
+// The normal task loader moves damaged files aside. Inspection must leave even
+// a corrupt file in place, and the journal must come from the same read as tidy.
+fn document<T: serde::de::DeserializeOwned>(path: &std::path::Path, limit: u64, empty: fn() -> T) -> Option<T> {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(empty()),
+        Err(_) => return None,
+    };
+    if !file.metadata().ok()?.is_file() { return None }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.is_empty() { return Some(empty()) }
+    if bytes.len() as u64 > limit { return None }
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn journal_counts(log: Option<&serde_json::Value>, owner: &str, project: &str) -> Option<(usize, u64)> {
+    let Some(log) = log else { return Some((0, 0)) };
+    let mut entries = 0;
+    let mut latest = 0;
+    for row in log.as_array()? {
+        if row.get("assistant").and_then(|v| v.as_str()) == Some(owner)
+            && row.get("project").and_then(|v| v.as_str()) == Some(project) {
+            entries += 1;
+            latest = latest.max(row.get("at")?.as_u64()?);
+        }
+    }
+    Some((entries, latest))
+}
+
+fn inspection(verb: &str, target: &Target, people: &crate::assistants::snapshot::Snapshot,
+    data: &std::path::Path) -> Option<serde_json::Value> {
+    use crate::assistant_memory::{book::Book, file, scope::Anchor, tidy::TidyDraft};
+    use crate::assistant_tasks::{book, file as ledger, phase::Phase, recover};
+    use crate::assistants::{agent::Part, opening};
+    use serde_json::json;
+
+    if !opening::readable(people) { return None }
+    let owner = people.get(&target.assistant)?;
+    let binding = owner.bindings.iter().find(|b| b.id == target.binding)?;
+    let who = &binding.who;
+    let project = &binding.project;
+    if binding.part != Part::Talks || !owner.host.is_empty() || !who.host.is_empty() || who.agent != owner.talks.agent
+        || !who.account.is_empty() || !binding.is_active()
+        || !people.sole_holder_of(binding.conversation.as_deref()?).is_some_and(|(one, b)| one.id == owner.id && b.id == binding.id)
+        || people.binding_for_use(&owner.id, &binding.id, who, project).is_err() {
+        return None;
+    }
+    let at = Anchor::check(people, &owner.id, project).ok()?;
+    if verb == "memory" {
+        let doc = document(&file::place_in(data), file::READ_AT_MOST, file::Doc::empty)?;
+        if !(1..=file::VERSION).contains(&doc.version) { return None }
+        let (entries, latest) = journal_counts(doc.other.get("memory_journal"), owner.id.as_str(), project.as_str())?;
+        let memory = Book::from_loaded(file::Loaded { doc, found: file::Found::Read });
+        if memory.has_unread_rows() { return None }
+        let groups = memory.groups(&owner.id).ok()?.unwrap_or_default();
+        let days = crate::assistant_memory::book::review::DEFAULT_DAYS;
+        let draft = TidyDraft::analyze(&memory, at, groups, crate::manager_notes::now(), days);
+        return Some(json!({"tidy_actions": draft.review().count(), "review_days": days,
+            "journal_entries": entries, "last_entry": latest}));
+    }
+    let doc = document(&ledger::place_in(data), ledger::READ_AT_MOST, ledger::Doc::empty)?;
+    if doc.version != ledger::VERSION { return None }
+    let tasks = book::Book::from_loaded(ledger::Loaded { doc, found: ledger::Found::Read });
+    if !tasks.unread().is_empty() { return None }
+    let mut rows = Vec::new();
+    for task in tasks.all() {
+        if task.project != *project || task.account != who.account || task.replaced_by.is_some()
+            || !recover::current_agents(task, owner) || !recover::supervised_by(task, &owner.id, binding)
+            || people.held_for(&owner.id, project, &who.host, task.made).is_err()
+            || !people.clear(&owner.id, &who.host, std::path::Path::new(&task.folder)).is_ok_and(|clear| clear.project == *project) {
+            continue;
+        }
+        if verb == "queued" {
+            if task.queued() {
+                rows.push(json!({"task": task.id.as_str(), "pending": task.carry().ok()?.len()}));
+            }
+        } else if task.phase != Phase::Ended || task.owes_delivery() {
+            rows.push(json!({"task": task.id.as_str(), "state": assistant_hand::standing(task.phase, task.outcome),
+                "round": task.round}));
+        }
+    }
+    Some(json!({"tasks": rows}))
+}
+
+fn inspect(verb: &str, words: &[String], target: Option<&Target>) -> i32 {
+    let Some(target) = target.filter(|_| words.is_empty() || words == ["--json"]) else {
+        eprintln!("cursio assistant {verb} --assistant <id> --binding <id> [--json]");
+        return 2;
+    };
+    let people = crate::assistants::store::Store::here().inspect();
+    let Some(output) = inspection(verb, target, &people, &crate::config::data_dir()) else {
+        eprintln!("cursio assistant {verb}: local records unavailable for this Thread");
+        return EXIT_REFUSED;
+    };
+    if words.is_empty() {
+        println!("{output:#}");
+    } else {
+        println!("{output}");
+    }
+    0
+}
+
+#[cfg(test)]
+#[path = "assistant_cmd_inspection_tests.rs"]
+mod inspection_tests;
 
 #[cfg(test)]
 mod tests {

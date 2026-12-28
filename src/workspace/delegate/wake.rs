@@ -33,6 +33,7 @@ use crate::assistant_triggers::{Fault as WakeFault, history, one_line};
 use std::collections::HashMap;
 
 mod recovery;
+mod sweep;
 
 /// How often the triggers that are on are stepped, in seconds: well inside the gap that still counts as time that the computer was awake (`driver::STEP_GAP`), and no slower than the files are looked at.
 const STEP_EVERY: u64 = crate::assistant_triggers::watch::LOOK_EVERY as u64;
@@ -64,6 +65,7 @@ impl Wheres {
 pub(in crate::workspace) struct Engine {
     stores: Stores,
     triggers: Triggers,
+    sweep_file: Option<PathBuf>,
     /// What the offers that are made here are marked with. Nothing is begun here, so it only stands in their records.
     run: String,
     look: Rc<Look>,
@@ -74,12 +76,18 @@ pub(in crate::workspace) struct Engine {
 impl Engine {
     /// The triggers and the tasks of this person on this computer.
     pub(in crate::workspace) fn here(look: Rc<Look>) -> Engine {
-        Engine::at(Stores::here(People::here()), Triggers::here(), look)
+        Engine::at_file(Stores::here(People::here()), crate::assistant_triggers::file::place(), look)
+    }
+
+    pub(in crate::workspace) fn at_file(stores: Stores, file: PathBuf, look: Rc<Look>) -> Engine {
+        let mut engine = Engine::at(stores, Triggers::at(file.clone()), look);
+        engine.sweep_file = Some(file);
+        engine
     }
 
     /// The same for the files that `stores` and `triggers` name: how a test says where they lie.
     pub(in crate::workspace) fn at(stores: Stores, triggers: Triggers, look: Rc<Look>) -> Engine {
-        Engine { stores, triggers, run: crate::assistant_tasks::id::run_token(), look, kept: Arc::default() }
+        Engine { stores, triggers, sweep_file: None, run: crate::assistant_tasks::id::run_token(), look, kept: Arc::default() }
     }
 
     /// `then` with a `Driver` over the doors of this moment. It is not stepped: what the card asks of it is a press's, and a trigger wakes by the clock only in a step of `Clock`.
@@ -95,6 +103,7 @@ impl Engine {
 pub(in crate::workspace) struct Clock {
     stores: Stores,
     triggers: Triggers,
+    sweep_file: Option<PathBuf>,
     run: String,
     kept: Arc<Mutex<Option<Remembered>>>,
 }
@@ -110,6 +119,7 @@ pub(in crate::workspace) struct Fresh {
     number: u64,
     /// Whether a rule that a person made gave the yes already: the window begins that run itself, and any other waits for the press of its card.
     by_rule: bool,
+    sweep: Option<String>,
 }
 
 impl Clock {
@@ -145,10 +155,19 @@ impl Clock {
         let door = OfferDoor { stores: &self.stores, run: &self.run, wheres, fresh: Mutex::new(Vec::new()) };
         let past = lock(&self.kept).take().unwrap_or_default();
         let driver = Driver::new(&self.triggers, &self.stores.tasks, &door, &Disk, &Unreported, Caps::default()).remembering(past);
+        self.acknowledge_sweeps();
         let step = driver.step(now);
-        let changed = step.settled > 0 || step.missed > 0 || !step.woke.is_empty();
+        // An unchanged active-work sweep advances only its cursor. Keep the
+        // open Thread and its review card untouched on that tick.
+        let changed = step.settled > 0 || step.missed > 0
+            || step.woke.iter().any(|(_, woke)| !matches!(woke, Woke::Quiet(_) | Woke::Duplicate));
         *lock(&self.kept) = Some(driver.into_remembered());
         let fresh = std::mem::take(&mut *lock(&door.fresh));
+        for run in &fresh {
+            if let Some(key) = &run.sweep {
+                self.remember_sweep(run, key);
+            }
+        }
         (fresh, changed)
     }
 
@@ -176,7 +195,8 @@ impl Clock {
             return false;
         }
         let held = approved.is_some_and(|(trigger, approved)| {
-            task.owner == trigger.assistant && task.caller == trigger.source
+            trigger.access == Access::Read && task.access == Access::Read && task.place.is_none()
+                && task.owner == trigger.assistant && task.caller == trigger.source
                 && crate::assistant_availability::current(task.owner.as_str(), task.made)
                 && drifted(task, approved).is_none()
                 && (task.caller.binding.is_none() || super::super::assistant_space::source_is_current(
@@ -194,7 +214,7 @@ impl Clock {
 
 impl Wake for Engine {
     fn clock(&self) -> Option<Clock> {
-        Some(Clock { stores: self.stores.clone(), triggers: self.triggers.clone(), run: self.run.clone(), kept: self.kept.clone() })
+        Some(Clock { stores: self.stores.clone(), triggers: self.triggers.clone(), sweep_file: self.sweep_file.clone(), run: self.run.clone(), kept: self.kept.clone() })
     }
 
     fn shown(&self, who: &AssistantId, now: i64) -> Vec<Wakes> {
@@ -331,6 +351,22 @@ impl Workspace {
             })
     }
 
+    /// Returning to a still-open Thread does not produce another provider
+    /// hello. Refresh sibling receipts and retry a delivered read-only round
+    /// through the same claimed send as a reconnect.
+    pub(in crate::workspace) fn revisit_delegations(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok((owner, caller)) = self.delegate_caller(pane, cx) else { return };
+        if self.delegate_parent_of(&caller, cx) != Some(pane) { return }
+        if self.delegate_restore_later(pane, cx) {
+            self.delegate_watch(window, cx);
+        }
+        let tasks = self.notice_tasks();
+        for task in tasks.all().iter().filter(|task| task.owner == owner && task.caller == caller && task.queued()) {
+            self.wake_worker(task, window, cx);
+        }
+        self.keep_triggers_stepped(window, cx);
+    }
+
     /// One timer per window, while a trigger is enabled or a previous run still needs settlement.
     pub(in crate::workspace) fn keep_triggers_stepped(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let notes = &mut self.assistants.notes;
@@ -338,6 +374,9 @@ impl Workspace {
             return;
         }
         notes.stepping = true;
+        // Settle an overdue check-in immediately on startup. The timer and
+        // this first pass share the in-flight guard and persisted due cursor.
+        self.step_triggers(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(STEP_EVERY)).await;
@@ -534,6 +573,7 @@ impl Door for OfferDoor<'_> {
                         number: shot.run,
                         operation: offer.operation.to_string(),
                         by_rule: offer.by_rule.is_some(),
+                        sweep: sweep::offered(self.stores, trigger, &stand, shot.packet),
                     });
                 }
                 Launched::Waiting { task: offer.operation, why: one_line(&Refused::NotYet.to_string()) }

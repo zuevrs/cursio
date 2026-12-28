@@ -1051,3 +1051,5 @@ fn a_missing_checkout_blocks_the_real_delivery_even_on_a_clean_exit(cx: &mut Tes
     assert_eq!(ended.report.unwrap().kind, ReportKind::Blocker);
     assert_eq!(world.wires.told().len(), 1);
 }
+
+mod discard;

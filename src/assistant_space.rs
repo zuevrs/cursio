@@ -370,6 +370,23 @@ fn context(task: &Operation, names: &std::collections::HashMap<&str, &str>) -> S
     if matches!(task.origin, crate::assistant_tasks::record::Origin::Scheduled { .. }) {
         parts.push(tr!("Automation").to_owned());
     }
+    if let Ok(queue) = task.carry() && !queue.is_empty() {
+        parts.push(format!("{} · {}", tr!("Queued"), queue.len()));
+    }
+    if task.access == crate::assistant_tasks::record::Access::Edit && task.is_settled() && task.place.is_some()
+        && let Some(proof) = crate::assistant_tasks::evidence::saved::Proof::read(task)
+        && proof.files > 0 {
+        let label = if proof.returned(task) {
+            tr!("Applied to Project")
+        } else {
+            match proof.reviewed(task) {
+                Some(false) => tr!("Review declined"),
+                Some(true) => tr!("Review approved"),
+                None => tr!("Worktree"),
+            }
+        };
+        parts.push(label.to_string());
+    }
     let worker = worker_name(task);
     if !worker.is_empty() {
         parts.push(worker);

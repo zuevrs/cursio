@@ -13620,3 +13620,5 @@ Removed text isn’t kept. Enter the original decision below to restore it.	Те
 No recorded changes in this Project.	В этом Проекте пока нет записей об изменениях.
 Check the memory folder for a .salvage file. Recovery may have failed.	Проверьте, есть ли в папке памяти файл .salvage. Возможно, черновик не удалось сохранить.
 The draft was saved in a .salvage file beside your decisions. Review again before applying.	Черновик сохранён в файле .salvage рядом с решениями. Перед применением проверьте его ещё раз.
+Worktree base · {revision}	Исходный коммит рабочего дерева · {revision}
+Decline to discard the proposal. Files stay in the Worktree.	Отклоните предложение, чтобы не применять изменения. Файлы останутся в рабочем дереве.

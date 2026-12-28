@@ -997,3 +997,5 @@ fn a_stop_that_the_window_is_asked_for_cancels_only_the_thread_that_the_task_beg
     assert!(rejected(cx, StopJob { native: "child-2".into(), ..target }), "a replay must match the original Thread");
     assert_eq!(cx.update(|cx| world.ws.read(cx).delegate.stopped.len()), 1, "it was made once");
 }
+
+mod queued_recovery;

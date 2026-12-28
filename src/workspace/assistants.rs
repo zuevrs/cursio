@@ -981,6 +981,7 @@ impl Workspace {
                     } else if let Some(Of { assistant, binding: Some(binding), .. }) = self.tie_of_pane(pane, &self.assistants.store.read(), cx) {
                         self.assistant_visited(&assistant, &binding, cx);
                     }
+                    self.revisit_delegations(pane, window, cx);
                     // A press on the row of an assistant opens its page, not the conversation (`assistant_space.rs`).
                     self.space_show(pane, cx);
                 }

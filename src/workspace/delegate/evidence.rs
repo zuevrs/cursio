@@ -644,6 +644,11 @@ impl Workspace {
                     lines.push(tr!("Current Worktree changes").to_string());
                     lines.extend(paths);
                 }
+                if original_tree && let Some(place) = &task.place
+                    && matches!(place.commit.len(), 40 | 64) && place.commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+                {
+                    lines.push(tr_f!("Worktree base · {revision}", revision = place.commit.as_str()));
+                }
                 if original_tree && let Some(revision) = result.summary.revision.as_deref()
                     && matches!(revision.len(), 40 | 64) && revision.bytes().all(|byte| byte.is_ascii_hexdigit())
                 {
@@ -685,8 +690,10 @@ impl Workspace {
                             lines.push(tr!("Check the original branch, commit and local edits, then refresh. Files stay in the Worktree.").to_string());
                         }
                     }
-                } else if can_review {
+                } else if can_review && proof.reviewed(&task) == Some(false) {
                     lines.push(tr!("Your decision is saved with the task. Files stay in the Worktree.").to_string());
+                } else if can_review {
+                    lines.push(tr!("Decline to discard the proposal. Files stay in the Worktree.").to_string());
                 }
                 Some((lines, can_review, patch, same && !proof.partial && !proof.paths.is_empty()))
             }).await;

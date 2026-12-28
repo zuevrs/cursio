@@ -460,3 +460,5 @@ fn a_rule_that_a_person_made_has_the_run_of_a_change_begin_by_itself_once_and_a_
     assert_eq!(world.wires.begun().len(), 2, "and nothing begins it by itself now");
     assert!(card(cx, &world).is_some(), "it waits for a yes");
 }
+
+mod sweep_recovery;
