@@ -97,12 +97,12 @@ impl Agent {
 /// What a conversation is tied to. It is taken once, at the start, and never moved: when the Thread in front, the agent, the account or the session
 /// of the agent is another one, the conversation pauses and never carries its recording or its words over.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Binding {
+pub struct Binding<A = Agent> {
     /// The Thread (its pane). Only its own number matters here.
     pub thread: u64,
     /// The computer the agent runs on; empty for this one.
     pub host: String,
-    pub agent: Agent,
+    pub agent: A,
     /// The account the agent is signed in with; empty where there is none to tell apart.
     pub account: String,
     /// Changes whenever the agent's session is begun again: a switch of agent, a new login, a restart, a resume from the history.

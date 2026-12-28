@@ -86,7 +86,7 @@ impl ChatView {
     /// showed through its chart and its words. While the strip is up it is the one owner of the place: the row keeps its room, so that the card does not move, and is not drawn, so that nothing of it
     /// shows and no press reaches it. It holds for every stage of the strip, a talk that could not begin included, and the row is back the moment the strip goes.
     pub(super) fn dictation_over_the_row(&self) -> bool {
-        self.dictation.is_some() || self.dictation_is_kept() || self.term_offer_stands()
+        self.attach.audio.is_some() || self.dictation.is_some() || self.dictation_is_kept() || self.term_offer_stands()
     }
 
     /// The strip over the card while dictation is on, or nothing.

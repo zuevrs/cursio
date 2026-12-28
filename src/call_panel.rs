@@ -85,6 +85,7 @@ pub enum CallChoice {
     Hear,
     /// Show where the system lets the microphone that is listened to be chosen.
     SoundSettings,
+    Input { from: crate::speech::providers::Provider, to: crate::speech::providers::Provider },
 }
 
 /// An active call service can be left, but only Settings can opt into it.

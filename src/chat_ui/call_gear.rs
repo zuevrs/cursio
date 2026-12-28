@@ -184,6 +184,8 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
 }
 
 mod ownership;
+mod input;
+use crate::speech::providers::Provider;
 type Owner = std::rc::Rc<Opened>;
 
 struct Opened {
@@ -222,6 +224,9 @@ fn accepts(snapshot: &Snapshot, gear: &Gear, owner: &Owner, event: &CallPanelEve
     if matches!(event, CallPanelEvent::OpenOwnSettings | CallPanelEvent::Choose(CallChoice::RefreshVoices)) {
         return true;
     }
+    if matches!(event, CallPanelEvent::Choose(CallChoice::Input { .. })) {
+        return input::can_switch(snapshot);
+    }
     let allows = |choice: &Choice| choice.enabled && &choice.event == event;
     plan(snapshot, gear).iter().any(|row| match row {
         Row::Choice(choice) => allows(choice),
@@ -251,6 +256,7 @@ fn item_of(owner: &Owner, choice: Choice, view: &WeakEntity<ChatView>, theme: Th
             // The popup can outlive a call or its assistant.
             if let (Some(gear), Some(What::Call { snapshot })) = (this.call_gear.as_ref(), this.call.as_ref().map(|model| &model.what))
                 && accepts(snapshot, gear, &owner, &event)
+                && !matches!(&event, CallPanelEvent::Choose(CallChoice::Input { from, .. }) if this.call_input != Some(*from))
             {
                 this.call_pressed(event, window, cx);
             }
@@ -327,7 +333,15 @@ fn fill(owner: Owner, menu: PopupMenu, rows: Vec<Row>, view: WeakEntity<ChatView
 }
 
 impl ChatView {
-    /// The strip is given what its gear is drawn from, or nothing where there is no conversation that has begun (`Workspace::voice_set_gear`).
+    pub(crate) fn set_call_input(&mut self, provider: Option<Provider>, cx: &mut Context<Self>) {
+        self.call_input = provider;
+        cx.notify();
+    }
+
+    pub(crate) fn input_error(&mut self, words: String, cx: &mut Context<Self>) {
+        self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+    }
+
     pub fn set_call_gear(&mut self, gear: Option<Gear>, cx: &mut Context<Self>) {
         if self.call_gear == gear {
             return;
@@ -375,7 +389,11 @@ impl ChatView {
     pub(super) fn call_gear_open(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(gear), Some(What::Call { snapshot })) = (self.call_gear.as_ref(), self.call.as_ref().map(|model| &model.what)) else { return };
         let owner = Opened::new(snapshot, gear);
-        let rows = plan(snapshot, gear);
+        let mut rows = plan(snapshot, gear);
+        if let Some(current) = self.call_input {
+            let config = config_of_the_thread();
+            rows.insert(2, input::row(current, config.voice.cloud_input.as_ref(), input::can_switch(snapshot)));
+        }
         let high = f32::from(window.viewport_size().height);
         let (corner, at) = if f32::from(at.y) > high / 2.0 {
             (gpui_kit::Anchor::BottomRight, gpui_kit::point(at.x + px(GAP), at.y - px(GAP)))

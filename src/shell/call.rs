@@ -15,10 +15,12 @@ mod carried;
 mod direct;
 mod ears;
 mod gear;
+mod input;
 mod handed;
 mod pressed;
 
 use super::*;
+use crate::speech::providers::{self, Provider};
 use crate::call_panel::{CallChoice, CallPanelEvent, Gear, Model, What};
 use crate::layout::PaneId;
 use crate::session::{Attempt, Outcome};
@@ -36,6 +38,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(500);
 /// What the window keeps for a conversation.
 #[derive(Default)]
 pub(super) struct Talk {
+    input: Option<Provider>,
     turns: Option<Turns>,
     seat: Option<Seat>,
     #[cfg(target_os = "macos")]
@@ -88,6 +91,7 @@ struct ReadFor {
     online: bool,
     /// The recognizer that the person chose.
     recognizer: crate::config::VoiceRecognizer,
+    cloud: Option<crate::config::voice_provider::CloudInput>,
 }
 
 /// The conversation that is on (or about to begin), and what is tied to it.
@@ -212,7 +216,7 @@ impl Shell {
             }
             return;
         }
-        let taken = self.voice.has_the_microphone();
+        let taken = self.voice.has_the_microphone() || crate::speech::listening() != 0;
         let target = call::may_begin(self.config.voice.enabled, taken).and_then(|()| source.read(cx).voice_target(pane, cx));
         let target = match target {
             Ok(target) => target,
@@ -227,15 +231,13 @@ impl Shell {
             }
         };
         let language = self.call_language();
-        let first = !self.call_intro_seen();
+        let first = !self.call_intro_seen() || matches!(providers::input(&self.config.voice), Provider::External(_));
         #[cfg(target_os = "macos")]
         let first = {
             self.talk.direct = direct::Direct::offer(&target);
             first || self.talk.direct.is_some()
         };
-        // A person who chose the recognizer on this computer is told at once, on every system, that it does not hear calls yet: nothing of the system is read, opened or asked for them, since its
-        // recognizer (Apple's servers, or Microsoft's) is not the one they chose.
-        let chosen = crate::voice::turns::chosen_lack(self.config.voice.recognizer);
+        let chosen = self.input_lack();
         // A system that has to be read before anyone can say what it can hear (Windows: the microphone, the languages installed, the setting that keeps the voice on the PC) is read first, in
         // a moment of its own that the strip shows. A Mac answers at once, and is asked in the same breath: what it lacks is said before anything begins (a leave that was refused, a language that is not
         // installed for a person who asked for their voice to stay on this Mac), and a call is never shown ready that could not hear. Its explanation is the first conversation's only.
@@ -312,9 +314,13 @@ impl Shell {
 
     /// What the conversation reads of the system before it begins, where the system has to be read (Windows), or nothing where it is not (a Mac answers at once: `call_here`).
     fn call_reading(&self) -> Option<Reading> {
-        // A person who chose the recognizer on this computer is told that it does not hear calls yet, and the system is not read for them: no recognizer of it and no network takes its place.
-        if crate::voice::turns::chosen_lack(self.config.voice.recognizer).is_some() {
-            return Some(crate::voice::turns::local_reading());
+        let voice = &self.config.voice;
+        let provider = providers::input(voice);
+        if provider != Provider::System {
+            let result = input::ready(provider, voice, &self.call_language());
+            return Some(std::sync::Arc::new(move |language, _, _| {
+                result.clone().map(|place| Ready { place, language: language.to_owned() })
+            }));
         }
         #[cfg(test)]
         if let Some(reading) = &self.talk.reading {
@@ -326,7 +332,7 @@ impl Shell {
     /// What a reading of the system is asked for now, for the conversation that holds seat number `seat`: the language, whether to stay on this PC, the yes to hearing online, and the recognizer
     /// that the person chose.
     fn call_read_for(&self, seat: u64) -> ReadFor {
-        ReadFor { seat, language: self.call_language(), on_device: self.config.voice.on_device, online: self.talk.online_ok, recognizer: self.config.voice.recognizer }
+        ReadFor { seat, language: self.call_language(), on_device: self.config.voice.on_device, online: self.talk.online_ok, recognizer: self.config.voice.recognizer, cloud: self.config.voice.cloud_input.clone() }
     }
 
     /// What a Mac says of the conversation before it begins, and the microphone that it would listen to (`Here`), asked at once and with no moment of reading shown. None where nothing is asked of a Mac:
@@ -386,6 +392,7 @@ impl Shell {
         let begins = match read {
             Ok(ready) => {
                 intro.place = ready.place;
+                if matches!(ready.place, Where::External(_)) { intro.first = true; }
                 intro.language = ready.language;
                 intro.lack = None;
                 intro.again = false;
@@ -430,7 +437,7 @@ impl Shell {
         let before = self.talk.seat.as_ref().and_then(|seat| seat.intro.as_ref()).filter(|intro| intro.place == Where::Nowhere).and_then(|intro| intro.lack.clone());
         let Some(before) = before.filter(|lack| lack.fix != Fix::Consent) else { return };
         // The choice of the recognizer is answered first, as at every beginning: the one on this computer may have been chosen, or let go of, since.
-        if let Some(lack) = crate::voice::turns::chosen_lack(self.config.voice.recognizer) {
+        if let Some(lack) = self.input_lack() {
             self.call_say_lack(lack, cx);
             return;
         }
@@ -503,7 +510,7 @@ impl Shell {
         let Some((workspace, pane)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane)) else { return };
         // However a conversation comes to begin (a system that was read, an explanation that was answered), it never begins over the system's recognizer for a person who chose the one on this
         // computer, which may have been chosen since. Nothing below is made or opened before this.
-        if let Some(lack) = crate::voice::turns::chosen_lack(self.config.voice.recognizer) {
+        if let Some(lack) = self.input_lack() {
             self.call_say_lack(lack, cx);
             return;
         }
@@ -528,6 +535,20 @@ impl Shell {
             None => self.call_devices(),
         };
         let mut turns = turns;
+        let provider = providers::input(&self.config.voice);
+        if let Provider::External(id) = provider
+            && self.talk.seat.as_ref().and_then(|seat| seat.intro.as_ref()).map(|intro| intro.place) != Some(Where::External(id)) {
+            self.call_say_lack(Lack { words: tr!("Voice input changed. Check the provider and try again.").into(),
+                fix: Fix::OwnSettings, own_settings_too: false }, cx);
+            return;
+        }
+        if (provider != Provider::System || self.talk.input.is_some_and(|last| last != provider))
+            && !turns.select_input(provider, config.language.clone(), self.config.voice.cloud_input.as_ref(), self.talk.online_ok) {
+            self.call_say_lack(Lack { words: tr!("Voice input unavailable").into(), fix: Fix::OwnSettings, own_settings_too: false }, cx);
+            return;
+        }
+        self.talk.input = Some(provider);
+        self.publish_input(cx);
         // What was said yes to for hearing online (Windows) is the engine's too, for as long as this window is; a language that needs it is refused, in words, where it was not.
         turns.allow_online(self.talk.online_ok);
         #[cfg(windows)]
@@ -688,7 +709,7 @@ impl Shell {
             return;
         }
         // The recognizer on this computer may have been chosen while the explanation stood: what was read of the system is no longer what the call would hear with, and the person is told as at the first press.
-        if let Some(lack) = crate::voice::turns::chosen_lack(self.config.voice.recognizer) {
+        if let Some(lack) = self.input_lack() {
             self.call_say_lack(lack, cx);
             return;
         }

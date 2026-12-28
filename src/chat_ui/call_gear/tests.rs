@@ -4,7 +4,7 @@
 use super::*;
 use crate::voice::turns::{Agent, Binding, Call, CutIn, End, Pause};
 
-fn snapshot(phase: Phase, mode: Mode) -> Snapshot {
+pub(super) fn snapshot(phase: Phase, mode: Mode) -> Snapshot {
     Snapshot {
         call: Call(1),
         binding: Binding { thread: 1, host: String::new(), agent: Agent::Codex, account: String::new(), generation: 0 },
@@ -30,7 +30,7 @@ fn snapshot(phase: Phase, mode: Mode) -> Snapshot {
     }
 }
 
-fn gear() -> Gear {
+pub(super) fn gear() -> Gear {
     Gear {
         language: "ru-RU".into(),
         languages: vec![("English".into(), "en-US".into()), ("Russian".into(), "ru-RU".into()), ("German".into(), "de-DE".into())],

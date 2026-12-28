@@ -229,3 +229,180 @@ impl ChatView {
         self.call_field.as_ref().map(|field| field.state.clone())
     }
 }
+
+// Raw audio belongs to the Thread draft, independently of the call editor above.
+use crate::speech::{self, providers::{self, Recording}};
+use crate::voice::turns::Binding;
+use crate::vendors::session_actions::Said as Declaration;
+
+pub(super) struct AudioDraft {
+    owner: chat::AudioOwner,
+    binding: Binding<String>,
+    pub(super) state: AudioState,
+}
+
+pub(super) enum AudioState {
+    Capturing {
+        ear: Box<dyn speech::Ear>,
+        stopping: bool,
+        send: Option<(String, Vec<Attached>)>,
+    },
+    Review(Recording<String>),
+}
+
+impl AudioDraft {
+    fn accepts(&self, binding: &Binding<String>, session: &str, said: &Declaration) -> bool {
+        self.binding == *binding && self.owner.accepts(Some(session), said)
+    }
+
+    fn remove(&mut self) {
+        if let AudioState::Capturing { ear, .. } = &self.state { ear.cancel() }
+    }
+}
+
+impl ChatView {
+    fn audio_target<'a>(&self, cx: &'a App) -> Option<(Binding<String>, String, &'a Declaration)> {
+        let terminal = self.terminal.read(cx);
+        let log = terminal.chat()?;
+        let said = log.declared.as_ref()?;
+        if self.call.is_some() || !log.ready || log.over || log.login || log.asleep || log.awaiting_declaration
+            || !said.spoke || !said.audio || said.route != crate::vendors::session_actions::Route::Acp { return None }
+        if let Some(key) = crate::vendors::by_name(&log.who).map(|id| id.spec().key)
+            && !said.agent.is_empty() && key != said.agent { return None }
+        let session = log.session.as_ref().filter(|s| !s.is_empty())?;
+        let binding = Binding {
+            thread: self.terminal.entity_id().as_u64(), host: self.draft_machine(cx), agent: log.who.clone(),
+            account: said.account.clone(), generation: crate::voice::call::generation_of(terminal.restarts(), Some(session)),
+        };
+        Some((binding, session.clone(), said))
+    }
+
+    pub(super) fn can_record_audio(&self, cx: &App) -> bool {
+        self.edit_session.is_none() && self.audio_target(cx).is_some()
+    }
+
+    pub(super) fn remove_audio(&mut self, cx: &mut Context<Self>) {
+        if let Some(mut draft) = self.attach.audio.take() {
+            draft.remove();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn audio_current(&self, cx: &App) -> bool {
+        self.attach.audio.as_ref().is_some_and(|draft| self.audio_target(cx)
+            .is_some_and(|(binding, session, said)| draft.accepts(&binding, &session, said)))
+    }
+
+    pub(super) fn stop_audio(&mut self, send_now: bool, cx: &mut Context<Self>) -> bool {
+        let Some(AudioDraft { state: AudioState::Capturing { ear, stopping, send }, .. }) = &mut self.attach.audio else { return false };
+        if !*stopping {
+            if ear.lost().is_some() {
+                self.audio_failed(cx);
+                return true;
+            }
+            *stopping = true;
+            ear.stop();
+        }
+        if send_now { *send = Some((self.composer.read(cx).value().to_string(), self.files.clone())) }
+        cx.notify();
+        true
+    }
+
+    fn audio_failed(&mut self, cx: &mut Context<Self>) {
+        self.remove_audio(cx);
+        self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Voice input unavailable"), cx));
+    }
+
+    pub(super) fn composer_mic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.stop_audio(false, cx) || self.attach.audio.is_some() { return }
+        let config = config_of_the_thread().voice;
+        let Some((binding, session, said)) = self.audio_target(cx).filter(|_| config.raw_audio && self.edit_session.is_none()) else {
+            crate::summon::send(crate::summon::Command::Dictate);
+            return;
+        };
+        if speech::listening() != 0 || self.dictation.is_some() { return }
+        let owner = chat::AudioOwner {
+            upload: (std::process::id(), crate::voice::turns::Call::next().0),
+            session, run: said.run, agent: said.agent.clone(), account: said.account.clone(),
+        };
+        if !cfg!(feature = "offscreen") && speech::standing().microphone == speech::Grant::NotAsked {
+            use futures::StreamExt as _;
+            let (sink, mut answer) = futures::channel::mpsc::unbounded();
+            speech::ask_microphone(sink);
+            cx.spawn_in(window, async move |this, cx| {
+                let allowed = matches!(answer.next().await, Some(speech::Heard::Access(Ok(()))));
+                this.update_in(cx, |this, window, cx| {
+                    if this.attach.audio.is_some() || !this.audio_target(cx).is_some_and(|(current, session, said)|
+                        current == binding && owner.accepts(Some(&session), said)) { return }
+                    if allowed && window.is_window_active() && config_of_the_thread().voice.raw_audio && speech::standing().microphone == speech::Grant::Given {
+                        this.composer_mic(window, cx);
+                    } else { this.audio_failed(cx); }
+                }).ok();
+            }).detach();
+            return;
+        }
+        let (sink, mut events) = futures::channel::mpsc::unbounded();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let ear = match providers::record(&config, &binding, said, false, sink, tx) {
+            Ok(Some(ear)) => ear,
+            Ok(None) => return crate::summon::send(crate::summon::Command::Dictate),
+            Err(_) => return self.audio_failed(cx),
+        };
+        let id = owner.upload;
+        self.attach.audio = Some(AudioDraft { binding, owner, state: AudioState::Capturing { ear, stopping: false, send: None } });
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(80)).await;
+                let more = this.update_in(cx, |this, window, cx| {
+                    if !this.attach.audio.as_ref().is_some_and(|draft| draft.owner.upload == id) { return false }
+                    if !window.is_window_active() {
+                        this.remove_audio(cx);
+                        return false;
+                    }
+                    let mut failed = !this.audio_current(cx);
+                    while let Ok(event) = events.try_recv() { failed |= matches!(event, speech::Heard::Failed(_)); }
+                    let Some(AudioDraft { state: AudioState::Capturing { ear, stopping, send }, .. }) = &mut this.attach.audio else { return false };
+                    if failed || (!*stopping && ear.lost().is_some()) {
+                        this.audio_failed(cx);
+                        return false;
+                    }
+                    match rx.try_recv() {
+                        Ok(recording) => {
+                            let submit = send.take().is_some_and(|(text, files)| files == this.files && text == this.composer.read(cx).value().as_ref());
+                            if let Some(draft) = &mut this.attach.audio { draft.state = AudioState::Review(recording); }
+                            cx.notify();
+                            if submit { this.send(window, cx); }
+                            false
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => true,
+                        Err(_) => { this.audio_failed(cx); false }
+                    }
+                });
+                if !matches!(more, Ok(true)) { break }
+            }
+        }).detach();
+    }
+
+    pub(super) fn audio_input(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) -> Option<chat::Input> {
+        let draft = self.attach.audio.as_ref()?;
+        let AudioState::Review(recording) = &draft.state else { return None };
+        let (binding, session, said) = self.audio_target(cx)?;
+        if !draft.accepts(&binding, &session, said) { return None }
+        let block = recording.submit(&config_of_the_thread().voice, &binding, said, false, 0)?;
+        let data = block.get("data")?.as_str()?;
+        let owner = draft.owner.clone();
+        let input = chat::Input::SayAudio { owner: owner.clone(), text, files, length: data.len() };
+        if chat::too_long_to_say(&input) { return None }
+        for (index, part) in data.as_bytes().chunks(chat::AUDIO_PART).enumerate() {
+            let input = chat::Input::AudioPart {
+                owner: owner.clone(), offset: index * chat::AUDIO_PART, data: std::str::from_utf8(part).ok()?.to_owned(),
+            };
+            if !self.tell(&input, cx) { return None }
+        }
+        Some(input)
+    }
+}
+
+#[cfg(test)]
+mod recording_tests;

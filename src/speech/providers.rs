@@ -11,7 +11,7 @@ pub(crate) mod packs;
 mod tests;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub(crate) enum Provider {
+pub enum Provider {
     System, Parakeet, Piper, Live(&'static str), External(Cloud),
 }
 
@@ -90,13 +90,22 @@ pub(crate) fn attachment(config: &VoiceConfig, audio_capable: bool, subscription
 
 /// The composer owns the recording until explicit submission. Recheck the
 /// live Thread identity and capability, including after an agent switch.
-pub(crate) struct Recording {
-    target: crate::voice::turns::Binding,
+pub(crate) struct Recording<A = crate::voice::turns::Agent> {
+    target: crate::voice::turns::Binding<A>,
     wav: Vec<u8>,
 }
 
-impl Recording {
-    pub(crate) fn submit(self, config: &VoiceConfig, target: &crate::voice::turns::Binding,
+impl<A: Eq> Recording<A> {
+    pub(crate) fn seconds(&self) -> usize {
+        self.wav.len().saturating_sub(44).div_ceil(2 * audio::RATE as usize)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture(target: crate::voice::turns::Binding<A>, samples: &[i16]) -> Self {
+        Self { target, wav: audio::wav::encode(samples) }
+    }
+
+    pub(crate) fn submit(&self, config: &VoiceConfig, target: &crate::voice::turns::Binding<A>,
         agent: &crate::vendors::session_actions::Said, subscription: bool, existing: usize) -> Option<serde_json::Value> {
         if self.target != *target { return None }
         attachment(config, agent.audio, subscription, existing, &self.wav)
@@ -105,9 +114,9 @@ impl Recording {
 
 /// None leaves the caller on dictation. Once recording begins it can never
 /// fall back to a transcriber, even if the destination disappears.
-pub(crate) fn record(config: &VoiceConfig, target: &crate::voice::turns::Binding,
+pub(crate) fn record<A: Clone + Send + 'static>(config: &VoiceConfig, target: &crate::voice::turns::Binding<A>,
     agent: &crate::vendors::session_actions::Said, subscription: bool, sink: Sink,
-    draft: std::sync::mpsc::SyncSender<Recording>) -> Result<Option<Box<dyn Ear>>, String> {
+    draft: std::sync::mpsc::SyncSender<Recording<A>>) -> Result<Option<Box<dyn Ear>>, String> {
     if !config.raw_audio || !agent.audio || subscription { return Ok(None) }
     if cfg!(feature = "offscreen") || super::standing().microphone != Grant::Given {
         return Err(super::INTERRUPTED.into())
@@ -124,4 +133,27 @@ pub(crate) fn record(config: &VoiceConfig, target: &crate::voice::turns::Binding
         None
     })?;
     Ok(Some(super::Counted::on(&super::OPEN, Box::new(capture))))
+}
+
+impl Provider {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::System => tr!("System"),
+            Self::Parakeet => tr!("Parakeet"),
+            Self::Piper => tr!("Piper (local)"),
+            Self::Live(id) => id,
+            Self::External(Cloud::OpenAI) => tr!("OpenAI"),
+            Self::External(Cloud::OpenRouter) => tr!("OpenRouter"),
+            Self::External(Cloud::ElevenLabs) => tr!("ElevenLabs"),
+            Self::External(Cloud::Grok) => tr!("Grok"),
+        }
+    }
+
+    pub(crate) fn selectable_input(self, cloud: Option<&CloudInput>) -> bool {
+        match self {
+            Self::System | Self::Parakeet => true,
+            Self::External(id) => cloud.is_some_and(|config| config.provider == id),
+            Self::Live(_) | Self::Piper => false,
+        }
+    }
 }

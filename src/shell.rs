@@ -2454,6 +2454,9 @@ impl Shell {
             {
                 self.revoke_speech_service(window, cx);
             }
+            if old.voice.cloud_input != new.voice.cloud_input || old.voice.recognizer != new.voice.recognizer {
+                self.revoke_cloud_input();
+            }
             let recording = self.voice.has_the_microphone();
             self.voice.reconfigure(new.voice.clone());
             if recording && !self.voice.has_the_microphone() {

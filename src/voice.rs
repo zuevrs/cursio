@@ -146,7 +146,9 @@ impl Voice {
     /// way of keeping the key, which waits until the talk that is going on is
     /// over.
     pub fn reconfigure(&mut self, config: VoiceConfig) {
-        if !config.enabled && self.dictation.busy() {
+        let cloud_changed = matches!(providers::input(&self.config), Provider::External(_))
+            && (self.config.cloud_input != config.cloud_input || self.config.recognizer != config.recognizer);
+        if (!config.enabled || cloud_changed) && self.dictation.busy() {
             self.cancel(Instant::now());
         }
         if config.enabled && providers::input(&config) == Provider::Parakeet

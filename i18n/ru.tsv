@@ -13623,3 +13623,16 @@ Check the memory folder for a .salvage file. Recovery may have failed.	Пров�
 The draft was saved in a .salvage file beside your decisions. Review again before applying.	Черновик сохранён в файле .salvage рядом с решениями. Перед применением проверьте его ещё раз.
 Worktree base · {revision}	Исходный коммит рабочего дерева · {revision}
 Decline to discard the proposal. Files stay in the Worktree.	Отклоните предложение, чтобы не применять изменения. Файлы останутся в рабочем дереве.
+Voice recording	Голосовая запись
+Recording was not sent. Record again when the Thread is ready.	Запись не отправлена. Запишите ещё раз, когда Тред будет готов.
+Voice input changed. Check the provider and try again.	Голосовой ввод изменился. Проверьте провайдера и повторите попытку.
+Parakeet transcribes your voice on this computer.	Parakeet распознаёт речь на этом компьютере.
+Call audio goes to {provider} for transcription.	Звук звонка отправляется в {provider} для распознавания речи.
+Send audio to {provider}	Отправлять звук в {provider}
+Transcribe with {provider}	Распознавание речи · {provider}
+Parakeet	Parakeet
+OpenAI	OpenAI
+OpenRouter	OpenRouter
+ElevenLabs	ElevenLabs
+Grok	Grok
+Record audio	Записать звук

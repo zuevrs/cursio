@@ -65,6 +65,7 @@ struct Voiced {
 
 pub struct Turns {
     mic: Box<dyn Microphone>,
+    revoked: bool,
     pub(super) input: super::route::Selection,
     speaker: Box<dyn Speaker>,
     routes: Box<dyn Routes>,
@@ -87,7 +88,7 @@ pub struct Turns {
 
 impl Turns {
     pub fn new(mic: Box<dyn Microphone>, speaker: Box<dyn Speaker>) -> Turns {
-        Turns { mic, input: Default::default(), speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, voiced: None, pace: Pace::default(), #[cfg(target_os = "macos")] playing: None, spoke: None }
+        Turns { mic, revoked: false, input: Default::default(), speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, voiced: None, pace: Pace::default(), #[cfg(target_os = "macos")] playing: None, spoke: None }
     }
 
     /// A conversation by the system's own microphone and recognizer, and, where the build has one, its voice.
@@ -95,6 +96,23 @@ impl Turns {
         let mut turns = Turns::new(super::mic::system(), super::speak::system()).with_routes(Box::new(SystemRoutes));
         turns.input = super::route::Selection::system();
         turns
+    }
+
+    /// Change the microphone without replacing the call, speaker, unsent message or route monitor.
+    pub(crate) fn select_input(&mut self, provider: crate::speech::providers::Provider, language: String,
+        cloud: Option<&crate::config::voice_provider::CloudInput>, online: bool) -> bool {
+        use crate::speech::providers::Provider;
+        if self.mic.busy() || !provider.selectable_input(cloud) { return false }
+        self.mic = match provider {
+            Provider::System => super::mic::system(),
+            Provider::Parakeet => Box::new(super::mic::SenseMic::selected(language, None)),
+            Provider::External(_) => Box::new(super::mic::SenseMic::selected(language, cloud.cloned())),
+            _ => return false,
+        };
+        self.revoked = false;
+        self.mic.allow_online(online);
+        self.input.select();
+        true
     }
 
     /// The conversation is told where the voice goes by `routes`. Without it the route is not known, which is no claim either way (`Route::Unknown`).
@@ -307,6 +325,7 @@ impl Turns {
 
     /// The language that the conversation listens in and says its replies by, from the next talk and the next reply on: a talk that is open is not changed under the person.
     pub fn set_language(&mut self, language: String) {
+        self.mic.language_changed(&language);
         self.language = language;
     }
 
@@ -358,6 +377,12 @@ impl Turns {
     /// Ordinary dictation has the microphone, or has let go of it.
     pub fn mic_taken(&mut self, taken: bool, now: Instant) -> Option<Submission> {
         self.run([Input::MicTaken(taken)], now)
+    }
+
+    /// After the cloud configuration is revoked, even Resume must wait for an explicit input choice.
+    pub(crate) fn revoke_input(&mut self, now: Instant) {
+        self.revoked = true;
+        self.mic_lost(tr!("Voice input changed. Check the provider and try again.").into(), now);
     }
 
     /// The microphone was taken away from an open capture or a watch (a device was unplugged, the input changed).
@@ -506,6 +531,9 @@ impl Turns {
 
     /// Opens the microphone for capture `id`, as the system lets it, and says what follows from it where it does not open: the system's question, or why it cannot be.
     fn begin_capture(&mut self, id: CaptureId) -> Option<Input> {
+        if self.revoked {
+            return Some(Input::MicLost { capture: id, why: tr!("Voice input changed. Check the provider and try again.").into() });
+        }
         match self.mic.access() {
             Access::Ready => {
                 if !self.input.check() {

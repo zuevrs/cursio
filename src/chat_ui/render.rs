@@ -35,7 +35,7 @@ pub(super) fn steps_the_find(keys: &Keystroke) -> Option<bool> {
 }
 
 /// Whether dictation is on in the settings, and its key in the words of a tip (`dictation_settings`).
-type Dictation = (bool, Option<String>);
+type Dictation = (bool, Option<String>, bool);
 
 /// What the settings say of dictation: whether it is on, and its key in the words a tip says keys in (`⌃⌥V`; `Ctrl+Alt+V` on a PC; none where it is off or the key is no key that the
 /// window can read). The settings are read from the file at most once in `DICTATION_KEEP`, never at each frame (the button and its tip are made at every draw of the Thread).
@@ -45,7 +45,7 @@ fn dictation_settings() -> Dictation {
     }
     #[cfg(test)]
     if DICTATION_OFF_IN_TEST.with(|off| off.get()) {
-        return (false, None);
+        return (false, None, false);
     }
     KEPT.with(|kept| {
         let mut kept = kept.borrow_mut();
@@ -55,7 +55,7 @@ fn dictation_settings() -> Dictation {
             return said.clone();
         }
         let config = config_of_the_thread();
-        let said = (config.voice.enabled, config.voice.enabled.then(|| crate::hotkey::parse(&config.voice.key).ok().map(|key| key.describe())).flatten());
+        let said = (config.voice.enabled, config.voice.enabled.then(|| crate::hotkey::parse(&config.voice.key).ok().map(|key| key.describe())).flatten(), config.voice.raw_audio);
         *kept = Some((Instant::now(), said.clone()));
         said
     })
@@ -369,11 +369,18 @@ impl ChatView {
         self.omp_sheet.is_some() || self.picker_sheet.is_some() || self.table_big.is_some() || self.report.is_some() || self.subs.open.is_some() || self.link_ask.is_some()
     }
 
+    pub(super) fn composer_mic_label(&self, cx: &App) -> &'static str {
+        if self.attach.audio.is_some() { tr!("Stop recording") }
+        else if dictation_settings().2 && self.can_record_audio(cx) { tr!("Record audio") }
+        else { tr!("Dictate") }
+    }
+
     /// The frame of the Thread. `Render::render` (`undrawable.rs`) asks for it inside the guard that catches a panic of the drawing: a Thread that cannot be
     /// drawn is a card with Reload, and the window goes on (`build156_when_things_go_away`, D4).
     pub(super) fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The frame of a Thread begins here for the record of the slow ones, whatever else the window draws before it (a view that only a scroll made dirty is drawn without its parents).
         super::slow_frames::began();
+        if self.attach.audio.is_some() && !self.audio_current(cx) { self.remove_audio(cx); }
         // The detector of a flash reads the numbers of the list of the Thread that drew last (scripts and tests only).
         #[cfg(feature = "offscreen")]
         super::flash_frames::this_list(&self.list);
@@ -851,7 +858,7 @@ impl ChatView {
                 .read(cx)
                 .chat()
                 .is_some_and(|log| log.items.queued_users() > 0);
-        let written = !self.empty || !self.files.is_empty() || has_waiting_queue;
+        let written = self.attach.audio.is_some() || !self.empty || !self.files.is_empty() || has_waiting_queue;
         // A message that was sent and has not come into the Thread yet (`Latest::in_flight`) is still being sent: the field is empty and no turn is at work in those frames, and the button was the
         // microphone for them, a blink of the round button at every message (the arrow, the microphone, the Stop). It stays the arrow until the turn takes it over.
         let in_flight = terminal.read(cx).chat().is_some_and(|log| self.rest.latest.in_flight(log.items.len()));
@@ -888,24 +895,26 @@ impl ChatView {
         // with the microphone in the colour of the ground and no arrow, and the bare microphone beside it is not drawn (the model's chip, and what is before it, move right by its room). With words
         // written the arrow Send comes back and the bare microphone stands beside it, as it always did; where dictation is off, or the Thread cannot take words, the muted arrow stays.
         // What the settings say is asked once for the frame: the microphone's places below all go by the one answer.
-        let enabled = dictation_is_on();
+        let raw = dictation_settings().2 && self.can_record_audio(cx);
+        let enabled = dictation_is_on() || raw;
+        let mic_tip = self.composer_mic_label(cx);
         let dictation = enabled && !self.call_is_on();
         let mic_here = usable && !sending && !as_stop && dictation;
         // While a turn runs with nothing written, the Stop stands in the same place and the bare microphone stays away too, so that the model's chip does not move when a turn begins or ends.
         let stop_in_place = as_stop && dictation;
         // Dictation is the window's: a tap on the button listens, and the words are typed where the keyboard is.
         let bare = self.voice_guard("chat-voice", window, cx);
-        let voice = (usable && !self.call_is_on() && !mic_here && !stop_in_place).then(|| {
+        let voice = (usable && self.attach.audio.is_none() && !self.call_is_on() && !mic_here && !stop_in_place).then(|| {
             named(
                 round_button("chat-voice-bare", assets::MIC, Theme { text_dim: signs.1, ..theme }, slots::HEIGHT)
                     .stop("chat-voice")
                     // The key of dictation is in its tip, as the settings give it (`dictation_key_words`), asked when the tip is shown and not at each frame.
-                    .tooltip(move |window, cx| widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme)(window, cx))
+                    .tooltip(move |window, cx| widgets::tip(mic_tip, None, dictation_key_words(), theme)(window, cx))
                     .child(bare.measure)
                     .on_mouse_down(MouseButton::Left, bare.down)
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         if !this.call_is_on() && (bare.accept)(this, event, window, cx) {
-                            crate::summon::send(crate::summon::Command::Dictate);
+                            this.composer_mic(window, cx);
                         }
                     })),
                 || "chat-voice".to_string(),
@@ -1004,14 +1013,14 @@ impl ChatView {
                     .child(circle);
                 let button = if mic_here {
                     // A press listens, as the bare microphone's does; the words are typed where the keyboard is. The button is the one stop of the Tab key that Send is.
-                    let button = button.role(gpui_kit::Role::Button).aria_label(tr!("Dictate"));
+                    let button = button.role(gpui_kit::Role::Button).aria_label(mic_tip);
                     disc_stop(button, &self.stop_handle(action_stop, cx), id, &theme, ring)
-                        .tooltip(move |window, cx| widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme)(window, cx))
+                        .tooltip(move |window, cx| widgets::tip(mic_tip, None, dictation_key_words(), theme)(window, cx))
                         .child(disc.measure)
                         .on_mouse_down(MouseButton::Left, disc.down)
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                             if !this.call_is_on() && (disc.accept)(this, event, window, cx) {
-                                crate::summon::send(crate::summon::Command::Dictate);
+                                this.composer_mic(window, cx);
                             }
                         }))
                 } else {
@@ -1538,7 +1547,7 @@ impl ChatView {
         // The listening strip while dictation is on (`dictation_bar.rs`): the chart of the microphone, the words so far and the buttons that end the talk, over the card.
         // The words of a talk that could not go where it began stand in its place when the talk is over (`dictation_kept.rs`).
         // A correction that the person made by hand to words that were dictated, offered, takes the place when nothing else of the dictation stands (`dictation_terms.rs`).
-        let hearing = self.dictation_strip().or_else(|| self.dictation_kept_strip(cx)).or_else(|| self.term_offer_strip(cx)).map(clear);
+        let hearing = self.audio_chip(cx).or_else(|| self.dictation_strip()).or_else(|| self.dictation_kept_strip(cx)).or_else(|| self.term_offer_strip(cx)).map(clear);
         // The strip of a spoken conversation with this Thread's agent (`call_strip.rs`): whom it is with, the stage it is at, the words, and the few things to do. It stands where the listening strip does.
         // The field of the message that the conversation puts together follows what the conversation holds, before the strip is made (`call_field.rs`).
         self.call_field_follow(window, cx);
@@ -1862,6 +1871,11 @@ impl ChatView {
                         return;
                     }
                     // Words of a dictation that were kept over the field: Escape lets them go, and stops there: it is not the stop of the agent.
+                    if keys.key == "escape" && plain && !this.composing.get() && this.attach.audio.is_some() {
+                        this.remove_audio(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     if keys.key == "escape" && plain && this.dismiss_kept_by_key(cx) {
                         cx.stop_propagation();
                         return;

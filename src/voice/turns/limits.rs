@@ -48,6 +48,8 @@ pub enum Place {
     Microsoft,
     /// What this PC can do is being read, which takes a moment (Windows): nothing is said of where the voice goes until it is.
     Checking,
+    Parakeet,
+    External(crate::config::voice_provider::Cloud),
 }
 
 /// What stands between a person and a conversation on this system, in words that say exactly what is missing and what to do, and what the strip can do about it.
@@ -148,12 +150,14 @@ pub fn local_lack() -> Lack {
 
 /// The reading of a person who chose the recognizer on this computer: `local_lack`, whatever was asked or allowed, and nothing of the system is read for it (its recognizers, its online dictation and
 /// the permission of its microphone are for a person who did not choose otherwise).
+#[cfg(test)]
 pub fn local_reading() -> Reading {
     Arc::new(|_, _, _| Err(local_lack()))
 }
 
 /// What stands between a call and the person who chose `recognizer`: the lack of `local_lack` for the one on this computer, which hears no call yet, and nothing for the system's, whose own limits are
 /// read where it is used. A conversation asks this before it reads, opens or listens to anything, on every system, so that a choice that was made is never answered by the other recognizer.
+#[cfg(test)]
 pub fn chosen_lack(recognizer: crate::config::VoiceRecognizer) -> Option<Lack> {
     (recognizer == crate::config::VoiceRecognizer::Local).then(local_lack)
 }

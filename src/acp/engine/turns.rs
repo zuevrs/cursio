@@ -154,12 +154,18 @@ impl Engine {
             return;
         };
         if !self.running_profile_intact() {
+            if prompt.audio.is_some() {
+                return self.audio_refused(prompt.text, prompt.files, out);
+            }
             self.queue.push_front(prompt);
             self.profile_blocked(out);
             return;
         }
         // Past the limit on how many Threads work at once the turn does not begin: it waits for room, first in the queue (`room.rs`).
         if let Err(full) = self.takes_a_place() {
+            if prompt.audio.is_some() {
+                return self.audio_refused(prompt.text, prompt.files, out);
+            }
             return self.hold_for_room(prompt, announce, full, out);
         }
         self.room_over(out);
@@ -181,7 +187,10 @@ impl Engine {
         // What is sent is kept as it is, for a turn that fails in a way that may pass to be sent again as it was (`retry`).
         self.again.begin(&prompt);
         if announce {
-            self.window(out, chat::Event::User { text: prompt.text.clone(), queued: false, files: prompt.files.clone() });
+            let text = if prompt.audio.is_some() {
+                format!("{}\n{}", prompt.text, tr!("Voice recording")).trim_start_matches('\n').to_owned()
+            } else { prompt.text.clone() };
+            self.window(out, chat::Event::User { text, queued: false, files: prompt.files.clone() });
         }
         self.instructions_look(out);
         self.window(out, chat::Event::Started);
@@ -1528,7 +1537,11 @@ impl Engine {
         if message.parts.len() >= 2 && !message.edited() {
             return self.prompt_of_parts(message);
         }
-        Value::Array(self.blocks_of(message, 0).0)
+        let mut blocks = self.blocks_of(message, 0).0;
+        if let Some(data) = &message.audio {
+            blocks.push(serde_json::json!({"type": "audio", "mimeType": "audio/wav", "data": data}));
+        }
+        Value::Array(blocks)
     }
 
     /// The blocks of one message (`prompt_of`), and how many of its files went as blocks of their own. `before` is how many files went ahead of it in the same request (the messages of a combination that

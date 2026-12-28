@@ -332,6 +332,8 @@ fn intro_words(model: &Model, place: Where, input: Option<&str>, language: &str,
     }
     let mut lines = vec![tr_f!("What you say becomes an ordinary message to {agent}, and its last reply is read aloud.", agent = agent)];
     lines.push(match place {
+        Where::Parakeet => tr!("Parakeet transcribes your voice on this computer.").to_string(),
+        Where::External(id) => tr_f!("Call audio goes to {provider} for transcription.", provider = crate::speech::providers::Provider::External(id).label()),
         Where::AppleServers => tr!("Your voice is recognized by Apple, as macOS dictation does for this language.").to_string(),
         Where::OnThisMac | Where::Nowhere | Where::Checking => tr!("Your voice is recognized on this Mac and does not leave it.").to_string(),
         // The two places that only Windows makes (`Place::OnThisPc`, `Place::Microsoft`) stand where the build has them.
@@ -386,6 +388,8 @@ fn draft_words() -> &'static str {
 fn where_words(place: Where) -> Option<&'static str> {
     match place {
         Where::OnThisMac => Some(tr!("On this Mac")),
+        Where::Parakeet => Some(crate::speech::providers::Provider::Parakeet.label()),
+        Where::External(id) => Some(crate::speech::providers::Provider::External(id).label()),
         Where::AppleServers => Some(tr!("Apple servers")),
         // The two places that only Windows makes (`Place::OnThisPc`, `Place::Microsoft`) stand where the build has them.
         #[cfg(any(windows, test))]

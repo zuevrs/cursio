@@ -281,6 +281,8 @@ pub(super) struct Direct {
     thread_tasks: bool,
     local_intro: Option<Intro>,
     pub(super) scoped: bool,
+    /// Only a call started for an approved window can restore a window command route.
+    window_call: bool,
     offer: Option<share::Command>,
     control: Option<WindowCall>,
     owner: Binding,
@@ -307,14 +309,14 @@ impl Direct {
         let b = &target.binding;
         if b.agent != Agent::Codex || !b.host.is_empty() || !b.account.is_empty()
             || crate::flavour::scripted()
-            || !crate::codex_bridge::subscription::available() {
+            || !crate::speech::providers::bridge_installed("codex-v3") {
             return None;
         }
         Some(Self::new(b.clone()))
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { preset: Default::default(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), thread: None, thread_tasks: false, local_intro: None, scoped: false, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { preset: Default::default(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), thread: None, thread_tasks: false, local_intro: None, scoped: false, window_call: false, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
     pub(super) fn restore_local(self, seat: &mut Seat) {
@@ -497,6 +499,7 @@ impl Shell {
             self.window_lost(now, cx);
             return;
         };
+        direct.window_call = true;
         direct.thread = Some(thread.clone());
         direct.checking = None;
         direct.context = None;
@@ -600,7 +603,7 @@ impl Shell {
             direct.control = None;
             direct.tasks.clear(seat, cx);
         }
-        if direct.stage == Stage::Listening && direct.control.is_none()
+        if direct.stage == Stage::Listening && direct.window_call && direct.control.is_none()
             && let Some(grant) = share::with(|ui| ui.voice_grant(&thread, seat.number))
             && direct.recovery.accepts(grant)
         {

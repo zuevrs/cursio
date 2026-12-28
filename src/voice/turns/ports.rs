@@ -30,6 +30,7 @@ pub trait Microphone {
     fn audio_tap(&self, _id: CaptureId, _tap: super::realtime::Tap) {}
     /// Whether the system lets Cursio listen.
     fn access(&self) -> Access;
+    fn language_changed(&mut self, _language: &str) {}
     /// Asks the system, which shows its own question; the answer comes with `poll`.
     fn ask(&mut self);
     /// Opens the microphone for a capture, listening in `language` (empty: the system's), on this Mac where it can be.

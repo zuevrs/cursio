@@ -3,6 +3,7 @@ mod asks;
 mod ask_fit;
 mod session;
 mod turns;
+mod audio;
 mod updates;
 mod keep;
 mod swap;
@@ -316,6 +317,7 @@ pub(super) struct Telling {
     /// What this run of the agent said of itself, as one piece (`Event::Declared`, `said.rs`): told again to a window that comes later. A connection that is begun again takes it back
     /// and says its own.
     declared: Option<chat::Event>,
+    audio: Option<audio::Upload>,
     /// Whether the agent keeps its helpers' words in a file that this program reads (`Event::ReadsHelpers`, `helper_record.rs`): told again to a window that comes later.
     reads_helpers: Option<chat::Event>,
     /// What the agent left running, as it was last told (`tray.rs`): a state of the Thread, told again to a window that comes later.
@@ -626,6 +628,7 @@ struct Page {
 /// What the user says to the agent: words, and files that go along.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Saying {
+    audio: Option<String>,
     text: String,
     files: Vec<String>,
     wake: bool,
@@ -2419,6 +2422,8 @@ impl Engine {
         };
         match input {
             chat::Input::Say { text, files } => self.said(text, files, out),
+            chat::Input::AudioPart { owner, offset, data } => self.audio_part(owner, offset, data),
+            chat::Input::SayAudio { owner, length, text, files } => self.say_audio(owner, length, text, files, out),
             chat::Input::OpenLater { ask } => self.later_open(ask, out),
             chat::Input::Answer { ask, choice } => {
                 let Some(pending) = self.asks.front() else {

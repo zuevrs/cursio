@@ -86,6 +86,8 @@ const MOST_TAIL: Duration = Duration::from_millis(700);
 const SETTLED: Duration = Duration::from_millis(1500);
 
 pub struct SenseMic {
+    // Capture the exact destination approved for this call. No lookup of a new default on resume.
+    selected: Option<(String, Option<crate::config::voice_provider::CloudInput>)>,
     senses: Senses,
     processed: Option<Listen>,
     open: Vec<Open>,
@@ -273,8 +275,14 @@ impl SenseMic {
     }
 
 
+    pub(super) fn selected(language: String, cloud: Option<crate::config::voice_provider::CloudInput>) -> Self {
+        let mut mic = Self::new(Senses::system());
+        mic.selected = Some((language, cloud));
+        mic
+    }
+
     pub fn new(senses: Senses) -> SenseMic {
-        SenseMic { senses, duplex: None, processed: None, open: Vec::new(), watch: None, eyes: Vec::new(), asking: None, clock: Instant::now }
+        SenseMic { senses, selected: None, duplex: None, processed: None, open: Vec::new(), watch: None, eyes: Vec::new(), asking: None, clock: Instant::now }
     }
 
     /// The same, whose microphone can be opened for its level alone with `watch`, and handed to the recognizer when a person is found in it. Nothing is opened until a conversation asks.
@@ -304,7 +312,12 @@ impl SenseMic {
 
     fn listen(&mut self, id: CaptureId, language: &str, on_device: bool, input: Listen) -> Result<(), String> {
         let (sink, heard) = unbounded();
-        let ear = input(&settings(language, on_device), sink)?;
+        let settings = settings(language, on_device);
+        let ear = match &self.selected {
+            Some((_, Some(cloud))) => crate::speech::providers::listen(cloud, &settings, sink),
+            Some((_, None)) => crate::speech::listen_local(&settings, sink),
+            None => input(&settings, sink),
+        }?;
         self.open.push(Open::new(id, ear, heard));
         Ok(())
     }
@@ -320,8 +333,16 @@ impl Microphone for SenseMic {
         }
     }
 
+    fn language_changed(&mut self, language: &str) {
+        if let Some((selected, _)) = &mut self.selected { language.clone_into(selected); }
+    }
+
     fn access(&self) -> Access {
-        (self.senses.access)()
+        match &self.selected {
+            Some((_, Some(cloud))) => crate::speech::providers::cloud_access(cloud),
+            Some((language, None)) => crate::speech::local_access(language),
+            None => (self.senses.access)(),
+        }
     }
 
     fn ask(&mut self) {
@@ -329,7 +350,7 @@ impl Microphone for SenseMic {
             return;
         }
         let (sink, answer) = unbounded();
-        (self.senses.ask)(sink);
+        if self.selected.is_some() { crate::speech::ask_microphone(sink) } else { (self.senses.ask)(sink) }
         self.asking = Some(answer);
     }
 

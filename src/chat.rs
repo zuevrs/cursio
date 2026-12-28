@@ -1596,6 +1596,28 @@ pub enum Input {
     },
     /// A one-time check on the owner's existing connection. Older programs ignore unknown input.
     ReadCodexThread { request: String },
+    /// A recording is larger than a terminal command. Only the final message can start a turn.
+    AudioPart { owner: AudioOwner, offset: usize, data: String },
+    SayAudio { owner: AudioOwner, length: usize, text: String, files: Vec<String> },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioOwner {
+    pub upload: (u32, u64),
+    pub session: String,
+    pub run: u32,
+    pub agent: String,
+    pub account: String,
+}
+
+pub const AUDIO_PART: usize = 64 * 1024;
+
+impl AudioOwner {
+    pub fn accepts(&self, session: Option<&str>, said: &crate::vendors::session_actions::Said) -> bool {
+        said.spoke && said.audio && said.route == crate::vendors::session_actions::Route::Acp
+            && self.run == said.run && self.agent == said.agent && self.account == said.account
+            && !self.session.is_empty() && session == Some(self.session.as_str())
+    }
 }
 
 /// An event as it is written on the screen, where only a window that knows of

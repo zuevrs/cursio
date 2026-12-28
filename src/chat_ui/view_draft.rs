@@ -725,7 +725,7 @@ impl ChatView {
     /// Whether the person has begun to write here: a word in the field, or a file attached to it. A Thread with nothing said in it and nothing
     /// written is one that nobody has used (`Workspace::untouched_first_tab`).
     pub fn has_draft(&self, cx: &App) -> bool {
-        !self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty()
+        self.attach.audio.is_some() || !self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty()
     }
 
     /// What is written in the open message-edit box (`(message_index, words)`), when one is open.
@@ -1892,6 +1892,15 @@ impl ChatView {
     }
 
     fn send_inner(&mut self, key: send_ways::SendKey, reviewed: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.stop_audio(true, cx) { return }
+        let audio = self.attach.audio.is_some();
+        if audio && (!self.audio_current(cx) || self.edit_session.is_some() || self.restarting
+            || self.terminal.read(cx).picks_wait || self.terminal.read(cx).pointer_waits
+            || self.isolation_now(cx).is_some_and(|isolation| isolation.worktree || isolation.making.is_some())
+            || self.terminal.read(cx).chat().is_none_or(|log| log.working.is_some() || waiting_at_end(log) > 0 || log.asked().is_some())) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Send the attached draft when the Thread is ready."), cx));
+            return;
+        }
         // The spent budget of the Task stands over the field: nothing is said until it is answered, and what was written stays in the field
         // (`budget_guard.rs`: the cost is read again here, for another Thread of the Task may have spent it since).
         self.budget_look_again(cx);
@@ -1969,7 +1978,7 @@ impl ChatView {
         }
         // `/settings` in a Thread of an agent that has a sheet is that agent's settings, in this window: it is not said to the agent. The
         // exact word and the typed one (words after it, files with it, any case: `Said::Sheet`) are ONE door, `open_settings_by_command`.
-        if ready && text == "/settings" && self.files.is_empty() && self.settings_door(cx).is_some() {
+        if ready && text == "/settings" && !audio && self.files.is_empty() && self.settings_door(cx).is_some() {
             self.leave_the_command(window, cx);
             self.open_settings_by_command(window, cx);
             return;
@@ -1980,14 +1989,14 @@ impl ChatView {
         }
         // A plan that waits to be approved is answered in the field (b2058): Return on an empty field implements it, as the field says. Words are not this: they let the
         // question go and go on as a steer, below.
-        if text.is_empty() && self.files.is_empty() && self.plan_waits_in_field(cx) {
+        if text.is_empty() && !audio && self.files.is_empty() && self.plan_waits_in_field(cx) {
             self.ask_act(ask_card::Act::Allow, window, cx);
             return;
         }
         // Files alone can be sent. When the field is empty and queued messages wait while the agent is idle (for instance, a queue that
         // came back on `session/load` after a crash), Return or Send starts the front queued message; not while a question waits (the
         // card has the keyboard then).
-        if text.is_empty() && self.files.is_empty() {
+        if text.is_empty() && !audio && self.files.is_empty() {
             let first_waiting = self.terminal.read(cx).chat().and_then(|log| {
                 if log.asked().is_some() || log.working.is_some() {
                     return None;
@@ -2013,19 +2022,19 @@ impl ChatView {
         }
         // A command of the window's own (`/model`, `/new`) is run here and is not said to the agent, which would take it for words. Before the
         // agent is up there is none to run (`chat_offer::said` says `The Thread is not ready yet.`), and the agent's own words wait with the rest.
-        if self.files.is_empty() && self.run_typed(&text, window, cx) {
+        if !audio && self.files.is_empty() && self.run_typed(&text, window, cx) {
             return;
         }
         // The screen control of this Thread hears typed words first, as it hears spoken ones: what it takes (a stop, a point at the error) is no message to the agent (`screen_share.rs`).
-        if ready && self.files.is_empty() && self.hear_typed(&text, window, cx) {
+        if ready && !audio && self.files.is_empty() && self.hear_typed(&text, window, cx) {
             return;
         }
         // A command of the agent's screen with files in the message is not words for the model either (`hold_screen_command`).
-        if !self.files.is_empty() && self.hold_screen_command(&text, window, cx) {
+        if (audio || !self.files.is_empty()) && self.hold_screen_command(&text, window, cx) {
             return;
         }
         // Files in the message are no words for the screen control to read, but it is the person talking to the agent all the same: a window that is lent to this Thread waits (`talked_typed`).
-        if ready && !self.files.is_empty() {
+        if ready && (audio || !self.files.is_empty()) {
             self.talked_typed(cx);
         }
         // What is written leaves the field only once it was sent: while the link to the session server is down or being mended it
@@ -2103,7 +2112,15 @@ impl ChatView {
                 if put_back.is_some() {
                     put_words = outbound.clone();
                 }
-                let input = self.say_input(outbound, files);
+                let input = if audio {
+                    let Some(input) = self.audio_input(outbound, files, cx) else {
+                        self.let_go_of_request(attempt, cx);
+                        self.restart_prelude = saved_prelude;
+                        self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Send the attached draft when the Thread is ready."), cx));
+                        return;
+                    };
+                    input
+                } else { self.say_input(outbound, files) };
                 let said = self.tell_followed(&input, attempt, cx);
                 if said && !waits && self.edit_session.is_none() {
                     self.assistant_prompt(&input, cx);
@@ -2117,6 +2134,7 @@ impl ChatView {
                 said
             };
             if sent {
+                self.remove_audio(cx);
                 self.files.clear();
                 self.handover_check = None;
                 self.detached.clear();
@@ -2336,7 +2354,7 @@ impl ChatView {
         // The spent budget of the Task stands over the field: no line of the person reaches the agent until it is answered, by whichever road it was sent. `send` has asked already and
         // `flush_held` asks again before the held lines go, so `Say again`, an offer or a slash line wait here as Return does (b2956); the sender keeps what it had.
         let blocked = match input {
-            chat::Input::Say { text, .. } | chat::Input::SayAgain { text, .. } | chat::Input::SendNow { text, .. }
+            chat::Input::SayAudio { text, .. } | chat::Input::Say { text, .. } | chat::Input::SayAgain { text, .. } | chat::Input::SendNow { text, .. }
             | chat::Input::SendNowStopping { text, .. } => {
                 self.blocked_command(crate::chat_restart::displayed_user_text(text).as_ref(), cx)
             }
@@ -2346,7 +2364,7 @@ impl ChatView {
             self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Blocked in assistant settings"), cx));
             return false;
         }
-        if self.words_wait() && matches!(input, chat::Input::Say { .. } | chat::Input::SayAgain { .. } | chat::Input::SendNow { .. } | chat::Input::SendNowStopping { .. }) {
+        if self.words_wait() && matches!(input, chat::Input::SayAudio { .. } | chat::Input::Say { .. } | chat::Input::SayAgain { .. } | chat::Input::SendNow { .. } | chat::Input::SendNowStopping { .. }) {
             return false;
         }
         #[cfg(all(test, feature = "offscreen"))]

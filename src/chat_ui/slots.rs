@@ -989,9 +989,13 @@ fn plugin_row(view: &WeakEntity<ChatView>, action: &ComposerAction) -> PopupMenu
 }
 
 /// The voice as a row of the list.
-fn voice_row() -> PopupMenuItem {
-    crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(tr!("Dictate")), || "chat-more-voice".to_string()))
-        .on_click(|_, _, _| crate::summon::send(crate::summon::Command::Dictate))
+fn voice_row(view: WeakEntity<ChatView>, label: &'static str) -> PopupMenuItem {
+    crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(label), || "chat-more-voice".to_string()))
+        .on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| {
+                if !this.call_is_on() { this.composer_mic(window, cx); }
+            }).ok();
+        })
 }
 
 /// The wave as a row of the list, for a bar that has no room for it: the words of its tip, and the same press (it asks the window for a conversation with the agent of this Thread in the way that
@@ -1071,7 +1075,9 @@ impl ChatView {
         entries.extend(self.plugin_entries(calm, cx));
         entries.extend(self.ring_entry(setup, calm, cx));
         if let Some(voice) = voice {
-            entries.push(Entry::new(Slot::Voice, voice).listed(move |menu, _, _| menu.item(voice_row())));
+            let view = cx.weak_entity();
+            let label = self.composer_mic_label(cx);
+            entries.push(Entry::new(Slot::Voice, voice).listed(move |menu, _, _| menu.item(voice_row(view.clone(), label))));
         }
         // After the voice, so that where the room is short the two are kept in that order (`Slot::keeping`).
         if let Some(wave) = wave {

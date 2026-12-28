@@ -268,6 +268,7 @@ pub(super) struct Open {
 /// is open.
 #[derive(Default)]
 pub(super) struct Kept {
+    pub(super) audio: Option<super::call_field::AudioDraft>,
     rooms: RefCell<HashMap<Kind, f32>>,
     chips: RefCell<HashMap<Strip, Bounds<Pixels>>>,
     /// The rows whose chip the last frame that built the Thread painted. `chips` keeps where a chip last stood, a chip that no frame draws any more as well (a pane that was made wide has room for
@@ -920,3 +921,26 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests;
+
+impl ChatView {
+    pub(super) fn audio_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use super::{call_field::AudioState, foot_card::{FootCard, Sign, Way}};
+        let draft = self.attach.audio.as_ref()?;
+        let mut ways = vec![Way::icon("chat-audio-remove", assets::CLOSE, tr!("Remove"),
+            cx.listener(|this, _: &ClickEvent, _, cx| this.remove_audio(cx)))];
+        let title = match &draft.state {
+            AudioState::Capturing { stopping, .. } => {
+                if !stopping {
+                    ways.push(Way::new("chat-audio-stop", tr!("Stop recording"),
+                        cx.listener(|this, _: &ClickEvent, _, cx| { this.stop_audio(false, cx); })));
+                }
+                tr!("Recording…").to_string()
+            }
+            AudioState::Review(recording) => {
+                let seconds = recording.seconds();
+                format!("{} · {}:{:02}", tr!("Voice recording"), seconds / 60, seconds % 60)
+            }
+        };
+        Some(FootCard::new(self.theme, "chat-audio-draft", Sign::Mic, title).one_line().ways(ways).width(self.foot_width()).element())
+    }
+}

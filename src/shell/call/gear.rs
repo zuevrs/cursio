@@ -31,6 +31,7 @@ impl Shell {
             return;
         }
         match choice {
+            CallChoice::Input { from, to } => self.choose_input(*from, *to, cx),
             CallChoice::Language(code) => {
                 if !crate::settings_ui::language_options("").iter().any(|(_, id)| id == code)
                     || !self.picks(&[Pick::DictationLanguage(code.clone())], window, cx)
@@ -146,7 +147,7 @@ impl Shell {
             selected = BROKEN.into();
         }
         let ready = self.piper_ready();
-        if ready {
+        if ready && providers::registry(crate::speech::local::catalogue::Platform::this()).any(|p| p == Provider::Piper) {
             voices.insert(1, (tr!("Piper (local)").to_string(), PIPER.to_string()));
         }
         match engine {
