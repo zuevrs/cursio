@@ -81,3 +81,36 @@ pub(super) fn highlights<'a, T: PartialEq + 'a>(today: impl IntoIterator<Item = 
     }
     rows
 }
+
+/// Only ask the adapter for its current state. A transcript cannot grant
+/// dispatch permission, and Resend never starts or repeats a user turn.
+#[derive(Default)]
+pub(super) struct Recovery {
+    requested: Option<(String, bool)>,
+}
+
+impl Recovery {
+    pub(super) fn reconcile(&mut self, log: &crate::chat::ChatLog, disconnected: bool, send: impl FnOnce() -> bool) {
+        use crate::chat::Item;
+        if disconnected || log.over || log.agentless || log.asleep || (log.ready && !log.waking) {
+            self.requested = None;
+            return;
+        }
+        let Some(session) = log.session.as_deref().filter(|id| !id.is_empty()) else { return };
+        if log.previewing() || log.loading_total.is_some() || log.working.is_some() || log.asked().is_some()
+            || log.login || log.agent_signing.is_some() || log.items.is_filed() {
+            return;
+        }
+        let start = log.voices.last().map_or(0, |voice| voice.0).max(log.brief_rows).max(log.history);
+        let answered = start < log.items.len() && *log.items.memo_for("assistant-restored-answer", start, |rows| {
+            let recent = &rows[start..];
+            recent.iter().rposition(|row| matches!(row, Item::User { queued: false, .. }))
+                .is_some_and(|at| recent[at + 1..].iter().any(|row| matches!(row, Item::Said(text) if !text.trim().is_empty())))
+        });
+        if !answered && log.resumed.is_none() { return }
+        if self.requested.as_ref().is_some_and(|(id, replied)| id == session && (*replied || !answered)) { return }
+        if send() {
+            self.requested = Some((session.to_owned(), answered));
+        }
+    }
+}

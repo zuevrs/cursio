@@ -8,6 +8,7 @@ pub(in super::super) enum Panel {
     Move(DecisionId, u64),
     Remove(String),
     Tidy(Rc<TidyDraft>, usize),
+    Journal(Vec<String>),
 }
 
 pub(in super::super) struct Topics {
@@ -23,6 +24,15 @@ pub(in super::super) struct Topics {
     failed: bool,
     problem: Option<String>,
     undo: Option<Index>,
+}
+
+impl Panel {
+    pub(in super::super) fn selection(&self, shown: &Rc<TidyDraft>, index: usize, all: bool) -> Option<Vec<usize>> {
+        let Self::Tidy(current, active) = self else { return None };
+        let count = current.review().count();
+        if !Rc::ptr_eq(current, shown) || index != *active || index >= count { return None }
+        if all { (index + 1 == count).then(|| (0..count).collect()) } else { Some(vec![index]) }
+    }
 }
 
 impl Topics {
@@ -155,10 +165,10 @@ impl Workspace {
         cx.notify();
     }
 
-    fn apply_tidy_item(&mut self, draft: &Rc<TidyDraft>, index: usize, cx: &mut Context<Self>) {
+    fn apply_tidy_item(&mut self, draft: &Rc<TidyDraft>, index: usize, all: bool, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
-        if !matches!(&card.topics.panel, Some(Panel::Tidy(current, i)) if *i == index && Rc::ptr_eq(current, draft)) { return; }
-        let result = self.assistants.notes.memory.apply_tidy(draft, &[index], |book| {
+        let Some(selected) = card.topics.panel.as_ref().and_then(|panel| panel.selection(draft, index, all)) else { return };
+        let result = self.assistants.notes.memory.apply_tidy(draft, &selected, |book| {
             let at = anchor_of(&self.assistants.store.inspect(), &card.id, card.project())?;
             let topics = Index::from_book(book, &card.id).map_err(|_| Fault::Stale { revision: book.revision() })?;
             Ok((at, topics.groups()))
@@ -166,11 +176,32 @@ impl Workspace {
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.topics.close();
         }
+        self.assistants.forget_decisions();
         self.notes_reload();
+        self.watch_topic(cx);
+        self.review_front(cx);
+        self.mend_waiting_hand_offs();
         if let Err(fault) = result && let Some(card) = self.assistants.notes.card.as_mut() {
-            card.topics.problem = Some(fault.to_string());
+            let recovery = if matches!(fault, Fault::Disk(_)) {
+                tr!("Check the memory folder for a .salvage file. Recovery may have failed.")
+            } else {
+                tr!("The draft was saved in a .salvage file beside your decisions. Review again before applying.")
+            };
+            card.fault = Some(format!("{} {recovery}", fault_words(&fault)));
         }
         cx.notify();
+    }
+
+    pub(in super::super) fn tidy_preview(&self, draft: &TidyDraft, index: usize) -> Vec<gpui_kit::AnyElement> {
+        let Some((row, action)) = draft.review().nth(index) else { return Vec::new() };
+        let description = match action {
+            Action::RetireDuplicate(keep) => tr_f!("Retire duplicate and keep “{keep}”", keep = keep),
+            Action::Move(name) => tr_f!("Move to “{topic}”", topic = name),
+            Action::Stale => tr!("Flag as stale").to_string(),
+            Action::Superseded(new) => tr_f!("Flag for review. A newer decision says “{new}”", new = new),
+            Action::Conflict(new) => tr_f!("Flag a possible conflict with “{new}”", new = new),
+        };
+        vec![self.notes_words(&row.text, "assistant-notes-tidy-text".into()), Self::notes_line(description, self.theme.text_dim)]
     }
 
     fn topic_cancel(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -198,7 +229,9 @@ impl Workspace {
             match &card.topics.panel {
                 None => {
                     line = line.child(self.notes_button("assistant-notes-tidy".into(), tr!("Review tidy-up"), Kind::Secondary, cx,
-                        |this, _, cx| this.review_tidy(cx)));
+                        |this, _, cx| this.review_tidy(cx)))
+                        .child(self.notes_button("assistant-notes-journal".into(), tr!("Change journal"), Kind::Secondary, cx,
+                            |this, window, cx| this.show_memory_journal(window, cx)));
                     if let Some(previous) = &card.topics.undo {
                         let restore = previous.clone();
                         line = line.child(self.notes_button("assistant-notes-topic-undo".into(), tr!("Undo"), Kind::Secondary, cx,
@@ -220,31 +253,38 @@ impl Workspace {
                             move |this, window, cx| this.commit_topic(Change::Remove(old.clone()), window, cx)))
                         .child(self.topic_cancel(cx));
                 }
+                Some(Panel::Journal(_)) => {
+                    line = line.child(div().flex_1().min_w_0().child(self.notes_well(&card.draft, "assistant-notes-restore-text", window, cx)))
+                        .child(self.notes_button("assistant-notes-restore".into(), tr!("Restore decision"), Kind::Primary, cx,
+                            |this, window, cx| this.notes_save_draft(window, cx)))
+                        .child(self.topic_cancel(cx));
+                }
                 Some(Panel::Tidy(draft, index)) => {
                     let i = *index;
-                    if let Some((row, action)) = draft.review().nth(i) {
-                        let description = match action {
-                            Action::RetireDuplicate(keep) => tr_f!("Retire duplicate and keep “{keep}”", keep = keep),
-                            Action::Move(name) => tr_f!("Move to “{topic}”", topic = name),
-                            Action::Stale => tr!("Flag as stale").to_string(),
-                            Action::Superseded(new) => tr_f!("Flag for review. A newer decision says “{new}”", new = new),
-                            Action::Conflict(new) => tr_f!("Flag a possible conflict with “{new}”", new = new),
-                        };
+                    let count = draft.review().count();
+                    let shown = draft.clone();
+                    line = line.child(Self::notes_line(format!("{} / {count}", i + 1), self.theme.text_dim))
+                        .child(self.notes_button("assistant-notes-tidy-apply".into(), tr!("Apply"), Kind::Primary, cx,
+                            move |this, _, cx| this.apply_tidy_item(&shown, i, false, cx)));
+                    for (probe, label, next) in [
+                        ("assistant-notes-tidy-prev", tr!("Previous"), i.checked_sub(1)),
+                        ("assistant-notes-tidy-next", tr!("Next"), (i + 1 < count).then_some(i + 1)),
+                    ] {
+                        let Some(next) = next else { continue };
                         let shown = draft.clone();
-                        line = line.child(Self::notes_line(row.text.clone(), self.theme.text))
-                            .child(Self::notes_line(description, self.theme.text_dim))
-                            .child(self.notes_button("assistant-notes-tidy-apply".into(), tr!("Apply"), Kind::Primary, cx,
-                                move |this, _, cx| this.apply_tidy_item(&shown, i, cx)));
-                        if draft.review().nth(i+1).is_some() {
-                            line = line.child(self.notes_button("assistant-notes-tidy-next".into(), tr!("Next"), Kind::Secondary, cx,
-                                move |this, _, cx| {
-                                    if let Some(card) = this.assistants.notes.card.as_mut()
-                                        && let Some(Panel::Tidy(_, at)) = &mut card.topics.panel && *at == i {
-                                        *at += 1;
-                                        cx.notify();
-                                    }
-                                }));
-                        }
+                        line = line.child(self.notes_button(probe.into(), label, Kind::Secondary, cx, move |this, _, cx| {
+                            if let Some(card) = this.assistants.notes.card.as_mut()
+                                && let Some(Panel::Tidy(current, at)) = &mut card.topics.panel
+                                && Rc::ptr_eq(current, &shown) && *at == i {
+                                *at = next;
+                                cx.notify();
+                            }
+                        }));
+                    }
+                    if count > 1 && i + 1 == count {
+                        let shown = draft.clone();
+                        line = line.child(self.notes_button("assistant-notes-tidy-all".into(), tr!("Apply all"), Kind::Secondary, cx,
+                            move |this, _, cx| this.apply_tidy_item(&shown, i, true, cx)));
                     }
                     line = line.child(self.topic_cancel(cx));
                 }

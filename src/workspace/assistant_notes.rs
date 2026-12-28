@@ -13,6 +13,8 @@
 //!
 //! Local windows share the decisions with hand-offs. A remote window never consults this computer’s store.
 
+#[cfg(test)]
+mod memory_review_tests;
 mod filter;
 mod topic;
 
@@ -350,6 +352,54 @@ fn standing_words(standing: Standing) -> String {
         Standing::PutAway => tr!("The assistant is put away: bring it back first").to_string(),
         Standing::ProjectTakenBack => tr!("The assistant is not allowed in that Project").to_string(),
     }
+}
+
+fn save_decision(book: &mut Book, at: &Anchor, words: &str, restore: bool, now: u64) -> Result<DecisionId, Fault> {
+    if restore && book.check_proposal(at.assistant(), at.project(), &crate::assistant_memory::words::clean(words)?).is_ok() {
+        return Err(Fault::Text(tr!("No removed decision matches these words in this Project.").into()));
+    }
+    book.save(at, words, None, now)
+}
+
+/// Read receipts only on demand. A damaged file must stay in place during review.
+fn read_journal(path: &std::path::Path, at: &Anchor) -> Result<Vec<String>, Fault> {
+    use crate::assistant_memory::file;
+    use std::io::Read;
+    let input = match std::fs::File::open(path) {
+        Ok(input) => input,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(Fault::Disk(crate::io_words::why(&error))),
+    };
+    let invalid = || Fault::Unreadable(tr!("Can’t read the change journal.").into());
+    let mut bytes = Vec::new();
+    input.take(file::READ_AT_MOST + 1).read_to_end(&mut bytes).map_err(|error| Fault::Disk(crate::io_words::why(&error)))?;
+    if bytes.len() as u64 > file::READ_AT_MOST { return Err(Fault::TooBig); }
+    let doc: file::Doc = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    if doc.version > file::VERSION { return Err(Fault::Newer(doc.version.into())); }
+    let Some(log) = doc.other.get("memory_journal") else { return Ok(Vec::new()) };
+    let now = crate::manager_notes::now();
+    Ok(log.as_array().ok_or_else(invalid)?.iter().rev().take(512).filter_map(|row| {
+        if row["assistant"].as_str()? != at.assistant().as_str() || row["project"].as_str()? != at.project().as_str() {
+            return None;
+        }
+        let age = crate::elapsed::ago(now.saturating_sub(row["at"].as_u64()?));
+        let kind = match row["kind"].as_str()? {
+            "add" => tr!("Added"),
+            "edit" => tr!("Edited"),
+            "move" => tr!("Moved"),
+            "remove" => tr!("Removed"),
+            "tidy" => return Some(format!("{} · {} · {age}", tr!("Tidy-up"), row["decisions"].as_array()?.len())),
+            _ => return None,
+        };
+        let id = DecisionId::parse(row["decision"].as_str()?)?;
+        let mut line = format!("{kind} · {} · {age}", crate::graphemes::tail(id.as_str(), 8));
+        if row["kind"] == "move" {
+            let topic = |key: &str| row[key].as_str().map_or_else(|| tr!("Ungrouped").to_owned(),
+                |name| crate::graphemes::head(name, 60).replace(char::is_control, " "));
+            line.push_str(&format!(" · {} → {}", topic("from"), topic("to")));
+        }
+        Some(line)
+    }).collect())
 }
 
 /// The words of a refusal, in the window's words where it is a common one.
@@ -694,12 +744,28 @@ impl Workspace {
         made
     }
 
+    fn show_memory_journal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::assistant_memory::file;
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        let Ok(at) = anchor_of(&card.base, &card.id, card.project()) else { return };
+        match read_journal(&file::place(), &at) {
+            Ok(rows) => {
+                card.topics.panel = Some(topic::Panel::Journal(rows));
+                window.focus(&card.draft.read(cx).focus, cx);
+            }
+            Err(fault) => card.fault = Some(fault_words(&fault)),
+        }
+        cx.notify();
+    }
+
     /// Saves what was typed as a decision, said yes to by this press and by nothing else. A refusal keeps what was typed.
     pub(super) fn notes_save_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
         if card.edit.is_some() || card.clearing.is_some() || card.topics.document.is_some() {
             return;
         }
+        let restore = matches!(card.topics.panel, Some(topic::Panel::Journal(_)));
+        if card.topics.panel.is_some() && !restore { return; }
         let (draft, words) = (card.draft.clone(), card.draft.read(cx).text().to_string());
         if words.trim().is_empty() {
             return;
@@ -715,13 +781,14 @@ impl Workspace {
                 {
                     return Err(Fault::Stale { revision: one.revision });
                 }
-                book.save(&at, &words, None, now)
+                save_decision(book, &at, &words, restore, now)
             },
             cx,
         );
         if made.is_ok() {
             draft.update(cx, |field, cx| field.clear(window, cx));
             if let Some(card) = self.assistants.notes.card.as_mut() {
+                if restore { card.topics.close(); }
                 card.filter = Filter::All;
                 card.search.update(cx, |field, cx| field.clear(window, cx));
             }
@@ -1529,6 +1596,19 @@ impl Workspace {
             }
             out.push(div().flex().flex_wrap().gap(px(design::XS)).children(chips).into_any_element());
         }
+        if let Some(topic::Panel::Tidy(draft, index)) = &card.topics.panel {
+            out.extend(self.tidy_preview(draft, *index));
+            return out;
+        }
+        if let Some(topic::Panel::Journal(rows)) = &card.topics.panel {
+            out.push(Self::notes_line(tr!("Change journal").into(), theme.text));
+            out.push(Self::notes_line(tr!("Removed text isn’t kept. Enter the original decision below to restore it.").into(), theme.text_dim));
+            if rows.is_empty() {
+                out.push(Self::notes_line(tr!("No recorded changes in this Project.").into(), theme.text_dim));
+            }
+            out.extend(rows.iter().map(|line| Self::notes_line(line.clone(), theme.text)));
+            return out;
+        }
         let shown = card.shown();
         let query = card.search.read(cx).text().trim().to_lowercase();
         let manage = card.project().is_some() && card.clearing.is_none() && card.edit.is_none() && card.recovery.is_none()
@@ -1562,9 +1642,9 @@ impl Workspace {
             out.push(Self::notes_line(tr!("Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access.").to_string(), theme.text_dim));
             if card.edit.is_none() && (!shown.is_empty() || !query.is_empty() || card.filter != Filter::All) {
                 let search = self.notes_well(&card.search, "assistant-notes-search", window, cx);
-                let mut row = div().flex().w_full().gap(px(design::SM)).items_center().child(div().min_w_0().flex_1().child(search));
+                let row = div().flex().w_full().gap(px(design::SM)).items_center().child(div().min_w_0().flex_1().child(search));
                 if card.topics.ready() && let Some(tools) = topics.take() {
-                    row = row.child(div().flex_none().child(tools));
+                    out.push(tools);
                 }
                 out.push(row.into_any_element());
                 let mut filters = Vec::new();

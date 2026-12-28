@@ -11,6 +11,9 @@ use crate::assistant_space::look_around;
 use crate::assistant_space::{Chat, Event as Happened, Go, Ink, Item as Task, Note, Space, Stand, Tab as PageTab, View};
 use std::rc::Rc;
 
+mod active_work;
+#[cfg(test)]
+mod home_recovery_tests;
 mod connections;
 mod overview;
 mod settings;
@@ -86,6 +89,9 @@ pub(super) struct Shown {
     messages: Option<Rc<dyn Fn(&[String], &App) -> Option<crate::assistant_space::messages::saved::Request>>>,
     saved_search: std::cell::RefCell<Option<history::Results>>,
     all_threads: bool,
+    recovery: starter::Recovery,
+    active: active_work::Snapshot,
+    all_active: bool,
     oldest_first: bool,
     history_scroll: gpui_kit::ScrollHandle,
     history_keys: std::cell::RefCell<history::Navigation>,
@@ -215,6 +221,7 @@ impl ChatView {
             self.assistant_page.task_return = false;
             self.clear_proof();
             self.assistant_page.all_threads = false;
+            self.assistant_page.all_active = false;
             self.assistant_page.task_filter = None;
             self.assistant_page.search = None;
             self.assistant_page.saved_search.get_mut().take();
@@ -240,6 +247,15 @@ impl ChatView {
     /// The page to draw in this frame: none for a Thread that is no assistant's, and none while the person is in the conversation.
     pub(super) fn space_up(&mut self, cx: &App) -> Option<Rc<Space>> {
         let given = self.page_now(cx)?;
+        let terminal = self.terminal.read(cx);
+        if let Some(log) = terminal.chat() {
+            self.assistant_page.recovery.reconcile(log, terminal.lost || terminal.exited.is_some(),
+                || terminal.send_chat(&chat::Input::Resend));
+        }
+        if !self.assistant_page.away && self.assistant_page.tab == PageTab::Overview
+            && let Some(space) = &given.space {
+            self.assistant_page.active.refresh(space, given.target.as_ref());
+        }
         if self.assistant_page.away { None } else { given.space }
     }
 
@@ -477,6 +493,7 @@ impl ChatView {
         self.assistant_page.saved_search.get_mut().take();
         self.assistant_page.search = None;
         self.assistant_page.all_threads = false;
+        self.assistant_page.all_active = false;
         self.assistant_page.tab = tab;
         self.page_moved(cx);
     }
@@ -761,7 +778,7 @@ impl ChatView {
     }
 
     /// The head of the Memory part: its title, and at the right the small control that goes to the card of the decisions (`Go::Decisions`), where the keyboard is in the line of a new one. The Overview
-    /// names it `View all` and the tab of its own `Add`; the control is drawn where nothing is kept yet as well, for that is where the first decision is made.
+    /// keeps this control available even before the first decision is made.
     fn memory_head(&self, words: &'static str, probe: &'static str, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let control = div()
@@ -860,17 +877,23 @@ impl ChatView {
 
         let limit = crate::assistant_space::MOST_TODAY;
         let home = overview::priorities(&space.today.items, &space.tasks, limit);
-        let items = look_around::suggestions(home, space.tasks.iter().chain(&space.older_tasks), &space.quiet_tasks, limit);
+        let ordinary = look_around::suggestions(home, space.tasks.iter().chain(&space.older_tasks), &space.quiet_tasks, limit);
+        let active = self.assistant_page.active.rows(space.tasks.iter().chain(&space.older_tasks));
+        let reasons = active.iter().map(|(task, why)| (task.key.as_str(), *why)).collect::<std::collections::HashMap<_, _>>();
+        let expanded = self.assistant_page.all_active;
+        let items = active.iter().map(|(task, _)| *task)
+            .chain(ordinary.into_iter().filter(|item| item.go == Go::Decisions || !reasons.contains_key(item.key.as_str())))
+            .take(if expanded { limit.max(active.len()) } else { limit }).collect::<Vec<_>>();
         let decision = overview::missing_decisions(&space.notes, &items);
         let reviews = space.notes.iter().filter(|note| note.waits).count();
         let overflow = overview::more_requests(&space.tasks, &items);
-        let pending = decision.is_some() || overview::needs_attention(&items);
+        let pending = !active.is_empty() || decision.is_some() || overview::needs_attention(&items);
         let review = || match reviews {
             0 | 1 => tr!("Review").to_string(),
             _ => format!("{} · {reviews}", tr!("Review")),
         };
         let result = overview::latest_result(&space.tasks, &space.older_tasks)
-            .filter(|task| !items.iter().any(|item| item.go == task.go));
+            .filter(|task| !reasons.contains_key(task.key.as_str()) && !items.iter().any(|item| item.go == task.go));
         let run = overview::latest_run(space);
         let mut run_row = run.map(|event| self.event_line("assistant-space-latest-run".into(), event, cx));
         let mut result_row = result.map(|task| {
@@ -907,7 +930,9 @@ impl ChatView {
             let attention = items.iter().any(|item| {
                 matches!(item.stand, Stand::Blocked | Stand::Failed) || space.quiet_tasks.contains(&item.key)
             });
-            let heading = if items.iter().all(|item| item.stand.asks_you()) {
+            let heading = if !active.is_empty() {
+                tr!("Active work")
+            } else if items.iter().all(|item| item.stand.asks_you()) {
                 tr!("Needs you")
             } else if recent || pending || attention {
                 tr!("Tasks")
@@ -916,7 +941,22 @@ impl ChatView {
             };
             let head = div().w_full().flex().items_center().justify_between()
                 .child(part_title(theme, heading))
-                .when_some(overflow, |head, requests| {
+                .when(!active.is_empty(), |head| {
+                    let count = active.len();
+                    if count <= limit || overflow.is_some() && active.iter().all(|(item, _)| item.stand.asks_you()) {
+                        return head.child(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(count.to_string()));
+                    }
+                    let action = if expanded { tr!("Show less") } else { tr!("View all") };
+                    let more = crate::controls::chip("assistant-space-more-active", format!("{action} · {count}"), theme)
+                        .on(Tone::Raised)
+                        .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            view.assistant_page.all_active = !expanded;
+                            cx.notify();
+                        }));
+                    head.child(named(more, || "assistant-space-more-active".to_string()))
+                })
+                .when_some(overflow.filter(|_| active.iter().all(|(item, _)| item.stand.asks_you())), |head, requests| {
                     let all = crate::controls::chip("assistant-space-all-requests", format!("{} · {requests}", tr!("View all")), theme)
                         .on(Tone::Raised)
                         .tab_index(0)
@@ -936,14 +976,35 @@ impl ChatView {
                     let mark = stand_mark(item.stand, &item.key, theme);
                     self.page_line(name, Some(mark), item.title.clone(), Some((review(), theme.warn)), Self::decision_target(space, &item.key), cx)
                 } else {
-                    let row = if space.quiet_tasks.contains(&item.key) {
+                    let row = if let Some(why) = reasons.get(item.key.as_str()) {
+                        let label = match why {
+                            active_work::Attention::Owner => history::status(item, space),
+                            active_work::Attention::Stalled => tr!("No live worker"),
+                            active_work::Attention::Review => tr!("Worktree awaiting review"),
+                        };
+                        let go = if *why == active_work::Attention::Review {
+                            Self::task_press(item, space)
+                        } else { item.go.clone() };
+                        let mark = stand_mark(item.stand, &item.key, theme);
+                        self.page_line(name, Some(mark), item.title.clone(), Some((label.to_owned(), theme.warn)), Some(go), cx)
+                    } else if space.quiet_tasks.contains(&item.key) {
                         let mark = stand_mark(item.stand, &item.key, theme);
                         let reason = format!("{} · {}", tr!("No recent updates"), history::dated_status(item, space));
                         self.page_line(name, Some(mark), item.title.clone(), Some((reason, theme.warn)), Some(Self::task_press(item, space)), cx)
                     } else {
                         self.task_line(name, item, space, cx)
                     };
-                    self.with_task_report(row, item, space, format!("assistant-space-today-report-{at}"), cx)
+                    let row = self.with_task_report(row, item, space, format!("assistant-space-today-report-{at}"), cx);
+                    let Some(go) = active_work::sibling(item, &space.chats) else { return row };
+                    let probe = format!("assistant-space-source-{at}");
+                    let source = crate::controls::chip(SharedString::from(probe.clone()), tr!("Open Thread"), theme)
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            cx.emit(ChatEvent::AssistantSpace(Act::Open(go.clone())));
+                        }));
+                    div().w_full().flex().items_center().gap(px(S2))
+                        .child(div().min_w_0().flex_1().child(row))
+                        .child(named(source, move || probe)).into_any_element()
                 }
             }).collect();
             let today = div()
@@ -992,7 +1053,7 @@ impl ChatView {
         }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, space, cx)).collect();
         if space.notes.is_empty() {
-            sections.push(self.memory_head(tr!("Add"), "assistant-space-memory-add", cx));
+            sections.push(self.memory_head(tr!("Add, tidy up or view changes"), "assistant-space-memory-add", cx));
         }
         if !memory_rows.is_empty() {
             let memory = div()
@@ -1060,7 +1121,7 @@ impl ChatView {
         let theme = self.theme;
         let rows: Vec<AnyElement> = space.notes.iter().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-note-{at}"), note, space, cx)).collect();
         let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Memory)) } else { lines(theme, rows).into_any_element() };
-        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(self.memory_head(tr!("Add"), "assistant-space-memory-add", cx)).child(body).into_any_element()]
+        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(self.memory_head(tr!("Add, tidy up or view changes"), "assistant-space-memory-add", cx)).child(body).into_any_element()]
     }
 
     /// What happened, newest first by default: the background work, the tasks, the decisions and the conversations, and not the journal of the automations alone.
