@@ -69,7 +69,9 @@ mod real_tools_tests;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use image::{Programs, stage};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use relaunch::{bring_forward, came_up, open_again, start, take_note};
+pub use relaunch::{bring_forward, came_up, open_again, take_note};
+#[allow(unused_imports)]
+pub use relaunch::start;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use running::{Running, here, running, stays};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -79,7 +81,25 @@ pub(crate) use stands::{check_origin, retry_place};
 #[cfg(all(test, feature = "gui", unix))]
 pub(crate) use stands::origin_of;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use swap::{Replaced, replace, replace_keeping, undo};
+pub use swap::{Replaced, replace};
+#[allow(unused_imports)]
+pub use swap::replace_keeping;
+
+#[cfg(test)]
+mod rollback_integrity_tests;
+
+/// Manual recovery shares the stage with the update window. The verified
+/// restart guard already holds this lock and uses swap::undo_verified.
+pub fn undo(root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Result<(), String> {
+    let _turn = restart::turn(root)?;
+    available(root)?;
+    if !valid_version(version) || (previous_of(root, app).as_ref() != Some(&replaced.previous)
+        && staged(root, app, version).as_ref() != Some(&replaced.previous))
+    {
+        return Err(tr!("the earlier version can no longer be checked").to_string());
+    }
+    swap::undo(root, app, version, replaced)
+}
 
 /// The name of the folder in `updates` that holds what an install keeps. `download::tidy` and `download::clear` leave it alone: they empty `updates` as soon as the build that runs is the
 /// newest, which is the moment after a good update, and the old build in it is the way back.
@@ -324,7 +344,21 @@ fn check_locked(root: &Path, app: &Path, version: &str, ours: u32, ask: impl FnO
     restore_backup(root, version).map_err(|error| crate::io_words::why(&error))?;
     let copy = whole_copy(root, app, version).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
     let original = standing::identity_of(&copy);
-    let said = read_copy(&copy, app, version).and_then(|program| ask(&program)).and_then(|said| {
+    let mut changed = false;
+    let said = read_copy(&copy, app, version).and_then(|program| {
+        let fingerprint = || {
+            let stamp = relaunch::build_id(&copy).map_err(|error| crate::io_words::why(&error))?;
+            let digest = crate::win_install::update_digest(&program).map_err(|error| crate::io_words::why(&error))?;
+            Ok::<_, String>((stamp, digest))
+        };
+        let before = fingerprint()?;
+        let answer = ask(&program);
+        if fingerprint().ok().as_ref() != Some(&before) {
+            changed = true;
+            return Err(tr_f!("the new build {version} is not in its folder", version = version));
+        }
+        answer
+    }).and_then(|said| {
         if said.version == version {
             Ok(said)
         } else {
@@ -334,7 +368,7 @@ fn check_locked(root: &Path, app: &Path, version: &str, ours: u32, ask: impl FnO
     match said {
         Ok(said) => Ok(Checked { version: version.to_string(), language: says::compare(said.wire, ours) }),
         Err(words) => {
-            if original.is_some() && original == standing::identity_of(&copy) {
+            if !changed && original.is_some() && original == standing::identity_of(&copy) {
                 discard(root, app, version);
             }
             Err(words)

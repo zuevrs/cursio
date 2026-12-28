@@ -391,7 +391,17 @@ impl SettingsView {
                         Stage::Ready => (Says::Ready, tr!(READY_HINT).to_string()),
                         Stage::Asks => (Says::Ready, tr!(ASKS_HINT).to_string()),
                         Stage::Starting => (Says::Updating, tr!(STARTING_HINT).to_string()),
-                        Stage::Stopped(words) => (Says::Failed, tr_f!("The update stopped: {why}", why = words)),
+                        Stage::Stopped(words) => {
+                            // Only the helper can confirm that the previous build was restored.
+                            let hint = if words == tr!("the new build did not start, so the old one was put back")
+                                || words == tr!("The update failed to start. Cursio reopened the previous version.")
+                            {
+                                tr_f!("Back on {version}. Retry the update.", version = installed)
+                            } else {
+                                tr_f!("The update stopped: {why}", why = words)
+                            };
+                            (Says::Failed, hint)
+                        }
                     };
                 }
                 let standing = self.about.download().clone();

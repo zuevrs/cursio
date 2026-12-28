@@ -22,6 +22,52 @@ pub(in crate::chat_ui) struct Lost {
     files: Vec<String>,
     /// How many messages the person had sent when the question went: a line is old once there are more.
     sent: usize,
+    place: Place,
+    pending: bool,
+    revision: Rc<()>,
+    earlier: Vec<HeldAnswer>,
+}
+
+#[derive(Clone)]
+struct HeldAnswer {
+    words: String,
+    files: Vec<String>,
+    place: Place,
+    pending: bool,
+    sent: usize,
+}
+
+impl Lost {
+    fn keep(old: Option<Self>, place: Place, words: String, files: Vec<String>, sent: usize) -> Self {
+        let mut earlier = Vec::new();
+        if let Some(old) = old.filter(|old| old.sent >= sent) {
+            earlier = old.earlier;
+            if old.place != place || old.words != words || old.files != files {
+                earlier.push(HeldAnswer { words: old.words, files: old.files, place: old.place, pending: old.pending, sent: old.sent });
+            }
+        }
+        Self { words, files, place, sent, pending: false, revision: Rc::new(()), earlier }
+    }
+
+    fn advance(mut self, left: Vec<String>) -> Option<Self> {
+        self.revision = Rc::new(());
+        if left.is_empty() {
+            let previous = self.earlier.pop()?;
+            self.words = previous.words;
+            self.files = previous.files;
+            self.place = previous.place;
+            self.sent = previous.sent;
+            self.pending = previous.pending;
+        } else {
+            self.words.clear();
+            self.files = left;
+        }
+        Some(self)
+    }
+
+    fn owns(&self, revision: &Rc<()>) -> bool {
+        Rc::ptr_eq(&self.revision, revision)
+    }
 }
 
 #[cfg(test)]
@@ -58,17 +104,45 @@ fn is_silent(path: &str) -> bool {
     crate::chat_ui::metadata_in_time(std::path::Path::new(path)).is_err_and(|error| error.kind() == std::io::ErrorKind::TimedOut)
 }
 
+fn answer_for(items: &[Item], place: Place) -> Option<&chat::Answer> {
+    items.iter().rev().find_map(|item| match item {
+        Item::Ask(ask) if ask.id == place.0 => Some(ask),
+        _ => None,
+    }).filter(|ask| place_of(ask) == place)?.answer.as_ref()
+}
+
 impl ChatView {
+    // A replay can arrive after the card has already gone. Consult the latest
+    // occurrence only, including when a new adapter recycled an ask number.
+    fn lost_confirmed(&self, lost: &Lost, cx: &App) -> bool {
+        lost.pending && self.terminal.read(cx).chat().is_some_and(|log| {
+            *log.items.memo_for("lost-answer-confirmed", lost.place, |items| {
+                answer_for(items, lost.place).is_some_and(|answer| answer.ok)
+            })
+        })
+    }
+
     /// The question that stood at the place `was` is gone and its card has the field and its files still: what is written in it and attached to it is kept for the line, when there is
     /// some and it may be.
     pub(super) fn lost_keep(&mut self, was: Option<Place>, now: Option<Place>, cx: &mut Context<Self>) {
         if !went_away(was, now) {
             return;
         }
+        let Some(place) = was else { return };
         let field = self.ask.field.read(cx);
-        let Some((words, files)) = to_keep(field.text(), &self.ask.files.paths(), field.secret, self.ask.draft.sent, self.stop_stands(cx)) else { return };
+        // A successful write to the link isn't an acknowledgement. After
+        // a disconnect keep the draft until the matching answer arrives.
+        let terminal = self.terminal.read(cx);
+        let receipt = terminal.chat().and_then(|log| answer_for(&log.items, place));
+        let answered = match receipt {
+            Some(answer) => answer.ok && (self.ask.draft.sent || answer.label.as_deref() == Some(field.text().trim())),
+            None => false,
+        };
+        let Some((words, files)) = to_keep(field.text(), &self.ask.files.paths(), field.secret, answered, self.stop_stands(cx)) else { return };
         let sent = self.sent_messages(cx);
-        self.ask.lost = Some(Lost { words, files, sent });
+        let mut lost = Lost::keep(self.ask.lost.take(), place, words, files, sent);
+        lost.pending = self.ask.draft.sent && receipt.is_none();
+        self.ask.lost = Some(lost);
     }
 
     /// How many messages the person has sent in this Thread (the ones that went, not the ones that wait).
@@ -84,17 +158,35 @@ impl ChatView {
         if self.ask.lost.as_ref().is_some_and(|lost| sent > lost.sent) {
             self.ask.lost = None;
         }
+        while self.ask.lost.as_ref().is_some_and(|lost| self.lost_confirmed(lost, cx)) {
+            self.ask.lost = self.ask.lost.take().and_then(|lost| lost.advance(Vec::new()));
+        }
         if asking || self.ask.lost.is_none() {
             return None;
         }
         // The family's one card (`foot_card.rs`): a warning, the one clause that says what happened, and the two words that do something, `Restore answer` the main one.
+        let revision = self.ask.lost.as_ref()?.revision.clone();
+        let dismiss = revision.clone();
         let card = FootCard::new(self.theme, "chat-ask-lost", Sign::Warn, tr!("Question gone, answer kept"))
             .ways([
-                Way::new("chat-ask-lost-dismiss", tr!("Dismiss"), cx.listener(|this, _: &ClickEvent, _, cx| this.lost_dismiss(cx))),
-                Way::new("chat-ask-lost-restore", tr!("Restore answer"), cx.listener(|this, _: &ClickEvent, window, cx| this.lost_restore(window, cx))).main(),
+                Way::new("chat-ask-lost-dismiss", tr!("Dismiss"), cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if this.lost_current(&dismiss, cx) {
+                        this.lost_dismiss(cx);
+                    }
+                })),
+                Way::new("chat-ask-lost-restore", tr!("Restore answer"), cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    if this.lost_current(&revision, cx) {
+                        this.lost_restore(window, cx);
+                    }
+                })).main(),
             ])
             .width(self.foot_width());
         Some(card.element())
+    }
+
+    fn lost_current(&self, revision: &Rc<()>, cx: &App) -> bool {
+        self.ask.lost.as_ref().is_some_and(|lost| lost.owns(revision) && self.sent_messages(cx) <= lost.sent && !self.lost_confirmed(lost, cx))
+            && self.ask_now(cx).is_none()
     }
 
     /// `Restore answer`: the words are put at the end of the field (a blank line stands between them and what is written there already) with the keyboard after
@@ -115,6 +207,9 @@ impl ChatView {
     /// the field holds. A file that was left out because its folder stopped answering after it was asked about stays on the line, with no words, so that the press after the folder is back brings
     /// that file alone: the words are in the field and are not put there again. A file that is gone, too large or not taken by the agent is told as attaching tells it, and is let go of.
     pub(in crate::chat_ui) fn lost_hand_over(&mut self, lost: Lost, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.lost_current(&lost.revision, cx) {
+            return;
+        }
         if !lost.words.is_empty() {
             self.add_text(&lost.words, window, cx);
         }
@@ -124,14 +219,15 @@ impl ChatView {
             self.attach(&paths, cx);
             left = lost.files.iter().filter(|path| !self.files.iter().any(|file| &file.path == *path) && is_silent(path)).cloned().collect();
         }
-        self.ask.lost = (!left.is_empty()).then(|| Lost { words: String::new(), files: left, sent: lost.sent });
+        self.ask.lost = lost.advance(left);
         self.focus.focus(window, cx);
         cx.notify();
     }
 
     /// `Dismiss`: the words are let go.
     fn lost_dismiss(&mut self, cx: &mut Context<Self>) {
-        if self.ask.lost.take().is_some() {
+        if let Some(lost) = self.ask.lost.take() {
+            self.ask.lost = lost.advance(Vec::new());
             cx.notify();
         }
     }
@@ -179,3 +275,7 @@ mod tests {
         assert_eq!(to_keep("", &files, true, false, false), None, "a card that hides what is typed keeps nothing");
     }
 }
+
+#[cfg(test)]
+#[path = "reconnect_tests.rs"]
+mod reconnect_tests;

@@ -6708,6 +6708,7 @@ Restart anyway	Всё равно перезапустить
 {n} login on another computer	{n} вход на другом компьютере	{n} входа на других компьютерах	{n} входов на других компьютерах
 The restart ends {what}.	Перезапуск завершит {what}.
 The restart may end sessions that this window cannot see.	Перезапуск может завершить сессии, которых это окно не видит.
+Back on {version}. Retry the update.	Снова работает {version}. Повторите обновление.
 The update stopped: {why}	Обновление остановлено: {why}
 Press Retry to try again	Нажмите «Повторить»
 try again	повторите

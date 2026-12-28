@@ -9,6 +9,8 @@ pub(crate) struct Program {
     file: (u64, u64),
     size: u64,
     modified: std::time::SystemTime,
+    #[cfg(unix)]
+    changed: (i64, i64),
 }
 
 impl Program {
@@ -18,7 +20,13 @@ impl Program {
             return None;
         }
         let file = identity(path, &meta)?;
-        Some(Self { path: path.to_owned(), file, size: meta.len(), modified: meta.modified().ok()? })
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt as _;
+        Some(Self {
+            path: path.to_owned(), file, size: meta.len(), modified: meta.modified().ok()?,
+            #[cfg(unix)]
+            changed: (meta.ctime(), meta.ctime_nsec()),
+        })
     }
 
     pub(crate) fn still_at(&self, path: &Path) -> bool {
@@ -181,7 +189,8 @@ pub(crate) fn login_environment(
                     .any(|key| name.eq_ignore_ascii_case(key))
             })
             || profile.is_some_and(|(key, _)| name.eq_ignore_ascii_case(key))
-            || ["HOME", "USERPROFILE", "PATH", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"]
+            || ["HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "PATH", "PATHEXT", "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME", "XDG_STATE_HOME", "APPDATA", "LOCALAPPDATA"]
                 .iter().any(|key| name.eq_ignore_ascii_case(key))
         {
             continue;

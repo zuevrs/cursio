@@ -3,6 +3,7 @@
 //! action returns. Never infer ownership from an empty object or a backup name.
 use std::cell::RefCell;
 use std::io;
+use std::rc::Rc;
 use std::path::{Path, PathBuf};
 
 struct Edit {
@@ -11,22 +12,30 @@ struct Edit {
     after: String,
 }
 
+#[derive(Default)]
+struct Batch {
+    owner: Rc<()>,
+    edits: Vec<Edit>,
+}
+
 thread_local! {
-    static RUNS: RefCell<Vec<Vec<Edit>>> = const { RefCell::new(Vec::new()) };
+    static RUNS: RefCell<Vec<Batch>> = const { RefCell::new(Vec::new()) };
 }
 
 #[must_use]
-pub(crate) struct Run(std::marker::PhantomData<std::rc::Rc<()>>);
+pub(crate) struct Run(Rc<()>);
 
 impl Drop for Run {
     fn drop(&mut self) {
-        RUNS.with(|runs| { runs.borrow_mut().pop(); });
+        RUNS.with(|runs| { runs.borrow_mut().retain(|batch| !Rc::ptr_eq(&batch.owner, &self.0)); });
     }
 }
 
 pub(crate) fn begin() -> Run {
-    RUNS.with(|runs| runs.borrow_mut().push(Vec::new()));
-    Run(std::marker::PhantomData)
+    let batch = Batch::default();
+    let run = Run(batch.owner.clone());
+    RUNS.with(|runs| runs.borrow_mut().push(batch));
+    run
 }
 
 pub(crate) fn active() -> bool {
@@ -36,7 +45,7 @@ pub(crate) fn active() -> bool {
 pub(crate) fn recorded(path: &Path, before: Option<&str>, after: &str) {
     RUNS.with(|runs| {
         if let Some(run) = runs.borrow_mut().last_mut() {
-            run.push(Edit { path: path.into(), before: before.map(str::to_owned), after: after.into() });
+            run.edits.push(Edit { path: path.into(), before: before.map(str::to_owned), after: after.into() });
         }
     });
 }
@@ -52,7 +61,12 @@ pub(crate) fn unchanged(path: &Path, expected: &str) -> io::Result<()> {
 
 impl Run {
     pub(crate) fn undo<L>(&self, mut lock: impl FnMut(&Path) -> L, mut merge: impl FnMut(&Path, &str) -> io::Result<()>, mut restore: impl FnMut(&Path, &str, &str) -> io::Result<()>) -> Vec<PathBuf> {
-        let edits = RUNS.with(|runs| std::mem::take(runs.borrow_mut().last_mut().unwrap()));
+        // An older action must never consume the edits of a nested setup.
+        let edits = RUNS.with(|runs| {
+            let mut runs = runs.borrow_mut();
+            let Some(batch) = runs.iter_mut().find(|batch| Rc::ptr_eq(&batch.owner, &self.0)) else { return Vec::new() };
+            std::mem::take(&mut batch.edits)
+        });
         let mut conflicts = Vec::new();
         for edit in edits.into_iter().rev() {
             if conflicts.contains(&edit.path) {

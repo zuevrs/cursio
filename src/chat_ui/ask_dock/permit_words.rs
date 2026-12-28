@@ -22,7 +22,9 @@ impl ChatView {
     /// there is still no press of a button.
     pub(in crate::chat_ui) fn permit_field_words(&self, window: &Window, cx: &App) -> Option<String> {
         let (ask, ix) = self.ask_now(cx)?;
-        if ask.what != AskKind::Permission {
+        // The link cannot deliver a keyboard approval while authentication
+        // owns the terminal. Resume the hint with the same card afterwards.
+        if ask.what != AskKind::Permission || self.terminal.read(cx).signing_in() {
             return None;
         }
         // The draft is the card's own only while it is of this ask: a card that `ask_sync` has not come to yet is drawn from nothing (`ask_dock`).

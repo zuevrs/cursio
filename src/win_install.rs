@@ -59,6 +59,8 @@ mod words_tests;
 #[cfg(test)]
 mod swap_failure_tests;
 #[cfg(test)]
+mod rollback_integrity_tests;
+#[cfg(test)]
 mod synthetic_tree_tests;
 #[cfg(test)]
 mod way_back_cut_tests;
@@ -257,6 +259,27 @@ fn directory_id(path: &Path) -> io::Result<(u64, u64)> {
     beside::recovery::identity(path)
 }
 
+/// Compare the bytes on both sides of a fallible update step. The signed
+/// release list remains the authority for the original download.
+pub(crate) fn update_digest(path: &Path) -> io::Result<[u8; 32]> {
+    use sha2::{Digest as _, Sha256};
+    use std::io::Read as _;
+    if !plain_file(path) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut file = std::fs::File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut block = vec![0u8; 65536];
+    loop {
+        match file.read(&mut block) {
+            Ok(0) => return Ok(hash.finalize().into()),
+            Ok(n) => hash.update(&block[..n]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 fn plain_file(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|meta| meta.is_file())
 }
@@ -327,7 +350,7 @@ impl Install {
                 .open(self.root.join(".cursio-install.lock"))
                 .map(|file| Writer { _handle: file })
                 .map_err(|error| {
-                    if error.kind() == io::ErrorKind::AlreadyExists {
+                    if error.kind() == io::ErrorKind::AlreadyExists || error.raw_os_error() == Some(32) {
                         io::Error::from(io::ErrorKind::WouldBlock)
                     } else {
                         error
@@ -510,6 +533,7 @@ impl Install {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("build {version} is kept already, and is not written over")));
         }
         let folder = exe.parent().unwrap_or(&self.root).to_path_buf();
+        let archive = update_digest(zip)?;
         let names = unzip::names_of(zip).map_err(io::Error::other)?;
         unzip::check_names(version, &names).map_err(io::Error::other)?;
         // The folders that killed tries of other builds left a day ago or more go; a younger one may be a second window's try, and stays.
@@ -526,7 +550,13 @@ impl Install {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
-        self.unpack(version, &stage, &folder, names, |dir| unzip::extract(zip, dir))?;
+        self.unpack(version, &stage, &folder, names, |dir| {
+            unzip::extract(zip, dir)?;
+            if update_digest(zip).map_err(|error| crate::io_words::why(&error))? != archive {
+                return Err(crate::io_words::why(&io::ErrorKind::InvalidData.into()));
+            }
+            Ok(())
+        })?;
         Ok(exe)
     }
 
@@ -645,6 +675,14 @@ impl Install {
         if active.as_deref() != previous && record.is_some() {
             return Err(io::Error::from(io::ErrorKind::WouldBlock));
         }
+        // Capture both sides before changing the first pointer. A replaced
+        // directory or executable is a new installation even at the same path.
+        let identify = |path: &Path| crate::update_check::lineage::Origin::read(&self.root, path).ok_or(io::ErrorKind::InvalidData);
+        let candidate = identify(&exe)?;
+        let source = active.as_deref().map(|name| {
+            let path = self.local_program(name).ok_or(io::ErrorKind::NotFound)?;
+            identify(&path)
+        }).transpose()?;
         if plan.renew {
             keep(exe.parent().unwrap_or(&self.root))?;
         }
@@ -661,7 +699,18 @@ impl Install {
             Some(name) => self.keep_way_back(name)?,
             None => (None, self.previous()),
         };
-        if let Err(error) = point(CURRENT, version) {
+        let publish = || {
+            let text = pointer_text(version).ok_or(io::ErrorKind::InvalidData)?;
+            crate::atomic_file::write_checked(&self.root.join(CURRENT), text.as_bytes(), crate::atomic_file::Mode::Usual, |_| {
+                if self.read_record(CURRENT)? != record || !candidate.matches(&self.root, &exe)
+                    || source.as_ref().is_some_and(|old| !old.matches(&self.root, &old.program_in(&self.root)))
+                {
+                    return Err(io::ErrorKind::WouldBlock.into());
+                }
+                Ok(())
+            })
+        };
+        if let Err(error) = publish() {
             if previous.is_some() {
                 self.put_back(PREVIOUS, was);
             }

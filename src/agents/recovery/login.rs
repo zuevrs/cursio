@@ -45,9 +45,15 @@ pub(crate) fn current_status(
 /// ACP load can omit the id. An explicit id must identify the requested
 /// conversation. A fork's first response creates an id of its own.
 pub(crate) fn accepts_session(expected: Option<&str>, returned: Option<Option<&str>>) -> bool {
+    // A missing reply id is allowed only for a valid original destination.
+    // Adapter ids are opaque (including paths), never normalise one into another.
+    let valid = |id: &str| !id.trim().is_empty() && !id.chars().any(char::is_control);
+    if expected.is_some_and(|id| !valid(id)) {
+        return false;
+    }
     match returned {
         None => true,
-        Some(Some(id)) if !id.trim().is_empty() => expected.is_none_or(|wanted| wanted == id),
+        Some(Some(id)) if valid(id) => expected.is_none_or(|wanted| wanted == id),
         _ => false,
     }
 }
@@ -93,3 +99,7 @@ mod tests {
         assert!(!accepts_session(Some("project/one"), Some(Some("one"))));
     }
 }
+
+#[cfg(test)]
+#[path = "login/expired_tests.rs"]
+mod expired_tests;
