@@ -57,3 +57,28 @@ impl Press {
         });
     }
 }
+
+/// Only transient menu controls need an active menu owner. A normal AX
+/// press goes directly to its receiver, without raising the window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Delivery {
+    Direct,
+    Borrow,
+}
+
+pub(crate) fn delivery(role: &str, already_focused: bool) -> Delivery {
+    if !already_focused && matches!(role, "AXMenuItem" | "AXMenuBarItem") {
+        Delivery::Borrow
+    } else {
+        Delivery::Direct
+    }
+}
+
+/// A third app or any physical input wins even if the target briefly
+/// took focus during a direct press.
+pub(crate) fn restore(prior: i32, target: i32, front: Option<i32>, quiet: bool) -> bool {
+    quiet && prior > 0 && prior != target && front == Some(target)
+}
+
+#[cfg(test)]
+mod tests;

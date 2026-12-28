@@ -387,3 +387,6 @@ fn words_of(why: Reason) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) mod calm;

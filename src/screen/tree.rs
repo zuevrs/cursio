@@ -1,3 +1,5 @@
+pub(crate) mod scene;
+mod cache;
 use super::{Window, one_line, points};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -99,7 +101,7 @@ pub struct TreeSnapshot {
 #[derive(Default, Serialize, Deserialize)]
 struct StoredTrees {
     last_window_id: Option<u32>,
-    snapshots: Vec<TreeSnapshot>,
+    snapshots: Vec<cache::Entry>,
 }
 
 fn tree_state_path() -> PathBuf {
@@ -115,23 +117,25 @@ pub fn save_snapshot(snapshot: &TreeSnapshot) -> Result<(), String> {
         .and_then(|text| serde_json::from_str::<StoredTrees>(&text).ok())
         .unwrap_or_default();
     stored.last_window_id = Some(snapshot.window_id);
-    stored.snapshots.retain(|old| old.window_id != snapshot.window_id);
-    stored.snapshots.push(snapshot.clone());
+    stored.snapshots.retain(|old| old.snapshot.window_id != snapshot.window_id);
+    stored.snapshots.push(cache::Entry::new(snapshot)?);
     if stored.snapshots.len() > 16 {
         let drop_count = stored.snapshots.len() - 16;
         stored.snapshots.drain(0..drop_count);
     }
-    let json = serde_json::to_string(&stored).map_err(|error| error.to_string())?;
+    write_trees(&stored)
+}
+
+fn write_trees(stored: &StoredTrees) -> Result<(), String> {
+    let path = tree_state_path();
+    let json = serde_json::to_string(stored).map_err(|error| error.to_string())?;
     // The title of a window and the labels of what is in it are the person's alone, and the file is whole or not at all: two
     // `screen tree` that end together would otherwise write over each other's half. A missing folder is made 0700 by the writer.
     crate::atomic_file::write_quick(&path, json.as_bytes(), crate::atomic_file::PRIVATE).map_err(|error| crate::io_words::why_at(&path, &error))
 }
 
 pub fn load_snapshot(window_id: Option<u32>) -> Option<TreeSnapshot> {
-    let text = std::fs::read_to_string(tree_state_path()).ok()?;
-    let stored: StoredTrees = serde_json::from_str(&text).ok()?;
-    let wanted = window_id.or(stored.last_window_id)?;
-    stored.snapshots.into_iter().find(|snap| snap.window_id == wanted)
+    cache::load(window_id)
 }
 
 /// Formats a window's accessibility nodes into a compact text outline with
@@ -156,6 +160,8 @@ pub fn build_outline(window: &Window, roots: &[AxNode], requested_depth: usize) 
         out.push_str(&format!("... ({left_out} more elements left out)\n"));
     }
 
+    #[cfg(target_os = "macos")]
+    cache::refresh(window, &mut refs, &mut out);
     let snapshot = TreeSnapshot {
         window_id: window.id,
         pid: window.pid,
@@ -242,20 +248,21 @@ pub fn resolve_ref<'a>(
     live_roots: &'a [AxNode],
     ref_num: usize,
 ) -> Result<(&'a TreeRef, &'a AxNode), String> {
-    if snapshot.window_id != window.id || !snapshot.app.eq_ignore_ascii_case(&window.app) {
+    #[cfg(target_os = "macos")]
+    if !cache::verify(snapshot, window) { return Err(format!("ref [{ref_num}] is stale: the window changed")) }
+    if snapshot.window_id != window.id || snapshot.pid != window.pid || snapshot.title != window.title || !snapshot.app.eq_ignore_ascii_case(&window.app) {
         return Err(format!(
             "ref [{ref_num}] is stale: window {} changed since `cursio screen tree` was run",
             window.id
         ));
     }
-    if ref_num == 0 || ref_num > snapshot.refs.len() {
+    let Some(entry) = snapshot.refs.iter().find(|entry| entry.index == ref_num && ref_num != 0) else {
         return Err(format!(
             "ref [{ref_num}] is stale or out of range (window {} had {} elements in `cursio screen tree`)",
             window.id,
             snapshot.refs.len()
         ));
-    }
-    let entry = &snapshot.refs[ref_num - 1];
+    };
     let Some(live) = node_at_path(live_roots, &entry.path) else {
         return Err(format!(
             "ref [{ref_num}] is stale: element [{ref_num}] is no longer in window {} (`cursio screen tree`)",
@@ -263,7 +270,7 @@ pub fn resolve_ref<'a>(
         ));
     };
     let live_role = if live.role.trim().is_empty() { "AXUnknown" } else { live.role.trim() };
-    if live_role != entry.role || live.label() != entry.label {
+    if live_role != entry.role || live.label() != entry.label || live.frame != entry.frame || live.can_press != entry.can_press {
         return Err(format!(
             "ref [{ref_num}] is stale: element [{ref_num}] in window {} changed from {} \"{}\" to {} \"{}\" (`cursio screen tree`)",
             window.id,
@@ -290,6 +297,7 @@ mod receiver;
 
 #[cfg(target_os = "macos")]
 pub mod mac {
+    mod focus;
     use super::*;
     pub(crate) mod field_ax {
         include!("attended_mac/field_ax.rs");
@@ -484,8 +492,15 @@ pub mod mac {
     }
 
     pub fn read_tree(window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
+        let before = scene::Scene::observe(window.id).filter(|s| s.matches(window));
         let ax_win = find_ax_window(window)?;
-        Ok(read_contents(&ax_win, depth))
+        let roots = read_contents(&ax_win, depth);
+        let Some(before) = before.filter(|s| scene::Scene::observe(window.id).as_ref() == Some(s)
+            && attr_frame(ax_win.as_CFTypeRef() as AXUIElementRef).is_some_and(|frame| aligned(window, frame))) else {
+            return Err("The window is covered, off stage or changed during the tree read".into());
+        };
+        cache::began(before);
+        Ok(roots)
     }
 
     /// The attended adapter must not use the general inspector's best guess.
@@ -571,23 +586,15 @@ pub mod mac {
     }
 
     pub fn press_element(window: &Window, path: &[usize]) -> Result<(), String> {
-        let ax_win = find_ax_window(window)?;
-        let mut current = ax_win;
+        let (_, ax_win) = target_pair(window)?;
+        let mut current = ax_win.clone();
         for &idx in path {
             let children = attr_children(current.as_CFTypeRef() as AXUIElementRef);
             current = children.into_iter().nth(idx).ok_or_else(|| {
                 format!("the element is stale: window {} changed since `cursio screen tree` was run", window.id)
             })?;
         }
-        let action = CFString::from_static_string("AXPress");
-        let err = unsafe {
-            AXUIElementPerformAction(current.as_CFTypeRef() as AXUIElementRef, action.as_concrete_TypeRef())
-        };
-        if err == K_AX_ERROR_SUCCESS {
-            Ok(())
-        } else {
-            Err(format!("AXPress failed on window {} (AXError {err})", window.id))
-        }
+        focus::press(window, &ax_win, current.as_CFTypeRef() as AXUIElementRef)
     }
 
     /// What is found at the end of a path in a window, as it stands when it is read: the verified server number and the observed frame,
@@ -652,7 +659,7 @@ pub mod mac {
             &ax_win,
             owner.as_ref(),
             attr_bool(element, "AXEnabled"),
-            || meant(&Found { window_number, window_frame, element: identity }),
+            || meant(&Found { window_number, window_frame, element: identity }) && scene::uninterrupted(),
             || {
                 let action = CFString::from_static_string("AXPress");
                 unsafe { AXUIElementPerformAction(element, action.as_concrete_TypeRef()) }
@@ -761,6 +768,9 @@ pub mod mac {
         let found = candidates[index].clone();
         if !unobstructed(found.as_CFTypeRef() as AXUIElementRef) {
             return Err(format!("Cannot identify the shared window in {}", window.app));
+        }
+        if !scene::uninterrupted() {
+            return Err("Mouse or keyboard input interrupted the action".into());
         }
         Ok((app, found))
     }

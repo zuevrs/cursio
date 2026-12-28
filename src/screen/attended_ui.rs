@@ -27,6 +27,7 @@ use super::Program;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+pub mod hud;
 mod voice;
 // What the Thread's window reads of a share: a build without the window has no reader for most of it.
 #[allow(unused_imports)]
@@ -578,6 +579,7 @@ pub struct Ui {
     /// The last step that the platform confirmed under the lease that goes on.
     done: Option<Done>,
     steps_done: u64,
+    progress: hud::Progress,
     /// The strip over the screen is up, as the app that draws it says (`strip_is`).
     strip_open: bool,
     /// How many times the person pressed "Switch to" for a share that goes on (`Intent::Front`), and whether the last of those has not been answered yet (`Event::Handed`, `Event::Turned`): what a
@@ -615,7 +617,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { review: None, call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, voice_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
+        Ui { review: None, call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, voice_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, progress: hud::Progress::default(), strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -774,6 +776,7 @@ impl Ui {
     }
 
     fn set(&mut self, step: Step) {
+        self.clear_progress();
         self.share_generation += 1;
         if matches!(step, Step::Idle | Step::Ended(_)) {
             self.call = None;
@@ -964,6 +967,7 @@ impl Ui {
     /// What was in flight when the person's hands came back is dropped: the mark, the question, and a yes that was not used. After a pause the
     /// agent starts from what it is told again, never from what it was about to do.
     fn flush(&mut self) {
+        self.clear_progress();
         self.fronting = false;
         self.resume = None;
         self.observed = None;

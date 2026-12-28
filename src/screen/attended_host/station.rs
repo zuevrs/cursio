@@ -239,9 +239,19 @@ impl Station {
         let known = self.seen.locked().threads.get(sender).cloned();
         let live = self.task.locked().as_ref().filter(|task| {
             task.thread == sender && task.blocks.load(Ordering::SeqCst) == 0 && known.as_ref().is_some_and(|facts| Arc::ptr_eq(facts, &task.facts))
-        }).map(|task| task.live.clone());
+        }).map(|task| (task.live.clone(), task.bridge.clone()));
         Self::measured(arguments, || match live {
-            Some(live) => live.call(sender, arguments),
+            Some((live, bridge)) => {
+                let count = arguments["buttons"].as_array().map_or(1, Vec::len);
+                if arguments["op"] == "act" {
+                    let run = || live.call(sender, arguments);
+                    #[cfg(target_os = "macos")]
+                    let run = || super::mac::batch(run);
+                    bridge.with_steps(sender, count, run)
+                } else {
+                    live.call(sender, arguments)
+                }
+            }
             None => closed(),
         })
     }

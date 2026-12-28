@@ -15,7 +15,7 @@ use crate::unpoisoned::Locked as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-mod focus;
+pub(crate) mod focus;
 
 // The strip's microphone is the Thread's own dictation, asked for by the person's press and lit only when the window says its microphone is open.
 mod mic;
@@ -171,6 +171,7 @@ fn came_of(came: attended::Came) -> ui::Came {
 
 /// What an element is called to the person: its name, or what kind of element it is where it has none.
 fn label_of(target: &attended::Target) -> String {
+    if target.secure { return String::new() }
     let name = target.name.trim();
     let said = if name.is_empty() { target.role.trim() } else { name };
     crate::graphemes::head(said, MOST_LABEL).to_string()
@@ -178,6 +179,7 @@ fn label_of(target: &attended::Target) -> String {
 
 /// The question that a step is, as the strip puts it: one of the kinds that cannot be taken back, or the step on its own.
 fn question_of(target: &attended::Target) -> ui::AskKind {
+    if target.secure { return ui::AskKind::Manual(ui::Manual::Protected) }
     match risk_of(&target.role, &target.name) {
         Some(Risk::Send) => ui::AskKind::Risky(ui::Risk::Send),
         Some(Risk::Delete) => ui::AskKind::Risky(ui::Risk::Delete),
@@ -218,6 +220,8 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
             }
         }
         Heard::Held { why, .. } => {
+            asks.forget_thread(thread);
+            asks.ask_at = None;
             asks.ring = None;
             strip.apply(ui::Event::Paused(pause_of(*why)));
         }
@@ -457,7 +461,20 @@ impl Bridge {
         }
     }
 
+    pub(super) fn with_steps<R>(&self, thread: &str, count: usize, run: impl FnOnce() -> R) -> R {
+        let mut batch = None;
+        self.face.with(&mut |strip| batch = strip.begin_steps(thread, count));
+        let result = run();
+        if let Some(serial) = batch {
+            self.face.with(&mut |strip| strip.end_steps(serial));
+        }
+        result
+    }
+
     fn heard(&self, event: &attended::Event) {
+        if matches!(event, attended::Event::Held { why: attended::Pause::Manual, .. }) {
+            self.stops.fetch_add(1, Ordering::SeqCst);
+        }
         let ended_as = self.ended_as(event);
         // What the controller holds is read before the strip or the questions are, so that no lock of the bridge is held while the controller is asked.
         let held = held_by(self.live.controller(), event);

@@ -203,14 +203,19 @@ impl Ui {
             Step::Starting(card) => Voice::at_rest(Phase::Starting, &card.recipient.agent, Some(card.scope.clone())),
             Step::Ended(ended) => Voice::at_rest(Phase::Over(ended.why.clone()), &ended.agent, ended.scope.clone()),
             Step::Live(live) => {
+                let overlay = self.hud()?;
                 // A ring counts only over the picture that it was drawn for: a newer look has another word.
                 let ring = self.ring.as_ref().zip(self.seen.as_ref()).filter(|(pinned, frame)| pinned.frame == frame.id).and_then(|(pinned, frame)| ring_in(frame, &pinned.mark));
                 Voice {
                     phase: Phase::Live,
                     agent: live.agent.clone(),
-                    scope: Some(live.scope.clone()),
+                    scope: Some(overlay.scope),
                     access: live.reach,
-                    paused: live.paused,
+                    paused: match overlay.badge {
+                        hud::Badge::Paused(why) => Some(why),
+                        hud::Badge::Takeover => Some(PauseWhy::Typing),
+                        _ => None,
+                    },
                     frame: self.seen.clone(),
                     ring,
                     done: self.done.clone(),
@@ -278,6 +283,7 @@ impl Ui {
 
     /// Forgets what the last lease showed: the picture, the ring that was bound to it and the result of the last step.
     pub(super) fn forget_seen(&mut self) {
+        self.clear_progress();
         self.seen = None;
         self.ring = None;
         self.done = None;

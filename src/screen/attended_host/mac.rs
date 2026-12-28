@@ -1,5 +1,7 @@
 //! The Mac's adapter as the platform of an assembly: its door, and the host's side of it that no request can reach.
 
+mod dispatch;
+pub(super) use dispatch::batch;
 use crate::screen::Program;
 use crate::screen::attended::{PausedBy, Peek, Picked, Platform, Rect, Standing};
 use crate::screen::attended_mac::{self, Grant, State, Target, Why};
@@ -12,7 +14,7 @@ pub struct MacPlatform;
 
 impl Platform for MacPlatform {
     fn call(&self, request: &Value) -> Value {
-        attended_mac::handle(request)
+        dispatch::call(request)
     }
 
     fn pick(&self, window: u32) -> Result<Picked, String> {
@@ -25,6 +27,7 @@ impl Platform for MacPlatform {
     }
 
     fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String> {
+        dispatch::MANUAL.store(false, std::sync::atomic::Ordering::SeqCst);
         attended_mac::arm(grant_of(thread, lease, picked, acts, seconds))
     }
 
@@ -54,6 +57,9 @@ impl Platform for MacPlatform {
 
     fn standing(&self) -> Standing {
         let (state, escaped) = attended_mac::state_and_cause();
+        if state == State::Paused(Why::Asked) && dispatch::MANUAL.load(std::sync::atomic::Ordering::SeqCst) {
+            return Standing::Paused(PausedBy::Manual);
+        }
         standing_of(state, escaped)
     }
 
