@@ -90,7 +90,8 @@ fn what_the_mac_cannot_do_is_refused_and_the_mac_is_not_asked() {
     let button = json!({ "role": "AXButton", "name": "Save" });
     let requests = [
         ("a type", act(button.clone(), json!({ "kind": "type", "text": "x" })), "failed"),
-        ("a key", act(button.clone(), json!({ "kind": "key", "keys": ["return"] })), "failed"),
+        // A key without a reviewed grant is now denied before selector handling.
+        ("a key", act(button.clone(), json!({ "kind": "key", "keys": ["return"] })), "denied"),
         ("a scroll", act(button.clone(), json!({ "kind": "scroll", "lines": 3 })), "failed"),
         ("a focus", act(button.clone(), json!({ "kind": "focus" })), "failed"),
         ("what is around an element", act(json!({ "role": "AXButton", "name": "Save", "within": [{ "role": "AXToolbar" }] }), json!({ "kind": "click" })), "failed"),
