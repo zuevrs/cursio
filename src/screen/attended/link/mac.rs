@@ -351,12 +351,15 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
     } else if let Some(outline) = map.get("tree").and_then(Value::as_str) {
         response.tree = outline::parse(outline, said("title").unwrap_or_default());
         if let (Some(tree), Some(flags)) = (response.tree.as_mut(),
-            evidence.and_then(|e| e.get("protected_refs")).and_then(Value::as_array)) {
-            fn mark(node: &mut Value, flags: &[Value], parent: bool) {
-                let flag = node["ref"].as_str().and_then(outline::handle)
-                    .and_then(|index| flags.get(index - 1)).and_then(Value::as_bool);
-                let secure = parent || node["secure"] == true || flag != Some(false);
-                node["secure"] = json!(secure);
+            evidence.and_then(|e| e.get("protected_refs")).and_then(Value::as_object)) {
+            fn mark(node: &mut Value, flags: &serde_json::Map<String, Value>, parent: bool) {
+                // parse groups sibling roots under a synthetic window. It is
+                // never a target and has no corresponding native protection flag.
+                let mut secure = parent;
+                if let Some(key) = node.get("ref").and_then(Value::as_str) {
+                    secure |= node["secure"] == true || flags.get(key).and_then(Value::as_bool) != Some(false);
+                    node["secure"] = json!(secure);
+                }
                 if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
                     for child in children { mark(child, flags, secure); }
                 }

@@ -179,9 +179,20 @@ fn the_first_look_of_a_grant_is_what_the_person_picked_and_the_mac_is_not_asked(
 }
 
 #[test]
+fn sibling_controls_retain_individual_flags_after_renumbering() {
+    let mut reply = looked();
+    reply["tree"] = json!("[9] AXButton \"Save\" enabled\n[4] AXTextField enabled\n");
+    reply["evidence"]["protected_refs"] = json!({"9":false, "4":true});
+    let (mac, _) = mac_that_says(reply);
+    let said = mac.handle(&call(json!({ "v": 1, "op": "preview", "lease": "lease-1", "window": "w1", "generation": "g1" }), &host(Caller::Agent, true)));
+    assert_eq!(said["tree"]["children"][0]["secure"], false);
+    assert_eq!(said["tree"]["children"][1]["secure"], true);
+}
+
+#[test]
 fn preview_preserves_protection_even_for_a_secure_subrole_and_its_children() {
-    for (flags, secure) in [(json!([false,false]), false), (json!([false,true]), true),
-        (json!([true,false]), true), (json!([false]), true), (json!([false,"false"]), true)] {
+    for (flags, secure) in [(json!({"1":false,"2":false}), false), (json!({"1":false,"2":true}), true),
+        (json!({"1":true,"2":false}), true), (json!({"1":false}), true), (json!({"1":false,"2":"false"}), true)] {
         let mut reply = looked();
         reply["evidence"]["protected_refs"] = flags;
         let (mac, _) = mac_that_says(reply);

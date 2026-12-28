@@ -2235,10 +2235,10 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
         "title": one_line(&window.title, MOST_ELEMENT_TEXT),
         "elements": seen.snapshot.refs.len(),
         // Keep subrole information out of the printable outline but preserve
-        // its protection verdict for each one-based reference in this frame.
+        // its verdict by handle. Stable handles need not be consecutive.
         "protected_refs": seen.snapshot.refs.iter().map(|entry|
-            node_at(&seen.roots, &entry.path).map(AxNode::is_secure)
-        ).collect::<Vec<_>>(),
+            (entry.index.to_string(), json!(node_at(&seen.roots, &entry.path).map(AxNode::is_secure)))
+        ).collect::<serde_json::Map<String, Value>>(),
     });
     if let (Some(selector), Some(object)) = (&request.selector, evidence.as_object_mut()) {
         let (entry, node) = find(&seen, selector)?;
