@@ -16,7 +16,7 @@ fn observed_change(reply: &Value) -> Option<Value> {
     let facts = &data["evidence"];
     (data["ok"] == true && facts["next"] == "check_goal" && (facts["result"]["status"] == "changed"
         || facts["result"]["status"] == "unchanged" && matches!(facts["result"]["effect"].as_str(), Some("waited" | "scrolled" | "key_sent" | "text_entered")))
-        && matches!(facts["result"]["effect"].as_str(), Some("disabled" | "replaced" | "page_changed" | "text_entered" | "toggled" | "scrolled" | "waited" | "key_sent"))).then_some(data)
+        && matches!(facts["result"]["effect"].as_str(), Some("disabled" | "replaced" | "selection_changed" | "page_changed" | "text_entered" | "toggled" | "scrolled" | "waited" | "key_sent"))).then_some(data)
 }
 
 // A named press does its own preview before submitting the act. When an

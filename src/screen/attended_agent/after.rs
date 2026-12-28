@@ -177,7 +177,7 @@ pub(super) fn consistent(receipt: &Frame, fresh: &Frame, result: &Value) -> bool
     {
         return false;
     }
-    if result["effect"] == "page_changed" {
+    if matches!(result["effect"].as_str(), Some("page_changed" | "selection_changed")) {
         // A different page has no corresponding button to fall back on.
         // Require a second complete observation, including non-button roles.
         let signature = |node: &Node| (node.parent, node.enabled, node.protected);
@@ -264,7 +264,9 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
         "unchanged"
     } else if request.action.as_ref().is_some_and(|action| action.kind == Kind::Press) {
         let effect = press_effect(before, &after, node, &mut out);
-        if effect == "unverified" && page_transition(before, &after, node) {
+        if effect == "unverified" && selection_changed(before, &after, node) {
+            "selection_changed"
+        } else if effect == "unverified" && page_transition(before, &after, node) {
             "page_changed"
         } else {
             effect
@@ -324,6 +326,38 @@ fn button(node: &Node) -> bool {
 
 fn unique_button(frame: &Frame, candidate: &Node) -> bool {
     frame.nodes.iter().filter(|other| button(other) && same(&other.name, &candidate.name)).count() == 1
+}
+
+// A choice can stay enabled while an adjacent status reports the exact
+// choice and a previously unavailable action becomes available. Require
+// both signals in the same group and a second observation in progress.
+fn selection_changed(before: &Frame, after: &Frame, pressed: &Node) -> bool {
+    if !pressed.enabled || pressed.protected || !button(pressed) || pressed.name.trim().is_empty()
+        || before.partial || after.partial || before.superseded || after.superseded
+        || before.window != after.window || before.generation != after.generation
+        || before.scope != after.scope || before.id == after.id || !unique_button(before, pressed)
+        || before.nodes.len() != after.nodes.len() { return false }
+    let mut enabled = false;
+    let mut label = false;
+    for (old, new) in before.nodes.iter().zip(&after.nodes) {
+        if old.parent != new.parent || old.role != new.role || old.protected != new.protected
+            || old.toggle != new.toggle { return false }
+        if old.enabled != new.enabled {
+            if enabled || old.enabled || old.protected || !button(old) || old.name.trim().is_empty()
+                || old.parent != pressed.parent || !unique_button(after, new) { return false }
+            enabled = true;
+        }
+        if old.label != new.label {
+            if label || old.protected || old.parent != pressed.parent || !new.enabled { return false }
+            let (Some(a), Some(b)) = (&old.label, &new.label) else { return false };
+            let value = |text: &str| text.rsplit_once([':', '：']).map(|(key, value)| (key.trim().to_owned(), value.trim().to_owned()));
+            if !same(b, &pressed.name) && !matches!((value(a), value(b)), (Some((k, _)), Some((j, v)))
+                if !k.is_empty() && k == j && same(&v, &pressed.name)) { return false }
+            if same(a,b) || (old.name != new.name && (old.name != *a || new.name != *b)) { return false }
+            label = true;
+        } else if old.name != new.name { return false }
+    }
+    label && enabled
 }
 
 // A wizard can replace a whole set of alternatives. No old selector
@@ -611,6 +645,34 @@ mod tests {
             answer.pointer_mut(parent).unwrap()[key] = json!(key == "truncated");
             assert!(!matches_request(&answer, &request));
         }
+    }
+
+    #[test]
+    fn choice_needs_its_own_status_and_an_enabled_peer_in_two_observations() {
+        let raw = json!({"frame":"first","generation":"session","window":"surface",
+            "root":{"id":"root","children":[
+                {"id":"a","role":"button","name":"Paperback"},
+                {"id":"b","role":"button","name":"Continue","enabled":false},
+                {"id":"c","role":"AXStaticText","value":"Edition: unknown"}
+            ]}});
+        let (before, _) = scope(&raw, Some("surface"), "session", Scope::Window).unwrap();
+        let pressed = &before.nodes[1];
+        let mut after = before.clone();
+        after.id = "second".into();
+        after.nodes[2].enabled = true;
+        assert!(!selection_changed(&before, &after, pressed));
+        after.nodes[3].label = Some("Edition: Paperback".into());
+        assert!(selection_changed(&before, &after, pressed));
+        let stable = after.clone();
+        after.nodes[3].label = Some("Edition: Paperback deluxe".into());
+        assert!(!selection_changed(&before, &after, pressed));
+        assert!(!consistent(&stable, &after, &json!({"effect":"selection_changed"})));
+        let mut stale = stable.clone();
+        stale.nodes[2].enabled = false;
+        assert!(!selection_changed(&before, &stale, pressed));
+        stale = stable.clone();
+        stale.nodes[3].protected = true;
+        assert!(!selection_changed(&before, &stale, pressed));
     }
 
     #[test]

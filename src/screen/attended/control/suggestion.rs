@@ -342,7 +342,7 @@ impl Controller {
                 Some("scroll") => effect == "scrolled",
                 Some("wait") => effect == "waited",
                 Some("press_key") => effect == "key_sent",
-                _ => matches!(effect.as_str(), Some("disabled" | "replaced" | "page_changed" | "toggled")),
+                _ => matches!(effect.as_str(), Some("disabled" | "replaced" | "selection_changed" | "page_changed" | "toggled")),
             };
             if !matches { return None }
             {
