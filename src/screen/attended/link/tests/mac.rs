@@ -179,6 +179,18 @@ fn the_first_look_of_a_grant_is_what_the_person_picked_and_the_mac_is_not_asked(
 }
 
 #[test]
+fn preview_preserves_protection_even_for_a_secure_subrole_and_its_children() {
+    for (flags, secure) in [(json!([false,false]), false), (json!([false,true]), true),
+        (json!([true,false]), true), (json!([false]), true), (json!([false,"false"]), true)] {
+        let mut reply = looked();
+        reply["evidence"]["protected_refs"] = flags;
+        let (mac, _) = mac_that_says(reply);
+        let said = mac.handle(&call(json!({ "v": 1, "op": "preview", "lease": "lease-1", "window": "w1", "generation": "g1" }), &host(Caller::Agent, true)));
+        assert_eq!(said["tree"]["children"][0]["secure"], secure);
+    }
+}
+
+#[test]
 fn a_look_is_read_into_a_tree_and_no_place_and_no_path_of_a_picture_goes_on() {
     let (mac, _) = mac_that_says(looked());
     let said = mac.handle(&call(json!({ "v": 1, "op": "preview", "lease": "lease-1", "window": "w1", "generation": "g1" }), &host(Caller::Agent, true)));

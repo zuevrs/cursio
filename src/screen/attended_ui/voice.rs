@@ -118,6 +118,7 @@ pub enum Command {
     WorkAndFront { owner: String, scope: Scope, epoch: u64 },
     /// The person returns to the same paused window with its existing rights.
     FrontAndResume { owner: String, scope: Scope, epoch: u64 },
+    FrontForCall { owner: String, scope: Scope, epoch: u64 },
 }
 
 impl Ui {
@@ -137,7 +138,11 @@ impl Ui {
     /// the call picker. Only an explicit combined press can resume it.
     pub(crate) fn window_call_offer(&self, thread: &str) -> Option<Command> {
         if self.call.is_some() { return None }
-        self.work_and_front(thread).or_else(|| self.front_and_resume(thread))
+        self.work_and_front(thread).or_else(|| self.front_and_resume(thread)).or_else(|| {
+            let live = self.live()?;
+            (live.asking.is_none() && self.access_matches(thread, &live.scope, self.access_epoch, Reach::Work))
+                .then(|| Command::FrontForCall { owner: thread.to_owned(), scope: live.scope.clone(), epoch: self.access_epoch })
+        })
     }
 
     /// One explicit action for the Thread's own unpaused window. The ordinary access action never switches apps.
@@ -234,6 +239,11 @@ impl Ui {
             Command::Resume => Intent::Resume,
             Command::Stop => Intent::Stop,
             Command::Front => Intent::Front,
+            Command::FrontForCall { owner, scope, epoch } => {
+                if owner != thread || !self.access_matches(thread, &scope, epoch, Reach::Work)
+                    || self.live().is_none_or(|live| live.asking.is_some()) { return Ok(None) }
+                Intent::Front
+            }
             Command::FrontAndResume { owner, scope, epoch } => {
                 if self.resume.is_some() || owner != thread || !self.resuming(thread, &scope, epoch) {
                     return Ok(None);

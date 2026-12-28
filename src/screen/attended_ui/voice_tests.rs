@@ -674,6 +674,9 @@ fn only_the_current_pause_can_join_an_independent_window_to_voice() {
     ui.apply(Event::Resumed);
     assert!(!ui.bind_window_call(THREAD, &prior, 76));
     assert!(ui.scopes_voice_work(THREAD));
+    let ready = ui.window_call_offer(THREAD).unwrap();
+    assert!(matches!(ready, Command::FrontForCall { .. }));
+    assert!(ui.window_call_offer("another").is_none());
     // A resume can offer fresh control. Hiding the strip removes that offer, never the scope.
     ui.strip_is(false);
     assert!(ui.scopes_voice_work(THREAD));
