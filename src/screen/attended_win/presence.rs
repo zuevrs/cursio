@@ -20,13 +20,13 @@ pub(super) fn calm(backend: &impl Backend) -> Result<(), Refusal> {
 pub(super) fn shown(backend: &impl Backend, window: &WindowFacts) -> Result<(), Refusal> {
     calm(backend)?;
     if window.minimized {
-        return Err(Refusal::new("minimized", "that window is minimized"));
+        return Err(Refusal::new("minimized", "Restore the minimized window and resume"));
     }
     if !window.visible {
-        return Err(Refusal::new("hidden", "that window is hidden"));
+        return Err(Refusal::new("hidden", "Show the hidden window and resume"));
     }
     if window.cloaked {
-        return Err(Refusal::new("cloaked", "that window is on another desktop or is hidden by the shell"));
+        return Err(Refusal::new("cloaked", "Switch to the desktop showing the window and resume"));
     }
     Ok(())
 }
@@ -37,7 +37,7 @@ pub(super) fn in_front(backend: &impl Backend, identity: &Identity, window: &Win
         return Err(Refusal::new("blocked", "a dialog of that program has to be answered first"));
     }
     if backend.foreground() != Some(identity.hwnd) {
-        return Err(Refusal::new("not_foreground", "that window is not the one in front"));
+        return Err(Refusal::new("not_foreground", "Bring the shared window to the front and resume"));
     }
     Ok(())
 }
@@ -54,9 +54,30 @@ fn samples(place: Rect) -> [(i32, i32); 5] {
 
 /// The window is what a person sees over the whole of what they see of an element, and not another window that lies over any of it.
 pub(super) fn uncovered(backend: &impl Backend, identity: &Identity, parts: &[Rect]) -> Result<(), Refusal> {
+    // WindowFromPoint can cross a desktop switch or display change. Keep
+    // the same owner, scale and desktop on both sides of those calls.
+    let owner = || {
+        let window = backend.window(identity.hwnd)
+            .filter(|w| w.hwnd == identity.hwnd && w.root == identity.hwnd
+                && w.pid == identity.pid && w.thread == identity.thread)
+            .ok_or_else(|| Refusal::new("window_gone", "Choose the shared window again"))?;
+        shown(backend, &window)?;
+        in_front(backend, identity, &window)?;
+        super::geometry::counted(backend)?;
+        let geometry = super::geometry::Geometry::of(&window, backend.monitors())?;
+        Ok::<_, Refusal>((geometry, window.title))
+    };
+    let before = owner()?;
+    if parts.iter().any(|part| before.0.window.intersect(part) != Some(*part)
+        || !before.0.layout.iter().any(|screen| screen.rect.intersect(part) == Some(*part))) {
+        return Err(Refusal::new("stale_frame", "The control moved across displays. Look again"));
+    }
     if !super::backend::clear_to(identity.hwnd, parts, backend.top_levels(), |hwnd| backend.window(hwnd))
         || parts.iter().flat_map(|part| samples(*part)).any(|(x, y)| backend.window_at(x, y) != Some(identity.hwnd)) {
-        return Err(Refusal::new("covered", "another window is over that place"));
+        return Err(Refusal::new("covered", "Uncover the control and resume"));
+    }
+    if owner()? != before {
+        return Err(Refusal::new("stale_frame", "The window or display scale changed. Look again"));
     }
     Ok(())
 }

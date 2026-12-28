@@ -31,17 +31,17 @@ impl Geometry {
     /// The window's place among the monitors, or why it has none that can be used.
     pub(super) fn of(window: &WindowFacts, layout: Vec<Monitor>) -> Result<Geometry, Refusal> {
         if !believed_dpi(window.dpi) {
-            return Err(Refusal::new("dpi_unknown", "Windows did not say how large the pixels of that window are"));
+            return Err(Refusal::new("dpi_unknown", "Windows could not read the window scale. Wait for the display change to finish and resume"));
         }
         if !sane(&layout) {
-            return Err(Refusal::new("screen_layout", "Windows described the monitors in a way that cannot be, so no place on the screen is believed"));
+            return Err(Refusal::new("screen_layout", "The display layout is ambiguous. Check the monitors and their scales, then resume"));
         }
         // Enumeration order is not part of the virtual desktop.
         let mut layout = layout;
         layout.sort_by_key(|monitor| monitor.id);
         let geometry = Geometry { window: window.rect, dpi: window.dpi, layout };
-        if geometry.monitor().is_none() {
-            return Err(Refusal::new("off_screen", "that window is not on any monitor"));
+        if !addressable(window.rect) || geometry.monitor().is_none() {
+            return Err(Refusal::new("off_screen", "Move the window onto a connected display and resume"));
         }
         Ok(geometry)
     }
@@ -69,6 +69,7 @@ impl Geometry {
     /// What a person sees of `rect`, when they see most of it: at least half of it is inside the window's frame and on a monitor. A person who is asked to approve an
     /// element has to see it, and an element that is mostly cut off by the frame, or lies in the gap between two monitors, is not seen.
     pub(super) fn visible(&self, rect: Rect) -> Option<Seen> {
+        if !addressable(rect) { return None }
         let frame = rect.intersect(&self.window)?;
         let parts: Vec<Rect> = self.layout.iter().filter_map(|monitor| monitor.rect.intersect(&frame)).collect();
         let seen: i128 = parts.iter().map(|part| i128::from(part.area())).sum();
@@ -90,6 +91,12 @@ pub(super) fn counted(backend: &impl Backend) -> Result<(), Refusal> {
     Err(Refusal::new("dpi_unaware", "Cursio does not count in the real pixels of every monitor, so places on the screen are not true"))
 }
 
+// A hit test takes signed coordinates. A saturated far edge would sample
+// a different pixel, even if the area calculation itself fits in i64.
+fn addressable(rect: Rect) -> bool {
+    !rect.is_empty() && rect.right() <= i64::from(i32::MAX) && rect.bottom() <= i64::from(i32::MAX)
+}
+
 /// Monitors that can be: each has a size and a number of its own, and none lies over another. Where they would, one place could be counted twice, or be on two monitors
 /// at once, and a person could be shown less than the half that they are told they see.
 pub(super) fn sane(layout: &[Monitor]) -> bool {
@@ -97,7 +104,7 @@ pub(super) fn sane(layout: &[Monitor]) -> bool {
         && layout.iter().enumerate().all(|(at, monitor)| {
             monitor.id != 0
                 && believed_dpi(monitor.dpi)
-                && !monitor.rect.is_empty()
+                && addressable(monitor.rect)
                 && layout[..at].iter().all(|before| before.id != monitor.id && before.rect.intersect(&monitor.rect).is_none())
         })
 }
@@ -109,3 +116,7 @@ pub(super) struct Seen {
     pub frame: Rect,
     pub parts: Vec<Rect>,
 }
+
+#[cfg(test)]
+#[path = "../attended_proof/windows_surface_tests.rs"]
+mod surface_tests;

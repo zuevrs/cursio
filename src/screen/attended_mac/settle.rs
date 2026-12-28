@@ -7,6 +7,29 @@ fn shell(node: &AxNode) -> bool {
         && node.children.iter().all(shell)
 }
 
+fn transient(roots: &[AxNode]) -> bool {
+    roots.iter().any(|node| {
+        matches!(node.role.as_str(), "AXMenu" | "AXMenuItem" | "AXSheet" | "AXDialog" | "AXPopover")
+            || matches!(node.subrole.as_deref(), Some("AXDialog" | "AXSystemDialog"))
+            || transient(&node.children)
+    })
+}
+
+pub(super) fn placed(node: &AxNode) -> bool {
+    node.frame.is_some_and(|(x, y, w, h)| {
+        [x, y, w, h, x + w, y + h].into_iter().all(f64::is_finite) && w >= 1.0 && h >= 1.0
+    })
+}
+
+fn candidate(roots: &[AxNode]) -> bool {
+    roots.iter().any(|node| {
+        (!node.is_secure() && node.enabled != Some(false) && placed(node)
+            && (node.can_press || (super::field::ordinary(node) && (node.focused || node.value.is_some()))
+                || (node.role == "AXScrollArea" && node.enabled == Some(true))))
+            || candidate(&node.children)
+    })
+}
+
 fn lazy_controls(roots: &[AxNode]) -> bool {
     roots.iter().any(|node| {
         let lazy_zoom = node.subrole.as_deref() == Some("AXZoomButton")
@@ -23,10 +46,7 @@ pub(super) fn pending(roots: &[AxNode]) -> bool {
 // Confirm the traversal without treating every offscreen row as a slow load.
 fn awaiting_layout(roots: &[AxNode]) -> bool {
     roots.iter().any(|node| {
-        let missing = node.frame.is_none_or(|(x, y, w, h)| {
-            ![x, y, w, h].into_iter().all(f64::is_finite) || w < 1.0 || h < 1.0
-        });
-        (node.can_press && node.enabled != Some(false) && missing) || awaiting_layout(&node.children)
+        (node.can_press && node.enabled != Some(false) && !placed(node)) || awaiting_layout(&node.children)
     })
 }
 
@@ -34,12 +54,17 @@ fn awaiting_layout(roots: &[AxNode]) -> bool {
 /// the existing AX layout wait. A permanent canvas gets a warm recheck
 /// without sleeping again.
 pub(super) fn confirmation(previous: Option<u64>, epoch: u64, roots: &[AxNode]) -> Option<bool> {
-    let delayed = pending(roots);
     let warm = previous == Some(epoch);
-    if delayed {
-        return Some(!warm || roots.is_empty());
+    if transient(roots) || roots.iter().all(shell) {
+        return Some(!warm);
     }
-    (previous.is_some() && !warm || awaiting_layout(roots)).then_some(false)
+    if lazy_controls(roots) && !warm { return Some(true) }
+    if awaiting_layout(roots) || (previous.is_some() && !warm) {
+        return Some(false);
+    }
+    // A custom surface may report only an image, groups or static labels.
+    // Recheck without sleeping. A disabled action alone is already explained.
+    (!candidate(roots) && !roots.iter().all(|node| node.enabled == Some(false))).then_some(false)
 }
 
 /// A changing second traversal needs confirmation too. Never publish an
@@ -49,11 +74,20 @@ pub(super) fn stable<E>(
     mut reread: impl FnMut() -> Result<Look, E>,
     stale: E,
 ) -> Result<Look, E> {
-    for _ in 0..2 {
-        let next = reread()?;
+    // A menu may insert its rows and lay them out in separate traversals.
+    // Give that transition one extra read, never an unbounded retry.
+    let reads = if transient(&first.roots) { 3 } else { 2 };
+    for _ in 0..reads {
+        let mut next = reread()?;
         // The action token deliberately ignores typing. The post-action
         // comparison uses the visible outline, including field values.
-        if first.frame == next.frame && first.outline == next.outline {
+        if first.displays != next.displays { return Err(stale) }
+        if first.frame == next.frame && first.outline == next.outline && first.snapshot.refs == next.snapshot.refs {
+            // The adapter returns the outline as text. Keep the advisory
+            // separate from numbered references and never mint a selector.
+            if let Some(state) = super::review::guidance(&next) {
+                next.outline = format!("{state}\n{}", next.outline);
+            }
             return Ok(next);
         }
         first = next;
@@ -89,3 +123,7 @@ mod tests {
         assert!(!pending(&[group]));
     }
 }
+
+#[cfg(test)]
+#[path = "../attended_proof/mac_surface_tests.rs"]
+mod surface_tests;

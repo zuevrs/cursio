@@ -4,6 +4,23 @@
 //! matching ticket for the same observation before it releases the hold.
 use super::{Interlock, State, Why, INTERLOCK, SESSION};
 
+/// Only references actually published by this traversal can be reviewed.
+/// An outline may contain thousands of labels and still offer no action.
+pub(super) fn guidance(look: &super::Look) -> Option<serde_json::Value> {
+    let actionable = look.snapshot.refs.iter().any(|entry| {
+        let Some(node) = super::node_at(&look.roots, &entry.path) else { return false };
+        if node.is_secure() || node.enabled == Some(false) || !super::settle::placed(node) { return false }
+        node.can_press || super::scroll::eligible(&look.roots, &entry.path, node)
+            || ((node.focused || node.value.is_some()) && super::field::eligible(&look.roots, &entry.path))
+    });
+    if actionable { return None }
+    let code = if look.roots.is_empty() { "empty_ax_tree" } else { "no_ax_controls" };
+    Some(serde_json::json!({
+        "mode": "observation_only", "code": code, "next": "manual",
+        "guidance": "No accessible control is available. Ask the person to complete this step, then look again."
+    }))
+}
+
 pub(super) struct Held {
     epoch: u64,
     strip: Option<(f64, f64, f64, f64)>,
@@ -15,6 +32,7 @@ pub(crate) struct Review<'a> {
     lock: &'a Interlock,
     epoch: u64,
     answered: bool,
+    surface: Option<super::target::Surface>,
 }
 
 impl Interlock {
@@ -23,7 +41,7 @@ impl Interlock {
         if cell.state != State::Running || cell.review.is_some() { return None }
         let epoch = cell.epoch;
         cell.review = Some(Held { epoch, strip: None, moved: false, pressed: false });
-        Some(Review { lock: self, epoch, answered: false })
+        Some(Review { lock: self, epoch, answered: false, surface: None })
     }
 
     pub(super) fn in_review(&self) -> bool {
@@ -58,6 +76,8 @@ impl Interlock {
 
 impl Review<'_> {
     pub(crate) fn answered(mut self) -> bool {
+        // Window enumeration must never block the input tap's interlock.
+        if self.surface.as_ref().is_some_and(|surface| !surface.current()) { return false }
         let cell = self.lock.cell();
         self.answered = cell.state == State::Running && cell.epoch == self.epoch
             && cell.review.as_ref().is_some_and(|review| review.epoch == self.epoch && review.pressed);
@@ -88,7 +108,11 @@ pub(crate) fn begin(thread: &str, lease: &str, window: &str, generation: &str) -
     let armed = session.armed.as_ref()?;
     if !armed.acts || armed.display.is_some() || armed.grant.thread != thread || armed.grant.lease != lease
         || armed.window != window || armed.generation != generation { return None }
-    INTERLOCK.review()
+    let surface = super::target::Surface::read(armed.identity.window)?;
+    if surface.identity != armed.identity { return None }
+    let mut review = INTERLOCK.review()?;
+    review.surface = Some(surface);
+    Some(review)
 }
 
 /// The floating panel alone can receive an answer without taking focus

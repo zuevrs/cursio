@@ -44,6 +44,20 @@ pub(super) fn parse(text: &str) -> Result<u32, Refusal> {
 /// What is on the display: its size, and its windows from the front to the back, as the person sees them. A window is on the display when it is shown and some of it
 /// is over the display; its place is the part that is.
 pub(super) fn list(backend: &impl Backend, monitor: &Monitor) -> Value {
+    let snapshot = || {
+        let mut layout = backend.monitors();
+        layout.sort_by_key(|screen| screen.id);
+        (super::geometry::sane(&layout) && layout.contains(monitor)
+            && backend.dpi_aware() && backend.input_desktop_is_default()).then_some(layout)
+    };
+    // A display listing carries no input authority. Withhold the entire list
+    // if enumeration straddles a layout change, including another monitor.
+    let changed = || json!({
+        "code": "display_changed",
+        "reason": "The desktop or display scale changed. Choose the display again",
+        "windows": [],
+    });
+    let Some(before) = snapshot() else { return changed() };
     // The places are in the points of the display, from its top left corner.
     let points = Geometry { window: monitor.rect, dpi: monitor.dpi, layout: Vec::new() };
     let all = backend.top_levels();
@@ -80,6 +94,7 @@ pub(super) fn list(backend: &impl Backend, monitor: &Monitor) -> Value {
             "front": front == Some(live.window.hwnd),
         }));
     }
+    if snapshot().as_ref() != Some(&before) { return changed() }
     let size = points.points(monitor.rect);
     json!({
         "display": { "size": [size[2], size[3]], "dpi": monitor.dpi, "scale": points.scale() },

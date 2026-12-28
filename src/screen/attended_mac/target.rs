@@ -1,5 +1,50 @@
 //! Window identity and the native control attributes bound to a look.
-use super::{AxNode, Display};
+use super::{AxNode, Display, Identity, Mac, RealMac, Window};
+
+/// A review and a capture both outlive the window enumeration that started them.
+/// Keep the on-screen window and the entire desktop, including secondary scales.
+#[derive(PartialEq)]
+pub(super) struct Surface {
+    pub(super) identity: Identity,
+    window: Window,
+    displays: Vec<Display>,
+}
+
+pub(super) fn layout(mut screens: Vec<Display>) -> Option<Vec<Display>> {
+    if !valid_layout(&screens) { return None }
+    screens.sort_by_key(|screen| screen.id);
+    Some(screens)
+}
+
+fn valid_layout(screens: &[Display]) -> bool {
+    for (index, screen) in screens.iter().enumerate() {
+        if screen.id == 0 || !screen.is_sound() || !(screen.x + screen.width).is_finite()
+            || !(screen.y + screen.height).is_finite()
+            || screens[..index].iter().any(|other| other.id == screen.id
+                || (other.x < screen.x + screen.width && screen.x < other.x + other.width
+                    && other.y < screen.y + screen.height && screen.y < other.y + other.height)) {
+            return false;
+        }
+    }
+    !screens.is_empty()
+}
+
+impl Surface {
+    pub(super) fn read(id: u32) -> Option<Self> {
+        let windows = RealMac.windows().ok()?;
+        let (identity, window) = super::the_window(&RealMac, &windows, id).ok()?;
+        let displays = layout(RealMac.displays().ok()?)?;
+        if !displays.iter().any(|d| window.x < d.x + d.width && d.x < window.x + window.width
+            && window.y < d.y + d.height && d.y < window.y + window.height) {
+            return None;
+        }
+        Some(Self { identity, window: window.clone(), displays })
+    }
+
+    pub(super) fn current(&self) -> bool {
+        Self::read(self.identity.window).as_ref() == Some(self)
+    }
+}
 
 /// The outline flattens whitespace and clips long names. Keep the two
 /// native attributes distinct even when their displayed labels coincide.
@@ -39,6 +84,9 @@ pub(super) fn covers_interior([x, y, w, h]: [f64; 4], [left, top, width, height]
 /// Check the same closed interior as the cover guard. At each screen end
 /// inside it, join the remaining vertical spans in desktop points.
 pub(super) fn on_displays((x, y, w, h): (f64, f64, f64, f64), screens: &[Display]) -> bool {
+    if w < 1.0 || h < 1.0 || !valid_layout(screens) {
+        return false;
+    }
     let (left, right) = (x + w * 0.25, x + w * 0.75);
     let (top, bottom) = (y + h * 0.25, y + h * 0.75);
     if ![left, right, top, bottom].into_iter().all(f64::is_finite) {

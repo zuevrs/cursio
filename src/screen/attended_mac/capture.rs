@@ -8,7 +8,7 @@
 //!
 //! What this does not reach: `sips`, which makes a picture smaller after it was made and found wanted. It is short and writes the file that the caller takes away.
 
-use super::Display;
+use super::{Display, target};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -52,15 +52,28 @@ pub(super) fn window(id: u32, out: &Path, wanted: &dyn Fn() -> bool) -> Result<(
     if id == 0 {
         return Err(Failed::NoPicture.words("the window"));
     }
+    let before = target::Surface::read(id)
+        .ok_or("Restore the window on the current desktop and look again")?;
     let number = id.to_string();
     make(Path::new(SCREENCAPTURE), &["-x", "-o", "-t", "png", "-l", &number], out, wanted, LONGEST).map_err(|failed| match failed {
         Failed::NoPicture => format!("the window {id} could not be pictured (is it minimised, or on another desktop?)"),
         other => other.words(&format!("the window {id}")),
-    })
+    })?;
+    checked(out, before.current(), wanted)
+}
+
+/// A successful child exit cannot authorize a picture of a replacement display.
+fn checked(out: &Path, unchanged: bool, wanted: &dyn Fn() -> bool) -> Result<(), String> {
+    if unchanged && wanted() { return Ok(()) }
+    let _ = std::fs::remove_file(out);
+    Err("Capture interrupted. Check the window and display layout, then look again".into())
 }
 
 /// The whole of a screen, in `out`. The area is named by its place in the points of the screen, which does not depend on how the system numbers its displays.
 pub(super) fn display(display: &Display, out: &Path, wanted: &dyn Fn() -> bool) -> Result<(), String> {
+    let before = target::layout(super::read_displays()?)
+        .filter(|screens| screens.contains(display))
+        .ok_or("The display changed. Choose the screen again")?;
     let area = format!(
         "-R{},{},{},{}",
         display.x.round() as i64,
@@ -68,7 +81,9 @@ pub(super) fn display(display: &Display, out: &Path, wanted: &dyn Fn() -> bool) 
         display.width.round() as i64,
         display.height.round() as i64
     );
-    make(Path::new(SCREENCAPTURE), &["-x", "-t", "png", &area], out, wanted, LONGEST).map_err(|failed| failed.words(&format!("the screen {}", display.id)))
+    make(Path::new(SCREENCAPTURE), &["-x", "-t", "png", &area], out, wanted, LONGEST).map_err(|failed| failed.words(&format!("the screen {}", display.id)))?;
+    let after = super::read_displays().ok().and_then(target::layout);
+    checked(out, after.as_ref() == Some(&before), wanted)
 }
 
 /// Cancellation can race with a successful exit between polls.
