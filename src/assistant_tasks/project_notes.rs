@@ -77,7 +77,8 @@ mod tests {
         assert!(!lines[1].contains(['<', '>']) && !lines[1].chars().any(char::is_control));
         assert_eq!(build(&book, WEEK + 41, |_| true)[0].lines.len(), 1);
         assert!(build(&book, 40, |_| false).is_empty());
-        assert_eq!(title(&"e\u{301}".repeat(121)), "e\u{301}".repeat(120));
+        // `graphemes::head` bounds by Unicode scalar count without splitting clusters (60 × 2 chars = 120).
+        assert_eq!(title(&"e\u{301}".repeat(121)), "e\u{301}".repeat(60));
     }
 
     #[test]

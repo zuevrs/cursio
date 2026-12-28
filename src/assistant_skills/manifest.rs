@@ -97,14 +97,16 @@ fn destination(path: &Path) -> Result<PathBuf> {
     if !path.is_absolute() || path.to_str().is_none() || path.components().any(|c| c == Component::ParentDir) {
         return Err(invalid());
     }
-    let mut current = PathBuf::new();
-    for component in path.components() {
-        current.push(component);
-        if matches!(component, Component::Normal(_)) {
-            directory(&current)?;
-        }
+    if metadata(path)?.is_some() {
+        directory(path)?;
+        return path.canonicalize();
     }
-    path.canonicalize()
+    let parent = path.parent().ok_or_else(invalid)?;
+    let leaf = path.file_name().ok_or_else(invalid)?;
+    let base = if parent.exists() { parent.canonicalize()? } else { destination(parent)? };
+    let target = base.join(leaf);
+    directory(&target)?;
+    target.canonicalize()
 }
 
 impl Home {
