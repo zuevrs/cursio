@@ -16,7 +16,7 @@ use crate::dictation::terms::learn::refusal_words;
 
 /// The name of the block, and what a search finds it by.
 pub(super) const TERMS_TITLE: &str = tr_const!("Corrected words");
-pub(super) const TERMS_WORDS: &str = "dictation voice corrected words heard spelling name vocabulary replace term terms project";
+pub(super) const TERMS_WORDS: &str = "dictation voice corrected words heard spelling name vocabulary dictionary replace term terms project";
 /// What stands in the block while there is no entry.
 const NONE_YET: &str = tr_const!("None yet: put a dictated word right in a Thread and Cursio offers to keep it");
 
@@ -79,6 +79,17 @@ impl SettingsView {
             );
             items.push(drawn(self.row_told(kept(&undo.said), None, TERMS_WORDS, button)));
         }
+        let add = named(widgets::button("voice-term-add", tr!("Add"), Kind::Secondary, self.theme)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                if this.voice_terms.held.open.as_ref().is_none_or(|term| !term.heard.is_empty()) {
+                    this.toggle_voice_term(VoiceTerm { heard: String::new(), text: String::new(), project: None, machine: None }, window, cx);
+                }
+                window.focus(&this.voice_terms.heard.read(cx).focus.clone(), cx);
+            })), || "voice-term-add".to_string());
+        items.push(drawn(self.row_told(tr!("All projects"), None, TERMS_WORDS, add)));
+        if let Some(term) = self.voice_terms.held.open.as_ref().filter(|term| term.heard.is_empty()) {
+            items.push(Item::Block { label: "", #[cfg(test)] words: "", body: self.voice_term_detail(term, window, cx).into_any_element() });
+        }
         if terms.is_empty() {
             let line = div().w_full().px(px(controls::MD)).py(px(controls::SM)).text_size(px(13.0)).text_color(self.theme.text_dim).child(tr!(NONE_YET));
             items.push(Item::Block { label: tr!(TERMS_TITLE), #[cfg(test)] words: TERMS_WORDS, body: named(line, || "voice-terms-none".to_string()).into_any_element() });
@@ -133,7 +144,8 @@ impl SettingsView {
     fn voice_term_detail(&self, term: &VoiceTerm, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let typed = self.voice_term_typed(term, cx);
-        let fault = self.voice_term_fault(term, &typed).err();
+        let adding = term.heard.is_empty();
+        let fault = self.voice_term_fault(term, &typed).err().filter(|_| !adding || !typed.heard.is_empty() || !typed.text.is_empty());
         let live = fault.is_none() && (typed.heard != term.heard || typed.text != term.text);
         let acts = vec![
             self.form_act("voice-term-reset", tr!("Reset"), form::Act::Reset, false, Self::reset_voice_term, cx),
@@ -142,8 +154,18 @@ impl SettingsView {
         let heard_well = self.form_well("voice-term-heard", &self.voice_terms.heard, fault.is_some(), Vec::new(), window, cx);
         let text_well = self.form_well("voice-term-text", &self.voice_terms.text, fault.is_some(), acts, window, cx);
         let hint = fault.map(|why| (refusal_words(why).to_string(), theme.danger));
+        let original = term.clone();
         let remove = named(
-            widgets::button("voice-term-remove", tr!("Remove"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.remove_voice_term(cx))),
+            widgets::button("voice-term-remove", if adding { tr!("Cancel") } else { tr!("Remove") }, Kind::Quiet, theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if this.voice_terms.held.open.as_ref() != Some(&original) { return }
+                    if adding {
+                        this.voice_terms.held.open = None;
+                        cx.notify();
+                    } else {
+                        this.remove_voice_term(cx);
+                    }
+                })),
             || "voice-term-remove".to_string(),
         );
         div()
@@ -166,7 +188,7 @@ impl SettingsView {
         let others: Vec<VoiceTerm> = self.config.voice_terms.iter().filter(|one| !(same_words(one, was) && same_place(one, was))).cloned().collect();
         match admit(&others, now.clone(), &self.config.voice.send_words)? {
             Admitted::New(kept) => Ok(kept),
-            Admitted::Held => Ok(now.clone()),
+            Admitted::Held => Err(Refusal::Conflict),
         }
     }
 
@@ -201,7 +223,11 @@ impl SettingsView {
         }
         let Ok(now) = self.voice_term_fault(&was, &typed) else { return };
         let said = tr_f!("Changed to {text} for {heard}", text = now.text, heard = now.heard);
-        let edit = self.voice_terms.held.change(was, now, said);
+        let edit = if was.heard.is_empty() {
+            self.voice_terms.held.add(now, said)
+        } else {
+            self.voice_terms.held.change(was, now, said)
+        };
         window.focus(&self.focus, cx);
         self.pick(Pick::VoiceTerm(edit), cx);
     }
@@ -278,13 +304,15 @@ pub(crate) mod engine;
 mod routing;
 
 pub(crate) fn reply_engine(voice: &config::VoiceConfig) -> engine::Engine {
-    engine::engine(cfg!(target_os = "macos"), voice.piper_disabled, &voice.piper_binary, &voice.piper_model)
+    let model = crate::speech::providers::packs::selected(&voice.piper_model);
+    engine::engine(cfg!(target_os = "macos"), voice.piper_disabled, &voice.piper_binary, &model)
 }
 
 #[cfg(target_os = "macos")]
 fn check_local_files(binary: &str, model: &str) -> routing::Files {
     use crate::voice::turns::{piper_model, piper_program, sample_rate};
-    routing::inspect(binary, model, |path| piper_program(path.as_ref()), |path| piper_model(path.as_ref()),
+    let path = crate::speech::providers::packs::selected(model);
+    routing::inspect(binary, &path, |path| piper_program(path.as_ref()), |path| piper_model(path.as_ref()),
         |path| sample_rate(path.as_ref()).is_some())
 }
 

@@ -61,7 +61,9 @@ impl Talks for Port {
     }
 
     fn end(&self, press: Arc<Press>, how: Ending) {
-        let _ = send(Ask::End(press, how));
+        if !send(Ask::End(press.clone(), how)) {
+            press.closed();
+        }
     }
 }
 
@@ -72,6 +74,12 @@ pub(super) struct Going {
     /// The press is the person's yes to the conversation listening from the strip while the screen is handed to the app of the shared window (`call_handed_begins`): there is no talk of the Thread's own to end, and the
     /// strip is lit for as long as the hand-over, the strip and the conversation stand (`call_is_handed`).
     call: bool,
+}
+
+impl Drop for Going {
+    fn drop(&mut self) {
+        self.press.closed();
+    }
 }
 
 impl Going {
@@ -178,7 +186,6 @@ impl Shell {
         if held {
             return;
         }
-        going.press.closed();
         self.strip_talk = None;
     }
 

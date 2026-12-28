@@ -154,10 +154,19 @@ impl Workspace {
     /// The strip of the conversation is shown in the Thread of `pane`, as `model` says, and in no other Thread (`ChatView::set_call`): a conversation is held in one Thread, and every other Thread is
     /// told nothing, so a strip that was in a Thread that the conversation has left does not stay behind. `None` puts it away.
     pub(crate) fn voice_set_bar(&mut self, pane: PaneId, model: Option<crate::call_panel::Model>, cx: &mut Context<Self>) {
+        // A late close belongs to its original pane. An update from a
+        // removed pane cannot replace the strip of its successor.
+        if model.is_some() && self.panes.get(&pane).and_then(|found| found.chat.as_ref()).is_none() {
+            return;
+        }
+        if model.is_none() && self.call_held.as_ref().is_some_and(|held| held.pane != pane) {
+            return;
+        }
         self.hold_call(pane, model.as_ref(), cx);
         let threads: Vec<(PaneId, Entity<ChatView>)> = self.panes.iter().filter_map(|(id, found)| found.chat.clone().map(|chat| (*id, chat))).collect();
         for (id, chat) in threads {
-            let here = model.clone().filter(|_| id == pane);
+            if model.is_none() && id != pane { continue }
+            let here = model.as_ref().filter(|_| id == pane).cloned();
             chat.update(cx, |chat, cx| chat.set_call(here, cx));
         }
     }

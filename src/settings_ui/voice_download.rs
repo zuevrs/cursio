@@ -21,11 +21,11 @@ fn root() -> PathBuf {
     crate::config::data_dir().join("piper-packs")
 }
 
-struct Trusted<'a>(&'a Cancel);
+struct Trusted<'a>(&'a Cancel, &'a dyn Fn(u64));
 
 impl Check for Trusted<'_> {
     fn check(&self, path: &Path, hash: &str, config: bool) -> store::Result<()> {
-        let got = sha256_of(path, &mut |_| {}, self.0)
+        let got = sha256_of(path, &mut |bytes| (self.1)(bytes), self.0)
             .map_err(|_| if self.0.is_cancelled() { Fault::Cancelled } else { Fault::Storage })?;
         if got != hash {
             return Err(Fault::Integrity);
@@ -43,6 +43,19 @@ impl Check for Trusted<'_> {
         Ok(())
     }
 }
+
+#[derive(Debug, PartialEq, Eq)]
+enum Step { Download, Retry, Resume, Installed }
+
+fn next_step(packs: &[String], key: &str, interrupted: bool) -> Step {
+    if packs.iter().any(|pack| pack == key) { Step::Installed }
+    else if packs.iter().any(|pack| store::partial(pack) == Some(key)) { Step::Resume }
+    else if interrupted { Step::Retry }
+    else { Step::Download }
+}
+
+#[cfg(test)]
+mod lifecycle_tests;
 
 enum Work {
     List,
@@ -62,15 +75,23 @@ enum Done {
 
 enum News {
     Progress(u64),
+    Verifying(u64),
     End(store::Result<Done>, Option<Vec<String>>),
 }
 
-fn perform(work: Work, stop: &Cancel, mut report: impl FnMut(u64)) -> store::Result<Done> {
+fn perform(work: Work, stop: &Cancel, report: impl Fn(News)) -> store::Result<Done> {
     let dir = root();
     if crate::os_fs::is_far(&dir) {
         return Err(Fault::Storage);
     }
-    let check = Trusted(stop);
+    let verified = std::cell::Cell::new(None::<Instant>);
+    let progress = |bytes| {
+        if verified.get().is_none_or(|last| last.elapsed() >= Duration::from_millis(100)) {
+            verified.set(Some(Instant::now()));
+            report(News::Verifying(bytes));
+        }
+    };
+    let check = Trusted(stop, &progress);
     match work {
         Work::List => store::library(&dir).map(Done::Listed),
         Work::Preview(source) => store::preview(source, &https::Https::new(stop, None)?).map(Done::Sized),
@@ -84,7 +105,7 @@ fn perform(work: Work, stop: &Cancel, mut report: impl FnMut(u64)) -> store::Res
                 }
                 if last.elapsed() >= Duration::from_millis(100) || have == total {
                     last = Instant::now();
-                    report(have);
+                    report(News::Progress(have));
                 }
                 Ok(())
             })?;
@@ -116,6 +137,7 @@ impl Drop for Job {
 pub(super) struct Downloads {
     open: bool,
     manual: bool,
+    language: &'static str,
     inputs: [Entity<Field>; 3],
     _subscriptions: Vec<Subscription>,
     plan: Option<Plan>,
@@ -145,6 +167,7 @@ impl Downloads {
         Self {
             open: false,
             manual: false,
+            language: "",
             inputs,
             _subscriptions: subscriptions,
             plan: None,
@@ -244,8 +267,8 @@ impl SettingsView {
         let (send, mut inbox) = unbounded();
         let working = cx.background_executor().spawn(async move {
             let refresh = matches!(work, Work::Download(..) | Work::Remove(..));
-            let result = perform(work, &token, |bytes| {
-                let _ = send.unbounded_send(News::Progress(bytes));
+            let result = perform(work, &token, |news| {
+                let _ = send.unbounded_send(news);
             });
             let packs = if refresh { store::library(&root()).ok() } else { None };
             let _ = send.unbounded_send(News::End(result, packs));
@@ -263,6 +286,9 @@ impl SettingsView {
                     .update(cx, |view, cx| {
                         let state = &mut view.voice_download;
                         match news {
+                            News::Verifying(bytes) => {
+                                state.note = format!("{} · {}", tr!("Checking the file"), size(bytes));
+                            }
                             News::Progress(bytes) => {
                                 if let Some(plan) = &state.plan {
                                     state.note = tr_f!(
@@ -402,9 +428,27 @@ impl SettingsView {
                     "Hugging Face · rhasspy/piper-voices · Models only. Choose the Piper program separately"
                 ));
                 let mut choices = div().flex().flex_wrap().gap(px(controls::SM));
-                for voice in catalog::VOICES.iter() {
+                let mut filters = div().flex().flex_wrap().gap(px(controls::SM));
+                for (id, language, label) in [
+                    ("voice-pack-all", "", tr!("All")), ("voice-pack-en", "en", LANGUAGES[2].0),
+                    ("voice-pack-ru", "ru", LANGUAGES[3].0), ("voice-pack-de", "de", "de"),
+                ] {
+                    let kind = if language == state.language { Kind::Primary } else { Kind::Secondary };
+                    let button = widgets::button(id, label, kind, self.theme)
+                        .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                            let state = &mut view.voice_download;
+                            if state.job.is_none() && !state.manual && state.language != language {
+                                state.language = language;
+                                state.reset_choice(None);
+                                cx.notify();
+                            }
+                        }));
+                    filters = filters.child(named(button, move || id.to_string()));
+                }
+                body = body.child(filters);
+                for voice in catalog::VOICES.iter().filter(|v| state.language.is_empty() || v.language() == state.language) {
                     choices = choices.child(self.pack_action(voice.id, voice.name, cx, move |view, _| {
-                        if !view.voice_download.manual {
+                        if !view.voice_download.manual && view.voice_download.job.is_none() {
                             view.voice_download.reset_choice(Some(voice.plan()));
                         }
                     }));
@@ -430,16 +474,14 @@ impl SettingsView {
                 let size_bytes = plan.sizes.iter().sum();
                 let id = plan.source.key();
                 let pinned = !state.manual;
-                let label =
-                    if state.packs.iter().any(|key| store::partial(key) == Some(id.as_str())) {
-                        tr!("Resume")
-                    } else if state.interrupted {
-                        tr!("Retry")
-                    } else {
-                        tr!("Download")
-                    };
+                let label = match next_step(&state.packs, &id, state.interrupted) {
+                    Step::Resume => tr!("Resume"),
+                    Step::Retry => tr!("Retry"),
+                    Step::Download => tr!("Download"),
+                    Step::Installed => tr!("Installed"),
+                };
                 buttons = buttons.child(named(div().child(size(size_bytes)), || "voice-pack-size".to_string()));
-                if !state.packs.contains(&id) {
+                if next_step(&state.packs, &id, state.interrupted) != Step::Installed {
                     buttons = buttons.child(self.pack_action("voice-pack-download", label, cx, move |view, cx| {
                         let state = &view.voice_download;
                         if state.plan.as_ref() == Some(&plan)
@@ -449,7 +491,7 @@ impl SettingsView {
                         }
                     }));
                 } else {
-                    buttons = buttons.child(tr!("Installed"));
+                    buttons = buttons.child(label);
                 }
             }
             body = body.child(buttons);
@@ -461,7 +503,7 @@ impl SettingsView {
             for (index, key) in state.packs.iter().enumerate() {
                 let partial = store::partial(key);
                 let hash = partial.unwrap_or(key);
-                let selected = root().join(key).join(store::MODEL) == Path::new(&self.config.voice.piper_model);
+                let selected = selected_pack(key, &self.config.voice.piper_model);
                 let mut line = div().flex().flex_wrap().items_center().gap(px(controls::SM));
                 if let Some(voice) = catalog::find(hash) {
                     line = line.child(voice.name);
@@ -489,6 +531,7 @@ impl SettingsView {
                         if confirm { tr!("Confirm removal") } else { tr!("Remove") },
                         cx,
                         move |view, cx| {
+                            if selected_pack(&remove, &view.config.voice.piper_model) { return }
                             if view.voice_download.confirm.as_ref() == Some(&remove) {
                                 view.pack_work(Work::Remove(remove.clone(), view.config.voice.piper_model.clone()), cx);
                             } else {
@@ -525,7 +568,7 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let file = dir.join("sample.onnx.json");
         let stop = Cancel::new();
-        let check = Trusted(&stop);
+        let check = Trusted(&stop, &|_| {});
         for (text, accepted) in [
             (r#"{"audio":{"sample_rate":44100}}"#, true),
             ("null", false),
@@ -544,6 +587,11 @@ mod tests {
         }
         std::fs::remove_dir(dir).unwrap();
     }
+}
+
+fn selected_pack(key: &str, model: &str) -> bool {
+    root().join(key).join(store::MODEL) == Path::new(model)
+        || catalog::find(key).is_some_and(|voice| model.strip_prefix("pack:") == Some(voice.id))
 }
 
 /// Replacing a verified model must not disable Piper. A first installation,

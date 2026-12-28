@@ -1,9 +1,10 @@
 //! Each call route owns its draft. Only an explicit action writes both keys together.
 use super::*;
 mod input;
+mod provider;
 use self::input::{Invalid, validate};
 
-pub(super) const WORDS: &str = "voice spoken conversation controlled window local model port loopback button labels";
+pub(super) const WORDS: &str = "voice provider external api secret local gpu cpu idle spoken conversation controlled window local model port loopback button labels";
 pub(super) const CONVERSATION: &str = tr_const!("Voice call port");
 pub(super) const WINDOW: &str = tr_const!("Controlled window port");
 pub(super) const QUESTIONS: &str = tr_const!("Voice call model");
@@ -71,15 +72,15 @@ impl Editor {
     }
 }
 
-pub(super) struct Models([Editor; 2]);
+pub(super) struct Models([Editor; 2], provider::ProviderForm);
 
 impl Models {
     pub(super) fn new(config: &Config, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
-        Self([Route::Conversation, Route::Window].map(|route| Editor::new(route, config, theme, window, cx)))
+        Self([Route::Conversation, Route::Window].map(|route| Editor::new(route, config, theme, window, cx)), provider::ProviderForm::new(theme, window, cx))
     }
 
     pub(super) fn fields(&self) -> impl Iterator<Item = &Entity<Field>> {
-        self.0.iter().flat_map(|editor| [&editor.port, &editor.model])
+        self.0.iter().flat_map(|editor| [&editor.port, &editor.model]).chain(self.1.fields())
     }
 
     pub(super) fn has_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> bool {
@@ -100,7 +101,7 @@ impl Models {
 
 impl SettingsView {
     pub(super) fn voice_model_rows(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut rows = Vec::new();
+        let mut rows = self.provider_rows(window, cx);
         for editor in &self.voice_models.0 {
             let route = editor.route;
             let (id, port_title, model_title, detail, port_id, model_id) = match route {

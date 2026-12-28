@@ -12,6 +12,10 @@ pub(super) struct Voice<'a> {
 }
 
 impl Voice<'_> {
+    pub(super) fn language(&self) -> &str {
+        self.path.split('/').next().unwrap_or_default()
+    }
+
     pub fn plan(&self) -> Plan {
         Plan {
             source: Source {

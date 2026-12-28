@@ -67,6 +67,10 @@ pub(super) struct Held {
 }
 
 impl Held {
+    pub(super) fn add(&mut self, term: VoiceTerm, said: String) -> TermEdit {
+        self.ask(TermEdit::Add(term.clone()), Some(term), Some(said))
+    }
+
     /// `Use`: the entry that says `was` is asked to say `now`, which `said` tells in the words of the line over the list. Nothing of it is held until it is written. Whether it is written is
     /// told by `written` and `refused`; the change that is asked is what is returned.
     pub(super) fn change(&mut self, was: VoiceTerm, now: VoiceTerm, said: String) -> TermEdit {
@@ -296,3 +300,7 @@ mod tests {
         assert!(held.waits());
     }
 }
+
+#[cfg(test)]
+#[path = "voice_terms_page/add_tests.rs"]
+mod add_tests;

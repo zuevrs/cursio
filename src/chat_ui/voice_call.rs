@@ -7,6 +7,7 @@
 //! the place beside a turn at work, and only where the person pressed for it on words that were kept for that turn (`say_by_voice_as`).
 
 use super::*;
+mod controls;
 use crate::session::Attempt;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use crate::voice::turns::{Agent, Call, Delivery, Facts, Refusal, verdict_by};
@@ -213,12 +214,13 @@ const MENU_HIGH: f32 = 72.0;
 /// The rows of the microphone's menu: the two ways to begin a conversation with the agent of this Thread, the one that the wave begins by ticked. Each asks the window and does nothing else; no
 /// microphone is opened by the menu itself: hands-free listens once the window has begun the conversation, which a press on a row is, and hold to talk listens while the key or the button of the
 /// conversation's panel is held. The menu of the right button and the one that the menu key opens (`open_voice_menu_by_key`) are made of these.
-fn menu_rows(view: WeakEntity<ChatView>, agent: String, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |menu, _, _| rows_in(menu, &view, &agent, theme)
+fn menu_rows(active: Option<controls::Active>, view: WeakEntity<ChatView>, agent: String, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _, _| rows_in(menu, &view, &agent, theme, active.as_ref())
 }
 
 /// The two rows, put in `menu`. The tick is the one that the gear's `Mode` has (`call_gear`): the way that was chosen last, which is the way that the wave begins by.
-fn rows_in(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, theme: Theme) -> PopupMenu {
+fn rows_in(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, theme: Theme, active: Option<&controls::Active>) -> PopupMenu {
+    if let Some(active) = active { return active.rows(menu, view, theme) }
     let chosen = render::call_is_hands_free();
     let row = |words: String, name: &'static str, hands_free: bool| {
         let view = view.clone();
@@ -292,7 +294,7 @@ impl ChatView {
                 files: this.files.clone(),
                 agent: this.voice_menu_agent(cx),
                 owner: this.who_now(cx),
-                on: this.call_is_on(),
+                call: this.call.as_ref().map(controls::owner),
                 focus: window.focused(cx),
             });
         });
@@ -328,14 +330,15 @@ impl ChatView {
         let agent = self.voice_menu_agent(cx).filter(|_| wave_offered())?;
         let on = self.call_is_on();
         let guard = self.voice_guard("chat-voice-call", window, cx);
-        let words = talk_words(on, &agent);
+        let words = controls::tooltip(self, talk_words(on, &agent));
+        let owner = self.call.as_ref().map(controls::owner);
         let mut button = round_button("chat-voice-call", assets::AUDIO_LINES, Theme { text_dim: if on { theme.text } else { ink }, ..theme }, slots::HEIGHT)
             .stop("chat-voice-call")
             .tooltip(move |window, cx| widgets::tip_of(words.clone(), None, theme)(window, cx))
             .child(guard.measure)
             .on_mouse_down(gpui_kit::MouseButton::Left, guard.down)
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                if on != this.call_is_on() || !(guard.accept)(this, event, window, cx) {
+                if owner != this.call.as_ref().map(controls::owner) || !(guard.accept)(this, event, window, cx) {
                     return;
                 }
                 if on {
@@ -369,7 +372,7 @@ impl ChatView {
                     cx.propagate();
                 }
             }))
-            .context_menu(menu_rows(view, agent, theme))
+            .context_menu(menu_rows(controls::Active::of(self), view, agent, theme))
             .child(gpui_kit::canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             .child(mic)
             .into_any_element()
@@ -390,7 +393,8 @@ impl ChatView {
             (gpui_kit::Anchor::TopRight, gpui_kit::point(right, bounds.origin.y + bounds.size.height + px(S1)))
         };
         let agent = agent.to_string();
-        self.open_popup_from("chat-voice-popup", at, corner, move |menu, view, theme| rows_in(menu, &view, &agent, theme), window, cx);
+        let active = controls::Active::of(self);
+        self.open_popup_from("chat-voice-popup", at, corner, move |menu, view, theme| rows_in(menu, &view, &agent, theme, active.as_ref()), window, cx);
         true
     }
 
@@ -442,13 +446,13 @@ struct VoicePress {
     owner: crate::send_policy::Who,
     files: Vec<super::Attached>,
     agent: Option<String>,
-    on: bool,
+    call: Option<controls::Owner>,
     focus: Option<gpui_kit::FocusHandle>,
 }
 
 impl VoicePress {
     fn belongs_to(&self, view: &ChatView, window: &Window, cx: &App) -> bool {
-        self.on == view.call_is_on()
+        self.call == view.call.as_ref().map(controls::owner)
             && self.focus == window.focused(cx)
             && self.owner == view.who_now(cx)
             && self.agent == view.voice_menu_agent(cx)
