@@ -1115,6 +1115,7 @@ impl ChatView {
                 .selected(choice == active).on(Tone::Raised)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
+                    this.assistant_page.stopping = None;
                     this.assistant_page.task_filter = choice;
                     cx.notify();
                 }));
@@ -1132,9 +1133,8 @@ impl ChatView {
         } else {
             part_title(theme, tr!("Tasks")).into_any_element()
         };
-        let running: Vec<_> = space.tasks.iter().filter(|row| matches!(row.stand,
-            Stand::Working | Stand::NeedsYou(crate::assistant_space::Need::Answer))).map(|row| row.key.clone()).collect();
-        let stop = (!running.is_empty() && active.is_none()).then(|| {
+        let running: Vec<_> = space.tasks.iter().filter(|row| space.stoppable.contains(&row.key)).map(|row| row.key.clone()).collect();
+        let stop = (!running.is_empty() && running.len() == space.stoppable.len() && active.is_none()).then(|| {
             let confirming = self.assistant_page.stopping.as_ref() == Some(&running);
             let label = if confirming { tr!("Confirm stop") } else { tr!("Stop all tasks") };
             let button = crate::controls::chip("assistant-stop-tasks", format!("{label} ({})", running.len()), theme)

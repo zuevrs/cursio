@@ -36,6 +36,13 @@ pub struct StopResult {
     pub recorded: Result<(), Fault>,
 }
 
+pub(crate) fn can_stop(task: &super::record::Operation) -> bool {
+    task.child.is_some() && (
+        (matches!(task.phase, Phase::Running | Phase::NeedsAnswer) && task.stopping.is_none())
+        || (task.phase == Phase::Uncertain && task.reason == Some(Reason::StopUnproven))
+    )
+}
+
 impl StopAllPlan {
     /// Each dispatcher owns one Computer. A previous unproven stop may be
     /// retried. A stop already on its way keeps its original receipt.
@@ -50,10 +57,7 @@ impl StopAllPlan {
     pub(crate) fn in_project(book: &Book, host: &str, pending: &PendingWork, owner: Option<&crate::assistants::id::AssistantId>,
         project: Option<&crate::assistants::id::ProjectId>) -> Self {
         let tasks = book.all().iter().filter(|task| {
-            project.is_none_or(|id| &task.project == id) && owner.is_none_or(|id| &task.owner == id) && task.host == host && task.child.is_some() && (
-                (matches!(task.phase, Phase::Running | Phase::NeedsAnswer) && task.stopping.is_none())
-                || (task.phase == Phase::Uncertain && task.reason == Some(Reason::StopUnproven))
-            )
+            project.is_none_or(|id| &task.project == id) && owner.is_none_or(|id| &task.owner == id) && task.host == host && can_stop(task)
         }).map(|task| task.id.clone()).collect();
         Self { revision: book.revision(), host: host.to_owned(), tasks, project: project.cloned(), owner: owner.cloned(), pending: pending.clone() }
     }
@@ -118,7 +122,14 @@ mod tests {
     fn only_confirmed_rows_for_the_selected_assistant_can_be_stopped() {
         let rig = Rig::new("one-owner");
         let (id, _) = rig.running("first");
-        let owner = rig.op(&id).owner;
+        let mut task = rig.op(&id);
+        assert!(can_stop(&task));
+        task.phase = Phase::Waiting;
+        assert!(!can_stop(&task));
+        task.phase = Phase::Running;
+        task.child = None;
+        assert!(!can_stop(&task));
+        let owner = task.owner;
         let other = crate::assistants::id::AssistantId::fresh(|id| id == &owner).unwrap();
         let dispatcher = rig.dispatcher("one-run");
         let mut live = PendingWork::default();

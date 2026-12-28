@@ -290,6 +290,7 @@ pub struct Space {
     pub today: Today,
     pub tasks: Vec<Item>,
     pub older_tasks: Vec<Item>,
+    pub(crate) stoppable: std::collections::BTreeSet<String>,
     pub(crate) quiet_tasks: std::collections::HashSet<String>,
     pub transfers: std::collections::HashMap<String, crate::chat_ui::Transfer>,
     pub reports: std::collections::HashMap<String, String>,
@@ -521,6 +522,7 @@ pub(crate) fn build_visible(facts: &Facts<'_>, mut visible: impl FnMut(&Operatio
 
     let mut events = Vec::new();
     let mut tasks = Vec::with_capacity(own.len());
+    let mut stoppable = std::collections::BTreeSet::new();
     let mut quiet_tasks = std::collections::HashSet::new();
     let mut reports = std::collections::HashMap::new();
     let mut receipts = std::collections::HashMap::new();
@@ -533,6 +535,7 @@ pub(crate) fn build_visible(facts: &Facts<'_>, mut visible: impl FnMut(&Operatio
         }
         let detail = context(task, &names);
         let item = item_of(task, &detail);
+        if crate::assistant_tasks::stop_all::can_stop(task) { stoppable.insert(item.key.clone()); }
         if look_around::quiet(&item, facts.now, task.child.is_some() || task.stopping.is_some()) {
             quiet_tasks.insert(item.key.clone());
         }
@@ -595,7 +598,7 @@ pub(crate) fn build_visible(facts: &Facts<'_>, mut visible: impl FnMut(&Operatio
         has_rules: !one.conversation_rules.trim().is_empty(),
         avatar: avatar_of(&one.id),
         today: Today { line, items },
-        tasks, older_tasks, quiet_tasks, reports, receipts, transfers: Default::default(), older_activity,
+        tasks, older_tasks, stoppable, quiet_tasks, reports, receipts, transfers: Default::default(), older_activity,
         notes,
         memory_hits: Default::default(),
         review_status: String::new(),
