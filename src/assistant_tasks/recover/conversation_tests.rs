@@ -86,8 +86,11 @@ fn only_one_queued_message_leaves_per_delivered_round_even_across_restarts() {
 #[test]
 fn closing_the_binding_or_changing_accounts_invalidates_only_that_queue() {
     let rig = Rig::new("carry-binding");
-    let (id, _) = conversations(&rig);
-    let (peer, _) = rig.running("peer");
+    let (id, to) = conversations(&rig);
+    let mut offer = case(&rig.world, "peer");
+    offer.caller = to;
+    let peer = rig.waiting_as(&offer);
+    rig.dispatcher("peer").dispatch(&peer, &rig.here()).unwrap();
     queue(&rig, &id, "first");
     queue(&rig, &peer, "second");
     rig.world.people.close_binding(&rig.world.owner, rig.op(&id).caller.binding.as_ref().unwrap()).unwrap();
