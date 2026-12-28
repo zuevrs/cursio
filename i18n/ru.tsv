@@ -13585,6 +13585,14 @@ Choosing another voice turns off the service	Выбор другого голо�
 Service enabled for new calls	Сервис включён для новых звонков
 Refresh voices	Обновить список голосов
 scroll up	прокрутить вверх
+Type “{text}”	Ввести «{text}»
+Press {keys}	Нажать {keys}
+Wait {time}	Подождать {time}
+Press button	Нажать кнопку
+Result unverified	Результат не подтверждён
+Settling	Ждём стабилизации окна
+Covered	Элемент перекрыт
+Esc twice to stop · Mouse or keyboard to pause	Дважды Esc — остановить · Мышь или клавиатура — пауза
 scroll down	прокрутить вниз
 Shortcuts that attach a file	Команды, прикрепляющие файл
 Only audio is available. Close and reopen the call when the window is ready.	Сейчас доступен только звук. Когда окно будет готово, закройте и снова откройте звонок.

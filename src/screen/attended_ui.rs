@@ -579,6 +579,7 @@ pub struct Ui {
     /// The last step that the platform confirmed under the lease that goes on.
     done: Option<Done>,
     steps_done: u64,
+    unverified: bool,
     progress: hud::Progress,
     /// The strip over the screen is up, as the app that draws it says (`strip_is`).
     strip_open: bool,
@@ -617,7 +618,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { review: None, call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, voice_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, progress: hud::Progress::default(), strip_open: false, fronts: 0, fronting: false }
+        Ui { review: None, call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, voice_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, unverified: false, progress: hud::Progress::default(), strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -693,10 +694,32 @@ impl Ui {
 
     /// Only a new, observed change can be announced ahead of the agent's final answer.
     pub(crate) fn changed_button(&self, owner: &str) -> (u64, Option<String>) {
-        let title = self.done.as_ref().filter(|done| self.is_of(owner)
+        let title = self.done.as_ref().filter(|done| !self.unverified && self.is_of(owner)
             && self.live().is_some_and(|live| live.paused.is_none())
             && matches!(done.action.as_str(), "press" | "click") && done.came == Some(Came::Changed));
         (self.steps_done, title.map(|done| done.label.clone()))
+    }
+
+    /// A native dispatch can succeed before the scoped agent readback fails.
+    /// Keep that stricter verdict for both the strip and the spoken result.
+    pub(crate) fn unverified(&self) -> bool {
+        self.unverified
+    }
+
+    pub(crate) fn readback_stamp(&self, thread: &str) -> Option<(u64, u64)> {
+        let live = self.live()?;
+        (self.is_of(thread) && live.reach == Reach::Work && live.paused.is_none())
+            .then_some((self.access_epoch, self.steps_done))
+    }
+
+    pub(crate) fn warn_readback(&mut self, thread: &str, (epoch, before): (u64, u64)) {
+        if !self.is_of(thread) || self.live().is_none() || epoch != self.access_epoch
+            || self.steps_done.saturating_sub(before) > 1 { return }
+        if self.steps_done > before && let Some(done) = &mut self.done {
+            done.came = Some(Came::Unseen);
+        }
+        self.unverified = true;
+        self.touch();
     }
 
     pub fn pending_review(&self) -> Option<&super::attended::Review> {
@@ -706,9 +729,18 @@ impl Ui {
 
     pub(crate) fn set_review(&mut self, details: Option<super::attended::Review>) {
         let Some(ask) = self.live().and_then(|live| live.asking.as_ref()) else { return };
-        self.review = Some(ask.id).zip(details);
+        if matches!(ask.kind, AskKind::Manual(_) | AskKind::Work) { return }
+        self.review = Some(ask.id).zip(details.filter(|review| {
+            use super::attended_agent::scoped::{looks_secret, says_secret};
+            !says_secret(&review.target) && !looks_secret(&review.target)
+                && review.preview.as_deref().is_none_or(|value| !looks_secret(value))
+        }));
         if let Some((_, review)) = &self.review && let Some(preview) = &review.preview {
-            let action = format!("{} “{}”", review.kind, preview);
+            let action = match (review.kind, preview.as_str()) {
+                ("scroll", "-1") => "scroll_up".to_string(),
+                ("scroll", "1") => "scroll_down".to_string(),
+                _ => format!("{} “{}”", review.kind, preview),
+            };
             self.with_live(|live| {
                 if let Some(ask) = &mut live.asking { ask.target.action = action; }
             });
@@ -777,6 +809,7 @@ impl Ui {
 
     fn set(&mut self, step: Step) {
         self.clear_progress();
+        self.unverified = false;
         self.share_generation += 1;
         if matches!(step, Step::Idle | Step::Ended(_)) {
             self.call = None;
@@ -868,6 +901,7 @@ impl Ui {
                 let allow = matches!(intent, Intent::Allow(_));
                 let asked = live.asking.clone().filter(|asked| asked.id == ask)?;
                 // The question is answered where it stands, so that a second press cannot answer it again.
+                self.review = None;
                 self.with_live(|live| live.asking = None);
                 // The right to work was asked with no step in it: a yes is that right and no yes to any step, and a no asks nothing of the controller.
                 if asked.kind == AskKind::Work {
@@ -967,6 +1001,7 @@ impl Ui {
     /// What was in flight when the person's hands came back is dropped: the mark, the question, and a yes that was not used. After a pause the
     /// agent starts from what it is told again, never from what it was about to do.
     fn flush(&mut self) {
+        self.review = None;
         self.clear_progress();
         self.fronting = false;
         self.resume = None;
@@ -988,7 +1023,10 @@ impl Ui {
     /// The native controller knows the lease window at the time of the
     /// point. A failed lookup must supersede any older frame on the strip.
     pub(crate) fn apply_at(&mut self, event: Event, area: Option<Rect>) {
-        if matches!(event, Event::Unasked(_) | Event::Asks(_) | Event::Ended(_) | Event::Paused(_)) { self.review = None; }
+        if matches!(event, Event::Asks(_) | Event::Ended(_) | Event::Paused(_))
+            || matches!(&event, Event::Unasked(id) if self.review.as_ref().is_some_and(|(current, _)| id == current)) {
+            self.review = None;
+        }
         if matches!(event, Event::Reach(_) | Event::Paused(_) | Event::Resumed | Event::Turned(_) | Event::Handed(_)) {
             self.access_epoch += 1;
             // The bridge discards queued resumes when the keyboard state
@@ -1056,6 +1094,7 @@ impl Ui {
                 // The right to work, or to look alone, is a new lease: what the old one showed, the ring over it and a yes that was given under it are not carried over, and the agent looks again.
                 self.forget_seen();
                 self.flush();
+                self.unverified = false;
                 self.with_live(|live| { live.reach = reach; live.covered = false; });
             }
             (Event::Marked(highlight), Step::Live(live)) if live.paused.is_none() => {
@@ -1107,6 +1146,7 @@ impl Ui {
             }
             (Event::Worked(done), Step::Live(live)) if live.paused.is_none() => {
                 self.steps_done = self.steps_done.saturating_add(1);
+                self.unverified = matches!(done.came, None | Some(Came::Unseen | Came::Gone));
                 self.done = Some(done);
                 // The step is taken: what the panels over the screen ring has nothing left to ring, and the picture keeps the ring as a record of what was worked.
                 if let Some(pinned) = self.ring.as_mut() {

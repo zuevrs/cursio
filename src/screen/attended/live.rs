@@ -47,7 +47,7 @@
 //! closes the question, and `Ended` ends it (an end by `Replaced` is followed at once by the `Lent` that replaced it). `close` is the person's switch turned off again.
 
 use super::{Adapter, Asker, Authority, Caller, Code, Controller, Door, Grant, Mac, Op, Picked, Rect, Refusal, Scope, Signal, install, uninstall};
-use crate::screen::Program;
+use crate::screen::{Program, attended_ui as ui};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -321,6 +321,51 @@ enum Pick {
     Display(u32),
 }
 
+/// The bridge may already own the enclosing list. Only the caller that
+/// started a counter can retire it, including on refusal or cancellation.
+struct Steps(Option<u64>);
+
+impl Steps {
+    fn begin(thread: &str, count: usize) -> Self {
+        Self(ui::with(|strip| strip.begin_steps(thread, count)))
+    }
+
+    fn advised(thread: &str, choice: &super::WindowChoice) -> Self {
+        let count = match choice {
+            super::WindowChoice::Block(steps) => steps.len(),
+            super::WindowChoice::Finish => return Self(None),
+            _ => 1,
+        };
+        Self::begin(thread, count)
+    }
+}
+
+impl Drop for Steps {
+    fn drop(&mut self) {
+        if let Some(serial) = self.0 { ui::with(|strip| strip.end_steps(serial)); }
+    }
+}
+
+/// Read the adapter's scoped receipt only. Never persist its tree or preview.
+fn readback(thread: &str, run: impl FnOnce() -> Value) -> Value {
+    let stamp = ui::with(|strip| strip.readback_stamp(thread));
+    let reply = run();
+    if let Some(stamp) = stamp {
+        // A spoken press returns the boundary answer directly. The tool
+        // puts that same answer in its first MCP text part.
+        let parsed = reply.pointer("/content/0/text").and_then(Value::as_str)
+            .and_then(|text| serde_json::from_str::<Value>(text).ok());
+        let answer = parsed.as_ref().unwrap_or(&reply);
+        let evidence = &answer["evidence"];
+        if evidence["next"] == "stop_unverified" || evidence["next"] == "dispatch_only"
+            || evidence["result"]["status"] == "unverified" || evidence["result"]["effect"] == "unverified"
+            || evidence["sent"] == true && (answer["ok"] != true || evidence["verified"] == false) {
+            ui::with(|strip| strip.warn_readback(thread, stamp));
+        }
+    }
+    reply
+}
+
 impl Live {
     /// Opens it, or says why not. The one controller of the process is built, handed to `install`, and the agent's adapter is connected to its door; if any
     /// of what is needed is missing nothing is built.
@@ -386,6 +431,25 @@ impl Live {
         });
         *OPEN.locked() = Some(live.clone());
         Ok(live)
+    }
+
+    /// Only the adviser knows the block length before its first review.
+    /// Keep the counter through the fresh observations between its actions.
+    pub(crate) fn follow_window_goal(
+        &self, thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>,
+        adviser: Option<&mut super::Adviser<'_>>, call: impl FnMut(&Value) -> Value,
+    ) -> Option<super::SpokenResult> {
+        let Some(advise) = adviser else {
+            return self.controller.follow_window_goal(thread, mark, words, cancelled, None, call);
+        };
+        let mut batch = None;
+        let mut tracked = |used: &[Option<String>], names: &[String]| {
+            drop(batch.take());
+            let suggestion = advise(used, names)?;
+            batch = Some(Steps::advised(thread, &suggestion.0));
+            Some(suggestion)
+        };
+        self.controller.follow_window_goal(thread, mark, words, cancelled, Some(&mut tracked), call)
     }
 
     /// The controller, for what the window shows of the share and for the person's own answers to a question.
@@ -968,13 +1032,17 @@ impl Live {
                 .collect::<Option<Vec<_>>>() else {
                 return refused(Code::BadRequest, "expected short button titles");
             };
+            let _batch = Steps::begin(thread, labels.len());
             return self.controller.press_list(thread, &facts.id, &labels, |step| {
-                self.agent.call(thread, &facts.id, window, &facts.generation, step)
+                readback(thread, || self.agent.call(thread, &facts.id, window, &facts.generation, step))
             }).unwrap_or_else(|| refused(Code::Denied, "the spoken list is unavailable or has changed; stop and check the window"));
         }
-        self.controller.delegated_call(thread, arguments, || {
+        let run = || self.controller.delegated_call(thread, arguments, || {
             self.agent.call(thread, &facts.id, window, &facts.generation, arguments)
-        })
+        });
+        if arguments["op"] != "act" { return run() }
+        let _step = Steps::begin(thread, 1);
+        readback(thread, run)
     }
 
     /// One press of the button that `title` names, for a command that the person gave in words, under the yes `lease` and under no other: the yes that the Thread holds now is read once, and where it is
@@ -999,7 +1067,9 @@ impl Live {
         let Some(press) = self.controller.begin_voice_press(thread, lease) else {
             return denied(Code::Stale, "the press is no longer current");
         };
-        self.agent.press_named(thread, &facts.id, Some(facts.window.as_str()), &facts.generation, title, &|| press.current() && go_on())
+        let _step = Steps::begin(thread, 1);
+        readback(thread, || self.agent.press_named(thread, &facts.id, Some(facts.window.as_str()),
+            &facts.generation, title, &|| press.current() && go_on()))
     }
 }
 
@@ -1026,3 +1096,6 @@ fn is_the_app(chosen: &str, now: &str) -> bool {
     let chosen = words(chosen);
     chosen.is_empty() || chosen == words(now)
 }
+
+#[cfg(test)]
+mod hud_tests;

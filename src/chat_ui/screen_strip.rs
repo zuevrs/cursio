@@ -204,15 +204,18 @@ fn press(intent: share::Intent, cx: &mut App) {
 impl Render for Strip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let Some((live, stamp, access)) = share::with(|ui| Some((ui.live()?.clone(), ui.control_stamp(), control_offer(ui, cx)))) else {
+        let Some((live, stamp, access, hud)) = share::with(|ui| {
+            Some((ui.live()?.clone(), ui.control_stamp(), control_offer(ui, cx), super::call_screen::floating_hud(ui)?))
+        }) else {
             // The share is over and the window is about to go.
             return div().into_any_element();
         };
         // Reuse the access menu's lease identity, never dispatch its app-switch command.
         let mode = if live.reach == share::Reach::Work { tr!("Control allowed") } else { tr!("View only") };
         let subject = format!("{} · {}", live.agent, scope_words(&live.scope));
-        let status = head_words(&live);
-        let detail = format!("{subject} · {mode} · {status}");
+        let mut detail = format!("{subject} · {mode} · {}", head_words(&live));
+        if !hud.hint.is_empty() { detail.push_str(&format!(" · {}", hud.hint)); }
+        let status = if hud.hint.is_empty() { hud.status } else { format!("{} · {}", hud.status, hud.hint) };
         let (paused, listening) = (live.paused.is_some(), live.listening);
         let dot = if paused { theme.waiting } else { theme.danger };
         // The left part moves the strip: a press there asks the system for the move, which follows the pointer until it is let go.
@@ -236,8 +239,8 @@ impl Render for Strip {
                 .tooltip(move |window, cx| widgets::tip_of(detail.clone(), None, theme)(window, cx))
                 .child(div().flex_1().min_w_0().flex().flex_col().text_size(px(12.0)).line_height(px(15.0))
                     .child(div().truncate().text_color(theme.text).child(SharedString::from(subject)))
-                    .child(div().truncate().text_color(if paused { theme.warn } else { theme.text_dim })
-                        .child(SharedString::from(if paused || live.turned.is_some() || live.covered { format!("{status} · {mode}") } else { mode.to_string() })))),
+                    .child(div().truncate().text_color(if hud.warn { theme.warn } else { theme.text_dim })
+                        .child(SharedString::from(status)))),
             || "screen-strip-drag".to_string(),
         );
         let mic_words = if listening { tr!("Turn the microphone off") } else { tr!("Speak to the agent") }.to_string();

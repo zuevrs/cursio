@@ -712,7 +712,7 @@ pub(crate) fn window_handoff(thread: &str, mark: &str, words: &str, cancelled: A
             && active().is_some_and(|(_, current)| current == serial)
             && live.controller().lease_facts(thread).is_some_and(|now| now.id == grant.id && !now.paused)
     };
-    let reply = live.controller().follow_window_goal(thread, mark, words, cancelled.clone(), adviser, |args| {
+    let reply = live.follow_window_goal(thread, mark, words, cancelled.clone(), adviser, |args| {
         if !current() { return closed() }
         Station::measured(args, || live.call(thread, args))
     });

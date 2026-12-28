@@ -822,7 +822,9 @@ impl ChatView {
         ] {
             crate::probe::forget_exact(name);
         }
-        let model = self.call.as_ref()?;
+        crate::probe::forget_named("chat-screen-hud");
+        let screen = self.screen_hud_card(cx);
+        let Some(model) = self.call.as_ref() else { return screen };
         let theme = self.theme;
         let width = self.foot_width();
         let Plan { sign, title, note, said, warn, ways, levels, live, field } = plan(model, width);
@@ -959,7 +961,7 @@ impl ChatView {
             let height = self.rest.marks.pane_height().map(crate::scale::design).unwrap_or_else(|| f32::from(crate::scale::viewport(window).height));
             card = card.said(said).said_warns(warn).said_most((height * SAID_SHARE).max(SAID_LEAST));
         }
-        Some(card)
+        Some(match screen { Some(hud) => card.then(hud), None => card })
     }
 }
 
@@ -978,3 +980,6 @@ mod timer_tests;
 mod way_tests;
 #[cfg(test)]
 mod kept_tests;
+
+#[cfg(test)]
+mod screen_hud_tests;
