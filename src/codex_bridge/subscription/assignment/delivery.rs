@@ -39,7 +39,11 @@ fn only_a_verified_window_receipt_can_supply_a_count_once() {
             assert!(dispatch.ready_result(false).is_none() && dispatch.busy());
             let speech = dispatch.ready_result(true).unwrap();
             assert_eq!(speech, Status::Window(Some(count)).speech(ru));
-            assert_eq!(speech.split(|c: char| !c.is_ascii_digit()).find(|s| !s.is_empty()).unwrap(), count.to_string());
+            // The English singular speaks the count in words. Require exactly one verified count in either language.
+            let counts: Vec<u16> = speech.split(|c: char| !c.is_alphanumeric()).filter_map(|word| {
+                if !ru && word == "one" { Some(1) } else { word.parse().ok() }
+            }).collect();
+            assert_eq!(counts, [u16::from(count)]);
             assert!(dispatch.ready_result(true).is_none() && !dispatch.busy());
             assert!(dispatch.route(line, Some(&window), true));
             assert!(inbox.try_recv().is_err());
