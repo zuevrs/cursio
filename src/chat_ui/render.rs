@@ -1151,6 +1151,18 @@ impl ChatView {
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 // When Escape was pressed before, if it did nothing: only two that did nothing, one soon after the other, are a double Escape.
                 let before = this.last_escape.take();
+                // While showing a window, the emergency gesture takes priority over editing a message.
+                let first = this.share_escape.take();
+                if this.has_live_share(cx) {
+                    let now = widgets::now();
+                    if first.is_some_and(|at| now.saturating_duration_since(at).as_millis() <= 700) {
+                        super::screen_share::press(crate::screen::attended_ui::Intent::Stop, cx);
+                    } else {
+                        this.share_escape = Some(now);
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
                 // A sheet is up over the Thread (a table opened large): Escape puts it away, and does not stop the agent.
                 if this.close_layer(window, cx) {
                     cx.stop_propagation();

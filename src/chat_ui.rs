@@ -1970,6 +1970,7 @@ pub struct ChatView {
     /// When Escape was last pressed in the field of a Thread with nothing in it and nothing to stop: a second one soon after opens the
     /// rewind in an omp Thread (omp's `doubleEscapeAction`) and the edit of the last message in the Thread of another agent.
     last_escape: Option<Instant>,
+    share_escape: Option<Instant>,
     /// The draft that was put aside with Control-S, while there is one (`draft_stash`): it is brought back into the field once the next message is sent, or at Control-S on an empty field.
     stash: Option<draft_stash::Stash>,
     /// The message or the goal that the field is changing, while it is (`edit_session`): what the banner over the card says, and what Cancel puts back.
@@ -2977,6 +2978,7 @@ impl ChatView {
             picker_sheet: None,
             refused_open: None,
             last_escape: None,
+            share_escape: None,
             stash: None,
             edit_session: None,
             dictation: None,

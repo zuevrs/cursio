@@ -70,7 +70,7 @@ fn ended(task: &Operation) -> (Stage, String) {
             if Blame::of(&why) == Blame::Network { (Stage::Offline, why) } else { (Stage::Failed, why) }
         }
         Some(Outcome::Stopped) => (Stage::Stopped, "it was stopped".to_string()),
-        Some(Outcome::Withdrawn) => (Stage::Stopped, "it was said no to before it started".to_string()),
+        Some(Outcome::Withdrawn) => (Stage::Stopped, task.note.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "the request was withdrawn before work started".to_string())),
         Some(Outcome::Dropped) => (Stage::Unproven, "it is no longer followed".to_string()),
         None => (Stage::Unproven, "it ended and did not say how".to_string()),
     }

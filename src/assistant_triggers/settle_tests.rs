@@ -162,6 +162,11 @@ fn how_a_task_ended_is_what_the_receipt_says_and_a_finished_thread_is_not_a_pass
 
 #[test]
 fn a_failure_is_told_by_what_it_said() {
+    let mut withdrawn = ended(operation(), Outcome::Withdrawn);
+    withdrawn.note = Some("The worker could not confirm the brief".into());
+    let receipt = follows(Stage::Running, &withdrawn).unwrap();
+    assert_eq!(receipt.stage, Stage::Stopped);
+    assert_eq!(Some(receipt.why), withdrawn.note);
     let mut failed = ended(operation(), Outcome::Failed);
     failed.note = Some("the agent ended with code 1".into());
     assert_eq!(follows(Stage::Running, &failed).unwrap().stage, Stage::Failed);

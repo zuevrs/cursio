@@ -119,6 +119,12 @@ pub(super) fn thread_hud(ui: &share::Ui, owner: &str, call: Option<u64>) -> Opti
 }
 
 impl ChatView {
+    pub(super) fn has_live_share(&self, cx: &Context<Self>) -> bool {
+        if !self.local || !share::connected() { return false }
+        let owner = self.share_owner(cx);
+        share::with(|ui| ui.is_of(&owner) && ui.live().is_some())
+    }
+
     pub(super) fn screen_hud_card(&self, cx: &Context<Self>) -> Option<FootCard> {
         if !self.local || !share::connected() { return None }
         let owner = self.share_owner(cx);

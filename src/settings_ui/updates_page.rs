@@ -923,7 +923,7 @@ impl SettingsView {
         let (says, hint) = match self.about_newer() {
             Some((newest, _)) => (Says::Available, version_word(newest).to_string()),
             None if !self.config.check_updates() => (Says::Off, String::new()),
-            None => (Says::UpToDate, version_word(&self.about.installed).to_string()),
+            None => self.cursio_state(),
         };
         self.updates_pointer_row(says, hint, "general-update-word", "link-updates", None, cx)
     }
