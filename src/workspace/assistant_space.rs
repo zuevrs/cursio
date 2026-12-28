@@ -74,6 +74,11 @@ impl Views {
         self.by.get(id.as_str()).copied()
     }
 
+    pub(super) fn return_to(&mut self, id: &AssistantId) {
+        let tab = self.get(id).unwrap_or_default().tab;
+        self.set(id, View { tab, away: false });
+    }
+
     /// Keeps how `id`'s page was left, and writes the file where one changed. A file that cannot be written leaves the way kept for this run only, which is all that was lost.
     pub(super) fn set(&mut self, id: &AssistantId, view: View) {
         if self.by.get(id.as_str()) == Some(&view) {
@@ -93,12 +98,14 @@ impl Views {
 /// What was read for the pages, by assistant, Project and conversation, and when.
 #[derive(Default)]
 pub(super) struct Pages {
+    pub(super) work: super::assistant_strip::work::Cache,
     by: HashMap<String, (Instant, Rc<page::Space>)>,
     snapshot: Option<Rc<crate::assistants::snapshot::Snapshot>>,
 }
 
 impl Pages {
     pub(super) fn clear(&mut self) {
+        self.work = Default::default();
         self.snapshot = None;
         self.by.clear();
     }
@@ -113,6 +120,12 @@ impl Pages {
         }
         self.by.insert(key, (Instant::now(), space));
     }
+}
+
+pub(super) enum Destination {
+    Conversation,
+    Overview,
+    Restore,
 }
 
 impl Workspace {
@@ -205,6 +218,11 @@ impl Workspace {
             now,
             zone: &zone,
         }, gate);
+        // Keep the normal order within each group. A waiting conversation
+        // belongs in the short Overview even if it is older than recent work.
+        let waiting: std::collections::HashSet<_> = space.tasks.iter()
+            .filter(|item| item.stand.asks_you()).filter_map(|item| item.caller.as_deref()).collect();
+        space.chats.sort_by_key(|chat| !waiting.contains(chat.binding.as_str()));
         if !active.is_empty() {
             let labels = super::assistant_notes::review_topics(&one.id, active.iter()).unwrap_or_default();
             space.memory_hits = crate::assistant_find::history::Memory::scoped(&one.id, &tie.project, &active, labels);
@@ -379,7 +397,7 @@ impl Workspace {
             SpaceAct::Computer => self.assistant_computer(pane, window, cx),
             SpaceAct::Restart(target, session) => self.review_restart(pane, target, session, window, cx),
             SpaceAct::Toolbox => self.assistant_toolbox(pane, window, cx),
-            SpaceAct::Manage(agent, kind) => self.assistant_manage(pane, agent, kind, cx),
+            SpaceAct::Manage(agent, kind) => self.assistant_manage(pane, agent, kind, window, cx),
             SpaceAct::ReviewMemory => self.assistant_review(pane, window, cx),
             SpaceAct::Avatar => self.assistant_identity_menu(pane, window, cx),
             SpaceAct::Menu(at) => {
@@ -419,6 +437,23 @@ impl Workspace {
             SpaceAct::Open(Go::Message(target)) => self.space_open_message(pane, &target, window, cx),
             SpaceAct::Open(Go::Nowhere) => {}
         }
+    }
+
+    pub(super) fn visit_branch_task(&mut self, task: &crate::assistant_tasks::record::Operation, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(parent) = self.assistant_task_destination(task, true, cx)
+            && let Some(tie) = self.space_tie(parent, cx)
+            && tie.assistant == task.owner && tie.project == task.project {
+            return self.follow_task(parent, &tie, task.clone(), window, cx);
+        }
+        if let Some(worker) = self.assistant_task_destination(task, false, cx)
+            && self.delegate_may_read(&task.id) {
+            return self.task_jump(worker, window, cx);
+        }
+        if let Some(binding) = &task.caller.binding
+            && source_is_current(&self.assistants.store.read(), &task.owner, &task.project, &task.caller) {
+            return self.open_bound_thread(&task.owner, &task.project, binding.as_str(), window, cx);
+        }
+        self.space_says(tr!("The Thread that wrote it is not open here").to_owned(), cx);
     }
 
     fn open_task_row(&mut self, pane: PaneId, tie: &super::assistants::Of, key: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -467,12 +502,17 @@ impl Workspace {
         }
         match Stand::of(&task) {
             Stand::NeedsYou(Need::Answer) => {
-                if caller != Some(pane) || !self.open_task_question(pane, &task, helper, window, cx) {
+                if !caller.is_some_and(|parent| self.open_task_question(parent, &task, helper, window, cx)) {
                     self.space_says(tr!("The Thread that asked is not open here").to_string(), cx);
                 }
             },
             Stand::NeedsYou(_) => match caller {
-                Some(caller) => self.task_jump(caller, window, cx),
+                Some(caller) => {
+                    self.task_jump(caller, window, cx);
+                    if caller != pane {
+                        self.task_review(caller, &task, window, cx);
+                    }
+                }
                 None if Stand::of(&task) == Stand::NeedsYou(Need::Yes) && task.caller.binding.is_some() => {
                     self.recover_proposal(pane, tie, &task, window, cx);
                 }
@@ -682,11 +722,19 @@ impl Workspace {
         true
     }
 
-    fn present_selection(&mut self, pane: PaneId, assistant: &AssistantId, home: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if home {
-            self.space_show(pane, cx);
-        } else {
-            self.space_conversation(pane, assistant, cx);
+    fn present_selection(&mut self, pane: PaneId, assistant: &AssistantId, destination: Destination, window: &mut Window, cx: &mut Context<Self>) {
+        match destination {
+            Destination::Restore => {
+                // A live pane has its own tab. A resumed pane takes the saved one on its first frame.
+                self.assistants.asked.borrow_mut().remove(&pane);
+                self.assistants.views.borrow_mut().return_to(assistant);
+                if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone())
+                    && chat.read(cx).space_owner() == Some(assistant.as_str()) {
+                    chat.update(cx, |chat, cx| chat.show_space(cx));
+                }
+            }
+            Destination::Overview => self.space_show(pane, cx),
+            Destination::Conversation => self.space_conversation(pane, assistant, cx),
         }
         self.focus_pane(pane, window, cx);
     }
@@ -707,6 +755,12 @@ impl Workspace {
 
     pub(super) fn open_selected_thread(&mut self, assistant: &AssistantId, project: &crate::assistants::id::ProjectId,
         binding_id: &str, home_page: bool, window: &mut Window, cx: &mut Context<Self>)
+    {
+        self.select_assistant_page(assistant, project, binding_id, if home_page { Destination::Overview } else { Destination::Conversation }, window, cx);
+    }
+
+    pub(super) fn select_assistant_page(&mut self, assistant: &AssistantId, project: &crate::assistants::id::ProjectId,
+        binding_id: &str, home_page: Destination, window: &mut Window, cx: &mut Context<Self>)
     {
         let snapshot = self.assistants.store.read();
         let found = snapshot.get(assistant).filter(|one| one.is_active()).and_then(|one| {

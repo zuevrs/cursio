@@ -8,8 +8,7 @@ pub(super) mod worker;
 
 #[derive(Clone)]
 enum Door {
-    Customize(Kind),
-    Tools,
+    Group(names::Group),
     Agent,
     Back,
     Refresh,
@@ -85,7 +84,7 @@ impl Workspace {
             && seen.get(&expected.assistant).is_some_and(|one| one.is_active())
     }
 
-    pub(super) fn assistant_manage(&mut self, pane: PaneId, agent: vendors::VendorId, kind: Option<Kind>, cx: &mut Context<Self>) {
+    pub(super) fn assistant_manage(&mut self, pane: PaneId, agent: vendors::VendorId, kind: Option<Kind>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tie) = self.space_tie(pane, cx).filter(|tie| self.toolbox_here(pane, tie, cx)) else {
             return self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
         };
@@ -95,17 +94,19 @@ impl Workspace {
             || kind.is_some_and(|kind| !matches!(card.customize.cell(kind), Cell::Has(_))) {
             return self.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
         }
-        match kind {
-            Some(kind) => cx.emit(WorkspaceEvent::Customize(Some(kind), Some(agent))),
-            None => cx.emit(WorkspaceEvent::Tools),
-        }
+        let group = match kind {
+            Some(Kind::Skills) => names::Group::Skill,
+            Some(Kind::Commands) => names::Group::Command,
+            _ => names::Group::Mcp,
+        };
+        self.toolbox_report(pane, String::new(), Some(group), None, window, cx);
     }
 
     pub(super) fn assistant_toolbox(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        self.toolbox_report(pane, String::new(), None, window, cx);
+        self.toolbox_report(pane, String::new(), None, None, window, cx);
     }
 
-    fn toolbox_report(&mut self, pane: PaneId, query: String, reset: Option<(u64, access::Policy)>, window: &mut Window, cx: &mut Context<Self>) {
+    fn toolbox_report(&mut self, pane: PaneId, query: String, filter: Option<names::Group>, reset: Option<(u64, access::Policy)>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tie) = self.space_tie(pane, cx).filter(|tie| self.toolbox_here(pane, tie, cx)) else {
             return self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
         };
@@ -132,7 +133,6 @@ impl Workspace {
         if !live {
             rows.push(Row(tr!("Thread offline or starting").to_string(), "status", None));
         }
-        rows.push(Row(tr!("Agent settings affect other Threads").to_string(), "scope", None));
         let card = agent.spec();
         rows.push(Row(tr!("Account connectors · Status unknown").to_string(), "connectors", None));
         if !matches!(card.customize.cell(Kind::Servers), Cell::Has(_)) {
@@ -142,16 +142,17 @@ impl Workspace {
             rows.push(Row(tr!("Skill settings unavailable for this agent").to_string(), "skills-unavailable", None));
         }
         rows.push(Row(format!("{} · {}", card.display_name, tr!("Agent settings")), "agent", Some(Door::Agent)));
-        for (kind, label, key) in [
-            (Kind::Servers, tr!("Manage MCP servers"), "servers"),
-            (Kind::Skills, tr!("Manage skills"), "skills"),
-            (Kind::Commands, tr!("Manage commands"), "commands"),
+        let owner_name = self.assistants_seen().snapshot.get(&tie.assistant).map(|one| one.name.clone()).unwrap_or_default();
+        for (group, label, key) in [
+            (names::Group::Mcp, tr!("Manage MCP servers"), "servers"),
+            (names::Group::Skill, tr!("Manage skills"), "skills"),
+            (names::Group::Command, tr!("Manage commands"), "commands"),
         ] {
-            if matches!(card.customize.cell(kind), Cell::Has(_)) {
-                rows.push(Row(label.to_string(), key, Some(Door::Customize(kind))));
-            }
+            rows.push(Row(format!("{label} · {}", owner_name), key, Some(Door::Group(group))));
         }
-        rows.push(Row(tr!("Cursio tools · New Threads for all agents").to_string(), "tools", Some(Door::Tools)));
+        // Global defaults are context only. No assistant action opens a vendor editor.
+        rows.push(Row(tr!("Agent settings affect other Threads").to_string(), "scope", None));
+        rows.push(Row(tr!("Cursio tools · New Threads for all agents").to_string(), "tools", None));
         rows.push(Row(tr!("Refresh Thread report").to_string(), "refresh", Some(Door::Refresh)));
         rows.push(Row(tr!("Back to assistant").to_string(), "back", Some(Door::Back)));
 
@@ -264,11 +265,13 @@ impl Workspace {
                     if !editable {
                         rows.insert(0, Row(tr!("Reopen the saved Thread to verify the assistant and Project.").to_string(), "unbound", None));
                     }
-                    let skills = local_skills.as_deref().unwrap_or_default();
+                    let mut skills = local_skills.clone().unwrap_or_default();
+                    skills.extend(attachments.iter().flatten().cloned());
                     for group in [names::Group::Mcp, names::Group::Skill, names::Group::Command] {
+                        if filter.is_some_and(|wanted| wanted != group) { continue }
                         let mut heading = true;
                         for key in &keys {
-                            if names::group(key, skills) != group || !names::matches_query(key, &query) {
+                            if names::group(key, &skills) != group || !names::matches_query(key, &query) {
                                 continue;
                             }
                             let saved = access::blocking_key(&blocked.keys, key);
@@ -298,7 +301,7 @@ impl Workspace {
                             choices.push((format!("{action} · {label}"), editable.then(|| Door::Change(original.to_owned(), denied, group))));
                         }
                     }
-                    if choices.is_empty() && !query.is_empty() {
+                    if choices.is_empty() && (!query.is_empty() || filter.is_some()) {
                         rows.insert(0, Row(tr!("No matching shortcuts or requests").to_string(), "no-match", None));
                     }
                     if editable && !blocked.keys.is_empty() {
@@ -325,7 +328,7 @@ impl Workspace {
                         (tr!("Search tools and shortcuts…").to_string(), "search".to_owned(), Some(Door::Search)),
                         (tr!("Inherited access follows agent rules and approvals").to_string(), "inherit".to_owned(), None),
                     ];
-                    if !query.is_empty() {
+                    if filter.is_some() || !query.is_empty() {
                         actions.push((tr!("Show all").to_string(), "clear".to_owned(), Some(Door::Refresh)));
                     }
                     if confirm {
@@ -418,7 +421,7 @@ impl Workspace {
                                         cx.subscribe_in(&palette, window, move |this, _, event: &PaletteEvent, window, cx| {
                                             if let PaletteEvent::Answer { what: "assistant-toolbox-filter", text, .. } = event
                                                 && this.toolbox_here(pane, &tie, cx) {
-                                                this.toolbox_report(pane, text.trim().to_lowercase(), None, window, cx);
+                                                this.toolbox_report(pane, text.trim().to_lowercase(), filter, None, window, cx);
                                             }
                                         }).detach();
                                     }
@@ -441,7 +444,7 @@ impl Workspace {
                                         };
                                         if matches!(door, Door::Reset) && !confirm {
                                             if current() && access::blocked(id).as_ref() == Ok(policy) {
-                                                return this.toolbox_report(pane, String::new(), Some((revision, policy.clone())), window, cx);
+                                                return this.toolbox_report(pane, String::new(), None, Some((revision, policy.clone())), window, cx);
                                             }
                                             return this.say_here(tr!("Access changed. Reopen to review and retry.").to_string(), true, cx);
                                         }
@@ -460,9 +463,8 @@ impl Workspace {
                                         this.say_here(message.to_string(), result.is_err(), cx);
                                         cx.notify();
                                     }
-                                    Door::Customize(kind) => cx.emit(WorkspaceEvent::Customize(Some(*kind), Some(agent))),
-                                    Door::Tools => cx.emit(WorkspaceEvent::Tools),
-                                    Door::Agent => cx.emit(WorkspaceEvent::AgentSettings(agent)),
+                                    Door::Group(group) => this.toolbox_report(pane, String::new(), Some(*group), None, window, cx),
+                                    Door::Agent => this.open_assistant_preferences(expected.assistant.clone(), true, window, cx),
                                     Door::Back => this.focus_current(window, cx),
                                 }
                             }).ok();
@@ -495,3 +497,6 @@ impl Workspace {
         }).detach();
     }
 }
+
+#[cfg(test)]
+mod isolation_tests;

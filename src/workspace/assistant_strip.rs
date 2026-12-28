@@ -588,8 +588,11 @@ fn branch_slug(line: &Line) -> String {
     probe::slug(&title, || line.id.as_str().to_owned())
 }
 
+pub(super) mod work;
+
 enum Action {
     Home,
+    Work(ProjectId, work::Target),
     Pending(ProjectId, PaneId),
     Thread(ProjectId, String),
     More,
@@ -645,6 +648,31 @@ impl Workspace {
         let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
         if self.repair_from_sidebar(one, window, cx) {
             return;
+        }
+        // A worker can be restored without its original tab index. Only the
+        // verified task and its caller may override the Project picker.
+        if let Some(worker) = self.tabs.get(self.active).map(|tab| tab.focused)
+            && self.is_a_task_thread(worker)
+            && let Some(terminal) = self.panes.get(&worker).map(|pane| pane.terminal.read(cx))
+            && let (Some(agent), Some(session)) = (Self::assistant_provider(terminal), terminal.session())
+        {
+            let book = self.delegate.stores.tasks.read();
+            if let Some(task) = book.child_of_thread("", agent, session).filter(|task| &task.owner == id)
+                && self.assistant_task_destination(task, false, cx) == Some(worker)
+            {
+                if let Some(parent) = self.assistant_task_destination(task, true, cx) {
+                    self.go_to_pane(parent, window, cx);
+                    self.focus_pane(parent, window, cx);
+                    if !self.space_brought_back(cx) && let Some(chat) = self.panes.get(&parent).and_then(|held| held.chat.as_ref())
+                        && !chat.read(cx).space_is_up() {
+                        self.space_show(parent, cx);
+                    }
+                    return;
+                }
+                if let Some(binding) = work::conversation(&book, task) {
+                    return self.select_assistant_page(id, &task.project, &binding, super::assistant_space::Destination::Restore, window, cx);
+                }
+            }
         }
         if let [grant] = one.allowed.as_slice() {
             let focused = self.tabs.get(self.active).map(|tab| tab.focused);
@@ -990,6 +1018,7 @@ impl Workspace {
                 detail: String::new(), selected: false, unread, action: Action::More,
             });
         }
+        if open && !searching { self.group_work(one, &mut rows, cx) }
         rows
     }
 
@@ -1076,7 +1105,8 @@ impl Workspace {
             }
             drawn += LINE;
             let action = item.action;
-            let inset = if position == 1 { TILE } else { TILE + design::SM };
+            let inset = if matches!(action, Action::Work(..)) { TILE + design::SM * 2.0 }
+                else if position == 1 { TILE } else { TILE + design::SM };
             let row = stop.h(px(LINE)).flex().items_center()
                 .pl(px(inset)).pr(px(design::SM)).gap(px(design::XS))
                 .shaped(Form::Control).cursor_pointer()
@@ -1088,6 +1118,7 @@ impl Workspace {
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     match &action {
+                        Action::Work(project, target) => this.visit_work(&id, project, target, window, cx),
                         Action::More => {
                             this.assistants.branches.toggle_all(id.as_str());
                             this.save_disclosure(cx);

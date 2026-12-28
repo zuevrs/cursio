@@ -18,6 +18,7 @@ use target::{Target, outstanding, remaining};
 
 #[derive(Clone)]
 enum Press {
+    Toolbox,
     Refresh,
     Allow,
     Automations,
@@ -101,6 +102,10 @@ impl Workspace {
         if review.is_none() {
             if !here_project {
                 rows.insert(0, Row(tr!("Back").into(), "back".into(), Some(Press::Project(tie.project.clone()))));
+            }
+            if here_project && self.panes.get(&pane).and_then(|held| held.chat.as_ref())
+                .is_some_and(|chat| chat.read(cx).assistant_settings_visible(tie.assistant.as_str())) {
+                rows.push(Row(tr!("This assistant · Slash commands and MCP permission requests").into(), "toolbox".into(), Some(Press::Toolbox)));
             }
             rows.push(Row(tr!("Refresh permissions").into(), "refresh".into(), Some(Press::Refresh)));
             if owner.scope.project().is_none() && owner.host.is_empty() && self.machine.is_none()
@@ -411,6 +416,7 @@ impl Workspace {
                                 }
                             }
                             match &press {
+                                Press::Toolbox => this.assistant_toolbox(pane, window, cx),
                                 Press::Refresh => this.access_list(pane, at, project, None, window, cx),
                                 Press::Project(id) => this.access_list(pane, at, id.clone(), None, window, cx),
                                 Press::Automations => this.open_assistant_notes_in(tie.assistant.clone(), super::assistant_notes::View::Background, Some(&project), window, cx),

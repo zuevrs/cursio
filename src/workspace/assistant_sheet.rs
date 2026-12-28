@@ -666,6 +666,13 @@ impl Workspace {
             self.say_here(tr!("Not available while this window shows another Computer").to_string(), true, cx);
             return;
         }
+        if self.assistants.persona.is_some() { return }
+        // A delayed shortcut or a second Project must not replace a live editor.
+        if let Some(sheet) = &self.assistants.sheet {
+            let focus = sheet.field_of(sheet.stop).map_or_else(|| sheet.focus.clone(), |field| field.read(cx).focus.clone());
+            window.focus(&focus, cx);
+            return;
+        }
         let base = Rc::new(self.assistants.store.read());
         let (form, fields, began) = match &start {
             Start::SharedRole { agent, name, role, instructions } => {
@@ -704,6 +711,14 @@ impl Workspace {
         let mut typing = Vec::new();
         for (which, field) in [(Typed::Name, &name), (Typed::Role, &role), (Typed::Rules, &rules), (Typed::Search, &search)] {
             typing.push(cx.subscribe(field, move |this, field, _: &FieldEvent, cx| {
+                let Some(sheet) = this.assistants.sheet.as_ref() else { return };
+                let expected = match which {
+                    Typed::Name => &sheet.name,
+                    Typed::Role => &sheet.role,
+                    Typed::Rules => &sheet.rules,
+                    Typed::Search => &sheet.search,
+                };
+                if field.entity_id() != expected.entity_id() { return }
                 let text = field.read(cx).text().to_string();
                 this.assistant_sheet_typed(which, text, cx);
             }));
@@ -943,7 +958,7 @@ impl Workspace {
                         self.delegate_withdraw_lost(cx);
                         self.mend_waiting_hand_offs();
                         self.focus_current(window, cx);
-                        let mut message = tr_f!("{name} is changed", name = fields.name.trim());
+                        let message = tr_f!("{name} is changed", name = fields.name.trim());
                         if let Some(draft) = notifications && draft.changed() {
                             let result = draft.save(id.as_str());
                             let saved = crate::notify::assistant_rows::Choices::load(id.as_str());
@@ -953,7 +968,17 @@ impl Workspace {
                                 }
                             }
                             if let Err(error) = result {
-                                message = format!("{message} · {error}");
+                                // The profile committed. Retry only the switches that still differ.
+                                self.open_assistant_sheet(Some(id.clone()), window, cx);
+                                if let Some(sheet) = self.assistants.sheet.as_mut() {
+                                    if let Some(retry) = sheet.notifications.as_mut() {
+                                        retry.current = draft.current;
+                                    }
+                                    sheet.more = true;
+                                    sheet.fault = Some(format!("{message} · {error}"));
+                                }
+                                cx.notify();
+                                return;
                             }
                         }
                         self.say_plain_here(message, cx);
@@ -1413,6 +1438,8 @@ impl Workspace {
                 models::Entry::Typed { value } => (format!("{id}-typed"), tr_f!("Use “{text}”", text = value), None),
             };
             let value = row.entry.value().to_string();
+            let editor = sheet.name.entity_id();
+            let provider = sheet.model_part(stop).map(|(agent, _)| agent.to_owned());
             rows.push(self.assistant_pick_row(
                 row_id,
                 None,
@@ -1421,7 +1448,12 @@ impl Workspace {
                 word,
                 row.lit,
                 Some(place) == at,
-                move |this, window, cx| this.assistant_sheet_pick_model(stop, &value, window, cx),
+                move |this, window, cx| {
+                    if this.assistants.sheet.as_ref().is_some_and(|sheet| sheet.name.entity_id() == editor
+                        && sheet.model_part(stop).map(|(key, _)| key) == provider.as_deref()) {
+                        this.assistant_sheet_pick_model(stop, &value, window, cx);
+                    }
+                },
                 cx,
             ));
         }
@@ -1978,6 +2010,10 @@ impl Workspace {
 
     /// A model was picked for the line `stop`: it is what is written, the list goes away and the keys stay on the line.
     fn assistant_sheet_pick_model(&mut self, stop: Stop, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.assistant_model_offer(stop).is_some_and(|offer| offer.contains(value)) {
+            cx.notify();
+            return;
+        }
         if let Some(sheet) = self.assistants.sheet.as_mut() {
             let Some((agent, _)) = sheet.model_part(stop) else { return };
             if sheet.open != Some(stop) || !models::offered(agent, value) {
@@ -2154,3 +2190,6 @@ impl Workspace {
         }
     }
 }
+
+#[cfg(test)]
+mod specialization_tests;

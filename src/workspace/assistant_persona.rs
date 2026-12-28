@@ -59,7 +59,7 @@ impl Workspace {
     }
 
     pub(super) fn open_persona(&mut self, id: AssistantId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.machine.is_some() || self.assistants.persona.is_some() || self.assistants.notes.card.as_ref().is_some_and(|card| card.id != id) {
+        if self.machine.is_some() || self.assistants.sheet.is_some() || self.assistants.persona.is_some() || self.assistants.notes.card.as_ref().is_some_and(|card| card.id != id) {
             return;
         }
         let snapshot = self.assistants.store.read();

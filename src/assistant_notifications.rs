@@ -12,7 +12,12 @@ fn path(id: &str, kind: Option<Kind>) -> Option<PathBuf> {
         Some(Kind::Completed) => "completed",
         Some(Kind::Failed) => "failed",
     };
-    Some(crate::config::data_dir().join("assistant-notifications").join(id).join(key))
+    let root = crate::config::data_dir().join("assistant-notifications");
+    let owner = root.join(id);
+    let switch = owner.join(key);
+    // A linked profile must never read or write another assistant’s watches.
+    if root.is_symlink() || owner.is_symlink() || switch.is_symlink() { return None }
+    Some(switch)
 }
 
 fn read(id: &str, kind: Option<Kind>) -> bool {

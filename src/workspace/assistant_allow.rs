@@ -155,7 +155,11 @@ impl Workspace {
                 || !people.unread().is_empty() || people.found().forbids_writing().is_some()) {
             return false;
         }
-        let binding = origin.and_then(|(pane, _, _)| self.space_tie(pane, cx));
+        let binding = origin.and_then(|(pane, _, _)| self.tie_of_pane(pane, &people, cx));
+        if adding && !binding.as_ref().is_some_and(|tie| tie.assistant == id && tie.host.is_empty()
+            && one.allowed.iter().any(|grant| grant.project == tie.project)) {
+            return false;
+        }
         let mut folders = self.known_projects();
         if adding {
             folders.retain(|path| !one.allowed.iter().any(|place| std::path::Path::new(&place.root) == path.as_path()));

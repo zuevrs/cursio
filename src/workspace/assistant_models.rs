@@ -54,6 +54,10 @@ pub(super) struct Offer {
 }
 
 impl Offer {
+    pub(super) fn contains(&self, value: &str) -> bool {
+        self.rows.iter().any(|row| row.entry.value() == value)
+    }
+
     /// A saved list is only a hint. Preserve a withdrawn id on the form,
     /// but do not offer it as a new choice after a live refusal.
     pub(super) fn available(mut self, agent: &str) -> Self {
