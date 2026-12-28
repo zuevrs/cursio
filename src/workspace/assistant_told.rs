@@ -72,7 +72,7 @@ impl Workspace {
         let of = self.tie_of_pane(pane, snapshot, cx)?;
         let one = snapshot.get(&of.assistant)?;
         let key = of.binding.as_ref().map_or("", BindingId::as_str);
-        let words = book().context(snapshot, &of.using(key));
+        let words = book().with_work(snapshot, &of.using(key), &self.delegate.stores.tasks.read());
         if words.held_back.is_some() { return None }
         // A rule typed for the assistant is not something learned from a Project. Only the latter is marked as told.
         let (role, rules) = crate::assistants::persona_save::reviewed_fields(one).unwrap_or_default();
@@ -84,7 +84,7 @@ impl Workspace {
             ]),
             of.binding.as_ref().map(|id| id.as_str().to_owned()),
         );
-        let told = (!words.items.is_empty()).then(|| Told { of, words });
+        let told = words.has_delivery().then(|| Told { of, words });
         Some(Made { note, profile, told })
     }
 

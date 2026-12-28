@@ -611,7 +611,15 @@ fn remember(path: &Path, body: &str, repair: bool) -> io::Result<()> {
 
 fn binding(filename: &str, one: &Decision) -> String {
     let identity = format!("{filename}:{}:{}:{}", one.id.as_str(), one.revision, crate::sha256::hex(one.text.as_bytes()));
-    crate::sha256::hex(identity.as_bytes())
+    // An opaque source reference keeps private Thread names and titles off disk here.
+    let source = one.source.as_ref().map(|origin| {
+        let bytes = serde_json::to_vec(&(&origin.host, &origin.agent, &origin.thread, origin.message, &origin.task))
+            .expect("source fields serialize");
+        crate::sha256::hex(&bytes)
+    });
+    serde_json::json!({"assistant":one.owner, "project":one.project, "decision":one.id,
+        "updated":one.changed.max(one.made), "revision":one.revision, "source":source,
+        "binding":crate::sha256::hex(identity.as_bytes())}).to_string()
 }
 
 // Review and recovery must parse the same editor save. Keep the original
@@ -655,7 +663,14 @@ fn previous_projection<'a>(
 fn unaffected(old: &Book, next: &Book, path: &Path, owner: &AssistantId, project: &ProjectId) -> bool {
     let Ok(bytes) = private_bytes(path, LIMIT) else { return false };
     let Some(text) = editor_text(&bytes) else { return false };
-    let Some((doc, _, rows)) = previous_projection(old, path, owner, project, &text) else { return false };
+    let Some((doc, name, rows)) = previous_projection(old, path, owner, project, &text) else { return false };
+    if let Ok(Some(index)) = next.groups(owner) {
+        let members = next.of(owner, project).filter(|row| row.is_accepted()
+            && index.assignments.get(row.id.as_str()) == Some(&name));
+        if members.count() != rows.len() || rows.iter().any(|(_, row)| index.assignments.get(row.id.as_str()) != Some(&name)) {
+            return false;
+        }
+    }
     if rows.iter().any(|(_, row)| next.get(&row.id) != Some(*row))
         || (text != doc.body && doc.changes(&text).is_none())
     {
@@ -841,32 +856,46 @@ fn invalidate_files(memory: &Path, owner: &AssistantId, project: Option<&Project
     Ok(())
 }
 
-use crate::assistant_memory::{book::Book, id::DecisionId};
+use crate::assistant_memory::book::Book;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Only revision keys live across a mutation. Delivery marks do not change
-/// document text. Includes removals by clear, assistant deletion and cleanup.
-pub(super) struct Versions(BTreeMap<DecisionId, (AssistantId, ProjectId, u64)>);
+type Scopes = BTreeSet<(AssistantId, ProjectId)>;
 
-impl Versions {
-    pub(super) fn of(book: &Book) -> Self {
-        Self(book.all().iter().map(|one| (one.id.clone(), (one.owner.clone(), one.project.clone(), one.revision))).collect())
+pub(super) fn invalidate(memory: &Path, old: &Book, book: &Book) -> io::Result<Scopes> {
+    let mut changed = Scopes::new();
+    let mut moved = BTreeMap::new();
+    let mut versions = old.all().iter().map(|one| (&one.id, one)).collect::<BTreeMap<_, _>>();
+    for row in book.all() {
+        let previous = versions.remove(&row.id);
+        let topics_changed = *moved.entry(&row.owner).or_insert_with(|| !old.same_groups(book, &row.owner));
+        if topics_changed || previous.is_none_or(|one| one.revision != row.revision) {
+            changed.insert((row.owner.clone(), row.project.clone()));
+        }
     }
+    changed.extend(versions.into_values().map(|row| (row.owner.clone(), row.project.clone())));
+    for (owner, project) in &changed {
+        invalidate_files(memory, owner, Some(project), Some(book))?;
+    }
+    Ok(changed)
+}
 
-    pub(super) fn invalidate(mut self, memory: &Path, book: &Book) -> io::Result<()> {
-        let mut changed = BTreeSet::new();
-        for one in book.all() {
-            if let Some((owner, project, revision)) = self.0.remove(&one.id) {
-                if revision != one.revision || owner != one.owner || project != one.project {
-                    changed.insert((owner, project));
-                }
+pub(super) fn publish(memory: &Path, book: &Book, changed: Scopes) {
+    for (owner, project) in changed {
+        let Ok(Some(index)) = book.groups(&owner) else { continue };
+        let mut topics = BTreeMap::<&str, Vec<&Decision>>::new();
+        for row in book.of(&owner, &project).filter(|row| row.is_accepted()) {
+            if let Some(name) = index.assignments.get(row.id.as_str()) {
+                topics.entry(name).or_default().push(row);
             }
         }
-        changed.extend(self.0.into_values().map(|(owner, project, _)| (owner, project)));
-        for (owner, project) in changed {
-            invalidate_files(memory, &owner, Some(&project), Some(book))?;
+        for (name, mut rows) in topics {
+            rows.sort_by(|a, b| b.changed.cmp(&a.changed).then(a.id.cmp(&b.id)));
+            let rows = rows.into_iter().enumerate().collect::<Vec<_>>();
+            if let Some(doc) = Document::projection(memory, &owner, &project, name, &rows) {
+                // An editor may have won the race. Only review may reset it.
+                let _ = doc.open(None);
+            }
         }
-        Ok(())
     }
 }
 

@@ -303,7 +303,8 @@ impl Trigger {
     pub(crate) fn catches_up(&self) -> bool {
         self.other.get(CHECK_IN_ORIGIN).and_then(Value::as_str) == Some(self.id.as_str())
             && self.when == super::event::WHEN_FOUR_HOURS && self.tz.is_none()
-            && self.access == Access::Read && super::event::check_in_tasks().contains(&self.brief.as_str())
+            && self.access == Access::Read && (super::event::check_in_tasks().contains(&self.brief.as_str())
+                || super::event::sweep_tasks().contains(&self.brief.as_str()))
     }
 
     /// One digest of everything that a person is shown and says yes to: who is answerable, where, what it is called, when, in which zone, what it is told and what it may do to the files, and the

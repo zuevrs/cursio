@@ -125,7 +125,9 @@ impl Book {
     /// Makes a decision of the words that a person said yes to, for the assistant and the Project of `at`, and says its id. The same words again are the same decision: a proposal of those words
     /// is accepted by this, and one that was accepted stays as it is.
     pub fn save(&mut self, at: &Anchor, words: &str, source: Option<Source>, now: u64) -> Result<DecisionId, Fault> {
-        self.add(at, words, State::Accepted, Proposer::Person, source, now)
+        let id = self.add(at, words, State::Accepted, Proposer::Person, source, now)?;
+        self.restore_words(at.assistant(), at.project(), &words::clean(words)?);
+        Ok(id)
     }
 
     /// Puts words forward as a decision that nobody has said yes to: it is shown and it is INERT, and given to no work until `accept`. At most `MOST_PROPOSED` wait for one assistant in one Project:
@@ -137,6 +139,9 @@ impl Book {
     fn add(&mut self, at: &Anchor, words: &str, state: State, proposer: Proposer, source: Option<Source>, now: u64) -> Result<DecisionId, Fault> {
         let text = words::clean(words)?;
         let source = source.map(words::clean_source).transpose()?;
+        if state == State::Proposed {
+            self.check_proposal(at.assistant(), at.project(), &text)?;
+        }
         let key = words::key(&text);
         let mine = |one: &Decision| &one.owner == at.assistant() && &one.project == at.project();
         if let Some(place) = self.decisions.iter().position(|one| mine(one) && words::key(&one.text) == key) {
@@ -326,6 +331,7 @@ impl Book {
         }
         let given = self.given_count(id);
         let gone = self.decisions.remove(place);
+        self.suppress(&gone);
         self.marks.retain(|mark| mark.decision != gone.id);
         self.dirty = true;
         Ok(Removed { was: gone.state, given })
@@ -333,6 +339,9 @@ impl Book {
 
     /// Removes every decision of `assistant` for `project`, and says how many went.
     pub fn clear(&mut self, assistant: &AssistantId, project: &ProjectId) -> usize {
+        for row in self.of(assistant, project).cloned().collect::<Vec<_>>() {
+            self.suppress(&row);
+        }
         self.drop_where(|one| &one.owner == assistant && &one.project == project)
     }
 

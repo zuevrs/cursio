@@ -13588,3 +13588,12 @@ scroll up	прокрутить вверх
 scroll down	прокрутить вниз
 Shortcuts that attach a file	Команды, прикрепляющие файл
 Only audio is available. Close and reopen the call when the window is ready.	Сейчас доступен только звук. Когда окно будет готово, закройте и снова откройте звонок.
+Review tidy-up	Проверить предложения по уборке
+No decisions need tidying.	Все решения в порядке.
+Retire duplicate and keep “{keep}”	Убрать повтор и оставить «{keep}»
+Move to “{topic}”	Перенести в «{topic}»
+Flag a possible conflict with “{new}”	Отметить возможное противоречие с «{new}»
+Flag for review. A newer decision says “{new}”	Отметить для проверки. Более новое решение — «{new}»
+Review active work every 4 hours	Проверять текущие задачи каждые 4 часа
+Review the attached active work in this Project. Summarize what needs my answer, what is running, what stalled and what needs review. Do not edit files or contact anyone.	Изучи приложенный список задач в этом Проекте. Кратко сообщи, где нужен мой ответ, что выполняется, что остановилось и что ждёт проверки. Не меняй файлы и ни с кем не связывайся.
+Flag as stale	Отметить как устаревшее

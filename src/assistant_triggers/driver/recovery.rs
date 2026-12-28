@@ -186,7 +186,7 @@ fn a_suspended_worker_cannot_dispatch_a_claim_already_closed_by_another_window()
         let one = book.get(&id).unwrap();
         let stale = Granted { trigger: id.clone(), n: before.n };
         assert!(matches!(process.driver.start(one, &stale, &super::Advance::Nothing, None, None, T0 + 1,
-            crate::assistants::holder::Activation::read(one.assistant.as_str()).unwrap()), Woke::Quiet(_)));
+            crate::assistants::holder::Activation::read(one.assistant.as_str()).unwrap(), None), Woke::Quiet(_)));
     });
     assert_eq!(rig.agents.asked(), asked);
     assert_eq!(rig.last(&id), before);

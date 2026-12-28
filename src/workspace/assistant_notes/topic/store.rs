@@ -1,6 +1,6 @@
 //! A local index beside Memory. Only stable decision keys live here. A missing
 //! assignment means ungrouped, including decisions restored from an older backup.
-use crate::assistant_memory::id::DecisionId;
+use crate::assistant_memory::{Fault, book::Book, id::DecisionId, journal::Groups, store::Memory};
 use crate::assistants::id::AssistantId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
@@ -118,6 +118,7 @@ impl Index {
     }
 
     // One line per topic, then one per assignment. Names cannot contain separators.
+    #[cfg(test)]
     fn encode(&self) -> String {
         let mut data = HEADER.to_owned();
         for name in &self.names {
@@ -180,10 +181,44 @@ impl Index {
     }
 
     pub(in super::super) fn load(owner: &AssistantId) -> Result<Self, Error> {
-        Self::read(&Self::path(owner))
+        Self::from_book(&Memory::here().inspect(), owner)
     }
 
-    pub(in super::super) fn save(&self, path: &Path, change: Change, allowed: impl FnOnce() -> bool) -> Result<(), Error> {
+    pub(super) fn groups(&self) -> Groups {
+        Groups { names: self.names.clone(), assignments: self.assignments.clone() }
+    }
+
+    pub(super) fn from_book(book: &Book, owner: &AssistantId) -> Result<Self, Error> {
+        if book.found().forbids_writing().is_some() { return Err(Error::Disk); }
+        let Some(Groups { names, assignments }) = book.groups(owner).map_err(|_| Error::Disk)? else {
+            return Self::read(&Self::path(owner));
+        };
+        if names.iter().any(|name| !valid(name)) || assignments.iter().any(|(id, name)| {
+            DecisionId::parse(id).is_none() || !names.contains(name)
+        }) {
+            return Err(Error::Disk);
+        }
+        Ok(Self { names, assignments })
+    }
+
+    // Migrate the legacy sidecar on the first change. Its assignments and the
+    // journal now share the decision file's lock and atomic replacement.
+    pub(super) fn commit(&self, memory: &Memory, owner: &AssistantId, change: Change, allowed: impl FnOnce(&Book) -> bool) -> Result<(), Error> {
+        let mut next = self.clone();
+        next.apply(change)?;
+        memory.change(|book, now| {
+            if Self::from_book(book, owner).as_ref() != Ok(self) || !allowed(book) {
+                return Err(Fault::Stale { revision: book.revision() });
+            }
+            book.set_groups(owner, &self.groups(), &next.groups(), now)
+        }).map_err(|fault| match fault {
+            Fault::Stale { .. } => Error::Changed,
+            _ => Error::Disk,
+        })
+    }
+
+    #[cfg(test)]
+    fn save(&self, path: &Path, change: Change, allowed: impl FnOnce() -> bool) -> Result<(), Error> {
         let mut next = self.clone();
         next.apply(change)?;
         let data = next.encode();

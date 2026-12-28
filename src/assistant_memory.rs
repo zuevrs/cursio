@@ -38,6 +38,8 @@ pub mod context;
 pub mod file;
 pub mod history;
 pub mod id;
+pub(crate) mod journal;
+pub(crate) mod tidy;
 pub mod keeper;
 pub mod record;
 pub mod scope;
@@ -137,3 +139,6 @@ impl From<crate::assistants::Fault> for Fault {
         Fault::Text(fault.to_string())
     }
 }
+
+#[cfg(test)]
+mod maintenance_tests;

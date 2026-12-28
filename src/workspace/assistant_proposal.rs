@@ -80,7 +80,8 @@ impl Turn {
 }
 
 fn unavailable(book: &Book, reviewed: &Reviewed, owner: &AssistantId, project: &ProjectId, text: &str) -> bool {
-    reviewed.contains(owner.as_str(), project.as_str(), &fingerprint(&words::key(text)))
+    book.check_proposal(owner, project, text).is_err()
+        || reviewed.contains(owner.as_str(), project.as_str(), &fingerprint(&words::key(text)))
         || crate::assistant_memory::source::recorded(book, owner, project, text).is_some()
 }
 

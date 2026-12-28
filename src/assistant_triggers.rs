@@ -30,6 +30,7 @@
 //! tries it or checks now; `enable`, `disable`, `pause` and `resume` are a person's words; `statuses` and `notices` are what is shown and what is told. A scheduler calls `step`, and a feed of pull requests
 //! calls `github`; a restart needs nothing else.
 
+pub(crate) mod active;
 pub mod book;
 pub mod claim;
 pub mod door;
@@ -165,3 +166,6 @@ impl From<crate::assistant_tasks::Fault> for Fault {
         Fault::Scope(fault.to_string())
     }
 }
+
+#[cfg(test)]
+mod active_tests;

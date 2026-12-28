@@ -52,7 +52,7 @@ fn inspect_tasks() -> [&'static str; 2] {
     [INSPECT, crate::i18n::text_for(crate::i18n::Lang::Ru, INSPECT)]
 }
 
-use crate::assistant_triggers::event::{CHECK_IN, check_in_tasks};
+use crate::assistant_triggers::event::{CHECK_IN, SWEEP, check_in_tasks, sweep_tasks};
 
 /// What a person can ask of one trigger from the card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1042,15 +1042,15 @@ impl Workspace {
         cx.notify();
     }
 
-    fn notes_check_in(&mut self, cadence: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    fn notes_check_in(&mut self, cadence: &'static str, sweep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
         let Making::Ready(project) = card.making() else { return };
-        let (task, tasks) = if cadence == WHEN_FOUR_HOURS { (tr!(CHECK_IN), check_in_tasks()) } else { (tr!(INSPECT), inspect_tasks()) };
+        let (task, tasks) = if sweep { (tr!(SWEEP), sweep_tasks()) } else if cadence == WHEN_FOUR_HOURS { (tr!(CHECK_IN), check_in_tasks()) } else { (tr!(INSPECT), inspect_tasks()) };
         let existing = self.notes_existing_check_in(&card.id, &project, cadence, &tasks);
         let schedule = card.when.read(cx).text();
         let instructions = card.what.read(cx).text();
         let choice = editor::choose_preset(schedule, instructions, cadence, task, existing, [
-            (WHEN_FOUR_HOURS, check_in_tasks()), (WHEN_FILES, inspect_tasks()),
+            (WHEN_FOUR_HOURS, check_in_tasks()), (WHEN_FILES, inspect_tasks()), (WHEN_FOUR_HOURS, sweep_tasks()),
         ]);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         match choice {
@@ -1097,14 +1097,14 @@ impl Workspace {
             return;
         }
         // make_bound still checks exact duplicates under the backend lock.
-        if let Some(tasks) = [check_in_tasks(), inspect_tasks()].into_iter().find(|tasks| tasks.contains(&brief.as_str()))
+        if let Some(tasks) = [check_in_tasks(), inspect_tasks(), sweep_tasks()].into_iter().find(|tasks| tasks.contains(&brief.as_str()))
             && let Some(id) = self.notes_existing_check_in(&who, &project, &when, &tasks)
         {
             self.notes_review_existing(id, cx);
             return;
         }
         let check_in = self.assistants.notes.unsent.selected.as_ref() == Some(&owner)
-            && lines.0.read(cx).text() == WHEN_FOUR_HOURS && check_in_tasks().contains(&lines.1.read(cx).text());
+            && lines.0.read(cx).text() == WHEN_FOUR_HOURS && (check_in_tasks().contains(&lines.1.read(cx).text()) || sweep_tasks().contains(&lines.1.read(cx).text()));
         let made = wake.make_bound(&who, Ask { project, when, brief, check_in }, &owner.binding, self.notes_now());
         if made.is_ok() {
             self.notes_reload();
@@ -1231,9 +1231,11 @@ impl Workspace {
         let caption = Self::notes_line(add_words(own, place), theme.text);
         let label = if own { tr!("Folder check-in every 4 hours") } else { tr!("Project check-in every 4 hours") };
         let check_in = self.notes_button("assistant-notes-wake-check-in".to_string(), label, widgets::Kind::Secondary, cx,
-            |this, window, cx| this.notes_check_in(WHEN_FOUR_HOURS, window, cx));
+            |this, window, cx| this.notes_check_in(WHEN_FOUR_HOURS, false, window, cx));
+        let sweep = self.notes_button("assistant-notes-wake-sweep".into(), tr!("Review active work every 4 hours"), widgets::Kind::Secondary, cx,
+            |this, window, cx| this.notes_check_in(WHEN_FOUR_HOURS, true, window, cx));
         let changes = self.notes_button("assistant-notes-wake-changes".to_string(), tr!("Only when src/** changes"), widgets::Kind::Secondary, cx,
-            |this, window, cx| this.notes_check_in(WHEN_FILES, window, cx));
+            |this, window, cx| this.notes_check_in(WHEN_FILES, false, window, cx));
         let when = self.notes_well(&card.when, "assistant-notes-wake-when", window, cx);
         let times: Vec<gpui_kit::AnyElement> = [
             ("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS),
@@ -1279,7 +1281,7 @@ impl Workspace {
             Self::notes_line(words, ink)
         });
         let fixed = check_in_tasks().contains(&instructions);
-        let review = (fixed || inspect_tasks().contains(&instructions)).then(|| {
+        let review = (fixed || sweep_tasks().contains(&instructions) || inspect_tasks().contains(&instructions)).then(|| {
             Self::notes_line(tr_f!("Review the check-in for {place}. Add saves it without turning it on. Try once opens a request in the original Thread. Approve it there, review the result, then choose Turn on.", place = place), theme.text)
         });
         let mismatch = (fixed && schedule != WHEN_FOUR_HOURS).then(|| {
@@ -1299,7 +1301,7 @@ impl Workspace {
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
             .child(caption)
-            .child(div().flex().flex_wrap().gap(px(design::XS)).child(check_in).child(changes))
+            .child(div().flex().flex_wrap().gap(px(design::XS)).child(check_in).child(sweep).child(changes))
             .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(times))
             .child(when)
             .child(Self::notes_line(tr!("Task · Templates append to your instructions").to_string(), theme.text_dim))

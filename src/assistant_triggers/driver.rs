@@ -521,6 +521,13 @@ impl<'a> Driver<'a> {
         {
             return self.refuse(one, &want, Barred::not_switched_on_for(what), now);
         }
+        let sweep = if one.catches_up() && event::sweep_tasks().contains(&one.brief.as_str()) {
+            let Some(work) = super::active::snapshot(&self.tasks.read(), &one.assistant, &one.project,
+                &stand.host, &stand.account, Some(&one.id.automation()), 12) else {
+                return Woke::Trouble("Cannot read active work".into());
+            };
+            Some(work)
+        } else { None };
         want.active = self.active(one);
         let (decision, news) = match self.triggers.change(|book| {
             if !period.holds(one.assistant.as_str()) || book.get(&want.trigger).is_none_or(|live| live.assistant != one.assistant) {
@@ -537,6 +544,14 @@ impl<'a> Driver<'a> {
                 }
                 return Ok((Decision::Quiet(CHANGED_SINCE), None));
             }
+            if let Some(work) = &sweep && !want.cause.by_hand() {
+                if book.get(&one.id) != Some(one) { return Ok((Decision::Quiet(CHANGED_SINCE), None)); }
+                let last = one.other.get(super::active::LAST).and_then(|v| v.as_str());
+                if last == Some(&work.key) || last.is_none() && work.empty {
+                    book.advance(book.slot(&one.id)?, &want.advance, now);
+                    return Ok((Decision::Quiet("Active work is unchanged"), None));
+                }
+            }
             let Some((event, numbers)) = batch else {
                 return book.decide(&want, &self.caps, now).map(|decision| (decision, None));
             };
@@ -546,7 +561,7 @@ impl<'a> Driver<'a> {
             Err(fault) => return Woke::Trouble(one_line(&fault.to_string())),
         };
         match decision {
-            Decision::Go(granted) => self.start(one, &granted, &want.advance, news.as_deref().or(line), held_to, now, period),
+            Decision::Go(granted) => self.start(one, &granted, &want.advance, news.as_deref().or(line), held_to, now, period, sweep.as_ref().map(|work| (work, &stand))),
             Decision::Duplicate => Woke::Duplicate,
             Decision::Held(held) => Woke::Held(held),
             Decision::Quiet(why) => Woke::Quiet(why),
@@ -591,10 +606,11 @@ impl<'a> Driver<'a> {
     }
 
     /// Hands the run out, outside the file, and writes what came of it.
-    fn start(&self, one: &Trigger, granted: &Granted, advance: &Advance, line: Option<&str>, held_to: Option<&Stand>, now: i64, period: Activation<'_>) -> Woke {
+    fn start(&self, one: &Trigger, granted: &Granted, advance: &Advance, line: Option<&str>, held_to: Option<&Stand>, now: i64, period: Activation<'_>,
+        sweep: Option<(&super::active::Work, &Stand)>) -> Woke {
         let n = granted.n;
         let key = (one.id.clone(), n);
-        let packet = packet_of(one, line);
+        let packet = packet_of(one, sweep.map(|(work, _)| work.text.as_str()).or(line));
         self.lock().launching.insert(key.clone());
         let current = self.triggers.read();
         // Another window may already have recovered this claim while this
@@ -608,9 +624,17 @@ impl<'a> Driver<'a> {
         let launched = match self.unchanged(&current, one, held_to) {
             Some(barred) => Launched::Refused(barred),
             None if !period.holds(one.assistant.as_str()) => Launched::Refused(Barred::Trouble(CHANGED_SINCE.to_string())),
-            None => self.door.launch(one, &Shot { run: n, packet: &packet, held_to, period }),
+            None => self.door.launch(one, &Shot { run: n, packet: &packet, held_to: held_to.or(sweep.map(|(_, stand)| stand)), period }),
         };
-        let written = self.triggers.change(|book| book.land_claim(one, advance, n, &launched, now));
+        let written = self.triggers.change(|book| {
+            book.land_claim(one, advance, n, &launched, now)?;
+            if let Some((work, _)) = sweep && matches!(launched, Launched::Started { .. })
+                && let Some(at) = book.triggers.iter().position(|row| row.id == one.id && row.revision == one.revision)
+            {
+                book.trigger_mut(at).other.insert(super::active::LAST.into(), work.key.clone().into());
+            }
+            Ok(())
+        });
         self.lock().launching.remove(&key);
         if let Err(fault) = written {
             // The claim stays as it was. The task, if one was made, is found by its key at the next look at what became of the runs.

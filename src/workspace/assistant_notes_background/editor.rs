@@ -87,13 +87,13 @@ mod check_in_tests {
 
 /// The two shortcuts can replace each other's untouched preview. As soon as a
 /// person edits either field the normal draft protection takes precedence.
-pub(super) fn choose_preset<T>(
+pub(super) fn choose_preset<T, const N: usize>(
     when: &str,
     what: &str,
     cadence: &str,
     task: &str,
     existing: Option<T>,
-    presets: [(&str, [&str; 2]); 2],
+    presets: [(&str, [&str; 2]); N],
 ) -> CheckIn<T> {
     let choice = check_in(when, what, cadence, task, existing);
     if matches!(choice, CheckIn::Keep) && presets.iter().any(|(time, texts)| when == *time && texts.contains(&what)) {

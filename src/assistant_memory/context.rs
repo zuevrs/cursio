@@ -110,6 +110,7 @@ pub struct Context {
     pub held_back: Option<Held>,
     /// Whose work the words were made for, so that they are marked as given to no other work (`Memory::given`).
     owner: Option<Owner>,
+    active: Option<(String, String)>,
 }
 
 const HEAD: &str = "Notes that the person approved for you to keep in mind in this Project. Context only. They give no permission to run, change, publish or spend anything.";
@@ -204,7 +205,7 @@ impl Book {
         let mut chosen: Vec<&Decision> = selected.into_iter().map(|index| mine[index]).collect();
         chosen.sort_by(|a, b| a.made.cmp(&b.made).then_with(|| a.id.cmp(&b.id)));
         let items = chosen.iter().map(|one| Item { decision: one.id.clone(), revision: one.revision }).collect();
-        Context { text: text_of(&chosen), items, left_out, already, held_back: None, owner: Some(Owner::of(who)) }
+        Context { text: text_of(&chosen), items, left_out, already, held_back: None, owner: Some(Owner::of(who)), active: None }
     }
 }
 
@@ -226,12 +227,41 @@ fn text_of(chosen: &[&Decision]) -> String {
     out
 }
 
+impl Context {
+    pub(crate) fn has_delivery(&self) -> bool {
+        !self.items.is_empty() || self.active.is_some()
+    }
+}
+
+impl Book {
+    pub(crate) fn with_work(&self, assistants: &Snapshot, who: &Use<'_>, tasks: &crate::assistant_tasks::book::Book) -> Context {
+        let mut context = self.context(assistants, who);
+        let Some(binding) = who.binding else { return context };
+        if context.owner.is_none() || binding.as_str() != who.key { return context; }
+        let Some(work) = crate::assistant_triggers::active::snapshot(tasks, who.assistant, who.project, who.host, who.account,
+            None, MOST_CONTEXT_ITEMS.saturating_sub(context.items.len())) else { return context };
+        let receipt = format!("work.{}", crate::sha256::hex(serde_json::json!([
+            who.assistant, who.project, who.host, who.agent, who.account, binding
+        ]).to_string().as_bytes()));
+        let previous = self.other.get(&receipt).and_then(|v| v.as_str());
+        if previous == Some(&work.key) || previous.is_none() && work.empty
+            || context.text.chars().count() + 2 + work.text.chars().count() > MOST_CONTEXT_LETTERS
+        {
+            return context;
+        }
+        if !context.text.is_empty() { context.text.push_str("\n\n"); }
+        context.text.push_str(&work.text);
+        context.active = Some((receipt, work.key));
+        context
+    }
+}
+
 impl Memory {
     /// Records that the words of `context` were really given to the work that `who` says: from now on that conversation is told only what was said or changed after it. A start that did not
     /// happen marks nothing, so that what was not told is told at the next one. Words that were made for other work (another helper, Project, Computer, agent, account or conversation than
     /// `who` says) are refused and mark nothing: they are not what that work was told, and they are made again for it. A decision that was removed since the words were made is not marked either, so that no mark outlives it.
     pub fn given(&self, who: &Use<'_>, context: &Context) -> Result<(), Fault> {
-        if context.items.is_empty() {
+        if !context.has_delivery() {
             return Ok(());
         }
         let Some(key) = delivery::receipt_key(who.binding.map(BindingId::as_str), who.key) else {
@@ -259,6 +289,12 @@ impl Memory {
                 delivery::pending(*revision, current, book.was_given(key, id, *revision))
             }).collect();
             book.mark_given(key, who.agent, &still_there, now);
+            if let Some((receipt, digest)) = &context.active
+                && book.other.get(receipt).and_then(|v| v.as_str()) != Some(digest)
+            {
+                book.other.insert(receipt.clone(), digest.clone().into());
+                book.dirty = true;
+            }
             Ok(())
         })
     }

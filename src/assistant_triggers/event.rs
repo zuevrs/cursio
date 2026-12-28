@@ -43,6 +43,12 @@ pub(crate) fn check_in_tasks() -> [&'static str; 2] {
     [CHECK_IN, crate::i18n::text_for(crate::i18n::Lang::Ru, CHECK_IN)]
 }
 
+pub(crate) const SWEEP: &str = tr_const!("Review the attached active work in this Project. Summarize what needs my answer, what is running, what stalled and what needs review. Do not edit files or contact anyone.");
+
+pub(crate) fn sweep_tasks() -> [&'static str; 2] {
+    [SWEEP, crate::i18n::text_for(crate::i18n::Lang::Ru, SWEEP)]
+}
+
 /// What a trigger waits for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {

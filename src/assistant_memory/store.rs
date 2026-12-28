@@ -12,7 +12,7 @@ use std::path::PathBuf;
 /// A handle on the file of the decisions. It holds no copy of what is in it: every call reads the file, so a window that was opened long ago sees what another changed since.
 #[derive(Clone, Debug)]
 pub struct Memory {
-    file: PathBuf,
+    pub(super) file: PathBuf,
     clock: fn() -> u64,
 }
 
@@ -65,12 +65,20 @@ impl Memory {
         if let Some(fault) = book.found().forbids_writing() {
             return Err(fault);
         }
-        let versions = super::topic_files::Versions::of(&book);
-        let made = change(&mut book, (self.clock)())?;
+        let before = book.clone();
+        let now = (self.clock)();
+        let made = change(&mut book, now)?;
         if book.dirty {
-            let doc = book.to_doc(book.revision() + 1)?;
-            versions.invalidate(&self.file, &book).map_err(|error| Fault::Disk(crate::io_words::why(&error)))?;
+            if before.decisions != book.decisions {
+                book.record_changes(before.all(), now)?;
+            }
+            let doc = book.to_doc(book.revision().checked_add(1).ok_or(Fault::TooBig)?)?;
+            let changed = super::topic_files::invalidate(&self.file, &before, &book)
+                .map_err(|error| Fault::Disk(crate::io_words::why(&error)))?;
             file::save(&self.file, &doc)?;
+            // Projections can be regenerated on open. Never report a failed
+            // transaction after the authority has already been replaced.
+            super::topic_files::publish(&self.file, &book, changed);
         }
         Ok(made)
     }

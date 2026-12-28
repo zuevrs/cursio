@@ -282,7 +282,7 @@ fn interrupted_after_invalidation_reoffers_the_proposal_only_against_the_unpubli
     let mut staged = old.clone();
     seen.apply(&doc, std::slice::from_ref(one), &mut staged, &at, 2000, || super::Fault::Text("stale".into())).unwrap();
     // Stop at the boundary between the two publications in Memory::change.
-    super::topic_files::Versions::of(&old).invalidate(&path, &staged).unwrap();
+    super::topic_files::invalidate(&path, &old, &staged).unwrap();
     assert!(!disk.exists());
     assert_eq!(memory.inspect().get(&id), Some(one));
     assert!(doc.open(None).is_err());
