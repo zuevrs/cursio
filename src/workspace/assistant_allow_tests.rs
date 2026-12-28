@@ -52,6 +52,13 @@ fn adding_a_project_requires_a_new_pick_and_rejects_a_stale_assistant(cx: &mut T
     let (one, two, id) = twins(cx, "access-add-twins", &store, &ws);
     let other = store.create(personal("Robin")).unwrap();
     crate::assistants::sheet::allow(&store, &id, &one).unwrap();
+    // Only the assistant’s own local Thread can add another Project.
+    let revision = store.read().get(&id).unwrap().revision;
+    with(cx, handle, &ws, |ws, window, cx| {
+        assert!(!ws.add_access_project(id.clone(), TAB, revision, window.mouse_position(), window, cx));
+    });
+    tie(&store, &id, &one, "claude", "access-add");
+    super::assistants_tests::claude_thread(cx, &ws, TAB, &one, "access-add", crate::wire::AgentState::Done);
     changed(cx, &ws);
     let seen = store.read().get(&id).unwrap().revision;
     let before = allowed_in(&store, &id);

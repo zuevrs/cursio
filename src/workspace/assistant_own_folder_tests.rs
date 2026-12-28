@@ -479,7 +479,13 @@ fn said_in(cx: &mut TestAppContext, run: &Run, pane: PaneId, words: &str) -> Vec
     let at = run.ws.read_with(cx, |ws, _| ws.tabs.iter().position(|tab| tab.root.leaves().contains(&pane))).expect("the Thread has its tab");
     with(cx, run.handle, &run.ws, move |ws, window, cx| ws.select_tab_at(at, window, cx));
     settle(cx, run.handle);
-    let chat = cx.update(|cx| run.ws.read(cx).panes[&pane].chat.clone()).expect("the Thread's view");
+    let chat = cx.update(|cx| {
+        let ws = run.ws.read(cx);
+        let chat = ws.panes[&pane].chat.clone().expect("the Thread's view");
+        let store = ws.assistants.store.clone();
+        chat.update(cx, |chat, _| chat.use_assistant_store(store));
+        chat
+    });
     ChatView::forget_told();
     cx.update_window(run.handle, |_, window, cx| chat.update(cx, |chat, cx| chat.type_text(words, window, cx))).expect("the window is open");
     cx.run_until_parked();

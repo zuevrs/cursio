@@ -78,6 +78,8 @@ pub enum Act {
 /// What this Thread keeps of its page.
 #[derive(Default)]
 pub(super) struct Shown {
+    #[cfg(test)]
+    store: Option<crate::assistants::store::Store>,
     pub(super) target: Option<assistant_command::Target>,
     owner: Option<String>,
     tab: PageTab,
@@ -177,6 +179,12 @@ impl ChatView {
         self.assistant_access(Some(key), cx)
     }
 
+    /// Stand-in windows keep their own roster. Re-read it at send time just like the local roster.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn use_assistant_store(&mut self, store: crate::assistants::store::Store) {
+        self.assistant_page.store = Some(store);
+    }
+
     fn assistant_access(&self, key: Option<&str>, cx: &App) -> bool {
         let terminal = self.terminal.read(cx);
         let scope = terminal.draft_scope();
@@ -186,10 +194,14 @@ impl ChatView {
         if terminal.assistant_worker.is_none() && scope.is_none() && target.is_none() && !self.assistant_page.given {
             return true;
         }
-        match key {
-            Some(key) => crate::workspace::assistant_toolbox::permits_bound(terminal, target, key),
-            None => crate::workspace::assistant_toolbox::bound_owner(terminal, target).is_some(),
-        }
+        use crate::workspace::assistant_toolbox;
+        let store = crate::assistants::store::Store::here();
+        #[cfg(test)]
+        let store = self.assistant_page.store.as_ref().unwrap_or(&store);
+        #[cfg(not(test))]
+        let store = &store;
+        assistant_toolbox::bound_owner(store, terminal, target)
+            .is_some_and(|id| key.is_none_or(|key| assistant_toolbox::access::permits(&id, key)))
     }
 
     /// What the window says of the page now, with what it shows only where the page is the one that is drawn.

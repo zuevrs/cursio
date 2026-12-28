@@ -33,7 +33,11 @@ fn mark_access(rig: &Rig, id: &TriggerId, access: Access) {
         .triggers
         .change(|book| {
             let at = book.slot(id)?;
-            book.trigger_mut(at).access = access;
+            let one = book.trigger_mut(at);
+            one.access = access;
+            // Simulate an already trialled permission, since a changed digest stops even a quiet watch.
+            let digest = one.digest();
+            one.trial.as_mut().expect("armed watch").digest = digest;
             Ok(())
         })
         .unwrap();

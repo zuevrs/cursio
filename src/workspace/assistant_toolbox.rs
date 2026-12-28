@@ -1,5 +1,6 @@
 //! A snapshot on demand. A launch scope is never evidence that a connector accepted it.
 use super::*;
+use crate::assistants::store::Store;
 use crate::vendors::{self, customize::{Cell, Kind}};
 
 pub(crate) mod names;
@@ -22,7 +23,7 @@ struct Row(String, &'static str, Option<Door>);
 
 // Do not re-enter Workspace during a queued send. The persisted conversation
 // must still identify exactly the same local assistant, provider and project.
-pub(crate) fn bound_owner(terminal: &crate::terminal::Terminal, shown: Option<(&str, &str, Option<&str>)>) -> Option<String> {
+pub(crate) fn bound_owner(store: &Store, terminal: &crate::terminal::Terminal, shown: Option<(&str, &str, Option<&str>)>) -> Option<String> {
     if let Some(task) = &terminal.assistant_worker {
         return shown.is_none().then(|| worker::owner(terminal, task)).flatten();
     }
@@ -30,7 +31,7 @@ pub(crate) fn bound_owner(terminal: &crate::terminal::Terminal, shown: Option<(&
     let session = terminal.session()?;
     let provider = Workspace::assistant_provider(terminal)?;
     let folder = terminal.chat()?.folder()?;
-    let seen = crate::assistants::store::Store::here().read();
+    let seen = store.read();
     let (id, project) = crate::assistants::reopen::draft_owner(&seen, session, provider, &folder)?;
     if !worker::model_matches(terminal, seen.get(id)?.talks.model.as_deref()) {
         return None;
@@ -46,10 +47,6 @@ pub(crate) fn bound_owner(terminal: &crate::terminal::Terminal, shown: Option<(&
         }
     }
     Some(id.as_str().to_owned())
-}
-
-pub(crate) fn permits_bound(terminal: &crate::terminal::Terminal, shown: Option<(&str, &str, Option<&str>)>, key: &str) -> bool {
-    bound_owner(terminal, shown).is_some_and(|id| access::permits(&id, key))
 }
 
 // Include the permission requests and configured launch scope in the same
@@ -234,7 +231,7 @@ impl Workspace {
                 }
                 let editable = tie.binding.as_ref().is_some_and(|binding| {
                     let owner = (tie.assistant.as_str(), tie.project.as_str(), Some(binding.as_str()));
-                    bound_owner(terminal, Some(owner)).is_some()
+                    bound_owner(&this.assistants.store, terminal, Some(owner)).is_some()
                 });
                 let advertised = std::rc::Rc::new((
                     commands.clone(),
@@ -432,7 +429,7 @@ impl Workspace {
                                             this.toolbox_here(pane, &expected, cx)
                                                 && this.assistants.store.read().revision() == revision
                                                 && expected.binding.as_ref().is_some_and(|binding| {
-                                                    bound_owner(terminal, Some((id, expected.project.as_str(), Some(binding.as_str())))).is_some()
+                                                    bound_owner(&this.assistants.store, terminal, Some((id, expected.project.as_str(), Some(binding.as_str())))).is_some()
                                                 })
                                                 && terminal.chat().is_some_and(|log| log.who == who
                                                     && (!listed || (names::unique(log.commands.iter().map(|command| command.name.clone())) == advertised.0

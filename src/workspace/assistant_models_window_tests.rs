@@ -247,12 +247,13 @@ fn a_saved_model_that_no_list_has_stays_as_it_was_written_until_the_person_picks
     assert_eq!(one.talks, seat_with("claude", "retired-model"), "the model it talks with is as it was written");
     assert_eq!(one.works, Some(seat_with("claude", "my-gateway/x-1")), "and so is the model that does its work");
 
-    // The saved model is in the list, lit and said not to be in the list, among the models that are; a pick of another replaces it, and only it.
+    // A live refusal preserves the saved value on the form but excludes it from new picks.
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
     arrived(cx, handle, "assistant-sheet");
     click(cx, handle, "assistant-sheet", "assistant-sheet-model");
-    assert_eq!(rows_of(cx, handle, "assistant-sheet-model"), ["own", "row-1", "row-2", "row-3"], "its own choice, the saved model that no list has, and the two that Claude listed");
-    click(cx, handle, "assistant-sheet", "assistant-sheet-model-row-3");
+    assert_eq!(held(cx, &ws), Some(("retired-model".into(), "my-gateway/x-1".into())));
+    assert_eq!(rows_of(cx, handle, "assistant-sheet-model"), ["own", "row-1", "row-2"], "only the default and the two live choices");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-model-row-2");
     assert_eq!(held(cx, &ws), Some(("sonnet".to_string(), "my-gateway/x-1".to_string())), "the pick replaced the model it talks with, and the other one is as it was");
     with(cx, handle, &ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
     let kept = store.read();

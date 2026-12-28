@@ -115,7 +115,8 @@ fn an_assistant_whose_agent_cannot_start_is_kept_as_typed_and_opens_when_the_age
     click(cx, handle, "assistant-sheet", "assistant-sheet-more");
     click(cx, handle, "assistant-sheet", "assistant-sheet-model");
     click(cx, handle, "assistant-sheet", "assistant-sheet-model-row-1");
-    // MENDED TO THE NEW FACT: the model that does its work is typed once a person has said that another agent or model does it.
+    // Custom routes are allowed only without an authoritative live list.
+    crate::testkit::small_jobs::forget("claude");
     click(cx, handle, "assistant-sheet", "assistant-sheet-executor");
     click(cx, handle, "assistant-sheet", "assistant-sheet-works-model");
     type_in_sheet(cx, handle, &ws, "my-gateway/x-1");

@@ -62,7 +62,7 @@ impl Workspace {
         if !crate::workspace::assistant_toolbox::worker::model_matches(terminal, person.talks.model.as_deref()) {
             return Err(Model);
         }
-        let owner = crate::workspace::assistant_toolbox::bound_owner(terminal,
+        let owner = crate::workspace::assistant_toolbox::bound_owner(&self.assistants.store, terminal,
             Some((&target.assistant, &target.project, target.binding.as_deref()))).ok_or(Owner)?;
         if !held.shows_chat() || !chat.assistant_settings_visible(&owner) || terminal.session() != Some(session)
             || terminal.assistant_worker.is_some()

@@ -25,7 +25,14 @@ fn a_conversation_that_two_helpers_both_hold_is_the_thread_of_neither_and_is_tol
     let told = ws.read_with(cx, |ws, cx| ws.standing_of(TAB, cx)).expect("and its agent is told what that helper is");
     assert!(told.note.contains("Mira") && told.note.contains("ten lines"), "in that helper's name, with what it decided: {}", told.note);
 
-    tie(&store, &kit, &root, "codex", "conv-twice");
+    // Opening a Thread now refuses a second live claim. Recreate an older cross-provider record directly.
+    let who = crate::assistants::binding::Identity { host: String::new(), agent: "codex".into(), account: String::new() };
+    let cleared = store.read().get(&kit).unwrap().check_use("", &root).unwrap();
+    assert!(crate::assistants::opening::remember(&store, &kit, &cleared, &who, "conv-twice").is_err());
+    store.change(|snapshot, now| {
+        let binding = snapshot.bind(&kit, crate::assistants::agent::Part::Talks, &cleared.project, &who, now)?;
+        snapshot.attach_conversation(&kit, &binding, "conv-twice")
+    }).unwrap();
     changed(cx, &ws);
     assert_eq!(whose(cx), None, "where a second holds it too, nobody chose between them: it is the Thread of neither");
     assert!(ws.read_with(cx, |ws, cx| ws.standing_of(TAB, cx)).is_none(), "and the agent is told nothing in the name of either, nor what either decided");

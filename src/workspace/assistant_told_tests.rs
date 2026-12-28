@@ -104,7 +104,13 @@ fn in_front(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Worksp
 /// What the Thread of the helper tells its agent when the person says `words` in it: the words of each message that went. Frames are drawn after, as they are in the window.
 fn says(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, helper: &Helper, words: &str) -> Vec<String> {
     in_front(cx, handle, ws, helper);
-    let chat = cx.update(|cx| ws.read(cx).panes[&helper.pane].chat.clone()).expect("the Thread's view");
+    let chat = cx.update(|cx| {
+        let ws = ws.read(cx);
+        let chat = ws.panes[&helper.pane].chat.clone().expect("the Thread's view");
+        let store = ws.assistants.store.clone();
+        chat.update(cx, |chat, _| chat.use_assistant_store(store));
+        chat
+    });
     ChatView::forget_told();
     cx.update_window(handle, |_, window, cx| chat.update(cx, |chat, cx| chat.type_text(words, window, cx))).expect("the window is open");
     cx.run_until_parked();

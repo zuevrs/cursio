@@ -76,7 +76,8 @@ fn made_personal(cx: &mut TestAppContext, ws: &Entity<Workspace>, store: &Store,
 fn kept_in(cx: &mut TestAppContext, ws: &Entity<Workspace>, tag: &str, id: AssistantId, root: std::path::PathBuf) -> Made {
     let dir = crate::testkit::scratch::fresh(&format!("notes-memory-{tag}"));
     let file = crate::assistant_memory::file::place_in(&dir);
-    let memory = Memory::at(file.clone()).with_clock(|| 1_000);
+    // Proposal expiry on the card uses wall time. A new proposal must have the same clock.
+    let memory = Memory::at(file.clone());
     cx.update(|cx| ws.update(cx, |ws, _| ws.assistants.notes.memory = memory.clone()));
     Made { project: ProjectId::of("", &root), id, memory, root, file }
 }
@@ -267,6 +268,7 @@ fn typing_keeps_nothing_and_a_press_on_save_keeps_one_decision_for_this_assistan
 fn a_decision_can_be_required_and_released_without_accepting_a_proposal(cx: &mut TestAppContext) {
     let (opened, store) = scene(cx, "notes-require", &[(MAIN, "one")]);
     let (_guard, handle, ws, _clock) = opened;
+    tall(cx, handle);
     let who = made(cx, &ws, &store, "require", None);
     let id = propose(&store, &who, "Keep private files local");
     open_card(cx, handle, &ws, &who.id, View::Decisions);
@@ -371,6 +373,7 @@ fn the_decisions_card_refuses_a_ninth_rule_and_allows_it_after_one_is_released(c
 fn a_proposal_is_told_to_nobody_until_it_is_kept_and_a_dismissed_one_is_gone(cx: &mut TestAppContext) {
     let (opened, store) = scene(cx, "notes-propose", &[(MAIN, "one")]);
     let (_guard, handle, ws, _clock) = opened;
+    tall(cx, handle);
     let who = made(cx, &ws, &store, "propose", None);
     let first = propose(&store, &who, "Prefer small commits");
     assert_eq!(told(&store, &who, "claude", "conversation-1"), 0, "a proposal is told to no conversation");
@@ -901,8 +904,16 @@ impl Wake for Fake {
         self.rows.iter().filter(|row| row.trigger.is_some()).cloned().collect()
     }
 
-    fn journal(&self, who: &AssistantId, _: &ProjectId) -> crate::workspace::assistant_space::run_history::Journal {
-        crate::workspace::assistant_space::run_history::Journal { rows: self.rows(who), ..Default::default() }
+    fn journal(&self, who: &AssistantId, project: &ProjectId) -> crate::workspace::assistant_space::run_history::Journal {
+        use super::assistant_space::run_history::{Journal, Route};
+        // A source alone cannot authorize navigation. Supply the recorded route for both candidate Threads.
+        let rows = self.rows(who);
+        let routes = rows.iter().filter_map(|row| {
+            let source = row.source.as_ref()?;
+            let caller = Caller { host: source.host.clone(), agent: source.agent.clone(), thread: source.thread.clone(), binding: None };
+            Some((row.id.clone(), Route { project: project.clone(), caller, task: None }))
+        }).collect();
+        Journal { rows, routes }
     }
 
     fn rows(&self, _: &AssistantId) -> Vec<Row> {
