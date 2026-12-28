@@ -1075,7 +1075,8 @@ impl Machine {
                 if verified && !cap.lent_moved && !cap.crossed_handoff && spoken_hang_up(&text) && !echo {
                     return self.end(End::Person, fx);
                 }
-                if cap.crossed_handoff {
+                // Never readdress a phrase that began under a window lease.
+                if cap.crossed_handoff || (cap.lent_from.is_some() && cap.lent_moved) {
                     self.keep_a_phrase(text, Refusal::Target, now);
                     self.armed = false;
                     return self.rest(now, Duration::ZERO);
@@ -1085,6 +1086,13 @@ impl Machine {
                     return self.rest(now, Duration::ZERO);
                 }
                 self.cancel_answer();
+                if verified && !echo && self.mode == Mode::HandsFree
+                    && let Some(control) = super::control::control(&text) {
+                    self.cancel_press();
+                    self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
+                    if control == super::control::Control::Pause { return self.pause(Pause::Person, now, fx) }
+                    return self.rest(now, Duration::ZERO)
+                }
                 if !cap.lent_moved && !cap.heard_without_tool && self.answer_in_call(cap.id, &text, now, fx) {
                     return;
                 }

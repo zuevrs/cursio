@@ -121,7 +121,9 @@ impl Machine {
             Some(Local::Window) => say(tr_const!("No window is shared.")),
             Some(Local::Repeat) => self.conversation.last_answer.clone().unwrap_or_else(|| say(tr_const!("No answer yet."))),
             None => {
-                if !companion::question(text) { return false }
+                // A question can still be a request about the shared window.
+                // Keep its audio and words away from the unrelated companion.
+                if look.facts.lent_under.is_some() || !companion::question(text) { return false }
                 #[cfg(target_os = "macos")]
                 if let Some(endpoint) = self.audio.endpoint.clone()
                     && let Some((_, tap)) = self.audio.capture.take().filter(|(id, _)| *id == _capture)

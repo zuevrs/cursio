@@ -16,6 +16,7 @@
 //! How long a spoken turn takes, counted from the person's last words to the message, the reply, the ask for the voice and its first sound, with numbers and no words, is `pace`.
 
 mod acoustic;
+mod spoken_scope;
 mod adapters;
 mod attended;
 mod barge;

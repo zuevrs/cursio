@@ -129,7 +129,7 @@ fn the_order_goes_to_the_host_only_for_a_hands_free_talk_that_was_held_under_the
     let fx = says(&mut b, "Press button Save.");
     assert!(fx.iter().any(|effect| matches!(effect, Effect::Submit { .. })), "not lent: {fx:?}");
 
-    // A yes that changed while the person spoke, or that was taken back, is no yes that the talk was held under: what is said is the Thread's.
+    // A yes that changed while the person spoke, or that was taken back, cannot authorize a press or a Thread submission.
     for (why, then) in [("another yes", lent("lease-2")), ("no yes", open_look(Agent::Claude))] {
         let mut b = call();
         let capture = b.id();
@@ -356,7 +356,8 @@ fn changing_the_window_grant_before_the_recognizer_restarts_cannot_redirect_a_pr
         assert_ne!(first, b.id());
         b.at(4000, Input::Tick);
         assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })));
-        assert_eq!(b.submitted().len(), 1, "the ordinary Thread route still applies");
+        // A changed grant no longer converts window speech into an ordinary Thread prompt.
+        assert!(b.submitted().is_empty());
     }
 }
 

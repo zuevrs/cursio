@@ -60,23 +60,26 @@ pub(super) fn plan(line: &str, parse: fn(&str) -> Option<String>) -> Option<Plan
 // A request to hear the outcome is already fulfilled by Next::finish.
 // Strip only a complete trailing clause, never a condition or another task.
 fn confirmation(text: &str, ru: bool) -> (&str, Feedback) {
-    let (status, names, ends): (&[&str], &[&str], &[&str]) = if ru {
-        (&["скажи", "скажи вслух", "сообщи", "сообщи мне"],
-         &["скажи их вслух", "назови их", "назови обе кнопки", "скажи их названия"],
-         &["когда закончишь", "когда будет готово"])
-    } else {
-        (&["tell me", "let me know"], &["say their names", "read them aloud", "name both buttons"],
-         &["when done", "when you finish", "when you're done", "when you’re done"])
-    };
-    for &end in ends {
+    // A readback is a verb, an optional object and a completion marker.
+    // Keep the grammar closed: an unparsed condition belongs to the executor.
+    let endings: &[&str] = if ru { &["когда закончишь", "когда будет готово", "после завершения"] }
+        else { &["when done", "when you finish", "when you're done", "when you’re done", "afterwards"] };
+    for end in endings {
         let Some(head) = text.strip_suffix(end).and_then(|s| s.strip_suffix(' ')) else { continue };
         let head = head.strip_suffix(',').unwrap_or(head);
-        for &verb in names.iter().chain(status) {
-            let Some(name) = head.strip_suffix(verb).and_then(|s| s.strip_suffix(' ')) else { continue };
+        for (pos, _) in head.rmatch_indices(' ') {
+            let clause = &head[pos + 1..];
+            let (verb, object) = clause.split_once(' ').unwrap_or((clause, ""));
+            let feedback = match (ru, verb, object) {
+                (true, "скажи" | "сообщи", "" | "мне" | "вслух") |
+                (false, "tell", "me") | (false, "let", "me know") => Feedback::Status,
+                (true, "скажи" | "назови" | "озвучь", "их" | "обе кнопки" | "их названия" | "названия" |
+                    "их вслух" | "названия вслух" | "их названия вслух") |
+                (false, "read" | "name" | "say", "both buttons" | "their names" | "them aloud" | "their names aloud") => Feedback::Names,
+                _ => continue,
+            };
+            let name = &head[..pos];
             let name = name.strip_suffix(if ru { " и" } else { " and" }).unwrap_or(name);
-            // Speech recognition may use a semicolon before the same request to hear the outcome.
-            // Accept it only at this verified boundary, never within a title or before another action.
-            let feedback = if names.contains(&verb) { Feedback::Names } else { Feedback::Status };
             return (name.strip_suffix([',', '.', ';']).unwrap_or(name), feedback)
         }
     }

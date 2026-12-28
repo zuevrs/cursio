@@ -2390,6 +2390,8 @@ impl SpeechRate {
     }
 }
 
+pub mod voice_provider;
+
 /// Which recognizer turns what is said into words: the system's own (what everyone has until they choose otherwise), or the one that runs on this computer, which Settings offers only
 /// where a result shows it is worth having (`speech::local`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -2460,6 +2462,11 @@ pub struct VoiceConfig {
     /// The recognizer that hears the person: `system` (the default) or `local`, the one that runs on this computer. A person who chose `local` gets it, or the reason it is not there: never the
     /// system's recognizer, and never a network, in its place.
     pub recognizer: VoiceRecognizer,
+    /// Explicit cloud dictation. Never inferred from a configured account.
+    pub cloud_input: Option<voice_provider::CloudInput>,
+    pub raw_audio: bool,
+    /// None keeps the local host, zero releases it after the last user.
+    pub model_idle_seconds: Option<u32>,
     /// Keep the sound of a dictation that failed in memory for two minutes, so that it can be heard again on this computer (`dictation::keep`). Off until it is turned on: the sound is never saved,
     /// sent, put in a message or written in a log, and what hears it again is the recognizer that runs on this computer and no other. The one file is the private copy that this recognizer reads
     /// while a Retry runs, which is removed when that ends.
@@ -2500,6 +2507,9 @@ impl Default for VoiceConfig {
             speech_rate: SpeechRate::Normal,
             call_mode: CallMode::HandsFree,
             recognizer: VoiceRecognizer::System,
+            cloud_input: None,
+            raw_audio: false,
+            model_idle_seconds: None,
             keep_failed: false,
         }
     }
@@ -7921,7 +7931,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # .onnx voice with a matching .onnx.json alongside. It reads the reply from standard input.
 # A missing or failed voice leaves the reply silent. Clear both paths for the system voice.
 # piper_binary = ""
-# piper_model = ""
+# piper_model = ""  # An absolute path or pack:<installed voice id>
+# model_idle_seconds = 300
+# raw_audio = false
+# cloud_input = { provider = "openai", key_env = "OPENAI_API_KEY" }
+# Other providers are elevenlabs, grok and openrouter (also requires model).
 # Optional on Mac and Windows. Set the three values below for a trusted local server and opt in
 # under Dictation. Sends each call reply to 127.0.0.1/v1/audio/speech on that port.
 # Requires raw mono PCM16 LE at 24000 Hz. Overrides Piper and System for calls.

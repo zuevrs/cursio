@@ -39,7 +39,7 @@ impl Source {
     }
 
     fn command_for(&self, pace: Pace, wanted: Option<&str>) -> Result<(Command, u32), Chunk> {
-        if !piper_program(&self.binary) || !piper_model(&self.model) {
+        if !piper_program(&self.binary) || !piper_model(&self.model) || !crate::speech::providers::packs::verified(&self.model) {
             return Err(Chunk::Missing);
         }
         let (rate, data) = model_info(&self.model.with_extension("onnx.json")).ok_or(Chunk::Missing)?;

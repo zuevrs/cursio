@@ -93,29 +93,83 @@ pub fn access(here: &Here, language: &str, microphone: Grant) -> Access {
     }
 }
 
-/// The engine of this app, once one is asked for.
-static HOST: Mutex<Option<Arc<Host>>> = Mutex::new(None);
+// The CLI releases its weights on every exit. Keep only the checked
+// host and its backend preference warm between captures and retries.
+use std::time::{Duration, Instant};
 
-/// The engine of this app: built the first time it is asked for, and held for as long as the app runs, so that the program is checked once and a talk and a second try are of one engine, which runs
-/// one thing at a time. Where no program is staged for this computer, or the system is older than the one that it was linked for (`pins::program`), there is none, and that is told.
+#[derive(Default)]
+struct Cache {
+    host: Option<Arc<Host>>,
+    timeout: Option<Duration>,
+    idle: Option<Instant>,
+    watching: bool,
+}
+
+impl Cache {
+    fn expire(&mut self, now: Instant) -> bool {
+        let Some(timeout) = self.timeout else { return false };
+        if self.host.as_ref().is_none_or(|h| Arc::strong_count(h) != 1 || h.busy()) {
+            self.idle = None;
+            return false
+        }
+        if now.duration_since(*self.idle.get_or_insert(now)) < timeout { return false }
+        self.host = None;
+        self.idle = None;
+        true
+    }
+
+    fn watch(&mut self) {
+        if self.watching || self.timeout.is_none() || self.host.is_none() { return }
+        self.watching = std::thread::Builder::new().name("speech-idle".into()).spawn(|| loop {
+            std::thread::sleep(Duration::from_millis(250));
+            let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+            if cache.timeout.is_none() || cache.expire(Instant::now()) {
+                cache.watching = false;
+                break
+            }
+        }).is_ok();
+    }
+
+    fn acquire(&mut self) -> Option<Arc<Host>> {
+        self.idle = None;
+        self.host.clone()
+    }
+}
+
+static HOST: std::sync::LazyLock<Mutex<Cache>> = std::sync::LazyLock::new(Default::default);
+
+pub fn set_idle(seconds: Option<u32>) {
+    let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+    cache.timeout = seconds.map(|s| Duration::from_secs(s.into()));
+    cache.watch();
+}
+
+/// Only check installed files. A warmup never opens a microphone or fetches a model.
+pub fn prewarm(seconds: Option<u32>) {
+    set_idle(seconds);
+    if seconds == Some(0) || cfg!(feature = "offscreen") || !pins::staged(Platform::this(), pins::this_system()) { return }
+    let _ = std::thread::Builder::new().name("speech-prewarm".into()).spawn(|| {
+        if let Ok(host) = app_host() && host.check_model().is_ok() { let _ = host.check_program(); }
+    });
+}
+
 pub fn app_host() -> Result<Arc<Host>, String> {
     let mut held = HOST.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(host) = held.as_ref() {
-        return Ok(Arc::clone(host));
-    }
+    if let Some(host) = held.acquire() { return Ok(host) }
     let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
     let data = crate::config::data_dir();
     let setup = exe_dir
         .and_then(|dir| Setup::staged(Platform::this(), &dir, Store::new(data.join("speech")), data.join("speech_work")))
         .ok_or_else(|| says::need(&Need::NotOffered(Held::NotStaged), "").line)?;
     let host = Arc::new(Host::new(setup));
-    *held = Some(Arc::clone(&host));
+    held.host = Some(Arc::clone(&host));
+    held.watch();
     Ok(host)
 }
 
 /// The engine of this app if one was built: what ends a second try that is going on, without building one for it.
 pub fn held_host() -> Option<Arc<Host>> {
-    HOST.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    HOST.lock().unwrap_or_else(PoisonError::into_inner).acquire()
 }
 
 /// An open microphone, as the system's glue gives it. It feeds the `Stream` that it was opened with until it is closed.
@@ -458,13 +512,18 @@ echo $n > "$root/count.txt"
 
     /// Where the table of results has nothing for a kind of computer, a choice of the recognizer on it is refused in words, whatever the rest is, and the person's disk is not looked at.
     #[test]
-    fn a_computer_that_nothing_was_shown_to_work_on_is_refused_with_its_reason_and_nothing_of_the_person_is_read() {
+    fn explicit_selection_reports_the_missing_component_without_creating_a_store() {
         let missing = std::env::temp_dir().join("cursio-live-no-such-folder").join("speech");
         for program in [ProgramLook::NotStaged, ProgramLook::Present, ProgramLook::Missing] {
             let here = Here { platform: Platform::MacArm, exe_dir: None, model: pins::MODEL, store: Store::new(missing.clone()), program: Some(program) };
             for microphone in [Grant::Given, Grant::NotAsked, Grant::Refused, Grant::Restricted] {
-                let reason = says::need(&Need::NotOffered(Held::NoResult), "ru-RU").line;
-                assert_eq!(access(&here, "ru-RU", microphone), Access::Refused(reason), "{program:?} {microphone:?}: the table has no result for this kind of computer, whatever else is in place");
+                // Manual selection on Mac checks runtime and model independently of benchmarks.
+                let need = match program {
+                    ProgramLook::NotStaged => Need::NotOffered(Held::NotStaged),
+                    ProgramLook::Present => Need::Download { bytes: pins::MODEL.bytes, have: 0, free: None },
+                    _ => Need::ProgramMissing,
+                };
+                assert_eq!(access(&here, "ru-RU", microphone), Access::Refused(says::need(&need, "ru-RU").line));
             }
         }
         assert!(!missing.exists(), "the folder of the model was not made, and none was read for it");
@@ -503,3 +562,6 @@ echo $n > "$root/count.txt"
         assert_eq!(access(&here(ProgramLook::Missing), "ru-RU", Grant::NotAsked), need(Need::ProgramMissing));
     }
 }
+
+#[cfg(test)]
+mod idle_tests;

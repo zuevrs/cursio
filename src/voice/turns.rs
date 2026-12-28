@@ -62,6 +62,7 @@ mod onset;
 mod pace;
 mod ports;
 mod press;
+pub(crate) mod control;
 mod reply;
 mod route;
 mod speak;

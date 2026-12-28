@@ -277,7 +277,7 @@ fn exchange(endpoint: Endpoint, samples: Vec<i16>, previous: Option<(String, Str
 fn output(link: &mut Link, active: &Mutex<Active>, until: Instant, send: mpsc::SyncSender<Packet>) -> Option<()> {
     let mut stream = stream::Stream::default();
     let result = (|| {
-        let limit = Instant::now() + Duration::from_secs(31);
+        let mut limit = Instant::now() + Duration::from_secs(31);
         let mut idle = until;
         let mut draining: Option<mpsc::Receiver<()>> = None;
         for _ in 0..MAX_EVENTS {
@@ -312,6 +312,9 @@ fn output(link: &mut Link, active: &Mutex<Active>, until: Instant, send: mpsc::S
                 let (hold, released) = mpsc::channel();
                 send.send(Packet::Done(stream.answer(), hold)).ok()?;
                 // Reply::drop wakes read on local stop or confirmed delivery.
+                // Generation may consume its whole budget. A separate bounded
+                // drain covers the full 15 seconds of permitted PCM plus device latency.
+                limit = Instant::now() + Duration::from_secs(20);
                 draining = Some(released);
                 idle = limit;
             }
@@ -353,8 +356,8 @@ impl Playing {
     pub fn poll(&mut self) -> Option<(Spoke, Option<(String, String)>)> {
         let failed = || Some((Spoke::Failed(NoVoice::Unavailable), None));
         if let Err(how) = self.reply.check() { return Some((how, None)) }
-        if Instant::now() >= self.reply.until { return failed() }
         if self.done.is_none() {
+            if Instant::now() >= self.reply.until { return failed() }
             if self.player.stalled() { return failed() }
             let mut pcm = Vec::new();
             for _ in 0..16 {

@@ -16,6 +16,7 @@ pub(super) struct Dialogue {
     recent: VecDeque<u64>,
     seen: HashSet<String>,
     consumed: bool,
+    paused: bool,
 }
 
 fn comparable(line: &str) -> String {
@@ -151,9 +152,18 @@ impl Dialogue {
         }
         let line = self.final_line.as_ref()?;
         let delegated = self.delegations.contains(&comparable(line));
-        let local = press.as_ref().is_some_and(|window| spoken_title(line.trim(), press).is_some()
-            || sequence::plan(line, window.parse).is_some());
-        if !local && (!delegated || !assignment::eligible(line)) { return None }
+        use intent::Intent;
+        match intent::classify(line, press, delegated, self.paused) {
+            Intent::Conversation => return None,
+            control @ (Intent::Pause | Intent::Resume | Intent::Cancel) => {
+                if control != Intent::Cancel { self.paused = control == Intent::Pause; }
+                dispatch.interrupt();
+                *next = None;
+                self.consumed = true;
+                return None
+            }
+            Intent::Window | Intent::Thread | Intent::Local => {}
+        }
         self.consumed = true;
         // Keep the bounded final until the next boundary to distinguish
         // a repeated completion from a different final without deltas.

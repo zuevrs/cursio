@@ -5,7 +5,7 @@
 //! one (`engine`), which is how a call to stop is made to hold (the engine's own does not stop it). No new crate is built for either: the app, the headless server and a baseline install carry no
 //! model and no engine code, and a build with no model on the disk asks nothing of the network.
 //!
-//! The program is staged for a kind of computer when `row` has its row: the file's name, size and SHA-256. Nothing is staged yet. A row is made from the build that is shipped, by the person
+//! The program is staged for a kind of computer when `row` has its row: the file's name, size and SHA-256. A row is made from the build that is shipped, by the person
 //! who stages it:
 //! 1. build `transcribe-cli` at `RUNTIME.commit` by the recipe of that kind of computer in `tools/speech_compare/pins.json` (`engine.build`);
 //! 2. put the file in the folder `speech` beside the program of Cursio (`program_path`), with the licence texts of the engine, of ggml, of miniz and of Silero VAD in the resources (`NOTICES.md` names them);
@@ -150,10 +150,16 @@ pub fn this_system() -> Option<SystemVersion> {
 }
 
 /// The rows: the program built for one kind of computer, as it stands once it is staged. None where nobody has built it from `RUNTIME.commit` for that kind of computer and written down what came out.
-/// Nothing is staged yet; see the top of the file. It is private so that no look at the program can leave the system out: `program` is what the rest of the app asks.
+/// This is private so that no look at the program can leave the system out: `program` is what the rest of the app asks.
 const fn row(platform: Platform) -> Option<Program> {
     match platform {
-        Platform::WindowsX64 | Platform::MacArm | Platform::Other => None,
+        // The optional executable approved by release/speech_package.sh.
+        // Presence and digest are still checked on the actual machine.
+        Platform::MacArm => Some(Program {
+            file: "transcribe-cli", bytes: 10_379_760,
+            sha256: "0c366f7b5d4eb33cfad402d2dbc2ad7fb2df6687c7577b106f0feac5ca9cd04a",
+        }),
+        Platform::WindowsX64 | Platform::Other => None,
     }
 }
 

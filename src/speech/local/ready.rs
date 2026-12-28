@@ -93,12 +93,8 @@ pub enum Need {
     Microphone(Microphone),
 }
 
-/// Whether a reason to hold the offer back is one that a person's own choice does not override: nothing says the engine works here, or it is not in the build. That the system has the language, or
-/// that this could not be told, are reasons not to push the recognizer on anybody, and not reasons to refuse one that was asked for.
-fn stops_a_choice(held: Held) -> bool {
-    matches!(held, Held::UnknownPlatform | Held::NoResult | Held::Unmeasured | Held::NotStaged)
-}
-
+// Benchmarks govern recommendations. An explicit choice still requires
+// a supported platform, a pinned runtime and a verified model.
 /// The case, from what is known.
 pub fn readiness(look: &Look) -> Readiness {
     let staged = look.program != ProgramLook::NotStaged;
@@ -110,7 +106,7 @@ pub fn readiness(look: &Look) -> Readiness {
         if !look.model.takes(look.language) {
             return Readiness::Needs(Need::LanguageNotTaken);
         }
-        if stops_a_choice(held) {
+        if !crate::speech::providers::pack_supported(look.platform, look.model, look.language) {
             return Readiness::Needs(Need::NotOffered(held));
         }
     }
@@ -224,10 +220,10 @@ mod tests {
         fn chose(look: Look<'_>) -> Look<'_> {
             Look { wants_local: true, ..look }
         }
-        // No evidence that it works here, or not in this build: the choice is refused, with the reason.
-        assert_eq!(readiness(&chose(Look { platform: Platform::MacArm, ..look(&installed) })), Readiness::Needs(Need::NotOffered(Held::NoResult)));
+        // Manual selection no longer requires a paired benchmark. Staging is still mandatory.
+        assert_eq!(readiness(&chose(Look { platform: Platform::MacArm, ..look(&installed) })), Readiness::Ready);
         assert_eq!(readiness(&chose(Look { program: ProgramLook::NotStaged, ..look(&installed) })), Readiness::Needs(Need::NotOffered(Held::NotStaged)));
-        assert_eq!(readiness(&chose(Look { language: "de-DE", ..look(&installed) })), Readiness::Needs(Need::NotOffered(Held::Unmeasured)), "the model takes German; nothing was measured");
+        assert_eq!(readiness(&chose(Look { language: "de-DE", ..look(&installed) })), Readiness::Ready, "the model takes German");
         // The system has the language, or it could not be told: nothing was offered, but the choice that was made stands.
         assert_eq!(readiness(&chose(Look { system: System::Offline, ..look(&installed) })), Readiness::Ready);
         assert_eq!(readiness(&chose(Look { system: System::Unknown, ..look(&installed) })), Readiness::Ready);
@@ -247,14 +243,14 @@ mod tests {
         }
     }
 
-    /// What was not shown to work, and the language that the model cannot do, are told before the program: the table of results is what a choice is held to, and the program is the last to say.
+    /// Explicit selection reports the missing runtime on both supported platforms.
     #[test]
-    fn what_was_not_shown_to_work_is_told_before_the_program_whatever_the_system_has() {
+    fn manual_selection_requires_a_supported_platform_language_and_runtime() {
         let installed = Standing::Installed;
         let cases = [
-            (Look { platform: Platform::MacArm, ..look(&installed) }, Need::NotOffered(Held::NoResult)),
+            (Look { platform: Platform::MacArm, ..look(&installed) }, Need::NotOffered(Held::NotStaged)),
             (Look { platform: Platform::Other, ..look(&installed) }, Need::NotOffered(Held::UnknownPlatform)),
-            (Look { language: "de-DE", ..look(&installed) }, Need::NotOffered(Held::Unmeasured)),
+            (Look { language: "de-DE", ..look(&installed) }, Need::NotOffered(Held::NotStaged)),
             (Look { language: "ja-JP", ..look(&installed) }, Need::LanguageNotTaken),
         ];
         for (base, told) in cases {
@@ -376,9 +372,10 @@ mod tests {
 
     #[test]
     fn the_program_is_looked_at_by_its_size() {
-        // No program is staged for any kind of computer yet, which is told as such whatever file there is.
+        // Only the approved Mac package can distinguish an absent file from an unsupported build.
         for platform in [Platform::WindowsX64, Platform::MacArm, Platform::Other] {
-            assert_eq!(look_program(platform, Some(Path::new("/nonexistent/transcribe-cli"))), ProgramLook::NotStaged, "{platform:?}");
+            let expected = if platform == Platform::MacArm { ProgramLook::Missing } else { ProgramLook::NotStaged };
+            assert_eq!(look_program_on(platform, Some(SystemVersion::new(26, 0)), Some(Path::new("/nonexistent/transcribe-cli"))), expected);
         }
     }
 

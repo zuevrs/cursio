@@ -51,6 +51,7 @@ pub(crate) struct Reading {
     stage: Stage,
     /// The speech that is live: only what is told of it is taken for the reading's.
     speaking: Option<SpeechId>,
+    draining: bool,
     series: Call,
     said: u32,
     /// Whether anything was said, and what the first thing that could not be was: a reading whose every piece fails says why.
@@ -71,6 +72,7 @@ impl Reading {
             at: 0,
             stage: Stage::Paused,
             speaking: None,
+            draining: false,
             series: Call::next(),
             said: 0,
             spoke: false,
@@ -157,9 +159,16 @@ impl Reading {
         true
     }
 
-    fn result(&self, voice: &mut dyn Speaker) -> Option<(SpeechId, Spoke)> {
+    fn result(&mut self, voice: &mut dyn Speaker) -> Option<(SpeechId, Spoke)> {
         let current = self.speaking?;
-        voice.poll().into_iter().find(|(id, _)| *id == current)
+        let event = voice.poll().into_iter().find(|(id, _)| *id == current);
+        match event {
+            Some((_, Spoke::Finished)) => self.draining = true,
+            Some(other) => return Some(other),
+            None => {}
+        }
+        // Some engines finish synthesis before the output has drained.
+        (self.draining && !voice.busy()).then_some((current, Spoke::Finished))
     }
 
     fn advance(&mut self, voice: &mut dyn Speaker) -> bool {
@@ -218,6 +227,7 @@ impl Reading {
 
     /// Gives the voice the piece at `at`, or the next one that it can say; ends the reading where there is none.
     fn say(&mut self, voice: &mut dyn Speaker) {
+        self.draining = false;
         while let Some(piece) = self.pieces.get(self.at) {
             self.said += 1;
             let id = SpeechId::in_reading(self.series, self.said);
@@ -274,3 +284,5 @@ impl Reading {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod drain_tests;

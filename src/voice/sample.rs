@@ -207,12 +207,13 @@ impl Selection {
 }
 
 pub(crate) fn selection_for(config: &crate::config::VoiceConfig, mac: bool) -> Selection {
-    let engine = engine::engine(mac, config.piper_disabled, &config.piper_binary, &config.piper_model);
+    let model = crate::speech::providers::packs::selected(&config.piper_model);
+    let engine = engine::engine(mac, config.piper_disabled, &config.piper_binary, &model);
     let local = matches!(engine, engine::Engine::Piper | engine::Engine::Incomplete);
     Selection {
         engine,
         prefs: preview_for(&chosen_in(config), local),
-        model: local.then(|| (config.piper_binary.clone(), config.piper_model.clone())),
+        model: local.then(|| (config.piper_binary.clone(), model.into_owned())),
         language: config.language.clone(),
     }
 }

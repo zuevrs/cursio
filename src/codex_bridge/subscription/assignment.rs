@@ -74,7 +74,7 @@ pub(super) fn eligible(line: &str) -> bool {
     !bare.is_empty()
         && !task.starts_with(['"', '«', '“', '\'', '`', '/', '!', '@', '#', '$'])
         && !matches!(bare.to_lowercase().as_str(), "agent" | "агент" | "are you there" | "ты здесь" | "stop" | "cancel" | "never mind"
-            | "стоп" | "отмена" | "отмени" | "остановись")
+            | "pause" | "resume" | "пауза" | "возобнови" | "стоп" | "отмена" | "отмени" | "остановись")
 }
 
 // Check legacy forms of address for the same exclusions as bare speech.

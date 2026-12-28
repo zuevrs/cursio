@@ -802,7 +802,7 @@ mod mac {
 
         fn call_voice(&mut self, config: &crate::config::VoiceConfig) {
             let service = super::service::Source::selected(config);
-            let next = if service.is_some() || config.piper_disabled { None } else { super::piper::Source::from_paths(&config.piper_binary, &config.piper_model) };
+            let next = if service.is_some() || config.piper_disabled { None } else { super::piper::Source::from_paths(&config.piper_binary, &crate::speech::providers::packs::selected(&config.piper_model)) };
             if self.local != next || self.service != service {
                 self.service = service;
                 self.cut();

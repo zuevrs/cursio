@@ -917,10 +917,12 @@ wav=$(head -n 1 "$list")
     }
 
     #[test]
-    fn nothing_is_staged_so_the_app_has_no_setup() {
+    fn setup_requires_an_approved_runtime_for_the_system() {
         let store = Store::new("/nonexistent/store");
         for platform in [Platform::WindowsX64, Platform::MacArm, Platform::Other] {
-            assert!(Setup::staged(platform, Path::new("/app"), store.clone(), PathBuf::from("/work")).is_none(), "{platform:?}");
+            // The optional Mac package now has a pin for macOS 26 and later.
+            let expected = platform == Platform::MacArm && pins::system_allows(platform, pins::this_system());
+            assert_eq!(Setup::staged(platform, Path::new("/app"), store.clone(), PathBuf::from("/work")).is_some(), expected);
         }
     }
 

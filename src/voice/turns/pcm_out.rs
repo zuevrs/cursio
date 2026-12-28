@@ -43,6 +43,7 @@ pub(super) struct Output {
     end_sample: Option<f64>,
     expected: Option<Instant>,
     progress: Progress,
+    drained_since: Cell<Option<Instant>>,
     state: Cell<QueueState>,
 }
 
@@ -67,7 +68,7 @@ impl Output {
         }
         let free = (0..LIMIT).map(|_| AtomicBool::new(true)).collect();
         Some(Self { rate, queue, buffers: Vec::new(), free, low: None, spans: Vec::new(), end_sample: None, expected: None,
-            progress: Progress::default(), state: Cell::new(QueueState::Quiet) })
+            drained_since: Cell::new(None), progress: Progress::default(), state: Cell::new(QueueState::Quiet) })
     }
 
     fn take(&mut self) -> Option<*mut Buffer> {
@@ -117,6 +118,7 @@ impl Output {
                 self.spans.push((end - samples, end));
             }
             let now = Instant::now();
+            self.drained_since.set(None);
             self.state.set(QueueState::Pending);
             self.expected = Some(self.expected.unwrap_or(now).max(now) + Duration::from_secs_f64(samples / self.rate as f64));
             true
@@ -164,6 +166,13 @@ impl Output {
         match drain(returned, position, expired) {
             None => true,
             Some(delivered) => {
+                // A returned buffer and the render clock describe the queue.
+                // Keep the device alive through the final output interval.
+                if delivered {
+                    let end = self.drained_since.get().unwrap_or(now);
+                    self.drained_since.set(Some(end));
+                    if now.duration_since(end) < Duration::from_millis(120) { return true }
+                }
                 self.progress.0.set(None);
                 self.state.set(if delivered { QueueState::Quiet } else { QueueState::Lost });
                 false

@@ -19,6 +19,15 @@ mod connection;
 use connection::Timing;
 mod route;
 mod dialogue;
+#[cfg(feature = "gui")]
+use crate::voice::turns::control;
+#[cfg(not(feature = "gui"))]
+#[path = "../voice/turns/control.rs"]
+mod control;
+mod intent;
+mod drain;
+#[cfg(test)]
+mod voice_tests;
 pub(crate) use route::Choice;
 
 // Set only by the explicit window call. No selectors or pixels are passed to Codex.
@@ -76,7 +85,13 @@ impl Drop for Preview {
     }
 }
 
-pub(crate) fn available() -> bool {
+#[cfg(feature = "gui")]
+pub(crate) fn available() -> bool { crate::speech::providers::bridge_installed("codex-v3") }
+
+#[cfg(not(feature = "gui"))]
+pub(crate) fn available() -> bool { installed() }
+
+pub(crate) fn installed() -> bool {
     std::env::var_os("CODEX_HOME").is_none() && Path::new(PACKAGE).join("codex-resources/voice/bin/codex-voice-host").is_file()
 }
 
@@ -818,14 +833,17 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     let mut waiting = false;
     let mut speech_id = 98u64;
     let mut dispatch = assignment::Dispatch::default();
-    dispatch.thread = tasks.cloned();
+    // Dropping a failed window grant must never uncover a second executor.
+    if press.is_none() { dispatch.thread = tasks.cloned(); }
     let mut playback = super::live::media::Playback::default();
     let mut next: Option<sequence::Next> = None;
     let mut dialogue = dialogue::Dialogue::default();
     let mut reported_audio = false;
     let mut receipt_wait = None;
 
-    while deadline.is_none_or(|limit| Instant::now() < limit) {
+    let mut tail = drain::Drain::default();
+    while deadline.is_none_or(|limit| Instant::now() < limit ||
+        (Instant::now() < limit + SECOND * 30 && (tail.pending(Instant::now()) || dispatch.reading || waiting))) {
         current(stop)?;
         server.until = Instant::now() + connection::TRANSPORT;
         if checked.elapsed() >= SECOND {
@@ -929,6 +947,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             waiting = true;
             speech_id += 2;
             server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
+            tail.appended(Instant::now());
             dispatch.await_speech(Instant::now());
             println!("Window result sent");
         }
@@ -942,11 +961,12 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                 current(stop)?;
                 speech_id += 2;
                 server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
+                tail.appended(Instant::now());
                 dispatch.await_speech(Instant::now());
                 println!("Window result sent");
             }
         }
-        host.until = deadline.unwrap_or_else(|| Instant::now() + SECOND * 2).min(Instant::now() + SECOND * 2);
+        host.until = Instant::now() + SECOND * 2;
         // A handoff can leave speculative speech queued on the peer. Flush
         // it at the output, keeping the mic open for a real interruption.
         if dispatch.holding_window() && !suppressed {
@@ -989,6 +1009,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             waiting = true;
             speech_id += 2;
             server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
+            tail.appended(Instant::now());
             dispatch.sent(speech_id);
             if probe.is_some() { println!("Thread status sent"); }
         }
@@ -1010,6 +1031,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             println!("Microphone signal");
             heard = true;
         }
+        tail.sample(Instant::now(), speaker);
         if delivery.inspect(Instant::now(), speaker) {
             println!("Speaker signal");
         }
@@ -1018,9 +1040,11 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             reported_audio = !reported_audio;
             println!("{}", if reported_audio { "Output active" } else { "Output quiet" });
         }
-        if ui.is_none() && drained && delivery.last.is_some_and(|at| at.elapsed() > SECOND * 2) { break }
+        if ui.is_none() && drained && delivery.last.is_some() && !tail.pending(Instant::now())
+            && !waiting && !dispatch.busy() && next.is_none() && interrupt.pending.is_none() { break }
         std::thread::sleep(Duration::from_millis(80));
     }
+    if tail.pending(Instant::now()) || dispatch.reading || waiting { return Err("Voice playback timed out") }
     if heard && delivery.last.is_some() { Ok(()) }
     else if !heard { Err("No microphone signal") }
     else if signals.answer || signals.output { Err("Reply without speaker signal") }

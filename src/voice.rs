@@ -2,7 +2,8 @@
 //! screen, and the words that are to go to a pane. The order of things is
 //! [`Dictation`]'s; this does what it asks for.
 
-use crate::config::{VoiceConfig, VoiceRecognizer};
+use crate::config::VoiceConfig;
+use crate::speech::providers::{self, Provider};
 use crate::dictation::again::{Local, System};
 use crate::dictation::keep::{Failed, Finish, Moment, Run, Sound, Tap, retryable};
 use crate::dictation::{Bar, Caption, Dictation, Effect, FINISH, FINISH_PHRASES, Input, Stage};
@@ -105,6 +106,9 @@ pub struct Voice {
 impl Voice {
     /// Permission answers use the window channel. Each recording has its own receiver.
     pub fn new(config: VoiceConfig, senses: Senses, scripted: bool) -> (Voice, UnboundedReceiver<Heard>) {
+        if config.enabled && providers::input(&config) == Provider::Parakeet {
+            speech::local::live::prewarm(config.model_idle_seconds);
+        }
         let (sink, heard) = unbounded();
         let voice = Voice {
             dictation: Dictation::new(config.mode),
@@ -144,6 +148,10 @@ impl Voice {
     pub fn reconfigure(&mut self, config: VoiceConfig) {
         if !config.enabled && self.dictation.busy() {
             self.cancel(Instant::now());
+        }
+        if config.enabled && providers::input(&config) == Provider::Parakeet
+            && (!self.chose_local() || !self.config.enabled || config.model_idle_seconds != self.config.model_idle_seconds) {
+            speech::local::live::prewarm(config.model_idle_seconds);
         }
         self.config = config;
         // Turning off what keeps the sound of a failed talk, or dictation itself, lets go of the sound at once.
@@ -376,7 +384,7 @@ impl Voice {
     /// Whether the person chose the recognizer on this computer (`[voice] recognizer`): they get it, or the reason it is not there, and never the system's in its place (`VoiceConfig::recognizer`).
     /// The choice is read at each press, so a change of it is taken up by the next one, and a talk that is going on goes on as it began.
     fn chose_local(&self) -> bool {
-        self.config.recognizer == VoiceRecognizer::Local
+        providers::input(&self.config) == Provider::Parakeet
     }
 
     /// The language that a talk begun now is in: the setting, and where that is `auto` the keyboard's. Only a Mac and a Windows PC have a recognizer to ask it of.
@@ -393,17 +401,19 @@ impl Voice {
 
     /// Whether a talk can begin now, as the recognizer that was chosen says it.
     fn access_now(&self) -> Access {
-        if self.chose_local() { (self.own.access)(&self.language_now()) } else { (self.senses.access)() }
+        if self.chose_local() { (self.own.access)(&self.language_now()) }
+        else if let Some(cloud) = &self.config.cloud_input { providers::cloud_access(cloud) }
+        else { (self.senses.access)() }
     }
 
     /// Asks the person for what the recognizer that was chosen needs: the microphone and the speech recognition for the system's, the microphone alone for the one on this computer.
     fn ask_now(&self) {
-        if self.chose_local() { (self.own.ask)(self.sink.clone()) } else { (self.senses.ask)(self.sink.clone()) }
+        if self.chose_local() || self.config.cloud_input.is_some() { (self.own.ask)(self.sink.clone()) } else { (self.senses.ask)(self.sink.clone()) }
     }
 
     /// What the pill says while the system asks.
     fn allow_words(&self) -> String {
-        if self.chose_local() {
+        if self.chose_local() || self.config.cloud_input.is_some() {
             tr!("Allow the microphone when macOS asks").to_string()
         } else {
             tr!("Allow the microphone and speech recognition when macOS asks").to_string()
@@ -446,10 +456,17 @@ impl Voice {
                     self.talk_language = language;
                     // The talk is heard by the recognizer that is chosen as the key goes down, and goes on as it began. One that answers a phrase at a time has its last phrase to hear when the audio ends.
                     self.talk_local = self.chose_local();
-                    self.dictation.wait_for_the_last_words(if self.talk_local { FINISH_PHRASES } else { FINISH });
+                    let cloud = self.config.cloud_input.as_ref().filter(|_| !self.talk_local);
+                    self.dictation.wait_for_the_last_words(if self.talk_local || cloud.is_some() { FINISH_PHRASES } else { FINISH });
                     let listen = if self.talk_local { self.own.listen } else { self.senses.listen };
                     let (sink, input) = unbounded();
-                    match listen(&settings, sink) {
+                    let opened = if let Some(config) = cloud {
+                        providers::listen(config, &settings, sink)
+                    } else {
+                        if self.talk_local { speech::local::live::set_idle(self.config.model_idle_seconds); }
+                        listen(&settings, sink)
+                    };
+                    match opened {
                         Ok(ear) => {
                             self.input = Some(input);
                             self.ear = Some(ear);

@@ -68,7 +68,7 @@ fn a_cut_road_waits_for_a_press_and_the_press_goes_on_from_the_part_that_was_kep
 }
 
 #[test]
-fn a_kind_of_computer_that_was_not_measured_is_offered_nothing_and_has_nothing_staged() {
+fn an_optional_runtime_is_never_an_automatic_recommendation() {
     let scratch = Scratch::new("speech_flow_platforms");
     let root = scratch.create().to_path_buf();
     let bytes = model_bytes(1024);
@@ -78,12 +78,18 @@ fn a_kind_of_computer_that_was_not_measured_is_offered_nothing_and_has_nothing_s
     for platform in unmeasured {
         let held = if platform == Platform::Other { Held::UnknownPlatform } else { Held::NoResult };
         assert!(catalogue::offered_languages(platform, |_| System::Nothing, true).is_empty(), "{platform:?} has no result to stand on");
-        assert!(Setup::staged(platform, &root, Store::new(root.join("store")), root.join("work")).is_none(), "{platform:?} has no program staged for it");
+        // macOS 26 has a pinned executable even without a paired benchmark.
+        let setup = Setup::staged_on(platform, Some(pins::SystemVersion::new(26, 0)), &root, Store::new(root.join("store")), root.join("work"));
+        assert_eq!(setup.is_some(), platform == Platform::MacArm);
         let look = Look { platform, wants_local: false, ..look_of(&model, &standing) };
         assert_eq!(readiness(&look), Readiness::Hidden(held), "nothing is shown where it was not measured");
-        // A person who chose it anyway is told why not, and is not given a download or another recognizer.
+        // A simulated staged runtime permits a manual download on supported hardware.
         let chosen = Look { wants_local: true, ..look };
-        assert_eq!(readiness(&chosen), Readiness::Needs(Need::NotOffered(held)));
+        if platform == Platform::MacArm {
+            assert!(matches!(readiness(&chosen), Readiness::Needs(Need::Download { .. })));
+        } else {
+            assert_eq!(readiness(&chosen), Readiness::Needs(Need::NotOffered(held)));
+        }
     }
     assert!(!root.join("store").exists(), "nothing was made on the disk for it");
 }
