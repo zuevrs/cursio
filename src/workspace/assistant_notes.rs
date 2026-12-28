@@ -751,7 +751,8 @@ impl Workspace {
         match read_journal(&file::place(), &at) {
             Ok(rows) => {
                 card.topics.panel = Some(topic::Panel::Journal(rows));
-                window.focus(&card.draft.read(cx).focus, cx);
+                let focus = card.draft.read(cx).focus.clone();
+                window.focus(&focus, cx);
             }
             Err(fault) => card.fault = Some(fault_words(&fault)),
         }
