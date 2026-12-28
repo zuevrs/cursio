@@ -25,6 +25,8 @@ pub(super) use interval::save_interval;
 mod editor;
 mod review;
 mod recovery;
+mod gates;
+pub(super) mod capture;
 pub(super) mod topic;
 use recovery::available;
 

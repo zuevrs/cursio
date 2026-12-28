@@ -47,7 +47,9 @@ pub mod record;
 pub mod refs;
 pub mod refusal;
 pub mod rule;
+pub mod rule_offer;
 pub mod scope;
+pub mod scrub;
 
 #[cfg(test)]
 mod book_tests;

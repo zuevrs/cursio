@@ -752,10 +752,10 @@ impl Workspace {
             }
         }
         let policy = super::assistant_toolbox::access::blocked(tie.assistant.as_str()).ok()?;
-        let offered = crate::mcp::assistant::NAMES.into_iter().filter(|name| {
+        let offered = crate::mcp::assistant::offered_by(|name| {
             let key = format!("{} · {name}", crate::mcp_setup::NAME);
             !super::assistant_toolbox::access::denied(&policy, &key)
-        }).map(str::to_string).collect();
+        });
         Some(crate::assistant_hand::Scope { assistant: tie.assistant, project: tie.project, binding: tie.binding, offered })
     }
 
@@ -2447,6 +2447,9 @@ mod personality;
 mod evidence;
 mod last_turn;
 mod questions;
+mod ship;
+mod recap;
+mod stop_all;
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;
 

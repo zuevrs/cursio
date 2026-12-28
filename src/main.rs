@@ -50,6 +50,8 @@ mod assistant_triggers;
 mod assistant_space;
 // The assistants a person keeps, and the file they are kept in (`assistants.rs`): the window's sheet, the sidebar lines and the `@` of a Thread read them, and the session server builds them too.
 mod assistants;
+mod assistant_rooms;
+mod assistant_skills;
 mod browser;
 mod build_stamp;
 mod chat;
@@ -1139,7 +1141,8 @@ fn main() {
     // Windows: a verb that is not there yet says so once and leaves with 3, not 1 or 2 (which are what a verb that ran and failed or was misused
     // says); a script that must tell the two apart reads the number. The table is compiled and read on every system (a build of a Mac has no field
     // of it that nothing reads), and it refuses where this is Windows only.
-    if let Some(shown) = args.first().filter(|shown| cfg!(windows) && windows_not_yet(verb_of(shown))) {
+    let screen_diagnostic = verb == Some("screen") && matches!(args.get(1).map(String::as_str), Some("doctor" | "trace"));
+    if let Some(shown) = args.first().filter(|shown| cfg!(windows) && !screen_diagnostic && windows_not_yet(verb_of(shown))) {
         eprintln!("{}", windows_refusal(shown));
         std::process::exit(3);
     }
@@ -1295,9 +1298,8 @@ fn rest() -> Vec<String> {
 /// What follows the verb in `args`, the command line from the verb on.
 fn rest_of(args: &[String]) -> Vec<String> {
     let words: Vec<String> = args.iter().skip(1).cloned().collect();
-    // `cursio project root --help`: a module reads its own words for `--help` only as its first, so the help of a leaf is the verb's. The one leaf with a help of its own is `cursio screen attended`: its
-    // `--help` prints the contract of the call, and a word beside `--help` is for it to refuse, so its words reach it as they were typed.
-    let own_help = matches!(args, [verb, leaf, ..] if verb_of(verb) == "screen" && leaf == "attended");
+    // These screen commands parse their own help and reject conflicting arguments.
+    let own_help = matches!(args, [verb, leaf, ..] if verb_of(verb) == "screen" && matches!(leaf.as_str(), "attended" | "doctor" | "trace"));
     let documented = args.first().is_some_and(|verb| usage_of(verb_of(verb)).is_some());
     if documented && !own_help && words.len() > 1 && asks_for_help(&words) {
         return vec!["--help".to_string()];

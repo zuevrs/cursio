@@ -34,13 +34,16 @@
 //! - `history`: the rows of what the assistant did, and what each cost (`NoRequest`, `Unknown` and `Reported` are never one).
 
 pub mod book;
+pub(crate) mod capture;
 pub mod context;
 pub mod file;
+pub(crate) mod global_index;
 pub mod history;
 pub mod id;
 pub(crate) mod journal;
 pub(crate) mod tidy;
 pub mod keeper;
+pub(crate) mod readd_guard;
 pub mod record;
 pub mod scope;
 pub mod source;

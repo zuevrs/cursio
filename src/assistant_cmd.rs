@@ -8,6 +8,8 @@ use crate::control::{self, EXIT_REFUSED};
 use crate::open_door::{self, Asked, Door, Said};
 use std::io::Read;
 
+pub(crate) mod extra;
+
 /// What `--help` says.
 const HELP: &str = "cursio assistant hand --title <text> [--statement <text>|-] [--access read|edit] [--folder <dir>] [--file <path>]... [--passage <source>=<text>]... [--press <key>] [--assistant <id> --binding <id>] [--json]
     Asks the window to show a person work that the assistant of this Thread would hand to another agent: who would do it, what it may do, and what would go along. Nothing is started by it. The
@@ -40,6 +42,7 @@ pub fn command(rest: &[String]) -> i32 {
         }
     };
     match verb {
+        "follow" | "stop" | "workspace" | "remember" | "offer_create" => extra::command(verb, &words, target.as_ref()),
         "hand" => hand(&words, target.as_ref()),
         "status" => status(&words, target.as_ref()),
         "active" | "queued" | "memory" => inspect(verb, &words, target.as_ref()),
@@ -48,7 +51,7 @@ pub fn command(rest: &[String]) -> i32 {
             0
         }
         other => {
-            eprintln!("cursio assistant: {other}? (hand, status, active, queued or memory)");
+            eprintln!("cursio assistant: {other}? (hand, status, active, queued, memory, follow, stop, workspace, remember or offer_create)");
             2
         }
     }

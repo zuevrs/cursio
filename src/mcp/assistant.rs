@@ -3,11 +3,26 @@
 use super::*;
 use crate::assistant_hand::{Passage, Request, Scope, Target};
 
-pub(crate) const NAMES: [&str; 2] = ["assistant_hand", "assistant_status"];
+mod extra_tools;
+
+pub(crate) const NAMES: [&str; 7] = [
+    "assistant_hand", "assistant_status", extra_tools::NAMES[0], extra_tools::NAMES[1],
+    extra_tools::NAMES[2], extra_tools::NAMES[3], extra_tools::NAMES[4],
+];
 
 mod catalog;
 pub(super) use catalog::Session;
 pub(crate) use catalog::Watch;
+
+/// Only the window can grant the extra actions. Status can remain available on its own.
+pub(crate) fn offered_by(allowed: impl Fn(&str) -> bool) -> Vec<String> {
+    let hand = allowed(NAMES[0]);
+    NAMES.into_iter().filter(|name| match *name {
+        "assistant_hand" => hand,
+        "assistant_status" => allowed(name),
+        _ => hand && allowed(name),
+    }).map(str::to_owned).collect()
+}
 
 impl Session {
     pub(super) fn discover(&self, pane: u32) -> Vec<Tool> {
@@ -22,7 +37,8 @@ impl Session {
 // Observe the returned task and round separately from the act of proposing.
 pub(crate) fn tools(caller: Option<(u32, Target)>) -> Vec<Tool> {
     let hand = caller.clone();
-    vec![
+    let extra = extra_tools::tools(caller.clone());
+    let mut tools = vec![
         Tool::new(
             NAMES[0], "Propose a task",
             "Only on the user's explicit request, propose work to this assistant's configured worker. Share only necessary, authorized context. \
@@ -76,7 +92,9 @@ pub(crate) fn tools(caller: Option<(u32, Target)>) -> Vec<Tool> {
                 Ok(bound(Argv::of(&["assistant", "status", task]), *pane, target))
             },
         ).strictly(),
-    ]
+    ];
+    tools.extend(extra);
+    tools
 }
 
 /// Only the server supplies the target, after validation of model arguments.
@@ -92,6 +110,18 @@ fn bound(argv: Argv, pane: u32, target: &Target) -> Call {
 mod tests {
     use super::*;
     use crate::assistants::id::{AssistantId, BindingId, ProjectId};
+
+    #[test]
+    fn extra_actions_require_hand_and_their_own_permission() {
+        assert_eq!(offered_by(|_| true), NAMES);
+        assert_eq!(offered_by(|name| name != "assistant_hand"), ["assistant_status"]);
+        assert!(offered_by(|_| false).is_empty());
+        for blocked in extra_tools::NAMES {
+            let offered = offered_by(|name| name != blocked);
+            assert_eq!(offered.len(), NAMES.len() - 1);
+            assert!(!offered.iter().any(|name| name == blocked));
+        }
+    }
 
     #[derive(Default)]
     struct Boundary(Mutex<Vec<Call>>);

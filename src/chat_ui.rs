@@ -533,6 +533,9 @@ pub use addressee::Addressee;
 #[path = "workspace/assistant_command.rs"]
 pub(crate) mod assistant_command;
 mod assistant_space;
+pub(crate) mod assistant_room;
+pub(crate) mod merge_proof_card;
+mod screen_overlay;
 pub(crate) use assistant_space::{Transfer, transfer_excerpt};
 pub use assistant_space::{Act as SpaceAct, Given as SpaceGiven};
 // What an assistant's agent is told of who it is and of what its person decided for it, once, in front of the person's first message in the Thread.

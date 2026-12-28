@@ -58,17 +58,23 @@ pub mod hand;
 pub mod id;
 pub mod life;
 pub mod limits;
+pub mod merge_proof;
 pub mod phase;
 pub mod ports;
+pub(crate) mod project_notes;
 pub mod propose;
+pub mod recap;
 pub mod recover;
 pub mod record;
 pub mod refusal;
 pub mod replaced;
 pub mod report;
 pub mod restore;
+pub mod ship;
 pub mod steer;
+pub mod stop_all;
 pub mod store;
+pub mod waits;
 
 #[cfg(test)]
 mod ask_tests;

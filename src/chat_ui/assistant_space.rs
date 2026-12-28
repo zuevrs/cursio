@@ -17,6 +17,8 @@ mod home_recovery_tests;
 mod connections;
 mod overview;
 mod settings;
+mod skills;
+pub(crate) mod rules_panel;
 mod starter;
 mod history;
 pub(crate) use history::{Transfer, transfer_excerpt};

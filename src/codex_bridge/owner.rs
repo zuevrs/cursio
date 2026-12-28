@@ -481,11 +481,12 @@ mod tests {
     #[test]
     fn a_failed_or_stale_inventory_is_not_a_refreshed_assistant_catalog() {
         let mut response = json!({"result":{"data":[{"name":"cursio","tools":{"assistant_status":{}}}]}});
-        let expected = Some([true, true]);
+        // The inventory now includes independently restricted assistant tools.
+        let expected = Some(crate::mcp::assistant::NAMES.map(|name| matches!(name, "assistant_hand" | "assistant_status")));
         assert!(!listed(&response, expected));
         response["result"]["data"][0]["tools"]["assistant_hand"] = json!({});
         assert!(listed(&response, expected));
-        assert!(!listed(&response, Some([false, false])));
+        assert!(!listed(&response, Some([false; crate::mcp::assistant::NAMES.len()])));
         for status in ["starting", "disabled", "failed"] {
             response["result"]["data"][0]["runtimeStatus"] = json!(status);
             assert!(!listed(&response, expected));
@@ -541,7 +542,8 @@ mod tests {
                 first = owner;
                 assert!(!refresh_catalog(&path, Some(&path), &first, None));
                 let (query, owner, home) = (path.clone(), first.clone(), profile.map(Path::to_owned));
-                let inventory = std::thread::spawn(move || refresh_catalog(&query, home.as_deref(), &owner, Some([true, false])));
+                let offered = crate::mcp::assistant::NAMES.map(|name| name == "assistant_hand");
+                let inventory = std::thread::spawn(move || refresh_catalog(&query, home.as_deref(), &owner, Some(offered)));
                 let mut line = String::new();
                 io::BufReader::new(&daemon).read_line(&mut line).unwrap();
                 let call: Value = serde_json::from_str(&line).unwrap();
