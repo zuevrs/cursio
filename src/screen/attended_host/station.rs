@@ -20,7 +20,8 @@
 
 use super::bridge::{Bridge, Face, Runner, Talks};
 use super::policy::{GuardPolicy, Sight};
-use crate::screen::Program;
+use crate::screen::{Program, attended, attended_agent::mcp, attended_trace::{TraceEventKind, TraceRecorder, TraceState}};
+use crate::screen::attended_visual::{plan::SurfaceAnchor, session::VisualSession};
 use crate::screen::attended::{AgentPort, Code, Consent, Live, Platform, Standing};
 use crate::screen::attended_ui as ui;
 use crate::screen::attended_ui::Controller as _;
@@ -49,8 +50,82 @@ struct Seen {
     selected: Option<String>,
 }
 
+/// A replacement lease never inherits consent, even for the same window.
+struct Session {
+    lease: String,
+    visual: VisualSession,
+    place: Option<ui::Rect>,
+    trace: TraceRecorder,
+}
+
+fn flush_trace(mut trace: TraceRecorder, run: &Runner) {
+    if trace.state() == TraceState::Off { return; }
+    // The controller gives no fresh secure-input observation on shutdown.
+    trace.record(TraceEventKind::Stop, "succeeded", true, true);
+    run(Box::new(move || {
+        if let Err(error) = trace.finish(&crate::config::data_dir()) {
+            eprintln!("cursio: screen trace: {}", crate::io_words::why(&error));
+        }
+    }));
+}
+
+type Sessions = Arc<Mutex<Option<Session>>>;
+
+fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -> Sessions {
+    let sessions: Sessions = Arc::default();
+    let held = sessions.clone();
+    let controller = Arc::downgrade(live.controller());
+    live.controller().subscribe(move |event: &attended::Event| {
+        use attended::Event;
+        let old = match event {
+            Event::Lent { thread, .. } => {
+                let Some(facts) = controller.upgrade().and_then(|c| c.lease_facts(thread)) else { return };
+                held.locked().replace(Session {
+                    lease: facts.id,
+                    place: None,
+                    visual: VisualSession::new(facts.scope, window, facts.generation),
+                    trace: TraceRecorder::default(),
+                })
+            }
+            Event::Held { why, .. } => {
+                if let Some(session) = held.locked().as_mut() {
+                    let kind = if *why == attended::Pause::Manual {
+                        session.visual.on_takeover();
+                        TraceEventKind::Takeover
+                    } else {
+                        session.visual.on_pause_or_stop();
+                        TraceEventKind::Pause
+                    };
+                    session.trace.record(kind, "succeeded", true, true);
+                }
+                return;
+            }
+            Event::Ended { .. } => held.locked().take(),
+            Event::Looked { .. } | Event::Worked { .. } => {
+                if let Some(session) = held.locked().as_mut() { session.visual.invalidate_frame(); }
+                return;
+            }
+            _ => return,
+        };
+        if let Some(mut old) = old {
+            old.visual.on_pause_or_stop();
+            flush_trace(old.trace, &run);
+        }
+    });
+    let moving = sessions.clone();
+    live.on_window_moved(move |_, place| {
+        if let Some(session) = moving.locked().as_mut() {
+            session.visual.invalidate_frame();
+            session.place = Some(ui::Rect::new(place.x, place.y, place.w, place.h));
+        }
+        if let Some(station) = station.upgrade() { station.refresh_overlay(); }
+    });
+    sessions
+}
+
 /// The one task that is open: the assembly that the Go made, the strip's bridge to it and the Thread it is for.
 struct Task {
+    sessions: Sessions,
     serial: u64,
     blocks: Arc<AtomicUsize>,
     thread: String,
@@ -78,6 +153,7 @@ pub struct Station {
     run: Runner,
     seen: Mutex<Seen>,
     task: Mutex<Option<Task>>,
+    overlay_changed: Mutex<Option<ui::Wake>>,
     /// The picture of a whole screen that was shown and is waiting for the person's yes: one at a time.
     previewed: Mutex<Option<Previewed>>,
     serials: AtomicU64,
@@ -132,6 +208,7 @@ impl Station {
             run,
             seen: Mutex::new(Seen::default()),
             task: Mutex::new(None),
+            overlay_changed: Mutex::new(None),
             previewed: Mutex::new(None),
             serials: AtomicU64::new(0),
             stops: AtomicU64::new(0),
@@ -201,6 +278,9 @@ impl Station {
             let task = self.task.locked();
             let Some(task) = task.as_ref().filter(|task| except != Some(task.thread.as_str())) else { return };
             task.blocks.fetch_add(1, Ordering::SeqCst);
+            if let Some(session) = task.sessions.locked().as_mut() {
+                if switched { session.visual.on_thread_switch(); } else { session.visual.on_pause_or_stop(); }
+            }
             let blocks = task.blocks.clone();
             let policy = task.policy.clone();
             let live = task.live.clone();
@@ -219,15 +299,97 @@ impl Station {
     /// The platform's word of the lease is taken into the controller's: the person's own input, a window that lost the focus, a lease that was revoked. It is called often, and what changes
     /// nothing costs nothing.
     pub fn poll(&self) {
-        let live = self.task.locked().as_ref().map(|task| task.live.clone());
-        if let Some(live) = live {
-            live.poll();
+        let current = self.task.locked().as_ref().map(|t| (t.live.clone(), t.sessions.clone(), t.thread.clone()));
+        let Some((live, sessions, thread)) = current else { return };
+        live.poll();
+        // The controller announces the grant before arming the window. Read its first
+        // position here on the worker, then follow movement notifications.
+        let missing = sessions.locked().as_ref().filter(|s| s.visual.is_window() && s.place.is_none()).map(|s| s.lease.clone());
+        if let Some(lease) = missing && let Some(place) = live.window_place_of(&thread) {
+            let mut held = sessions.locked();
+            if let Some(s) = held.as_mut().filter(|s| s.lease == lease && s.place.is_none()) {
+                s.place = Some(ui::Rect::new(place.x, place.y, place.w, place.h));
+                drop(held);
+                self.refresh_overlay();
+            }
         }
     }
 
     /// The Threads that the window has said an agent runs in, each with the pane it runs in: what the relay reads a call's sender from.
     pub fn panes(&self) -> Vec<(String, u32)> {
         self.seen.locked().threads.iter().filter_map(|(thread, facts)| Some((thread.clone(), facts.pane?))).collect()
+    }
+
+    fn refresh_overlay(&self) {
+        let wake = self.overlay_changed.locked().clone();
+        if let Some(wake) = wake { wake(); }
+    }
+
+    pub(crate) fn on_overlay_change(&self, wake: ui::Wake) {
+        *self.overlay_changed.locked() = Some(wake);
+    }
+
+    /// Reading the overlay must never wait for a task being closed by the host.
+    pub(crate) fn overlay<R>(&self, owner: &str, read: impl FnOnce(Option<ui::Rect>, &VisualSession) -> R) -> Option<R> {
+        let task = self.task.try_lock().ok()?;
+        let task = task.as_ref().filter(|t| t.thread == owner && t.blocks.load(Ordering::SeqCst) == 0)?;
+        let sessions = task.sessions.try_lock().ok()?;
+        let session = sessions.as_ref()?;
+        Some(read(session.place, &session.visual))
+    }
+
+    fn with_session<R>(&self, sender: &str, lease: &str, use_it: impl FnOnce(&mut Session) -> R) -> Option<R> {
+        let known = {
+            let seen = self.seen.locked();
+            if seen.selected.as_deref() != Some(sender) { return None; }
+            seen.threads.get(sender)?.clone()
+        };
+        let (live, sessions, blocks) = {
+            let task = self.task.locked();
+            let task = task.as_ref().filter(|t| t.thread == sender && Arc::ptr_eq(&known, &t.facts))?;
+            (task.live.clone(), task.sessions.clone(), task.blocks.clone())
+        };
+        let facts = live.controller().lease_facts(sender)?;
+        if facts.paused || facts.id != lease || self.platform.standing() != Standing::Running { return None; }
+        let mut held = sessions.locked();
+        let session = held.as_mut().filter(|s| s.lease == lease && blocks.load(Ordering::SeqCst) == 0)?;
+        Some(use_it(session))
+    }
+
+    /// Only the person's host can change either opt-in. The relay has no operation for it.
+    pub(crate) fn set_session_options(&self, owner: &str, lease: &str, visual: bool, trace: bool) {
+        let recorder = self.with_session(owner, lease, |session| {
+            session.visual.set_opt_in(visual);
+            if trace && session.trace.state() == TraceState::Off {
+                session.trace = TraceRecorder::start();
+            }
+            (!trace && session.trace.state() != TraceState::Off).then(|| std::mem::take(&mut session.trace))
+        });
+        if let Some(Some(recorder)) = recorder { flush_trace(recorder, &self.run); }
+        self.refresh_overlay();
+    }
+
+    /// The capture worker alone supplies the verified frame and fresh protection flags.
+    pub(crate) fn observed_surface(&self, owner: &str, lease: &str, anchor: Option<SurfaceAnchor>, password: bool, secure: bool) {
+        self.with_session(owner, lease, |session| {
+            session.trace.record(TraceEventKind::Preview, if anchor.is_some() { "succeeded" } else { "failed" }, password, secure);
+            if let Some(anchor) = anchor.filter(|_| !password && !secure) {
+                let _ = session.visual.set_verified_anchor(anchor);
+            } else {
+                session.visual.invalidate_frame();
+            }
+        });
+        self.refresh_overlay();
+    }
+
+    pub(crate) fn visual_tool(&self, sender: &str, lease: &str) -> Option<Value> {
+        self.with_session(sender, lease, |session| mcp::visual_tool(&session.visual)).flatten()
+    }
+
+    pub(crate) fn visual_call(&self, sender: &str, lease: &str, arguments: &Value) -> Value {
+        let answer = self.with_session(sender, lease, |session| mcp::visual_call(&mut session.visual, arguments));
+        if answer.is_some() && arguments["op"] != "status" { self.refresh_overlay(); }
+        answer.unwrap_or_else(closed)
     }
 
     /// One call of the tool, as the window's side of the relay hands it over from the process of an agent. `sender` is the Thread that the window verified of the line the call came
@@ -380,7 +542,11 @@ impl Station {
             old.bridge.leave_the_strip();
             old.live.close();
         }
-        match self.open_for(owner, &facts) {
+        let window = match &request {
+            ui::Request::Grant { scope: ui::Scope::Window { id, .. }, .. } => *id,
+            _ => 0,
+        };
+        match self.open_for(owner, &facts, window) {
             Ok(opened) => {
                 let bridge = opened.bridge.clone();
                 *task = Some(opened);
@@ -459,7 +625,7 @@ impl Station {
         }
     }
 
-    fn open_for(&self, owner: &str, facts: &Arc<ThreadFacts>) -> Result<Task, String> {
+    fn open_for(&self, owner: &str, facts: &Arc<ThreadFacts>, window: u32) -> Result<Task, String> {
         let blocks = Arc::new(AtomicUsize::new(0));
         let policy = GuardPolicy::new(Arc::new(Looking { blocks: blocks.clone(), facts: facts.clone(), station: self.me.clone(), platform: self.platform.clone() }));
         let live = Live::open(Consent::when(true), Some(policy.clone()), self.platform.clone(), self.agent.clone()).map_err(|refusal| refusal.reason)?;
@@ -480,7 +646,8 @@ impl Station {
                 station.finish(serial);
             }
         });
-        Ok(Task { serial, blocks, thread: owner.to_string(), live, policy, bridge, facts: facts.clone() })
+        let sessions = follow_lease(&live, window, self.run.clone(), self.me.clone());
+        Ok(Task { sessions, serial, blocks, thread: owner.to_string(), live, policy, bridge, facts: facts.clone() })
     }
 
     /// Closes what is open: the lease is taken back, the Thread is let go, the doors are shut and nothing is left behind. Only the task `serial` names: an end that was
@@ -535,6 +702,7 @@ impl ui::Controller for Station {
         let bridge = self.task.locked().as_ref().map(|task| {
             if matches!(request, ui::Request::Stop(_)) {
                 task.blocks.fetch_add(1, Ordering::SeqCst);
+                if let Some(session) = task.sessions.locked().as_mut() { session.visual.on_pause_or_stop(); }
             }
             task.bridge.clone()
         });
@@ -723,6 +891,32 @@ pub(crate) fn window_handoff(thread: &str, mark: &str, words: &str, cancelled: A
     reply
 }
 
+
+#[cfg(test)]
+#[test]
+fn visual_consent_belongs_to_one_active_lease() {
+    let app = isolated::Isolated::new(37);
+    let owner = "visual-owner";
+    app.up(owner);
+    app.go(owner);
+    let station = station_for_the_wait().unwrap();
+    let lease = app.lease_of(owner).unwrap();
+    assert!(station.visual_tool(owner, &lease).is_none());
+    assert_eq!(station.with_session(owner, &lease, |s| s.trace.state()), Some(TraceState::Off));
+    station.set_session_options(owner, &lease, true, false);
+    assert!(station.visual_tool(owner, &lease).is_some());
+    assert!(station.visual_tool("other", &lease).is_none());
+    assert!(station.visual_tool(owner, "old").is_none());
+    assert_eq!(station.visual_call(owner, &lease, &json!({"op":"status"}))["isError"], false);
+    app.press(ui::Intent::Pause);
+    assert!(station.visual_tool(owner, &lease).is_none());
+    app.press(ui::Intent::Resume);
+    assert!(station.visual_tool(owner, &lease).is_none());
+    app.stop();
+    app.go(owner);
+    assert!(station.visual_tool(owner, &app.lease_of(owner).unwrap()).is_none());
+    app.stop();
+}
 
 #[cfg(test)]
 pub(in crate::screen::attended_host) mod tests;

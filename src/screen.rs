@@ -28,6 +28,8 @@ use tree::{AxNode, MOST_TREE_DEPTH, TreeSnapshot};
 #[cfg_attr(not(test), allow(dead_code, unused_imports))]
 pub(crate) mod attended_guard;
 pub(crate) mod attended_visual;
+pub(crate) mod attended_trace;
+pub(crate) mod doctor;
 
 // Attended window control: the one lease of the desktop, its controller, and the version-1 boundary that every adapter speaks (`screen/attended.rs`).
 // Nothing is lent until the host installs the one controller, so until then every door of it is closed.
@@ -54,6 +56,10 @@ pub mod attended_ui;
 pub const USAGE: &str = "\
 usage: cursio screen windows [--app NAME] [--all] [--json]
                               the windows on the screen, front to back
+       cursio screen doctor [--json]
+                              check screen access and readiness
+       cursio screen trace list|show <id>|clean [--json]
+                              inspect or remove saved session traces
        cursio screen front    the app that is in front
        cursio screen shot (--window ID | --app NAME) [-o FILE | --out FILE] [--native]
                               a picture of one window (never of the whole screen)
@@ -870,6 +876,8 @@ pub fn command(rest: &[String]) -> i32 {
 
 fn dispatch(sys: &mut impl Desktop, verb: &str, rest: &[String]) -> Done {
     match verb {
+        "doctor" => doctor::command(rest),
+        "trace" => attended_trace::cli::command(rest),
         "windows" | "ls" => windows_command(sys, rest),
         "front" => front_command(sys, rest),
         "shot" => shot_command(sys, rest),

@@ -10,6 +10,9 @@
 //! display took with it (unplugged, or made smaller) is brought back into sight, and marks are drawn only over a display that holds what they mark.
 
 use super::screen_ask;
+use super::screen_overlay::OverlayPlan;
+use crate::screen::attended_host::station;
+use crate::screen::attended_visual::{canvas::AnnotationScene, review::now_ms};
 use super::screen_card::scope_words;
 use super::*;
 use crate::panel::{self, Look, Native};
@@ -369,15 +372,46 @@ fn at(x: f64, y: f64, w: f64, h: f64) -> Div {
     div().absolute().left(px(x as f32)).top(px(y as f32)).w(px(w.max(0.0) as f32)).h(px(h.max(0.0) as f32))
 }
 
+fn window_place(live: &share::Live) -> Option<share::Rect> {
+    match live.scope {
+        share::Scope::Window { .. } => live.frame.filter(|r| r.w > 0.0 && r.h > 0.0),
+        share::Scope::Display { .. } => None,
+    }
+}
+
+fn overlay<R>(ui: &share::Ui, read: impl FnOnce(Option<share::Rect>, Option<&share::visual::Badge<'_>>, &AnnotationScene) -> R) -> Option<R> {
+    let live = ui.live()?;
+    if live.paused.is_some() || !matches!(live.scope, share::Scope::Window { .. }) { return None; }
+    station::the_app()?.overlay(ui.owner()?, |place, session| {
+        let now = now_ms();
+        let badge = session.review(now).and_then(|review| share::visual::badge(review, now));
+        read(place, badge.as_ref(), session.annotations())
+    })
+}
+
+fn overlay_target(ui: &share::Ui) -> Option<share::Rect> {
+    overlay(ui, |place, badge, scene| {
+        if let Some(badge) = badge {
+            return Some(share::Rect::new(badge.crosshair.0, badge.crosshair.1, 1.0, 1.0));
+        }
+        if let Some(place) = place { return Some(place); }
+        let area = scene.bounds()?;
+        Some(share::Rect::new(area.x, area.y, area.width, area.height))
+    }).flatten().or_else(|| ui.live().and_then(window_place))
+}
+
 impl Render for Marks {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let (mark, ask) = share::with(|ui| {
+        let (mark, ask, overlay) = share::with(|ui| {
             let mark = guide::panel_mark(ui).map(|(mark, area)| (mark.clone(), area));
-            (mark, ui.live().and_then(|live| live.asking.clone()))
+            let place = ui.live().and_then(window_place);
+            let plan = overlay(ui, |current, badge, scene| OverlayPlan::new(&self.whole, self.ceiling, current.or(place), badge, scene))
+                .unwrap_or_else(|| OverlayPlan::new(&self.whole, self.ceiling, place, None, &AnnotationScene::default()));
+            (mark, ui.live().and_then(|live| live.asking.clone()), plan)
         });
         let within = (self.whole.w, self.whole.h);
-        let mut root = div().size_full().relative().overflow_hidden();
+        let mut root = overlay.render(theme);
         // What the agent points at, with what it calls it and says of it; and what it is about to work, with the step it is about to take, in the colour of what is not only shown. The
         // question's element is on top.
         let mut things: Vec<(share::Rect, String, String, bool)> = Vec::new();
@@ -438,7 +472,7 @@ impl Render for Marks {
             }
             root = root.child(named(card, || "screen-mark-card".to_string()));
         }
-        named(root, || "screen-marks".to_string())
+        root
     }
 }
 
@@ -502,11 +536,13 @@ pub(super) fn follow(theme: Theme, cx: &mut App) {
 fn listen(cx: &mut App) {
     let (tell, mut told) = futures::channel::mpsc::unbounded::<()>();
     let tell = std::sync::Mutex::new(tell);
-    share::on_change(Arc::new(move || {
+    let wake: share::Wake = Arc::new(move || {
         if let Ok(tell) = tell.lock() {
             let _ = tell.unbounded_send(());
         }
-    }));
+    });
+    if let Some(station) = station::the_app() { station.on_overlay_change(wake.clone()); }
+    share::on_change(wake);
     cx.spawn(async move |cx| {
         while told.next().await.is_some() {
             while told.try_recv().is_ok() {}
@@ -704,6 +740,7 @@ fn keep(displays_moved: bool, cx: &mut App) {
             if !wanted.asking && ui.point_area != share::PointArea::Standard {
                 wanted.pointed = guide::panel_mark(ui).and_then(|(mark, area)| guide::target(area?, mark.rect));
             }
+            wanted.pointed = wanted.pointed.or_else(|| overlay_target(ui));
             Some(wanted)
         }) {
             None => {

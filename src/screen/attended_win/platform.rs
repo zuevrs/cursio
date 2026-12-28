@@ -16,6 +16,17 @@
 //! The number that is asked about is the ticket that the strip knows the window by, and only the window that was picked last answers to it (`Looks::last`): a ticket is for choosing, and a lease
 //! that outlives its ticket is still told when its window moves. What is read is the one window of the lease that is armed (`Door::window_place`), and no other.
 
+#[cfg(all(windows, feature = "windows-automation"))]
+use crate::screen::attended_visual::{plan::{LiveSurface, SurfaceError}, win_driver::WinSurfaceDriver};
+
+#[cfg(all(windows, feature = "windows-automation"))]
+pub(crate) fn surface_driver<'a>(
+    hwnd: windows::Win32::Foundation::HWND, pid: u32, origin: (i32, i32),
+    sample: &'a mut dyn FnMut() -> Result<LiveSurface, SurfaceError>, interrupted: &'a dyn Fn() -> bool,
+) -> WinSurfaceDriver<'a> {
+    WinSurfaceDriver::new(hwnd, pid, origin, sample, interrupted)
+}
+
 use super::backend::Backend;
 use super::door::{Boundary, Door, Gate};
 use super::offer::choices;

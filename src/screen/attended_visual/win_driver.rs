@@ -51,10 +51,10 @@ pub(crate) fn drag_points(from: Pixel, to: Pixel, steps: u32) -> impl Iterator<I
     })
 }
 
-#[cfg(all(windows, feature = "gui"))]
+#[cfg(all(windows, feature = "windows-automation"))]
 pub(crate) use native::WinSurfaceDriver;
 
-#[cfg(all(windows, feature = "gui"))]
+#[cfg(all(windows, feature = "windows-automation"))]
 mod native {
     use super::*;
     use super::super::{delivery::SurfaceDriver, plan::LiveSurface};

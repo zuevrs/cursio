@@ -5,9 +5,19 @@
 //! of the core. Nothing in this file registers the tool: the tool table of the MCP server does that where the core is connected, so that no tool of this kind exists
 //! before there is something to answer it.
 
+use crate::screen::attended_visual::{mcp_route, review, session::VisualSession};
 use super::request::Refused;
 use super::{Attended, adapter, images, reply};
 use serde_json::{Map, Value, json};
+
+/// The host supplies the authenticated lease. Visual requests never enter boundary v1.
+pub(crate) fn visual_tool(session: &VisualSession) -> Option<Value> {
+    mcp_route::listed_tool(session)
+}
+
+pub(crate) fn visual_call(session: &mut VisualSession, arguments: &Value) -> Value {
+    result(mcp_route::route_visual_call(session, arguments, review::now_ms()))
+}
 
 /// The name of the tool, as the tools of the screen are named.
 pub(crate) const TOOL: &str = "screen_attended";

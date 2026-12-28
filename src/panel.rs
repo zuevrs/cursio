@@ -6,6 +6,10 @@
 //! and glass is put behind what it shows, shape by shape, because the glass
 //! is as round as the shapes are and the window is only a rectangle.
 
+#[cfg(any(windows, test))]
+mod win32;
+#[cfg(windows)]
+use windows::Win32::{Foundation::{HWND, RECT}, UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::{GetWindowRect, ShowWindow, SW_SHOWNOACTIVATE}}};
 use crate::summon::Frame;
 #[cfg(target_os = "macos")]
 use crate::theme::Appearance;
@@ -318,7 +322,10 @@ pub fn open_share<V: Render>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> Result<(AnyWindowHandle, Entity<V>)> {
+    #[cfg(windows)]
+    let options = WindowOptions { show: false, ..options };
     let opened = crate::theme::open_window(options, cx, move |window, cx| {
+        #[cfg(not(windows))]
         if let Some(native) = Native::of(window) {
             native.set_sharing(true);
             if through {
@@ -327,6 +334,21 @@ pub fn open_share<V: Render>(
         }
         build(window, cx)
     })?;
+    #[cfg(windows)]
+    opened.0.update(cx, |_, window, _| -> std::io::Result<()> {
+        if crate::flavour::scripted() { return Ok(()); }
+        let Some(native) = Native::of(window) else {
+            window.remove_window();
+            return Err(std::io::ErrorKind::Unsupported.into());
+        };
+        if !native.set_sharing(true) || (through && !native.click_through(true)) {
+            window.remove_window();
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        // SAFETY: this update owns the live panel and shows it without taking focus.
+        unsafe { let _ = ShowWindow(native.hwnd, SW_SHOWNOACTIVATE); }
+        Ok(())
+    })??;
     #[cfg(target_os = "macos")]
     after_panel_open(opened.0, cx, Native::of, move |native| {
         crate::macos::finish_share_panel(&native.window, appearance, frame, through);
@@ -347,6 +369,8 @@ fn after_panel_open<T: 'static>(handle: AnyWindowHandle, cx: &App, read: fn(&Win
 /// A panel's system window, to be moved from between two updates of the app
 /// (see `macos::native` for why).
 pub struct Native {
+    #[cfg(windows)]
+    hwnd: HWND,
     #[cfg(target_os = "macos")]
     window: objc2::rc::Retained<objc2_app_kit::NSWindow>,
 }
@@ -355,7 +379,7 @@ impl Native {
     /// Whether the system can move a panel once it is open (`show`), as it can on a Mac: where it cannot, a panel is opened where it is to stay,
     /// for it would stay at the edge it was to slide in from, partly past the screen.
     pub const fn moves_panels() -> bool {
-        cfg!(target_os = "macos")
+        cfg!(any(target_os = "macos", windows))
     }
 
     pub fn of(window: &Window) -> Option<Native> {
@@ -363,7 +387,13 @@ impl Native {
         {
             crate::macos::native(window).map(|window| Native { window })
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let RawWindowHandle::Win32(handle) = window.window_handle().ok()?.as_raw() else { return None };
+            Some(Native { hwnd: HWND(handle.hwnd.get() as *mut _) })
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             let _ = window;
             None
@@ -374,7 +404,13 @@ impl Native {
     pub fn show(&self, look: &Look) {
         #[cfg(target_os = "macos")]
         crate::macos::reshape_panel(&self.window, look.frame, &look.shapes);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        if let Some((_, ceiling)) = crate::windows::primary_screen() {
+            let f = look.frame;
+            let scale = self.scale();
+            let _ = win32::move_panel(self.hwnd, f.x * scale, (ceiling - f.y - f.h) * scale, f.w * scale, f.h * scale);
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = look;
     }
 
@@ -394,19 +430,29 @@ impl Native {
     }
 
     /// The panel is left out of what the system shares of the screen (a screen share, a recording, a screenshot), or put back in.
-    pub fn set_sharing(&self, out_of_sharing: bool) {
+    pub fn set_sharing(&self, out_of_sharing: bool) -> bool {
         #[cfg(target_os = "macos")]
         crate::macos::set_sharing(&self.window, out_of_sharing);
-        #[cfg(not(target_os = "macos"))]
-        let _ = out_of_sharing;
+        #[cfg(windows)]
+        { win32::set_capture_excluded(self.hwnd, out_of_sharing).is_ok() }
+        #[cfg(not(windows))]
+        { let _ = out_of_sharing; true }
     }
 
     /// The panel takes no press and no move of the pointer: they go to what is under it. What is drawn over another app's window to point at something in it is so.
-    pub fn click_through(&self, through: bool) {
+    pub fn click_through(&self, through: bool) -> bool {
         #[cfg(target_os = "macos")]
         crate::macos::click_through(&self.window, through);
-        #[cfg(not(target_os = "macos"))]
-        let _ = through;
+        #[cfg(windows)]
+        { win32::set_click_through(self.hwnd, through).is_ok() }
+        #[cfg(not(windows))]
+        { let _ = through; true }
+    }
+
+    #[cfg(windows)]
+    fn scale(&self) -> f64 {
+        // SAFETY: the DPI query takes only the panel handle.
+        crate::windows::pixels_per_point(unsafe { GetDpiForWindow(self.hwnd) })
     }
 
     /// Where the panel is now, in the system's coordinates: a panel that the person moves is the system's to move, and this is where it was left.
@@ -415,7 +461,17 @@ impl Native {
         {
             Some(crate::macos::native_frame(&self.window))
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        {
+            let (_, ceiling) = crate::windows::primary_screen()?;
+            let mut r = RECT::default();
+            // SAFETY: the output is a writable rectangle for this call.
+            unsafe { GetWindowRect(self.hwnd, &mut r) }.ok()?;
+            let scale = self.scale();
+            Some(Frame { x: f64::from(r.left) / scale, y: ceiling - f64::from(r.bottom) / scale,
+                w: f64::from(r.right - r.left) / scale, h: f64::from(r.bottom - r.top) / scale })
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             None
         }

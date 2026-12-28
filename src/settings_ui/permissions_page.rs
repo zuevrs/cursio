@@ -539,7 +539,9 @@ impl Standings {
 impl SettingsView {
     /// The four rows, one for each thing that Cursio asks macOS for, in one card, and under them the setup of the capture of the window in front (`permissions_capture`).
     pub(super) fn permissions_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let rows = Permission::ALL.iter().map(|which| self.permission_row(*which, cx)).collect();
+        let mut rows: Vec<_> = Permission::ALL.iter().map(|which| self.permission_row(*which, cx)).collect();
+        let status = div().flex_none().text_size(px(12.0)).text_color(self.theme.text_dim).child(self.screen_doctor.summary());
+        rows.push(self.calm_drawn(tr!("Screen"), None, "screen doctor permissions", status));
         let mut items = self.calm_group(calm::Group::untitled(), rows);
         items.extend(self.capture_items(cx));
         items
@@ -625,6 +627,7 @@ impl SettingsView {
         if self.page != Page::Permissions {
             return;
         }
+        self.refresh_screen_doctor(cx);
         self.read_permissions_once(cx);
         // The system answers about banners a moment after it is asked: the page looks again when it has had time to.
         if self.permissions.banners.is_none() && self.permissions_system.answers_later() {

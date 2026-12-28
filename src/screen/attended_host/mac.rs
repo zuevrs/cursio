@@ -1,5 +1,13 @@
 //! The Mac's adapter as the platform of an assembly: its door, and the host's side of it that no request can reach.
 
+use crate::screen::attended_visual::{mac_driver::{MacSurfaceDriver, SurfaceFacts}, plan::{SurfaceAnchor, SurfaceError}};
+
+pub(crate) fn surface_driver<'a>(
+    anchor: &'a SurfaceAnchor, owner: Program, facts: &'a dyn Fn() -> Result<SurfaceFacts, SurfaceError>,
+) -> MacSurfaceDriver<'a> {
+    MacSurfaceDriver::new(anchor, owner, facts)
+}
+
 mod dispatch;
 pub(super) use dispatch::batch;
 use crate::screen::Program;
