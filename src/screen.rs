@@ -27,6 +27,7 @@ use tree::{AxNode, MOST_TREE_DEPTH, TreeSnapshot};
 // The deny-by-default policy for every action an agent takes on a person's screen (`screen/attended_guard.rs`). The host asks it through `attended_host`; what that does not reach yet is only read by its tests.
 #[cfg_attr(not(test), allow(dead_code, unused_imports))]
 pub(crate) mod attended_guard;
+pub(crate) mod attended_visual;
 
 // Attended window control: the one lease of the desktop, its controller, and the version-1 boundary that every adapter speaks (`screen/attended.rs`).
 // Nothing is lent until the host installs the one controller, so until then every door of it is closed.

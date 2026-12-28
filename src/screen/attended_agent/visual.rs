@@ -1,0 +1,42 @@
+//! Separate proposal schema. No lease, control flags, approval or desktop coordinates come from the agent.
+use crate::screen::attended_visual::plan::{SurfaceAnchor, SurfaceError, VisualAction, valid_hash};
+use crate::screen::attended_visual::review::VisualReview;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+pub(crate) struct Proposal {
+    frame_sha256: String,
+    action: VisualAction,
+}
+
+impl Proposal {
+    pub fn prepare(self, anchor: SurfaceAnchor, summary: &str) -> Result<VisualReview, SurfaceError> {
+        if self.frame_sha256 != anchor.frame_sha256 { return Err(SurfaceError::FrameStale); }
+        VisualReview::prepare(anchor, self.action, summary)
+    }
+}
+
+pub(crate) fn parse(input: &str) -> Result<Proposal, &'static str> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        frame_sha256: String,
+        action: VisualAction,
+    }
+    let request: Request = serde_json::from_str(input).map_err(|_| "invalid_visual_request")?;
+    if !valid_hash(&request.frame_sha256) { return Err("invalid_frame"); }
+    let action = request.action.checked().map_err(|_| "invalid_visual_action")?;
+    Ok(Proposal { frame_sha256: request.frame_sha256, action })
+}
+
+pub(crate) fn guidance() -> Value {
+    json!({
+        "mode": "non_ax",
+        "requires": ["visual_opt_in", "frame_sha256", "host_review"],
+        "action": {"kind": ["click", "double_click", "drag", "scroll"],
+                   "point": ["u", "v"], "range": [0, 1], "drag": ["from", "to"],
+                   "target": "at", "scroll": "delta_y"},
+        "on_refusal": "request_fresh_frame_and_review",
+        "on_takeover": "pause"
+    })
+}

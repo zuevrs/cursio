@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub mod hud;
+pub(crate) mod visual;
 mod voice;
 // What the Thread's window reads of a share: a build without the window has no reader for most of it.
 #[allow(unused_imports)]

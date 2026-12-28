@@ -1,0 +1,154 @@
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SurfaceError {
+    InvalidPoint, InvalidBounds, InvalidScale, InvalidFrame, InvalidScroll, InvalidAnnotation, TooManyShapes,
+    CursioOwnWindow, PasswordFieldActive, OptInRequired, WindowGone, WindowMismatch, GenerationMismatch,
+    FrameStale, DisplayChanged, ScaleChanged, BoundsMoved, NotForeground, TakeoverDetected, NotCalm,
+    ReviewMismatch, ApprovalRequired, ReviewExpired, ReviewClosed, DriverUnavailable, TakeoverAfterDispatch,
+}
+
+use SurfaceError::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NormPoint {
+    pub u: f64,
+    pub v: f64,
+}
+
+impl NormPoint {
+    pub fn check(self) -> Result<(), SurfaceError> {
+        if (0.0..=1.0).contains(&self.u) && (0.0..=1.0).contains(&self.v) {
+            Ok(())
+        } else {
+            Err(InvalidPoint)
+        }
+    }
+}
+
+/// Desktop points, top left origin. Secondary displays may have negative origins.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SurfaceRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl SurfaceRect {
+    pub fn right(self) -> f64 { self.x + self.width }
+    pub fn bottom(self) -> f64 { self.y + self.height }
+
+    pub fn check(self) -> Result<(), SurfaceError> {
+        if self.right().is_finite() && self.bottom().is_finite() && self.right() > self.x && self.bottom() > self.y {
+            Ok(())
+        } else {
+            Err(InvalidBounds)
+        }
+    }
+
+    pub fn point(self, pt: NormPoint) -> Result<Point, SurfaceError> {
+        self.check()?;
+        pt.check()?;
+        Ok((self.x + pt.u * self.width, self.y + pt.v * self.height))
+    }
+}
+
+pub(crate) type Point = (f64, f64);
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SurfaceAnchor {
+    pub window_id: u32,
+    pub generation: String,
+    pub frame_sha256: String,
+    pub display_id: u32,
+    pub scale_factor: f64,
+    pub bounds: SurfaceRect,
+}
+
+pub(crate) fn valid_hash(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl SurfaceAnchor {
+    pub fn check(&self) -> Result<(), SurfaceError> {
+        if self.window_id == 0 { return Err(WindowGone); }
+        if self.generation.trim().is_empty() { return Err(GenerationMismatch); }
+        if !valid_hash(&self.frame_sha256) { return Err(InvalidFrame); }
+        if !self.scale_factor.is_finite() || self.scale_factor <= 0.0 { return Err(InvalidScale); }
+        self.bounds.check()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum VisualAction {
+    Click { at: NormPoint },
+    DoubleClick { at: NormPoint },
+    Drag { from: NormPoint, to: NormPoint },
+    Scroll { at: NormPoint, delta_y: i32 },
+}
+
+impl VisualAction {
+    pub fn checked(self) -> Result<Self, SurfaceError> {
+        match self {
+            Self::Drag { from, to } => {
+                from.check()?;
+                to.check()?;
+            }
+            Self::Click { at } | Self::DoubleClick { at } => at.check()?,
+            Self::Scroll { at, delta_y } => {
+                at.check()?;
+                if delta_y == 0 { return Err(InvalidScroll); }
+                return Ok(Self::Scroll { at, delta_y: delta_y.clamp(-200, 200) });
+            }
+        }
+        Ok(self)
+    }
+
+    pub fn points(self, anchor: &SurfaceAnchor) -> Result<(Point, Option<Point>), SurfaceError> {
+        match self {
+            Self::Drag { from, to } => Ok((resolve_point(anchor, from)?, Some(resolve_point(anchor, to)?))),
+            Self::Click { at } | Self::DoubleClick { at } | Self::Scroll { at, .. } => Ok((resolve_point(anchor, at)?, None)),
+        }
+    }
+}
+
+pub(crate) fn resolve_point(anchor: &SurfaceAnchor, pt: NormPoint) -> Result<Point, SurfaceError> {
+    anchor.check()?;
+    anchor.bounds.point(pt)
+}
+
+pub(crate) struct LiveSurface {
+    pub current: Option<SurfaceAnchor>,
+    pub is_cursio_window: bool,
+    pub secure_input: bool,
+    pub has_password_field: bool,
+    pub visual_opt_in: bool,
+    pub foreground: bool,
+    pub takeover: bool,
+    pub calm_ms: u64,
+}
+
+pub(crate) fn validate_anchor(expected: &SurfaceAnchor, live: &LiveSurface) -> Result<(), SurfaceError> {
+    if live.is_cursio_window { return Err(CursioOwnWindow); }
+    if live.secure_input || live.has_password_field { return Err(PasswordFieldActive); }
+    if !live.visual_opt_in { return Err(OptInRequired); }
+    let now = live.current.as_ref().ok_or(WindowGone)?;
+    expected.check()?;
+    now.check()?;
+    if now.window_id != expected.window_id { return Err(WindowMismatch); }
+    if now.generation != expected.generation { return Err(GenerationMismatch); }
+    if now.frame_sha256 != expected.frame_sha256 { return Err(FrameStale); }
+    if now.display_id != expected.display_id { return Err(DisplayChanged); }
+    if now.scale_factor != expected.scale_factor { return Err(ScaleChanged); }
+    let (a, b) = (expected.bounds, now.bounds);
+    if [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height].iter().any(|d| d.abs() > 0.5) {
+        return Err(BoundsMoved);
+    }
+    if !live.foreground { return Err(NotForeground); }
+    if live.takeover { return Err(TakeoverDetected); }
+    if live.calm_ms < 300 { return Err(NotCalm); }
+    Ok(())
+}

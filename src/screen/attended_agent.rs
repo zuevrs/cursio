@@ -30,6 +30,7 @@
 mod after;
 mod progress;
 pub(crate) mod capabilities;
+pub(crate) mod visual;
 mod counts;
 mod images;
 pub(crate) mod mcp;

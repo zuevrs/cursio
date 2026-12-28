@@ -13636,3 +13636,9 @@ OpenRouter	OpenRouter
 ElevenLabs	ElevenLabs
 Grok	Grok
 Record audio	Записать звук
+Non-AX surface mode	Режим без AX
+Visual click review	Проверка щелчка по изображению
+Visual double-click review	Проверка двойного щелчка по изображению
+Visual drag review	Проверка перетаскивания по изображению
+Visual scroll review	Проверка прокрутки по изображению
+Approve visual action	Разрешить действие по изображению
