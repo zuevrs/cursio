@@ -356,6 +356,14 @@ impl Station {
         Some(use_it(session))
     }
 
+    pub(crate) fn session_options(&self, owner: &str) -> Option<(String, bool, bool)> {
+        let task = self.task.try_lock().ok()?;
+        let task = task.as_ref().filter(|t| t.thread == owner && t.blocks.load(Ordering::SeqCst) == 0)?;
+        let sessions = task.sessions.try_lock().ok()?;
+        let s = sessions.as_ref().filter(|s| s.visual.is_window())?;
+        Some((s.lease.clone(), s.visual.is_opted_in(), s.trace.state() != TraceState::Off))
+    }
+
     /// Only the person's host can change either opt-in. The relay has no operation for it.
     pub(crate) fn set_session_options(&self, owner: &str, lease: &str, visual: bool, trace: bool) {
         let recorder = self.with_session(owner, lease, |session| {
@@ -480,6 +488,23 @@ impl Station {
         });
         if let Some(id) = window {
             frame.at = self.platform.window_place(id).map(|place| ui::Rect::new(place.x, place.y, place.w, place.h));
+        }
+        // Bind marks to the redacted PNG actually delivered, never to coordinates supplied by the agent.
+        #[cfg(target_os = "macos")]
+        if let Some((lease, marks, trace)) = self.session_options(thread)
+            && (marks || trace)
+            && let Some(facts) = attended::live().and_then(|live| live.controller().lease_facts(thread))
+            && facts.id == lease && facts.frame.as_deref() == Some(frame.id.as_str())
+        {
+            let anchor = window.zip(frame.at.clone()).and_then(|(window_id, place)| {
+                let bounds = crate::screen::attended_visual::plan::SurfaceRect {
+                    x: place.x, y: place.y, width: place.w, height: place.h,
+                };
+                let (display_id, scale_factor) = crate::screen::attended_visual::mac_driver::display(bounds)?;
+                Some(SurfaceAnchor { window_id, generation: facts.generation, bounds, display_id, scale_factor,
+                    frame_sha256: crate::sha256::hex(frame.png.as_slice()) })
+            });
+            self.observed_surface(thread, &lease, anchor, false, false);
         }
         self.face.with(&mut |strip| {
             if strip.is_of(thread) {

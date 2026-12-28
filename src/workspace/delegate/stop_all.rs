@@ -14,6 +14,11 @@ impl ConfirmStopAll {
         (plan.counts() != (0, 0, 0, 0)).then_some(Self(plan))
     }
 
+    pub(super) fn from_rows(dispatcher: &Dispatcher<'_>, owner: &crate::assistants::id::AssistantId, project: &crate::assistants::id::ProjectId, rows: &[String]) -> Option<Self> {
+        let plan = StopAllPlan::in_project(&dispatcher.tasks.read(), dispatcher.starter.computer(), &PendingWork::default(), Some(owner), Some(project));
+        plan.matches_rows(rows).then_some(Self(plan))
+    }
+
     pub(crate) fn counts(&self) -> (usize, usize, usize, usize) {
         self.0.counts()
     }

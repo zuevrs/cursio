@@ -17,7 +17,7 @@ mod home_recovery_tests;
 mod connections;
 mod overview;
 mod settings;
-mod skills;
+pub(crate) mod skills;
 pub(crate) mod rules_panel;
 mod starter;
 mod history;
@@ -55,6 +55,7 @@ pub enum Act {
     /// The tab, or the way (page or conversation), changed: the window keeps it for this assistant.
     Viewed(View),
     DraftResult(Vec<Transfer>),
+    StopTasks(Vec<String>),
     NewConversation,
     Edit,
     Agent,
@@ -88,6 +89,7 @@ pub(super) struct Shown {
     settings: bool,
     preferences: Option<settings::Preferences>,
     task_filter: Option<Stand>,
+    stopping: Option<Vec<String>>,
     task_return: bool,
     pub(super) search: Option<Entity<Field>>,
     messages: Option<Rc<dyn Fn(&[String], &App) -> Option<crate::assistant_space::messages::saved::Request>>>,
@@ -236,6 +238,7 @@ impl ChatView {
             self.clear_proof();
             self.assistant_page.all_threads = false;
             self.assistant_page.all_active = false;
+            self.assistant_page.stopping = None;
             self.assistant_page.task_filter = None;
             self.assistant_page.search = None;
             self.assistant_page.saved_search.get_mut().take();
@@ -315,6 +318,7 @@ impl ChatView {
         self.assistant_page.all_threads = false;
         self.assistant_page.search = None;
         self.assistant_page.saved_search.get_mut().take();
+        self.assistant_page.stopping = None;
         self.assistant_page.task_filter = None;
         self.clear_proof();
         self.assistant_page.away = false;
@@ -356,6 +360,7 @@ impl ChatView {
             return;
         }
         self.clear_proof();
+        self.assistant_page.stopping = None;
         self.assistant_page.task_filter = None;
         self.assistant_page.saved_search.get_mut().take();
         self.assistant_page.search = None;
@@ -503,6 +508,7 @@ impl ChatView {
             return;
         }
         self.clear_proof();
+        self.assistant_page.stopping = None;
         self.assistant_page.task_filter = None;
         self.assistant_page.saved_search.get_mut().take();
         self.assistant_page.search = None;
@@ -1126,7 +1132,31 @@ impl ChatView {
         } else {
             part_title(theme, tr!("Tasks")).into_any_element()
         };
-        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(heading).child(body).into_any_element()]
+        let running: Vec<_> = space.tasks.iter().filter(|row| matches!(row.stand,
+            Stand::Working | Stand::NeedsYou(crate::assistant_space::Need::Answer))).map(|row| row.key.clone()).collect();
+        let stop = (!running.is_empty() && active.is_none()).then(|| {
+            let confirming = self.assistant_page.stopping.as_ref() == Some(&running);
+            let label = if confirming { tr!("Confirm stop") } else { tr!("Stop all tasks") };
+            let button = crate::controls::chip("assistant-stop-tasks", format!("{label} ({})", running.len()), theme)
+                .on(Tone::Raised).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    if confirming && this.assistant_page.stopping.as_ref() == Some(&running) {
+                        this.assistant_page.stopping = None;
+                        cx.emit(ChatEvent::AssistantSpace(Act::StopTasks(running.clone())));
+                    } else {
+                        this.assistant_page.stopping = Some(running.clone());
+                    }
+                    cx.notify();
+                }));
+            div().flex().items_center().child(named(button, || "assistant-stop-tasks".into()))
+                .when(confirming, |row| row.child(named(crate::controls::chip("assistant-stop-cancel", tr!("Cancel"), theme)
+                    .on(Tone::Raised).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.assistant_page.stopping = None;
+                        cx.notify();
+                    })), || "assistant-stop-cancel".into())))
+        });
+        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(heading).children(stop).child(body).into_any_element()]
     }
 
     /// The decisions of the assistant in the Project, the ones that wait for a yes first. The card that changes them is one press away, at the head of the part, and the first decision is made with the

@@ -24,6 +24,8 @@ pub struct StopAllPlan {
     revision: u64,
     host: String,
     tasks: BTreeSet<OperationId>,
+    owner: Option<crate::assistants::id::AssistantId>,
+    project: Option<crate::assistants::id::ProjectId>,
     pending: PendingWork,
 }
 
@@ -38,13 +40,26 @@ impl StopAllPlan {
     /// Each dispatcher owns one Computer. A previous unproven stop may be
     /// retried. A stop already on its way keeps its original receipt.
     pub fn gather(book: &Book, host: &str, pending: &PendingWork) -> Self {
+        Self::scoped(book, host, pending, None)
+    }
+
+    pub(crate) fn scoped(book: &Book, host: &str, pending: &PendingWork, owner: Option<&crate::assistants::id::AssistantId>) -> Self {
+        Self::in_project(book, host, pending, owner, None)
+    }
+
+    pub(crate) fn in_project(book: &Book, host: &str, pending: &PendingWork, owner: Option<&crate::assistants::id::AssistantId>,
+        project: Option<&crate::assistants::id::ProjectId>) -> Self {
         let tasks = book.all().iter().filter(|task| {
-            task.host == host && task.child.is_some() && (
+            project.is_none_or(|id| &task.project == id) && owner.is_none_or(|id| &task.owner == id) && task.host == host && task.child.is_some() && (
                 (matches!(task.phase, Phase::Running | Phase::NeedsAnswer) && task.stopping.is_none())
                 || (task.phase == Phase::Uncertain && task.reason == Some(Reason::StopUnproven))
             )
         }).map(|task| task.id.clone()).collect();
-        Self { revision: book.revision(), host: host.to_owned(), tasks, pending: pending.clone() }
+        Self { revision: book.revision(), host: host.to_owned(), tasks, project: project.cloned(), owner: owner.cloned(), pending: pending.clone() }
+    }
+
+    pub(crate) fn matches_rows(&self, rows: &[String]) -> bool {
+        !rows.is_empty() && self.tasks.len() == rows.len() && self.tasks.iter().all(|id| rows.iter().any(|k| k == id.as_str()))
     }
 
     pub fn counts(&self) -> (usize, usize, usize, usize) {
@@ -58,7 +73,7 @@ impl StopAllPlan {
         -> Result<(T, Vec<StopResult>), Fault>
     {
         let claims = dispatcher.tasks.change(|book, now| {
-            if self != Self::gather(book, dispatcher.starter.computer(), live) {
+            if self != Self::in_project(book, dispatcher.starter.computer(), live, self.owner.as_ref(), self.project.as_ref()) {
                 return Err(Fault::StopBusy);
             }
             let mut claims = Vec::new();
@@ -97,6 +112,26 @@ mod tests {
             carries: BTreeSet::from(["carry".into()]),
             recaps: BTreeSet::from(["recap".into()]),
         }
+    }
+
+    #[test]
+    fn only_confirmed_rows_for_the_selected_assistant_can_be_stopped() {
+        let rig = Rig::new("one-owner");
+        let (id, _) = rig.running("first");
+        let owner = rig.op(&id).owner;
+        let other = crate::assistants::id::AssistantId::fresh(|id| id == &owner).unwrap();
+        let dispatcher = rig.dispatcher("one-run");
+        let mut live = PendingWork::default();
+        let host = dispatcher.starter.computer();
+        let book = dispatcher.tasks.read();
+        let plan = StopAllPlan::scoped(&book, host, &live, Some(&owner));
+        let rows = vec![id.as_str().to_owned()];
+        assert!(plan.matches_rows(&rows));
+        assert!(!plan.matches_rows(&[]));
+        assert!(!StopAllPlan::scoped(&book, host, &live, Some(&other)).matches_rows(&rows));
+        rig.running("second");
+        assert!(matches!(plan.execute(&dispatcher, &mut live, |_| ()), Err(Fault::StopBusy)));
+        assert!(rig.agents.stops().is_empty());
     }
 
     #[test]

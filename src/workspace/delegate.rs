@@ -2450,6 +2450,35 @@ mod questions;
 mod ship;
 mod recap;
 mod stop_all;
+
+impl Workspace {
+    pub(super) fn stop_assistant_tasks(&mut self, owner: crate::assistants::id::AssistantId, project: crate::assistants::id::ProjectId, rows: Vec<String>,
+        window: &mut Window, cx: &mut Context<Self>) {
+        let doors = self.delegate_doors(window, cx);
+        let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
+        let work = cx.background_executor().spawn(async move {
+            let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).reporting_to(&*doors);
+            let Some(plan) = stop_all::ConfirmStopAll::from_rows(&dispatcher, &owner, &project, &rows) else { return None };
+            let mut pending = crate::assistant_tasks::stop_all::PendingWork::default();
+            let (_, results) = plan.answer(true, &dispatcher, &mut pending, |_| ()).ok()??;
+            Some(results.iter().all(|r| r.reply.is_ok() && r.recorded.is_ok()))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.delegate.forget();
+                this.delegate_watch(window, cx);
+                let message = match result {
+                    None => tr!("Review the current tasks and try again"),
+                    Some(false) => tr!("Some tasks could not be stopped"),
+                    Some(true) => tr!("Stop requested"),
+                };
+                this.say_plain_here(message.to_string(), cx);
+                cx.notify();
+            });
+        }).detach();
+    }
+}
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;
 

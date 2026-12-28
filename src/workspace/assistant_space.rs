@@ -366,6 +366,7 @@ impl Workspace {
             return;
         };
         match act {
+            SpaceAct::StopTasks(rows) => self.stop_assistant_tasks(tie.assistant, tie.project, rows, window, cx),
             SpaceAct::DraftResult(row) => self.transfer_result(pane, row, window, cx),
             SpaceAct::Viewed(view) => {
                 // A queued event can outlive the tie that painted this tab.

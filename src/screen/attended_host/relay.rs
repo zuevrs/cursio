@@ -115,6 +115,22 @@ impl Relay {
         let Ok(arguments @ Value::Object(_)) = serde_json::from_str::<Value>(line.trim()) else {
             return Answered::refusal(refused(Code::BadRequest, "a call is one JSON object: the arguments of the tool"));
         };
+        if arguments.get("visual_available").is_some() || arguments.get("visual_request").is_some() {
+            let grant = grant_of(&thread).filter(|id| self.station.visual_tool(&thread, id).is_some());
+            if arguments == json!({"visual_available":true}) {
+                return Answered::refusal(grant.is_some().to_string());
+            }
+            let request = &arguments["visual_request"];
+            if let Some(id) = grant && matches!(request["op"].as_str(), Some("status" | "annotate"))
+                && arguments.as_object().is_some_and(|o| o.len() == 1)
+            {
+                let result = self.station.visual_call(&thread, &id, request);
+                if grant_of(&thread).as_deref() == Some(id.as_str()) {
+                    return Answered::refusal(result.to_string());
+                }
+            }
+            return Answered::refusal(refused(Code::BadRequest, "window marks unavailable"));
+        }
         // The server says that it listed the tool for its client (`Lent::client_listed`). It is noted for the yes that the Thread holds now, when the name is that yes's and no other, and for the sender that
         // the connection names; the word is answered as the question whether a window is lent is, which is all that the server reads of it, and nothing of it is a call of the agent's.
         let arguments = match listed_of(&arguments) {

@@ -32,6 +32,15 @@ impl Selection {
         }
     }
 
+    /// Keep the exact instructions in the editable profile and the approval fingerprint.
+    /// A later edit to a file in a working folder cannot silently change them.
+    pub fn append_to(&self, rules: &mut String) {
+        for (skill, _) in self.rows().filter(|(_, selected)| *selected) {
+            if !rules.is_empty() { rules.push(' '); }
+            rules.push_str(skill.steps);
+        }
+    }
+
     pub fn seed(&self, home: &Home) -> io::Result<()> {
         if let Some(template) = self.template {
             home.seed(template, &self.checked.iter().copied().collect::<Vec<_>>())?;

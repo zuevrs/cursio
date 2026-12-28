@@ -12,6 +12,22 @@ pub(crate) fn listed_tool(session: &VisualSession) -> Option<Value> {
     session.is_opted_in().then(visual_tool_schema)
 }
 
+/// Marking a picture grants no authority to post input.
+pub(crate) fn marks_schema() -> Value {
+    let mut schema = visual_tool_schema();
+    schema["description"] = json!("Inspect status or annotate the current shared window picture. Use normalized window points.");
+    let input = &mut schema["inputSchema"];
+    input["properties"]["op"]["enum"] = json!(["status", "annotate"]);
+    if let Some(props) = input["properties"].as_object_mut() {
+        props.remove("action");
+        props.remove("summary");
+    }
+    if let Some(choices) = input["oneOf"].as_array_mut() {
+        choices.retain(|v| v["properties"]["op"]["const"] != "propose");
+    }
+    schema
+}
+
 pub(crate) fn visual_tool_schema() -> Value {
     let unit = json!({"type":"number","minimum":0,"maximum":1});
     let point = json!({"type":"object","properties":{"u":unit,"v":unit},"required":["u","v"],"additionalProperties":false});
@@ -133,6 +149,14 @@ mod tests {
     use crate::screen::attended::Scope;
 
     fn call(session: &mut VisualSession, args: Value) -> Value { route_visual_call(session, &args, now_ms()) }
+
+    #[test]
+    fn marks_alone_never_advertise_pointer_input() {
+        let schema = marks_schema();
+        assert_eq!(schema["inputSchema"]["properties"]["op"]["enum"], json!(["status", "annotate"]));
+        assert!(schema["inputSchema"]["properties"].get("action").is_none());
+        assert_eq!(schema["inputSchema"]["oneOf"].as_array().unwrap().len(), 2);
+    }
 
     #[test]
     fn listing_and_direct_calls_both_require_a_window_and_consent() {

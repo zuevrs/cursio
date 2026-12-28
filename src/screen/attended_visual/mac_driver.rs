@@ -27,7 +27,7 @@ fn permission(secure: bool, allowed: bool, takeover: bool, release: bool) -> Res
 
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
-pub(crate) use native::{MacSurfaceDriver, SurfaceFacts, sample_live_surface};
+pub(crate) use native::{display, MacSurfaceDriver, SurfaceFacts, sample_live_surface};
 
 #[cfg(target_os = "macos")]
 mod native {
@@ -73,7 +73,7 @@ mod native {
     }
 
     /// Choose the display containing the largest visible area in desktop points.
-    fn display(rect: SurfaceRect) -> Option<(u32, f64)> {
+    pub(crate) fn display(rect: SurfaceRect) -> Option<(u32, f64)> {
         let mut best = None;
         let mut largest = 0.0;
         for id in CGDisplay::active_displays().ok()? {

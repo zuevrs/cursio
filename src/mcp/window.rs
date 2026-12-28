@@ -91,6 +91,7 @@ impl Under {
 pub trait Lent: Send + Sync + std::fmt::Debug {
     /// Whether a window is lent to this Thread now. It is asked of the window each time and never remembered, so that what the person took back is not offered again from a memory of it.
     fn is_lent(&self) -> bool;
+    fn marks(&self) -> bool { false }
 
     /// Which grant is visible to a client watching the tool list. A new grant needs its own list even when the tool name stays the same.
     fn visible_grant(&self) -> Option<Under> {
@@ -310,6 +311,11 @@ impl Lent for Relayed {
             Ok(answer) => Under::of_the_answer(&answer),
             Err(_) => Under::Unknown,
         }
+    }
+
+    fn marks(&self) -> bool {
+        relay_system::speak_until(&self.socket, r#"{"visual_available":true}"#, ASK_WITHIN, &AtomicBool::new(false))
+            .is_ok_and(|answer| answer.trim() == "true")
     }
 
     fn client_listed(&self, under: &str) {

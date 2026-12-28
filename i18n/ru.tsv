@@ -13653,3 +13653,10 @@ Warm	Модель загружена
 Unloaded	Модель выгружена
 Download & use	Скачать и использовать
 Engine {program} · Notices {ready}/{total} · Parakeet {model} · Piper {verified} verified, {partial} incomplete, {bad} damaged	Движок {program} · Уведомления {ready}/{total} · Parakeet {model} · Piper проверено {verified}, не завершено {partial}, повреждено {bad}
+Confirm stop	Подтвердить остановку
+Marks	Метки
+Review the current tasks and try again	Проверьте текущие задачи и повторите попытку
+Some tasks could not be stopped	Некоторые задачи не удалось остановить
+Stop all tasks	Остановить все задачи
+Stop requested	Остановка запрошена
+Trace	Трассировка

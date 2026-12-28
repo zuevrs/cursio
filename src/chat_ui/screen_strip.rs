@@ -272,6 +272,10 @@ impl Render for Strip {
             widgets::button("screen-strip-stop", tr!("Stop"), widgets::Kind::Secondary, theme).on_click(cx.listener(|_, _: &ClickEvent, _, cx| press(share::Intent::Stop, cx))),
             || "screen-strip-stop".to_string(),
         );
+        let options = share::with(|ui| ui.owner().map(str::to_owned)).and_then(|owner| {
+            let (lease, marks, trace) = station::the_app()?.session_options(&owner)?;
+            Some((owner, lease, marks, trace))
+        }).filter(|_| !paused && live.asking.is_none());
         let bar = div()
             .h(px(36.0))
             .w_full()
@@ -298,6 +302,28 @@ impl Render for Strip {
                         })),
                     || "screen-strip-do".to_string(),
                 ))
+            })
+            .when_some(options, |mut bar, (owner, lease, marks, trace)| {
+                for (id, label, active, visual) in [
+                    ("screen-strip-marks", tr!("Marks"), marks, true),
+                    ("screen-strip-trace", tr!("Trace"), trace, false),
+                ] {
+                    let owner = owner.clone();
+                    let lease = lease.clone();
+                    let button = crate::controls::chip(id, label, theme).on(crate::design::Tone::Floating).selected(active)
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            if !share::with(|ui| ui.control_stamp() == stamp && ui.is_of(&owner)) { return; }
+                            if let Some(app) = station::the_app()
+                                && let Some((current, m, t)) = app.session_options(&owner)
+                                && current == lease && (m, t) == (marks, trace)
+                            {
+                                app.set_session_options(&owner, &lease, if visual { !m } else { m }, if visual { t } else { !t });
+                                cx.notify();
+                            }
+                        }));
+                    bar = bar.child(named(button, move || id.to_string()));
+                }
+                bar
             })
             .child(mic)
             .child(pause)

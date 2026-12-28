@@ -32,6 +32,9 @@ impl Draft {
 }
 
 fn words(index: usize) -> (&'static str, &'static str) {
+    if let Some(t) = index.checked_sub(4).and_then(|i| crate::assistant_skills::catalog::TEMPLATES.get(i)) {
+        return (t.role, t.instructions);
+    }
     match index {
         0 => ("Review changes for bugs and missing tests", "Give a file and line for each issue. Explain how to reproduce it."),
         1 => ("Plan a change in small steps", "Ask about missing requirements. Include a way to check each step."),
@@ -42,6 +45,17 @@ fn words(index: usize) -> (&'static str, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_switch_keeps_written_rules_and_replaces_only_the_suggested_role() {
+        let mut draft = Draft::default();
+        let (mut role, mut rules) = (String::new(), String::from("Keep this"));
+        for (i, t) in crate::assistant_skills::catalog::TEMPLATES.iter().enumerate() {
+            draft.choose(Some(4 + i), &mut role, &mut rules);
+            assert_eq!(role, t.role);
+            assert_eq!(rules, "Keep this");
+        }
+    }
 
     #[test]
     fn clearing_a_message_or_copy_before_the_first_example_is_an_edit() {

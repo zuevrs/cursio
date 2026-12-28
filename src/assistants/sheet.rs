@@ -189,9 +189,17 @@ pub fn save(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<A
 /// The window needs a usable place on return. Prepare it under the same
 /// store lock so a failed home cannot publish a rename or withdraw a grant.
 pub(crate) fn save_for_open(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<AssistantId, Fault> {
+    save_with_skills(store, form, fields, host, |_, _| Ok(()))
+}
+
+pub(crate) fn save_with_skills(store: &Store, form: &Form, fields: &Fields, host: &str,
+    seed: impl FnOnce(&AssistantId, &str) -> std::io::Result<()>) -> Result<AssistantId, Fault> {
     store.change(|snapshot, now| {
         let (id, revision) = apply_form(snapshot, form, fields, host, now)?;
         let one = snapshot.get(&id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+        if matches!(form, Form::New) {
+            seed(&id, &one.name).map_err(|error| Fault::Home(crate::io_words::why(&error)))?;
+        }
         if may_settle_home(one) {
             let home = store.home_of(&id, &one.name);
             // Verify each directory below the store before descending into it.

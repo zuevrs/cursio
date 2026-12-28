@@ -150,6 +150,7 @@ pub(super) struct Sheet {
     base: Rc<Snapshot>,
     pub(super) name: Entity<Field>,
     example: derive::examples::Draft,
+    skills: crate::chat_ui::SkillSelection,
     role: Entity<Field>,
     rules: Entity<Field>,
     /// The field at the head of the list of models, whichever of the two is open: only one is, so one field serves both.
@@ -776,6 +777,7 @@ impl Workspace {
             work_models: BTreeMap::new(),
             base,
             example: Default::default(),
+            skills: Default::default(),
             name,
             role,
             rules,
@@ -932,9 +934,14 @@ impl Workspace {
             }
         }
         let notifications = sheet.notifications;
-        let (asked, fields) = (sheet.form.clone(), sheet.fields.clone());
+        let (asked, mut fields) = (sheet.form.clone(), sheet.fields.clone());
+        sheet.skills.append_to(&mut fields.conversation_rules);
         let host = self.machine.clone().unwrap_or_default();
-        match logic::save_for_open(&self.assistants.store, &asked, &fields, &host) {
+        let skills = sheet.skills.clone();
+        let store = &self.assistants.store;
+        match logic::save_with_skills(store, &asked, &fields, &host, |id, name| {
+            skills.seed(&crate::assistant_skills::home::Home::new(store, id, name))
+        }) {
             Ok(id) => {
                 self.assistants.forget();
                 self.assistants.sheet = None;
@@ -1045,7 +1052,9 @@ impl Workspace {
             return;
         }
         let fields = &mut sheet.fields;
-        let choice = (index < 3).then_some(index);
+        let choice = (index != 3).then_some(index);
+        let template = index.checked_sub(4).and_then(|i| crate::assistant_skills::catalog::TEMPLATES.get(i));
+        sheet.skills.select(template.map(|t| t.id));
         sheet.example.choose(choice, &mut fields.role, &mut fields.conversation_rules);
         for (field, value) in [(&sheet.role, &fields.role), (&sheet.rules, &fields.conversation_rules)] {
             if field.read(cx).text() != value.as_str() {
@@ -1849,6 +1858,18 @@ impl Workspace {
                     }));
                 row = row.child(probe::named(chip, move || id.to_string()));
             }
+            if sheet.more {
+                for (i, template) in crate::assistant_skills::catalog::TEMPLATES.iter().enumerate() {
+                    let id = template.id;
+                    let chip = controls::chip(id, template.title, theme).on(Tone::Floating)
+                        .selected(sheet.example.selected == Some(i + 4))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.assistant_example(i + 4, window, cx);
+                        }));
+                    row = row.child(probe::named(chip, move || format!("assistant-template-{id}")));
+                }
+            }
             line(tr!("Examples"), row.flex_1().min_w_0().into_any_element())
         });
         let model = self.assistant_model_line(Stop::Model, "assistant-sheet-model", line_width, model_limit, cx);
@@ -1865,6 +1886,22 @@ impl Workspace {
             .child(line(tr!("Role"), role))
             .children(rules.map(|field| line(tr!("Rules"), field)))
             .children(examples)
+            .children((!editing && sheet.skills.rows().next().is_some()).then(|| {
+                let mut row = div().flex().flex_wrap().gap(px(design::XS));
+                for (skill, selected) in sheet.skills.rows() {
+                    let slug = skill.slug;
+                    let chip = controls::chip(slug, slug, theme).on(Tone::Floating).selected(selected)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            if let Some(sheet) = this.assistants.sheet.as_mut() {
+                                sheet.skills.toggle(slug);
+                                cx.notify();
+                            }
+                        }));
+                    row = row.child(probe::named(chip, move || format!("assistant-skill-{slug}")));
+                }
+                line(tr!("Skills"), row.flex_1().min_w_0().into_any_element())
+            }))
             .child(line(tr!("Agent"), div().flex_1().min_w_0().flex().flex_col().gap(px(design::XS)).child(agent_line).children(standing).into_any_element()))
             .child(line(tr!("Model"), model))
             .children(reach_section)

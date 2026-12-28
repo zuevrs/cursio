@@ -4109,6 +4109,9 @@ impl Server {
                         *locked(receipt) = None;
                         if lent {
                             list.push(window::listed());
+                            if self.window.as_ref().is_some_and(|w| w.marks()) {
+                                list.push(crate::screen::attended_visual::mcp_route::marks_schema());
+                            }
                             self.note_the_list_for_the_window(under, receipt);
                         }
                     }
@@ -4169,7 +4172,8 @@ impl Server {
         let name = params.get("name").and_then(Value::as_str).ok_or("a tool call needs the name of the tool")?;
         // The server of one window answers to the window's name and to no other, whatever the name is (a tool of the groups, of a plugin, the one that asks the person or the one that asks for a
         // secret, or one that is not a tool at all): the same refusal for each, before anything is looked up, so that no call reaches a runner, a plugin or a person.
-        if self.attended && name != window::NAME {
+        let visual = name == crate::screen::attended_visual::mcp_route::TOOL;
+        if self.attended && name != window::NAME && !visual {
             return Err(format!("{name} is not one of this server's tools: {ATTENDED_ONLY}"));
         }
         if name == ask::NAME
@@ -4184,13 +4188,21 @@ impl Server {
         {
             return Ok(Some(secret::call(asker.as_ref(), params.get("arguments").unwrap_or(&Value::Null), cancel, self.hold)));
         }
-        if name == window::NAME
+        if (name == window::NAME || visual)
             && let Some(lent) = &self.window
         {
             if self.read_only {
                 return Err(format!("{name} is not one of this server's tools: it was started to look and not to touch (read-only)"));
             }
-            return Ok(Some(window::call(lent, params.get("arguments").unwrap_or(&Value::Null), cancel, self.hold)));
+            let args = params.get("arguments").unwrap_or(&Value::Null);
+            if visual {
+                if !lent.marks() { return Err("Window marks are off".into()); }
+                return Ok(Some(window::call(lent, &json!({"visual_request":args}), cancel, self.hold)));
+            }
+            if args.get("visual_request").is_some() || args.get("visual_available").is_some() {
+                return Err("Use the window marks tool".into());
+            }
+            return Ok(Some(window::call(lent, args, cancel, self.hold)));
         }
         if name.starts_with("plugin_") {
             let given = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
