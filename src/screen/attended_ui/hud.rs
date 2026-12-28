@@ -22,7 +22,7 @@ pub struct Hud {
     pub escape_twice: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Progress {
     serial: u64,
     batch: Option<(u64, u64, usize)>,

@@ -41,9 +41,13 @@ fn only_key_names_are_configurable_and_router_always_requests_zdr() {
     assert_eq!(value["input_audio"]["format"], "wav");
     cloud.model = None;
     assert!(cloud::request(&cloud, vec![]).is_none());
-    for provider in [Cloud::OpenAI, Cloud::ElevenLabs, Cloud::Grok] {
+    cloud.provider = Cloud::ElevenLabs;
+    let (cmd, bytes) = cloud::request(&cloud, vec![1,2,3]).unwrap();
+    assert_eq!(bytes, [1,2,3]);
+    assert!(cmd.get_args().any(|arg| arg == "--form"));
+    for provider in [Cloud::OpenAI, Cloud::Grok] {
         cloud.provider = provider;
-        let (cmd, bytes) = cloud::request(&cloud, vec![1,2,3]).unwrap();
+        let (cmd, bytes) = cloud::request_with_endpoint(&cloud, "https://example.invalid/stt", vec![1,2,3]).unwrap();
         assert_eq!(bytes, [1,2,3]);
         assert!(cmd.get_args().any(|arg| arg == "--form"));
     }

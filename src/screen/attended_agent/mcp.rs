@@ -135,7 +135,7 @@ pub(crate) fn tool() -> Value {
         "value":{"type":"string","minLength":1,"maxLength":2000},
         "delta":{"type":"integer","enum":[-1,1]},
         "chord":{"type":"array","minItems":1,"maxItems":2,"items":{"type":"string","maxLength":12},
-            "description":"Enter, Tab, Escape, arrows, Delete, Backspace or Cmd/Ctrl followed by C, V, Z, S or F."},
+            "description":"Enter, Tab, Escape, arrows, Delete, Backspace or the primary modifier followed by C, V, Z, S or F."},
         "ms":{"type":"integer","minimum":50,"maximum":3000}
     });
     let variants: Vec<_> = [("press", None), ("set_value", Some("value")), ("scroll", Some("delta")),

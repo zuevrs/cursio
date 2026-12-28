@@ -1,10 +1,13 @@
 //! One explicit dictation, one destination. The recording stays in memory.
 //! curl expands the header in the child, never in the command line.
 use super::*;
+use crate::os_exec;
 use std::{io::{Read, Write}, process::{Command, Stdio}, sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
 pub(super) fn configured(config: &CloudInput) -> bool {
-    valid_model(config) && std::env::var_os(config.key_env.name()).is_some_and(|v| !v.is_empty())
+    valid_model(config)
+        && endpoint_for(config.provider).is_some()
+        && std::env::var_os(config.key_env.name()).is_some_and(|v| !v.is_empty())
 }
 
 fn valid_model(config: &CloudInput) -> bool {
@@ -16,18 +19,39 @@ fn valid_model(config: &CloudInput) -> bool {
     }
 }
 
+fn env_https_endpoint(name: &str) -> Option<String> {
+    let url = std::env::var(name).ok()?;
+    let trimmed = url.trim();
+    (trimmed.starts_with("https://") && trimmed.len() <= 256 && trimmed.bytes().all(|b| b.is_ascii_graphic()))
+        .then(|| trimmed.to_owned())
+}
+
+fn endpoint_for(provider: Cloud) -> Option<String> {
+    match provider {
+        Cloud::ElevenLabs => Some("https://api.elevenlabs.io/v1/speech-to-text".to_owned()),
+        Cloud::OpenRouter => Some("https://openrouter.ai/api/v1/audio/transcriptions".to_owned()),
+        Cloud::OpenAI => env_https_endpoint("CURSIO_OPENAI_STT_URL"),
+        Cloud::Grok => env_https_endpoint("CURSIO_GROK_STT_URL"),
+    }
+}
+
 pub(super) fn request(config: &CloudInput, wav: Vec<u8>) -> Option<(Command, Vec<u8>)> {
-    if !valid_model(config) || wav.len() > LIMIT { return None }
-    let (endpoint, model) = match config.provider {
-        Cloud::OpenAI => ("https://api.openai.com/v1/audio/transcriptions", "gpt-transcribe"),
-        Cloud::ElevenLabs => ("https://api.elevenlabs.io/v1/speech-to-text", "scribe_v3"),
-        Cloud::Grok => ("https://api.x.ai/v1/stt", "grok-voice-transcribe-2.0"),
-        Cloud::OpenRouter => ("https://openrouter.ai/api/v1/audio/transcriptions", config.model.as_deref()?),
+    let endpoint = endpoint_for(config.provider)?;
+    request_with_endpoint(config, &endpoint, wav)
+}
+
+pub(super) fn request_with_endpoint(config: &CloudInput, endpoint: &str, wav: Vec<u8>) -> Option<(Command, Vec<u8>)> {
+    if !valid_model(config) || wav.len() > LIMIT || !endpoint.starts_with("https://") { return None }
+    let model = match config.provider {
+        Cloud::OpenAI => "gpt-transcribe",
+        Cloud::ElevenLabs => "scribe_v3",
+        Cloud::Grok => "grok-voice-transcribe-2.0",
+        Cloud::OpenRouter => config.model.as_deref()?,
     };
     #[cfg(windows)]
-    let mut cmd = Command::new(std::path::PathBuf::from(std::env::var_os("SystemRoot")?).join("System32/curl.exe"));
+    let mut cmd = os_exec::command(std::path::PathBuf::from(std::env::var_os("SystemRoot")?).join("System32").join("curl.exe"));
     #[cfg(not(windows))]
-    let mut cmd = Command::new("/usr/bin/curl");
+    let mut cmd = os_exec::command("/usr/bin/curl");
     let header = if config.provider == Cloud::ElevenLabs { "xi-api-key: " } else { "Authorization: Bearer " };
     cmd.env_clear().args(["-q", "--silent", "--fail", "--proto", "=https", "--max-time", "35",
         "--max-filesize", "1048576", "--user-agent", "Cursio", "--variable", "%CURSIO_SPEECH_KEY",

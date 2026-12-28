@@ -1611,6 +1611,12 @@ mod translations {
                 _ => text.starts_with(r"SOFTWARE\Microsoft\") && line.starts_with("const "),
             },
             "src/speech/windows/trouble.rs" => text == "0x{:08X}" && line.contains("format!("),
+            "src/speech/providers.rs" => text == "mimeType" && line.contains("serde_json::json!"),
+            "src/speech/providers/cloud.rs" => match text {
+                "CURSIO_OPENAI_STT_URL" | "CURSIO_GROK_STT_URL" => line.contains("env_https_endpoint("),
+                "Authorization: Bearer " => line.contains("let header ="),
+                _ => false,
+            },
             _ => false,
         }
     }

@@ -19,9 +19,6 @@ mod connection;
 use connection::Timing;
 mod route;
 mod dialogue;
-#[cfg(feature = "gui")]
-use crate::voice::turns::control;
-#[cfg(not(feature = "gui"))]
 #[path = "../voice/turns/control.rs"]
 mod control;
 mod intent;
@@ -85,10 +82,6 @@ impl Drop for Preview {
     }
 }
 
-#[cfg(feature = "gui")]
-pub(crate) fn available() -> bool { crate::speech::providers::bridge_installed("codex-v3") }
-
-#[cfg(not(feature = "gui"))]
 pub(crate) fn available() -> bool { installed() }
 
 pub(crate) fn installed() -> bool {

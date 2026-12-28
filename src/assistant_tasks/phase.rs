@@ -83,7 +83,6 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn words(self) -> &'static str {
         match self {
             Outcome::Done => "done",
