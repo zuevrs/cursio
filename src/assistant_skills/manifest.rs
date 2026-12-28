@@ -70,7 +70,9 @@ impl CopyManifest {
         self.save(path)?;
         if previous.is_some() {
             atomic_file::write_checked(&file, body.as_bytes(), PRIVATE, |target| {
-                if target != file || !marked(folder, &marker)? || document(&file)? != previous {
+                // `write_checked` creates a temporary staging file inside `folder` before calling this guard.
+                let only_owned = names(folder)?.iter().all(|s| s == MARK || s == FILE || atomic_file::is_piece_of(s, FILE));
+                if target != file || !only_owned || document(&folder.join(MARK))?.as_deref() != Some(marker.as_str()) || document(&file)? != previous {
                     return Err(invalid());
                 }
                 Ok(())
