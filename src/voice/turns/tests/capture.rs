@@ -651,7 +651,8 @@ fn a_conversation_that_was_begun_hands_free_listens_at_once_through_a_silence_an
 #[test]
 fn a_hands_free_conversation_hears_a_word_that_is_said_again_after_the_reply_was_read() {
     let mut stage = Stage::hands_free(Ears::default());
-    stage.says(&[(PRIVET, 600, 1100), (STOP, 9500, 9900)]);
+    // Hands-free now treats stop as a control, so use an ordinary word for the next prompt.
+    stage.says(&[(PRIVET, 600, 1100), (DELA, 9500, 9900)]);
     stage.run_to(6000);
     assert_eq!(stage.texts(), vec![PRIVET.to_string()]);
     stage.agent_answers(PRIVET, REPLY);
@@ -659,7 +660,7 @@ fn a_hands_free_conversation_hears_a_word_that_is_said_again_after_the_reply_was
     assert_eq!(stage.said_aloud(), vec![REPLY.to_string()]);
     stage.voice_done(7000);
     stage.run_to(15_000);
-    assert_eq!(stage.texts(), vec![PRIVET.to_string(), STOP.to_string()], "it listens again by itself, and the second word is heard too");
+    assert_eq!(stage.texts(), vec![PRIVET.to_string(), DELA.to_string()], "it listens again by itself, and the second word is heard too");
 }
 
 #[test]
@@ -966,7 +967,8 @@ fn an_input_that_is_pulled_out_under_a_held_key_is_told_as_that_and_the_next_pre
 fn a_hands_free_call_whose_input_went_stands_still_and_listens_again_only_when_it_is_resumed() {
     // The recognizer gives up on the silence every five seconds and is begun again, as hands-free does; the input is pulled out after longer than the quiet that it listens through is told by.
     let mut stage = Stage::hands_free(Ears { patience: Some(5000), ..Ears::default() });
-    stage.says(&[(PRIVET, 22_300, 22_800), (STOP, 28_300, 28_700)]);
+    // Hands-free now treats stop as a control, so use an ordinary word for the next prompt.
+    stage.says(&[(PRIVET, 22_300, 22_800), (DELA, 28_300, 28_700)]);
     stage.unplug(3000, 0);
     stage.run_to(3200);
     let shown = stage.snapshot();
@@ -984,7 +986,7 @@ fn a_hands_free_call_whose_input_went_stands_still_and_listens_again_only_when_i
     assert_eq!((stage.snapshot().phase, stage.all_shut()), (Phase::Listening, false));
     assert_eq!(stage.opened(), 2);
     stage.run_to(36_000);
-    assert_eq!(stage.texts(), vec![STOP.to_string()], "the word that is said after it was resumed is heard, and the one before is not");
+    assert_eq!(stage.texts(), vec![DELA.to_string()], "the word that is said after it was resumed is heard, and the one before is not");
     // The end lets go of what listens, and nothing opens it after.
     stage.end(37_000);
     assert!(stage.all_shut());

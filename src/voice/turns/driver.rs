@@ -693,6 +693,9 @@ impl Turns {
                             super::speak::set_preferences(chosen);
                         }
                         if let Err(why) = said {
+                            if let Some(machine) = self.machine.as_mut() {
+                                machine.sample_refused(id);
+                            }
                             voiceless = true;
                             queue.push_back(Input::Spoke { speech: id, how: Spoke::Failed(why) });
                         }

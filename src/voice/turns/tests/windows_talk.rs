@@ -609,14 +609,15 @@ fn microphone_loss_and_return(complete: bool) {
     assert_eq!(talk.turns.listen(at), None);
     talk.until_opened(2);
     talk.pc.tell(Event::Listening);
-    talk.pc.phrase("never mind", 1);
-    talk.until("the words are on the screen", |snapshot| snapshot.words == "never mind");
+    // Hands-free now treats "never mind" as cancellation, so resume with a fresh request.
+    talk.pc.phrase("show changes", 1);
+    talk.until("the words are on the screen", |snapshot| snapshot.words == "show changes");
     talk.pc.when_finished(vec![Event::Ended]);
     talk.jump(1500);
     assert_eq!(talk.look(), None);
     talk.jump(3000);
     let sent = talk.until("the words go", |_| false).expect("the words were handed over");
-    assert_eq!(sent.text, "never mind");
+    assert_eq!(sent.text, "show changes");
     assert_eq!(pc.opened().len(), 2);
 }
 

@@ -108,12 +108,13 @@ fn a_hands_free_call_that_loses_its_input_stands_still_says_so_once_and_listens_
     let fresh = opens(&fx);
     assert_eq!(fresh.len(), 1, "{fx:?}");
     assert_ne!(fresh[0], id);
-    b.at(42_300, words(fresh[0], "never mind"));
-    b.at(44_000, said(fresh[0], "never mind"));
+    // Hands-free now treats "never mind" as cancellation, so resume with a fresh request.
+    b.at(42_300, words(fresh[0], "show changes"));
+    b.at(44_000, said(fresh[0], "show changes"));
     for ms in (44_100..48_000).step_by(100) {
         b.at(ms, Input::Tick);
     }
-    assert_eq!(sent(&b), ["never mind"], "what is said is its own, and it goes once");
+    assert_eq!(sent(&b), ["show changes"], "what is said is its own, and it goes once");
 }
 
 #[test]

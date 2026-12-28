@@ -1926,6 +1926,14 @@ impl Machine {
         self.talk.as_ref().is_some_and(|talk| talk.id == id && talk.kind == Saying::Sample)
     }
 
+    /// A rejected preview never reached the device. Even the full reply echo
+    /// check can match a short sentence when Unicode splits it into many words.
+    pub(super) fn sample_refused(&mut self, id: SpeechId) {
+        if self.says_a_sample(id) {
+            self.spoken = None;
+        }
+    }
+
     /// Whether `id` is the reply of the agent that is said.
     pub fn says_a_reply(&self, id: SpeechId) -> bool {
         self.talk.as_ref().is_some_and(|talk| talk.id == id && talk.kind == Saying::Reply)

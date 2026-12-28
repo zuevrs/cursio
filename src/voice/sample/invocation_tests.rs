@@ -17,7 +17,8 @@ IFS= read -r words || exit 4
 case "$words" in
     'test --model') printf '\001\002\003\004' ;;
     odd) printf '\001\002\003' ;;
-    wait) printf '\001\002'; while :; do :; done ;;
+    # Format detection needs four bytes before the first PCM callback.
+    wait) printf '\001\002\003\004'; while :; do :; done ;;
     *) exit 5 ;;
 esac
 "#).unwrap();

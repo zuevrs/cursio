@@ -106,6 +106,8 @@ fn a_pc_with_no_voice_for_the_language_of_the_whole_reply_says_so_and_says_nothi
     let mut reading = reading_of(RUSSIAN, 0);
     reading.begin(&mut voice);
     probe.settle();
+    // Preparing again can defer the language check to the worker. Consume its refusal.
+    reading.tick(&mut voice);
     assert_eq!(reading.stage(), &Stage::Over(End::Failed(Why::Voice(NoVoice::Language("ru".into())))));
     assert!(fake.said().is_empty());
 }

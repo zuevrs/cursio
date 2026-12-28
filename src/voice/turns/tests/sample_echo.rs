@@ -194,8 +194,8 @@ fn the_sentence_said_by_the_person_when_the_voice_was_not_tried_is_theirs() {
 
 #[test]
 fn a_sentence_that_the_voice_could_not_say_is_not_waited_for_to_come_back() {
-    // The ones that a reply's comparison cannot tell (fewer than six words) are the ones that this is about.
-    for (language, sentence) in shipped().into_iter().filter(|(_, sentence)| words_of(sentence).len() < 6) {
+    // A refused sample cannot echo, regardless of how many Unicode words it contains.
+    for (language, sentence) in shipped() {
         let mut rig = Rig::new(Agent::Claude, hands_free_config());
         assert!(rig.turns.listen(rig.at(0)).is_none());
         rig.voice.borrow_mut().refuse = Some(NoVoice::Unavailable);
