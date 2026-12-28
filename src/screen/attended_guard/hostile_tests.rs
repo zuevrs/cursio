@@ -175,6 +175,7 @@ fn what_got_through_is_what_the_boundary_says(request: &Value, permit: &Permit) 
                 assert!(plain_key(key), "{key:?} in {request}");
             }
         }
+        Some(Action::Wait { ms }) => assert!((50..=3000).contains(ms), "{request}"),
         Some(Action::Press | Action::Click) | None => {}
     }
 }
