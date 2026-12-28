@@ -9,6 +9,8 @@
 //! Nothing is fetched here and nothing is decided that the table of results (`catalogue`) and the pins (`pins`) do not say, so a computer that nothing was shown to work on has no way to listen
 //! with it, and says so.
 
+pub mod prewarm;
+
 use super::audio::Cut;
 use super::catalogue::{Held, Platform, System};
 use super::ear::{Fault, Listen, LocalEar};
@@ -101,21 +103,25 @@ use std::time::{Duration, Instant};
 struct Cache {
     host: Option<Arc<Host>>,
     timeout: Option<Duration>,
-    idle: Option<Instant>,
+    runtime: prewarm::RuntimeState,
     watching: bool,
 }
 
 impl Cache {
     fn expire(&mut self, now: Instant) -> bool {
         let Some(timeout) = self.timeout else { return false };
-        if self.host.as_ref().is_none_or(|h| Arc::strong_count(h) != 1 || h.busy()) {
-            self.idle = None;
-            return false
-        }
-        if now.duration_since(*self.idle.get_or_insert(now)) < timeout { return false }
+        let Some(host) = &self.host else { return false };
+        if host.backend() == super::engine::Backend::Cpu { self.runtime.record_gpu_failure(); }
+        let active = Arc::strong_count(host) != 1 || host.busy();
+        self.runtime.observe_host(active, now);
+        if !self.runtime.check_idle(now, timeout) { return false }
         self.host = None;
-        self.idle = None;
         true
+    }
+
+    fn invalidate(&mut self) {
+        self.host = None;
+        self.runtime.invalidate();
     }
 
     fn watch(&mut self) {
@@ -123,7 +129,7 @@ impl Cache {
         self.watching = std::thread::Builder::new().name("speech-idle".into()).spawn(|| loop {
             std::thread::sleep(Duration::from_millis(250));
             let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
-            if cache.timeout.is_none() || cache.expire(Instant::now()) {
+            if cache.timeout.is_none() || cache.host.is_none() || cache.expire(Instant::now()) {
                 cache.watching = false;
                 break
             }
@@ -131,7 +137,7 @@ impl Cache {
     }
 
     fn acquire(&mut self) -> Option<Arc<Host>> {
-        self.idle = None;
+        self.runtime.set_active(self.host.is_some(), Instant::now());
         self.host.clone()
     }
 }
@@ -149,19 +155,54 @@ pub fn prewarm(seconds: Option<u32>) {
     set_idle(seconds);
     if seconds == Some(0) || cfg!(feature = "offscreen") || !pins::staged(Platform::this(), pins::this_system()) { return }
     let _ = std::thread::Builder::new().name("speech-prewarm".into()).spawn(|| {
-        if let Ok(host) = app_host() && host.check_model().is_ok() { let _ = host.check_program(); }
+        let host = {
+            let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+            let Ok(host) = get_host(&mut cache) else { return };
+            if !cache.runtime.begin_prewarm() { return }
+            host
+        };
+        let ready = host.check_model().is_ok() && host.check_program().is_ok();
+        let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+        if !cache.host.as_ref().is_some_and(|h| Arc::ptr_eq(h, &host)) { return }
+        if ready {
+            cache.runtime.mark_warm(Instant::now());
+        } else {
+            cache.invalidate();
+        }
     });
+}
+
+/// Read without acquiring the host or extending its idle lifetime.
+pub fn health_snapshot() -> super::bundle_health::BackendHealth {
+    let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+    if cache.host.as_ref().is_some_and(|host| host.backend() == super::engine::Backend::Cpu) {
+        cache.runtime.record_gpu_failure();
+    }
+    cache.runtime.snapshot()
+}
+
+/// Forget a removed device or model. Existing captures retain their own references.
+pub fn invalidate() {
+    HOST.lock().unwrap_or_else(PoisonError::into_inner).invalidate();
 }
 
 pub fn app_host() -> Result<Arc<Host>, String> {
     let mut held = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+    let host = get_host(&mut held)?;
+    held.runtime.observe_host(true, Instant::now());
+    Ok(host)
+}
+
+fn get_host(held: &mut Cache) -> Result<Arc<Host>, String> {
     if let Some(host) = held.acquire() { return Ok(host) }
     let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
     let data = crate::config::data_dir();
-    let setup = exe_dir
+    let mut setup = exe_dir
         .and_then(|dir| Setup::staged(Platform::this(), &dir, Store::new(data.join("speech")), data.join("speech_work")))
         .ok_or_else(|| says::need(&Need::NotOffered(Held::NotStaged), "").line)?;
+    setup.backend = held.runtime.backend();
     let host = Arc::new(Host::new(setup));
+    held.runtime.set_active(true, Instant::now());
     held.host = Some(Arc::clone(&host));
     held.watch();
     Ok(host)
@@ -194,8 +235,9 @@ pub fn open(host: Arc<Host>, language: &str, sink: Sink, open_mic: impl FnOnce(S
     let mic = open_mic(stream.clone())?;
     let spoken = language.to_string();
     let listen = Listen { language: language.to_string(), cut: Cut::default(), say: Box::new(move |fault| told(fault, &spoken)) };
+    let owner = Arc::downgrade(&host);
     match LocalEar::start(host, Box::new(reader), listen, sink) {
-        Ok(ear) => Ok(Box::new(Live { ear, mic, stream })),
+        Ok(ear) => Ok(Box::new(Live { ear, mic, stream, owner })),
         Err(fault) => {
             mic.close();
             stream.close();
@@ -206,6 +248,7 @@ pub fn open(host: Arc<Host>, language: &str, sink: Sink, open_mic: impl FnOnce(S
 
 /// A talk that is going on: the microphone, the stream that carries its sound, and the ear that reads it.
 struct Live {
+    owner: std::sync::Weak<Host>,
     ear: LocalEar,
     mic: Box<dyn Mic>,
     stream: Stream,
@@ -222,6 +265,13 @@ impl Live {
 impl Ear for Live {
     fn lost(&self) -> Option<String> {
         let why = self.mic.lost()?;
+        // A delayed device loss must not invalidate a newer capture's host.
+        {
+            let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+            if cache.host.as_ref().is_some_and(|host| std::ptr::eq(Arc::as_ptr(host), self.owner.as_ptr())) {
+                cache.invalidate();
+            }
+        }
         self.stream.lose(&why);
         self.mic.close();
         Some(why)

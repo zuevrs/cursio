@@ -28,6 +28,7 @@
 #![cfg_attr(not(test), expect(dead_code, reason = "the engine is taken in by the port of Windows when its capture and its proof are in; until then the settings and the tests read most of this"))]
 
 pub mod audio;
+pub mod bundle_health;
 pub mod cancel;
 pub mod catalogue;
 pub mod disk;

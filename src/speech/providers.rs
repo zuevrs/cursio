@@ -8,6 +8,8 @@ mod cloud;
 mod capture;
 pub(crate) mod packs;
 #[cfg(test)]
+mod piper_verify_tests;
+#[cfg(test)]
 mod tests;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
