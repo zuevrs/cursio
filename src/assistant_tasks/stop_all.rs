@@ -1,0 +1,161 @@
+//! A confirmation covers exactly the live work shown to the person. Claim
+//! task stops together before sending anything through the Thread bridge.
+
+use super::Fault;
+use super::book::Book;
+use super::dispatch::Dispatcher;
+use super::follow::StopClaim;
+use super::id::OperationId;
+use super::phase::{Phase, Reason};
+use super::ports::{Failed, StopRequest};
+use std::collections::BTreeSet;
+
+/// Stable, generation-specific keys. Completed history and evidence are
+/// deliberately outside the cancellation interface.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PendingWork {
+    pub turns: BTreeSet<String>,
+    pub carries: BTreeSet<String>,
+    pub recaps: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StopAllPlan {
+    revision: u64,
+    host: String,
+    tasks: BTreeSet<OperationId>,
+    pending: PendingWork,
+}
+
+#[derive(Debug)]
+pub struct StopResult {
+    pub id: OperationId,
+    pub reply: Result<(), Failed>,
+    pub recorded: Result<(), Fault>,
+}
+
+impl StopAllPlan {
+    /// Each dispatcher owns one Computer. A previous unproven stop may be
+    /// retried. A stop already on its way keeps its original receipt.
+    pub fn gather(book: &Book, host: &str, pending: &PendingWork) -> Self {
+        let tasks = book.all().iter().filter(|task| {
+            task.host == host && task.child.is_some() && (
+                (matches!(task.phase, Phase::Running | Phase::NeedsAnswer) && task.stopping.is_none())
+                || (task.phase == Phase::Uncertain && task.reason == Some(Reason::StopUnproven))
+            )
+        }).map(|task| task.id.clone()).collect();
+        Self { revision: book.revision(), host: host.to_owned(), tasks, pending: pending.clone() }
+    }
+
+    pub fn counts(&self) -> (usize, usize, usize, usize) {
+        (self.pending.turns.len(), self.tasks.len(), self.pending.carries.len(), self.pending.recaps.len())
+    }
+
+    /// Keep exclusive ownership of the live queue through the claim. The
+    /// callback revokes queued work and interrupts independent turns before
+    /// the first task stop. Never hold a file lock across a bridge call.
+    pub fn execute<T>(self, dispatcher: &Dispatcher<'_>, live: &mut PendingWork, cancel: impl FnOnce(PendingWork) -> T)
+        -> Result<(T, Vec<StopResult>), Fault>
+    {
+        let claims = dispatcher.tasks.change(|book, now| {
+            if self != Self::gather(book, dispatcher.starter.computer(), live) {
+                return Err(Fault::StopBusy);
+            }
+            let mut claims = Vec::new();
+            for id in &self.tasks {
+                let StopClaim::Send(claim) = book.claim_stop(id, dispatcher.run, now)? else {
+                    return Err(Fault::StopBusy);
+                };
+                let task = book.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+                let native = task.child.as_ref().ok_or(Fault::StopBusy)?.native.clone();
+                claims.push((id.clone(), claim.key, task.account.clone(), task.executor.agent.clone(), native));
+            }
+            Ok(claims)
+        })?;
+        let cancelled = cancel(std::mem::take(live));
+        let mut results = Vec::new();
+        for (id, key, account, agent, native) in claims {
+            let reply = dispatcher.starter.stop(&StopRequest {
+                id: &id, key: &key, host: &self.host, account: &account, agent: &agent, native: &native,
+            });
+            let recorded = dispatcher.tasks.change(|book, now| book.apply_stop_reply(&id, &key, &reply, now));
+            results.push(StopResult { id, reply, recorded });
+        }
+        Ok((cancelled, results))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::fakes::{Reply, Rig};
+    use super::super::phase::Outcome;
+
+    fn pending() -> PendingWork {
+        PendingWork {
+            turns: BTreeSet::from(["turn".into()]),
+            carries: BTreeSet::from(["carry".into()]),
+            recaps: BTreeSet::from(["recap".into()]),
+        }
+    }
+
+    #[test]
+    fn one_claim_precedes_all_effects_and_completed_work_survives() {
+        let rig = Rig::new("all-claim");
+        let (done, _) = rig.running("done");
+        rig.ended(&done, Outcome::Done);
+        let before = rig.op(&done);
+        let (a, _) = rig.running("a");
+        let (b, _) = rig.running("b");
+        let dispatcher = rig.dispatcher("run-a");
+        let mut live = pending();
+        let plan = StopAllPlan::gather(&dispatcher.tasks.read(), dispatcher.starter.computer(), &live);
+        assert_eq!(plan.counts(), (1, 2, 1, 1));
+        let (removed, results) = plan.execute(&dispatcher, &mut live, |removed| {
+            assert!(rig.agents.stops().is_empty());
+            assert!(rig.op(&a).stopping.is_some() && rig.op(&b).stopping.is_some());
+            removed
+        }).unwrap();
+        assert_eq!(removed, pending());
+        assert_eq!(live, PendingWork::default());
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|result| result.reply.is_ok() && result.recorded.is_ok()));
+        for id in [a, b] {
+            let task = rig.op(&id);
+            assert_eq!((task.phase, task.reason, task.outcome), (Phase::Interrupted, Some(Reason::Stopped), None));
+            assert!(task.child.is_some() && task.report.is_none());
+        }
+        assert_eq!(rig.op(&done), before);
+    }
+
+    #[test]
+    fn stale_confirmation_cannot_cancel_replacement_work() {
+        let rig = Rig::new("all-stale");
+        let (id, _) = rig.running("a");
+        let dispatcher = rig.dispatcher("run-a");
+        let mut live = pending();
+        let plan = StopAllPlan::gather(&dispatcher.tasks.read(), dispatcher.starter.computer(), &live);
+        live.turns.insert("new".into());
+        assert!(matches!(plan.clone().execute(&dispatcher, &mut live, |_| ()), Err(Fault::StopBusy)));
+        live = pending();
+        rig.ended(&id, Outcome::Done);
+        assert!(matches!(plan.execute(&dispatcher, &mut live, |_| ()), Err(Fault::StopBusy)));
+        assert_eq!(live, pending());
+        assert!(rig.agents.stops().is_empty());
+    }
+
+    #[test]
+    fn an_unknown_reply_does_not_skip_the_next_stop() {
+        let rig = Rig::new("all-unknown");
+        rig.running("a");
+        rig.running("b");
+        rig.agents.script_stop([Reply::LostBefore("offline"), Reply::Thread]);
+        let dispatcher = rig.dispatcher("run-a");
+        let mut live = PendingWork::default();
+        let plan = StopAllPlan::gather(&dispatcher.tasks.read(), dispatcher.starter.computer(), &live);
+        let (_, results) = plan.execute(&dispatcher, &mut live, |_| ()).unwrap();
+        assert!(results[0].reply.is_err());
+        assert_eq!(rig.op(&results[0].id).reason, Some(Reason::StopUnproven));
+        assert_eq!(rig.op(&results[1].id).reason, Some(Reason::Stopped));
+    }
+}
