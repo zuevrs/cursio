@@ -1,0 +1,237 @@
+//! One host-owned session per lease. A new lease always needs a new opt-in.
+use super::canvas::{AnnotationScene, AnnotationShape};
+use super::delivery::{SurfaceDriver, VisualExecutor};
+use super::plan::{LiveSurface, SurfaceAnchor, SurfaceError, validate_anchor};
+use super::review::{Token, VisualReview};
+use crate::screen::{attended::Scope, attended_agent::visual::Proposal};
+use SurfaceError::*;
+
+pub(crate) struct VisualSession {
+    scope: Scope,
+    window_id: u32,
+    generation: String,
+    visual_opt_in: bool,
+    anchor: Option<SurfaceAnchor>,
+    review: Option<VisualReview>,
+    scene: AnnotationScene,
+}
+
+impl VisualSession {
+    pub fn new(scope: Scope, window_id: u32, generation: String) -> Self {
+        Self {
+            scope, window_id, generation, visual_opt_in: false, anchor: None,
+            review: None, scene: AnnotationScene::default(),
+        }
+    }
+
+    pub fn is_window(&self) -> bool { self.scope == Scope::Window }
+    pub fn is_opted_in(&self) -> bool { self.visual_opt_in }
+    pub fn anchor(&self) -> Option<&SurfaceAnchor> { self.anchor.as_ref() }
+    pub fn annotations(&self) -> &AnnotationScene { &self.scene }
+
+    pub fn set_opt_in(&mut self, enabled: bool) {
+        self.visual_opt_in = enabled && self.is_window() && self.window_id != 0 && !self.generation.trim().is_empty();
+        if !self.visual_opt_in { self.invalidate_frame(); }
+    }
+
+    pub fn on_pause_or_stop(&mut self) { self.set_opt_in(false); }
+    pub fn on_thread_switch(&mut self) { self.set_opt_in(false); }
+    pub fn on_takeover(&mut self) { self.set_opt_in(false); }
+
+    pub fn invalidate_frame(&mut self) {
+        self.anchor = None;
+        self.review = None;
+        self.scene.clear();
+    }
+
+    /// The host computes the digest from the verified PNG. Failed captures must invalidate the old frame too.
+    pub fn set_verified_anchor(&mut self, anchor: SurfaceAnchor) -> Result<(), SurfaceError> {
+        if !self.is_opted_in() { return Err(OptInRequired); }
+        if self.anchor.as_ref() == Some(&anchor) { return Ok(()); }
+        self.invalidate_frame();
+        anchor.check()?;
+        if anchor.window_id != self.window_id { return Err(WindowMismatch); }
+        if anchor.generation != self.generation { return Err(GenerationMismatch); }
+        self.anchor = Some(anchor);
+        Ok(())
+    }
+
+    pub fn review(&self, now_ms: u64) -> Option<&VisualReview> {
+        self.review.as_ref().filter(|review| !review.is_expired(now_ms))
+    }
+
+    pub(super) fn propose(&mut self, proposal: Proposal, summary: &str, now_ms: u64) -> Result<(), SurfaceError> {
+        if !self.is_opted_in() { return Err(OptInRequired); }
+        if self.review(now_ms).is_some() { return Err(ReviewMismatch); }
+        let review = proposal.prepare(self.anchor.clone().ok_or(FrameStale)?, summary)?;
+        if review.is_expired(now_ms) { return Err(ReviewExpired); }
+        self.review = Some(review);
+        Ok(())
+    }
+
+    pub(super) fn annotate(&mut self, shape: Option<AnnotationShape>) -> Result<(), SurfaceError> {
+        if !self.is_opted_in() { return Err(OptInRequired); }
+        if let Some(shape) = shape {
+            self.scene.append_annotations(self.anchor.as_ref().ok_or(FrameStale)?.bounds, vec![shape])?;
+        } else {
+            self.scene.clear();
+        }
+        Ok(())
+    }
+
+    pub fn approve_pending(&mut self, token: Token, now_ms: u64) -> Result<(), SurfaceError> {
+        let result = self.review.as_mut().ok_or(ReviewClosed)?.approve(token, now_ms);
+        if result == Err(ReviewExpired) { self.review = None; }
+        result
+    }
+
+    pub fn reject_pending(&mut self, token: Token) -> Result<(), SurfaceError> {
+        self.review.as_mut().ok_or(ReviewClosed)?.reject(token)?;
+        self.review = None;
+        Ok(())
+    }
+
+    /// Consume even on a failed preflight. Delivery can change the window before returning an error.
+    pub fn dispatch_approved<D: SurfaceDriver>(&mut self, executor: &mut VisualExecutor<D>, live: &LiveSurface,
+                                               now_ms: u64) -> Result<(), SurfaceError> {
+        if live.takeover {
+            self.on_takeover();
+            return Err(TakeoverDetected);
+        }
+        if !self.is_opted_in() { return Err(OptInRequired); }
+        let review = self.review.as_ref().ok_or(ReviewClosed)?;
+        if review.pending(now_ms) { return Err(ApprovalRequired); }
+        let mut review = self.review.take().ok_or(ReviewClosed)?;
+        if review.is_expired(now_ms) { return Err(ReviewExpired); }
+        let anchor = self.anchor.take().ok_or(FrameStale)?;
+        self.scene.clear();
+        validate_anchor(&anchor, live)?;
+        let token = review.token();
+        let action = review.action();
+        let result = executor.execute(&mut review, token, &anchor, action);
+        if matches!(result, Err(TakeoverDetected | TakeoverAfterDispatch)) { self.on_takeover(); }
+        result
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use super::super::plan::{NormPoint, Point, SurfaceRect};
+    use super::super::review::now_ms;
+    use super::super::mcp_route::route_visual_call;
+    use serde_json::json;
+
+    pub(in crate::screen::attended_visual) fn anchor() -> SurfaceAnchor {
+        SurfaceAnchor {
+            window_id: 7, generation: "one".into(), frame_sha256: "ab".repeat(32), display_id: 3, scale_factor: 2.0,
+            bounds: SurfaceRect { x: -300.0, y: 20.0, width: 200.0, height: 100.0 },
+        }
+    }
+
+    pub(in crate::screen::attended_visual) fn ready() -> VisualSession {
+        let mut session = VisualSession::new(Scope::Window, 7, "one".into());
+        session.set_opt_in(true);
+        session.set_verified_anchor(anchor()).unwrap();
+        session
+    }
+
+    fn live() -> LiveSurface {
+        LiveSurface {
+            current: Some(anchor()), is_cursio_window: false, secure_input: false, has_password_field: false,
+            visual_opt_in: true, foreground: true, takeover: false, calm_ms: 300,
+        }
+    }
+
+    struct Driver<'a>(&'a mut usize, bool);
+
+    impl SurfaceDriver for Driver<'_> {
+        fn observe(&mut self) -> Result<LiveSurface, SurfaceError> {
+            Ok(LiveSurface { secure_input: self.1, ..live() })
+        }
+        fn takeover(&mut self) -> bool { false }
+        fn click(&mut self, at: Point) -> Result<(), SurfaceError> {
+            assert_eq!(at, (-200.0, 70.0));
+            *self.0 += 1;
+            Ok(())
+        }
+        fn double_click(&mut self, _: Point) -> Result<(), SurfaceError> { unreachable!() }
+        fn drag(&mut self, _: Point, _: Point) -> Result<(), SurfaceError> { unreachable!() }
+        fn scroll(&mut self, _: Point, _: i32) -> Result<(), SurfaceError> { unreachable!() }
+    }
+
+    fn request(session: &mut VisualSession) -> Token {
+        let input = json!({"op":"propose","frame_sha256":anchor().frame_sha256,"action":{"kind":"click","at":{"u":0.5,"v":0.5}}});
+        assert_eq!(route_visual_call(session, &input, now_ms())["pending"], true);
+        session.review(now_ms()).unwrap().token()
+    }
+
+    #[test]
+    fn one_approval_allows_one_attempt_and_both_observations_must_pass() {
+        for (stale, secure, expected) in [(false, false, Ok(())), (true, false, Err(FrameStale)),
+                                          (false, true, Err(PasswordFieldActive))] {
+            let mut session = ready();
+            let token = request(&mut session);
+            let mut clicks = 0;
+            let mut executor = VisualExecutor::new(Driver(&mut clicks, secure));
+            let mut surface = live();
+            if stale { surface.current.as_mut().unwrap().frame_sha256 = "cd".repeat(32); }
+            assert_eq!(session.dispatch_approved(&mut executor, &surface, now_ms()), Err(ApprovalRequired));
+            session.approve_pending(token, now_ms()).unwrap();
+            assert_eq!(session.dispatch_approved(&mut executor, &surface, now_ms()), expected);
+            assert_eq!(session.dispatch_approved(&mut executor, &live(), now_ms()), Err(ReviewClosed));
+            assert_eq!(clicks, usize::from(expected.is_ok()));
+            assert!(session.anchor().is_none());
+        }
+    }
+
+    #[test]
+    fn rejection_expiry_and_replaced_frames_invalidate_tokens() {
+        let mut session = ready();
+        let old = request(&mut session);
+        session.reject_pending(old).unwrap();
+        let token = request(&mut session);
+        assert_eq!(session.approve_pending(old, now_ms()), Err(ReviewMismatch));
+        let deadline = session.review(now_ms()).unwrap().deadline_ms();
+        assert_eq!(session.approve_pending(token, deadline), Err(ReviewExpired));
+        assert!(session.review(deadline).is_none());
+        let token = request(&mut session);
+        session.set_verified_anchor(SurfaceAnchor { frame_sha256: "cd".repeat(32), ..anchor() }).unwrap();
+        assert_eq!(session.approve_pending(token, now_ms()), Err(ReviewClosed));
+        assert_eq!(session.set_verified_anchor(SurfaceAnchor { window_id: 8, ..anchor() }), Err(WindowMismatch));
+        assert!(session.anchor().is_none());
+        assert_eq!(session.set_verified_anchor(SurfaceAnchor { generation: "two".into(), ..anchor() }), Err(GenerationMismatch));
+    }
+
+    #[test]
+    fn approval_expires_before_dispatch_and_cannot_be_replayed() {
+        let mut session = ready();
+        let token = request(&mut session);
+        let deadline = session.review(now_ms()).unwrap().deadline_ms();
+        session.approve_pending(token, deadline - 1).unwrap();
+        let mut clicks = 0;
+        let mut executor = VisualExecutor::new(Driver(&mut clicks, false));
+        assert_eq!(session.dispatch_approved(&mut executor, &live(), deadline), Err(ReviewExpired));
+        assert_eq!(session.dispatch_approved(&mut executor, &live(), deadline), Err(ReviewClosed));
+        assert_eq!(clicks, 0);
+    }
+
+    #[test]
+    fn interruptions_clear_even_approved_work_and_require_fresh_consent() {
+        let stops: [fn(&mut VisualSession); 4] = [
+            VisualSession::on_takeover, VisualSession::on_pause_or_stop, VisualSession::on_thread_switch,
+            |session| session.set_opt_in(false),
+        ];
+        for stop in stops {
+            let mut session = ready();
+            let token = request(&mut session);
+            session.approve_pending(token, now_ms()).unwrap();
+            session.annotate(Some(AnnotationShape::Label { at: NormPoint { u: 0.1, v: 0.2 }, text: "A".into() })).unwrap();
+            stop(&mut session);
+            assert!(!session.is_opted_in());
+            assert!(session.annotations().shapes().is_empty());
+            assert!(session.anchor().is_none());
+            assert_eq!(session.approve_pending(token, now_ms()), Err(ReviewClosed));
+        }
+    }
+}
