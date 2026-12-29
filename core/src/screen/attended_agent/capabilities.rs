@@ -52,23 +52,40 @@ pub struct Capabilities {
 #[path = "grounding.rs"]
 mod grounding;
 
+impl super::Thread {
+    fn ocr_nodes(&self, request: &super::Request, id: &str, ticket: u64) -> Option<&[super::Node]> {
+        if self.ticket != ticket || !self.caps.ocr { return None }
+        let frames = self.frames_for(request).ok()?;
+        let frame = frames.of(id, request.window.as_deref(), request.generation.as_deref()).ok()?;
+        if frame.scope != super::Scope::Window || frame.superseded || !grounding::needs_ocr(&frame.nodes) { return None }
+        Some(&frame.nodes)
+    }
+}
+
 impl super::Attended {
-    /// Called only on a checked picture. Release the thread lock before Vision
-    /// runs. The caller rechecks the recipient and mask before handing it over.
+    /// Called only on a checked picture. The caller also checks the recipient
+    /// and mask at handover, but older frames can still have the same mask.
     pub(super) fn enrich_ocr(&self, request: &super::Request, id: &str, ticket: u64, image: &Value, out: &mut Value) {
         if image["mime"] != "image/png" { return; }
+        let Some(data) = image["data"].as_str() else { return };
+        self.with_ocr(request, id, ticket, out, || crate::screen::attended_host::station::Station::ocr_hits(data));
+    }
+
+    fn with_ocr(&self, request: &super::Request, id: &str, ticket: u64, out: &mut Value, read: impl FnOnce() -> Option<Value>) {
         let nodes = {
             let threads = self.threads();
-            let Some(held) = threads.get(&request.thread).filter(|t| t.ticket == ticket && t.caps.ocr) else { return };
-            let Ok(frames) = held.frames_for(request) else { return };
-            let Ok(frame) = frames.of(id, request.window.as_deref(), request.generation.as_deref()) else { return };
-            if frame.scope != super::Scope::Window || frame.superseded || !grounding::needs_ocr(&frame.nodes) { return; }
-            frame.nodes.clone()
+            let Some(nodes) = threads.get(&request.thread).and_then(|held| held.ocr_nodes(request, id, ticket)) else { return };
+            nodes.to_vec()
         };
-        let Some(data) = image["data"].as_str() else { return };
-        if let Some(hits) = crate::screen::attended_host::station::Station::ocr_hits(data) {
-            let lines: Vec<_> = hits.as_array().into_iter().flatten().filter_map(grounding::line).collect();
-            out["evidence"]["grounding"] = json!(grounding::merge(&nodes, &lines));
+        // A preview can supersede this frame while the native recognizer runs.
+        // Leave the lock free throughout recognition and secret filtering.
+        let Some(hits) = read() else { return };
+        let lines: Vec<_> = hits.as_array().into_iter().flatten().filter_map(grounding::line).collect();
+        let targets = json!(grounding::merge(&nodes, &lines));
+        let threads = self.threads();
+        let current = threads.get(&request.thread).and_then(|held| held.ocr_nodes(request, id, ticket));
+        if current == Some(nodes.as_slice()) {
+            out["evidence"]["grounding"] = targets;
             out["evidence"]["ocr_hits"] = hits;
         }
     }
@@ -129,7 +146,7 @@ pub fn discover(id: VendorId, initialize: &Value) -> Result<Capabilities, String
     Ok(Capabilities {
         agent: spec.key,
         images,
-        ocr: cfg!(target_os = "macos"),
+        ocr: crate::screen::ocr::available(),
         http: door("http"),
         sse: door("sse"),
         steering: initialize.pointer("/_meta/steering/supported").and_then(Value::as_bool).unwrap_or(false),
@@ -147,4 +164,43 @@ fn all_cards_can_discover_their_own_capabilities_before_sharing() {
     for id in VendorId::ALL {
         assert_eq!(discover(id, &json!({})).unwrap().agent, id.spec().key);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn ocr_never_publishes_a_password_or_a_replaced_frame() {
+    use super::{Attended, Origin, Scope, request, scoped};
+    let host = Attended::new();
+    host.bind("t", "codex", &json!({}), Origin::Person).unwrap();
+    let request = request::read(&json!({
+        "v":1, "op":"preview", "thread":"t", "lease":"l", "window":"w", "generation":"g", "frame":"f", "image":{}
+    })).unwrap();
+    let remember = |id: &str, role: &str| {
+        let raw = json!({"frame":id,"window":"w","generation":"g","root":{"id":"a","role":role}});
+        let (frame, _) = scoped::scope(&raw, Some("w"), "g", Scope::Window).unwrap();
+        let mut threads = host.threads();
+        let held = threads.get_mut("t").unwrap();
+        held.caps.ocr = true;
+        held.frames.remember(frame);
+        held.ticket
+    };
+    let mut out = json!({"evidence":{}});
+    let hits = || Some(json!([{"text":"Open","x":0.1,"y":0.2,"width":0.3,"height":0.4,"confidence":0.0}]));
+    for role in ["PasswordBox", "AXSecureTextField"] {
+        let ticket = remember("f", role);
+        host.with_ocr(&request, "f", ticket, &mut out, || panic!("protected frame reached OCR"));
+    }
+    let ticket = remember("f", "Canvas");
+    host.with_ocr(&request, "f", ticket, &mut out, || {
+        remember("next", "Canvas");
+        hits()
+    });
+    host.with_ocr(&request, "f", ticket, &mut out, || panic!("superseded frame reached OCR"));
+    assert_eq!(out["evidence"], json!({}));
+    remember("f", "Canvas");
+    host.with_ocr(&request, "f", ticket, &mut out, || None);
+    assert_eq!(out["evidence"], json!({}));
+    host.with_ocr(&request, "f", ticket, &mut out, hits);
+    assert_eq!(out["evidence"]["ocr_hits"], hits().unwrap());
+    assert_eq!(out["evidence"]["grounding"][0]["text"], "Open");
 }
