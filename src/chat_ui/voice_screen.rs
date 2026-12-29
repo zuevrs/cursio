@@ -1,14 +1,6 @@
-//! The Voice screen of a Thread: while a Thread's share of a window goes on, a line at its head says who it is with, which window is lent and how far the agent reaches in it, and the person can
-//! pause, stop, change the window or give and take back the right to work from it, with or without a conversation begun: the line is there from the moment the share begins. While a spoken
-//! conversation is tied to the Thread as well, the Thread shows what the agent was handed of that window in place of the list of messages (the words of the conversation are the strip's, at the
-//! foot): the middle is the picture that the agent last saw, the ring over the element that it pointed at or worked, and what the platform confirmed it did.
-//!
-//! What is shown is read from `screen::attended_ui::voice` and nothing else is held here but the image made of the picture. Every press is a command of the share (`Command`) that the person makes
-//! with their own hand: the screen never gives the agent anything, and it says what is so only when the controller has said it (`Event::Reach`). It stands only where a share goes on: before the yes the
-//! card of the share (`screen_card`) asks, and after the end the Thread is what it was.
-//!
-//! Where the person is asked about a step, the question stands under the picture and not at the foot, where the strip of the conversation is the only card. Without a conversation there is no
-//! middle, and the card of the share asks at the foot as it always did.
+//! The live voice stage and the dock above the Thread. A shared window keeps
+//! its own permission controls and takes priority while a decision is pending.
+//! Only the controller may change access or confirm that an action succeeded.
 
 mod call_stage;
 mod recovery;
@@ -197,7 +189,7 @@ impl ChatView {
         if voice.asking.is_some() {
             return true;
         }
-        let reading = self.call_transcript_open() || self.find.is_open() || self.link_ask.is_some()
+        let reading = self.call_transcript_open() || self.find.is_open() || self.link_ask.is_some() || self.call_work(cx).is_some()
             || self.terminal.read(cx).chat().is_none_or(|log| log.asked().is_some());
         match self.call.as_ref().map(|model| &model.what) {
             Some(What::Call { snapshot }) => call_stage::takes_middle(
@@ -209,15 +201,21 @@ impl ChatView {
 
     /// The head of the screen and, where a conversation is tied to the Thread, its middle: none where the screen is not up (and then what it held is let go of).
     pub(super) fn voice_screen(&mut self, margin: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<(AnyElement, Option<AnyElement>)> {
+        let dock = self.call_dock(margin, cx);
         let owner = self.share_owner(cx);
         let Some(voice) = self.voice_state(cx) else {
             if !share::with(|ui| ui.live().is_some()) {
                 forget_named("voice-");
             }
-            return None;
+            return dock.map(|head| (head, None));
         };
         forget_named("voice-");
-        let head = self.voice_head(margin, &voice, cx);
+        let share_head = self.voice_head(margin, &voice, cx);
+        let head = match dock {
+            Some(dock) => div().flex_none().w_full().flex().flex_col().child(share_head).child(dock)
+                .children(self.screen_hud_card(cx).map(|card| card.element())).into_any_element(),
+            None => share_head,
+        };
         if !self.show_call_picture(&voice, cx) {
             // The Thread is visible: the person has the head to pause, stop or change the window from, and the Thread keeps its list. No picture is held for it.
             return Some((head, None));

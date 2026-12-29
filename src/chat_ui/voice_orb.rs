@@ -4,6 +4,7 @@ use super::*;
 use crate::call_panel::{Model, What};
 use crate::controls;
 use crate::voice::turns::{Mode, Phase};
+use gpui_kit::{Animation, AnimationExt as _, linear_color_stop, linear_gradient};
 
 const WIDTH: f32 = 220.0;
 const HEIGHT: f32 = controls::ICON_BUTTON + 2.0 * controls::SM;
@@ -21,7 +22,7 @@ struct Face {
     status: &'static str,
     elapsed: u64,
     muted: Option<bool>,
-    levels: Vec<f32>,
+    signal: Signal,
 }
 
 fn visible(active: bool, foreground: bool, in_thread: bool) -> bool {
@@ -32,37 +33,161 @@ fn microphone(muted: Option<bool>) -> Option<Action> {
     muted.map(|on| Action::Mute(!on))
 }
 
+/// The stage, dock and floating controls all consume the same signal. Only
+/// microphone samples drive the listening ring, even during barge-in.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Signal {
+    Idle,
+    Listening(f32),
+    Thinking,
+    Speaking,
+    Muted,
+    Error,
+}
+
+fn rms(levels: &[f32]) -> f32 {
+    let mut energy = 0.0;
+    let mut weight = 0.0;
+    for (index, sample) in levels.iter().rev().take(6).enumerate() {
+        let w = (6 - index) as f32;
+        let level = if sample.is_finite() { sample.clamp(0.0, 1.0) } else { 0.0 };
+        energy += w * level * level;
+        weight += w;
+    }
+    (energy / weight.max(1.0_f32)).sqrt()
+}
+
+impl Signal {
+    pub(super) fn of(model: &Model) -> Self {
+        match &model.what {
+            What::Intro { lack, .. } => if lack.is_some() { Self::Error } else { Self::Idle },
+            What::Call { snapshot: s } => match s.phase {
+                Phase::Paused(_) => Self::Error,
+                _ if s.muted => Self::Muted,
+                Phase::Idle if s.mode == Mode::HandsFree && !s.armed && !s.listening => Self::Muted,
+                Phase::Speaking => Self::Speaking,
+                Phase::Finalizing | Phase::Pending | Phase::Sending | Phase::Waiting => Self::Thinking,
+                _ if s.listening => Self::Listening(rms(&s.levels)),
+                _ => Self::Idle,
+            },
+            #[cfg(target_os = "macos")]
+            What::Direct { stage, mic, .. } => {
+                use crate::codex_bridge::subscription::Stage;
+                match stage {
+                    Stage::Offer | Stage::Connecting | Stage::Ended => Self::Idle,
+                    Stage::Listening if mic.applied || mic.requested => Self::Muted,
+                    Stage::Listening => Self::Listening(rms(&mic.levels())),
+                    _ => Self::Error,
+                }
+            }
+        }
+    }
+
+    pub(super) fn status(self, model: &Model) -> &'static str {
+        #[cfg(target_os = "macos")]
+        if let What::Direct { stage: crate::codex_bridge::subscription::Stage::Listening, mic, .. } = &model.what
+            && mic.applied != mic.requested {
+            return tr!("Updating microphone…");
+        }
+        match self {
+            Self::Idle => match &model.what {
+                What::Call { snapshot } if snapshot.phase == Phase::Listening => tr!("Not listening"),
+                What::Call { snapshot } => crate::call_panel::stage_word(snapshot),
+                _ => tr!("Connecting"),
+            },
+            Self::Listening(_) => tr!("Listening"),
+            Self::Thinking => tr!("Thinking"),
+            Self::Speaking => tr!("Speaking"),
+            Self::Muted => tr!("Mic muted"),
+            Self::Error => tr!("Voice unavailable"),
+        }
+    }
+
+    fn period(self) -> Option<u64> {
+        match self {
+            Self::Idle => Some(3800),
+            Self::Thinking => Some(2600),
+            // The speaker port only reports start and finish, never PCM levels.
+            Self::Speaking => Some(840),
+            Self::Listening(_) | Self::Muted | Self::Error => None,
+        }
+    }
+
+    fn paint(self, root: Div, theme: Theme, size: f32, phase: f32) -> Div {
+        let circle = |fraction: f32| {
+            let inset = px(size * (1.0 - fraction) * 0.5);
+            div().absolute().left(inset).top(inset).size(px(size * fraction)).rounded_full()
+        };
+        if matches!(self, Self::Muted | Self::Error) {
+            let dim = if self == Self::Muted { 0.26 } else { 0.48 };
+            return root.child(circle(0.80).bg(theme.text_faint.opacity(dim)));
+        }
+        let angle = std::f32::consts::TAU * phase;
+        let breath = 0.5 - 0.5 * angle.cos();
+        let ink = if self == Self::Speaking { theme.waiting } else { theme.accent };
+        let energy = match self {
+            Self::Listening(level) => level,
+            Self::Speaking => breath * 0.72 + (0.5 - 0.5 * (angle * 3.0).cos()) * 0.28,
+            _ => breath * 0.52,
+        };
+        let rim = 0.83 + energy * 0.17;
+        let core = if self == Self::Speaking { 0.69 + energy * 0.10 } else { 0.72 };
+        let light = mix(ink, theme.on_fill, 0.38);
+        let turn = if self == Self::Thinking { phase * 360.0 } else { 0.0 };
+        let fill = linear_gradient(150.0 + turn, linear_color_stop(light, 0.0), linear_color_stop(ink, 0.86));
+        let mut orb = root
+            .child(circle(1.0).bg(ink.opacity(0.045 + 0.08 * energy)))
+            .child(circle(rim).border_1().border_color(ink.opacity(0.45 + energy * 0.48)).bg(ink.opacity(0.12)))
+            .child(circle(core).bg(fill));
+        if self == Self::Thinking {
+            let radius = rim * 0.5 * size;
+            let dot = (size * 0.055).max(2.0);
+            let center = (size - dot) * 0.5;
+            orb = orb.child(div().absolute().size(px(dot)).rounded_full().bg(ink)
+                .left(px(center + radius * angle.sin())).top(px(center - radius * angle.cos())));
+        }
+        orb
+    }
+
+    pub(super) fn orb(self, size: f32, theme: Theme) -> AnyElement {
+        let root = div().relative().flex_none().size(px(size));
+        let Some(ms) = self.period().filter(|_| widgets::moves()) else {
+            return self.paint(root, theme, size, 0.0).into_any_element();
+        };
+        if widgets::step_mode() {
+            let phase = (widgets::clock_elapsed().as_millis() % ms as u128) as f32 / ms as f32;
+            return self.paint(root, theme, size, phase).into_any_element();
+        }
+        let fps = widgets::Motion::paced(widgets::Motion::PULSE_FPS);
+        let cycle = Animation::new(Duration::from_millis(ms)).repeat().with_max_fps(fps);
+        root.with_animation(("voice-breath", ms), cycle, move |root, t| self.paint(root, theme, size, t)).into_any_element()
+    }
+}
+
+pub(super) fn timer(seconds: u64) -> String {
+    format!("{:02}:{:02}", seconds / 60, seconds % 60)
+}
+
 fn face(model: &Model, theme: Theme) -> Option<Face> {
-    let (status, muted, levels) = match &model.what {
+    let muted = match &model.what {
         What::Intro { .. } => return None,
         What::Call { snapshot: s } => {
             if matches!(s.phase, Phase::Ended(_) | Phase::Paused(_)) { return None }
             let off = s.muted || (!s.listening && !s.armed);
-            let status = match s.phase {
-                _ if s.muted => tr!("Muted"),
-                Phase::Speaking => tr!("Speaking"),
-                _ if s.listening => tr!("Listening"),
-                Phase::Idle | Phase::Editing => tr!("Muted"),
-                _ => tr!("Working"),
-            };
-            let toggle = (s.mode == Mode::HandsFree && s.phase != Phase::Editing || s.listening).then_some(off);
-            (status, toggle, if s.listening && !off { s.levels.clone() } else { Vec::new() })
+            (s.mode == Mode::HandsFree && s.phase != Phase::Editing || s.listening).then_some(off)
         }
         #[cfg(target_os = "macos")]
         What::Direct { stage, mic, .. } => {
             use crate::codex_bridge::subscription::Stage;
             match stage {
-                Stage::Connecting => (tr!("Working"), None, Vec::new()),
-                Stage::Listening => {
-                    let off = mic.requested || mic.applied;
-                    (if off { tr!("Muted") } else { tr!("Listening") }, Some(mic.requested),
-                        if off { Vec::new() } else { mic.levels() })
-                }
+                Stage::Connecting => None,
+                Stage::Listening => Some(mic.requested),
                 _ => return None,
             }
         }
     };
-    Some(Face { theme, status, muted, levels, elapsed: model.elapsed.map_or(0, |time| time.as_secs()) })
+    let signal = Signal::of(model);
+    Some(Face { theme, status: signal.status(model), muted, signal, elapsed: model.elapsed.map_or(0, |time| time.as_secs()) })
 }
 
 #[derive(Default)]
@@ -126,16 +251,16 @@ pub(crate) fn sync(
 
 impl Render for Pill {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Face { theme, status, elapsed, muted, levels } = &self.face;
+        let Face { theme, status, elapsed, muted, signal } = &self.face;
         let theme = *theme;
         let toggle = microphone(*muted);
         let off = muted.unwrap_or(true);
         let body = div().id("voice-orb-return").flex_1().min_w_0().h_full().flex().items_center()
             .gap(px(controls::SM)).cursor_pointer().tooltip(widgets::tip(tr!("Back to Thread"), None, None, theme))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| (this.press)(Action::Return, cx)))
-            .child(call_strip::meter(levels, 5, !off && !levels.is_empty(), theme))
+            .child(signal.orb(24.0, theme))
             .child(div().flex_1().min_w_0().truncate().child(*status))
-            .child(div().text_color(theme.text_dim).child(format!("{}:{:02}", elapsed / 60, elapsed % 60)));
+            .child(div().text_color(theme.text_dim).child(timer(*elapsed)));
         let mic = controls::icon_button("voice-orb-mic", assets::MIC, theme)
             .on(Tone::Floating).selected(off).disabled(toggle.is_none())
             .tip(if off { tr!("Unmute microphone") } else { tr!("Mute microphone") }, None)
@@ -157,6 +282,16 @@ impl Render for Pill {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_recent_input_drives_the_live_ring() {
+        assert_eq!(rms(&[]), 0.0);
+        assert!(rms(&[0.0, 1.0]) > rms(&[1.0, 0.0]));
+        assert_eq!(rms(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), 0.0);
+        assert!((0.0..=1.0).contains(&rms(&[f32::NAN, -2.0, 3.0])));
+        assert!(Signal::Listening(0.5).period().is_none());
+        assert!(Signal::Muted.period().is_none() && Signal::Error.period().is_none());
+    }
 
     #[test]
     fn only_a_live_call_away_from_its_thread_floats() {

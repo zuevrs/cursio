@@ -123,3 +123,39 @@ fn the_row_that_brings_the_app_in_front_names_the_app_and_a_screen_or_a_window_w
     let nameless = share::Voice { scope: Some(share::Scope::Window { id: 7, app: "  ".to_string(), title: "Shopping list".to_string() }), ..window };
     assert_eq!(front_words(&nameless), None, "an app that has no name is not asked for by a name that is not there");
 }
+
+#[test]
+fn docking_ignores_history_and_releases_work_after_a_new_turn() {
+    let mut rows = vec![Item::Said("```rust\nlet a = 1;\n```".into())];
+    assert_eq!(layout::work(&rows, 0), Some(0));
+    rows.push(Item::Said("Just a reply".into()));
+    assert_eq!(layout::work(&rows, 1), None);
+    rows.push(Item::Checkpoint { turn: 1, scope: String::new(), root: String::new(), files: 1 });
+    assert_eq!(layout::work(&rows, 1), Some(2));
+    rows.push(Item::User { text: "Next".into(), files: Vec::new(), queued: false });
+    assert_eq!(layout::work(&rows, 1), None);
+}
+
+#[test]
+fn a_finished_tool_yields_to_the_call_unless_there_is_a_diff() {
+    let mut tool = Tool {
+        id: "read".into(), title: String::new(), kind: String::new(), state: ToolState::Running,
+        details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None,
+    };
+    assert!(layout::work(&[Item::Tool(tool.clone())], 0).is_some());
+    tool.state = ToolState::Done;
+    assert!(layout::work(&[Item::Tool(tool.clone())], 0).is_none());
+    tool.details.push(Detail::Added("change".into()));
+    assert!(layout::work(&[Item::Tool(tool)], 0).is_some());
+}
+
+#[test]
+fn questions_and_approvals_give_the_stage_back_when_answered() {
+    for what in [AskKind::Permission, AskKind::Question, AskKind::Plan] {
+        let mut ask = Box::new(Ask { id: 1, what, title: String::new(), details: Vec::new(), offers: Vec::new(),
+            shape: Default::default(), answer: None });
+        assert!(layout::work(&[Item::Ask(ask.clone())], 0).is_some());
+        ask.answer = Some(chat::Answer { label: None, ok: true });
+        assert!(layout::work(&[Item::Ask(ask)], 0).is_none());
+    }
+}

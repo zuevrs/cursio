@@ -300,7 +300,7 @@ impl ChatView {
                     press.stop == stop && Some(press.rect) == current.get()
                         && press.rect.contains(&click.down.position) && press.rect.contains(&click.up.position)
                         && press.belongs_to(this, window, cx)
-                        && this.focus.contains_focused(window, cx)
+                        && (stop == "chat-voice-call" || this.focus.contains_focused(window, cx))
                 }),
                 _ => {
                     let original = if stop == "chat-voice-disc" {
@@ -308,40 +308,49 @@ impl ChatView {
                     } else {
                         crate::controls::stop_here(window).as_deref() == Some(stop)
                     };
-                    original && this.focus.contains_focused(window, cx)
+                    original && (stop == "chat-voice-call" || this.focus.contains_focused(window, cx))
                 }
             }
         };
         VoiceGuard { measure, down: Box::new(down), accept: Box::new(accept) }
     }
 
-    /// Calls have their own entry even when keyboard dictation is off. The shell
-    /// validates the binding when it receives the request.
-    pub(super) fn wave_button(&self, theme: Theme, ink: gpui_kit::Hsla, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Mount once per Thread. The header uses the same press guard, focus
+    /// stop and context menu as the original composer entry.
+    pub(crate) fn wave_button(&self, theme: Theme, ink: gpui_kit::Hsla, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let agent = self.voice_menu_agent(cx).filter(|_| wave_offered())?;
         let on = self.call_is_on();
         let guard = self.voice_guard("chat-voice-call", window, cx);
         let words = controls::tooltip(self, talk_words(on, &agent));
         let owner = self.call.as_ref().map(controls::owner);
-        let mut button = round_button("chat-voice-call", assets::AUDIO_LINES, Theme { text_dim: if on { theme.text } else { ink }, ..theme }, slots::HEIGHT)
-            .stop("chat-voice-call")
-            .tooltip(move |window, cx| widgets::tip_of(words.clone(), None, theme)(window, cx))
-            .child(guard.measure)
-            .on_mouse_down(gpui_kit::MouseButton::Left, guard.down)
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                if owner != this.call.as_ref().map(controls::owner) || !(guard.accept)(this, event, window, cx) {
-                    return;
-                }
-                if on {
-                    this.call_pressed(crate::call_panel::CallPanelEvent::End, window, cx);
-                } else {
-                    this.converse_as_chosen(cx);
-                }
-            }));
-        if on {
-            button = button.bg(theme.pill_hover);
+        let click = cx.listener(move |this, event: &ClickEvent, window, cx| {
+            if owner != this.call.as_ref().map(controls::owner) || !(guard.accept)(this, event, window, cx) {
+                return;
+            }
+            if on {
+                this.call_pressed(crate::call_panel::CallPanelEvent::End, window, cx);
+            } else {
+                this.converse_as_chosen(cx);
+            }
+        });
+        let tip = move |window: &mut Window, cx: &mut App| widgets::tip_of(words.clone(), None, theme)(window, cx);
+        let id = "chat-voice-call";
+        if let Some(model) = &self.call {
+            let time = voice_orb::timer(model.elapsed.map_or(0, |elapsed| elapsed.as_secs()));
+            let pill = div().id(id).relative().flex_none().flex().items_center().gap(px(S2))
+                .h(px(slots::HEIGHT)).px(px(S3)).rounded_full().cursor_pointer()
+                .text_size(px(THREAD_META)).text_color(theme.text).bg(theme.chip)
+                .hover(move |style| style.bg(design::hover(&theme, Tone::Raised)))
+                .child(widgets::dot(if model.is_paused() { theme.waiting } else { theme.done }, 6.0))
+                .child(time).child(guard.measure).tooltip(tip);
+            let pill = crate::controls::key_stop(pill, &self.stop_handle(id, cx), id, &theme)
+                .on_mouse_down(MouseButton::Left, guard.down).on_click(click);
+            return Some(self.mic_with_menu(named(pill, || id.to_string()), theme, cx));
         }
-        Some(self.mic_with_menu(named(button, || "chat-voice-call".to_string()), theme, cx))
+        let button = round_button(id, assets::AUDIO_LINES, Theme { text_dim: ink, ..theme }, slots::HEIGHT)
+            .stop(id).tooltip(tip).child(guard.measure)
+            .on_mouse_down(MouseButton::Left, guard.down).on_click(click);
+        Some(self.mic_with_menu(named(button, || id.to_string()), theme, cx))
     }
 
     /// The microphone with the menu of its right button where a conversation can be held with this Thread's agent. The left button is dictation as it always was; the menu has the two ways to begin
