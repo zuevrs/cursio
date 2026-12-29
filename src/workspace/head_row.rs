@@ -88,7 +88,8 @@ pub(super) fn thread_tools(width: f32, call: Option<bool>, share: Option<bool>) 
             }
         }
     }
-    for (index, width) in [(0, 84.0), (1, 100.0)] {
+    let live_width = if room >= 224.0 - THREAD_BUTTON { 224.0 } else { 84.0 };
+    for (index, width) in [(0, live_width), (1, 100.0)] {
         let extra = width - THREAD_BUTTON;
         if states[index] == Some(true) && sizes[index] > 0.0 && room >= extra {
             sizes[index] = width;

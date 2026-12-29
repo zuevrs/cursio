@@ -59,15 +59,15 @@ impl ChatView {
         // A local reply only becomes a caption when voiced. Direct calls
         // deliver both sides as transcript rows without a local snapshot.
         let phrase = if hearing || speaking {
-            now.map(|words| (words, hearing))
+            now.map(|words| (words.to_owned(), hearing))
         } else if snapshot.is_none() {
-            now.map(|words| (words, transcript.is_some_and(|(_, reply)| reply.is_none())))
+            now.map(|words| (words.to_owned(), transcript.is_some_and(|(_, reply)| reply.is_none())))
         } else { None };
         let key = (if snapshot.is_some() { "voice-local-caption" } else { "voice-direct-caption" }, call);
         let state = window.use_keyed_state(key, cx, |_, _| (Whisper::default(), None::<gpui_kit::Task<()>>));
         let enabled = call_gear::captions_enabled(cx) && !model.is_paused();
         state.update(cx, |(line, timer), cx| {
-            let arm = line.follow(phrase, speaking, widgets::now());
+            let arm = line.follow(phrase.as_ref().map(|(words, user)| (words.as_str(), *user)), speaking, widgets::now());
             if !enabled { line.visible = false; }
             if !line.visible || speaking {
                 *timer = None;

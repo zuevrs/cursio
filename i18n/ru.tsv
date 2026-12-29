@@ -13650,10 +13650,6 @@ Bot name	Имя бота
 Delegate work to another agent	Поручить работу другому агенту
 Asks	Запросы
 Permissions	Разрешения
-Requests	Запросы
-Agent defaults…	Настройки агента по умолчанию…
-Share role…	Поделиться ролью…
-Open the bot’s Thread and try again	Откройте Тред бота и повторите попытку
 Share a window with {agent}	Открыть доступ к окну для {agent}
 Share a display with {agent}	Открыть доступ к экрану для {agent}
 {agent} can control this window	{agent} может управлять этим окном

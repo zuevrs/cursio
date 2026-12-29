@@ -498,22 +498,10 @@ impl super::Workspace {
         let theme = self.theme;
         let rooms = self.room_summaries(cx);
         if rooms.is_empty() { return Vec::new() }
-        let Some(root) = self.memory_key_of(self.current_directory(cx).as_deref()) else { return Vec::new() };
-        let project = ProjectId::of("", &root);
         let people = self.assistants_seen().snapshot;
-        let folder = crate::config::data_dir().join("assistant_rooms").join(project.as_str());
-        let mut cache = self.assistants.branches.room_faces.borrow_mut();
-        let mut missing = Vec::new();
-        let mut paths = BTreeSet::new();
-        let rows = rooms.into_iter().map(|(id, title, count, status, selected)| {
+        rooms.into_iter().map(|(id, title, count, status, selected)| {
             let key = format!("side-{}", id.as_str());
-            let file = folder.join(id.as_str()).with_extension("json");
-            paths.insert(file.clone());
-            if cache.get(&file).is_none_or(|(saved, _)| *saved != count) {
-                cache.insert(file.clone(), (count, Vec::new()));
-                missing.push((file.clone(), id.clone(), count));
-            }
-            let faces = room_pair(&cache[&file].1, count, &people, theme);
+            let faces = room_pair(&self.room_faces(&id, cx), count, &people, theme);
             let row = div().id(SharedString::from(key.clone())).flex().w_full().min_w_0().flex_none()
                 .role(gpui_kit::Role::Button)
                 .aria_label(SharedString::from(format!("{} · {title} · {count} · {status}", tr!("Room"))))
@@ -529,31 +517,6 @@ impl super::Workspace {
                 }));
             let handle = self.assistants.stop_of(&key, cx);
             probe::named(controls::key_stop(row, &handle, key.clone(), &theme), || key).into_any_element()
-        }).collect();
-        cache.retain(|file, _| paths.contains(file));
-        // The room index exposes counts only. Keep at most two validated
-        // identities and never parse conversation history on the render path.
-        if !missing.is_empty() {
-            cx.spawn(async move |this, cx| {
-                let found = cx.background_executor().spawn(async move {
-                    missing.into_iter().filter_map(|(file, id, count)| {
-                        let store = crate::assistant_rooms::store::RoomStore::open(file.clone()).ok()?;
-                        let room = store.room();
-                        if room.id != id || room.project_id != project || room.members.len() != count { return None }
-                        Some((file, count, room.members.iter().take(2).cloned().collect::<Vec<_>>()))
-                    }).collect::<Vec<_>>()
-                }).await;
-                this.update(cx, |this, cx| {
-                    let mut cache = this.assistants.branches.room_faces.borrow_mut();
-                    for (file, count, members) in found {
-                        if let Some((saved, faces)) = cache.get_mut(&file) && *saved == count {
-                            *faces = members;
-                            cx.notify();
-                        }
-                    }
-                }).ok();
-            }).detach();
-        }
-        rows
+        }).collect()
     }
 }
