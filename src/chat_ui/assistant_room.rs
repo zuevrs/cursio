@@ -30,3 +30,134 @@ impl RoomViewModel {
         Self { members, can_stop_all: active.is_some() || room.pending() != 0 }
     }
 }
+
+use crate::assistant_rooms::transcript::Sender;
+use crate::assistants::snapshot::Snapshot;
+use crate::assistants::lines::Pulse;
+use crate::design::{MD, SM, XS};
+use crate::field::Field;
+use crate::scale::px;
+use crate::workspace::Workspace;
+use crate::{assets, controls, probe};
+use gpui_kit::{AnyElement, ClickEvent, Context, Entity, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, div};
+
+#[derive(Clone)]
+pub(crate) enum Action {
+    Close, Edit, Save, Archive, Restore, Delete, Send, Toggle(AssistantId), Mention(String),
+}
+
+pub(crate) struct Panel<'a> {
+    pub room: Option<&'a RoomCoordinator>,
+    pub pulses: &'a std::collections::HashMap<AssistantId, Pulse>,
+    pub people: &'a Snapshot,
+    pub choices: &'a [AssistantId],
+    pub editing: Option<&'a [AssistantId]>,
+    pub field: Entity<Field>,
+    pub scroll: &'a ScrollHandle,
+    pub deleting: bool,
+    pub error: Option<&'a str>,
+    pub theme: Theme,
+}
+
+impl Panel<'_> {
+    fn name(&self, id: &AssistantId) -> String {
+        self.people.get(id).map(|one| one.name.clone()).unwrap_or_else(|| id.as_str().to_owned())
+    }
+
+    fn button(&self, key: &str, label: &str, action: Action, selected: bool, ink: Hsla, cx: &Context<Workspace>) -> AnyElement {
+        let key = format!("room-{key}");
+        let button = controls::chip(SharedString::from(key.clone()), label.to_owned(), self.theme)
+            .selected(selected).tint(ink).on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                ws.room_action(action.clone(), window, cx);
+            }));
+        probe::named(button, || key).into_any_element()
+    }
+
+    pub(super) fn content(&self, model: Option<RoomViewModel>, cx: &mut Context<Workspace>) -> AnyElement {
+        let theme = self.theme;
+        let mut header = div().flex().flex_none().items_center().gap(px(XS)).flex_wrap()
+            .child(div().flex_1().min_w_0().truncate().font_weight(crate::theme::medium())
+                .child(self.room.map_or_else(|| tr!("New room").to_owned(), |r| r.room().title.clone())));
+        let mut stream = div().id("room-stream").flex_1().min_h_0().overflow_y_scroll();
+        let mut body = div().flex().flex_col().size_full().p(px(MD)).gap(px(SM))
+            .text_size(px(13.0)).text_color(theme.text).bg(theme.raised);
+        let mut footer = div().flex().flex_none().items_center().gap(px(SM));
+        let mut members = div().flex().flex_wrap().gap(px(XS));
+        let mut submit = None;
+        if let Some(selected) = self.editing {
+            if self.room.is_none() {
+                header = header.child(div().flex_1().min_w_0().child(self.field.clone()));
+            }
+            stream = stream.child(div().text_color(theme.text_dim).child(tr!("Choose at least two assistants in this Project")));
+            for id in self.choices {
+                let picked = selected.contains(id);
+                members = members.child(self.button(id.as_str(), &self.name(id), Action::Toggle(id.clone()),
+                    picked, if picked { theme.accent } else { theme.text_dim }, cx));
+            }
+            stream = stream.child(members);
+            footer = footer.child(self.button("save", if self.room.is_some() { tr!("Save") } else { tr!("Create") },
+                Action::Save, false, theme.accent, cx));
+            if self.room.is_some() {
+                footer = footer.child(self.button("archive", tr!("Archive"), Action::Archive, false, theme.text_dim, cx));
+            } else {
+                submit = Some(Action::Save);
+            }
+        } else if let (Some(room), Some(model)) = (self.room, model) {
+            if room.room().archived {
+                footer = footer.child(self.button("restore", tr!("Restore"), Action::Restore, false, theme.accent, cx))
+                    .child(self.button("delete", if self.deleting { tr!("Delete room permanently") } else { tr!("Delete") },
+                        Action::Delete, self.deleting, theme.warn, cx));
+            } else {
+                if !model.can_stop_all {
+                    header = header.child(self.button("members", tr!("Members"), Action::Edit, false, theme.text_dim, cx));
+                }
+                for badge in model.members {
+                    let name = self.name(&badge.id);
+                    let status = match self.pulses.get(&badge.id) {
+                        Some(Pulse::Waiting) => tr!("Waiting"),
+                        Some(Pulse::Working) => tr!("Working"),
+                        _ if badge.speaking => tr!("Working"),
+                        _ => tr!("Idle"),
+                    };
+                    members = members.child(self.button(badge.id.as_str(), &format!("@{name} · {status}"),
+                        Action::Mention(name), badge.speaking, badge.foreground, cx));
+                }
+                header = header.child(members);
+                let send = controls::icon_button("room-send", assets::SEND, theme).tip_said(tr!("Send"), None)
+                    .disabled(model.can_stop_all).on_click(cx.listener(|ws, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        ws.room_action(Action::Send, window, cx);
+                    }));
+                footer = footer.bg(theme.sunken).p(px(SM)).child(div().flex_1().min_w_0().child(self.field.clone()))
+                    .child(probe::named(send, || "room-send".into()));
+                if !model.can_stop_all { submit = Some(Action::Send); }
+            }
+            stream = stream.track_scroll(self.scroll);
+            for entry in room.history().entries() {
+                let (name, ink) = match &entry.sender {
+                    Sender::User => (tr!("You").to_owned(), theme.text_dim),
+                    Sender::Assistant(id) => (self.name(id), theme.accent),
+                };
+                stream = stream.child(div().py(px(SM))
+                    .child(div().text_color(ink).font_weight(crate::theme::medium()).child(name))
+                    .child(div().w_full().child(entry.text.clone())));
+            }
+        }
+        header = header.child(self.button("close", tr!("Close"), Action::Close, false, theme.text_dim, cx));
+        body = body.child(header).child(stream);
+        if let Some(error) = self.error { body = body.child(div().text_color(theme.warn).child(error.to_owned())); }
+        body.child(footer).on_key_down(cx.listener(move |ws, event: &KeyDownEvent, window, cx| {
+            let action = match event.keystroke.key.as_str() {
+                "escape" => Some(Action::Close),
+                "enter" => submit.clone(),
+                _ => None,
+            };
+            if let Some(action) = action {
+                cx.stop_propagation();
+                ws.room_action(action, window, cx);
+            }
+        })).into_any_element()
+    }
+}

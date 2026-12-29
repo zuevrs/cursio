@@ -82,6 +82,10 @@ impl Workspace {
         let front = self.assistant_in_front(cx);
         let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
         let mut drawn = TOP + HEAD + AFTER;
+        for row in self.room_rows(cx) {
+            drawn += LINE;
+            rows.push(row);
+        }
         let mut reveal: Option<(String, usize)> = None;
         let groups = std::rc::Rc::new(group_menu::snapshot());
         let input: Vec<_> = lines.iter().map(|line| (line.id.as_str(), line.pulse)).collect();
@@ -218,7 +222,13 @@ impl Workspace {
                 cx.stop_propagation();
                 this.open_assistant_sheet_at(None, Some(event.position()), window, cx);
             }));
-        let held = div().flex_none().w(px(MORE * 2.0)).h(px(HEAD)).flex().items_center().justify_end()
+        let room = controls::chip("side-new-room", tr!("Room"), theme).icon(assets::PLUS).on(Tone::Ground)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.open_room(None, window, cx);
+            }));
+        let held = div().flex_none().h(px(HEAD)).flex().items_center().justify_end()
+            .child(probe::named(room, || "side-new-room".into()))
             .child(probe::named(search, || "side-assistants-search".to_string()))
             .child(probe::named(plus, || "side-assistants-new".to_string()));
         div()

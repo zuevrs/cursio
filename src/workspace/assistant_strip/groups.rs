@@ -472,3 +472,24 @@ mod tests {
         assert_eq!(g.group("a"), Some(1));
     }
 }
+
+// Rooms own conversations. Folder disclosure and placement never hide them.
+impl super::Workspace {
+    pub(super) fn room_rows(&self, cx: &mut super::Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        use super::*;
+        let theme = self.theme;
+        self.room_summaries(cx).into_iter().map(|(id, title, count, status, selected)| {
+            let key = format!("side-{}", id.as_str());
+            let chip = controls::chip(SharedString::from(key.clone()), title, theme)
+                .icon(assets::CHAT).on(Tone::Ground).selected(selected).min_w_0().flex_shrink(1.0)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_room(Some(id.clone()), window, cx);
+                }));
+            div().flex().flex_none().h(px(LINE)).items_center().justify_between().px(px(design::SM))
+                .child(probe::named(chip, || key))
+                .child(div().flex_none().text_size(px(WORDS)).text_color(theme.text_dim)
+                    .child(format!("{count} · {status}"))).into_any_element()
+        }).collect()
+    }
+}

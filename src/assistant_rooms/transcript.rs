@@ -1,15 +1,16 @@
 //! Shared history. Each context line is a single JSON record, even for multiline replies.
 
 use crate::assistants::id::AssistantId;
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Sender {
     User,
     Assistant(AssistantId),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct RoomEntry {
     pub sender: Sender,
     pub timestamp: u64,
@@ -17,7 +18,7 @@ pub struct RoomEntry {
     pub turn_id: String,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Transcript {
     entries: VecDeque<RoomEntry>,
 }

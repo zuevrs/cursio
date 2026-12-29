@@ -1638,6 +1638,7 @@ mod assistant_models;
 mod assistant_sheet;
 pub(crate) mod assistant_identity;
 mod assistant_strip;
+mod assistant_room_host;
 mod assistant_offer_card;
 mod assistant_rules;
 mod assistant_access;
@@ -3209,6 +3210,7 @@ pub struct Extras {
 /// The projects the panes are in, and the latest of those that were worked in.
 #[derive(Default)]
 struct Projects {
+    rooms: assistant_room_host::Host,
     recents: Recents,
     /// The agent that a Thread was last started or switched to in each project: a new Thread takes it (`agent_switch.rs`).
     agents: agent_switch::LastAgents,
@@ -4856,6 +4858,7 @@ impl Render for Workspace {
             layer.push(self.render_junction(index, junction, &layout.dividers, cx).into_any_element());
         }
         layer.extend(self.render_panes(&layout.panes, focused, window, cx));
+        layer.extend(self.room_layer(&layout.panes, focused, cx));
         // The line round the pane that has the keyboard, when it is not the pane's own border of the one point it always was (`focus_border`).
         layer.extend(self.render_focus_line(&layout.panes, focused));
         layer.extend(files_over_panes);

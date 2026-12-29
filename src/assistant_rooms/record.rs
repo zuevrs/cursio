@@ -32,6 +32,8 @@ pub struct Room {
     pub members: Vec<AssistantId>,
     pub revision: u64,
     pub archived: bool,
+    #[serde(default)]
+    pub history: super::transcript::Transcript,
 }
 
 impl Room {
@@ -43,11 +45,14 @@ impl Room {
             members,
             revision: 0,
             archived: false,
+            history: Default::default(),
         }
     }
 
     pub(super) fn valid(&self) -> bool {
         RoomId::parse(self.id.as_str()).is_some()
+            && self.history.entries().len() <= 128
+            && self.history.entries().all(|e| e.text.len() <= 16384 && e.turn_id.len() <= 256)
             && !self.title.trim().is_empty()
             && crate::graphemes::head(&self.title, 120) == self.title
             && self.members.iter().collect::<HashSet<_>>().len() == self.members.len()

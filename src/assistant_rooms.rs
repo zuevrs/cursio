@@ -155,4 +155,24 @@ mod tests {
         }
         assert!(history.context(&member(1)).contains("own_history"));
     }
+
+    #[test]
+    fn broadcast_survives_a_skipped_member_and_reopens_once() {
+        let path = crate::testkit::scratch::fresh("room-live").join("room.json");
+        let mut store = RoomStore::create(path.clone(), room()).unwrap();
+        let mut c = RoomCoordinator::new(store.room().clone());
+        let a = c.address(&[member(1), member(2)], "request", "review", 1).unwrap();
+        c.skip(&a);
+        let b = c.next_turn(2).unwrap();
+        assert_eq!(b.speaker, member(2));
+        c.finish(&b, "done", 3).unwrap();
+        assert!(c.next_turn(4).is_none());
+        store.save_history(1, c.history()).unwrap();
+        let reopened = RoomCoordinator::new(RoomStore::open(path.clone()).unwrap().room().clone());
+        assert_eq!(reopened.history(), c.history());
+        assert!(store.delete().is_err());
+        store.archive(2).unwrap();
+        store.delete().unwrap();
+        assert!(!path.exists());
+    }
 }

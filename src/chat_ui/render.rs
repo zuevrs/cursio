@@ -1,5 +1,12 @@
 use super::*;
 
+impl super::assistant_room::Panel<'_> {
+    pub(crate) fn draw(&self, cx: &mut Context<crate::workspace::Workspace>) -> AnyElement {
+        let model = self.room.map(|room| super::assistant_room::RoomViewModel::from_room(room, &self.theme));
+        self.content(model, cx)
+    }
+}
+
 #[path = "empty_assistant.rs"]
 pub(super) mod empty_assistant;
 use crate::whole_letters::WholeLetters as _;

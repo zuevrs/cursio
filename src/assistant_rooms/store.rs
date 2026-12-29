@@ -7,7 +7,8 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::PathBuf;
 
-const LIMIT: u64 = 1024 * 1024;
+// Up to 128 entries of 16 KiB, including JSON escaping.
+const LIMIT: u64 = 13 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -111,6 +112,25 @@ impl RoomStore {
         atomic_file::write(&self.path, &bytes, atomic_file::PRIVATE)?;
         self.current = next;
         Ok(self.room())
+    }
+
+    pub fn save_history(&mut self, revision: u64, history: &super::transcript::Transcript) -> Result<&Room, StoreError> {
+        self.commit(revision, |room| room.history = history.clone())
+    }
+
+    pub fn set_members(&mut self, revision: u64, members: Vec<AssistantId>) -> Result<&Room, StoreError> {
+        if members.len() < 2 { return Err(StoreError::Invalid); }
+        self.commit(revision, |room| room.members = members)
+    }
+
+    pub fn delete(&self) -> Result<(), StoreError> {
+        let lock = File::options().read(true).write(true).open(self.path.with_added_extension("lock"))?;
+        lock.lock()?;
+        if !self.current.archived || self.checked_read()? != self.current {
+            return Err(StoreError::Conflict);
+        }
+        fs::remove_file(&self.path)?;
+        Ok(())
     }
 
     pub fn add_member(&mut self, revision: u64, member: AssistantId) -> Result<&Room, StoreError> {

@@ -39,12 +39,12 @@ pub struct RoomCoordinator {
 impl RoomCoordinator {
     pub fn new(room: Room) -> Self {
         Self {
+            history: room.history.clone(),
             room,
             generation: 0,
             active: None,
             queue: VecDeque::new(),
             admitted: HashSet::new(),
-            history: Transcript::default(),
         }
     }
 
@@ -117,6 +117,31 @@ impl RoomCoordinator {
             sender: Sender::User, timestamp: now, text: text.to_owned(), turn_id: request_id.to_owned(),
         });
         Ok(lease)
+    }
+
+    /// All recipients of a human message are roots. A failed speaker must not
+    /// withdraw the other recipients. Replies never create a second broadcast.
+    pub fn address(&mut self, targets: &[AssistantId], request: &str, text: &str, now: u64)
+        -> Result<TurnReservation, DeliveryError>
+    {
+        let (first, rest) = targets.split_first().ok_or(DeliveryError::Unavailable)?;
+        if targets.iter().any(|id| !self.room.members.contains(id))
+            || targets.iter().collect::<HashSet<_>>().len() != targets.len()
+        {
+            return Err(DeliveryError::Unavailable);
+        }
+        let lease = self.reserve(first.clone(), request, text, now)?;
+        for peer in rest {
+            self.admitted.insert(peer.clone());
+            self.queue.push_back(Pending {
+                speaker: peer.clone(), request_id: request.to_owned(), chain: HandoffChain::start(peer.clone()),
+            });
+        }
+        Ok(lease)
+    }
+
+    pub fn skip(&mut self, lease: &TurnReservation) {
+        if self.active() == Some(lease) { self.active = None; }
     }
 
     fn activate(&mut self, item: Pending, now: u64) -> TurnReservation {
