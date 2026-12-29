@@ -13708,7 +13708,6 @@ Approval pending	Ожидает одобрения
 {n} left	Осталось {n}
 Hand to {name}?	Передать агенту {name}?
 Decline	Отклонить
-{passed}/{total} checks	Проверки {passed}/{total}
 PR open	PR открыт
 Same head	Тот же коммит
 Required checks	Обязательные проверки

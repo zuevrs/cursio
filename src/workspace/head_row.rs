@@ -42,7 +42,7 @@ impl Workspace {
         still_opening: bool,
         no_way_back: bool,
         menu_open: bool,
-        cx: &Context<Self>,
+        cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let keys = Some(crate::keymap::live::shown("switch-form")).filter(|keys| !keys.is_empty());

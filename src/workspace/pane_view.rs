@@ -901,7 +901,7 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
             ChipFit::Icon => 30.0,
             ChipFit::Hidden => 0.0,
         };
-        let form_w = if fit.form == ChipFit::Hidden { 0.0 } else { FORM_BUTTON };
+        let form_w = if fit.form == ChipFit::Hidden { 0.0 } else { head_row::FORM_WIDTH };
         let manager_w = match fit.manager {
             ChipFit::Full | ChipFit::Ellipsis => MANAGER_FULL,
             ChipFit::Icon => MANAGER_ICON,
@@ -1562,6 +1562,9 @@ impl Workspace {
 
     /// The card of a pane as the layer draws it: a pane of the Browser kind is its own card (`browser_view::pane`), and every other is `render_pane`.
     pub(super) fn render_pane_card(&self, id: PaneId, rect: Rect, focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        if focused && let Some(room) = self.room_layer(&[(id, rect)], id, cx) {
+            return room;
+        }
         if self.is_browser_pane(id) {
             return self.render_browser_pane(id, rect, focused, window, cx);
         }
@@ -1849,7 +1852,6 @@ impl Workspace {
         if !asleep || fit.asleep == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-asleep-{id}"));
         }
-        let switch = forms::switch_button(form_shown_is_chat);
         // The word that is not drawn is not where it was: a script that looks for it by its name finds nothing.
         if running.is_none() || fit.running == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-proc-{id}"));
@@ -1861,8 +1863,6 @@ impl Workspace {
         if !has_form_switch || fit.form == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-chat-{id}"));
             probe::forget_exact(&format!("pane-term-{id}"));
-        } else {
-            probe::forget_exact(&format!("{}-{id}", switch.other_probe));
         }
         if fit.manager == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-manager-{id}"));
@@ -1939,22 +1939,8 @@ impl Workspace {
         // A person may hide it (`pane-switch`: the calm set does), and its key, `switch-form`, the palette's line and the line of the `...`
         // menu are the other doors (`build133` t5). While the other form opens it still says the place it goes to, which is the one
         // the pane came from, and a press there goes back (`forms::press_of_switch`); it is dimmed only where it cannot.
-        let switch_keys = Some(crate::keymap::live::shown("switch-form")).filter(|keys| !keys.is_empty());
         let switch_button = (has_form_switch && fit.form != ChipFit::Hidden).then(|| {
-            let flip = cx.listener(move |this, event: &ClickEvent, window, cx| {
-                this.switch_form_with(id, Some(switch.to), event.click_count() > 1, window, cx);
-            });
-            probe::named(
-                controls::icon_button(("pane-form", id), switch.picture, theme)
-                    .chrome()
-                    .shown_with(buttons.clone())
-                    .disabled(no_way_back)
-                    .when(!menu_open, |btn| btn.tip(if still_opening { tr!(forms::STILL_OPENING_TIP) } else { switch.tip }, switch_keys))
-                    .on_click(flip)
-                    .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-switch", cx)),
-                move || format!("{}-{id}", switch.probe),
-            )
-            .into_any_element()
+            self.form_switch(id, form_shown_is_chat, still_opening, no_way_back, menu_open, cx)
         });
         let (zoom_on, split_right_on, split_down_on, float_on) =
             (buttons_full && !hide.zoom, buttons_full && !hide.split_right, buttons_full && !hide.split_down, buttons_full && !hide.float);
@@ -2265,9 +2251,7 @@ impl Workspace {
                         })
                         // While the pane's other form is on its way the mark breathes (`switch_wait`), and the tile, the name and the words stay drawn meanwhile.
                         .when_some(waiting.as_ref().and_then(switch_wait::Wait::mark), |this, strength| this.opacity(strength))
-                        .child(mark::tile_with(tabs::DISC, tile.tint, tile.face, tile_status, theme, move |sign| {
-                            crate::work_motion::mark(crate::work_motion::Place::Head, sign, line_up, theme.working(), crate::work_motion::Beat::own(("pane-head-mark", id)))
-                        })),
+                        .child(pane_ring::tile(widgets::Place::square(tabs::DISC), tile.tint, tile.face, tile_status, theme, true, line_up, ("pane-head-mark", id))),
                     move || format!("pane-head-tile-{id}"),
                 ),
                 &head_group,

@@ -4858,7 +4858,6 @@ impl Render for Workspace {
             layer.push(self.render_junction(index, junction, &layout.dividers, cx).into_any_element());
         }
         layer.extend(self.render_panes(&layout.panes, focused, window, cx));
-        layer.extend(self.room_layer(&layout.panes, focused, cx));
         // The line round the pane that has the keyboard, when it is not the pane's own border of the one point it always was (`focus_border`).
         layer.extend(self.render_focus_line(&layout.panes, focused));
         layer.extend(files_over_panes);
