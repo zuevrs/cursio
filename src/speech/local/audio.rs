@@ -15,7 +15,7 @@ const fn ms(ms: usize) -> usize {
 /// The least of speech that makes a piece worth sending: a click or a knock is not.
 const MIN_SPEECH: usize = ms(160);
 /// The sound that is kept from before the first word is heard, so that the start of it is not cut.
-const PRE_ROLL: usize = ms(300);
+const PRE_ROLL: usize = ms(500);
 /// The size of what is judged at once.
 const FRAME: usize = ms(20);
 
@@ -107,7 +107,7 @@ pub struct Segmenter {
     /// The part of a frame that has come and is not a whole one yet.
     rest: Vec<i16>,
     /// The last frames before the speech began (the pre-roll).
-    before: std::collections::VecDeque<Vec<i16>>,
+    before: std::collections::VecDeque<i16>,
     /// The piece that is being made, once speech has begun.
     piece: Vec<i16>,
     speaking: bool,
@@ -119,7 +119,7 @@ pub struct Segmenter {
 
 impl Segmenter {
     pub fn new(cut: Cut) -> Segmenter {
-        Segmenter { cut, rest: Vec::new(), before: std::collections::VecDeque::new(), piece: Vec::new(), speaking: false, speech: 0, quiet: 0, heard: false }
+        Segmenter { cut, rest: Vec::new(), before: std::collections::VecDeque::with_capacity(PRE_ROLL), piece: Vec::new(), speaking: false, speech: 0, quiet: 0, heard: false }
     }
 
     /// Whether any speech was heard at all, long enough to count.
@@ -145,14 +145,11 @@ impl Segmenter {
         let loud = rms(frame) >= self.cut.speech_from as f32;
         if !self.speaking {
             if !loud {
-                self.before.push_back(frame.to_vec());
-                while self.before.len() * FRAME > PRE_ROLL {
-                    self.before.pop_front();
-                }
+                self.remember(frame);
                 return None;
             }
             self.speaking = true;
-            self.piece = self.before.drain(..).flatten().collect();
+            self.piece.extend(self.before.drain(..));
             self.speech = 0;
             self.quiet = 0;
         }
@@ -172,13 +169,26 @@ impl Segmenter {
         None
     }
 
+    fn remember(&mut self, samples: &[i16]) {
+        let tail = &samples[samples.len().saturating_sub(PRE_ROLL)..];
+        let discard = (self.before.len() + tail.len()).saturating_sub(PRE_ROLL);
+        self.before.drain(..discard);
+        self.before.extend(tail);
+    }
+
     /// Ends the piece that is being made: it goes out if it holds speech, and what follows begins from nothing.
     fn close(&mut self) -> Option<Vec<i16>> {
         let piece = std::mem::take(&mut self.piece);
         let speech = std::mem::take(&mut self.speech);
         self.speaking = false;
         self.quiet = 0;
-        (speech >= MIN_SPEECH).then_some(piece)
+        if speech < MIN_SPEECH {
+            // A rejected onset did not advance the last delivered boundary.
+            self.remember(&piece);
+            return None;
+        }
+        // The ring was drained at onset. Only samples after this end can enter it again.
+        Some(piece)
     }
 
     /// The sound has ended: the piece that was being made goes out if it holds speech. A part of a frame that was not whole is left out: it is under twenty thousandths of a second.
@@ -312,7 +322,25 @@ mod tests {
     fn the_start_of_a_word_is_kept_by_the_pre_roll() {
         let (pieces, _) = all(Cut::default(), &[quiet(2000), tone(600, 3000.0), quiet(1000)], 1600);
         let first_loud = pieces[0].iter().position(|sample| sample.unsigned_abs() > 300).unwrap();
-        assert!(first_loud >= ms(280) && first_loud <= ms(320), "about 300 ms of quiet come before it: {first_loud}");
+        // The lead-in now keeps half a second before the first voiced frame.
+        assert_eq!(first_loud, 8001);
+    }
+
+    #[test]
+    fn pre_roll_wraps_without_repeating_the_previous_piece() {
+        let idle: Vec<i16> = (0..ms(920)).map(|n| (n % 199) as i16).collect();
+        let voice = tone(400, 3000.0);
+        let (pieces, _) = all(Cut::default(), &[idle.clone(), voice.clone(), quiet(820), voice.clone()], 317);
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(&pieces[0][..8000], &idle[idle.len() - 8000..]);
+        assert_eq!(pieces[1], [quiet(120), voice].concat());
+    }
+
+    #[test]
+    fn rejected_click_does_not_consume_the_next_lead_in() {
+        let parts = [quiet(300), tone(20, 4000.0), quiet(180), tone(400, 3000.0)];
+        let (pieces, _) = all(Cut::new(120, 5000), &parts, 73);
+        assert_eq!(pieces, vec![parts.concat()]);
     }
 
     #[test]

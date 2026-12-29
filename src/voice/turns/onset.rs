@@ -68,7 +68,7 @@ impl Default for Tuning {
             leak: 0.15,
             leak_for: Duration::from_millis(400),
             blind: Duration::from_millis(1500),
-            preroll: Duration::from_millis(300),
+            preroll: Duration::from_millis(500),
             most_preroll: Duration::from_millis(2000),
             words_within: Duration::from_secs(3),
         }
@@ -289,9 +289,9 @@ const VOICE_RATIO: f32 = 2.5;
 const VOICE_MARGIN: f32 = 0.05;
 /// What the room is taken for until it has been heard: a quiet one, so that a person who is already talking when the microphone opens is above it from the first frame.
 const VOICE_FIRST_FLOOR: f32 = 0.05;
-/// How quickly the floor falls to a quieter room and how slowly it rises to a louder one: a room that goes quiet is known at once, and speech does not become the room.
-const VOICE_FALL: Duration = Duration::from_millis(300);
-const VOICE_RISE: Duration = Duration::from_millis(3000);
+const SLICE: Duration = Duration::from_millis(20);
+const PAUSE: Duration = Duration::from_millis(120);
+
 /// A stretch is over when it is this long since a frame above the room, and levels that never came for this long are a hole that no stretch goes across.
 const VOICE_GAP: Duration = Duration::from_millis(250);
 /// The least that a stretch is made of to be a person's sound: two frames, which a short word has and a click has not.
@@ -312,6 +312,8 @@ pub struct Talking {
     stretch: Option<Stretch>,
     /// The last frame of a stretch that was taken for a person's sound.
     heard: Option<Instant>,
+    peak: f32,
+    quiet: Duration,
 }
 
 impl Talking {
@@ -341,18 +343,34 @@ impl Talking {
         // Levels that never came leave a hole: nothing is known of what was in it, and no stretch is added up across it.
         if before.is_some() && dt >= VOICE_GAP {
             self.stretch = None;
+            self.peak = 0.0;
+            self.quiet = Duration::ZERO;
         }
         if before.is_none() {
             self.floor = level.min(VOICE_FIRST_FLOOR);
         }
         let hot = level > self.floor * VOICE_RATIO + VOICE_MARGIN;
-        if before.is_some() {
-            let step = if dt.is_zero() { FRAME } else { dt };
-            if level < self.floor {
-                self.floor += (level - self.floor) * share(step, VOICE_FALL);
-            } else if !hot && self.stretch.is_none() {
-                self.floor += (level - self.floor) * share(step, VOICE_RISE);
+        // Normalize variable meter intervals to 20 ms. Missing callbacks cannot
+        // supply evidence of quiet, nor can a burst count the same interval twice.
+        let step = dt.min(FRAME);
+        let slices = step.as_secs_f32() / SLICE.as_secs_f32();
+        if level < self.floor {
+            self.floor += (level - self.floor) * (1.0 - 0.7_f32.powf(slices));
+        } else {
+            self.floor = (self.floor.max(0.0001) * 1.003_f32.powf(slices)).min(level);
+        }
+        if hot {
+            if self.quiet >= PAUSE {
+                self.stretch = None;
+                self.peak = 0.0;
             }
+            self.quiet = Duration::ZERO;
+        } else if self.quiet >= PAUSE || (self.peak > 0.0
+            && (level < self.peak * 0.12 || (self.peak > self.floor * 4.0 && level <= self.floor * 1.5)))
+        {
+            self.quiet = (self.quiet + step).min(PAUSE);
+        } else {
+            self.quiet = Duration::ZERO;
         }
         if hot {
             match &mut self.stretch {
@@ -377,12 +395,20 @@ impl Talking {
             && stretch.frames as f32 >= stretch.seen as f32 * VOICE_DENSITY
         {
             self.heard = Some(stretch.last_hot);
+            self.peak = self.peak.max(stretch.high);
         }
     }
 
     /// Whether a person's sound was seen within a moment before `now`. A microphone that gave no levels lately is not waited for.
     pub fn speaking(&self, now: Instant) -> bool {
-        self.heard_within(now, LINGER)
+        // A measured pause may release the tail early. Keep the original
+        // last-voice timestamp for callers that require a longer final silence.
+        !self.speculative_pause() && self.heard_within(now, LINGER)
+    }
+
+    /// The early signal applies only to confirmed speech and expires on new sound.
+    pub(super) fn speculative_pause(&self) -> bool {
+        self.heard.is_some() && self.quiet >= PAUSE
     }
 
     /// Whether a person's sound was seen within `span` before `now`: how long a talk has been quiet, which `speaking` does not say.
@@ -394,11 +420,6 @@ impl Talking {
     pub fn has_levels(&self, now: Instant) -> bool {
         self.last.is_some_and(|last| now.saturating_duration_since(last) < VOICE_GAP)
     }
-}
-
-/// How much of the way to a level the floor goes in `step`, for a time constant of `pace`.
-fn share(step: Duration, pace: Duration) -> f32 {
-    1.0 - (-step.as_secs_f32() / pace.as_secs_f32()).exp()
 }
 
 #[cfg(test)]
@@ -622,7 +643,8 @@ mod tests {
     fn what_is_kept_before_the_first_word_is_a_little_and_never_more_than_the_most() {
         let feed = Feeder::new();
         let began = feed.base + Duration::from_secs(1);
-        assert_eq!(feed.onset.preroll(began, began + Duration::from_millis(300)), Duration::from_millis(600));
+        // The watch now keeps half a second before the onset as well as confirmation time.
+        assert_eq!(feed.onset.preroll(began, began + Duration::from_millis(300)), Duration::from_millis(800));
         assert_eq!(feed.onset.preroll(began, began + Duration::from_secs(5)), Duration::from_millis(2000));
     }
 
@@ -695,6 +717,35 @@ mod tests {
 
     /// A short word of Russian: a syllable or two, over before a stretch of the guard could be sure of it.
     const WORD: [f32; 4] = [0.15, 0.45, 0.50, 0.30];
+
+    #[test]
+    fn measured_pause_is_speculative_and_resumes_with_speech() {
+        let mut talk = Talking::default();
+        let mut at = Instant::now();
+        talk.feed(0.04, at);
+        at += SLICE;
+        talk.feed(0.02, at);
+        assert!((talk.floor - 0.034).abs() < 0.00001);
+        at += SLICE;
+        talk.feed(0.05, at);
+        assert!((talk.floor - 0.034 * 1.003).abs() < 0.00001);
+        for level in [0.45, 0.32] {
+            at += SLICE;
+            talk.feed(level, at);
+        }
+        for tick in 1..=6 {
+            at += SLICE;
+            talk.feed(0.02, at);
+            assert_eq!(talk.speaking(at), tick < 6);
+            assert_eq!(talk.speculative_pause(), tick == 6);
+        }
+        assert!(talk.heard_within(at, LINGER));
+        for level in [0.25, 0.35] {
+            at += SLICE;
+            talk.feed(level, at);
+        }
+        assert!(talk.speaking(at));
+    }
 
     #[test]
     fn a_quiet_room_has_nobody_speaking_in_it() {

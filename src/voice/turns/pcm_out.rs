@@ -1,9 +1,11 @@
 //! One reply on the Mac. Chunks go directly from memory to the default output device.
 //! The queue owns the audio buffers. The callback only hands a buffer back for reuse.
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::sync::Arc;
 use std::ffi::c_void;
 use std::ptr::{self, null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 const BLOCK: usize = 12_288;
@@ -32,6 +34,50 @@ enum QueueState {
     Lost,
 }
 
+/// A reply's rendered mono samples. A caller can retain this across synchronous disposal.
+#[derive(Clone, Default)]
+pub(super) struct PlaybackPosition(Arc<AtomicU64>);
+
+impl PlaybackPosition {
+    pub(super) fn samples(&self) -> u64 {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Default)]
+struct RenderClock {
+    position: PlaybackPosition,
+    // Queue time can advance between packets during an underrun. Count only PCM spans.
+    spans: VecDeque<(f64, u64)>,
+}
+
+impl RenderClock {
+    fn enqueue(&mut self, start: f64, samples: u64) {
+        if let Some((at, len)) = self.spans.back_mut()
+            && *at + *len as f64 == start
+        {
+            *len += samples;
+        } else {
+            self.spans.push_back((start, samples));
+        }
+    }
+
+    fn observe(&mut self, now: f64) {
+        let mut rendered = self.position.samples();
+        while let Some((start, len)) = self.spans.front_mut() {
+            let count = ((now - *start) as u64).min(*len);
+            rendered += count;
+            if count < *len {
+                *start += count as f64;
+                *len -= count;
+                break;
+            }
+            self.spans.pop_front();
+        }
+        self.position.0.store(rendered, Ordering::Release);
+    }
+}
+
 pub(super) struct Output {
     rate: u32,
     queue: Queue,
@@ -41,6 +87,7 @@ pub(super) struct Output {
     end_sample: Option<f64>,
     expected: Option<Instant>,
     progress: Progress,
+    clock: RefCell<RenderClock>,
     drained_since: Cell<Option<Instant>>,
     state: Cell<QueueState>,
 }
@@ -61,7 +108,7 @@ impl Output {
             return None;
         }
         let free = (0..LIMIT).map(|_| AtomicBool::new(true)).collect();
-        Some(Self { rate, queue, buffers: Vec::new(), free, low: None, end_sample: None, expected: None,
+        Some(Self { rate, queue, buffers: Vec::new(), free, clock: RefCell::default(), low: None, end_sample: None, expected: None,
             drained_since: Cell::new(None), progress: Progress::default(), state: Cell::new(QueueState::Quiet) })
     }
 
@@ -107,7 +154,10 @@ impl Output {
                 }
             }
             let samples = (size / 2) as f64;
-            self.end_sample = stamp.sample().map(|start| start + samples);
+            self.end_sample = stamp.sample().map(|start| {
+                self.clock.get_mut().enqueue(start, (size / 2) as u64);
+                start + samples
+            });
             let now = Instant::now();
             self.drained_since.set(None);
             self.state.set(QueueState::Pending);
@@ -116,6 +166,11 @@ impl Output {
         });
         self.low = low;
         ok
+    }
+
+    /// Keep this handle when interrupting a reply. Drop takes the final reading.
+    pub(super) fn playback_position(&self) -> PlaybackPosition {
+        self.clock.borrow().position.clone()
     }
 
     // Poll even while the producer is open. An empty queue between
@@ -138,6 +193,9 @@ impl Output {
             return false
         }
         let sample = (status == 0).then(|| stamp.sample()).flatten();
+        if let Some(now) = sample {
+            self.clock.borrow_mut().observe(now);
+        }
         let position = sample.zip(self.end_sample).map(|(now, end)| now >= end);
         let now = Instant::now();
         let expired = now >= expected + GRACE || self.progress.expired(sample, now);
@@ -172,6 +230,8 @@ fn drain(returned: bool, at_end: Option<bool>, expired: bool) -> Option<bool> {
 
 impl Drop for Output {
     fn drop(&mut self) {
+        // Read the render cursor before disposal invalidates it, even between polls.
+        self.busy();
         // Synchronous disposal interrupts playback, frees every buffer and joins the callbacks.
         // If disposal itself fails, don't free memory a callback could still reference.
         if unsafe { AudioQueueDispose(self.queue, 1) } != 0 {
@@ -255,6 +315,24 @@ unsafe fn AudioQueueAllocateBuffer(queue: Queue, bytes: u32, out: &mut *mut Buff
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rendered_prefix_survives_flush_without_queue_gaps_or_pending_audio() {
+        let mut clock = RenderClock::default();
+        let position = clock.position.clone();
+        clock.enqueue(100.0, 100);
+        clock.enqueue(200.0, 60);
+        clock.enqueue(500.0, 100);
+        clock.observe(121.9);
+        assert_eq!(position.samples(), 21);
+        clock.observe(110.0);
+        assert_eq!(position.samples(), 21);
+        clock.observe(490.0);
+        assert_eq!(position.samples(), 160);
+        clock.observe(525.0);
+        drop(clock);
+        assert_eq!(position.samples(), 185);
+    }
 
     #[test]
     fn only_whole_samples_reach_the_queue_across_arbitrary_boundaries() {

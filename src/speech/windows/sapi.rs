@@ -11,6 +11,7 @@ use super::tag::Tag;
 use super::trouble::Trouble;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
+use windows::Win32::Media::Audio::{AudioCategory_Communications, AudioClientProperties, IAudioClient2};
 use windows::Win32::Media::Speech::{
     ISpObjectToken, ISpObjectTokenCategory, ISpRecoContext, ISpRecoGrammar, ISpRecoResult, ISpRecognizer, SPCAT_RECOGNIZERS, SPEI_END_SR_STREAM, SPEI_FALSE_RECOGNITION, SPEI_HYPOTHESIS, SPEI_RECOGNITION,
     SPEI_RESERVED1, SPEI_RESERVED2, SPET_LPARAM_IS_OBJECT, SPEVENT, SPEVENTENUM, SPLO_STATIC, SPRS_ACTIVE, SPRS_INACTIVE, SPRST_ACTIVE, SPRST_INACTIVE, SPRST_INACTIVE_WITH_PURGE, SpInprocRecognizer,
@@ -120,6 +121,16 @@ pub fn open(capture: u64, id: &str, name: &str, language: &Tag) -> Result<Dictat
         token.SetId(PCWSTR::null(), PCWSTR(token_id.as_ptr()), false).map_err(fail)?;
         recognizer.SetRecognizer(&token).map_err(fail)?;
         recognizer.SetInput(None::<&IUnknown>, true).map_err(fail)?;
+        // Only the actual recognizer input can opt into communications processing.
+        // Some SAPI providers hide WASAPI or have initialized their client already.
+        if let Ok(client) = recognizer.GetInputStream().and_then(|stream| stream.cast::<IAudioClient2>()) {
+            let properties = AudioClientProperties {
+                cbSize: std::mem::size_of::<AudioClientProperties>() as u32,
+                eCategory: AudioCategory_Communications,
+                ..Default::default()
+            };
+            let _ = client.SetClientProperties(&properties);
+        }
         let context = recognizer.CreateRecoContext().map_err(fail)?;
         context.SetInterest(INTEREST, INTEREST).map_err(fail)?;
         let grammar = context.CreateGrammar(GRAMMAR).map_err(fail)?;

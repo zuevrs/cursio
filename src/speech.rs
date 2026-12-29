@@ -879,32 +879,16 @@ mod system {
     /// How loud the sound is, from 0 to 1: the root mean square of the first
     /// channel, on a scale in which ordinary speech is about half.
     fn loudness(buffer: &AVAudioPCMBuffer) -> f32 {
-        // SAFETY: the buffer is live for the call; the pointers are the
-        // buffer's own, and `frameLength` samples are valid in each.
-        unsafe {
-            let frames = buffer.frameLength() as usize;
-            let channels = buffer.floatChannelData();
-            if channels.is_null() || frames == 0 {
-                return 0.0;
-            }
-            let samples = std::slice::from_raw_parts((*channels).as_ptr(), frames);
-            let mean = samples.iter().map(|sample| sample * sample).sum::<f32>() / frames as f32;
-            (mean.sqrt() * 6.0).min(1.0)
-        }
+        let mut level = 0.0;
+        first_channel(buffer, |_, samples| {
+            let mean = samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32;
+            level = (mean.sqrt() * 6.0).min(1.0);
+        });
+        level
     }
 
-    /// Hands the first channel of `buffer` to the tap that keeps the sound of a talk that may fail (`dictation::keep`), which brings it down to the rate that the recognizer on this computer takes.
     fn tap_sound(keep: &crate::dictation::keep::Tap, buffer: &AVAudioPCMBuffer) {
-        // SAFETY: as in `loudness`: the buffer is live for the call, and `frameLength` samples are valid in its first channel.
-        unsafe {
-            let frames = buffer.frameLength() as usize;
-            let channels = buffer.floatChannelData();
-            if channels.is_null() || frames == 0 {
-                return;
-            }
-            let samples = std::slice::from_raw_parts((*channels).as_ptr(), frames);
-            keep.push(buffer.format().sampleRate(), samples);
-        }
+        first_channel(buffer, |rate, samples| keep.push(rate, samples));
     }
 
     /// The recognizer for a language; for an empty one, the system's own.
@@ -1037,15 +1021,22 @@ mod system {
 
     /// Hands the first channel of `buffer`, and the rate that it was made at, to `put`: nothing where there is no sample in it.
     fn first_channel(buffer: &AVAudioPCMBuffer, put: impl FnOnce(f64, &[f32])) {
-        // SAFETY: as in `loudness`: the buffer is live for the call, and `frameLength` samples are valid in its first channel.
+        // SAFETY: the live PCM buffer provides frameLength frames at its channel stride.
         unsafe {
             let frames = buffer.frameLength() as usize;
             let channels = buffer.floatChannelData();
-            if channels.is_null() || frames == 0 {
+            let stride = buffer.stride();
+            if channels.is_null() || frames == 0 || stride == 0 {
                 return;
             }
-            let samples = std::slice::from_raw_parts((*channels).as_ptr(), frames);
-            put(buffer.format().sampleRate(), samples);
+            let samples = std::slice::from_raw_parts((*channels).as_ptr(), frames * stride);
+            let rate = buffer.format().sampleRate();
+            if stride == 1 {
+                put(rate, samples);
+            } else {
+                let mono: Vec<_> = samples.iter().step_by(stride).copied().collect();
+                put(rate, &mono);
+            }
         }
     }
 
@@ -1095,8 +1086,6 @@ mod system {
         if microphone_status() != AVAuthorizationStatus::Authorized {
             return Err(tr!(MICROPHONE_OFF).to_string());
         }
-        // SAFETY: the engine is made, tapped and started on this thread; the tap runs on the audio thread and does nothing but hand the sound on.
-        let engine = unsafe { AVAudioEngine::new() };
         let over = Arc::new(AtomicBool::new(false));
         let finished = over.clone();
         let tap = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {
@@ -1114,23 +1103,7 @@ mod system {
                 }
             });
         });
-        // SAFETY: as above; the block is kept for as long as the tap is.
-        let started = unsafe {
-            let input = engine.inputNode();
-            let format = input.outputFormatForBus(0);
-            if format.sampleRate() <= 0.0 || format.channelCount() == 0 {
-                return Err(tr!("There is no microphone to listen to").to_string());
-            }
-            let block: *const DynBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = &*tap;
-            input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), block.cast_mut());
-            engine.prepare();
-            engine.startAndReturnError()
-        };
-        if let Err(error) = started {
-            // SAFETY: undoing what was done.
-            unsafe { engine.inputNode().removeTapOnBus(0) };
-            return Err(tr_f!("The microphone would not open: {why}", why = error.localizedDescription()));
-        }
+        let engine = start_capture(true, &tap)?;
         Ok(Box::new(Open { engine, _tap: tap, closed: Cell::new(false), over }))
     }
 
@@ -1435,20 +1408,42 @@ mod system {
         }
     }
 
-    /// Configure only the new, stopped engine. Changing modes replaces its audio unit, so this must precede
-    /// reading the tap format. A device that refuses processing still supports ordinary turns.
-    fn capture_engine(processing: bool) -> Retained<AVAudioEngine> {
-        // SAFETY: this new engine has no taps and has never been started.
+    /// Configure processing before reading the format. Some devices accept the mode
+    /// but refuse to start. Release that engine before retrying with a plain one.
+    fn start_capture(processing: bool, tap: &RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)>) -> Result<Retained<AVAudioEngine>, String> {
+        // SAFETY: each attempt owns a stopped engine. The caller retains the block
+        // until removal, and a failed start removes its tap here before retrying.
         unsafe {
             let engine = AVAudioEngine::new();
-            if processing {
-                if let Err(error) = engine.inputNode().setVoiceProcessingEnabled_error(true) {
-                    info!("voice microphone: voice processing unavailable ({})", error.code());
-                    return AVAudioEngine::new();
+            let input = engine.inputNode();
+            let result = (|| {
+                if processing {
+                    input.setVoiceProcessingEnabled_error(true)
+                        .map_err(|error| tr_f!("The microphone would not open: {why}", why = error.localizedDescription()))?;
+                    input.setVoiceProcessingAGCEnabled(false);
                 }
-                engine.inputNode().setVoiceProcessingAGCEnabled(false);
+                let format = input.outputFormatForBus(0);
+                if format.sampleRate() <= 0.0 || format.channelCount() == 0 {
+                    return Err(tr!("There is no microphone to listen to").to_string());
+                }
+                let block: *const DynBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = &**tap;
+                input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), block.cast_mut());
+                engine.prepare();
+                engine.startAndReturnError().map_err(|error| {
+                    input.removeTapOnBus(0);
+                    tr_f!("The microphone would not open: {why}", why = error.localizedDescription())
+                })
+            })();
+            match result {
+                Ok(_) => Ok(engine),
+                Err(_) if processing => {
+                    info!("voice microphone: retrying without voice processing");
+                    drop(input);
+                    drop(engine);
+                    start_capture(false, tap)
+                }
+                Err(why) => Err(why),
             }
-            engine
         }
     }
 
@@ -1470,9 +1465,6 @@ mod system {
         // The first request is begun before the microphone is, so that nothing it hears is given to no one.
         talk.with(|talk| talk.start(Instant::now()))?;
 
-        // SAFETY: the engine is made, tapped and started on this thread; the
-        // tap runs on the audio thread and does nothing but hand the sound on.
-        let engine = capture_engine(processing);
         let levels = sink;
         let fed = talk.clone();
         let kept = settings.keep.clone();
@@ -1507,26 +1499,7 @@ mod system {
                 let _ = levels.unbounded_send(Heard::Level(loudness(buffer)));
             }
         });
-        // SAFETY: as above; the block is kept for as long as the tap is.
-        let started = unsafe {
-            let input = engine.inputNode();
-            let format = input.outputFormatForBus(0);
-            if format.sampleRate() <= 0.0 || format.channelCount() == 0 {
-                talk.cancel();
-                return Err(tr!("There is no microphone to listen to").to_string());
-            }
-            info!("voice microphone: opens at {} hertz over {} channels, interleaved {}", format.sampleRate(), format.channelCount(), format.isInterleaved());
-            let block: *const DynBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = &*tap;
-            input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), block.cast_mut());
-            engine.prepare();
-            engine.startAndReturnError()
-        };
-        if let Err(error) = started {
-            // SAFETY: undoing what was done.
-            unsafe { engine.inputNode().removeTapOnBus(0) };
-            talk.cancel();
-            return Err(tr_f!("The microphone would not open: {why}", why = error.localizedDescription()));
-        }
+        let engine = start_capture(processing, &tap).inspect_err(|_| talk.cancel())?;
         Ok(Listening { audio, engine, talk, _tap: tap, closed: Cell::new(false), over })
     }
 
@@ -1686,6 +1659,8 @@ mod system {
             for channel in 0..9 {
                 std::slice::from_raw_parts_mut(data.add(channel).read().as_ptr(), 4).fill(channel as f32 + 0.25);
             }
+            let (plain, _) = copy_of(&input, false).unwrap();
+            assert_eq!(plain.format().channelCount(), 1);
             let (copy, duration) = copy_of(&input, true).unwrap();
             assert_eq!(copy.format().channelCount(), 1);
             assert_eq!(duration, Duration::from_secs_f64(4.0 / 48000.0));
@@ -1704,8 +1679,21 @@ mod system {
         if rate > 0.0 { Duration::try_from_secs_f64(frames as f64 / rate).unwrap_or(Duration::ZERO) } else { Duration::ZERO }
     }
 
-    /// A copy of the sound that the tap took, to hold: the buffer is the engine's and is not to be kept past the call. None for sound that is not float samples laid out by channel (which is
-    /// what the input of a Mac gives), and for none at all.
+    /// Discrete inputs lack speaker positions for a mono mix. Read the Core Audio
+    /// layout tag through Objective-C since the optional layout bindings are off.
+    fn discrete(format: &AVAudioFormat) -> bool {
+        // SAFETY: channelLayout returns a nullable AVAudioChannelLayout and
+        // layoutTag is an unsigned 32-bit AudioChannelLayoutTag.
+        unsafe {
+            let layout: Option<Retained<objc2::runtime::AnyObject>> = objc2::msg_send![format, channelLayout];
+            layout.is_none_or(|layout| {
+                let tag: u32 = objc2::msg_send![&*layout, layoutTag];
+                matches!(tag >> 16, 147 | 65535)
+            })
+        }
+    }
+
+    /// The engine owns the tap buffer, so copy the frames before returning.
     fn copy_of(buffer: &AVAudioPCMBuffer, processed: bool) -> Option<(Retained<AVAudioPCMBuffer>, Duration)> {
         // SAFETY: the buffer is live for the call, and `frameLength` samples are valid in each of its channels, which are laid out apart when the format is not interleaved. The output has room for every frame in each copied channel.
         unsafe {
@@ -1715,12 +1703,13 @@ mod system {
             let channels = format.channelCount() as usize;
             let from = buffer.floatChannelData();
             let length = Duration::try_from_secs_f64(frames as f64 / rate).ok()?;
-            if from.is_null() || length.is_zero() || channels == 0 || format.isInterleaved() {
+            if from.is_null() || length.is_zero() || channels == 0 {
                 return None;
             }
             // Voice processing can expose additional channels on a Mac. Feed the recognizer
             // only the microphone channel used by the level meter, never mix the other buses in.
-            let format = if processed && channels > 1 {
+            let mono = channels > 1 && (processed || discrete(&format));
+            let format = if mono {
                 AVAudioFormat::initStandardFormatWithSampleRate_channels(AVAudioFormat::alloc(), rate, 1)?
             } else {
                 format
@@ -1732,8 +1721,18 @@ mod system {
                 return None;
             }
             copy.setFrameLength(frames);
-            for channel in 0..channels {
-                std::ptr::copy_nonoverlapping(from.add(channel).read().as_ptr(), to.add(channel).read().as_ptr(), frames as usize);
+            let stride = buffer.stride();
+            if stride > 1 && mono {
+                for frame in 0..frames as usize {
+                    (*to).as_ptr().add(frame).write((*from).as_ptr().add(frame * stride).read());
+                }
+            } else if stride > 1 {
+                std::ptr::copy_nonoverlapping((*from).as_ptr(), (*to).as_ptr(), frames as usize * stride);
+                }
+            } else {
+                for channel in 0..channels {
+                    std::ptr::copy_nonoverlapping(from.add(channel).read().as_ptr(), to.add(channel).read().as_ptr(), frames as usize);
+                }
             }
             Some((copy, length))
         }
@@ -1747,8 +1746,6 @@ mod system {
         if microphone_status() != AVAuthorizationStatus::Authorized {
             return Err(tr!(MICROPHONE_OFF).to_string());
         }
-        // SAFETY: as in `listen`, the engine and tap are installed on this thread.
-        let engine = capture_engine(true);
         let taps = Arc::new(Mutex::new(Taps { sound: Tapped::Held(Preroll::new(KEPT)), levels: sink }));
         let over = Arc::new(AtomicBool::new(false));
         let (shared, finished) = (taps.clone(), over.clone());
@@ -1773,23 +1770,7 @@ mod system {
             }
             let _ = taps.levels.unbounded_send(Heard::Level(loudness(buffer)));
         });
-        // SAFETY: as above; the block is kept for as long as the tap is.
-        let started = unsafe {
-            let input = engine.inputNode();
-            let format = input.outputFormatForBus(0);
-            if format.sampleRate() <= 0.0 || format.channelCount() == 0 {
-                return Err(tr!("There is no microphone to listen to").to_string());
-            }
-            let block: *const DynBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = &*tap;
-            input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), block.cast_mut());
-            engine.prepare();
-            engine.startAndReturnError()
-        };
-        if let Err(error) = started {
-            // SAFETY: undoing what was done.
-            unsafe { engine.inputNode().removeTapOnBus(0) };
-            return Err(tr_f!("The microphone would not open: {why}", why = error.localizedDescription()));
-        }
+        let engine = start_capture(true, &tap)?;
         Ok(Watching { mic: RefCell::new(Some(Mic { engine, tap, taps, over })) })
     }
 }
