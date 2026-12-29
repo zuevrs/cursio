@@ -1,6 +1,7 @@
-//! The sheet that makes an assistant or changes one: a name, what it is for, the agent it talks with and the Project it works in, one line each, and under `Details` whose it is, the model it talks with
-//! and the agent and the model that do its work where that is another one. It comes down over the window as the other sheets do (`key_run.rs`), with the keyboard in the name; Return saves, Esc leaves (a
-//! list that is open first), Tab goes from one part to the next, the arrows choose among the agents and the Projects and Space ticks a Project of one that is changed.
+//! The bot sheet keeps a single draft through template, agent and folder choices.
+//! Creation folds scope, instructions, skills and delegation under More options.
+//! Editing keeps instructions, delegation and notifications in view. Return saves,
+//! Escape dismisses the active picker first, and Tab stays inside the sheet.
 //!
 //! THE MODELS are chosen from what the window knows of the models of the agent of that part (`assistant_models`), each part by its own agent: a line like the one of the agent, whose list has the Thread's
 //! search at its head. Nothing is started to fill a list. The agent's own choice stands first, a model that was saved and is in no list stays, lit, and an id that is typed is taken as it is typed.
@@ -11,7 +12,7 @@
 //! with none chosen it works in a folder of its own that is none of the person's (`assistants::sheet::save_for_open`), and where that folder cannot be made the sheet stays with what was typed, says
 //! why, and Save retries the original draft; a folder that is no listed Project is chosen with the system's own dialog, as a separate step. The list of the
 //! Projects of one that is changed is a set of ticks: it has its own `Done`, and a press anywhere else in the sheet, or Esc, puts it away before the sheet itself
-//! is left. `Create & open` makes the assistant and opens its Thread with the keyboard in the message field and nothing sent: no task is given and no message is made for the person. What the sheet
+//! is left. `Create bot` makes the assistant and opens its Thread with the keyboard in the message field and nothing sent: no task is given and no message is made for the person. What the sheet
 //! asks and how it saves is `crate::assistants::sheet`; this file draws it and takes the keys.
 //!
 //! Opening the form reads the saved assistant. Only a new picker answer needs a directory check before Save.
@@ -40,6 +41,8 @@ use crate::design::{self, Surface as _, Tone, card as anatomy};
 use crate::field::{Field, FieldEvent};
 use crate::keymap::modes;
 use crate::vendors;
+use crate::whole_letters::WholeLetters as _;
+use gpui_kit::component::{Sizable as _, input::{InputEvent, Textarea, TextareaState}, switch::Switch};
 use std::collections::BTreeMap;
 
 /// How wide the sheet is: kept inside the window by the room of its margins.
@@ -61,7 +64,7 @@ const MODEL_ROWS: f32 = 7.0;
 const PICK: f32 = controls::CONTROL;
 const PICK_TALL: f32 = 44.0;
 /// How wide the word before a choice is.
-const PICK_WORD: f32 = 68.0;
+const PICK_WORD: f32 = 78.0;
 
 /// The fields of the sheet that are typed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +92,7 @@ pub(super) enum Stop {
     Executor,
     Rules,
     Example(usize),
+    Templates,
 }
 
 /// An agent that the sheet offers: the key of its card, its name and, where it is not simply ready, the one word that says how it stands.
@@ -136,6 +140,24 @@ enum Preview {
     Projects(Vec<PathBuf>),
 }
 
+// Keep the indices used by derive::examples, including its separate clear action at 3.
+fn starter(index: usize) -> (String, &'static str) {
+    match index {
+        0 => ("assistant-example-review".into(), tr!("Review")),
+        1 => ("assistant-example-plan".into(), tr!("Plan")),
+        2 => ("assistant-example-guide".into(), tr!("Docs")),
+        _ => {
+            let template = &crate::assistant_skills::catalog::TEMPLATES[index - 4];
+            let id = template.id;
+            (format!("assistant-template-{id}"), template.title)
+        }
+    }
+}
+
+fn instruction_text(value: &str) -> String {
+    crate::field::pasted(value, false).replace(['\t', '\u{2028}', '\u{2029}'], " ")
+}
+
 /// The sheet while it is open.
 pub(super) struct Sheet {
     notifications: Option<notices::Draft>,
@@ -150,9 +172,10 @@ pub(super) struct Sheet {
     base: Rc<Snapshot>,
     pub(super) name: Entity<Field>,
     example: derive::examples::Draft,
+    templates_at: Rc<Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>>,
     skills: crate::chat_ui::SkillSelection,
     role: Entity<Field>,
-    rules: Entity<Field>,
+    rules: Entity<TextareaState>,
     /// The field at the head of the list of models, whichever of the two is open: only one is, so one field serves both.
     search: Entity<Field>,
     /// What narrows the list of models that is open: the text of `search`, kept here so that a change is told from the field being made empty again.
@@ -192,36 +215,43 @@ pub(super) struct Sheet {
 }
 
 impl Sheet {
-    /// Keep instructions reachable on every edit, including after clearing the field.
-    fn shows_rules(&self) -> bool {
-        matches!(self.form, Which::Edit { .. }) || self.example.selected.is_some() || self.began.is_some()
-            || self.more || !self.fields.conversation_rules.is_empty()
+    /// Keep a selection from More in view, with the displaced template still available in the menu.
+    fn quick_examples(&self) -> [usize; 3] {
+        let mut quick = [4, 5, 6];
+        if let Some(selected) = self.example.selected.filter(|index| !quick.contains(index)) {
+            quick[2] = selected;
+        }
+        quick
     }
 
     /// The parts that the keys go through, in order.
     fn ring(&self) -> Vec<Stop> {
         let mut stops = Vec::new();
-        if matches!(self.form, Which::New) {
-            stops.extend((4..4 + crate::assistant_skills::catalog::TEMPLATES.len()).map(Stop::Example));
-            stops.extend((0..3).map(Stop::Example));
-            if self.example.selected.is_some() {
-                stops.push(Stop::Example(3));
+        let new = matches!(self.form, Which::New);
+        if new {
+            for index in self.quick_examples() {
+                stops.push(Stop::Example(index));
+                if self.example.selected == Some(index) {
+                    stops.push(Stop::Example(3));
+                }
             }
+            stops.push(Stop::Templates);
         }
         stops.extend([Stop::Name, Stop::Role]);
-        if self.shows_rules() {
+        if !new {
             stops.push(Stop::Rules);
         }
         stops.extend([Stop::Agent, Stop::Model]);
-        if matches!(self.form, Which::New) {
-            stops.push(Stop::Reach);
-        }
-        // The Project of a Project's own assistant is the one it was made for: it is not chosen again.
-        if matches!(self.form, Which::New) || self.fields.reach == Reach::Personal {
+        if new || self.fields.reach == Reach::Personal {
             stops.push(Stop::Projects);
         }
-        stops.push(Stop::More);
-        if self.more {
+        if new {
+            stops.push(Stop::More);
+            if self.more {
+                stops.extend([Stop::Reach, Stop::Rules]);
+            }
+        }
+        if !new || self.more {
             stops.push(Stop::Executor);
             if self.shows_executor() {
                 stops.push(Stop::WorksAgent);
@@ -233,29 +263,35 @@ impl Sheet {
         stops
     }
 
-    /// Each example chip shares a row. A fixed Project still occupies a row even though Tab skips it.
+    /// The two pickers share a row. A fixed Project still occupies a row even though Tab skips it.
     fn reveal(&self, stop: Stop) {
         let mut row = 0;
         for part in self.ring() {
-            if part == Stop::More && matches!(self.form, Which::Edit { .. }) && self.fields.reach == Reach::Project {
+            if part == Stop::Executor && matches!(self.form, Which::Edit { .. }) && self.fields.reach == Reach::Project {
                 row += 1;
             }
-            if part == stop || matches!((part, stop), (Stop::Example(_), Stop::Example(_))) {
+            if part == stop {
                 self.body_scroll.scroll_to_item(row);
                 return;
             }
-            if part == Stop::Example(0) && self.skills.rows().next().is_some() { row += 1; }
-            if !matches!(part, Stop::Example(1..)) {
+            if part == Stop::Rules && self.skills.rows().next().is_some() { row += 1; }
+            if !matches!(part, Stop::Example(_) | Stop::Agent) {
                 row += 1;
             }
         }
+    }
+
+    fn focus_for(&self, stop: Stop, cx: &gpui_kit::App) -> FocusHandle {
+        if stop == Stop::Rules {
+            return self.rules.focus_handle(cx);
+        }
+        self.field_of(stop).map_or_else(|| self.focus.clone(), |field| field.read(cx).focus.clone())
     }
 
     fn field_of(&self, stop: Stop) -> Option<&Entity<Field>> {
         match stop {
             Stop::Name => Some(&self.name),
             Stop::Role => Some(&self.role),
-            Stop::Rules => Some(&self.rules),
             // The keyboard is in the head of the list while it is open, and on the line when it is not.
             Stop::Model | Stop::WorksModel if self.open == Some(stop) => Some(&self.search),
             _ => None,
@@ -263,7 +299,8 @@ impl Sheet {
     }
 
     fn in_a_field(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        [&self.name, &self.role, &self.rules, &self.search].iter().any(|field| field.read(cx).focus.is_focused(window))
+        self.rules.focus_handle(cx).is_focused(window)
+            || [&self.name, &self.role, &self.search].iter().any(|field| field.read(cx).focus.is_focused(window))
     }
 
     /// The agent whose models the line `stop` lists, and the model that is set there: the one it talks with for the first line, and for the second the one that does its work, or the one it talks with
@@ -673,7 +710,7 @@ impl Workspace {
         if self.assistants.persona.is_some() { return }
         // A delayed shortcut or a second Project must not replace a live editor.
         if let Some(sheet) = &self.assistants.sheet {
-            let focus = sheet.field_of(sheet.stop).map_or_else(|| sheet.focus.clone(), |field| field.read(cx).focus.clone());
+            let focus = sheet.focus_for(sheet.stop, cx);
             window.focus(&focus, cx);
             return;
         }
@@ -707,22 +744,29 @@ impl Workspace {
             }
             field
         };
-        let name = make(tr!("Assistant name"), &fields.name, window, cx);
+        let name = make(tr!("Bot name"), &fields.name, window, cx);
         let role = make(tr!("What should it do?"), &fields.role, window, cx);
-        let rules = make(tr!("Rules for new Threads (optional)"), &fields.conversation_rules, window, cx);
+        let rules = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(3, 3)
+            .submit_on_enter(true).placeholder(tr!("Optional")));
+        rules.update(cx, |area, cx| area.set_value(fields.conversation_rules.clone(), window, cx));
         // The head of the list of models: it is made with the sheet and shown only while a list is open.
         let search = cx.new(|cx| Field::new(tr!("Search models"), theme, 12.5, window, cx));
-        let mut typing = Vec::new();
-        for (which, field) in [(Typed::Name, &name), (Typed::Role, &role), (Typed::Rules, &rules), (Typed::Search, &search)] {
+        let editor = name.entity_id();
+        let mut typing = vec![cx.subscribe_in(&rules, window, |this: &mut Self, area, event: &InputEvent, window, cx| {
+            if this.assistants.sheet.as_ref().is_none_or(|sheet| sheet.name.entity_id() != editor) { return; }
+            match event {
+                InputEvent::Change => {
+                    // The stored profile accepts one paragraph, including when a paste spans lines.
+                    let text = instruction_text(&area.read(cx).value());
+                    this.assistant_sheet_typed(Typed::Rules, text, cx);
+                }
+                InputEvent::PressEnter { shift: false, .. } => this.save_assistant_sheet(window, cx),
+                _ => {}
+            }
+        })];
+        for (which, field) in [(Typed::Name, &name), (Typed::Role, &role), (Typed::Search, &search)] {
             typing.push(cx.subscribe(field, move |this, field, _: &FieldEvent, cx| {
-                let Some(sheet) = this.assistants.sheet.as_ref() else { return };
-                let expected = match which {
-                    Typed::Name => &sheet.name,
-                    Typed::Role => &sheet.role,
-                    Typed::Rules => &sheet.rules,
-                    Typed::Search => &sheet.search,
-                };
-                if field.entity_id() != expected.entity_id() { return }
+                if this.assistants.sheet.as_ref().is_none_or(|sheet| sheet.name.entity_id() != editor) { return; }
                 let text = field.read(cx).text().to_string();
                 this.assistant_sheet_typed(which, text, cx);
             }));
@@ -780,6 +824,7 @@ impl Workspace {
             work_models: BTreeMap::new(),
             base,
             example: Default::default(),
+            templates_at: Rc::default(),
             skills: Default::default(),
             name,
             role,
@@ -875,7 +920,7 @@ impl Workspace {
         if sheet.open != Some(Stop::Projects) {
             sheet.other_folder = false;
         }
-        let focus = sheet.field_of(stop).map_or_else(|| sheet.focus.clone(), |field| field.read(cx).focus.clone());
+        let focus = sheet.focus_for(stop, cx);
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -895,7 +940,7 @@ impl Workspace {
         // A pending system dialog cannot change a draft after Save has validated it.
         sheet.folder_request.invalidate();
         if sheet.cancel_list() {
-            let focus = sheet.field_of(sheet.stop).map_or_else(|| sheet.focus.clone(), |field| field.read(cx).focus.clone());
+            let focus = sheet.focus_for(sheet.stop, cx);
             window.focus(&focus, cx);
         }
         if let Some(missing) = sheet.fields.missing() {
@@ -949,7 +994,7 @@ impl Workspace {
                 self.assistants.forget();
                 self.assistants.sheet = None;
                 match asked {
-                    // `Create & open`: its Thread opens with the keyboard in the message field, and nothing is sent. Where its agent cannot be started the assistant is made all the same and
+                    // `Create bot`: its Thread opens with the keyboard in the message field, and nothing is sent. Where its agent cannot be started the assistant is made all the same and
                     // the window says what is the matter, so that what was typed is not lost.
                     Which::New => {
                         if skills.rows().any(|(_, checked)| checked) {
@@ -1012,7 +1057,7 @@ impl Workspace {
                     _ => None,
                 };
                 if let Some(sheet) = self.assistants.sheet.as_mut() {
-                    if stop == Some(Stop::WorksModel) {
+                    if matches!(stop, Some(Stop::WorksModel | Stop::Rules)) {
                         sheet.more = true;
                     }
                     sheet.fault = Some(fault_words(&fault));
@@ -1052,6 +1097,37 @@ impl Workspace {
         Some(agent::resolve(&seat, part, &facts))
     }
 
+    fn assistant_template_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.assistants.sheet.as_ref().filter(|sheet| matches!(sheet.form, Which::New)) else { return };
+        let quick = sheet.quick_examples();
+        let editor = sheet.name.entity_id();
+        let at = sheet.templates_at.get().unwrap_or_else(|| window.mouse_position());
+        self.assistant_sheet_go(Stop::Templates, window, cx);
+        let theme = self.theme;
+        let owner = cx.weak_entity();
+        let popup = controls::build_menu(window, cx, None, move |menu, _, _| {
+            let mut menu = menu.min_w(px(192.0));
+            for index in (4..4 + crate::assistant_skills::catalog::TEMPLATES.len()).chain(0..3) {
+                if index == 0 { menu = menu.separator(); }
+                if quick.contains(&index) { continue; }
+                let (id, label) = starter(index);
+                let owner = owner.clone();
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(label, Default::default(), true, theme), || id.clone())
+                }).on_click(move |_, window, cx| {
+                    owner.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        if this.assistants.sheet.as_ref().is_some_and(|sheet| sheet.name.entity_id() == editor) {
+                            this.assistant_example(index, window, cx);
+                        }
+                    }).ok();
+                }));
+            }
+            menu
+        });
+        self.show_tab_menu("assistant-templates", None, at, popup, window, cx);
+    }
+
     fn assistant_example(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
         if !matches!(sheet.form, Which::New) {
@@ -1062,10 +1138,11 @@ impl Workspace {
         let template = index.checked_sub(4).and_then(|i| crate::assistant_skills::catalog::TEMPLATES.get(i));
         sheet.skills.select(template.map(|t| t.id));
         sheet.example.choose(choice, &mut fields.role, &mut fields.conversation_rules);
-        for (field, value) in [(&sheet.role, &fields.role), (&sheet.rules, &fields.conversation_rules)] {
-            if field.read(cx).text() != value.as_str() {
-                field.update(cx, |field, cx| field.preset(value, window, cx));
-            }
+        if sheet.role.read(cx).text() != fields.role.as_str() {
+            sheet.role.update(cx, |field, cx| field.preset(&fields.role, window, cx));
+        }
+        if instruction_text(&sheet.rules.read(cx).value()) != fields.conversation_rules {
+            sheet.rules.update(cx, |area, cx| area.set_value(fields.conversation_rules.clone(), window, cx));
         }
         sheet.fault = None;
         sheet.refused = None;
@@ -1085,6 +1162,9 @@ impl Workspace {
         let key = event.keystroke.key.as_str();
         let typing = sheet.in_a_field(window, cx);
         let stop = sheet.stop;
+        if sheet.rules.focus_handle(cx).is_focused(window) && matches!(key, "up" | "down" | "enter") {
+            return;
+        }
         match key {
             "escape" => {
                 cx.stop_propagation();
@@ -1104,6 +1184,8 @@ impl Workspace {
                     self.assistant_sheet_go(stop, window, cx);
                 } else if !typing && matches!(stop, Stop::Model | Stop::WorksModel | Stop::Agent | Stop::Projects) {
                     self.assistant_sheet_open_list(stop, window, cx);
+                } else if stop == Stop::Templates {
+                    self.assistant_template_menu(window, cx);
                 } else if let Stop::Example(index) = stop {
                     self.assistant_example(index, window, cx);
                 } else if stop == Stop::More && !typing {
@@ -1132,12 +1214,16 @@ impl Workspace {
                 cx.stop_propagation();
                 let forward = matches!(key, "right" | "down");
                 match stop {
-                    Stop::Example(index) if key != "space" => {
-                        let examples = sheet.ring().into_iter().filter(|s| matches!(s, Stop::Example(_))).collect::<Vec<_>>();
-                        if let Some(at) = examples.iter().position(|s| *s == Stop::Example(index)) {
+                    Stop::Example(_) | Stop::Templates if key != "space" => {
+                        let examples = sheet.ring().into_iter().filter(|s| matches!(s, Stop::Example(_) | Stop::Templates)).collect::<Vec<_>>();
+                        if let Some(at) = examples.iter().position(|s| *s == stop) {
                             let next = if forward { (at + 1).min(examples.len() - 1) } else { at.saturating_sub(1) };
                             self.assistant_sheet_go(examples[next], window, cx);
                         }
+                        return;
+                    }
+                    Stop::Templates => {
+                        self.assistant_template_menu(window, cx);
                         return;
                     }
                     Stop::Example(index) => {
@@ -1221,6 +1307,12 @@ impl Workspace {
     /// Whether one of the text fields on the sheet took the words of this input event.
     pub(super) fn assistant_sheet_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(sheet) = self.assistants.sheet.as_ref() else { return false };
+        if sheet.rules.focus_handle(cx).is_focused(window) {
+            sheet.rules.update(cx, |area, cx| area.replace(text.to_owned(), window, cx));
+            let text = instruction_text(&sheet.rules.read(cx).value());
+            self.assistant_sheet_typed(Typed::Rules, text, cx);
+            return true;
+        }
         let Some(field) = sheet.field_of(sheet.stop).filter(|field| field.read(cx).focus.is_focused(window)).cloned() else { return false };
         field.update(cx, |field, cx| field.type_text(text, window, cx));
         true
@@ -1293,6 +1385,11 @@ impl Workspace {
             FieldState::Rest
         };
         let height = if tall { PICK_TALL } else { PICK };
+        let hint = match stop {
+            Stop::Model => Some(widgets::tip_with(tr!("Model").to_owned(), title.to_string(), theme)),
+            Stop::Agent => Some(widgets::tip_with(tr!("Agent").to_owned(), title.to_string(), theme)),
+            _ => None,
+        };
         let words = div()
             .flex_1()
             .min_w_0()
@@ -1303,6 +1400,7 @@ impl Workspace {
             .children(place.map(|place| div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(place)));
         let well = controls::field_well(&theme, state)
             .id(id)
+            .when_some(hint, |well, tip| well.tooltip(tip))
             .h(px(height))
             .w_full()
             .cursor_pointer()
@@ -1422,7 +1520,7 @@ impl Workspace {
         let Some(sheet) = self.assistants.sheet.as_ref() else { return div().into_any_element() };
         let (key, set) = sheet.model_part(stop).unwrap_or_default();
         let (title, ink) = if set.trim().is_empty() {
-            (tr!("The agent's own choice").to_string(), theme.text_dim)
+            (tr!("Default").to_string(), theme.text_dim)
         } else {
             // What the agent called it where a list says it, else the id as it was written.
             let listed = if key.is_empty() { Vec::new() } else { crate::small_jobs::listed(key) };
@@ -1507,7 +1605,7 @@ impl Workspace {
             (None, None) => (height - top - INSET).max(180.0),
         };
         // The room that a list has under its line: the card, less its own room and the words before the line.
-        let label_width = PICK_WORD.min(wide * 0.21);
+        let label_width = PICK_WORD.min(wide * 0.23);
         let line_width = (wide - 2.0 * anatomy::SHEET_PAD - label_width - design::SM).max(1.0);
         // A model line has no word before it, so its list is as wide as the card's own room.
         let model_width = (wide - 2.0 * anatomy::SHEET_PAD).max(1.0);
@@ -1521,12 +1619,28 @@ impl Workspace {
         let section = |label: gpui_kit::Div, body: gpui_kit::AnyElement| anatomy::fact(label, body).into_any_element();
         let note = |words: String, ink: Hsla| anatomy::sub(ink).child(SharedString::from(words)).into_any_element();
         let line = |word: &'static str, body: gpui_kit::AnyElement| {
-            div().flex().items_start().gap(px(design::SM)).child(div().flex_none().w(px(label_width)).truncate().h(px(PICK)).flex().items_center().text_size(px(12.5)).text_color(theme.text_dim).child(word)).child(body).into_any_element()
+            div().flex_none().flex().items_start().gap(px(design::SM))
+                .child(div().flex_none().w(px(label_width)).min_h(px(PICK)).flex().items_center()
+                    .text_size(px(12.5)).text_color(theme.text_dim).child(word))
+                .child(body).into_any_element()
         };
 
         let name = self.assistant_well(Stop::Name, &sheet.name, "assistant-sheet-name", window, cx);
         let role = self.assistant_well(Stop::Role, &sheet.role, "assistant-sheet-role", window, cx);
-        let rules = sheet.shows_rules().then(|| self.assistant_well(Stop::Rules, &sheet.rules, "assistant-sheet-rules", window, cx));
+        let rules = (editing || sheet.more).then(|| {
+            let state = if sheet.refused == Some(Stop::Rules) { FieldState::Refused }
+                else if sheet.rules.focus_handle(cx).is_focused(window) { FieldState::Focused }
+                else { FieldState::Rest };
+            let id = "assistant-sheet-rules";
+            let area = controls::field_well(&theme, state).id(id).flex_1().min_w_0().h_auto().py(px(design::XS))
+                .cursor_text().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    this.assistant_sheet_go(Stop::Rules, window, cx);
+                    cx.stop_propagation();
+                }))
+                .child(div().min_w_0().flex_1().whole_letters_of(&sheet.rules)
+                    .child(Textarea::new(&sheet.rules).xsmall().appearance(false).bordered(false).text_size(px(13.0)).line_height(px(18.0))));
+            line(tr!("Instructions"), probe::named(area, move || id.to_string()).into_any_element())
+        });
 
         // The agent it talks with: one line with the agent's mark, and the standing of the agent under it only where it is not simply ready.
         let chosen_agent = sheet.agents.iter().find(|offered| offered.key == sheet.fields.agent);
@@ -1658,7 +1772,7 @@ impl Workspace {
             self.assistant_pick_card_of("assistant-sheet-folders", line_width, None, Some(&sheet.folder_scroll), folder_limit, rows, done)
         });
         let (project_title, project_place, project_ink) = match ticked.as_slice() {
-            [] if none_allowed => (tr!("No Project").to_string(), Some(tr!("It works in a folder of its own").to_string()), theme.text_dim),
+            [] if none_allowed => (tr!("Own folder").to_string(), None, theme.text_dim),
             [] => (tr!("Choose a Project").to_string(), None, theme.text_faint),
             [one] => (named_folder(*one), Some(places[*one].clone()), theme.text),
             many => {
@@ -1683,8 +1797,7 @@ impl Workspace {
             project_line
         };
 
-        // Show the scope before the folder it governs, including on a Project copy.
-        let reach_body = {
+        let reach_section = (!editing && sheet.more).then(|| {
             let pick = |reach: Reach, id: &'static str, words: &'static str, cx: &mut Context<Self>| {
                 let segment = controls::segment(id, words, sheet.fields.reach == reach, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -1694,19 +1807,9 @@ impl Workspace {
             };
             let personal = pick(Reach::Personal, "assistant-sheet-personal", tr!("Personal"), cx);
             let project = pick(Reach::Project, "assistant-sheet-project", tr!("One Project"), cx);
-            let hint = match sheet.fields.reach {
-                Reach::Personal => tr!("Yours: it can be opened in the Projects you allow"),
-                Reach::Project => tr!("It belongs to one Project and opens only there"),
-            };
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(design::XS))
-                .child(div().flex().child(controls::segmented(theme).child(personal).child(project)))
-                .child(note(hint.to_string(), theme.text_dim))
-                .into_any_element()
-        };
-        let reach_section = (!editing).then(|| section(label(tr!("Use"), Stop::Reach), reach_body));
+            let scope = controls::segmented(theme).child(personal).child(project);
+            line(tr!("Scope"), scope.into_any_element())
+        });
 
         // The options that most people leave alone.
         let more_id = "assistant-sheet-more";
@@ -1734,35 +1837,23 @@ impl Workspace {
             || more_id.to_string(),
         )
         .into_any_element();
-        let advanced: Vec<gpui_kit::AnyElement> = if sheet.more {
+        let advanced: Vec<gpui_kit::AnyElement> = if editing || sheet.more {
             // One pair of agent and model is what an assistant has. Another agent, or another model, for its work is a setting that a person switches on, and one that an assistant has is shown as it is.
             let separate = sheet.shows_executor();
             let executor_id = "assistant-sheet-executor";
-            let executor = probe::named(
-                div()
-                    .id(executor_id)
-                    .h(px(controls::ROW))
-                    .px(px(design::SM))
-                    .flex()
-                    .items_center()
-                    .gap(px(design::XS))
-                    .shaped(design::Form::Control)
-                    .cursor_pointer()
-                    .map(|row| controls::fade_fill(row, design::hover(&theme, Tone::Floating)))
-                    .when(mine(Stop::Executor), |row| row.bg(design::hover(&theme, Tone::Floating)))
-                    .text_size(px(12.5))
-                    .text_color(theme.text_dim)
-                    .child(div().flex_none().w(px(controls::ICON_SMALL)).h(px(controls::ICON_SMALL)).children(separate.then(|| glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
-                    .child(div().flex_1().min_w_0().truncate().child(tr!("Another agent or model does its work")))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.assistant_sheet_executor(window, cx);
-                    })),
-                || executor_id.to_string(),
-            )
-            .into_any_element();
-            let mut parts = Vec::new();
-            parts.push(executor);
+            let delegate = tr!("Delegate work to another agent");
+            let switch = Switch::new(executor_id).small().checked(separate).accessibility_label(delegate)
+                .on_click(cx.listener(|this, _: &bool, window, cx| {
+                    cx.stop_propagation();
+                    this.assistant_sheet_executor(window, cx);
+                }));
+            let executor = div().min_h(px(controls::ROW)).flex().items_center().gap(px(design::SM))
+                .shaped(design::Form::Control)
+                .when(mine(Stop::Executor), |row| row.bg(design::hover(&theme, Tone::Floating)))
+                .text_size(px(12.5)).text_color(theme.text)
+                .child(div().flex_1().min_w_0().child(delegate))
+                .child(probe::named(div().flex_none().child(switch), move || executor_id.to_string()));
+            let mut parts = vec![executor.into_any_element()];
             if separate {
                 let works: Vec<gpui_kit::AnyElement> = sheet.work_choices()
                     .map(|offered| {
@@ -1802,7 +1893,7 @@ impl Workspace {
                         cx.notify();
                     }
                 }, cx);
-                parts.push(section(anatomy::label(&theme, tr!("Notifications")), rows.into_any_element()));
+                parts.push(line(tr!("Notify me"), rows.into_any_element()));
             }
             parts
         } else {
@@ -1828,58 +1919,84 @@ impl Workspace {
         );
         let save_id = "assistant-sheet-save";
         let save = probe::named(
-            widgets::button(save_id, if editing { tr!("Save") } else { tr!("Create & open") }, widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            widgets::button(save_id, if editing { tr!("Save") } else { tr!("Create bot") }, widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.save_assistant_sheet(window, cx);
             })),
             || save_id.to_string(),
         );
         let title = match &sheet.form {
-            Which::Edit { id, .. } => tr_f!("Change {name}", name = sheet.base.get(id).map_or("", |one| one.name.as_str())),
-            Which::New => tr!("New assistant").to_string(),
+            Which::Edit { id, .. } => tr_f!("Edit {name}", name = sheet.base.get(id).map_or("", |one| one.name.as_str())),
+            Which::New => tr!("New bot").to_string(),
         };
         let head_lines: Vec<gpui_kit::Div> = sheet.began.as_ref().map(|began| anatomy::sub(theme.text_dim).child(SharedString::from(began_words(began)))).into_iter().collect();
-        let head = div()
-            .flex()
-            .items_start()
-            .justify_between()
-            .gap(px(design::SM))
+        let avatar = match &sheet.form {
+            Which::Edit { id, seen } => {
+                let (id, seen) = (id.clone(), *seen);
+                let path = super::assistant_identity::avatar(id.as_str()).unwrap_or_default();
+                let face = super::assistant_identity::face(path, &sheet.fields.name);
+                let button = widgets::tile_painted(32.0, widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) }, face, None)
+                    .rounded_full().id("assistant-sheet-avatar").cursor_pointer()
+                    .tooltip(widgets::tip(tr!("Change avatar"), None, None, theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.pick_avatar(id.clone(), seen, window, cx);
+                    }));
+                Some(probe::named(button, || "assistant-sheet-avatar".into()))
+            }
+            Which::New => None,
+        };
+        let head = div().flex().items_center().gap(px(design::SM))
+            .children(avatar)
             .child(div().flex_1().min_w_0().child(anatomy::head(&theme, title, head_lines)))
             .child(cancel);
         let examples = (!editing).then(|| {
-            let mut row = div().flex().flex_wrap().gap(px(design::XS));
-            for (i, template) in crate::assistant_skills::catalog::TEMPLATES.iter().enumerate() {
-                let id = template.id;
-                let chip = controls::chip(id, template.title, theme).on(Tone::Floating)
-                    .selected(mine(Stop::Example(i + 4)) || sheet.example.selected == Some(i + 4))
-                    .tooltip(widgets::tip_with(template.role.to_owned(), template.skills.iter().map(|skill| skill.slug).collect::<Vec<_>>().join(" · "), theme))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.assistant_example(i + 4, window, cx);
-                    }));
-                row = row.child(probe::named(chip, move || format!("assistant-template-{id}")));
-            }
-            for (index, (id, words)) in [
-                ("assistant-example-review", tr!("Review")),
-                ("assistant-example-plan", tr!("Plan")),
-                ("assistant-example-guide", tr!("Docs")),
-                ("assistant-example-clear", tr!("Clear example")),
-            ].into_iter().enumerate() {
-                if index == 3 && sheet.example.selected.is_none() {
-                    continue;
-                }
-                let chip = controls::chip(id, words, theme)
-                    .on(Tone::Floating)
-                    .selected(mine(Stop::Example(index)) || sheet.example.selected == Some(index))
+            let mut row = div().flex_1().min_w_0().flex().items_center().gap(px(design::XS));
+            for index in sheet.quick_examples() {
+                let (id, words) = starter(index);
+                let active = sheet.example.selected == Some(index);
+                let mut chip = controls::chip(SharedString::from(id.clone()), words, theme).on(Tone::Floating)
+                    .flex_shrink(1.0).min_w_0().px(px(design::XS))
+                    .selected(active || mine(Stop::Example(index)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.assistant_example(index, window, cx);
                     }));
-                row = row.child(probe::named(chip, move || id.to_string()));
+                if let Some(template) = index.checked_sub(4).and_then(|i| crate::assistant_skills::catalog::TEMPLATES.get(i)) {
+                    chip = chip.tooltip(widgets::tip_with(template.role.to_owned(), template.skills.iter()
+                        .map(|skill| skill.slug).collect::<Vec<_>>().join(" · "), theme));
+                }
+                if active {
+                    let clear = "assistant-example-clear";
+                    let close = div().id(clear).flex_none().cursor_pointer()
+                        .tooltip(widgets::tip(tr!("Clear example"), None, None, theme))
+                        .child(glyph(assets::CLOSE, controls::ICON_SMALL, if mine(Stop::Example(3)) { theme.accent } else { theme.text }))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.assistant_example(3, window, cx);
+                        }));
+                    chip = chip.child(probe::named(close, move || clear.to_owned()));
+                }
+                row = row.child(probe::named(chip, move || id));
             }
-            line(tr!("Examples"), row.flex_1().min_w_0().into_any_element())
+            let at = sheet.templates_at.clone();
+            let more = controls::chip("assistant-template-more", tr!("More"), theme).chevron().on(Tone::Floating)
+                .px(px(design::XS)).selected(mine(Stop::Templates))
+                .child(canvas(move |bounds, _, _| at.set(Some(bounds.bottom_left())), |_, _, _, _| {}).absolute().size_full())
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.assistant_template_menu(window, cx);
+                }));
+            line(tr!("Start from"), row.child(probe::named(more, || "assistant-template-more".into())).into_any_element())
         });
         let model = self.assistant_model_line(Stop::Model, "assistant-sheet-model", line_width, model_limit, cx);
+        let agent_width = (line_width - design::SM).max(0.0) * 0.6;
+        let pair = div().flex_1().min_w_0().flex().flex_col().gap(px(design::XS))
+            .child(div().w_full().flex().items_center().gap(px(design::SM))
+                .child(div().w(px(agent_width)).flex_none().flex().child(agent_line))
+                .child(model))
+            .children(standing);
+        let (edit_rules, new_rules) = if editing { (rules, None) } else { (None, rules) };
         let body = div()
             .id("assistant-sheet-body")
             .track_scroll(&sheet.body_scroll)
@@ -1890,7 +2007,15 @@ impl Workspace {
             .overflow_y_scroll()
             .max_h(px((room - 2.0 * anatomy::SHEET_PAD - 96.0).max(0.0)))
             .children(examples)
-            .children((!editing && sheet.skills.rows().next().is_some()).then(|| {
+            .child(line(tr!("Name"), name))
+            .child(line(tr!("Role"), role))
+            .children(edit_rules)
+            .child(line(tr!("Agent"), pair.into_any_element()))
+            .child(line(tr!("Folder"), project_line))
+            .children((!editing).then_some(more))
+            .children(reach_section)
+            .children(new_rules)
+            .children((!editing && sheet.more && sheet.skills.rows().next().is_some()).then(|| {
                 let mut row = div().flex().flex_wrap().gap(px(design::XS));
                 for (skill, selected) in sheet.skills.rows() {
                     let slug = skill.slug;
@@ -1906,14 +2031,6 @@ impl Workspace {
                 }
                 line(tr!("Skills"), row.flex_1().min_w_0().into_any_element())
             }))
-            .child(line(tr!("Name"), name))
-            .child(line(tr!("Role"), role))
-            .children(rules.map(|field| line(tr!("Rules"), field)))
-            .child(line(tr!("Agent"), div().flex_1().min_w_0().flex().flex_col().gap(px(design::XS)).child(agent_line).children(standing).into_any_element()))
-            .child(line(tr!("Model"), model))
-            .children(reach_section)
-            .child(line(if sheet.fields.reach == Reach::Personal { tr!("Folder") } else { tr!("Project") }, project_line))
-            .child(more)
             .children(advanced)
             .children(changes);
         let card = anatomy::sheet_frame(&theme)
@@ -2232,6 +2349,16 @@ impl Workspace {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod instruction_tests {
+    #[test]
+    fn pasted_steps_stay_separate_in_the_saved_paragraph() {
+        let pasted = "one\r\n\r\ntwo\nthree\tfour\u{2028}five";
+        assert_eq!(super::instruction_text(pasted), "one two three four five");
+        assert_eq!(super::instruction_text("a  b"), "a  b");
     }
 }
 

@@ -92,7 +92,7 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn skill_section(&self, space: &Space, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn skill_section(&self, space: &Space, cx: &Context<Self>) -> Option<AnyElement> {
         let skills = self.assistant_page.skills.as_ref().filter(|s| s.assistant.as_str() == space.assistant)?;
         if skills.rows.is_empty() && skills.status.is_empty() && !self.assistant_page.settings && !self.assistant_page.showing_skills { return None; }
         let theme = self.theme;
@@ -113,23 +113,27 @@ impl ChatView {
                     }
                 }));
             rows.push(div().w_full().min_h(px(LINE_LEAST)).flex().items_center().gap(px(S2)).px(px(S2))
-                .child(div().min_w_0().flex_1().truncate().text_size(px(WORDS)).child(label))
+                .child(div().min_w_0().flex_1().whitespace_normal().text_size(px(WORDS)).child(label))
                 .child(named(div().child(toggle), move || key)).into_any_element());
         }
         let status = if rows.is_empty() && skills.status.is_empty() { tr!("No skills yet") } else { &skills.status };
-        let empty = skills.rows.is_empty() && skills.status.is_empty();
-        let button = Button::new("assistant-own-skills-sync").tab_stop(true).disabled(busy).label(tr!("Sync skills"))
+        let button = crate::controls::icon_button("assistant-own-skills-sync", assets::RELOAD, theme)
+            .tab_index(0).disabled(busy).tip_said(tr!("Sync skills"), None)
             .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 if !busy && view.settings_owner(&id, cx) {
                     view.request_skills(&id, true, None, cx);
                 }
             }));
-        rows.push(div().w_full().min_h(px(LINE_LEAST)).px(px(S2)).flex().items_center().gap(px(S2))
-            .child(div().flex_1().min_w_0().text_size(px(WORDS)).text_color(dim(theme))
-                .child(crate::assistant_grants::scrub::text(status)))
-            .when(!empty, |row| row.child(named(div().child(button), || "assistant-own-skills-sync".to_owned()))).into_any_element());
+        if !status.is_empty() {
+            rows.push(div().w_full().min_h(px(LINE_LEAST)).px(px(S2)).flex().items_center()
+                .child(div().flex_1().min_w_0().text_size(px(WORDS)).text_color(dim(theme))
+                    .child(crate::assistant_grants::scrub::text(status))).into_any_element());
+        }
+        let header = div().w_full().flex().items_center().justify_between()
+            .child(part_title(theme, tr!("Skills")))
+            .child(named(div().child(button), || "assistant-own-skills-sync".to_owned()));
         Some(div().w_full().flex_none().flex().flex_col().gap(px(S2))
-            .child(part_title(theme, tr!("Skills"))).child(settings::grouped(theme, rows)).into_any_element())
+            .child(header).child(settings::grouped(theme, rows)).into_any_element())
     }
 }

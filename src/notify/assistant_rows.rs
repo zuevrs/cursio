@@ -1,6 +1,8 @@
 use crate::assistant_notifications::{self as prefs, Kind};
 use gpui_kit::component::{Sizable as _, switch::Switch};
-use gpui_kit::{Context, SharedString, div, ParentElement, Styled};
+use gpui_kit::{ClickEvent, Context, ParentElement, StatefulInteractiveElement, Styled, div};
+use gpui_kit::prelude::FluentBuilder as _;
+use crate::{controls, design, probe};
 use crate::scale::px;
 
 #[derive(Clone, Copy)]
@@ -55,25 +57,29 @@ impl Choices {
         change: impl Fn(&mut V, Option<Kind>, bool, &mut Context<V>) + Clone + 'static,
         cx: &mut Context<V>,
     ) -> gpui_kit::Div {
-        let mut group = div().flex().flex_col().flex_1().min_w_0().text_color(theme.text_dim).text_size(px(12.5));
+        let mut group = div().flex().flex_1().min_w_0().items_center().gap(px(design::XS))
+            .min_h(px(controls::ROW)).text_color(theme.text_dim).text_size(px(12.5));
         for (name, label, kind, on) in [
-            ("assistant-notify-mute", tr!("Mute notifications"), None, self.mute),
-            ("assistant-notify-approval", tr!("Permission needed"), Some(Kind::Approval), self.approval),
-            ("assistant-notify-completed", tr!("Task completed"), Some(Kind::Completed), self.completed),
-            ("assistant-notify-failed", tr!("Task failed"), Some(Kind::Failed), self.failed),
+            ("assistant-notify-approval", tr!("Asks"), Kind::Approval, self.approval),
+            ("assistant-notify-completed", tr!("Done"), Kind::Completed, self.completed),
+            ("assistant-notify-failed", tr!("Failed"), Kind::Failed, self.failed),
         ] {
             let change = change.clone();
-            let flip = cx.listener(move |view, next: &bool, _, cx| {
-                cx.stop_propagation();
-                change(view, kind, *next, cx);
-            });
-            let control = Switch::new(SharedString::from(name)).small().checked(on).accessibility_label(label).on_click(flip);
-            group = group.child(
-                div().flex().items_center().min_h(px(crate::controls::ROW)).gap(px(crate::design::SM))
-                    .child(div().flex_1().min_w_0().child(label))
-                    .child(crate::probe::named(div().flex_none().child(control), move || name.to_string())),
-            );
+            let chip = controls::chip(name, label, theme).selected(on).px(px(design::XS))
+                .when(self.mute, |chip| chip.opacity(controls::DISABLED).cursor_default())
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    if !self.mute { change(view, Some(kind), !on, cx); }
+                }));
+            group = group.child(probe::named(chip, move || name.to_string()));
         }
-        group
+        let name = "assistant-notify-mute";
+        let mute = Switch::new(name).small().checked(self.mute).accessibility_label(tr!("Mute"))
+            .on_click(cx.listener(move |view, next: &bool, _, cx| {
+                cx.stop_propagation();
+                change(view, None, *next, cx);
+            }));
+        group.child(div().flex_1()).child(tr!("Mute"))
+            .child(probe::named(div().flex_none().child(mute), move || name.to_string()))
     }
 }

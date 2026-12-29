@@ -158,12 +158,8 @@ impl ChatView {
             .shaped(Form::Control)
             .map(|control| crate::controls::fade_fill(control, design::hover(&theme, Tone::Card)))
             .child(glyph(icon, crate::controls::ICON_SMALL, dim(theme)))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(label))
-            .when(report, |row| row.py(px(S2)).child(div().flex_1().min_w_0().flex().flex_col().items_end()
-                .children(detail.lines().map(|line| div().w_full().truncate().text_right().text_size(px(WORDS))
-                    .text_color(dim(theme)).child(SharedString::from(line.to_owned()))))))
-            .when(!report && !detail.is_empty(), |row| row.child(div().flex_1().min_w_0().truncate().text_right()
-                .text_size(px(WORDS)).text_color(dim(theme)).child(SharedString::from(detail))))
+            .when(report, |row| row.py(px(S2)))
+            .child(super::settings::value_line(theme, label, detail))
             .child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
             .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -183,10 +179,6 @@ impl ChatView {
         };
         let mut thread = Vec::new();
         if let Some(id) = agent.filter(|_| self.local) {
-            let account_note = named(div().w_full().flex_none().px(px(S2)).text_size(px(WORDS)).text_color(dim(theme))
-                .child(tr!("Check account connectors with your provider. Cursio cannot verify access.")),
-                || "assistant-space-account-connectors".to_string());
-            sections.push(account_note.into_any_element());
             let mut rows = Vec::new();
             for (probe, title, kind) in [
                 ("assistant-space-servers", tr!("MCP servers"), Kind::Servers),
@@ -206,9 +198,7 @@ impl ChatView {
                     rows.push(named(row, move || format!("{probe}-unavailable")).into_any_element());
                 }
             }
-            sections.push(div().w_full().flex_none().flex().flex_col().gap(px(S2))
-                .child(part_title(theme, tr!("Shared agent settings")))
-                .child(super::settings::grouped(theme, rows)).into_any_element());
+            sections.extend(rows);
             sections.push(super::settings::grouped(theme, vec![
                 self.connection_line(tr!("Cursio tools"), tr!("New Threads · All agents").to_owned(),
                     ("assistant-space-tools-settings", Door::Manage(None)), cx),
@@ -271,7 +261,7 @@ impl ChatView {
         };
         let link = named(div().w_full().flex_none(), || "assistant-space-reconnect".to_string());
         let open = if agent.is_none() {
-            tr!("Open the assistant’s Thread and try again")
+            tr!("Open the bot’s Thread and try again")
         } else if account.reconnect() {
             tr!("Continue sign-in in Thread")
         } else {
@@ -280,8 +270,7 @@ impl ChatView {
         let detail = if agent.is_none() { String::new() } else { status.to_owned() };
         thread.push(link.child(self.connection_line(open, detail,
             ("assistant-space-thread-tools", Door::Thread), cx)).into_any_element());
-        sections.push(div().w_full().flex_none().flex().flex_col().gap(px(S2))
-            .child(part_title(theme, tr!("This Thread"))).child(super::settings::grouped(theme, thread)).into_any_element());
+        sections.extend(thread);
         sections
     }
 }
