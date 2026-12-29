@@ -874,7 +874,7 @@ impl Find {
             Item::User { text, files, .. } => {
                 // A prompt that another agent sent has its mark in front of its words (`control::tagged`): the row says the words, and the head over them says who sent it. The mark is not shown.
                 let sender = crate::control::untagged(text);
-                self.says_in(sender.as_ref().map_or(crate::assistant_rooms::transcript::visible(text), |sender| sender.words), matcher)
+                self.says_in(sender.as_ref().map_or(crate::control::request_words(text), |sender| sender.words), matcher)
                     || sender.as_ref().is_some_and(|sender| matcher.says(&super::rows::sender_name(sender)))
                     || files.iter().any(|file| matcher.says(crate::os_paths::last_part(file)))
             }
@@ -1257,7 +1257,7 @@ fn words(item: &Item) -> String {
             if let Some(sender) = &sender {
                 line(&mut out, &super::rows::sender_name(sender));
             }
-            line(&mut out, sender.as_ref().map_or(crate::assistant_rooms::transcript::visible(text), |sender| sender.words));
+            line(&mut out, sender.as_ref().map_or(crate::control::request_words(text), |sender| sender.words));
             for file in files {
                 line(&mut out, crate::os_paths::last_part(file));
             }

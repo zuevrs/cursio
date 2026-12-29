@@ -4708,6 +4708,13 @@ pub(crate) fn prompt_agent_once_up(
     prompt_agent_with((line, caller), pane, text, wait, timeout, when_idle, force, interrupt)
 }
 
+pub(crate) const VOICE_PREFIX: &str = "<voice_mode>Active voice call. Execute the user's request with your real tools. Use voice_speak for brief spoken progress and concise results. Keep spoken text plain and short. Apply only to this request.</voice_mode>\n";
+
+/// Keep routing instructions on the wire and out of the visible request.
+pub(crate) fn request_words(text: &str) -> &str {
+    text.strip_prefix(VOICE_PREFIX).unwrap_or_else(|| crate::assistant_rooms::transcript::visible(text))
+}
+
 /// What is typed when an agent in a Cursio pane sends a prompt (`agent prompt`, `agent start --prompt` and `worktree new --prompt` all go
 /// through `prompt_agent_with`; b181, the owner's yes to `orch_sender`): the text with a mark in front, `[cursio: from pane N (NAME)] `,
 /// so that the agent that gets it, which the briefing tells what the mark means (the fact `Fact::Who` of `briefing`), knows that this is another
@@ -4924,6 +4931,13 @@ mod tests {
     use super::*;
     use crate::wire::pane_info_for_test;
     use crate::wire::PaneStatus;
+
+    #[test]
+    fn only_the_outgoing_call_prefix_is_hidden() {
+        let typed = "<voice_mode>mine</voice_mode>\nHello";
+        assert_eq!(request_words(typed), typed);
+        assert_eq!(request_words(&format!("{VOICE_PREFIX}{typed}")), typed);
+    }
 
     fn pane(id: u32, name: Option<&str>, process: &str) -> PaneInfo {
         PaneInfo {

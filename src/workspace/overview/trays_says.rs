@@ -94,7 +94,7 @@ pub(super) fn ask_words(details: &[Detail]) -> Vec<String> {
 /// Thread leaves off and which is no part of what it asked, so the title leaves it off too.
 pub(super) fn asked_last(items: &[Item]) -> Option<String> {
     items.iter().rev().find_map(|item| match item {
-        Item::User { text, .. } if !text.trim().is_empty() => Some(widgets::tip_words(crate::control::untagged(text).map_or(crate::assistant_rooms::transcript::visible(text), |sender| sender.words), 80)),
+        Item::User { text, .. } if !text.trim().is_empty() => Some(widgets::tip_words(crate::control::untagged(text).map_or(crate::control::request_words(text), |sender| sender.words), 80)),
         _ => None,
     })
 }

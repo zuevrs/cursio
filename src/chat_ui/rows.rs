@@ -1294,7 +1294,7 @@ fn words_with_pictures(ix: usize, pieces: &[crate::inline_media::Piece<'_>], thu
 pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &mut App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
     let sender = crate::control::untagged(text);
-    let text = sender.as_ref().map_or(crate::assistant_rooms::transcript::visible(text), |sender| sender.words);
+    let text = sender.as_ref().map_or(crate::control::request_words(text), |sender| sender.words);
     // Open for editing, the box is the one that edits (`edit_row`): in the message's own place and width.
     let editing = view
         .read_with(cx, |this, cx| {

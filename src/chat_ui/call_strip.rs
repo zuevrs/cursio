@@ -215,7 +215,7 @@ mod direct_presses {
     fn only_a_bound_window_offer_can_start_a_control_call() {
         for window in [false, true] {
             let model = Model {
-                agent: "Codex".into(), thread: String::new(), computer: String::new(), key: String::new(),
+                agent: String::new(), thread: String::new(), computer: String::new(), key: String::new(),
                 toggles: false, elapsed: None,
                 what: What::Direct { call: 9, stage: Stage::Offer, mic: Default::default(), history: false, window, scoped: true },
             };

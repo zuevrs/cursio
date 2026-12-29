@@ -37,7 +37,7 @@ const BEAT: Duration = Duration::from_millis(100);
 const LOOK_EVERY: Duration = Duration::from_millis(500);
 
 fn voice_message(text: &str) -> String {
-    format!("<voice_mode>Active voice call. Execute the user's request with your real tools. Use voice_speak for brief spoken progress and concise results. Keep spoken text plain and short. Apply only to this request.</voice_mode>\n{text}")
+    format!("{}{text}", crate::control::VOICE_PREFIX)
 }
 
 /// What the window keeps for a conversation.
