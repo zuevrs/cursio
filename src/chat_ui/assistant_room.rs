@@ -1,51 +1,39 @@
 #![cfg(feature = "gui")]
 
-use crate::assistant_rooms::delivery::RoomCoordinator;
-use crate::assistants::id::AssistantId;
+use super::foot_card::{FootCard, Sign, Way};
+use super::{THREAD_META, THREAD_ROW, THREAD_SMALL, column_cap, field, glyph, in_column, send_colours, user_box};
+use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, transcript::Sender};
+use crate::assistants::{id::AssistantId, lines::Pulse, snapshot::Snapshot};
+use crate::design::{self, Form, Shaped, Tone, MD, SM, XS};
+use crate::field::Field;
+use crate::scale::px;
 use crate::theme::Theme;
-use gpui_kit::Hsla;
+use crate::workspace::{Workspace, assistant_identity};
+use crate::{assets, controls, probe, widgets};
+use gpui_kit::{AnyElement, ClickEvent, Context, Div, Entity, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, div};
 
-pub struct MemberBadge {
-    pub id: AssistantId,
-    pub speaking: bool,
-    pub foreground: Hsla,
-}
+const FACE: f32 = 20.0;
+const MENU: f32 = 280.0;
 
 pub struct RoomViewModel {
-    pub members: Vec<MemberBadge>,
     pub can_stop_all: bool,
 }
 
 impl RoomViewModel {
-    pub fn from_room(room: &RoomCoordinator, theme: &Theme) -> Self {
-        let active = room.active().map(|lease| &lease.speaker);
-        let members = room.room().members.iter().map(|id| {
-            let speaking = active == Some(id);
-            MemberBadge {
-                id: id.clone(),
-                speaking,
-                foreground: if speaking { theme.accent } else { theme.text_dim },
-            }
-        }).collect();
-        Self { members, can_stop_all: active.is_some() || room.pending() != 0 }
+    pub fn from_room(room: &RoomCoordinator, _: &Theme) -> Self {
+        Self { can_stop_all: room.active().is_some() || room.pending() != 0 }
+    }
+
+    fn primary(&self) -> Action {
+        if self.can_stop_all { Action::StopAll } else { Action::Send }
     }
 }
-
-use crate::assistant_rooms::{mentions, transcript::Sender};
-use crate::assistants::snapshot::Snapshot;
-use crate::assistants::lines::Pulse;
-use crate::design::{self, Form, Shaped, Surface, Tone, MD, SM, XS};
-use super::{PILL, THREAD_META, THREAD_ROW, THREAD_SMALL};
-use crate::field::Field;
-use crate::scale::px;
-use crate::workspace::Workspace;
-use crate::{assets, controls, probe, widgets};
-use gpui_kit::{AnyElement, ClickEvent, Context, Entity, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, div};
 
 #[derive(Clone)]
 pub(crate) enum Action {
     Close, Edit, Save, Archive, Restore, Delete, Send, Toggle(AssistantId), Mention(String),
+    More, DismissMenu, Select(usize), Dismiss, Retry, StopAll,
 }
 
 pub(crate) struct Panel<'a> {
@@ -57,9 +45,41 @@ pub(crate) struct Panel<'a> {
     pub field: Entity<Field>,
     pub scroll: &'a ScrollHandle,
     pub managing: bool,
+    pub more: bool,
+    pub selection: usize,
+    pub dismissed: bool,
+    pub paused: bool,
+    pub width: f32,
+    pub height: f32,
+    pub reserved: f32,
+    pub button: f32,
     pub deleting: bool,
     pub error: Option<&'a str>,
     pub theme: Theme,
+}
+
+fn picker_key(key: &str, at: usize, names: &[String]) -> Option<Action> {
+    if names.is_empty() { return None; }
+    match key {
+        "up" => Some(Action::Select((at + names.len() - 1) % names.len())),
+        "down" => Some(Action::Select((at + 1) % names.len())),
+        "tab" | "enter" => Some(Action::Mention(names.get(at)?.clone())),
+        "escape" => Some(Action::Dismiss),
+        _ => None,
+    }
+}
+
+fn invalid_address(text: &str, names: &[(AssistantId, String)]) -> Option<String> {
+    if !text.contains('@') || mentions::recipients(text, names).is_some() { return None; }
+    for (at, _) in text.match_indices('@').rev() {
+        let before = &text[..at];
+        if !before.is_empty() && !before.ends_with(char::is_whitespace) && !before.ends_with(',') { continue; }
+        if mentions::recipients(&text[at..], names).is_none() {
+            let token = text[at + 1..].split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or_default();
+            return Some(tr_f!("No member named @{name}", name = crate::graphemes::head(token, 32)));
+        }
+    }
+    Some(tr!("Check the assistant mention").to_owned())
 }
 
 impl Panel<'_> {
@@ -67,19 +87,48 @@ impl Panel<'_> {
         self.people.get(id).map(|one| one.name.clone()).unwrap_or_else(|| id.as_str().to_owned())
     }
 
-    fn button(&self, key: &str, label: &str, action: Action, selected: bool, ink: Hsla, cx: &Context<Workspace>) -> AnyElement {
-        let key = format!("room-{key}");
-        let button = controls::chip(SharedString::from(key.clone()), label.to_owned(), self.theme)
-            .selected(selected).tint(ink).on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                ws.room_action(action.clone(), window, cx);
-            }));
-        probe::named(button, || key).into_any_element()
+    fn speaking(&self, id: &AssistantId) -> bool {
+        self.room.and_then(RoomCoordinator::active).is_some_and(|lease| &lease.speaker == id)
+    }
+
+    fn status(&self, id: &AssistantId) -> (u8, &'static str, Hsla) {
+        let theme = self.theme;
+        match self.pulses.get(id) {
+            Some(Pulse::Waiting) => (4, tr!("Waiting"), theme.waiting),
+            Some(Pulse::Failed) => (3, tr!("Failed"), theme.danger),
+            Some(Pulse::Working) => (2, tr!("Working"), theme.text),
+            _ if self.speaking(id) => (2, tr!("Working"), theme.text),
+            Some(Pulse::Done) => (1, tr!("Done"), theme.done),
+            _ => (0, tr!("Idle"), theme.text_dim),
+        }
+    }
+
+    fn face(&self, id: &AssistantId) -> Div {
+        let name = self.name(id);
+        let face = assistant_identity::face(assistant_identity::avatar(id.as_str()).unwrap_or_default(), &name);
+        let tile = widgets::disc(FACE, crate::mark::auto_rgb(&name), face, None, self.theme);
+        if self.speaking(id) { tile.border_2().border_color(self.theme.text) } else { tile }
+    }
+
+    fn stack(&self, members: &[AssistantId]) -> Div {
+        let mut stack = div().id("room-people").flex().flex_none().items_center();
+        for (index, id) in members.iter().take(3).enumerate() {
+            let tile = self.face(id);
+            let tile = if self.speaking(id) { tile } else { tile.border(px(1.5)).border_color(self.theme.card_on_ground()) };
+            stack = stack.child(tile.ml(px(if index == 0 { 0.0 } else { -6.0 })));
+        }
+        if members.len() > 3 {
+            let (_, _, ink) = members[3..].iter().map(|id| self.status(id)).max_by_key(|s| s.0).unwrap();
+            stack = stack.child(div().relative().ml(px(XS)).text_size(px(THREAD_SMALL)).pr(px(SM))
+                .child(format!("+{}", members.len() - 3)).child(widgets::dot(ink, 6.0).absolute().top_0().right_0()));
+        }
+        div().flex_none().child(stack)
     }
 
     fn icon(&self, key: &'static str, icon: &'static str, label: &'static str, action: Action, selected: bool,
         cx: &Context<Workspace>) -> AnyElement {
-        let button = controls::icon_button(key, icon, self.theme).selected(selected).tip_said(label, None)
+        let action = if selected { Action::DismissMenu } else { action };
+        let button = controls::icon_button(key, icon, self.theme).boxed(self.button).selected(selected).tip_said(label, None)
             .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 ws.room_action(action.clone(), window, cx);
@@ -87,130 +136,313 @@ impl Panel<'_> {
         probe::named(button, || key.into()).into_any_element()
     }
 
-    pub(super) fn content(&self, model: Option<RoomViewModel>, cx: &mut Context<Workspace>) -> AnyElement {
-        let theme = self.theme;
-        let mut header = div().flex().flex_none().items_center().gap(px(XS)).min_h(px(PILL))
-            .child(div().min_w(px(PILL)).max_w(gpui_kit::relative(0.45)).truncate().font_weight(crate::theme::medium())
-                .child(self.room.map_or_else(|| tr!("New room").to_owned(), |r| r.room().title.clone())));
-        let mut stream = div().id("room-stream").flex_1().min_h_0().overflow_y_scroll();
-        let mut management = None;
-        let mut body = div().flex().flex_col().size_full().p(px(MD)).gap(px(SM))
-            .text_size(px(THREAD_META)).text_color(theme.text).bg(theme.raised);
-        let mut footer = div().flex().flex_none().items_center().gap(px(SM));
-        let mut members = div().flex().flex_wrap().gap(px(XS));
-        let mut submit = None;
-        let mut completion = None;
-        let mut helper = None;
-        if let Some(selected) = self.editing {
-            header = header.child(div().flex_1().min_w_0().child(self.field.clone()));
-            stream = stream.child(div().text_color(theme.text_dim).child(tr!("Choose at least two assistants in this Project")));
-            for id in self.choices {
-                let picked = selected.contains(id);
-                members = members.child(self.button(id.as_str(), &self.name(id), Action::Toggle(id.clone()),
-                    picked, if picked { theme.accent } else { theme.text_dim }, cx));
+    fn header(&self, cx: &Context<Workspace>) -> Div {
+        let style = design::pane_head();
+        let mut head = div().h(px(style.height)).flex().flex_none().items_center().gap(px(style.gap))
+            .pl(px(style.left)).pr(px(style.right + self.reserved));
+        let title = div().min_w_0().flex_1().truncate().font_weight(crate::theme::medium());
+        if let Some(turns) = self.room {
+            let room = turns.room();
+            if self.width - self.reserved > 240.0 { head = head.child(self.stack(&room.members)); }
+            head = head.child(title.child(room.title.clone()))
+                .child(div().text_color(self.theme.text_dim).child(format!("· {}", room.members.len())));
+            if !room.archived {
+                head = head.child(self.icon("room-members", assets::BOT, tr!("Members"), Action::Edit, self.managing, cx));
             }
-            stream = stream.child(members);
-            footer = footer.child(self.button("save", tr!("Create"), Action::Save, false, theme.accent, cx));
-            submit = Some(Action::Save);
-        } else if let (Some(room), Some(model)) = (self.room, model) {
-            if room.room().archived {
-                footer = footer.child(self.button("restore", tr!("Restore"), Action::Restore, false, theme.accent, cx))
-                    .child(self.button("delete", if self.deleting { tr!("Delete room permanently") } else { tr!("Delete") },
-                        Action::Delete, self.deleting, theme.warn, cx));
-            } else {
-                let mut strip = div().id("room-people").flex_1().min_w_0().flex().items_center().gap(px(XS)).overflow_x_scroll();
-                let draft = self.field.read(cx);
-                let query = draft.text().get(..draft.caret(cx)).and_then(mentions::query);
-                let mut suggestions = div().id("room-mentions").flex_none().flex().gap(px(XS)).overflow_x_scroll();
-                for badge in model.members {
-                    let name = self.name(&badge.id);
-                    if query.is_some_and(|token| mentions::matches(&name, token)) {
-                        let action = Action::Mention(name.clone());
-                        let first = completion.is_none();
-                        if first { completion = Some(action.clone()); }
-                        suggestions = suggestions.child(self.button(&format!("suggest-{}", badge.id.as_str()),
-                            &format!("@{name}"), action, first, if first { theme.text } else { theme.text_dim }, cx));
-                    }
-                    if self.managing { continue; }
-                    let (status, dot) = match self.pulses.get(&badge.id) {
-                        Some(Pulse::Waiting) => (tr!("Waiting"), theme.waiting),
-                        Some(Pulse::Working) => (tr!("Working"), theme.accent),
-                        _ if badge.speaking => (tr!("Working"), theme.accent),
-                        Some(Pulse::Done) => (tr!("Done"), theme.done),
-                        Some(Pulse::Failed) => (tr!("Failed"), theme.danger),
-                        _ => (tr!("Idle"), theme.text_dim),
-                    };
-                    let key = format!("room-{}", badge.id.as_str());
-                    let member = controls::chip(SharedString::from(key.clone()), name.clone(), theme)
-                        .capsule(PILL).tint(badge.foreground).selected(badge.speaking)
-                        .child(widgets::dot(dot, 6.0))
-                        .tooltip(widgets::tip_with(format!("@{name} · {status}"), String::new(), theme))
-                        .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            ws.room_action(Action::Mention(name.clone()), window, cx);
-                        }));
-                    strip = strip.child(probe::named(member, || key));
-                }
-                header = header.child(strip).child(self.icon("room-members", assets::PLUS, tr!("Members"), Action::Edit, self.managing, cx));
-                if completion.is_some() { helper = Some(suggestions); }
-                if self.managing {
-                    for id in self.choices {
-                        let picked = room.room().members.contains(id);
-                        let sign = if picked { "−" } else { "+" };
-                        members = members.child(self.button(id.as_str(), &format!("{sign} {}", self.name(id)),
-                            Action::Toggle(id.clone()), picked, if picked { theme.accent } else { theme.text_dim }, cx));
-                    }
-                    if !model.can_stop_all {
-                        members = members.child(self.button("archive", tr!("Archive"), Action::Archive, false, theme.text_dim, cx));
-                    }
-                    management = Some(div().id("room-management").max_h(px(PILL * 4.0)).overflow_y_scroll().child(members));
-                }
-                let send = controls::icon_button("room-send", assets::SEND, theme).tip_said(tr!("Send"), None)
-                    .disabled(model.can_stop_all).on_click(cx.listener(|ws, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        ws.room_action(Action::Send, window, cx);
-                    }));
-                footer = footer.shaped(Form::Press).edged(design::line(&theme, Tone::Raised)).pl(px(MD)).pr(px(SM)).py(px(SM))
-                    .child(div().flex_1().min_w_0().child(self.field.clone()))
-                    .child(probe::named(send, || "room-send".into()));
-                if !model.can_stop_all { submit = Some(Action::Send); }
-            }
-            stream = stream.track_scroll(self.scroll);
-            for entry in room.history().entries() {
-                let (name, dot) = match &entry.sender {
-                    Sender::User => (tr!("You").to_owned(), None),
-                    Sender::Assistant(id) => (self.name(id), Some(widgets::dot(theme.accent, 6.0))),
-                };
-                let byline = div().flex().items_center().gap(px(XS)).children(dot)
-                    .text_size(px(THREAD_SMALL)).text_color(theme.text_dim).font_weight(crate::theme::medium())
-                    .child(div().min_w_0().truncate().child(name));
-                stream = stream.child(super::in_column(div().py(px(SM)).flex().flex_col().gap(px(XS))
-                    .child(byline).child(div().w_full().text_size(px(THREAD_ROW)).line_height(px(PILL)).child(entry.text.clone()))));
-            }
+            head.child(self.icon("room-more", assets::MORE, tr!("More"), Action::More, self.more, cx))
+        } else {
+            head.child(title.child(tr!("New room"))).child(self.icon("room-close", assets::CLOSE, tr!("Close"), Action::Close, false, cx))
         }
-        let close = self.icon("room-close", assets::CLOSE, tr!("Close"), Action::Close, false, cx);
-        header = header.child(div().ml_auto().flex_none().child(close));
-        body = body.child(header).children(management).child(design::divider(&theme, Tone::Raised)).child(stream);
-        if let Some(error) = self.error { body = body.child(div().text_color(theme.warn).child(error.to_owned())); }
-        if let Some(helper) = helper { body = body.child(super::in_column(div().child(helper))); }
-        if let Some(action) = completion {
-            body = body.capture_key_down(cx.listener(move |ws, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "tab" && !event.keystroke.modifiers.modified() {
+    }
+
+    fn row(&self, key: String, label: String, hint: Option<&'static str>, lead: Option<Div>, selected: bool,
+        action: Action, cx: &Context<Workspace>) -> AnyElement {
+        let row = widgets::menu_row(SharedString::from(key.clone()), label, hint.map(SharedString::from),
+            lead.map(IntoElement::into_any_element), true, selected, self.theme).h(px(design::card::ROW)).flex_none()
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                ws.room_action(action.clone(), window, cx);
+            }));
+        probe::named(row, || key).into_any_element()
+    }
+
+    fn menu(&self, turns: &RoomCoordinator, busy: bool, cx: &Context<Workspace>) -> AnyElement {
+        let theme = self.theme;
+        let width = MENU.min((self.width - 2.0 * SM).max(0.0));
+        let right = (self.reserved + SM).min((self.width - width - SM).max(0.0));
+        let mut menu = widgets::card_of(theme, design::POP).absolute().occlude().p(px(XS))
+            .top(px(design::pane_head().height)).right(px(right)).w(px(width));
+        if self.managing {
+            let mut rows = div().id("room-management").max_h(px((self.height - 140.0).clamp(56.0, 336.0))).overflow_y_scroll();
+            for member in [true, false] {
+                let mut first = true;
+                for id in self.choices.iter().filter(|id| turns.room().members.contains(id) == member) {
+                    if first {
+                        let label = if member { tr!("In room") } else { tr!("Add assistant") };
+                        rows = rows.child(div().px(px(SM)).py(px(XS)).text_size(px(THREAD_SMALL)).text_color(theme.text_dim).child(label));
+                        first = false;
+                    }
+                    let mark = if member { assets::CHECK } else { assets::PLUS };
+                    let lead = div().flex().gap(px(SM)).items_center().child(glyph(mark, controls::ICON_SMALL, theme.text_dim)).child(self.face(id));
+                    rows = rows.child(self.row(format!("room-{}", id.as_str()), self.name(id), Some(self.status(id).1),
+                        Some(lead), false, Action::Toggle(id.clone()), cx));
+                }
+            }
+            menu = menu.child(rows);
+        }
+        if !busy && !turns.room().archived {
+            menu = menu.child(self.row("room-archive".into(), tr!("Archive room").into(), None,
+                Some(div().child(glyph(assets::ARCHIVE, controls::ICON, theme.text_dim))), false, Action::Archive, cx));
+        }
+        if self.more {
+            menu = menu.child(self.row("room-close".into(), tr!("Close room").into(), None,
+                Some(div().child(glyph(assets::CLOSE, controls::ICON, theme.text_dim))), false, Action::Close, cx));
+        }
+        menu.on_mouse_down_out(cx.listener(|ws, _, window, cx| ws.room_action(Action::DismissMenu, window, cx))).into_any_element()
+    }
+
+    fn messages(&self, turns: &RoomCoordinator) -> AnyElement {
+        let theme = self.theme;
+        let mut stream = div().id("room-stream").flex_1().min_h_0().overflow_y_scroll().track_scroll(self.scroll).px(px(MD));
+        let mut previous = None;
+        let now = super::running_card::now_secs();
+        for entry in turns.history().entries() {
+            let text = div().min_w_0().text_size(px(THREAD_ROW)).line_height(px(field::LINE)).child(entry.text.clone());
+            let mut row = div().flex().py(px(SM));
+            match &entry.sender {
+                Sender::User => {
+                    row = row.justify_end().child(text.max_w(gpui_kit::relative(0.9)).px(px(user_box::TEXT_IN))
+                        .py(px(SM)).shaped(Form::Card).bg(user_box::ground(&theme)));
+                    previous = None;
+                }
+                Sender::Assistant(id) => {
+                    row = row.flex_col().gap(px(XS));
+                    if previous != Some(id) {
+                        let age = crate::elapsed::short(now.saturating_sub(entry.timestamp / 1000));
+                        row = row.child(div().flex().items_center().gap(px(SM)).child(self.face(id))
+                            .child(div().min_w_0().truncate().font_weight(crate::theme::medium()).child(self.name(id)))
+                            .child(div().text_size(px(THREAD_SMALL)).text_color(theme.text_dim).child(age)));
+                    }
+                    row = row.child(text);
+                    previous = Some(id);
+                }
+            }
+            stream = stream.child(in_column(row));
+        }
+        stream.into_any_element()
+    }
+
+    fn archived(&self, cx: &Context<Workspace>) -> AnyElement {
+        let delete = Way::new("room-delete", if self.deleting { tr!("Delete room permanently") } else { tr!("Delete") },
+            cx.listener(|ws, _: &ClickEvent, window, cx| ws.room_action(Action::Delete, window, cx)));
+        let restore = Way::new("room-restore", tr!("Restore"),
+            cx.listener(|ws, _: &ClickEvent, window, cx| ws.room_action(Action::Restore, window, cx))).main();
+        FootCard::new(self.theme, "room-archived", Sign::Info, tr!("Room archived"))
+            .ways([delete, restore]).width(self.column()).element()
+    }
+
+    fn column(&self) -> f32 {
+        (self.width - 2.0 * MD).clamp(0.0, column_cap())
+    }
+
+    fn composer(&self, model: &RoomViewModel, ready: bool, cx: &Context<Workspace>) -> Div {
+        let stop = model.can_stop_all;
+        let action = model.primary();
+        let key = if stop { "room-stop" } else { "room-send" };
+        let label = if stop { tr!("Stop") } else { tr!("Send") };
+        let colours = send_colours(self.theme, ready, stop);
+        let mut button = div().id(key).size(px(field::SEND_CIRCLE)).flex_none().flex().items_center().justify_center()
+            .shaped(Form::Round).bg(colours.fill).role(gpui_kit::Role::Button).aria_label(label)
+            .tooltip(widgets::tip(label, None, None, self.theme));
+        if ready || stop {
+            button = controls::fade_fill_with_press(button.cursor_pointer(), colours.hover)
+                .active(move |style| style.bg(colours.press))
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     ws.room_action(action.clone(), window, cx);
-                }
-            }));
+                }));
         }
-        body.child(super::in_column(footer)).on_key_down(cx.listener(move |ws, event: &KeyDownEvent, window, cx| {
-            let action = match event.keystroke.key.as_str() {
-                "escape" => Some(Action::Close),
-                "enter" => submit.clone(),
-                _ => None,
+        let mark = if stop { controls::stop_mark(colours.text) } else { glyph(assets::SEND, controls::ICON_SMALL, colours.text) };
+        div().flex().items_center().min_h(px(field::ONE_ROW)).gap(px(field::GAP))
+            .shaped(Form::Composer).bg(design::block_fill(&self.theme)).pl(px(field::SIDE)).pr(px(field::SIDE_CONTROLS))
+            .child(div().min_w_0().flex_1().child(self.field.clone())).child(probe::named(button.child(mark), || key.into()))
+    }
+
+    fn mentions(&self, names: &[(AssistantId, String)], before: &str, cx: &Context<Workspace>) -> Option<(AnyElement, Vec<String>, usize)> {
+        let query = mentions::query(before)?;
+        if self.dismissed || self.more || self.managing { return None; }
+        let mut choices = names.iter().filter(|(_, name)| mentions::matches(name, query))
+            .map(|(id, name)| (Some(id), name.clone())).collect::<Vec<_>>();
+        // A member called All takes precedence in the address parser too.
+        if mentions::matches("all", query) && !names.iter().any(|(_, name)| name.eq_ignore_ascii_case("all")) {
+            choices.push((None, "all".to_owned()));
+        }
+        if choices.is_empty() { return None; }
+        let at = self.selection.min(choices.len() - 1);
+        let width = MENU.min(self.column());
+        let caret = controls::choice_shape::words_width(cx, before, THREAD_ROW, gpui_kit::FontWeight::NORMAL);
+        let left = (field::SIDE + caret).min(self.column() - width);
+        let mut list = widgets::card_of(self.theme, design::POP).id("room-mentions").absolute().occlude().p(px(XS))
+            .left(px(left)).bottom(px(field::ONE_ROW + XS)).w(px(width));
+        let rows = ((self.height - 120.0) / design::card::ROW).floor().clamp(2.0, 6.0) as usize;
+        // Keep the broadcast choice in sight while the member window follows the keyboard.
+        let broadcast = choices.last().is_some_and(|(id, _)| id.is_none());
+        let visible = rows - usize::from(broadcast);
+        let first = at.saturating_sub(visible - 1).min(choices.len().saturating_sub(rows));
+        for (i, (id, name)) in choices.iter().enumerate() {
+            if id.is_some() && !(first..first + visible).contains(&i) { continue; }
+            let (key, hint, face) = match id {
+                Some(id) => (id.as_str(), self.status(id).1, Some(self.face(id))),
+                None => ("all", tr!("Everyone in room"), None),
             };
-            if let Some(action) = action {
-                cx.stop_propagation();
-                ws.room_action(action, window, cx);
+            list = list.child(self.row(format!("room-suggest-{key}"), format!("@{name}"), Some(hint), face,
+                i == at, Action::Mention(name.clone()), cx));
+        }
+        Some((list.into_any_element(), choices.into_iter().map(|(_, name)| name).collect(), at))
+    }
+
+    fn progress(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> Option<Div> {
+        let line = div().flex().items_center().gap(px(SM)).text_size(px(THREAD_SMALL)).text_color(self.theme.text_dim);
+        if self.paused {
+            let name = self.name(turns.next_speaker()?);
+            let (message, label) = if turns.needs_retry() {
+                (tr_f!("Delivery to {name} uncertain. Check their Thread.", name = name), tr!("Retry"))
+            } else {
+                (tr_f!("Waiting to send to {name}", name = name), tr!("Resume"))
+            };
+            let retry = controls::chip("room-retry", label, self.theme).on_click(cx.listener(|ws, _: &ClickEvent, window, cx| {
+                ws.room_action(Action::Retry, window, cx);
+            }));
+            return Some(line.child(div().min_w_0().flex_1().truncate().text_color(self.theme.warn).child(message))
+                .child(probe::named(retry, || "room-retry".into())));
+        }
+        let name = self.name(&turns.active()?.speaker);
+        let message = match turns.next_speaker() {
+            Some(id) => tr_f!("{name} is answering · {next} next", name = name, next = self.name(id)),
+            None => tr_f!("{name} is answering", name = name),
+        };
+        Some(line.child(widgets::spinner(12.0, self.theme.text, "room-speaking")).child(div().min_w_0().truncate().child(message)))
+    }
+
+    pub(super) fn content(&self, model: Option<RoomViewModel>, cx: &mut Context<Workspace>) -> AnyElement {
+        let theme = self.theme;
+        let mut body = div().relative().flex().flex_col().size_full().text_size(px(THREAD_META)).text_color(theme.text)
+            .child(self.header(cx)).child(design::divider(&theme, Tone::Raised));
+        let mut foot = div().relative().flex().flex_col().gap(px(XS));
+        let mut submit = None;
+        let mut picker = None;
+        let mut menu = None;
+        let mut warning = self.error.map(str::to_owned);
+        if let Some(selected) = self.editing {
+            let ready = selected.len() >= 2 && !self.field.read(cx).text().trim().is_empty();
+            let mut tiles = div().flex().flex_wrap().gap(px(SM));
+            for id in self.choices {
+                let picked = selected.contains(id);
+                let mut lead = div().flex().items_center().gap(px(XS)).child(self.face(id));
+                if picked { lead = lead.child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text)); }
+                tiles = tiles.child(div().w(px(180.0)).child(self.row(format!("room-{}", id.as_str()), self.name(id),
+                    None, Some(lead), picked, Action::Toggle(id.clone()), cx)));
             }
-        })).into_any_element()
+            body = body.child(div().id("room-stream").flex_1().min_h_0().overflow_y_scroll().px(px(MD))
+                .child(in_column(div().flex().flex_col().gap(px(MD)).py(px(MD))
+                    .child(div().shaped(Form::Control).bg(design::block_fill(&theme)).p(px(SM)).child(self.field.clone()))
+                    .child(tiles))));
+            let mut create = controls::chip("room-save", tr!("Create room"), theme).selected(ready);
+            if ready {
+                submit = Some(Action::Save);
+                create = create.on_click(cx.listener(|ws, _: &ClickEvent, window, cx| ws.room_action(Action::Save, window, cx)));
+            }
+            foot = foot.child(div().flex().items_center().justify_end().gap(px(SM))
+                .children((selected.len() < 2).then(|| div().text_color(theme.text_dim).child(tr!("Pick at least two"))))
+                .child(probe::named(create, || "room-save".into())));
+        } else if let (Some(turns), Some(model)) = (self.room, model) {
+            body = body.child(self.messages(turns));
+            if self.more || self.managing { menu = Some(self.menu(turns, model.can_stop_all, cx)); }
+            if turns.room().archived {
+                body = body.track_focus(&self.field.read(cx).focus);
+                foot = foot.child(self.archived(cx));
+            } else {
+                let draft = self.field.read(cx);
+                let names = turns.room().members.iter().map(|id| (id.clone(), self.name(id))).collect::<Vec<_>>();
+                let before = draft.text().get(..draft.caret(cx)).unwrap_or_default();
+                let too_long = draft.text().len() > 16384;
+                let suggestions = if too_long { None } else { self.mentions(&names, before, cx) };
+                let invalid = if too_long { Some(tr!("Shorten the room message").to_owned()) } else { invalid_address(draft.text(), &names) };
+                let ready = invalid.is_none() && !draft.text().trim().is_empty();
+                if suggestions.is_none() { warning = warning.or(invalid); }
+                if ready && !model.can_stop_all { submit = Some(Action::Send); }
+                foot = foot.children(self.progress(turns, cx)).child(self.composer(&model, ready, cx));
+                if let Some((list, choices, at)) = suggestions {
+                    foot = foot.child(list);
+                    picker = Some((choices, at));
+                }
+            }
+        }
+        if let Some(message) = warning {
+            body = body.child(in_column(div().px(px(MD)).text_color(theme.warn).child(message)));
+        }
+        let menu_open = menu.is_some();
+        body.child(div().flex_none().px(px(MD)).pb(px(field::FOOT_GAP)).child(in_column(foot))).children(menu)
+            .capture_key_down(cx.listener(move |ws, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.modifiers.modified() { return; }
+                let key = event.keystroke.key.as_str();
+                let action = if menu_open {
+                    (key == "escape").then_some(Action::DismissMenu)
+                } else if let Some((choices, at)) = &picker {
+                    picker_key(key, *at, choices)
+                } else {
+                    match key {
+                        "escape" => Some(Action::Close),
+                        "enter" => submit.clone(),
+                        _ => None,
+                    }
+                };
+                if let Some(action) = action {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    ws.room_action(action, window, cx);
+                }
+            })).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant_rooms::record::{Room, RoomId};
+    use crate::assistants::id::ProjectId;
+    use crate::theme::Appearance;
+
+    #[test]
+    fn stop_all_replaces_send_until_the_last_recipient_is_cancelled() {
+        let theme = Theme::new(Appearance::Dark);
+        let members = vec![AssistantId::fresh(|_| false).unwrap(), AssistantId::fresh(|_| false).unwrap()];
+        let room = Room::new(RoomId::fresh().unwrap(), "Review", ProjectId::of("", std::path::Path::new("repo")), members.clone());
+        let mut turns = RoomCoordinator::new(room);
+        let primary = |turns: &RoomCoordinator| RoomViewModel::from_room(turns, &theme).primary();
+        assert!(matches!(primary(&turns), Action::Send));
+        let first = turns.address(&members, "r", "ask", 1).unwrap();
+        assert!(matches!(primary(&turns), Action::StopAll));
+        turns.finish(&first, "done", 2).unwrap();
+        assert!(matches!(primary(&turns), Action::StopAll));
+        let second = turns.next_turn(3).unwrap();
+        if matches!(primary(&turns), Action::StopAll) { turns.stop_room(); }
+        assert!(turns.finish(&second, "late", 4).is_err());
+        assert!(matches!(primary(&turns), Action::Send));
+        assert_eq!(turns.history().entries().len(), 2);
+    }
+
+    #[test]
+    fn picker_wraps_and_inserts_without_sending() {
+        let names = ["Lee".to_owned(), "all".to_owned()];
+        assert!(matches!(picker_key("up", 0, &names), Some(Action::Select(1))));
+        assert!(matches!(picker_key("down", 1, &names), Some(Action::Select(0))));
+        for key in ["tab", "enter"] {
+            assert!(matches!(picker_key(key, 1, &names), Some(Action::Mention(name)) if name == "all"));
+        }
+        assert!(matches!(picker_key("escape", 0, &names), Some(Action::Dismiss)));
+        assert!(picker_key("enter", 0, &[]).is_none());
     }
 }

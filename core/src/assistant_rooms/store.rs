@@ -118,12 +118,30 @@ impl RoomStore {
         self.commit(revision, |room| room.history = history.clone())
     }
 
+    /// Checkpoint before a Thread can observe a prompt and after each answer.
+    /// The file lock and revision check also fence stale owners after a reopen.
+    pub fn save_turns(&mut self, turns: &super::delivery::RoomCoordinator, sending: bool) -> Result<&Room, StoreError> {
+        if turns.room() != &self.current { return Err(StoreError::Conflict); }
+        let turn = turns.checkpoint(sending).map_err(|_| StoreError::Invalid)?;
+        self.commit(turns.room().revision, |room| {
+            room.history = turns.history().clone();
+            room.turn = turn;
+        })
+    }
+
     pub fn mark_read(&mut self, revision: u64) -> Result<&Room, StoreError> {
         self.commit(revision, |room| room.last_read_seq = room.history.reply_seq)
     }
 
     pub fn set_members(&mut self, revision: u64, members: Vec<AssistantId>) -> Result<&Room, StoreError> {
-        self.commit(revision, |room| room.members = members)
+        self.commit(revision, |room| {
+            if let Some(turn) = &mut room.turn {
+                if !members.contains(&turn.remaining[0]) { turn.uncertain = false; }
+                turn.remaining.retain(|id| members.contains(id));
+                if turn.remaining.is_empty() { room.turn = None; }
+            }
+            room.members = members;
+        })
     }
 
     pub fn delete(&self) -> Result<(), StoreError> {
@@ -150,7 +168,10 @@ impl RoomStore {
     }
 
     pub fn archive(&mut self, revision: u64) -> Result<&Room, StoreError> {
-        self.commit(revision, |room| room.archived = true)
+        self.commit(revision, |room| {
+            room.archived = true;
+            room.turn = None;
+        })
     }
 
     pub fn restore(&mut self, revision: u64) -> Result<&Room, StoreError> {
@@ -161,6 +182,7 @@ impl RoomStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assistant_rooms::delivery::{DeliveryError, RoomCoordinator};
     use crate::assistant_rooms::{record::RoomId, transcript::{RoomEntry, Sender}};
     use crate::assistants::id::ProjectId;
 
@@ -229,5 +251,82 @@ mod tests {
         history.append(reply);
         assert_eq!(reopened.save_history(4, &history).unwrap().unread(), 1);
         assert_eq!(RoomStore::open(store.path).unwrap().room().unread(), 1);
+    }
+
+    fn save(store: &mut RoomStore, turns: &mut RoomCoordinator, sending: bool) {
+        let saved = store.save_turns(turns, sending).unwrap();
+        turns.sync(saved).unwrap();
+    }
+
+    #[test]
+    fn interruption_between_members_keeps_the_request_and_one_copy_of_each_answer() {
+        let mut store = create("room-resume");
+        let second = AssistantId::fresh(|_| false).unwrap();
+        store.add_member(1, second.clone()).unwrap();
+        let mut turns = RoomCoordinator::new(store.room().clone());
+        let first = turns.address(&store.room().members, "r", "@all review", 10).unwrap();
+        save(&mut store, &mut turns, false);
+        save(&mut store, &mut turns, true);
+        turns.finish(&first, "first answer", 11).unwrap();
+        save(&mut store, &mut turns, false);
+        let mut reopened = RoomStore::open(store.path.clone()).unwrap();
+        let mut recovered = RoomCoordinator::new(reopened.room().clone());
+        assert_eq!(recovered.request(), Some("@all review"));
+        assert_eq!(recovered.pending(), 1);
+        let next = recovered.next_turn(500_000).unwrap();
+        assert_eq!(next.speaker, second);
+        assert!(next.generation > first.generation);
+        assert_eq!(recovered.finish(&first, "late", 500_001), Err(DeliveryError::Stale));
+        save(&mut reopened, &mut recovered, true);
+        assert!(matches!(store.save_turns(&turns, false), Err(StoreError::Conflict)));
+        recovered.finish(&next, "second answer", 500_002).unwrap();
+        assert_eq!(recovered.finish(&next, "again", 500_003), Err(DeliveryError::Stale));
+        save(&mut reopened, &mut recovered, false);
+        let done = RoomStore::open(store.path).unwrap();
+        assert_eq!(done.room().history.entries().map(|e| e.text.as_str()).collect::<Vec<_>>(),
+            ["@all review", "first answer", "second answer"]);
+        assert!(done.room().turn.is_none());
+    }
+
+    #[test]
+    fn uncertain_delivery_requires_explicit_retry_and_stop_survives_reopen() {
+        let mut store = create("room-uncertain");
+        store.add_member(1, AssistantId::fresh(|_| false).unwrap()).unwrap();
+        let mut turns = RoomCoordinator::new(store.room().clone());
+        let original = turns.address(&store.room().members, "r", "ask", 0).unwrap();
+        save(&mut store, &mut turns, true);
+        let mut recovered = RoomCoordinator::new(RoomStore::open(store.path.clone()).unwrap().room().clone());
+        assert!(recovered.needs_retry());
+        assert!(recovered.next_turn(1).is_none());
+        let retry = recovered.retry(1).unwrap();
+        assert_eq!(retry.speaker, original.speaker);
+        assert!(recovered.delivery_uncertain());
+        assert_eq!(recovered.finish(&original, "late", 2), Err(DeliveryError::Stale));
+        assert_eq!(recovered.stop_room(), Some(retry.clone()));
+        assert_eq!(recovered.finish(&retry, "stopped", 3), Err(DeliveryError::Stale));
+        save(&mut store, &mut recovered, false);
+        let mut done = RoomCoordinator::new(RoomStore::open(store.path).unwrap().room().clone());
+        assert!(done.next_turn(4).is_none());
+        assert_eq!(done.history().entries().len(), 1);
+    }
+
+    #[test]
+    fn reopened_work_never_follows_new_members_or_removed_addresses() {
+        let mut store = create("room-roster-recovery");
+        let removed = store.room().members[0].clone();
+        let kept = AssistantId::fresh(|_| false).unwrap();
+        store.add_member(1, kept.clone()).unwrap();
+        let mut turns = RoomCoordinator::new(store.room().clone());
+        turns.address(&store.room().members, "r", "@all review", 1).unwrap();
+        save(&mut store, &mut turns, true);
+        store.remove_member(3, &removed).unwrap();
+        store.add_member(4, AssistantId::fresh(|_| false).unwrap()).unwrap();
+        let mut recovered = RoomCoordinator::new(RoomStore::open(store.path.clone()).unwrap().room().clone());
+        assert!(!recovered.needs_retry());
+        assert_eq!(recovered.next_turn(2).unwrap().speaker, kept);
+        assert_eq!(recovered.pending(), 0);
+        store.archive(5).unwrap();
+        store.restore(6).unwrap();
+        assert!(store.room().turn.is_none());
     }
 }

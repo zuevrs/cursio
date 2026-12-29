@@ -1,6 +1,6 @@
 //! The runtime owns one coordinator per room. Only a finished reply releases its mentions for dispatch.
 
-use super::record::{HandoffChain, HandoffError, Room, TurnReservation};
+use super::record::{HandoffChain, HandoffError, Room, RoomTurn, TurnReservation};
 use super::transcript::{RoomEntry, Sender, TopicDivider, Transcript};
 use crate::assistants::id::AssistantId;
 use std::collections::{HashSet, VecDeque};
@@ -48,15 +48,25 @@ pub struct RoomCoordinator {
 
 impl RoomCoordinator {
     pub fn new(room: Room) -> Self {
+        // Old leases belong to the previous owner. Reissue even the first
+        // unsent recipient with a new generation and a fresh deadline.
+        let mut queue = VecDeque::new();
+        if let Some(turn) = &room.turn {
+            for id in &turn.remaining {
+                queue.push_back(Pending {
+                    speaker: id.clone(), request_id: turn.request_id.clone(), chain: HandoffChain::start(id.clone()),
+                });
+            }
+        }
         Self {
             history: room.history.clone(),
-            room,
-            generation: 0,
+            generation: room.turn.as_ref().map_or(0, |turn| turn.generation),
             active: Vec::new(),
-            addressed: false,
+            addressed: room.turn.is_some(),
             completed: Vec::new(),
-            queue: VecDeque::new(),
-            admitted: HashSet::new(),
+            admitted: queue.iter().map(|item| item.speaker.clone()).collect(),
+            queue,
+            room,
         }
     }
 
@@ -70,6 +80,47 @@ impl RoomCoordinator {
 
     pub fn pending(&self) -> usize {
         self.queue.len() + self.active.iter().map(|turn| turn.mentions.len()).sum::<usize>()
+    }
+
+    pub fn next_speaker(&self) -> Option<&AssistantId> {
+        self.queue.front().map(|item| &item.speaker)
+    }
+
+    pub fn request(&self) -> Option<&str> {
+        let id = self.active().map(|lease| &lease.request_id).or_else(|| self.queue.front().map(|item| &item.request_id))?;
+        self.history.request(id)
+    }
+
+    /// The serial room host saves the transcript and its remaining audience together.
+    pub(super) fn checkpoint(&self, sending: bool) -> Result<Option<RoomTurn>, DeliveryError> {
+        if self.active.len() > 1 || (sending && self.active.is_empty()) {
+            return Err(DeliveryError::Busy);
+        }
+        let Some(request_id) = self.active().map(|lease| &lease.request_id)
+            .or_else(|| self.queue.front().map(|item| &item.request_id)) else { return Ok(None) };
+        if !self.addressed { return Err(DeliveryError::Unavailable); }
+        let remaining = self.active().map(|lease| lease.speaker.clone()).into_iter()
+            .chain(self.queue.iter().map(|item| item.speaker.clone())).collect();
+        let uncertain = sending || self.delivery_uncertain();
+        Ok(Some(RoomTurn { request_id: request_id.clone(), generation: self.generation, remaining, uncertain }))
+    }
+
+    /// Keep a retry uncertain until it has a receipt, even if its Thread
+    /// refuses to open or still has the original request in progress.
+    pub fn delivery_uncertain(&self) -> bool {
+        let first = self.active().map(|lease| &lease.speaker).or_else(|| self.next_speaker());
+        self.room.turn.as_ref().is_some_and(|turn| turn.uncertain && turn.remaining.first() == first)
+    }
+
+    pub fn needs_retry(&self) -> bool {
+        self.active.is_empty() && self.delivery_uncertain()
+    }
+
+    /// Only an explicit user action can reissue a possibly delivered message.
+    pub fn retry(&mut self, now: u64) -> Option<TurnReservation> {
+        if !self.needs_retry() { return None; }
+        let item = self.queue.pop_front()?;
+        Some(self.activate(item, now))
     }
 
     pub fn history(&self) -> &Transcript {
@@ -193,7 +244,7 @@ impl RoomCoordinator {
 
     pub fn next_turn(&mut self, now: u64) -> Option<TurnReservation> {
         self.expire(now);
-        if !self.active.is_empty() {
+        if !self.active.is_empty() || self.needs_retry() {
             return None;
         }
         let item = self.queue.pop_front()?;

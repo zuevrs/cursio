@@ -13536,7 +13536,20 @@ Choose at least two assistants in this Project	Выберите хотя бы д
 Delete room permanently	Удалить комнату навсегда
 Room name	Название комнаты
 Enter a room name	Введите название комнаты
-Message everyone or @mention an assistant	Напишите всем или укажите @имя ассистента
+Message the room — @ to address	Сообщение в комнату — @ для обращения
+No member named @{name}	Нет участника с именем @{name}
+In room	В комнате
+Add assistant	Добавить ассистента
+Archive room	Архивировать комнату
+Close room	Закрыть комнату
+Room archived	Комната в архиве
+Everyone in room	Все в комнате
+Delivery to {name} uncertain. Check their Thread.	Доставка для {name} не подтверждена. Проверьте Тред.
+Waiting to send to {name}	Ожидает отправки для {name}
+{name} is answering · {next} next	Отвечает {name} · далее {next}
+{name} is answering	Отвечает {name}
+Pick at least two	Выберите хотя бы двух
+Create room	Создать комнату
 Reopen the room and try again	Откройте комнату заново и повторите попытку
 Shorten the room message	Сократите сообщение для комнаты
 Check the room members	Проверьте состав комнаты

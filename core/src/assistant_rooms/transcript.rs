@@ -106,6 +106,29 @@ fn the_room_envelope_is_not_part_of_the_speakers_message() {
 }
 
 impl Transcript {
+    // A long broadcast can push its question out of the context window.
+    // Never recover from an earlier topic or a different human request.
+    fn latest(&self) -> impl Iterator<Item = &RoomEntry> {
+        let start = self.dividers.last().map_or(0, |(at, _)| *at);
+        self.entries.iter().rev().chain(self.past[start..].iter().rev())
+    }
+
+    pub(super) fn request(&self, request_id: &str) -> Option<&str> {
+        self.latest().find(|entry| entry.sender == Sender::User)
+            .filter(|entry| entry.turn_id == request_id).map(|entry| entry.text.as_str())
+    }
+
+    pub(super) fn unanswered(&self, request_id: &str, remaining: &[AssistantId]) -> bool {
+        for entry in self.latest() {
+            match &entry.sender {
+                Sender::User => return entry.turn_id == request_id && !entry.text.trim().is_empty(),
+                Sender::Assistant(id) if remaining.contains(id) => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
     pub fn append(&mut self, mut entry: RoomEntry) {
         entry.text = crate::graphemes::head_bytes(&entry.text, 16384).to_owned();
         entry.turn_id = crate::graphemes::head_bytes(&entry.turn_id, 256).to_owned();

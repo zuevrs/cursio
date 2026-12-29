@@ -36,6 +36,8 @@ pub struct Room {
     pub last_read_seq: u64,
     #[serde(default)]
     pub history: super::transcript::Transcript,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) turn: Option<RoomTurn>,
 }
 
 impl Room {
@@ -49,6 +51,7 @@ impl Room {
             archived: false,
             last_read_seq: 0,
             history: Default::default(),
+            turn: None,
         }
     }
 
@@ -61,9 +64,32 @@ impl Room {
             && !self.members.is_empty()
             && self.last_read_seq <= self.history.reply_seq
             && self.history.valid()
+            && self.turn.as_ref().is_none_or(|turn| turn.valid(self))
             && !self.title.trim().is_empty()
             && crate::graphemes::head(&self.title, 120) == self.title
             && self.members.iter().collect::<HashSet<_>>().len() == self.members.len()
+    }
+}
+
+/// Serial delivery journal. Only the first outstanding recipient can have
+/// crossed the Thread boundary. The original words and receipts live in history.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RoomTurn {
+    pub request_id: String,
+    pub generation: u64,
+    pub remaining: Vec<AssistantId>,
+    pub uncertain: bool,
+}
+
+impl RoomTurn {
+    fn valid(&self, room: &Room) -> bool {
+        !room.archived && !self.request_id.trim().is_empty() && self.request_id.len() <= 200
+            && self.generation < u64::MAX
+            && !self.remaining.is_empty()
+            && self.remaining.iter().collect::<HashSet<_>>().len() == self.remaining.len()
+            && self.remaining.iter().all(|id| room.members.contains(id))
+            && room.history.unanswered(&self.request_id, &self.remaining)
     }
 }
 
