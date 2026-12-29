@@ -1,10 +1,8 @@
 //! Colours: one set for the window chrome and one for the terminal text. There are named looks of them (`schemes`),
 //! each of a light or a dark family: `Appearance` says which family the window is in, and a `Scheme` which look.
 
-// The built-in looks are in `theme/schemes.rs`. What the rest of the program calls `theme::schemes` is `theme/catalog.rs`:
-// those, and after them the ones that were made of another terminal's colours (`custom`).
-#[path = "theme/schemes.rs"]
-mod builtin;
+// The desktop catalogue adds imported looks to the built-ins from cursio-theme.
+use cursio_theme as builtin;
 pub use builtin::{Appearance, Chrome, Scheme, TermPalette, contrast, luminance, mix, over, to_hsla};
 #[cfg_attr(not(test), expect(unused_imports, reason = "keep theme::extended available to callers of the palette cache"))]
 pub use builtin::extended;

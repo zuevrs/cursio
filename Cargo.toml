@@ -18,7 +18,7 @@ name = "cursio-launch"
 path = "release/windows/cursio_launch.rs"
 
 [workspace]
-members = ["core", "testkit"]
+members = ["core", "testkit", "crates/cursio-theme"]
 resolver = "3"
 
 [dev-dependencies]
@@ -44,7 +44,8 @@ unicode-segmentation.workspace = true
 # go into NFC (src/fold.rs). The window's libraries (`url`, through `idna`) have this crate in the build already, at this version.
 icu_normalizer.workspace = true
 # The window.
-gpui-kit = { version = "0.8", optional = true }
+cursio-theme = { path = "crates/cursio-theme", optional = true }
+gpui-kit = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
 log = { workspace = true, optional = true }
 # The very parser that the kit's text view reads Markdown with (one version, the one the kit locks, in the window's build already):
@@ -98,6 +99,7 @@ default = ["gui", "luau"]
 # `cargo build --release --no-default-features`
 gui = [
     "cursio-core/gui",
+    "dep:cursio-theme",
     "dep:gpui-kit",
     "dep:futures",
     "dep:image",
@@ -225,6 +227,7 @@ windows = { workspace = true, optional = true }
 embed-resource = "3"
 
 [workspace.dependencies]
+gpui-kit = "0.8"
 log = "0.4"
 regex = "1"
 alacritty_terminal = "0.26"

@@ -1284,6 +1284,7 @@ dependencies = [
  "core-foundation 0.10.1",
  "core-graphics 0.25.0",
  "cursio-core",
+ "cursio-theme",
  "embed-resource",
  "encoding_rs",
  "flate2",
@@ -1361,6 +1362,15 @@ dependencies = [
  "alacritty_terminal",
  "libc",
  "serde_json",
+]
+
+[[package]]
+name = "cursio-theme"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "cursio-core",
+ "gpui-kit",
 ]
 
 [[package]]
