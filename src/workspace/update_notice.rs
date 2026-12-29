@@ -786,7 +786,10 @@ fn footer_tip(rows: &[Newer]) -> String {
     let offers = footer_rows(rows, MOST_MARKS);
     let names = offers.iter().map(|row| row.name.as_str()).collect::<Vec<_>>().join(", ");
     let more = rows.len() - offers.len();
-    let names = if more == 0 { names } else { tr_f!("{names} and {more} more", names = names, more = more) };
+    // Bound the variable part before adding the count, which must stay whole.
+    let names = if more == 0 { names } else {
+        tr_f!("{names} and {more} more", names = widgets::tip_words(&names, widgets::TIP_LINE_CHARS), more = more)
+    };
     tr_f!("Updates for {names}", names = names)
 }
 

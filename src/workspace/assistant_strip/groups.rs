@@ -479,12 +479,11 @@ fn room_pair(members: &[super::AssistantId], count: usize, people: &crate::assis
     const MINI: f32 = 13.0;
     div().relative().flex_none().size(px(TILE)).children((0..2).map(|i| {
         let person = members.get(i).and_then(|id| people.get(id)).filter(|one| one.is_active());
-        let (key, name, icon) = match person {
-            Some(one) => (one.id.as_str(), one.name.as_str(), assistant_identity::avatar(one.id.as_str())),
-            None if i >= count => (tr!("You"), tr!("You"), None),
-            None => (tr!("Bot"), tr!("Bot"), Some(assets::BOT)),
-        };
-        let face = portrait(key, name, icon, MINI, 7.0, theme).absolute();
+        let face = match person {
+            Some(one) => Workspace::bot_picture(&one.id, &one.name, MINI, theme),
+            None if i >= count => portrait(tr!("You"), tr!("You"), None, MINI, 7.0, theme),
+            None => portrait(tr!("Bot"), tr!("Bot"), Some(assets::BOT), MINI, 7.0, theme),
+        }.absolute();
         if i == 0 { face.top_0().left_0() } else {
             face.bottom_0().right_0().child(sidebar::cutout_ring(MINI, theme))
         }

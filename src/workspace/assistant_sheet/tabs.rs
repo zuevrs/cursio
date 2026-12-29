@@ -41,14 +41,19 @@ pub(in crate::workspace) fn bot_colour(id: &AssistantId, name: &str) -> u32 {
     }).unwrap_or_else(|| mark::auto_rgb(name)))
 }
 
-fn picture(id: &AssistantId, name: &str, size: f32, theme: Theme) -> gpui_kit::Div {
-    let avatar = assistant_identity::avatar(id.as_str()).unwrap_or_default();
-    let tint = widgets::Tint { rgb: bot_colour(id, name), chosen: true };
-    let place = widgets::Place { corner: design::Form::Round.corner(), ..widgets::Place::square(size) };
-    widgets::brand_card_in(place, tint, assistant_identity::face(avatar, name), None, true, theme)
-}
-
 impl Workspace {
+    /// Room participants and sidebar portraits share the saved swatch with the Thread header.
+    pub(crate) fn bot_color(id: &AssistantId, name: &str) -> u32 {
+        bot_colour(id, name)
+    }
+
+    pub(crate) fn bot_picture(id: &AssistantId, name: &str, size: f32, theme: Theme) -> gpui_kit::Div {
+        let avatar = assistant_identity::avatar(id.as_str()).unwrap_or_default();
+        let tint = widgets::Tint { rgb: Self::bot_color(id, name), chosen: true };
+        let place = widgets::Place { corner: design::Form::Round.corner(), ..widgets::Place::square(size) };
+        widgets::brand_card_in(place, tint, assistant_identity::face(avatar, name), None, true, theme)
+    }
+
     pub(in crate::workspace) fn bot_heading(&self, one: &Assistant, active: Tab, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let folders: Vec<_> = one.allowed.iter().filter(|p| !crate::assistants::store::is_home(&p.root)).collect();
@@ -66,7 +71,7 @@ impl Workspace {
                 else { this.leave_assistant_sheet(window, cx); }
             }));
         let head = div().flex().items_center().gap(px(design::SM))
-            .child(picture(&one.id, &one.name, 28.0, theme))
+            .child(Self::bot_picture(&one.id, &one.name, 28.0, theme))
             .child(anatomy::head(&theme, one.name.clone(), [anatomy::sub(theme.text_dim).truncate().child(details)]).min_w_0().flex_1())
             .child(probe::named(button, move || close.to_owned()));
         let mut tabs = controls::segmented(theme).w_full();
@@ -147,14 +152,14 @@ impl Workspace {
     pub(super) fn bot_identity(&self, sheet: &Sheet, id: &AssistantId, seen: u64, name: gpui_kit::AnyElement, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let owner = id.clone();
-        let avatar = picture(id, &sheet.fields.name, 44.0, theme).id("assistant-sheet-avatar").cursor_pointer()
+        let avatar = Self::bot_picture(id, &sheet.fields.name, 44.0, theme).id("assistant-sheet-avatar").cursor_pointer()
             .tooltip(widgets::tip(tr!("Change avatar"), None, None, theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.pick_avatar(owner.clone(), seen, window, cx);
             }));
         let mut colours = div().flex().gap(px(design::SM));
-        let selected = bot_colour(id, &sheet.fields.name);
+        let selected = Self::bot_color(id, &sheet.fields.name);
         for at in SWATCHES {
             let (key, rgb) = mark::TINTS[at];
             let owner = id.clone();

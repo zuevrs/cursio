@@ -1171,8 +1171,10 @@ impl Render for Tip {
             crate::probe::forget_exact("tooltip");
             return div().into_any_element();
         };
-        // What names a control is on one line of the least that can be said; what was cut from a title is all of it.
-        let label = if self.whole { label } else { tip_words(&label, TIP_LINE_CHARS) };
+        // A summary without a shortcut or detail has both lines. Measure it before
+        // wrapping so a trailing count survives the single-line label limit.
+        let summary = self.more.is_empty() && self.dim.is_empty() && hint.is_none() && self.key.is_none();
+        let label = if self.whole || summary { label } else { tip_words(&label, TIP_LINE_CHARS) };
         let (label, hint) = (SharedString::from(label), hint.map(SharedString::from));
         let most = tip_most(f32::from(crate::scale::viewport(window).width));
         // How wide it would be set on one line decides whether it has to wrap. A width that is not given is worked out
@@ -2299,7 +2301,7 @@ pub fn thin_ring(percent: f64, size: f32, color: gpui_kit::Hsla) -> gpui_kit::Sv
 
 /// The widest a tooltip is, in points: what it says wraps there, and a word that is longer than the line (a path, an
 /// address) is broken where the line ends.
-const TIP_WIDTH: f32 = 280.0;
+pub(crate) const TIP_WIDTH: f32 = 280.0;
 /// How many lines of what a tooltip says show; an ellipsis ends the last. The whole of it is in what was pointed at.
 const TIP_LINES: usize = 2;
 /// How many characters of what is said are laid out at all: a row can say a great deal and a tooltip is a glance.

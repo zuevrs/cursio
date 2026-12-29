@@ -308,7 +308,7 @@ impl Workspace {
         // protected band as its origin, so the shift can never put it in the header.
         let top = gpui_kit::px(widgets::header_bottom(window)) + px(MARGIN);
         let height = window.viewport_size().height - top - px(MARGIN);
-        let width = whole - edge - px(GAP + MARGIN);
+        let width = (whole - edge - px(GAP + MARGIN)).min(px(super::tab_facts::WIDTH));
         if height <= px(0.0) || width <= px(0.0) { return None }
         let trigger = gpui_kit::Bounds::new(point(left, at.origin.y.max(top)), gpui_kit::size(edge, at.size.height));
         let card = div().id("beside-card").max_h(height).max_w(width).overflow_scroll()

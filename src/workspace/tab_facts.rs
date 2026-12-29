@@ -676,8 +676,8 @@ pub(super) fn facts_line(pieces: Vec<facts::Piece>, theme: Theme, size: f32) -> 
 }
 
 /// How wide the card of a tab is (the card of a pane's processes is as wide), and so how wide the miniature in it is: the width less the
-/// padding on both sides, 296.
-pub(super) const WIDTH: f32 = 320.0;
+/// padding on both sides.
+pub(super) const WIDTH: f32 = widgets::TIP_WIDTH;
 const HOVER_THUMB_W: f32 = WIDTH - 2.0 * anatomy::PAD;
 const HOVER_THUMB_H: f32 = 148.0;
 pub(super) const HOVER_THUMB_DELAY: Duration = Duration::from_millis(350);
@@ -1178,7 +1178,7 @@ impl Render for FactsCard {
         });
         // The head, a row of the kit of cards: the mark of the agent that speaks for the tab (the tile the tab has in its strip), its name, and under the name how the tab stands as
         // words in the colour of how it stands with the dot that its mark has, or else what the place says of it (the folder). What asks for the person or has failed is read
-        // first: it has the four lines of a question and the others two.
+        // first, within the same two lines as other states.
         let lead = match &self.head_mark {
             Some((tint, face)) => {
                 card_kit::Lead::Mark(mark::tile(card_kit::TILE, *tint, face.clone(), None, theme, ("tab-card-head-mark", tab as u64)).into_any_element())
@@ -1189,10 +1189,9 @@ impl Render for FactsCard {
         if let Some(row) = state {
             let ink = tone_ink(row.tone, widgets::tip_hint(theme), &theme);
             if row.tone != facts::Tone::Calm {
-                // What asks for the person or has failed sits in a well of its colour: the reason on top, and the question or what failed under it, read whole (up to four lines, where Rex Beta's well
-                // gives it two: a question is answered from this card). The well says how the tab stands, so no dot stands before it.
+                // The well carries the reason and the message without a second status dot.
                 let (reason, message) = facts::reason_and_message(&row.value);
-                head = head.note_well(ink, SharedString::from(reason.to_string())).note(SharedString::from(message.unwrap_or_default().to_string())).note_lines(4);
+                head = head.note_well(ink, SharedString::from(reason.to_string())).note(SharedString::from(message.unwrap_or_default().to_string())).note_lines(2);
             } else {
                 head = head.note(SharedString::from(row.value)).note_ink(ink).note_lines(2);
                 if let Some(status) = self.head_status {

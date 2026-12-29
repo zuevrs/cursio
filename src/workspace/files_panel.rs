@@ -152,8 +152,8 @@ pub(super) enum Made {
     Points(f32),
 }
 
-/// How near half a share may be and still be the share the panel begins with, so that it is not written: a pointer that lands on the middle makes the panel as wide as it began.
-const SHARE_SLACK: f32 = 0.001;
+/// Files starts with the same single column in a Bot and an ordinary Thread.
+const FILES_INITIAL: f32 = 260.0;
 
 impl Made {
     /// What a layout kept: its share when it has one that is a number above 0 and at most 1, else the width of a layout from before (a number above 0).
@@ -162,25 +162,31 @@ impl Made {
         ratio.filter(|ratio| number(*ratio) && *ratio <= 1.0).map(Made::Share).or_else(|| width.filter(|width| number(*width)).map(Made::Points))
     }
 
-    /// What a layout keeps of it, as `(ratio, width)`: a share that is half, as it begins, is not kept; a width in points that no frame has turned into a share yet is kept as it was read.
+    /// A drag to the midpoint is an explicit choice too. Only an untouched panel has no width.
     pub(super) fn saved(made: Option<Made>) -> (Option<f32>, Option<f32>) {
         match made {
-            Some(Made::Share(share)) if (share - PANEL_SHARE).abs() > SHARE_SLACK => (Some(share), None),
+            Some(Made::Share(share)) => (Some(share), None),
             Some(Made::Points(points)) => (None, Some(points)),
             _ => (None, None),
         }
     }
 }
 
-/// How wide the panel is wanted when the panes and the panel share `room` (the window less the list and the ground the cards leave): the share the person made by its edge or else half, rounded to a
-/// whole point as Cursor does, and never less than its least. What cannot be had beside the panes is `fit_docks_for`'s to take back; there is no most, the panes' least is what limits it.
-pub(super) fn wanted_width(made: Option<Made>, room: f32) -> f32 {
+/// Files can show just its tree. Changes and plugins need room for their controls.
+fn panel_width(made: Option<Made>, room: f32, files: bool) -> f32 {
+    let least = if files { FILES_INITIAL } else { PANEL_LEAST };
     let wide = match made {
         Some(Made::Share(share)) => share * room,
         Some(Made::Points(points)) => points,
+        None if files => FILES_INITIAL,
         None => PANEL_SHARE * room,
     };
-    wide.round().max(PANEL_LEAST)
+    wide.round().max(least)
+}
+
+/// Changes and plugins retain the proportional default.
+pub(super) fn wanted_width(made: Option<Made>, room: f32) -> f32 {
+    panel_width(made, room, false)
 }
 
 /// The share of `room` that a panel `width` wide is, for the layout to keep: a share is a number between 0 and 1, and a room that is nothing has none to give.
@@ -218,6 +224,10 @@ fn first_card_width(layout: &Layout) -> f32 {
 /// `margins` is the ground the cards leave at the window's edges and beside a panel (`one_surface.rs`): 12 points at each side and 8 beside a panel on a ground, none beside a
 /// panel and none at a side with no list in the Glass, where the cards are one surface.
 pub(super) fn fit_docks_for(avail: f32, margins: Margins, files: Option<f32>, least: f32) -> f32 {
+    fit_panel(avail, margins, files, least, PANEL_LEAST)
+}
+
+fn fit_panel(avail: f32, margins: Margins, files: Option<f32>, least: f32, minimum: f32) -> f32 {
     let Some(width) = files else { return 0.0 };
     let room = (avail - margins.across()).max(0.0);
     // The panel is never wider than the room, which is also what keeps the sum below exact: a width that nobody limits (a layout that a hand wrote says 1e9) is a number whose last digits are
@@ -227,7 +237,7 @@ pub(super) fn fit_docks_for(avail: f32, margins: Margins, files: Option<f32>, le
     if short <= ROOM_SLACK {
         return width;
     }
-    if width - short >= PANEL_LEAST { width - short } else { 0.0 }
+    if width - short >= minimum { width - short } else { 0.0 }
 }
 
 /// The width of the panel with the panes left `PANES_LEAST`, for the tests that pin it.
@@ -245,8 +255,12 @@ pub(super) fn fit_docks(avail: f32, files: Option<f32>) -> f32 {
 /// How wide the panel is made when its edge is taken to `edge` (how far the pointer is from the side of the window it is on, less the margin), in a window with `avail` of width: the
 /// panes keep what they are given least (`least`: the first head's too, in a window in one row), and the panel is never narrower than its least. It has no most but what the panes leave.
 pub(super) fn dragged_width_with(edge: f32, avail: f32, margins: Margins, least: f32) -> f32 {
+    drag_panel(edge, avail, margins, least, PANEL_LEAST)
+}
+
+fn drag_panel(edge: f32, avail: f32, margins: Margins, least: f32, minimum: f32) -> f32 {
     let by_room = avail - margins.across() - least - margins.between;
-    edge.clamp(PANEL_LEAST, by_room.max(PANEL_LEAST))
+    edge.clamp(minimum, by_room.max(minimum))
 }
 
 /// The panels as a layout kept them: the sessions, and the files and the changes at the right. The sessions are shut at every start (his A1089a):
@@ -281,10 +295,18 @@ impl Workspace {
         let avail = window_width - self.list_edges(window_width).list();
         let margins = self.margins(window_width);
         let room = (avail - margins.across()).max(0.0);
-        let wanted = self.files.open.then(|| {
-            if self.files.card.assistant.is_some() { 260.0 } else { wanted_width(self.files.width, room) }
-        });
-        fit_docks_for(avail, margins, wanted, self.panes_least(window_width, avail, margins))
+        let least = self.panes_least(window_width, avail, margins);
+        if self.files_column() {
+            let wanted = self.files.open.then(|| panel_width(self.files.width, room, true));
+            fit_panel(avail, margins, wanted, least, FILES_INITIAL)
+        } else {
+            let wanted = self.files.open.then(|| wanted_width(self.files.width, room));
+            fit_docks_for(avail, margins, wanted, least)
+        }
+    }
+
+    fn files_column(&self) -> bool {
+        self.files.card.view == card::View::Files || self.files.card.assistant.is_some()
     }
 
     /// What the panes are left beside the panel in this window: `PANES_LEAST`, and in a window in one row, where the first pane's head wears the corner (the room of the window's buttons and the
@@ -1289,7 +1311,11 @@ impl Workspace {
         let pointer = crate::scale::design(f32::from(event.position.x));
         // The pointer is the panel's left side where it stands at the right, and its right side where it stands at the left of the panes (the list is at the right, `tabs_side::files_width_at`).
         let wanted = tabs_side::files_width_at(self.files_edge(window_width), pointer, window_width, edges, margins);
-        let width = dragged_width_with(wanted, avail, margins, least);
+        let width = if self.files_column() {
+            drag_panel(wanted, avail, margins, least, FILES_INITIAL)
+        } else {
+            dragged_width_with(wanted, avail, margins, least)
+        };
         if let Some(share) = share_of(width, (avail - margins.across()).max(0.0)) {
             self.files.width = Some(Made::Share(share));
         }
@@ -1769,6 +1795,16 @@ impl FilesPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_keep_an_explicit_midpoint_when_reopened() {
+        let room = 1000.0;
+        let (ratio, points) = Made::saved(Some(Made::Share(0.5)));
+        let saved = Made::of_saved(ratio, points);
+        assert_eq!(panel_width(saved, room, true), room / 2.0);
+        assert_eq!(panel_width(saved, room * 2.0, true), room);
+        assert_eq!(panel_width(None, room, true), panel_width(None, room * 2.0, true));
+    }
 
     /// What the panel, the panes and the gaps between them share in a window that has `avail` of width less its sidebar.
     fn room(avail: f32) -> f32 {
