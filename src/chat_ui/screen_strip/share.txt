@@ -1,0 +1,35 @@
+# Offscreen stand-ins on a mini, with the same substitutions as tools/attended/share_frames.txt.
+wait 1500
+resize 830 900
+chatstart @B@ acp --name "Claude Code" -- python3 @FAKE@
+wait_for chat 30000 ready: yes
+share on
+waitctl chat-screen 10000
+ctl chat-screen
+waitctl chat-screen-ask-risky 5000
+render @OUT@/picker.png
+ctl chat-screen-window
+wait 600
+shareevent moved 120 120 900 600
+sharepanel strip @OUT@/active.png
+shareevent asks 7 send Send click 300 260 140 36
+sharepanel strip @OUT@/approval.png
+sharepanel marks @OUT@/target.png
+sharepress refuse 7
+shareevent asks 8 target Save click 300 260 140 36
+sharepress allow 8
+sharepress pause
+sharepanel strip @OUT@/paused.png
+sharepress resume
+sharepress stop
+waitctl chat-screen-dismiss 5000
+ctl chat-screen-dismiss
+ctl chat-screen
+waitctl chat-screen-watch 5000
+ctl chat-screen-watch
+ctl chat-screen-window
+wait 600
+sharepanel strip @OUT@/watch.png
+sharepress stop
+sharelog @OUT@/requests.txt
+share off

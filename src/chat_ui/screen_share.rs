@@ -278,7 +278,7 @@ impl ChatView {
         let none = gpui_kit::transparent_black();
         let look = ButtonCustomVariant::new(cx).color(if scope.is_some() { theme.pill_hover } else { none })
             .foreground(ink).hover(design::hover(&theme, Tone::Raised)).active(design::pressed(&theme, Tone::Raised));
-        let words = if scope.is_some() { tr!("Change window or access").to_string() } else { tr_f!("Show a window to {agent}", agent = agent) };
+        let words = if scope.is_some() { tr!("Change window or access").to_string() } else { tr_f!("Share a window with {agent}", agent = agent) };
         let list = screen_choose::list(cx.weak_entity(), picker, theme, stand);
         let button = screen_base(scope.as_ref()).custom(look);
         let control = widgets::list_button("chat-screen-list", button, anchor, list, widgets::tip_of(words, None, theme));
@@ -410,9 +410,31 @@ impl ChatView {
         }
     }
 
-    /// Share is the only consent in the picker. A window
-    /// that is chosen is told to the controller as it is at that moment, with the program that the list showed behind it and when it began, as the list noted them when it was made (`listed`),
-    /// so that the yes is to that window and to none that has come to have its number, or its pid, by then.
+    /// Reuse strip dictation's checked delivery (including shared_turn) without
+    /// consuming the Thread draft, attachments, or the field's slash commands.
+    pub(super) fn strip_message(&mut self, generation: u64, session: u64, text: &str, cx: &mut Context<Self>) -> bool {
+        use crate::screen::attended::Ears;
+        use crate::voice::turns::Delivery;
+        let owner = self.share_owner(cx);
+        let current = |chat: &Self, cx: &App| {
+            chat.attended_agent(cx).is_some() && chat.share_generation(cx) == session && share::with(|ui| {
+                ui.control_stamp().0 == generation && ui.is_of(&owner)
+                    && ui.call_of(&owner).is_none_or(|id| Some(id) == chat.screen_call())
+                    && ui.live().is_some_and(|live| chat.share_agent(cx).as_ref() == Some(&live.agent))
+            })
+        };
+        if text.trim().is_empty() || !current(self, cx) { return false }
+        if let Some(ears) = Ears::shared(owner.clone()) {
+            if let Some(working) = self.agent_at_work(cx) { ears.agent_works(working); }
+            if self.screen_heard(&ears.typed(text), cx) { return true }
+        }
+        if !current(self, cx) { return false }
+        let delivery = if self.voice_at_work(false, cx).steers { Delivery::Steer } else { Delivery::Turn };
+        self.say_by_voice_placed(text, false, delivery, None, cx).is_ok()
+    }
+
+    /// The picker submits the original process identity with the person's
+    /// window choice. A display still needs approval of the exact picture.
     pub(super) fn pick_to_show(&mut self, scope: share::Scope, listed: Option<crate::screen::Program>, picker: screen_choose::Picker, access: super::screen_card::Access, window: &mut Window, cx: &mut Context<Self>) {
         let generation = share::with(|ui| ui.control_stamp().0);
         if self.attended_agent(cx).is_none() {

@@ -1,13 +1,8 @@
-//! The strip that floats over the screen while an agent is shown a window or a screen, and the marks it draws over what is shown.
-//!
-//! The person is mostly in the app that is shown, not in the Thread, so what says that an agent is looking, and what stops it, cannot be a card in the Thread. The strip is a panel of its own, of
-//! the rail's height: above floating tools and on every Space, never taking the keyboard, left out of what the system shares of the screen (the agent is not shown its own strip), and
-//! movable by its left part to wherever it is least in the way. It says who sees what and whether it is paused, and has the microphone, Pause and Stop; while the agent asks about its next step the question stands under it, with
-//! its answers, so that it is answered where the person is. The marks are a second panel over one display that lets every press through: a ring round the element the agent points at or is
-//! about to work, with its name and what the agent says of it.
-//!
-//! What is shown lives in `screen::attended_ui`; both panels read it when they draw, and `sync` only opens, moves and closes them as the share goes on and as the displays change: a strip that a
-//! display took with it (unplugged, or made smaller) is brought back into sight, and marks are drawn only over a display that holds what they mark.
+//! One private panel below the shared window. Only the instruction field
+//! asks for keyboard focus. Approval opens above the controls, and a separate
+//! click-through layer marks the target on its own display.
+
+mod input;
 
 use super::screen_ask;
 use crate::screen::attended_guard::controls::{self as host, ActionPacing, AppControlPolicy, Card, ExecutionMode};
@@ -24,10 +19,10 @@ use crate::summon::Frame;
 use futures::StreamExt as _;
 use gpui_kit::{AnyWindowHandle, CursorStyle, Global, MouseDownEvent, px};
 
-/// How wide the strip is, and how high with nothing asked and with a question under it, in points: wide enough for the agent's words, the microphone, Pause and Stop.
-const STRIP_WIDTH: f64 = 368.0;
-const BAR_HEIGHT: f64 = 40.0;
-const ASK_HEIGHT: f64 = 156.0;
+const STRIP_WIDTH: f64 = 540.0;
+const BAR_HEIGHT: f64 = 46.0;
+const ASK_HEIGHT: f64 = 64.0;
+const DRAWER_GAP: f64 = 6.0;
 /// How far from the edges of the free part of the screen the strip is first put.
 const EDGE: f64 = 12.0;
 /// How big the card that explains a mark is, and how far a ring stands from what it rings.
@@ -83,7 +78,8 @@ pub(super) fn first_frame(area: &Frame, height: f64) -> Frame {
     Frame { x: area.x + ((area.w - width) / 2.0).max(0.0), y: area.y + area.h - height - EDGE, w: width, h: height }
 }
 
-/// The same frame at another height with its top edge where it was: a strip that a question opens grows downwards, wherever the person has put it.
+/// In display coordinates measured down from the top, keep the bottom
+/// of the bar in place as the drawer rises above it.
 pub(super) fn with_height(frame: &Frame, height: f64) -> Frame {
     Frame { x: frame.x, y: frame.y + frame.h - height, w: frame.w, h: height }
 }
@@ -96,10 +92,8 @@ fn apart(a: &Frame, b: &Frame) -> f64 {
 }
 
 /// The frame as it is to stand among the displays (`frees` are the free parts of them in the system's coordinates): left where it is while all of it is on the free part of a display, or of several
-/// side by side, and otherwise moved as little as it takes to be wholly on one display, the one that holds most of it. A strip that the person put low and that a question then opens downwards would
-/// have its answers below the screen; one that stood at the edge of a display that was made smaller would have its Stop beyond it; and where nothing of it is on any display (the one it was on was
-/// unplugged, or was made so small that it left the strip beyond its edge) it goes to the nearest one, at the edge that faces where it was. The bar at its top is what has to stay, so a frame taller
-/// than the display keeps its top; one wider than the display is made as wide as the display. Where no display is known there is nothing to keep it in.
+/// side by side, and otherwise moved as little as it takes to be wholly on
+/// the display holding most of it or the nearest remaining display.
 pub(super) fn in_sight(frame: &Frame, frees: &[Frame]) -> Frame {
     let frees: Vec<&Frame> = frees.iter().filter(|free| usable(free)).collect();
     if frees.is_empty() || !usable(frame) {
@@ -124,9 +118,8 @@ pub(super) fn in_sight(frame: &Frame, frees: &[Frame]) -> Frame {
     Frame { x, y, w, h: frame.h }
 }
 
-/// Where the strip's window is to be put when it stands at `now`, or none where it stays: as high as what it says needs, its top edge where the person has it, and in sight (`in_sight`). It is looked at
-/// only when its height is not what is needed or when the displays have changed (`displays_moved`): while the person has it where they like it, and the news is of the share, nothing is done to it, so
-/// that a strip that is being dragged is never pulled back. A move of less than half a point is none.
+/// Resize in top-down display coordinates, leaving a dragged panel alone
+/// until its content or the available screen space changes.
 pub(super) fn strip_frame(now: &Frame, asking: bool, displays_moved: bool, frees: &[Frame]) -> Option<Frame> {
     if !usable(now) {
         return None;
@@ -142,7 +135,7 @@ pub(super) fn strip_frame(now: &Frame, asking: bool, displays_moved: bool, frees
 }
 
 pub(super) fn strip_height(asking: bool) -> f64 {
-    BAR_HEIGHT + if asking { ASK_HEIGHT } else { 0.0 }
+    BAR_HEIGHT + if asking { ASK_HEIGHT + DRAWER_GAP } else { 0.0 }
 }
 
 // ---- the words of the strip -------------------------------------------------------------------------------------------------
@@ -192,6 +185,9 @@ pub(super) fn head_words(live: &share::Live) -> String {
 /// The strip's view: what it draws is read from the share each time.
 pub(super) struct Strip {
     theme: Theme,
+    draft: Option<input::Draft>,
+    mic_down: Option<(u64, Instant)>,
+    mic_held: bool,
     displayed: Option<Token>,
     expanded: bool,
     more: bool,
@@ -206,9 +202,36 @@ pub(super) struct Strip {
 impl Strip {
     pub(super) fn new(theme: Theme) -> Self {
         Strip {
-            theme, displayed: None, _keys: None, expanded: false, more: false, granting: None, failed: false, marked: None,
+            theme, draft: None, mic_down: None, mic_held: false, displayed: None, _keys: None, expanded: false, more: false, granting: None, failed: false, marked: None,
             #[cfg(target_os = "macos")]
             pointer: None,
+        }
+    }
+
+    /// A short press keeps the existing tap-to-record behaviour. Holding
+    /// starts the same microphone and releasing finishes only this share.
+    fn hold_mic(&mut self, stamp: (u64, u64), cx: &mut Context<Self>) {
+        self.mic_held = false;
+        let began = Instant::now();
+        self.mic_down = Some((stamp.0, began));
+        cx.spawn(async move |strip, cx| {
+            cx.background_executor().timer(Duration::from_millis(220)).await;
+            strip.update(cx, |strip, cx| {
+                if strip.mic_down == Some((stamp.0, began)) && Recording::current(cx).is_none()
+                    && share::with(|ui| ui.control_stamp() == stamp && ui.live().is_some_and(|live| !live.listening))
+                {
+                    strip.mic_held = true;
+                    press(share::Intent::Listen(true), cx);
+                }
+            }).ok();
+        }).detach();
+    }
+
+    fn release_mic(&mut self, cx: &mut Context<Self>) {
+        if let Some((generation, _)) = self.mic_down.take() && self.mic_held
+            && share::with(|ui| ui.control_stamp().0 == generation && ui.live().is_some())
+        {
+            press(share::Intent::Listen(false), cx);
         }
     }
 
@@ -236,56 +259,76 @@ impl Strip {
     }
 }
 
-/// One answer of the question under the strip, or one of its controls: a press that is taken as the person's own, the same as the Thread's.
+/// One answer of the question above the strip, or one of its controls: a press that is taken as the person's own, the same as the Thread's.
 fn press(intent: share::Intent, cx: &mut App) {
     super::screen_share::press(intent, cx);
 }
 
 impl Render for Strip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let Some((live, stamp, access, hud)) = share::with(|ui| {
-            Some((ui.live()?.clone(), ui.control_stamp(), control_offer(ui, cx), super::call_screen::floating_hud(ui)?))
+        let Some((live, stamp, access, hud, progress)) = share::with(|ui| {
+            Some((ui.live()?.clone(), ui.control_stamp(), control_offer(ui, cx), super::call_screen::floating_hud(ui)?, ui.hud()?.step))
         }) else {
             // The share is over and the window is about to go.
             return div().into_any_element();
         };
-        let mut detail = format!("{} · {} · {}", live.agent, scope_words(&live.scope), hud.status);
-        if !hud.hint.is_empty() { detail.push_str(&format!(" · {}", hud.hint)); }
+        let review = pending();
+        let token = review.as_ref().map(|r| r.token);
+        let asking = token.is_some() || live.asking.is_some();
+        let input = self.input(stamp.0, &live.agent, window, cx);
+        let refused = self.draft.as_ref().is_some_and(|draft| draft.refused);
         let recording = Recording::current(cx);
         let processing = recording.is_some() && !live.listening;
-        let subject = if hud.warn || hud.settling {
-            hud.status
+        let (paused, listening) = (live.paused.is_some(), live.listening);
+        let subject = if asking {
+            tr!("Needs you").to_string()
+        } else if refused {
+            tr!("Message not sent").to_string()
+        } else if hud.warn {
+            hud.status.clone()
         } else if processing {
             tr!("Processing voice input…").to_string()
         } else if recording.is_some() {
             tr!("Listening…").to_string()
+        } else if live.reach == share::Reach::Look {
+            tr!("View only").to_string()
+        } else if hud.settling {
+            tr!("Settling").to_string()
+        } else if let Some(mark) = &live.marking {
+            screen_ask::step_text(&mark.says, &mark.label)
+        } else if progress.is_some() {
+            tr!("Working").to_string()
         } else {
-            head_words(&live)
+            tr!("Control allowed").to_string()
         };
-        let (paused, listening) = (live.paused.is_some(), live.listening);
-        let dot = if paused { theme.waiting } else { theme.danger };
-        // The left part moves the strip: a press there asks the system for the move, which follows the pointer until it is let go.
+        let subtitle = match progress {
+            Some((step, total)) if asking || !hud.warn => tr_f!("Step {step} of {total} · {status}", step = step, total = total, status = subject),
+            _ => subject,
+        };
+        let title = scope_words(&live.scope);
+        let mut detail = format!("{} · {} · {}", head_words(&live), title, hud.status);
+        if !hud.hint.is_empty() { detail.push_str(&format!(" · {}", hud.hint)); }
+        let warning = asking || refused || hud.warn;
+        let dot = widgets::dot(if warning { theme.warn } else { theme.done }, 7.0);
         let drag = named(
-            div()
-                .id("screen-strip-drag")
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .items_center()
-                .gap(px(6.0))
+            div().id("screen-strip-drag").w(px(150.0)).min_w_0().h_full().flex().items_center().gap(px(8.0))
                 .cursor(CursorStyle::OpenHand)
                 .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     if event.click_count == 1 {
+                        cx.default_global::<Panels>().dragged = true;
                         window.start_window_move();
                     }
                 })
-                .child(widgets::dot(dot, 6.0))
-                .tooltip(move |window, cx| widgets::tip_of(detail.clone(), None, theme)(window, cx))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(13.0)).font_weight(crate::theme::medium())
-                    .text_color(if hud.warn { theme.warn } else { theme.text }).child(SharedString::from(subject))),
+                .tooltip(widgets::tip_of(detail, None, theme))
+                .child(dot)
+                .child(div().flex_1().min_w_0().flex().flex_col()
+                    .child(div().truncate().text_size(px(12.5)).line_height(px(16.0)).font_weight(crate::theme::medium())
+                        .text_color(theme.text).child(title))
+                    .child(div().truncate().text_size(px(11.0)).line_height(px(14.0))
+                        .text_color(if warning { theme.warn } else { theme.text_dim }).child(subtitle)
+                        .when(token.is_some(), |el| named(el, || "screen-strip-review".to_owned())))),
             || "screen-strip-drag".to_string(),
         );
         let sending = listening && recording.is_some();
@@ -296,7 +339,14 @@ impl Render for Strip {
                 Theme { text_dim: if listening { theme.text } else { theme.text_dim }, ..theme }, 28.0)
                 .bg(if listening { theme.pill_hover } else { gpui_kit::transparent_black() })
                 .tooltip(widgets::tip_of(mic_words.to_string(), None, theme))
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                .on_mouse_down(MouseButton::Left, cx.listener(move |strip, _, _, cx| {
+                    strip.mic_held = false;
+                    if !processing && !listening { strip.hold_mic(stamp, cx); }
+                }))
+                .on_mouse_up(MouseButton::Left, cx.listener(|strip, _, _, cx| strip.release_mic(cx)))
+                .on_mouse_up_out(MouseButton::Left, cx.listener(|strip, _, _, cx| strip.release_mic(cx)))
+                .on_click(cx.listener(move |strip, event: &ClickEvent, _, cx| {
+                    if matches!(event, ClickEvent::Mouse(_)) && strip.mic_held { return }
                     if !processing && share::with(|ui| ui.control_stamp() == stamp && ui.live().is_some_and(|now| now.listening == listening)) {
                         press(share::Intent::Listen(!listening), cx);
                     }
@@ -324,15 +374,14 @@ impl Render for Strip {
             || "screen-strip-pause".to_string(),
         );
         let stop = named(
-            round_button("screen-strip-stop", assets::STOP, Theme { text_dim: theme.danger, ..theme }, 28.0)
-                .tooltip(widgets::tip_of(tr!("Stop showing").to_string(), None, theme))
+            crate::controls::destructive_button("screen-strip-stop", tr!("Stop"), true, theme)
+                .shaped(Form::Round).px(px(10.0)).icon(Icon::empty().path(assets::STOP))
+                .tooltip(tr!("Stop showing"))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     if share::with(|ui| ui.control_stamp().0 == stamp.0) { press(share::Intent::Stop, cx); }
                 })),
             || "screen-strip-stop".to_string(),
         );
-        let review = pending();
-        let token = review.as_ref().map(|r| r.token);
         if self.displayed != token {
             self.displayed = token;
             #[cfg(target_os = "macos")]
@@ -377,7 +426,9 @@ impl Render for Strip {
         } else if let Some(ask) = live.asking.as_ref() {
             // The controller answers routine targets. A request to change
             // access also needs the selecting conversation's current offer.
-            let safe = ask.kind == share::AskKind::Work && access.is_some();
+            let watching = cx.try_global::<Panels>().and_then(|panels| panels.choice)
+                .is_some_and(|(generation, mode)| generation == stamp.0 && !mode.acts());
+            let safe = !watching && ask.kind == share::AskKind::Work && access.is_some();
             let pressed = shortcut == Some(Card::Ask(stamp.0, ask.id));
             if !paused && !preview && let Some((owner, lease, ..)) = session.as_ref()
                 && let Some(app) = station::the_app()
@@ -395,7 +446,7 @@ impl Render for Strip {
         }
         let options = session.filter(|_| !paused && live.asking.is_none() && token.is_none());
         let can_work = live.reach == share::Reach::Work;
-        let available = options.is_some() || access.is_some() && live.asking.is_none();
+        let available = !asking && (options.is_some() || access.is_some());
         if !available {
             self.expanded = false;
             self.more = false;
@@ -533,27 +584,22 @@ impl Render for Strip {
                 }
                 bar
             });
-        let bar = div().flex_none().h(px(BAR_HEIGHT as f32 - 8.0)).w_full()
-            .pl(px(10.0)).pr(px(2.0)).flex().items_center().gap(px(2.0))
+        let bar = div().flex_none().h(px(BAR_HEIGHT as f32)).w_full()
+            .pl(px(12.0)).pr(px(7.0)).flex().items_center().gap(px(4.0))
             .shaped(Form::Round).bg(theme.card).edged(crate::design::edge_on(&theme, theme.card))
-            .when(!expanded, |bar| bar.child(drag))
+            .when(!expanded, |bar| bar.child(drag)
+                .child(div().flex_none().w(px(1.0)).h(px(20.0)).bg(design::edge_on(&theme, theme.card)))
+                .child(input))
             .when(expanded, |bar| bar.child(div().id("screen-strip-controls").flex_1().min_w_0().overflow_x_scroll().child(tools)))
-            .when(token.is_some(), |bar| {
-                let badge = div().flex_none().shaped(Form::Round).bg(theme.pill_hover).px(px(8.0)).py(px(2.0))
-                    .text_color(theme.warn).text_size(px(12.0)).child(tr!("Review"));
-                bar.child(named(badge, || "screen-strip-review".to_owned()))
-            })
-            .children(cancel)
-            .child(mic)
+            .child(mic).children(cancel)
             .when(available, |bar| bar.child(named(toggle, || "screen-strip-tools".into())))
-            .child(pause)
-            .child(stop);
-        let root = div().size_full().flex().flex_col().gap(px(6.0)).p(px(4.0)).child(named(bar, || "screen-strip".to_string()));
+            .child(pause).child(stop);
+        let root = div().size_full().flex().flex_col().justify_end().gap(px(DRAWER_GAP as f32));
         let root = match live.asking.as_ref() {
             Some(ask) => root.child(ask_card(ask, stamp.0, &live.agent, theme, cx)),
             None => root.when_some(review, |root, review| root.child(visual_ask_card(review, theme, cx))),
         };
-        root.into_any_element()
+        root.child(named(bar, || "screen-strip".to_string())).into_any_element()
     }
 }
 
@@ -601,24 +647,54 @@ fn decide(strip: &mut Strip, token: Token, approve: bool, keyboard: bool, cx: &m
     }).detach();
 }
 
-fn visual_ask_card(review: ReviewSnapshot, theme: Theme, cx: &mut Context<Strip>) -> impl IntoElement {
-    let token = review.token;
-    let reject = named(widgets::button("screen-visual-reject", tr!("Reject · Esc"), widgets::Kind::Quiet, theme)
-        .on_click(cx.listener(move |strip, _: &ClickEvent, _, cx| decide(strip, token, false, false, cx))),
-        || "screen-visual-reject".to_owned());
-    let approve = named(widgets::button("screen-visual-approve", tr!("Approve · Ctrl+Enter"), widgets::Kind::Secondary, theme) // words-allow: exact keyboard shortcut
-        .on_click(cx.listener(move |strip, _: &ClickEvent, _, cx| decide(strip, token, true, false, cx))),
-        || "screen-visual-approve".to_owned());
-    named(widgets::card(theme).p(px(12.0)).flex().flex_col().gap(px(6.0))
-        .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text)
-            .child(super::call_screen::visual_title(&review.action)))
-        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.warn)
-            .child(SharedString::from(review.summary.replace(['\r', '\n', '\t'], " "))))
-        .child(div().flex().justify_end().gap(px(8.0)).child(reject).child(approve)),
-        || "screen-strip-ask".to_owned())
+fn drawer(title: String, detail: String, deny: Button, approve: Button, theme: Theme) -> impl IntoElement {
+    let title = super::screen_choose::target::label(&title);
+    let detail = super::screen_choose::target::label(&detail);
+    let tip = format!("{title}\n{detail}");
+    let words = div().id("screen-strip-question").flex_1().min_w_0().flex().flex_col().gap(px(2.0))
+        .tooltip(widgets::tip_of(tip, None, theme))
+        .child(div().truncate().text_size(px(13.0)).font_weight(crate::theme::medium()).text_color(theme.text).child(title))
+        .child(div().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(detail));
+    let panel = named(widgets::card(theme).relative().w_full().h(px(ASK_HEIGHT as f32)).flex_none().px(px(10.0))
+        .flex_row().items_center().gap(px(8.0))
+        .child(div().flex_none().size(px(26.0)).shaped(Form::Round).bg(design::fade(theme.warn, 0.16))
+            .flex().items_center().justify_center().child(glyph(assets::HAND, 14.0, theme.warn)))
+        .child(words).child(deny).child(approve), || "screen-strip-ask".to_owned());
+    widgets::eased(widgets::moves(), panel, "screen-strip-drawer", widgets::FADE,
+        |panel, progress| panel.top(px((1.0 - progress) * DRAWER_GAP as f32)).opacity(progress))
 }
 
-/// The question under the strip, with its answers: the Thread names the same step. During a guarded review only this panel can answer it.
+fn visual_ask_card(review: ReviewSnapshot, theme: Theme, cx: &mut Context<Strip>) -> impl IntoElement {
+    use crate::screen::attended_visual::plan::VisualAction;
+    let token = review.token;
+    let reject = named(widgets::button("screen-visual-reject", tr!("Deny"), widgets::Kind::Quiet, theme)
+        .tooltip(tr!("Reject · Esc"))
+        .on_click(cx.listener(move |strip, _: &ClickEvent, _, cx| decide(strip, token, false, false, cx))),
+        || "screen-visual-reject".to_owned());
+    let approve = named(widgets::button("screen-visual-approve", tr!("Approve"), widgets::Kind::Primary, theme)
+        .tooltip(tr!("Approve · Ctrl+Enter"))
+        .on_click(cx.listener(move |strip, _: &ClickEvent, _, cx| decide(strip, token, true, false, cx))),
+        || "screen-visual-approve".to_owned());
+    // The host redacts typed text and supplies a checked batch summary.
+    // Keep the action type independent of the agent's description.
+    let title = match &review.action {
+        VisualAction::Click { .. } => tr!("Click the marked target?"),
+        VisualAction::DoubleClick { .. } => tr!("Double-click the marked target?"),
+        VisualAction::Drag { .. } => tr!("Drag between the marked points?"),
+        VisualAction::Scroll { .. } => tr!("Scroll at the marked point?"),
+        VisualAction::Hover { .. } => tr!("Hover over the marked target?"),
+        VisualAction::TypeText { .. } => tr!("Insert text?"),
+        VisualAction::Key { .. } => tr!("Press these keys?"),
+        VisualAction::Wait { .. } => tr!("Wait?"),
+        VisualAction::Batch(_) => tr!("Approve these steps?"),
+    };
+    let detail = if review.summary.trim().is_empty() {
+        super::call_screen::visual_title(&review.action).to_owned()
+    } else { review.summary };
+    drawer(title.to_owned(), detail, reject, approve, theme)
+}
+
+/// During a guarded review only this panel can answer the question.
 fn answer_ask(shown: &share::Ask, generation: u64, allow: bool, hands_free: bool, cx: &mut App) {
     let request = share::with(|ui| {
         if allow && shown.kind == share::AskKind::Work && control_offer(ui, cx).is_none() {
@@ -641,28 +717,35 @@ fn ask_card(ask: &share::Ask, generation: u64, agent: &str, theme: Theme, cx: &m
     let shown = ask.clone();
     let answer = move |allow: bool, cx: &mut App| answer_ask(&shown, generation, allow, false, cx);
     let decline = answer.clone();
-    let (no, yes) = if said.by_hand { (tr!("Skip"), tr!("Done")) } else { (tr!("Don't allow"), tr!("Allow")) };
+    let (no, yes) = if said.by_hand { (tr!("Skip"), tr!("Done")) } else { (tr!("Deny"), tr!("Approve")) };
     let refuse = named(
         widgets::button("screen-strip-refuse", no, widgets::Kind::Quiet, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| decline(false, cx))),
         || "screen-strip-refuse".to_string(),
     );
-    // A step that asks for a yes of its own is not offered as the thing to do: its button is the quiet kind of filled, not the primary one.
-    let kind = if said.warns { widgets::Kind::Secondary } else { widgets::Kind::Primary };
     let allow = named(
-        widgets::button("screen-strip-allow", yes, kind, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| answer(true, cx))),
+        widgets::button("screen-strip-allow", yes, widgets::Kind::Primary, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| answer(true, cx))),
         || "screen-strip-allow".to_string(),
     );
-    named(
-        widgets::card(theme)
-            .p(px(12.0))
-            .flex()
-            .flex_col()
-            .gap(px(6.0))
-            .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(said.title)))
-            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(if said.warns { theme.warn } else { theme.text_dim }).child(SharedString::from(said.says)))
-            .child(div().flex().justify_end().gap(px(8.0)).child(refuse).child(allow)),
-        || "screen-strip-ask".to_string(),
-    )
+    let (title, detail) = match ask.kind {
+        share::AskKind::Target | share::AskKind::Risky(_) => {
+            let step = screen_ask::step_words(&ask.target);
+            let title = if ask.target.action == "click" && !ask.target.label.trim().is_empty() {
+                tr_f!("Click “{label}”?", label = ask.target.label)
+            } else {
+                tr_f!("{step}?", step = step)
+            };
+            let detail = match ask.kind {
+                share::AskKind::Risky(share::Risk::Send) => tr!("Sends content · this step only"),
+                share::AskKind::Risky(share::Risk::Delete) => tr!("Deletes content · this step only"),
+                share::AskKind::Risky(share::Risk::Permission) => tr!("Changes permissions · this step only"),
+                share::AskKind::Risky(share::Risk::Payment) => tr!("Makes a payment · this step only"),
+                _ => tr!("Only this step in the shared window"),
+            };
+            (title, detail.to_owned())
+        }
+        _ => (said.title, said.says),
+    };
+    drawer(title, detail, refuse, allow, theme)
 }
 
 // ---- the marks --------------------------------------------------------------------------------------------------------------
@@ -780,7 +863,7 @@ impl Render for Marks {
             root = root.child(named(
                 at(at_rect.x - RING_GAP, at_rect.y - RING_GAP, at_rect.w + 2.0 * RING_GAP, at_rect.h + 2.0 * RING_GAP)
                     .border_2()
-                    .border_color(if doing { theme.danger } else { theme.waiting })
+                    .border_color(if doing { theme.accent } else { theme.waiting })
                     .shaped(Form::Chip),
                 || "screen-mark-ring".to_string(),
             ));
@@ -829,19 +912,33 @@ struct Panels {
     theme: Option<Theme>,
     selecting: Option<(WeakEntity<ChatView>, u64)>,
     pending_access: Option<(u64, Access)>,
+    choice: Option<(u64, Access)>,
     listening: bool,
     hidden_marks: Option<u64>,
+    anchor: Option<share::Rect>,
+    dragged: bool,
     strip: Option<Opened>,
     marks: Option<Opened>,
 }
 
 impl Global for Panels {}
 
+pub(super) fn active_mode(generation: u64, cx: &App) -> Access {
+    match cx.try_global::<Panels>().and_then(|panels| panels.choice) {
+        Some((selected, Access::ActBlockRisk)) if selected == generation => Access::ActBlockRisk,
+        _ => Access::Act,
+    }
+}
+
 /// Keep no Thread alive for the floating panel. A failed selection from
 /// another Thread must leave the current window's controls with its owner.
 pub(super) fn selected(session: u64, cx: &mut Context<ChatView>) {
     let view = cx.entity().downgrade();
-    cx.default_global::<Panels>().selecting = Some((view, session));
+    let panels = cx.default_global::<Panels>();
+    panels.selecting = Some((view, session));
+    panels.dragged = false;
+    panels.anchor = None;
+    panels.choice = None;
 }
 
 /// A grant may arrive after the picker is gone. Consume its preference only
@@ -860,11 +957,24 @@ fn apply_access(cx: &mut App) {
         if ui.control_stamp().0 != generation || control_offer(ui, cx).is_none() { return None }
         ui.owner().map(str::to_owned)
     }) else { return };
+    cx.global_mut::<Panels>().choice = Some((generation, access));
     match access {
-        Access::Act => {
-            let asked = share::with(|ui| ui.control_stamp().0 == generation && ui.is_of(&owner)
-                && ui.needs(share::Needs { authority: true, approval: false }));
-            if asked { super::screen_share::changed(cx); }
+        Access::Act | Access::ActBlockRisk => {
+            // The picker press grants ordinary control of this window. It
+            // cannot answer an intervening question or override preview mode.
+            let preview = station::the_app().and_then(|app| app.session_options(&owner))
+                .and_then(|(lease, ..)| host::options(&lease)).is_some_and(|(opts, _)| opts.preview());
+            if preview { return }
+            let request = share::with(|ui| {
+                if ui.control_stamp().0 != generation || control_offer(ui, cx).is_none() || ui.live()?.asking.is_some() {
+                    return None;
+                }
+                ui.intend(share::Intent::Access(share::Reach::Work))
+            });
+            if let Some(request) = request {
+                share::send(request);
+                super::screen_share::changed(cx);
+            }
         }
         Access::Point | Access::Watch => {
             if let Some(app) = station::the_app()
@@ -875,6 +985,16 @@ fn apply_access(cx: &mut App) {
             }
         }
     }
+}
+
+/// Keep the opt-out local to the selected share. It never writes an
+/// application policy or changes how manual and protected fields are handled.
+fn blocked_step(ui: &mut share::Ui, choice: Option<(u64, Access)>) -> Option<share::Request> {
+    let (generation, Access::ActBlockRisk) = choice? else { return None };
+    if ui.control_stamp().0 != generation { return None }
+    let ask = ui.live()?.asking.as_ref()?;
+    if !matches!(ask.kind, share::AskKind::Risky(_)) { return None }
+    ui.intend(share::Intent::Refuse(ask.id))
 }
 
 fn control_offer(ui: &share::Ui, cx: &App) -> Option<share::Command> {
@@ -934,20 +1054,35 @@ fn listen(cx: &mut App) {
     .detach();
 }
 
+/// Native panel frames are measured up from the bottom of the main
+/// display. Reflect them into the same coordinates as the shared window.
+fn flip(frame: Frame, ceiling: f64) -> Frame {
+    Frame { y: ceiling - frame.y - frame.h, ..frame }
+}
+
+fn dock(rect: share::Rect, area: Frame, ceiling: f64, height: f64) -> Frame {
+    let width = STRIP_WIDTH.min(area.w);
+    let frame = Frame {
+        x: rect.x + (rect.w - width) / 2.0,
+        y: ceiling - rect.y - rect.h - EDGE - BAR_HEIGHT,
+        w: width, h: height,
+    };
+    in_sight(&frame, &[area])
+}
+
+fn docked(rect: share::Rect, ceiling: f64, height: f64) -> Option<Frame> {
+    let displays = displays_now();
+    let wholes: Vec<_> = displays.iter().map(|display| display.whole).collect();
+    let display = &displays[display_of(&rect, &wholes, ceiling)?];
+    Some(dock(rect, display.free, ceiling, height))
+}
+
 fn open_strip(theme: Theme, asking: bool, cx: &mut App) -> Option<Opened> {
     let (area, ceiling) = panel::area(crate::flavour::scripted());
     let height = strip_height(asking);
-    // Place the capsule on the shared window once. Subsequent drags belong
-    // to the person, even while the target moves.
-    let frame = share::with(|ui| ui.live().and_then(window_place)).and_then(|rect| {
-        let displays = displays_now();
-        let wholes: Vec<_> = displays.iter().map(|display| display.whole).collect();
-        let display = &displays[display_of(&rect, &wholes, ceiling)?];
-        let mut frame = first_frame(&display.free, height);
-        frame.x = rect.x + (rect.w - frame.w) / 2.0;
-        frame.y = ceiling - rect.y - EDGE - height;
-        Some(in_sight(&frame, &[display.free]))
-    }).unwrap_or_else(|| first_frame(&area, height));
+    let frame = share::with(|ui| ui.live().and_then(window_place))
+        .and_then(|rect| docked(rect, ceiling, height))
+        .unwrap_or_else(|| first_frame(&area, height));
     let mut options = panel::options(frame, ceiling, false);
     options.is_movable = true;
     // The screen controls stay above floating windows, on every Space and beside a full-screen window, so that what says an agent is looking is in sight wherever the person goes; and
@@ -1061,10 +1196,9 @@ pub(super) fn marks_over(cx: &App) -> Option<(Frame, f64)> {
     cx.try_global::<Panels>()?.marks.as_ref()?.over
 }
 
-/// The strip is as high as what it says needs, its top edge where the person has it, and in sight (`strip_frame`): when a question made it taller, and when the displays changed, for nothing else here
-/// would bring back a strip that a display took with it. The window is taken out of the update and changed by a task that does nothing else, after it: changed in the middle of an update, GPUI would
-/// not hear of its new size and would draw the strip clipped to the old one (`macos::native`).
-fn fit_strip(opened: &Opened, asking: bool, displays_moved: bool, cx: &mut App) {
+/// Follow the selected window until the person drags the bar. Resize the
+/// native panel outside GPUI's update so synchronous resize events arrive.
+fn fit_strip(opened: &Opened, asking: bool, displays_moved: bool, anchor: Option<share::Rect>, cx: &mut App) {
     let Ok(Some(native)) = opened.handle.update(cx, |_, window, _| Native::of(window)) else {
         #[cfg(target_os = "macos")]
         publish_strip(None, false);
@@ -1075,15 +1209,23 @@ fn fit_strip(opened: &Opened, asking: bool, displays_moved: bool, cx: &mut App) 
         publish_strip(None, false);
         return;
     };
-    let frees: Vec<Frame> = displays_now().iter().map(|display| display.free).collect();
-    if let Some(frame) = strip_frame(&now, asking, displays_moved, &frees) {
+    let displays = displays_now();
+    let ceiling = crate::quick_terminal::ceiling(&displays);
+    let frees: Vec<Frame> = displays.iter().map(|display| flip(display.free, ceiling)).collect();
+    let wanted = anchor.and_then(|rect| docked(rect, ceiling, strip_height(asking))).or_else(|| {
+        strip_frame(&flip(now, ceiling), asking, displays_moved, &frees).map(|frame| flip(frame, ceiling))
+    });
+    if let Some(frame) = wanted {
         #[cfg(target_os = "macos")]
         publish_strip(None, false);
         let handle = opened.handle;
         cx.spawn(async move |cx| {
             // A withdrawal or a replacement strip can precede this deferred resize.
-            let current = handle.update(cx, |_, _, _| {
-                asking_now() == asking
+            let current = handle.update(cx, |_, _, cx| {
+                asking_now() == asking && anchor.is_none_or(|target| {
+                    let panels = cx.global::<Panels>();
+                    !panels.dragged && panels.anchor == Some(target)
+                })
             });
             if !matches!(current, Ok(true)) { return }
             native.show(&Look { frame, shapes: Vec::new(), parts: None });
@@ -1134,6 +1276,11 @@ fn keep(displays_moved: bool, cx: &mut App) {
     if !cx.has_global::<Panels>() {
         return;
     }
+    let choice = cx.global::<Panels>().choice;
+    if let Some(request) = share::with(|ui| blocked_step(ui, choice)) {
+        share::send(request);
+        cx.refresh_windows();
+    }
     let mut held = std::mem::take(cx.global_mut::<Panels>());
     let mut lost = false;
     if let Some(theme) = held.theme {
@@ -1165,8 +1312,11 @@ fn keep(displays_moved: bool, cx: &mut App) {
                 }
             }
             Some(plan) => {
+                let target = share::with(|ui| ui.live().and_then(window_place));
+                let anchor = target.filter(|_| !held.dragged && (target != held.anchor || displays_moved));
+                held.anchor = target;
                 match &held.strip {
-                    Some(strip) => fit_strip(strip, plan.asking, displays_moved, cx),
+                    Some(strip) => fit_strip(strip, plan.asking, displays_moved, anchor, cx),
                     None => held.strip = open_strip(theme, plan.asking, cx),
                 }
                 // Over the display that holds what is pointed at, and over none where it is on none.
@@ -1201,3 +1351,6 @@ fn keep(displays_moved: bool, cx: &mut App) {
         super::screen_share::press(share::Intent::Back, cx);
     }
 }
+
+#[cfg(test)]
+mod tests;

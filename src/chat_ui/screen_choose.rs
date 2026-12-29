@@ -1,5 +1,5 @@
-//! A picker belongs to one menu and one recipient. Browsing never changes a
-//! lease. Share submits the selected scope and its original process identity.
+//! Choosing a window shares it with one recipient and its original process
+//! identity. Displays always go through the separate picture confirmation.
 
 pub(super) mod target;
 
@@ -10,6 +10,9 @@ use super::*;
 use crate::screen::{Program, attended_ui as share};
 use gpui_kit::{DismissEvent, Image, ObjectFit, StyledImage as _, img};
 pub(super) use target::Picker;
+
+const COLUMNS: usize = 2;
+const GAP: f32 = 10.0;
 
 struct Tile {
     scope: share::Scope,
@@ -37,7 +40,7 @@ impl Tile {
     fn draw(&self, index: usize, selected: bool, width: f32, theme: Theme, cx: &Context<Sheet>) -> AnyElement {
         let mut picture = div().relative().flex_none().w_full().aspect_ratio(16.0 / 10.0).overflow_hidden()
             .flex().items_center().justify_center().shaped(Form::Control).tone(&theme, Tone::Well)
-            .border_2().border_color(if selected { theme.accent } else { design::edge_on(&theme, theme.card) });
+            .border_1().border_color(if selected { theme.accent } else { design::edge_on(&theme, theme.card) });
         picture = if let Some(preview) = &self.preview {
             picture.child(img(crate::picture_cache::source_of_bytes(preview)).size_full().object_fit(ObjectFit::Contain))
         } else {
@@ -48,19 +51,23 @@ impl Tile {
                 .shaped(Form::Chip).px(px(6.0)).bg(theme.card).text_color(theme.warn)
                 .text_size(px(11.0)).child(tr!("Entire display")));
         }
-        let caption = div().w_full().flex().items_center().gap(px(5.0)).child(self.icon(15.0, theme))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(self.title.clone()));
+        let app = screen_card::app_name(&self.scope);
+        let caption = div().w_full().flex().items_center().gap(px(6.0))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(self.title.clone()))
+            .when(!self.scope.is_display() && app != self.title, |row| {
+                row.child(div().max_w(relative(0.45)).truncate().text_size(px(11.0)).text_color(theme.text_dim).child(app))
+            });
         let tile = div().id(SharedString::from(self.name.clone())).w(px(width)).flex_none().flex().flex_col().gap(px(5.0))
             .cursor_pointer().shaped(Form::Control).hover(move |el| el.bg(design::hover(&theme, Tone::Floating)))
             .tooltip(widgets::tip_of(screen_card::scope_words(&self.scope), None, theme))
-            .on_click(cx.listener(move |sheet, _: &ClickEvent, _, cx| {
+            .on_click(cx.listener(move |sheet, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                if index != sheet.selected { sheet.access = Access::Watch; }
                 sheet.selected = index;
-                cx.notify();
+                if sheet.display { cx.notify(); } else { sheet.submit(window, cx); }
             }))
             .child(picture).child(caption);
-        named(tile, || self.name.clone()).into_any_element()
+        let tile = named(tile, || self.name.clone());
+        tile.when(selected && !self.scope.is_display(), |tile| named(tile, || "chat-screen-go".into())).into_any_element()
     }
 }
 
@@ -99,20 +106,15 @@ impl Sheet {
     }
 
     fn switch_tab(&mut self, display: bool, cx: &mut Context<Self>) {
-        if self.display == display { return }
+        if self.display == display || display && self.displays.is_empty() { return }
         self.display = display;
         self.selected = 0;
-        self.access = Access::Watch;
         self.scroll = gpui_kit::ScrollHandle::new();
         cx.notify();
     }
 
     fn width(window: &Window) -> f32 {
-        (f32::from(crate::scale::viewport(window).width) - 72.0).clamp(210.0, 504.0)
-    }
-
-    fn columns(width: f32) -> usize {
-        if width < 330.0 { 2 } else { 3 }
+        (f32::from(crate::scale::viewport(window).width) - 72.0).clamp(210.0, 408.0)
     }
 
     fn keys(window: &Window, menu: WeakEntity<PopupMenu>, cx: &mut Context<Self>) -> Subscription {
@@ -126,7 +128,6 @@ impl Sheet {
             if !focus.is_focused(window) { return }
             cx.stop_propagation();
             view.update(cx, |sheet, cx| {
-                let columns = Self::columns(Self::width(window));
                 match key.key.as_str() {
                     "tab" => sheet.switch_tab(!sheet.display, cx),
                     "enter" => {
@@ -134,13 +135,11 @@ impl Sheet {
                     }
                     direction => {
                         let last = sheet.tiles().len().saturating_sub(1);
-                        let step = if matches!(direction, "left" | "right") { 1 } else { columns };
-                        let before = sheet.selected;
+                        let step = if matches!(direction, "left" | "right") { 1 } else { COLUMNS };
                         sheet.selected = if matches!(direction, "left" | "up") {
                             sheet.selected.saturating_sub(step)
                         } else { (sheet.selected + step).min(last) };
-                        if sheet.selected != before { sheet.access = Access::Watch; }
-                        sheet.scroll.scroll_to_item(sheet.selected / columns);
+                        sheet.scroll.scroll_to_item(sheet.selected / COLUMNS);
                         cx.notify();
                     }
                 }
@@ -175,15 +174,14 @@ impl Sheet {
                 .when_some(self.unlisted.clone().filter(|_| missing), |el, reason| el.tooltip(widgets::tip_of(reason, None, self.theme)));
             return named(empty, || if missing { "chat-screen-unlisted" } else { "chat-screen-none" }.to_owned()).into_any_element();
         }
-        let columns = Self::columns(width);
-        let gap = 10.0;
-        let tile_width = (width - gap * (columns - 1) as f32) / columns as f32;
+        let tile_width = (width - GAP) / COLUMNS as f32;
+        let height = height.min(2.0 * (tile_width / 1.6 + 22.0) + GAP);
         let mut grid = div().id(if self.display { "screen-display-grid" } else { "screen-window-grid" })
-            .w_full().max_h(px(height)).overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().gap(px(gap));
-        for (row, group) in tiles.chunks(columns).enumerate() {
-            let mut line = div().w_full().flex_none().flex().gap(px(gap));
+            .w_full().max_h(px(height)).overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().gap(px(GAP));
+        for (row, group) in tiles.chunks(COLUMNS).enumerate() {
+            let mut line = div().w_full().flex_none().flex().gap(px(GAP));
             for (col, tile) in group.iter().enumerate() {
-                let index = row * columns + col;
+                let index = row * COLUMNS + col;
                 line = line.child(tile.draw(index, self.selected == index, tile_width, self.theme, cx));
             }
             grid = grid.child(line);
@@ -198,7 +196,34 @@ impl Render for Sheet {
         let viewport = crate::scale::viewport(window);
         let width = Self::width(window);
         let height = (f32::from(viewport.height) - 220.0).clamp(76.0, 340.0);
-        let mut head = div().w_full().flex().items_center().justify_between().gap(px(8.0)).child(self.tabs(cx));
+        let agent = &self.picker.agent;
+        let title = if self.display { tr_f!("Share a display with {agent}", agent = agent) }
+            else { tr_f!("Share a window with {agent}", agent = agent) };
+        let title = div().flex_1().min_w_0().truncate().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme.text).child(title);
+        let cancel = round_button("chat-screen-cancel", assets::CLOSE, theme, 28.0)
+            .tooltip(widgets::tip_of(tr!("Cancel").to_string(), None, theme))
+            .on_click(cx.listener(|sheet, _: &ClickEvent, _, cx| sheet.close(cx)));
+        let head = div().w_full().flex().items_center().gap(px(8.0))
+            .child(named(title, || "chat-screen-card-title".into())).child(named(cancel, || "chat-screen-cancel".into()));
+        let mut sheet = div().id("screen-picker").w(px(width)).flex().flex_col().gap(px(12.0)).py(px(8.0))
+            .on_click(|_, _, cx| cx.stop_propagation()).child(head);
+        if !self.tiles().is_empty() {
+            if self.display {
+                sheet = sheet.child(div().text_color(theme.text_dim).text_size(px(12.0)).child(tr!("View only")));
+            } else {
+                let weak = cx.weak_entity();
+                sheet = sheet.child(screen_card::access_control(self.access, agent, theme, move |access, cx| {
+                    weak.update(cx, |sheet, cx| { sheet.access = access; cx.notify(); }).ok();
+                }));
+                if self.access == Access::ActBlockRisk {
+                    sheet = sheet.child(div().text_color(theme.warn).text_size(px(12.0)).child(tr!("Risky actions are blocked.")));
+                }
+            }
+        }
+        let mut foot = div().w_full().flex().flex_wrap().items_center().gap(px(6.0));
+        if !self.displays.is_empty() { foot = foot.child(self.tabs(cx)); }
+        foot = foot.child(div().flex_1());
         if self.live {
             let stop = widgets::button("screen-picker-stop", tr!("Stop"), widgets::Kind::Quiet, theme)
                 .on_click(cx.listener(|sheet, _: &ClickEvent, window, cx| {
@@ -209,31 +234,17 @@ impl Render for Sheet {
                     }).ok();
                     sheet.close(cx);
                 }));
-            head = head.child(named(stop, || "chat-screen-picker-stop".into()));
+            foot = foot.child(named(stop, || "chat-screen-picker-stop".into()));
         }
-        let recipient = div().w_full().truncate().text_size(px(12.0)).text_color(theme.text_dim)
-            .child(screen_card::note_words(share::Note::PicturesLeave, &self.picker.agent));
-        let mut sheet = div().id("screen-picker").w(px(width)).flex().flex_col().gap(px(12.0)).py(px(8.0))
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .child(head).child(self.grid(width, height, cx));
-        if !self.tiles().is_empty() {
-            let weak = cx.weak_entity();
-            let access = if self.display {
-                div().text_color(theme.text_dim).text_size(px(12.0)).child(tr!("View only"))
-            } else {
-                screen_card::access_control(self.access, &self.picker.agent, theme, move |access, cx| {
-                    weak.update(cx, |sheet, cx| { sheet.access = access; cx.notify(); }).ok();
-                })
-            };
-            let cancel = widgets::button("chat-screen-cancel", tr!("Cancel"), widgets::Kind::Quiet, theme)
-                .on_click(cx.listener(|sheet, _: &ClickEvent, _, cx| sheet.close(cx)));
+        if self.display && !self.displays.is_empty() {
             let go = widgets::button("chat-screen-go", tr!("Share"), widgets::Kind::Primary, theme)
                 .on_click(cx.listener(|sheet, _: &ClickEvent, window, cx| sheet.submit(window, cx)));
-            let ways = div().flex().items_center().gap(px(4.0))
-                .child(named(cancel, || "chat-screen-cancel".into())).child(named(go, || "chat-screen-go".into()));
-            let foot = div().w_full().flex().flex_wrap().justify_between().items_center().gap(px(8.0)).child(access).child(ways);
-            sheet = sheet.child(named(recipient, || "chat-screen-card-title".into())).child(foot);
+            foot = foot.child(named(go, || "chat-screen-go".into()));
         }
+        sheet = sheet.child(self.grid(width, height, cx))
+            .child(div().w_full().text_size(px(11.0)).text_color(theme.text_dim)
+                .child(screen_card::note_words(share::Note::PicturesLeave, agent)))
+            .when(!self.displays.is_empty() || self.live, |sheet| sheet.child(foot));
         named(sheet, || "chat-screen-card-strip".into())
     }
 }
@@ -284,9 +295,9 @@ pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker,
         return permission(menu, view.clone(), theme, here);
     }
     let windows = here.windows.into_iter().enumerate().map(|(index, offered)| {
+        let title = offered.caption();
         let seen = offered.window;
-        let scope = share::Scope::Window { id: seen.id, app: seen.app, title: seen.title.clone() };
-        let title = target::label(&seen.title);
+        let scope = share::Scope::Window { id: seen.id, app: seen.app, title: seen.title };
         let name = if index == 0 { "chat-screen-window".to_owned() } else { format!("chat-screen-window-{}", seen.id) };
         let title = if title.is_empty() { screen_card::app_name(&scope) } else { title };
         Tile { scope, program: Some(offered.program), name, title, icon: None, preview: None }
@@ -298,7 +309,9 @@ pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker,
     }).collect::<Vec<_>>();
     let (current, access) = share::with(|ui| {
         let Some(live) = ui.live() else { return (None, Access::Watch) };
-        let access = if live.reach == share::Reach::Work { Access::Act }
+        let access = if live.reach == share::Reach::Work {
+            super::screen_strip::active_mode(ui.control_stamp().0, cx)
+        }
             else if ui.owner().and_then(|owner| crate::screen::attended_host::station::the_app()?.session_options(owner))
                 .is_some_and(|(_, marks, _)| marks) { Access::Point }
             else { Access::Watch };
@@ -307,7 +320,7 @@ pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker,
     let display = current.as_ref().is_some_and(share::Scope::is_display) || windows.is_empty() && !displays.is_empty();
     let matched = if display { &displays } else { &windows }.iter().position(|tile| Some(&tile.scope) == current.as_ref());
     let selected = matched.unwrap_or(0);
-    let access = if matched.is_some() { access.for_scope(display) } else { Access::Watch };
+    let access = if current.is_some() && !display { access } else { Access::default() };
     let popup = cx.weak_entity();
     let sheet = cx.new(|cx: &mut Context<Sheet>| {
         let keys = Sheet::keys(window, popup.clone(), cx);
@@ -316,7 +329,7 @@ pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker,
             scroll: gpui_kit::ScrollHandle::new(), _keys: keys,
             unlisted: here.unlisted, live: current.is_some(),
         };
-        sheet.scroll.scroll_to_item(selected / Sheet::columns(Sheet::width(window)));
+        sheet.scroll.scroll_to_item(selected / COLUMNS);
         #[cfg(all(target_os = "macos", not(test)))]
         if here.permit == Permit::Given && !sheet.windows.is_empty() {
             previews::start(window, cx);
@@ -325,7 +338,7 @@ pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker,
     });
     // The children own activation. Do not light the entire sheet as one menu row.
     let row = crate::controls::menu_item(move |_, _| sheet.clone()).disabled(true);
-    menu.max_w(px(548.0)).item(row)
+    menu.max_w(px(440.0)).item(row)
 }
 
 fn taken(name: &'static str) -> PopupMenuItem {
@@ -346,7 +359,7 @@ pub(super) fn listed(view: WeakEntity<ChatView>, picker: Picker, theme: Theme, s
         Stand::Free => {
             // Opening an unrelated overflow menu must never start capture.
             let (view, picker) = (view.clone(), picker.clone());
-            let words = tr_f!("Show a window to {agent}", agent = picker.agent);
+            let words = tr_f!("Share a window with {agent}", agent = picker.agent);
             menu.item(crate::controls::menu_item(move |_, _| named(div().text_size(px(MENU_WORDS)).child(words.clone()), || "chat-more-screen".into()))
                 .on_click(move |event, window, cx| {
                     let (view, picker, at) = (view.clone(), picker.clone(), event.position());

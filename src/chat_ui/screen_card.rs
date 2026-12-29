@@ -36,39 +36,60 @@ pub(super) fn warns(preview: &share::Preview) -> bool {
     preview.notes.contains(&share::Note::WholeDisplay)
 }
 
-/// Point opts into annotations. Act requests the usual separate work approval.
+/// A picker choice applies to one new window only. Turning prompts off
+/// declines risky actions, never grants blanket approval.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Access {
-    #[default]
     Watch,
     Point,
+    #[default]
     Act,
+    ActBlockRisk,
 }
 
 impl Access {
     pub(super) fn for_scope(self, display: bool) -> Self {
         if display { Self::Watch } else { self }
     }
+
+    pub(super) fn acts(self) -> bool {
+        matches!(self, Self::Act | Self::ActBlockRisk)
+    }
 }
 
 pub(super) fn access_control(active: Access, agent: &str, theme: Theme, change: impl Fn(Access, &mut App) + 'static) -> Div {
+    use gpui_kit::component::switch::Switch;
     let change = std::rc::Rc::new(change);
+    let acting = active.acts();
     let mut track = crate::controls::segmented(theme);
     for (access, id, label, tip) in [
-        (Access::Watch, "chat-screen-watch", tr!("Watch"), note_words(share::Note::ViewOnly, agent)),
-        (Access::Point, "chat-screen-point", tr!("Point"), tr_f!("{agent} can mark this window", agent = agent)),
-        (Access::Act, "chat-screen-act", tr!("Act"), note_words(share::Note::WorksOneWindow, agent)),
+        (Access::Act, "chat-screen-act", tr!("Act"), tr_f!("{agent} can control this window", agent = agent)),
+        (Access::Watch, "chat-screen-watch", tr!("Watch only"), note_words(share::Note::ViewOnly, agent)),
     ] {
         let change = change.clone();
-        let segment = crate::controls::segment(id, label, access == active, theme)
+        let segment = crate::controls::segment(id, label, access.acts() == acting, theme)
             .tooltip(widgets::tip_of(tip, None, theme))
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
-                change(access, cx);
+                if access.acts() != acting { change(access, cx); }
             });
         track = track.child(named(segment, move || id.to_string()));
     }
-    track
+    let (id, label, tip, on, off) = if acting {
+        ("chat-screen-ask-risky", tr!("Ask before risky actions"), tr!("When off, risky actions are blocked.").to_string(),
+            Access::Act, Access::ActBlockRisk)
+    } else {
+        ("chat-screen-point", tr!("Point"), tr_f!("{agent} can mark this window", agent = agent), Access::Point, Access::Watch)
+    };
+    let toggle = Switch::new(id).small().checked(active == on).accessibility_label(label)
+        .on_click(move |checked, _, cx| {
+            cx.stop_propagation();
+            change(if *checked { on } else { off }, cx);
+        });
+    let setting = div().id("screen-access-setting").flex().items_center().gap(px(6.0))
+        .text_size(px(12.0)).text_color(theme.text_dim).tooltip(widgets::tip_of(tip, None, theme))
+        .child(label).child(named(div().child(toggle), move || id.to_owned()));
+    div().w_full().flex().flex_wrap().items_center().justify_between().gap(px(6.0)).child(track).child(setting)
 }
 
 pub(super) fn note_words(note: share::Note, agent: &str) -> String {
@@ -296,7 +317,7 @@ mod access_tests {
 
     #[test]
     fn switching_to_a_display_never_carries_window_authority() {
-        for level in [Access::Watch, Access::Point, Access::Act] {
+        for level in [Access::Watch, Access::Point, Access::Act, Access::ActBlockRisk] {
             assert_eq!(level.for_scope(true), Access::Watch);
             assert_eq!(level.for_scope(false), level);
         }

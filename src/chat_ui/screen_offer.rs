@@ -12,8 +12,8 @@
 //! the list opens at once with a line that says that it is checking (`Why::Looking`), and the lines are made again in the same place when the answer is there (`screen_choose`); what the program said is
 //! kept for a breath, and forgotten when the window comes back to the front (`screen::forget_leave`), so that an answer from before a visit to Settings is never shown. A check that could not be made
 //! is said as that and never as a refusal (`Why::Unchecked`): opening the list again makes it once more. It is said as what macOS answered and never as what System Settings shows, which Cursio cannot
-//! read, and the list still offers what it lists: a choice only asks, the person's yes in the card is the one that starts a share, and a share that begins while macOS still says no is refused by the host
-//! in its own words and shows nothing. Where the copy that asked is not an app that stands in an Applications folder (a build that is tried beside the installed one, an app that was opened from a disk
+//! read. A denied picker offers recovery without thumbnails or sharing.
+//! Where the copy that asked is not an app that stands in an Applications folder (a build that is tried beside the installed one, an app that was opened from a disk
 //! image), one more line says where it runs from. The other way to have less is that the system gives no list of windows at all: the list says that, with what the system said, and offers the screens that
 //! the controller names. Nothing on the screen is looked at to decide any of this.
 //!
@@ -100,13 +100,19 @@ fn why_of(leave: &Leave) -> Why {
     }
 }
 
-/// A window that the list offers, with the program that stood behind it when the list was made and when that program began: what a press on its row tells the controller. It is noted with the
-/// list and never when the row is pressed, so that a row of a list that is older than the program behind the window by then is held to the program that the list showed. A PC lists no windows.
+/// Keep the process identity observed at enumeration, even if a window
+/// or process number has been reused by the time the person clicks.
 #[derive(Clone, Debug)]
-#[cfg_attr(all(windows, not(test)), allow(dead_code))]
 pub(super) struct Offered {
     pub(super) window: Seen,
     pub(super) program: Program,
+}
+
+impl Offered {
+    /// Sanitize the caption separately from the controller's original title.
+    pub(super) fn caption(&self) -> String {
+        super::screen_choose::target::label(&self.window.title)
+    }
 }
 
 /// What the system said when the list was asked for.
