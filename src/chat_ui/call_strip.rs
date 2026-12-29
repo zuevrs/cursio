@@ -198,10 +198,17 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
                         ways.push(action("call-retry", tr!("Try again"), CallPanelEvent::Retry));
                         use crate::codex_bridge::subscription::Stage;
                         match stage {
-                            Stage::DeviceUnavailable => tr!("Microphone unavailable"),
+                            Stage::DeviceUnavailable => {
+                                ways.push(action("call-choose-input", tr!("Open sound settings"), CallPanelEvent::Choose(CallChoice::SoundSettings)));
+                                tr!("Microphone unavailable")
+                            }
+                            Stage::VoiceUnavailable => {
+                                ways.push(action("call-open-settings", tr!("Open Cursio Settings"), CallPanelEvent::OpenOwnSettings));
+                                tr!("Saved Codex voice unavailable")
+                            }
                             Stage::WindowLost => tr!("Shared window unavailable"),
                             Stage::AccountChanged => tr!("Account changed"),
-                            _ => tr!("Voice unavailable"),
+                            _ => tr!("Codex call failed"),
                         }
                     }
                 }
@@ -219,6 +226,27 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
 }
 
 impl Plan {
+    /// The bridge can report a failed connection without a reason. Check known
+    /// blockers only on failure. The account action belongs to the Thread.
+    #[cfg(target_os = "macos")]
+    fn direct_access(&mut self, stage: crate::codex_bridge::subscription::Stage,
+        microphone: impl FnOnce() -> crate::speech::Grant, signed_out: impl FnOnce() -> bool) -> bool {
+        use crate::codex_bridge::subscription::Stage;
+        use crate::speech::Grant;
+        if matches!(stage, Stage::Failed | Stage::DeviceUnavailable) && matches!(microphone(), Grant::Refused | Grant::Restricted) {
+            self.title = tr!("No microphone access").into();
+            self.ways.retain(|way| way.event != Some(CallPanelEvent::Choose(CallChoice::SoundSettings)));
+            self.ways.insert(0, Pressing { probe: "call-open-access", label: tr!("Open System Settings"),
+                event: Some(CallPanelEvent::OpenAccess), main: false, danger: false });
+            return false;
+        }
+        if matches!(stage, Stage::Failed | Stage::AccountChanged) && signed_out() {
+            self.title = tr!("Sign in to Codex with ChatGPT").into();
+            return true;
+        }
+        stage == Stage::AccountChanged
+    }
+
     fn include_screen(&mut self, hud: super::call_screen::ScreenHud) {
         self.note = hud.status;
         self.warn |= hud.warn;
@@ -259,6 +287,23 @@ fn accepts_press(displayed: Option<DirectStamp>, current: Option<DirectStamp>, e
 mod direct_presses {
     use super::*;
     use crate::codex_bridge::subscription::Stage;
+
+    #[test]
+    fn direct_recovery_uses_known_blockers_and_does_not_guess_at_sign_in() {
+        use crate::speech::Grant;
+        let model = Model {
+            agent: String::new(), thread: String::new(), computer: String::new(), key: String::new(),
+            toggles: false, elapsed: None,
+            what: What::Direct { call: 9, stage: Stage::Failed, mic: Default::default(), history: false, window: false, scoped: false },
+        };
+        let mut strip = plan(&model, 640.0);
+        assert!(!strip.direct_access(Stage::Failed, || Grant::NotAsked, || false));
+        assert_eq!(strip, plan(&model, 640.0));
+        assert!(strip.direct_access(Stage::Failed, || Grant::Given, || true));
+        assert!(!strip.direct_access(Stage::Failed, || Grant::Refused, || unreachable!()));
+        assert!(strip.ways.iter().any(|way| way.event == Some(CallPanelEvent::OpenAccess)));
+        assert!(strip.ways.iter().any(|way| way.event == Some(CallPanelEvent::Retry)));
+    }
 
     #[test]
     fn only_a_bound_window_offer_can_start_a_control_call() {
@@ -629,6 +674,7 @@ impl ChatView {
             "call-discard",
             "call-open-access",
             "call-open-settings",
+            "call-codex-settings",
             "call-allow-online",
             "call-retry",
             "call-begin",
@@ -657,6 +703,23 @@ impl ChatView {
         let theme = self.theme;
         let width = self.foot_width();
         let mut strip = plan(model, width);
+        // System recognition can still work without the optional local model.
+        // Only explain the download on the local setup card, never on a Codex call.
+        if download.is_some() && matches!(&model.what, What::Intro { lack: None, .. }
+            | What::Intro { lack: Some(crate::voice::turns::Lack { fix: Fix::OwnSettings, .. }), .. })
+        {
+            strip.title = tr!("The speech model is not downloaded yet").into();
+        }
+        #[cfg(target_os = "macos")]
+        let account_settings = if let What::Direct { stage, .. } = &model.what {
+            strip.direct_access(*stage, || crate::speech::standing().microphone, || {
+                let codex = crate::vendors::VendorId::Codex;
+                self.placing.list_limits.as_ref().is_some_and(|source| source(codex.spec().display_name, cx).signed_out)
+                    || self.terminal.read(cx).chat().is_some_and(|log| {
+                        crate::vendors::by_name(&log.who) == Some(codex) && log.asked().is_some_and(|ask| ask.shape.sign_in)
+                    })
+            })
+        } else { false };
         use crate::screen::attended_ui as share;
         let hud = if self.local && share::connected() {
             let owner = self.share_owner(cx);
@@ -676,7 +739,7 @@ impl ChatView {
             strip.ways.retain(|way| !matches!(way.probe, "call-main" | "call-direct-mic" | "call-end" | "call-direct-end"));
             strip.levels.clear();
         }
-        let Plan { sign, title, note, ways, levels, live, .. } = strip;
+        let Plan { sign, title, note, ways, levels, live, warn, .. } = strip;
         let view = cx.entity().downgrade();
         let thread_call = |model: &Model| match &model.what {
             What::Call { snapshot } => Some(snapshot.call),
@@ -725,6 +788,17 @@ impl ChatView {
             }.stop(stop);
             Some(if pressing.main { way.main() } else { way })
         }).collect();
+        #[cfg(target_os = "macos")]
+        if account_settings {
+            let view = cx.entity().downgrade();
+            ways.insert(0, Way::new("call-codex-settings", tr!("Open settings"), move |_, _, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    if this.call.as_ref().and_then(direct_stamp) == displayed {
+                        cx.emit(ChatEvent::AgentSettings(crate::vendors::VendorId::Codex));
+                    }
+                });
+            }).stop(self.stop_handle("call-codex-settings", cx)));
+        }
         // The end snapshot can precede the persisted call note. Toggle the
         // original rows using the same stable anchor as the saved summary.
         if matches!(&model.what, What::Call { snapshot } if matches!(snapshot.phase, Phase::Ended(_)))
@@ -759,7 +833,7 @@ impl ChatView {
             card = card.before(chart);
         }
         if sharing { card = card.also_named("chat-screen-hud"); }
-        Some(card.one_line())
+        Some(if warn { card } else { card.one_line() })
     }
 }
 

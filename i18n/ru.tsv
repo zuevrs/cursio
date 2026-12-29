@@ -13541,6 +13541,9 @@ Mic muted	Микрофон выключен
 No microphone access	Нет доступа к микрофону
 Microphone unavailable	Микрофон недоступен
 Voice unavailable	Голосовая связь недоступна
+Codex call failed	Не удалось начать звонок Codex
+Saved Codex voice unavailable	Выбранный голос Codex недоступен
+Sign in to Codex with ChatGPT	Войдите в Codex через ChatGPT
 Shared window unavailable	Общее окно недоступно
 Account changed	Аккаунт изменился
 Call settings	Настройки звонка
