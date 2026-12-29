@@ -1,14 +1,22 @@
 //! The symbols that Cursio carries (build101 t2): "Symbols Nerd Font Mono" of the Nerd Fonts project, a font of pictures only (the arrows of
 //! Powerline, the icons of a folder, a branch, a language) and not one letter. A prompt that draws them was an empty box on a Mac that has no
-//! patched font. The font is in the binary, made known to the text system and to macOS for this program alone, and is the last of the
+//! patched font. The font is made known to the text system and to macOS for this program alone, and is the last of the
 //! families a pane draws a missing glyph from (`termfont::fallbacks`). Where the Mac has a copy of its own installed, that one is used and
 //! this one is not made known. Where it came from, its licence and its hash are in `assets/fonts/NOTICE`.
 
 /// The family as the font's own name table spells it, which is how a `fallback` list names it.
 pub const FAMILY: &str = "Symbols Nerd Font Mono";
 
-/// The font, put in as the project made it.
-static BYTES: &[u8] = include_bytes!("../../assets/fonts/SymbolsNerdFontMono-Regular.ttf");
+/// CoreText can keep the data provider after registration, so the bytes must outlive it.
+fn font_bytes() -> &'static [u8] {
+    #[cfg(target_os = "macos")]
+    {
+        static FONT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        FONT.get_or_init(|| crate::i18n::resource_path("./fonts/SymbolsNerdFontMono-Regular.ttf").and_then(|path| std::fs::read(path).ok()).unwrap_or_default())
+    }
+    #[cfg(not(target_os = "macos"))]
+    { include_bytes!("../../assets/fonts/SymbolsNerdFontMono-Regular.ttf") }
+}
 
 /// Makes the font known, for this program only, and says whether it is: to the text system (the list of families) and, on a Mac, to
 /// CoreText, which is what a fallback is looked up by (the cascade list of a font names families, and CoreText knows only its own).
@@ -16,10 +24,12 @@ static BYTES: &[u8] = include_bytes!("../../assets/fonts/SymbolsNerdFontMono-Reg
 /// is left out of it: a test never changes what the process's font system holds).
 #[cfg(not(test))]
 pub fn register(text_system: &gpui_kit::TextSystem) -> bool {
-    let added = text_system.add_fonts(vec![std::borrow::Cow::Borrowed(BYTES)]).is_ok();
+    let bytes = font_bytes();
+    if bytes.is_empty() { return false; }
+    let added = text_system.add_fonts(vec![std::borrow::Cow::Borrowed(bytes)]).is_ok();
     #[cfg(target_os = "macos")]
     {
-        added && with_core_text(BYTES)
+        added && with_core_text(bytes)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -164,18 +174,18 @@ mod tests {
     }
 
     #[test]
-    fn the_font_in_the_binary_is_the_one_the_notice_describes() {
-        assert_eq!(&BYTES[..4], &[0, 1, 0, 0], "a TrueType file");
-        assert_eq!(BYTES.len(), 2_610_012, "the size that the report and NOTICES.md give: a new font is a new decision, and a new line there");
+    fn the_font_in_the_app_is_the_one_the_notice_describes() {
+        assert_eq!(&font_bytes()[..4], &[0, 1, 0, 0], "a TrueType file");
+        assert_eq!(font_bytes().len(), 2_610_012, "the size that the report and NOTICES.md give: a new font is a new decision, and a new line there");
         let notice = include_str!("../../assets/fonts/NOTICE");
-        let hash = crate::sha256::hex(BYTES);
+        let hash = crate::sha256::hex(font_bytes());
         assert!(notice.contains(&hash), "assets/fonts/NOTICE names the hash of the font that is in the binary, {hash}");
         assert!(include_str!("../../assets/fonts/LICENSE").starts_with("The MIT License (MIT)"));
     }
 
     #[test]
     fn the_family_is_what_the_font_calls_itself_so_that_a_fallback_list_can_name_it() {
-        assert_eq!(family_of(BYTES).as_deref(), Some(FAMILY));
+        assert_eq!(family_of(font_bytes()).as_deref(), Some(FAMILY));
         assert!(crate::termfont::DEFAULT_FALLBACKS.contains(&FAMILY), "the default list of families already names it");
     }
 
@@ -186,7 +196,7 @@ mod tests {
         // A Mac with no patched font: the carried family is what was made known (`listed`), beside the system's own.
         let installed: Vec<String> = ["Menlo", "Apple Color Emoji", FAMILY].map(String::from).to_vec();
         let glyph = '\u{e0b0}';
-        assert!(covers(BYTES, glyph), "the Powerline arrow that the prompt draws is in the carried font");
+        assert!(covers(font_bytes(), glyph), "the Powerline arrow that the prompt draws is in the carried font");
         for (fallback, first) in [
             (None, None),
             (Some(vec!["Apple Color Emoji".to_string()]), Some("Apple Color Emoji")),
@@ -212,13 +222,13 @@ mod tests {
         // Powerline's arrows and branch, a folder, a house, a git branch of Devicons, the chevron, and a glyph of the plane above 0xffff
         // that the Material Design icons are in.
         for ch in ['\u{e0b0}', '\u{e0b1}', '\u{e0b2}', '\u{e0b3}', '\u{e0a0}', '\u{f07b}', '\u{f015}', '\u{e725}', '\u{f101}', '\u{f0001}', '\u{f1002}'] {
-            assert!(covers(BYTES, ch), "{ch:?} is a picture that a prompt draws");
+            assert!(covers(font_bytes(), ch), "{ch:?} is a picture that a prompt draws");
             assert!(crate::termfont::is_private_use(ch), "{ch:?} is in a private use area, where the symbol fonts put them");
         }
         // No letter, digit, space or punctuation: it fills in for symbols and never for text, which is why the family picker (that asks for
         // the width of i, m, W and 0) does not offer it, and why the text system will not take it for the font of a pane.
         for ch in ['a', 'm', 'W', '0', ' ', '-', '|', '\u{2500}', '\u{e9}', '日', '\u{1f600}'] {
-            assert!(!covers(BYTES, ch), "{ch:?} is not a picture, and the font has none");
+            assert!(!covers(font_bytes(), ch), "{ch:?} is not a picture, and the font has none");
         }
     }
 

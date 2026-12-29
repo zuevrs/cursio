@@ -7,7 +7,7 @@
 //! themselves, so this does nothing there; older systems do not read that form and still get the file for their look from here.
 //! The row `App icon artwork` (`app_icon_art`) puts one of the two files over the look: `choose` sets the light or the dark artwork whatever the Mac is, and Automatic is all of the above. The tiles of that
 //! row in Settings show the pictures of the artworks themselves (`tile_pictures`), so a person sees the shape that the Dock gets.
-//! The three colourways (Ember, Moss, Slate) are pictures that the program carries, not files of the bundle: each is written once into the program's own folder, where the system reads it from,
+//! The three colourways (Ember, Moss, Slate) are PNG files in Resources: each is written once into the program's own folder, where the system reads it from,
 //! and is the same on a light Mac and on a dark one. The Dock keeps such an icon only while the app runs: a tile that is pinned to the Dock shows the bundle's own icon again once the app is closed, unless the
 //! chosen artwork is on the app's own file too, which `bundle.rs` does for an app that is not signed with a Developer ID (at the start, at each change of the choice, and for the new app that an update put in place).
 //! A scripted run never gets here (`Shell::set_up_summoning` returns first).
@@ -30,7 +30,7 @@ pub fn app_icon_for(dark: bool) -> &'static str {
 }
 
 /// The file in Resources that the Dock shows for the artwork `art` on a Mac that is `system_dark`: Automatic is the one for the Mac's look, Light and Dark are the artwork that was asked for
-/// whatever the look is. A colourway has no file there (`carried` is its picture); the file for the Mac's look is what stands in for it when its picture cannot be put in the Dock.
+/// whatever the look is. A colourway has no .icns there (`carried` is its picture); the file for the Mac's look is what stands in for it when its picture cannot be put in the Dock.
 pub fn icon_file(art: AppIconArt, system_dark: bool) -> &'static str {
     match art {
         AppIconArt::Auto | AppIconArt::Ember | AppIconArt::Moss | AppIconArt::Slate => app_icon_for(system_dark),
@@ -39,13 +39,32 @@ pub fn icon_file(art: AppIconArt, system_dark: bool) -> &'static str {
     }
 }
 
-/// The picture of a colourway, as the PNG that `tools/make_app_icons.py` drew (512 by 512 pixels); none for the three artworks that are files of the bundle.
+/// Keep each picture only after its first use. A missing colourway falls back to the system artwork.
+struct Picture {
+    name: &'static str,
+    bytes: std::sync::OnceLock<Option<Vec<u8>>>,
+}
+
+impl Picture {
+    const fn new(name: &'static str) -> Self {
+        Self { name, bytes: std::sync::OnceLock::new() }
+    }
+
+    fn get(&'static self) -> Option<&'static [u8]> {
+        self.bytes.get_or_init(|| std::fs::read(crate::i18n::resource_path(self.name)?).ok()).as_deref()
+    }
+}
+
+/// The picture of a colourway, as the PNG that `tools/make_app_icons.py` drew (512 by 512 pixels); none for the artworks drawn from .icns files.
 pub fn carried(art: AppIconArt) -> Option<&'static [u8]> {
+    static EMBER: Picture = Picture::new("app-icons/ember.png");
+    static MOSS: Picture = Picture::new("app-icons/moss.png");
+    static SLATE: Picture = Picture::new("app-icons/slate.png");
     match art {
         AppIconArt::Auto | AppIconArt::Light | AppIconArt::Dark => None,
-        AppIconArt::Ember => Some(include_bytes!("../assets/app-icons/ember.png")),
-        AppIconArt::Moss => Some(include_bytes!("../assets/app-icons/moss.png")),
-        AppIconArt::Slate => Some(include_bytes!("../assets/app-icons/slate.png")),
+        AppIconArt::Ember => EMBER.get(),
+        AppIconArt::Moss => MOSS.get(),
+        AppIconArt::Slate => SLATE.get(),
     }
 }
 
@@ -53,23 +72,24 @@ pub fn carried(art: AppIconArt) -> Option<&'static [u8]> {
 /// icon (`icon/AppIcon-1024.png`, `icon/AppIconDark-1024.png`) and from the 512-pixel pictures of the colourways (`carried`). They are small on purpose: the window samples a picture once for each pixel that it
 /// draws, so one that is many times larger than its place comes out rough at its edges, and a tile is a small place. The Dock does not read these: it gets the two artworks of the bundle from their `.icns` files and
 /// the colourways from the large pictures.
-const LIGHT_TILE: &[u8] = include_bytes!("../assets/app-icons/tiles/light.png");
-const DARK_TILE: &[u8] = include_bytes!("../assets/app-icons/tiles/dark.png");
-const EMBER_TILE: &[u8] = include_bytes!("../assets/app-icons/tiles/ember.png");
-const MOSS_TILE: &[u8] = include_bytes!("../assets/app-icons/tiles/moss.png");
-const SLATE_TILE: &[u8] = include_bytes!("../assets/app-icons/tiles/slate.png");
+static LIGHT_TILE: Picture = Picture::new("app-icons/tiles/light.png");
+static DARK_TILE: Picture = Picture::new("app-icons/tiles/dark.png");
+static EMBER_TILE: Picture = Picture::new("app-icons/tiles/ember.png");
+static MOSS_TILE: Picture = Picture::new("app-icons/tiles/moss.png");
+static SLATE_TILE: Picture = Picture::new("app-icons/tiles/slate.png");
 
 /// The pictures that the tile of `art` shows in the row `App icon artwork` of Settings: the artwork as the Dock gets it, so that a person who picks an icon sees the shape that comes to the Dock. One picture
 /// for each artwork, and for Automatic, which follows the Mac between the two, the light one and the dark one in that order.
 pub fn tile_pictures(art: AppIconArt) -> Vec<&'static [u8]> {
-    match art {
-        AppIconArt::Auto => vec![LIGHT_TILE, DARK_TILE],
-        AppIconArt::Light => vec![LIGHT_TILE],
-        AppIconArt::Dark => vec![DARK_TILE],
-        AppIconArt::Ember => vec![EMBER_TILE],
-        AppIconArt::Moss => vec![MOSS_TILE],
-        AppIconArt::Slate => vec![SLATE_TILE],
-    }
+    let tiles: &[&'static Picture] = match art {
+        AppIconArt::Auto => &[&LIGHT_TILE, &DARK_TILE],
+        AppIconArt::Light => &[&LIGHT_TILE],
+        AppIconArt::Dark => &[&DARK_TILE],
+        AppIconArt::Ember => &[&EMBER_TILE],
+        AppIconArt::Moss => &[&MOSS_TILE],
+        AppIconArt::Slate => &[&SLATE_TILE],
+    };
+    tiles.iter().filter_map(|tile| tile.get()).collect()
 }
 
 /// The artwork that `app_icon_art` says, as the number it is kept by: 0 Automatic, 1 Light, 2 Dark, 3 Ember, 4 Moss, 5 Slate.

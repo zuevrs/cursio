@@ -40,6 +40,11 @@ fn said_by_the_environment() -> Option<String> {
 fn main() {
     println!("cargo:rerun-if-env-changed=CURSIO_BUILD");
     let root = std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from("."), PathBuf::from);
+    // A Mac run straight from the checkout has no Resources folder. Never put the builder's path in a release.
+    println!("cargo:rerun-if-env-changed=CURSIO_RELEASE_REPO");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") && std::env::var_os("CURSIO_RELEASE_REPO").is_none() {
+        println!("cargo:rustc-env=CURSIO_DEV_ROOT={}", root.display());
+    }
     // Asked once, so that what is watched and the id that is stamped cannot disagree about whether the environment gave the id.
     let said = said_by_the_environment();
     // What the program is made of: the id is made again when any of it changes (an id that is said is not made of the tree, so then no source is watched).

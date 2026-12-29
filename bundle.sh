@@ -128,6 +128,15 @@ fi
 # its dark look: the app sets it itself (src/dock_icon.rs), so it is only here.
 cp icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp icon/AppIconDark.icns "$app/Contents/Resources/AppIconDark.icns"
+# Only the named files go into the signed app. Keep source artwork and generator output out.
+resources="$app/Contents/Resources"
+mkdir -p "$resources/fonts" "$resources/app-icons/tiles" "$resources/i18n"
+install -m 644 assets/fonts/SymbolsNerdFontMono-Regular.ttf "$resources/fonts/"
+install -m 644 assets/app-icons/ember.png assets/app-icons/moss.png assets/app-icons/slate.png "$resources/app-icons/"
+install -m 644 assets/app-icons/tiles/light.png assets/app-icons/tiles/dark.png assets/app-icons/tiles/ember.png \
+    assets/app-icons/tiles/moss.png assets/app-icons/tiles/slate.png "$resources/app-icons/tiles/"
+install -m 644 i18n/ru.tsv "$resources/i18n/"
+
 # The programs "Install Cursio" (Settings, Computers) puts on a Linux
 # server: the part of Cursio that has no window, built for musl so that it
 # needs nothing of the system and runs on any Linux. Linking is done by the

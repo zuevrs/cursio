@@ -87,8 +87,34 @@ macro_rules! tr_n {
     };
 }
 
-/// The words of Russian: `i18n/ru.tsv`, read into a map the first time a Russian text is asked for.
-const RU: &str = include_str!("../i18n/ru.tsv");
+/// The Mac app ships the table and artwork beside its executable. Only an unbundled build uses the checkout.
+#[cfg(target_os = "macos")]
+pub(crate) fn resource_path(name: &str) -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    if dir.ends_with("Contents/MacOS") {
+        return Some(dir.parent()?.join("Resources").join(name));
+    }
+    #[cfg(test)]
+    let root = crate::testkit::tree::root();
+    #[cfg(not(test))]
+    let root = std::path::Path::new(option_env!("CURSIO_DEV_ROOT")?);
+    Some(if name.starts_with("i18n/") { root.join(name) } else { root.join("assets").join(name) })
+}
+
+/// The table borrows the text for the lifetime of the process. Missing resources leave the English keys intact.
+fn russian() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        static TEXT: OnceLock<String> = OnceLock::new();
+        TEXT.get_or_init(|| resource_path("i18n/ru.tsv").and_then(|path| std::fs::read_to_string(path).ok()).unwrap_or_default())
+    }
+    // The Linux session server always speaks English. Tests can still force Russian.
+    #[cfg(all(target_os = "linux", not(test)))]
+    { "" }
+    #[cfg(all(not(target_os = "macos"), any(not(target_os = "linux"), test)))]
+    { include_str!("../i18n/ru.tsv") }
+}
 
 /// A language the window has words for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,7 +304,7 @@ fn table_for(language: Lang) -> Option<&'static Table> {
     static RU_TABLE: OnceLock<Table> = OnceLock::new();
     match language {
         Lang::En => None,
-        Lang::Ru => Some(RU_TABLE.get_or_init(|| Table::of(RU))),
+        Lang::Ru => Some(RU_TABLE.get_or_init(|| Table::of(russian()))),
     }
 }
 
