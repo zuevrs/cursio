@@ -5,11 +5,12 @@
 //! shows the Thread what it says of itself. It never answers an approval and never sends a thing twice: what the Thread does not take stays with the person.
 //!
 //! Dictation (`voice`) is left as it is. While a conversation is going on (not paused, not over) the key of dictation is the conversation's and a tap on the microphone says so; while dictation has the
-//! microphone the conversation does not open it (`Turns::mic_taken`). The first conversation shows what it does with the voice before any microphone is asked for, once.
+//! microphone the conversation does not open it (`Turns::mic_taken`).
 //!
-//! The conversation is tied to ONE Thread, and its strip stands in that Thread and nowhere else. A conversation whose Thread is not in front (another tab, another computer, the Terminal of the pane,
-//! another window) stands still, as one does when the window leaves the front: the microphone is not open where the person cannot see that it is.
+//! A call follows its Thread across app switches. Changing the selected
+//! Thread still suspends the local microphone.
 
+mod inbox;
 mod carried;
 #[cfg(target_os = "macos")]
 mod direct;
@@ -35,6 +36,10 @@ const BEAT: Duration = Duration::from_millis(100);
 /// How often the Thread is looked at when nothing that it said asked for a look sooner.
 const LOOK_EVERY: Duration = Duration::from_millis(500);
 
+fn voice_message(text: &str) -> String {
+    format!("<voice_mode>Active voice call. Execute the user's request with your real tools. Use voice_speak for brief spoken progress and concise results. Keep spoken text plain and short. Apply only to this request.</voice_mode>\n{text}")
+}
+
 /// What the window keeps for a conversation.
 #[derive(Default)]
 pub(super) struct Talk {
@@ -51,6 +56,7 @@ pub(super) struct Talk {
     seats: u64,
     /// What the screen control made of words that it heard in this conversation and the Thread has not been told of yet (`ears.rs`).
     overheard: ears::Overheard,
+    onset: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// What the host came to for the presses that the conversation handed to it in place of the Thread, until the beat tells the conversation (`pressed.rs`).
     presses: pressed::Presses,
     /// The person's informed yes to hearing through the online dictation of Windows. It is kept for as long as this window is, in memory only: it is written nowhere, and a new run asks again.
@@ -96,6 +102,8 @@ struct ReadFor {
 
 /// The conversation that is on (or about to begin), and what is tied to it.
 struct Seat {
+    inbox: Option<inbox::Inbox>,
+    after_stop: Option<(Submission, Instant)>,
     /// Which conversation this is among the ones of this window: what comes late is for the seat that it names, or for nobody.
     number: u64,
     workspace: Entity<Workspace>,
@@ -161,8 +169,6 @@ struct Intro {
     hands_free: bool,
     /// What is missing, where the system said that something is (`call_system_read`): the strip says it in words before anyone speaks.
     lack: Option<Lack>,
-    /// The explanation of a first conversation is to be read: where it is not, a conversation that the system is ready for begins by itself, and only a lack is shown.
-    first: bool,
     /// The person pressed Try again and the same thing is still missing: the strip says that it was looked at once more, for nothing else on it would show that the press did anything (`call_model`).
     again: bool,
     /// What the strip said was missing when the person pressed Try again, until the system answers: an answer that says the same is `again` (`call_system_read`).
@@ -231,38 +237,28 @@ impl Shell {
             }
         };
         let language = self.call_language();
-        let first = !self.call_intro_seen() || matches!(providers::input(&self.config.voice), Provider::External(_));
         #[cfg(target_os = "macos")]
-        let first = {
-            self.talk.direct = direct::Direct::offer(&target);
-            first || self.talk.direct.is_some()
-        };
+        { self.talk.direct = direct::Direct::offer(&target); }
         let chosen = self.input_lack();
-        // A system that has to be read before anyone can say what it can hear (Windows: the microphone, the languages installed, the setting that keeps the voice on the PC) is read first, in
-        // a moment of its own that the strip shows. A Mac answers at once, and is asked in the same breath: what it lacks is said before anything begins (a leave that was refused, a language that is not
-        // installed for a person who asked for their voice to stay on this Mac), and a call is never shown ready that could not hear. Its explanation is the first conversation's only.
+        // Only a pending device check or an actionable failure needs the setup strip.
         let reading = if chosen.is_some() { None } else { self.call_reading() };
         let here = if chosen.is_none() && reading.is_none() { self.call_here(&language) } else { None };
         let intro = if let Some(lack) = chosen {
-            Some(Intro { place: Where::Nowhere, input: None, language: language.clone(), hands_free, lack: Some(lack), first, again: false, before: None })
+            Some(Intro { place: Where::Nowhere, input: None, language: language.clone(), hands_free, lack: Some(lack), again: false, before: None })
         } else if reading.is_some() {
-            Some(Intro { place: Where::Checking, input: None, language: language.clone(), hands_free, lack: None, first, again: false, before: None })
-        } else if let Some((read, input)) = here {
-            match read {
-                Err(lack) => Some(Intro { place: Where::Nowhere, input: None, language: language.clone(), hands_free, lack: Some(lack), first, again: false, before: None }),
-                Ok(ready) => first.then(|| Intro { place: ready.place, input, language: ready.language, hands_free, lack: None, first, again: false, before: None }),
-            }
+            Some(Intro { place: Where::Checking, input: None, language: language.clone(), hands_free, lack: None, again: false, before: None })
+        } else if let Some((Err(lack), input)) = here {
+            Some(Intro { place: Where::Nowhere, input, language, hands_free, lack: Some(lack), again: false, before: None })
         } else {
-            first.then(|| {
-                let limits = crate::voice::turns::recognition(&language);
-                Intro { place: limits.place(self.config.voice.on_device), input: limits.input.clone(), language: limits.language.clone(), hands_free, lack: None, first, again: false, before: None }
-            })
+            None
         };
         let now = self.call_clock();
         #[cfg(target_os = "macos")]
         if self.talk.direct.is_some() { self.talk.turns = None; }
         self.talk.seats += 1;
         self.talk.seat = Some(Seat {
+            inbox: None,
+            after_stop: None,
             number: self.talk.seats,
             workspace: source.clone(),
             pane,
@@ -290,7 +286,10 @@ impl Shell {
             _voice: HasTheVoice::new(),
         });
         #[cfg(target_os = "macos")]
-        self.direct_offer_context(now, window, cx);
+        if self.talk.direct.is_some() {
+            self.direct_launch(window, cx);
+            return;
+        }
         if let Some(reading) = reading {
             self.call_read_system(reading, window, cx);
         } else if self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none()) {
@@ -315,7 +314,7 @@ impl Shell {
     /// What the conversation reads of the system before it begins, where the system has to be read (Windows), or nothing where it is not (a Mac answers at once: `call_here`).
     fn call_reading(&self) -> Option<Reading> {
         let voice = &self.config.voice;
-        let provider = providers::input(voice);
+        let provider = self.call_provider();
         if provider != Provider::System {
             let result = input::ready(provider, voice, &self.call_language());
             return Some(std::sync::Arc::new(move |language, _, _| {
@@ -364,8 +363,7 @@ impl Shell {
         }));
     }
 
-    /// The system answered what the conversation can hear with. A conversation that it is ready for begins at once unless its first explanation is still to be read; what is missing is said in the
-    /// strip, with what mends it, and no conversation begins on it.
+    /// A successful device check starts the call immediately. Failures stay on the strip for retry.
     ///
     /// An answer is the answer of the conversation that asked for it, to the settings that it asked with. One that names another seat (the conversation that asked was put away, and another began in
     /// its place) is nobody's, and opens nothing. One for settings that are not the person's now (the language, staying on this PC, the yes to hearing online or the recognizer was changed while the
@@ -392,11 +390,10 @@ impl Shell {
         let begins = match read {
             Ok(ready) => {
                 intro.place = ready.place;
-                if matches!(ready.place, Where::External(_)) { intro.first = true; }
                 intro.language = ready.language;
                 intro.lack = None;
                 intro.again = false;
-                !intro.first
+                true
             }
             Err(lack) => {
                 // What stood there and is there still was looked at once more: the strip says so, as nothing else on it would show that the press for it did anything.
@@ -419,10 +416,10 @@ impl Shell {
         self.talk.checking = None;
         let language = self.call_language();
         if let Some(seat) = self.talk.seat.as_mut() {
-            let (hands_free, first) = (seat.hands_free, seat.intro.as_ref().is_some_and(|intro| intro.first));
+            let hands_free = seat.hands_free;
             // Said over the same words, it was looked at once more (`Intro::again`).
             let again = seat.intro.as_ref().is_some_and(|intro| intro.lack.as_ref() == Some(&lack));
-            seat.intro = Some(Intro { place: Where::Nowhere, input: None, language, hands_free, lack: Some(lack), first, again, before: None });
+            seat.intro = Some(Intro { place: Where::Nowhere, input: None, language, hands_free, lack: Some(lack), again, before: None });
         }
         let now = self.call_clock();
         self.call_refresh(now, cx);
@@ -535,7 +532,7 @@ impl Shell {
             None => self.call_devices(),
         };
         let mut turns = turns;
-        let provider = providers::input(&self.config.voice);
+        let provider = self.call_provider();
         if let Provider::External(id) = provider
             && self.talk.seat.as_ref().and_then(|seat| seat.intro.as_ref()).map(|intro| intro.place) != Some(Where::External(id)) {
             self.call_say_lack(Lack { words: tr!("Voice input changed. Check the provider and try again.").into(),
@@ -571,7 +568,9 @@ impl Shell {
         workspace.update(cx, |workspace, cx| workspace.voice_tap(pane, true, cx));
         // The engine is told where the person is before it is asked to listen: a call can begin when the person is not at its Thread (the answer of the system that was read comes late), and a
         // microphone that is opened there is open where it cannot be seen, if only until the next beat.
-        let in_front = self.call_in_front(window, cx);
+        // A delayed device check must not open a new microphone after the
+        // user left. Once started, the call stays live across app switches.
+        let in_front = self.call_in_front(window, cx) && self.visible && crate::notify::window_active(window);
         let _ = turns.focus(in_front, now);
         // The engine begins in hands-free when it is allowed it, so a conversation that the person did not ask to be hands-free is put back to push to talk: the key that is held is
         // their turn, and the microphone is not opened by anything but the key.
@@ -590,6 +589,7 @@ impl Shell {
         // What the helpers had told before the call began is not news in it.
         let reports = workspace.read(cx).voice_reports(pane, cx);
         if let Some(seat) = self.talk.seat.as_mut() {
+            if !crate::flavour::scripted() { seat.inbox = inbox::Inbox::open(pane); }
             seat.focus = Some(in_front);
             seat.intro = None;
             seat.wall = (SystemTime::now(), now);
@@ -705,7 +705,7 @@ impl Shell {
             return;
         }
         // Where the system is still being read, or said what is missing, nothing begins on a press that came for the explanation: the strip offers no such button then.
-        if self.talk.seat.as_ref().and_then(|seat| seat.intro.as_ref()).is_some_and(|intro| intro.place == Where::Checking || intro.lack.is_some()) {
+        if self.talk.seat.as_ref().and_then(|seat| seat.intro.as_ref()).is_none_or(|intro| intro.place == Where::Checking || intro.lack.is_some()) {
             return;
         }
         // The recognizer on this computer may have been chosen while the explanation stood: what was read of the system is no longer what the call would hear with, and the person is told as at the first press.
@@ -735,10 +735,6 @@ impl Shell {
             return folder.clone();
         }
         crate::config::data_dir()
-    }
-
-    fn call_intro_seen(&self) -> bool {
-        call::intro_seen_in(&self.call_folder())
     }
 
     fn call_mark_intro_seen(&self) {
@@ -802,30 +798,20 @@ impl Shell {
 
     /// The person's turn to talk begins (the key or the strip's button went down) or ends (it came up).
     fn call_talk(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if down { self.cut_speech(); }
         self.call_do(window, cx, |turns, now| if down { turns.key_down(false, false, now) } else { turns.key_up(now) });
     }
 
-    /// Whether the person is where the conversation is: the window is in front, as the app counts that, and the Thread that it is tied to is the one in front of it. A person who handed the screen to the app of the
-    /// shared window, and pressed the microphone on the strip over it, is where the conversation is for as long as that press stands (`call_is_handed`): the strip is in sight and is theirs, and nothing else makes
-    /// a conversation listen while Cursio is not in front, but one that listens by itself and was carried over the person's own press of "Switch to" (`call_is_carried`), which stands as long as the app that they
-    /// asked for is in front, the strip over it says that the conversation listens, and nothing that it stands on has changed.
-    fn call_in_front(&self, window: &Window, cx: &App) -> bool {
-        let in_front = self.call_seat_in_front(cx);
-        (crate::notify::window_active(window) && self.visible && in_front) || (in_front && (self.call_is_handed() || self.call_is_carried()))
+    // Window activation changes on an app switch. Only the selected
+    // workspace and pane decide whether this call still owns the Thread.
+    fn call_in_front(&self, _window: &Window, cx: &App) -> bool {
+        self.call_seat_in_front(cx)
     }
 
-    /// The window came to the front or left it, as the app counts that (`notify::window_active`, which a script may set), or the Thread that the conversation is tied to did: another tab, another
-    /// computer, or the Terminal of the pane came in front of it. The strip is in that Thread, and a microphone that is open where it cannot be seen is not left open.
     pub(super) fn call_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
         // Before the person is judged to be elsewhere: the window leaves the front while the app that they asked for comes to it, and a conversation that was carried over that press is told so first.
         self.call_carry_follows(window, cx);
         let active = self.call_in_front(window, cx);
-        #[cfg(target_os = "macos")]
-        if !active && self.talk.direct.as_ref().is_some_and(direct::Direct::busy) {
-            if crate::codex_bridge::subscription::assignment::tracing() { println!("Voice detached focus"); }
-            self.finish_call(self.call_clock(), cx);
-            return;
-        }
         let Some(seat) = self.talk.seat.as_mut() else { return };
         if seat.focus == Some(active) {
             return;
@@ -863,6 +849,12 @@ impl Shell {
         self.call_refresh(now, cx);
     }
 
+    fn cut_speech(&mut self) {
+        if let Some(inbox) = self.talk.seat.as_mut().and_then(|seat| seat.inbox.as_mut()) {
+            inbox.interrupt();
+        }
+    }
+
     /// The words of a conversation go to the Thread, by the way that is the conversation's alone, and the Thread's answer is waited for on the next beats.
     fn call_submit(&mut self, submission: Submission, _window: &mut Window, cx: &mut Context<Self>) {
         let mut next = Some(submission);
@@ -881,11 +873,26 @@ impl Shell {
             let now = self.call_clock();
             // The Thread is asked outside an update of the window's model: it reads the model while it checks the words (where it would be started, which choice the first message has), and a
             // model that is being updated cannot be read.
+            let stop = submission.is_stop_agent();
+            if stop { self.cut_speech(); }
+            let words = voice_message(&submission.text);
+            if stop && let Some(seat) = &mut self.talk.seat { seat.after_stop = None; }
             let chat = workspace.read(cx).voice_chat_to_say(pane, cx);
             let said = match chat {
                 // The call that says it goes with the message, so that the Thread can tell this call's words from the ones of a call before it that the agent tells late.
                 Some((chat, account_moved)) => {
-                    chat.update(cx, |chat, cx| chat.say_by_voice_placed(&submission.text, account_moved, submission.delivery, Some(submission.turn.call()), cx))
+                    let facts = chat.read(cx).voice_facts(cx);
+                    if !account_moved && submission.should_interrupt_agent(&facts) {
+                        chat.update(cx, |chat, cx| chat.stop_for_voice(cx));
+                        if let Some(seat) = self.talk.seat.as_mut() {
+                            seat.after_stop = (!stop).then_some((submission, now));
+                        }
+                        continue;
+                    }
+                    if stop { continue }
+                    chat.update(cx, |chat, cx| {
+                        chat.say_by_voice_placed(&words, account_moved, submission.delivery, Some(submission.turn.call()), cx)
+                    })
                 }
                 None => Err(Refusal::NoText),
             };
@@ -893,7 +900,7 @@ impl Shell {
                 Ok((attempt, place)) => {
                     if let Some(seat) = self.talk.seat.as_mut() {
                         seat.followed = Some(Followed { turn: submission.turn, attempt });
-                        seat.handed.push(Handed { attempt, place, words: submission.text.clone(), lost: false });
+                        seat.handed.push(Handed { attempt, place, words, lost: false });
                     }
                 }
                 Err(refusal) => {
@@ -1024,8 +1031,49 @@ impl Shell {
         }
         // What the host came to for a press that was handed to it: said once by the conversation, as the answer to what the person asked.
         submissions.extend(self.call_presses_over(now));
+        // Wait inside the engine's send deadline. Never send a late
+        // replacement to another session or across a pause.
+        if let Some(seat) = &mut self.talk.seat
+            && let Some((mut order, since)) = seat.after_stop.take()
+            && let Some(turns) = &mut self.talk.turns {
+            let look = workspace.read(cx).voice_look(pane, cx);
+            if now.saturating_duration_since(since) >= Duration::from_secs(5)
+                || look.binding.is_none() || look.binding.as_ref() != turns.binding()
+                || turns.snapshot(now).is_none_or(|s| matches!(s.phase, Phase::Paused(_) | Phase::Ended(_))) {
+                submissions.extend(turns.submitted(order.turn, Submitted::Refused(Refusal::NotReady), now));
+            } else if look.facts.working {
+                seat.after_stop = Some((order, since));
+            } else {
+                order.delivery = crate::voice::turns::Delivery::Turn;
+                submissions.push(order);
+            }
+        }
         if let Some(turns) = self.talk.turns.as_mut() {
+            let prior = turns.snapshot(now).and_then(|state| state.kept);
             submissions.extend(turns.tick(now));
+            if let Some(snapshot) = turns.snapshot(now) {
+                use crate::voice::turns::KeptWhy;
+                if let Some(inbox) = self.talk.seat.as_mut().and_then(|seat| seat.inbox.as_mut()) {
+                    if self.talk.onset.swap(false, std::sync::atomic::Ordering::AcqRel) || snapshot.muted
+                        || matches!(snapshot.phase, Phase::Paused(_) | Phase::Ended(_) | Phase::Pending | Phase::Finalizing)
+                        || (snapshot.listening && !snapshot.words.trim().is_empty()) {
+                        inbox.interrupt();
+                    } else {
+                        inbox.tick(&self.config.voice);
+                    }
+                }
+                // The engine can keep a busy utterance before it reaches call_submit.
+                // Only complete, unsent speech can interrupt a running turn.
+                if snapshot.kept != prior && snapshot.kept.is_some_and(|k| k.why == KeptWhy::NotSent(Refusal::Busy))
+                    && !snapshot.muted && !matches!(snapshot.phase, Phase::Paused(_) | Phase::Ended(_) | Phase::Editing) {
+                    if snapshot.kept_ways.steer {
+                        submissions.extend(turns.steer(now));
+                    } else if snapshot.kept_ways.queue && let Some(mut order) = turns.queue(now) {
+                        order.delivery = crate::voice::turns::Delivery::Steer;
+                        submissions.push(order);
+                    }
+                }
+            }
         }
         // What the screen control made of the words that were said since the last beat, told to the Thread whose ears heard them.
         self.call_told(&workspace, pane, cx);
@@ -1081,6 +1129,7 @@ impl Shell {
             && seat.over.is_none()
         {
             seat.over = Some(now);
+            seat.inbox = None;
         }
         let Some(model) = self.call_model(now) else { return };
         let Some(seat) = self.talk.seat.as_mut() else { return };
@@ -1163,12 +1212,20 @@ impl Shell {
                     if let (Some(call), Some(seat)) = (self.talk.direct.take(), self.talk.seat.as_mut()) {
                         call.restore_local(seat);
                     }
+                    if let Some(reading) = self.call_reading() {
+                        self.call_read_system(reading, window, cx);
+                    } else if self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none()) {
+                        self.call_start(window, cx);
+                    }
                     self.call_refresh(self.call_clock(), cx);
                     return;
                 }
                 CallPanelEvent::Close | CallPanelEvent::End | CallPanelEvent::NotNow => return self.end_call(window,cx),
                 _ => return,
             }
+        }
+        if matches!(event, CallPanelEvent::StopSpeaking | CallPanelEvent::Pause | CallPanelEvent::Listen) {
+            self.cut_speech();
         }
         match event {
             #[cfg(target_os = "macos")]

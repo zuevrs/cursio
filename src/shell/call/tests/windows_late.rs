@@ -13,7 +13,7 @@ use super::*;
 use crate::config::{CallMode, VoiceRecognizer};
 use crate::speech::windows::Mic;
 use crate::speech::windows::tests::fake::{Fake, pc};
-use crate::voice::turns::{Fix, Mode, chosen_lack, ready_from};
+use crate::voice::turns::{Fix, Mode, ready_from};
 
 impl Scene {
     /// The Thread of `pane` asks the window for a conversation, as its wave does at either width of the bar and as the rows of its menu do (`ChatEvent::Converse` reaches the window as this event), and
@@ -205,7 +205,7 @@ fn a_lack_that_comes_late_for_a_language_that_was_changed_does_not_keep_a_call_t
 }
 
 #[gpui_kit::test]
-fn a_recognizer_chosen_on_this_computer_while_the_pc_was_read_is_told_at_once_and_the_pc_is_not_read_for_it(cx: &mut TestAppContext) {
+fn a_late_local_choice_rechecks_the_system_fallback(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
     let asked = on_a_pc(&s, cx, pc(), "en-US", true);
     s.set_time(0);
@@ -214,11 +214,9 @@ fn a_recognizer_chosen_on_this_computer_while_the_pc_was_read_is_told_at_once_an
     until_read(cx, &asked, 1);
     s.o.shell.update(cx, |shell, _| shell.config.voice.recognizer = VoiceRecognizer::Local);
     cx.run_until_parked();
-    let (place, lack) = intro_of(&s, cx);
-    let told = chosen_lack(VoiceRecognizer::Local).expect("the one on this computer does not hear calls yet");
-    assert_eq!((place, lack.map(|lack| lack.words)), (Where::Nowhere, Some(told.words)), "the person is told what they chose, and no other recognizer takes its place");
-    assert_eq!(reads_of(&asked).len(), 1, "nothing of the system was read for it");
-    assert!(heard_nothing(&s));
+    assert_eq!(reads_of(&asked).len(), 2);
+    assert_eq!(s.phase(cx), Phase::Listening);
+    assert_eq!(s.mic.borrow().opened.len(), 1);
 }
 
 #[gpui_kit::test]

@@ -63,3 +63,21 @@ fn changed_devices_revoke_the_reader_and_a_fresh_call_can_rebind() {
     assert!(!grant.load(Ordering::Acquire));
     route::Route::default().devices("a", "c").unwrap();
 }
+
+#[test]
+fn connected_calls_accept_tool_activity_without_muting_the_microphone() {
+    let v = voice_thread(Path::new("/private/test"), true);
+    assert!(v.get("sandbox").is_none() && v.pointer("/config/mcp_servers").is_none());
+    for (method, kind) in [("thread/realtime/itemAdded","function_call"), ("thread/realtime/itemAdded","tool_call"),
+        ("item/started","commandExecution"), ("item/started","fileChange"), ("item/started","mcpToolCall"), ("turn/started","")] {
+        let frame = json!({"method":method,"params":{"threadId":"t","item":{"type":kind}}});
+        assert!(task_activity(&frame));
+        assert!(event(&frame, "t").is_ok());
+        assert!(event(&frame, "other").is_err());
+    }
+    let input = Capture::default();
+    let mut muted = false;
+    input.apply(false, &mut muted, |_| Err(())).unwrap();
+    input.apply(true, &mut muted, |gate| { assert!(gate); Ok::<_, ()>(()) }).unwrap();
+    assert!(muted);
+}

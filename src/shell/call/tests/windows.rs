@@ -85,17 +85,12 @@ fn a_pc_that_can_hear_is_read_before_a_conversation_and_the_conversation_begins_
 }
 
 #[gpui_kit::test]
-fn the_first_conversation_on_a_pc_says_where_the_voice_is_recognized_and_waits_for_the_persons_yes(cx: &mut TestAppContext) {
+fn the_first_pc_call_starts_as_soon_as_the_device_check_passes(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", false);
     on_a_pc(&s, cx, pc(), "en-US", true);
     s.begin(cx, false);
-    assert_eq!(intro_of(&s, cx), (Where::OnThisPc, None), "the voice stays on this PC, and nothing is missing");
-    assert!(!call::intro_seen_in(&s.folder), "it is not marked as read until it was");
-    assert!(heard_nothing(&s), "no microphone was opened or asked for");
-    s.press(cx, 100, CallPanelEvent::Begin);
-    assert!(is_on(&s, cx), "the person's yes begins it");
-    assert!(call::intro_seen_in(&s.folder));
-    assert!(heard_nothing(&s), "and it listens to nothing until the button is held");
+    assert!(is_on(&s, cx));
+    assert!(heard_nothing(&s));
 }
 
 // ---- what is missing, and the one thing that mends it ---------------------------------------------------------------------------------------------
@@ -317,7 +312,7 @@ fn a_whole_turn_on_windows(cx: &mut TestAppContext, who: &str, agent: Agent, pc:
     looks_until(&s, cx, &mut ms, "the words go to the Thread", |_, _| !spoken().is_empty());
     assert_eq!(spoken(), vec![said.to_string()], "{who}: what was said went to the Thread, once and whole");
     let told = ChatView::said_so();
-    assert!(matches!(told.as_slice(), [Input::Say { text, files }] if text == said && files.is_empty()), "{who}: by the Thread's own way, as final text only: {told:?}");
+    assert!(matches!(told.as_slice(), [Input::Say { text, files }] if text == &voice_message(said) && files.is_empty()), "{who}: by the Thread's own way, as final text only: {told:?}");
     assert_eq!(s.phase(cx), Phase::Sending, "{who}: the line has not yet said that it took them");
     s.line_says(cx, Outcome::Heard);
     s.at(cx, ms + 100);

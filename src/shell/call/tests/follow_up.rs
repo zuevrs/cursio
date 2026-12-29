@@ -27,7 +27,19 @@ fn kept_beside_a_turn(cx: &mut TestAppContext, who: &str, agent: Agent) -> (Scen
     s.at(cx, 3000);
     assert_eq!(s.phase(cx), Phase::Waiting, "{who}: the agent is at work on the message");
     // The person goes on talking while it works: the microphone is open for it, and what comes of it is kept.
-    s.talk(cx, 4000, 5500, MORE);
+    // These manual recovery tests start with a phrase already retained by
+    // the engine. A fresh recognition in the shell now takes the live route.
+    s.key(cx, 4000, true);
+    s.hears(MORE);
+    s.at(cx, 4400);
+    s.key(cx, 5500, false);
+    s.said(MORE);
+    s.set_time(5600);
+    ask(cx, &s.o, |shell, _, cx| {
+        let now = shell.call_clock();
+        assert!(shell.talk.turns.as_mut().unwrap().tick(now).is_none());
+        shell.call_refresh(now, cx);
+    });
     assert_eq!(s.mic.borrow().opened.len(), 2, "{who}: the key was listened to");
     assert_eq!(spoken(), vec![WORDS.to_string()], "{who}: nothing of it went by itself");
     assert_eq!(s.snapshot(cx).kept, Some(Kept { text: MORE.into(), why: KeptWhy::NotSent(Refusal::Busy) }), "{who}");
@@ -81,7 +93,7 @@ fn queued_behind_the_turn(cx: &mut TestAppContext, who: &str, agent: Agent) {
     assert_eq!(spoken().len(), 2, "{who}: no second copy");
     let told = ChatView::said_so();
     assert!(
-        matches!(told.as_slice(), [Input::Say { text: first, .. }, Input::Say { text: more, files }] if first == WORDS && more == MORE && files.is_empty()),
+        matches!(told.as_slice(), [Input::Say { text: first, .. }, Input::Say { text: more, files }] if first == &voice_message(WORDS) && more == &voice_message(MORE) && files.is_empty()),
         "{who}: two messages, in order, and no steer, no stop: {told:?}"
     );
     // The Thread took them in: they wait behind the turn, as a typed message does.
@@ -123,7 +135,7 @@ fn steered_into_the_turn(cx: &mut TestAppContext, who: &str, agent: Agent) {
     assert_eq!(spoken(), vec![WORDS.to_string(), MORE.to_string()], "{who}");
     let told = ChatView::said_so();
     assert!(
-        matches!(told.as_slice(), [Input::Say { .. }, Input::Say { text, .. }, Input::SendNow { at: 0, text: steered }] if text == MORE && steered == MORE),
+        matches!(told.as_slice(), [Input::Say { .. }, Input::Say { text, .. }, Input::SendNow { at: 0, text: steered }] if text == &voice_message(MORE) && steered == &voice_message(MORE)),
         "{who}: told as a message that waits, and taken into the turn at its place: {told:?}"
     );
     s.press(cx, 6010, CallPanelEvent::Steer);

@@ -1,5 +1,5 @@
-//! Classify only complete live utterances. Free-form work still requires
-//! the matching V3 handoff. Its arguments never supply the words or target.
+//! Only a scoped window requires a matching handoff. The Thread receives
+//! completed user speech directly, never model-supplied arguments.
 use super::{control::{control, Control}, WindowPress, assignment, sequence, spoken_title};
 
 #[derive(Debug, PartialEq)]
@@ -13,6 +13,6 @@ pub(super) fn classify(line: &str, window: &Option<WindowPress>, delegated: bool
     if let Some(w) = window && (spoken_title(line.trim(), window).is_some() || sequence::plan(line, w.parse).is_some()) {
         return Intent::Local
     }
-    if !delegated || !assignment::eligible(line) { return Intent::Conversation }
+    if (window.is_some() && !delegated) || !assignment::eligible(line) { return Intent::Conversation }
     if window.is_some() { Intent::Window } else { Intent::Thread }
 }

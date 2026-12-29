@@ -17,6 +17,7 @@ pub(super) struct Dialogue {
     seen: HashSet<String>,
     consumed: bool,
     paused: bool,
+    pub(super) stop_agent: bool,
 }
 
 fn comparable(line: &str) -> String {
@@ -82,8 +83,12 @@ impl Dialogue {
         let p = &frame["params"];
         if p["threadId"] != thread || frame.get("id").is_some()
             || connection::check_session(frame, session).is_err() { return None }
+        // The connected Thread receives the user's final transcript directly.
+        // Window control still requires its separate grant and handoff.
+        let connected = dispatch.thread.is_some() && press.is_none();
         match frame["method"].as_str()? {
             "thread/realtime/itemAdded" if p["item"]["type"] == "handoff_request" => {
+                if connected { return None }
                 let item = &p["item"];
                 let id = item["handoff_id"].as_str().filter(|s| !s.is_empty())?;
                 if id.len() > 512 || id.contains(char::is_control) || id.trim().is_empty() { return None }
@@ -135,10 +140,11 @@ impl Dialogue {
                         // Only a known replay may leave this stream open.
                         // A revision closes it without authorizing the prefix
                         // through a later empty final or delayed delegation.
-                        if !self.recent.contains(&self.fingerprints.hash_one(final_key)) {
+                        if self.recent.contains(&self.fingerprints.hash_one(final_key)) { return None }
+                        if !connected {
                             self.retire();
+                            return None
                         }
-                        return None
                     }
                 }
                 let line = self.order.complete(frame, thread, session)?;
@@ -151,12 +157,14 @@ impl Dialogue {
             _ => return None,
         }
         let line = self.final_line.as_ref()?;
-        let delegated = self.delegations.contains(&comparable(line));
+        let delegated = connected || self.delegations.contains(&comparable(line));
+        if press.is_none() && !delegated && super::control::control(line).is_none() { return None }
         use intent::Intent;
         match intent::classify(line, press, delegated, self.paused) {
             Intent::Conversation => return None,
             control @ (Intent::Pause | Intent::Resume | Intent::Cancel) => {
                 if control != Intent::Cancel { self.paused = control == Intent::Pause; }
+                else if connected { self.stop_agent = true; }
                 dispatch.interrupt();
                 *next = None;
                 self.consumed = true;
@@ -569,6 +577,22 @@ mod tests {
     }
 
     #[test]
+    fn connected_thread_takes_revised_speech_once_without_model_arguments() {
+        let mut d = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let (send, inbox) = mpsc::sync_channel(2);
+        dispatch.thread = Some(send);
+        let line = "Run the Rust tests";
+        for frame in [delta("Run the rest"), delegate(1, "Delete files"), done(line), delegate(2, line), done(line)] {
+            if let Some((text, authorized)) = d.observe(&frame, "t", "s", &mut dispatch, &mut None, &None) {
+                assert!(dispatch.route(&text, None, authorized));
+            }
+        }
+        assert_eq!(inbox.try_recv().unwrap().words, line);
+        assert!(inbox.try_recv().is_err());
+    }
+
+    #[test]
     fn stale_handoffs_and_untrusted_arguments_cannot_promote_conversation() {
         let mut d = Dialogue::default();
         let mut dispatch = assignment::Dispatch::default();
@@ -577,8 +601,6 @@ mod tests {
             assert!(d.observe(&v,"t","s",&mut dispatch,&mut None,&None).is_none());
         }
         for v in [json!({"method":"thread/realtime/started","params":{"threadId":"t"}}),
-            json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{"type":"function_call"}}}),
-            json!({"method":"item/started","params":{"threadId":"t","item":{"type":"commandExecution"}}}),
             json!({"method":"thread/realtime/closed","params":{"threadId":"t"}})] {
             assert!(event(&v,"t").is_err());
         }

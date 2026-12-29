@@ -83,13 +83,10 @@ fn a_choice_that_stands_where_it_was_leaves_what_the_wave_kept_alone(cx: &mut Te
 }
 
 #[gpui_kit::test]
-fn the_first_conversation_waits_for_start_and_then_listens_by_itself_when_it_is_hands_free(cx: &mut TestAppContext) {
+fn hands_free_listens_on_the_first_press(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", false);
     s.begin(cx, true);
-    assert!(matches!(s.model(cx).what, What::Intro { .. }), "the explanation comes first");
-    assert!(s.mic.borrow().opened.is_empty() && s.mic.borrow().asked == 0, "and nothing listens, or asks for the microphone, before Start");
-    s.press(cx, 300, CallPanelEvent::Begin);
-    assert!(matches!(s.model(cx).what, What::Call { .. }), "Start begins the conversation");
+    assert!(matches!(s.model(cx).what, What::Call { .. }));
     let shown = s.snapshot(cx);
     assert_eq!((shown.mode, shown.phase), (Mode::HandsFree, Phase::Listening), "a hands-free conversation listens from the press on Start, with no key held");
     assert_eq!(s.mic.borrow().opened.len(), 1, "its microphone was opened once");

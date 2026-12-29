@@ -25,6 +25,7 @@ struct ScreenEars {
     /// The Thread whose ears these are, as the number that `thread_name` makes its name of.
     thread: u64,
     overheard: Overheard,
+    onset: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Overhear for ScreenEars {
@@ -33,6 +34,7 @@ impl Overhear for ScreenEars {
     }
 
     fn spoke(&mut self, id: CaptureId) {
+        self.onset.store(true, std::sync::atomic::Ordering::Release);
         self.ears.spoke(&opening(id));
     }
 
@@ -79,7 +81,8 @@ impl Shell {
         let thread = chat.entity_id().as_u64();
         let overheard = Overheard::default();
         self.talk.overheard = overheard.clone();
-        Some(Box::new(ScreenEars { ears: Ears::following(thread_name(thread)), thread, overheard }))
+        self.talk.onset = Arc::default();
+        Some(Box::new(ScreenEars { ears: Ears::following(thread_name(thread)), thread, overheard, onset: self.talk.onset.clone() }))
     }
 
     /// The screen control of the Thread in `pane` is told whether its agent is at work, as the look at the Thread that the beat has just made has it. Where the agent is at rest, what the person says

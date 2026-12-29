@@ -97,9 +97,7 @@ fn the_thread_of_the_conversation_is_given_the_gear_once_the_call_has_begun_and_
     let s = scene(cx, "Codex", false);
     s.thread(cx, OTHER);
     s.begin(cx, false);
-    assert!(matches!(s.model(cx).what, What::Intro { .. }), "the explanation comes first");
-    assert_eq!(s.gear_in(cx, PANE), None, "and it has nothing to change");
-    s.press(cx, 300, CallPanelEvent::Begin);
+    assert!(matches!(s.model(cx).what, What::Call { .. }));
     let gear = s.gear_in(cx, PANE).expect("the conversation has begun, and its Thread has the gear");
     assert!(!gear.languages.is_empty() && !gear.voices.is_empty(), "there are languages and voices to choose from");
     assert!(gear.can_hear, "nothing is being said, so the voice can be heard");
@@ -296,8 +294,9 @@ fn a_choice_whose_pane_and_system_settings_are_both_refused_is_over_after_the_tw
 fn a_choice_that_comes_when_no_call_has_begun_is_nobodys_and_changes_nothing(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", false);
     let config = ScratchConfig::held();
+    // A first call starts immediately. Exercise a stale choice after End.
     s.begin(cx, false);
-    assert!(matches!(s.model(cx).what, What::Intro { .. }));
+    s.press(cx, 50, CallPanelEvent::End);
     s.chooses(cx, 100, CallChoice::Language("de-DE".into()));
     s.chooses(cx, 200, CallChoice::Speed(SpeechRate::Slow));
     s.chooses(cx, 300, CallChoice::Hear);

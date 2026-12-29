@@ -1,5 +1,5 @@
-//! A Codex call. The separate preview never reads a Thread. Sharing recent
-//! messages takes its own press and a fresh check of the same relay on this pane.
+//! A Codex call starts with a live route to the selected Thread. Sharing
+//! earlier messages still requires a separate choice and a fresh relay check.
 mod recovery;
 mod delivery;
 mod playback;
@@ -191,8 +191,7 @@ impl Tasks {
             return;
         }
         let tools_pending = station::tool_wait_of(Agent::Codex.key(), thread).0;
-        // A cancelled reader can leave a live turn behind. Wait only within
-        // the original request lifetime, without steering that turn.
+        // A new transcript can steer work left behind by a cancelled reader.
         match delivery::admit(request.current(Instant::now()), tools_pending, chat.read(cx).agent_at_work(cx)) {
             delivery::Admission::Retire => return,
             delivery::Admission::Wait => {
@@ -201,6 +200,14 @@ impl Tasks {
                 return;
             }
             delivery::Admission::Send => {}
+        }
+        let facts = chat.read(cx).voice_facts(cx);
+        if facts.working && !facts.at_work.steers {
+            if first && !facts.ask_waits {
+                chat.update(cx, |chat, cx| chat.stop_for_voice(cx));
+            }
+            self.waiting = Some(request);
+            return;
         }
         let call = Call(seat.number);
         space.update(cx, |ws, cx| ws.voice_tap(pane, true, cx));
@@ -223,7 +230,12 @@ impl Tasks {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
             return;
         }
-        let result = chat.update(cx, |chat, cx| chat.say_by_voice_placed(&request.words, false, Delivery::Turn, Some(call), cx));
+        let words = voice_message(&request.words);
+        let result = chat.update(cx, |chat, cx| {
+            let facts = chat.voice_facts(cx);
+            let delivery = if facts.working { Delivery::Steer } else { Delivery::Turn };
+            chat.say_by_voice_placed(&words, false, delivery, Some(call), cx)
+        });
         let Ok((attempt, _)) = result else {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
             return;
@@ -231,7 +243,7 @@ impl Tasks {
         crate::codex_bridge::subscription::assignment::trace_delivery(true);
         let mut tap = ReplyTap::new();
         self.count += 1;
-        tap.arm(TurnId::for_direct(call, self.count), &request.words);
+        tap.arm(TurnId::for_direct(call, self.count), &words);
         self.running = Some(Job { screen_turn, last_event: Instant::now(), cancelled: request.cancelled, muted: request.muted, reading: None, pending: None, tap, attempt, notify: request.answer });
     }
 }
@@ -307,7 +319,7 @@ impl Direct {
 
     pub(super) fn offer(target: &call::Target) -> Option<Self> {
         let b = &target.binding;
-        if b.agent != Agent::Codex || !b.host.is_empty() || !b.account.is_empty()
+        if !target.facts.link_up || b.agent != Agent::Codex || !b.host.is_empty() || !b.account.is_empty()
             || crate::flavour::scripted()
             || !crate::speech::providers::bridge_installed("codex-v3") {
             return None;
@@ -427,6 +439,17 @@ impl Shell {
         self.call_refresh(self.call_clock(), cx);
     }
 
+    pub(super) fn direct_launch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A scoped share still needs its own explicit window grant.
+        if self.call_thread_in_front(cx).is_some_and(|thread| share::with(|ui| ui.scopes_voice_work(&thread))) {
+            let now = self.call_clock();
+            self.direct_offer_context(now, window, cx);
+            self.call_refresh(now, cx);
+        } else {
+            self.direct_begin(false, true, window, cx);
+        }
+    }
+
     pub(super) fn direct_offer_context(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(thread) = self.call_thread_in_front(cx)
             && let Some(direct) = self.talk.direct.as_mut()
@@ -449,7 +472,10 @@ impl Shell {
             && let Some(channel) = &direct.channel
         {
             channel.mute(muted);
-            if muted { direct.tasks.interrupt(seat, cx); }
+            if muted {
+                direct.tasks.interrupt(seat, cx);
+                if let Some(inbox) = &mut seat.inbox { inbox.interrupt(); }
+            }
             self.call_refresh(self.call_clock(), cx);
         }
     }
@@ -479,9 +505,8 @@ impl Shell {
         seat.closed = false;
         seat.followed = None;
         seat.handed.clear();
-        self.direct_offer_context(now, window, cx);
-        self.call_beat_on(window, cx);
-        self.call_refresh(now, cx);
+        seat.inbox = None;
+        self.direct_launch(window, cx);
     }
 
     // Bind the visible offer to the original view-only grant. Never transfer
@@ -558,6 +583,7 @@ impl Shell {
         if crate::codex_bridge::subscription::assignment::tracing() { println!("Voice detached window"); }
         if let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) {
             direct.fail();
+            seat.inbox = None;
             direct.tasks.clear(seat, cx);
             direct.stage = Stage::WindowLost;
             if seat.begun.is_some() && seat.over.is_none() { seat.over = Some(now); }
@@ -678,6 +704,28 @@ impl Shell {
                     direct.context = None;
                 }
             }
+        }
+        if direct.stage == Stage::Listening && direct.thread_tasks && direct.control.is_none() {
+            if direct.channel.as_ref().is_some_and(Preview::take_task_activity)
+                && let Some(job) = &mut direct.tasks.running {
+                job.last_event = Instant::now();
+            }
+            if direct.channel.as_ref().is_some_and(Preview::take_stop_agent)
+                && let Some((chat, false)) = seat.workspace.read(cx).voice_chat_to_say(seat.pane, cx)
+                && chat.read(cx).voice_facts(cx).working {
+                chat.update(cx, |chat, cx| chat.stop_for_voice(cx));
+            }
+            if seat.inbox.is_none() { seat.inbox = inbox::Inbox::open(seat.pane); }
+            if let (Some(inbox), Some(channel)) = (&mut seat.inbox, &direct.channel) {
+                let mic = channel.mic();
+                if channel.take_barge_in() || mic.requested || mic.applied {
+                    inbox.interrupt();
+                } else {
+                    inbox.tick(&self.config.voice);
+                }
+            }
+        } else {
+            seat.inbox = None;
         }
         // A failed relay check or attachment also retires any active reader.
         if !direct.busy() {

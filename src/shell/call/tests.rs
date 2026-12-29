@@ -5,7 +5,17 @@
 use super::super::settings_window_tests::{Opened, ask, bring_the_first_window_forward, opened};
 use super::*;
 use crate::chat::{Event, Input};
-use crate::chat_ui::{ChatView, forget_spoken, spoken};
+use crate::chat_ui::{ChatView, forget_spoken};
+
+// Check the directive on every real submission, then compare the transcript
+// separately so the conversation fixtures can keep their original speech.
+fn spoken() -> Vec<String> {
+    let directive = voice_message("");
+    assert!(directive.starts_with("<voice_mode>") && directive.contains("voice_speak"));
+    crate::chat_ui::spoken().into_iter().map(|message| {
+        message.strip_prefix(&directive).expect("voice directive").to_owned()
+    }).collect()
+}
 use crate::speech::Heard;
 use crate::voice::turns::tests::fixtures::{self, MicState, VoiceState};
 use crate::voice::turns::{Agent, End, MicEvent, Pause, Spoke};
@@ -262,7 +272,7 @@ fn a_whole_turn(cx: &mut TestAppContext, who: &str, agent: Agent) {
     assert_eq!(s.mic.borrow().opened.len(), 1, "{who}: push to talk does not listen again by itself");
     assert_eq!(spoken().len(), 1, "{who}: one message in all");
     let told = ChatView::said_so();
-    assert!(matches!(told.as_slice(), [Input::Say { text, files }] if text == WORDS && files.is_empty()), "{who}: the Thread was told these words and nothing else: {told:?}");
+    assert!(matches!(told.as_slice(), [Input::Say { text, files }] if text == &voice_message(WORDS) && files.is_empty()), "{who}: the Thread was told these words and nothing else: {told:?}");
 }
 
 #[gpui_kit::test]
@@ -299,35 +309,14 @@ fn the_strip_tells_the_agent_and_the_thread_it_is_tied_to_stands_in_that_thread_
 // ---- the first conversation, and one that cannot be held -------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]
-fn the_first_conversation_says_what_it_does_with_the_voice_before_any_microphone_is_asked_for(cx: &mut TestAppContext) {
+fn first_call_opens_the_thread_and_respects_the_chosen_microphone_mode(cx: &mut TestAppContext) {
     let s = scene(cx, "Claude Code", false);
     s.begin(cx, false);
-    assert!(matches!(s.model(cx).what, What::Intro { .. }), "the explanation comes first");
-    assert!(!call::intro_seen_in(&s.folder), "it is not marked as read until it was");
-    // Nothing that is pressed while it is up begins a talk.
-    s.press(cx, 100, CallPanelEvent::TalkDown);
-    s.press(cx, 200, CallPanelEvent::TalkUp);
-    assert!(s.mic.borrow().opened.is_empty() && s.mic.borrow().asked == 0, "no microphone was opened or asked for");
-    s.press(cx, 300, CallPanelEvent::Begin);
-    assert!(call::intro_seen_in(&s.folder), "it was read once");
-    assert!(matches!(s.model(cx).what, What::Call { .. }), "the conversation is on");
-    assert!(s.mic.borrow().opened.is_empty() && s.mic.borrow().asked == 0, "the answer to the explanation does not listen either");
+    assert!(matches!(s.model(cx).what, What::Call { .. }));
+    assert!(s.mic.borrow().opened.is_empty());
     s.press(cx, 400, CallPanelEvent::End);
-    // The next one does not explain again.
-    s.begin(cx, false);
-    assert!(matches!(s.model(cx).what, What::Call { .. }), "no explanation the second time");
-}
-
-#[gpui_kit::test]
-fn not_now_on_the_first_explanation_ends_it_and_it_comes_again(cx: &mut TestAppContext) {
-    let s = scene(cx, "Claude Code", false);
-    s.begin(cx, false);
-    s.press(cx, 100, CallPanelEvent::NotNow);
-    assert_eq!(s.seat_is(cx), None, "nothing is held");
-    assert!(!call::intro_seen_in(&s.folder), "it was not read");
-    s.begin(cx, false);
-    assert!(matches!(s.model(cx).what, What::Intro { .. }), "it is shown again");
-    assert!(s.mic.borrow().opened.is_empty() && s.mic.borrow().asked == 0);
+    s.begin(cx, true);
+    assert_eq!(s.phase(cx), Phase::Listening);
 }
 
 #[gpui_kit::test]
@@ -386,7 +375,7 @@ fn another_thread_in_front_does_not_take_the_conversation_and_listens_to_nothing
     let by_threads = ChatView::said_by_threads();
     let session = synthetic_session("Claude Code", s.number * 10 + PANE);
     assert!(
-        matches!(by_threads.as_slice(), [(Some(of), Input::Say { text, .. })] if *of == session && text == WORDS),
+        matches!(by_threads.as_slice(), [(Some(of), Input::Say { text, .. })] if *of == session && text == &voice_message(WORDS)),
         "the words went to the Thread of the conversation: {by_threads:?}"
     );
     assert_eq!(s.seat_is(cx), Some(PANE));
@@ -469,50 +458,27 @@ fn a_yes_said_while_a_permission_is_asked_is_kept_and_not_sent_even_when_it_is_s
 }
 
 #[gpui_kit::test]
-fn words_that_the_thread_cannot_take_stay_with_the_person_and_go_once_when_they_are_sent_again(cx: &mut TestAppContext) {
-    let s = scene(cx, "Claude Code", true);
-    s.begin(cx, false);
-    s.key(cx, 1000, true);
-    s.hears(WORDS);
-    s.at(cx, 1400);
-    // The agent starts work of its own while the person talks.
-    s.agent_says(cx, PANE, vec![Event::Started, Event::Working { doing: Some("thinking".into()), secs: 0 }]);
-    s.at(cx, 1700);
-    s.key(cx, 2000, false);
-    s.said(WORDS);
-    s.at(cx, 2100);
-    assert!(spoken().is_empty(), "the words did not go to an agent at work");
-    let kept = s.snapshot(cx).kept;
-    assert!(kept.is_some_and(|kept| kept.text == WORDS), "they are kept, as they were said");
-    assert!(matches!(s.model(cx).what, What::Call { ref snapshot, .. } if snapshot.kept.is_some()), "and the panel offers them again");
-    // The agent is done; the person sends them again, which is a message of its own and goes once.
-    s.agent_says(cx, PANE, vec![fixtures::done(crate::chat::How::Fine)]);
-    s.at(cx, 3000);
-    s.press(cx, 3100, CallPanelEvent::Resend);
-    assert_eq!(spoken(), vec![WORDS.to_string()], "sent once");
-    s.press(cx, 3200, CallPanelEvent::Resend);
-    s.at(cx, 3500);
-    assert_eq!(spoken().len(), 1, "a second press of it sends nothing: nothing is kept any more");
-}
-
-#[gpui_kit::test]
-fn kept_words_that_the_person_lets_go_are_gone_and_never_sent(cx: &mut TestAppContext) {
-    let s = scene(cx, "Claude Code", true);
-    s.begin(cx, false);
-    s.key(cx, 1000, true);
-    s.hears(WORDS);
-    s.at(cx, 1400);
-    s.agent_says(cx, PANE, vec![Event::Started, Event::Working { doing: None, secs: 0 }]);
-    s.at(cx, 1700);
-    s.key(cx, 2000, false);
-    s.said(WORDS);
-    s.at(cx, 2100);
-    assert!(s.snapshot(cx).kept.is_some());
-    s.press(cx, 2200, CallPanelEvent::Discard);
-    assert!(s.snapshot(cx).kept.is_none());
-    s.agent_says(cx, PANE, vec![fixtures::done(crate::chat::How::Fine)]);
-    s.at(cx, 6000);
-    assert!(spoken().is_empty(), "nothing goes after the person let the words go");
+fn a_fresh_utterance_steers_or_interrupts_the_current_turn_once(cx: &mut TestAppContext) {
+    for (who, agent) in AGENTS {
+        let s = scene(cx, who, true);
+        s.begin(cx, false);
+        s.agent_says(cx, PANE, vec![Event::Started, Event::Working { doing: None, secs: 0 }]);
+        s.at(cx, 500);
+        s.talk(cx, 1000, 2500, WORDS);
+        s.at(cx, 2800);
+        let told = ChatView::said_so();
+        if agent == Agent::Claude {
+            assert_eq!(s.stops_told(), 1);
+            assert!(spoken().is_empty());
+            s.agent_says(cx, PANE, vec![fixtures::done(crate::chat::How::Fine)]);
+            s.at(cx, 2900);
+        } else {
+            assert_eq!(s.stops_told(), 0);
+            assert!(told.iter().any(|input| matches!(input, Input::SendNow { text, .. } if text == &voice_message(WORDS))));
+        }
+        assert_eq!(spoken(), vec![WORDS.to_string()]);
+        s.press(cx, 3000, CallPanelEvent::End);
+    }
 }
 
 // ---- a different run of the agent, a closed Thread, a window that is left ----------------------------------------------------------------------------
@@ -601,54 +567,24 @@ fn a_script_is_told_what_the_call_is_doing_while_it_is_on_and_nothing_after(cx: 
 }
 
 #[gpui_kit::test]
-fn leaving_the_window_stops_the_listening_and_coming_back_does_not_begin_it(cx: &mut TestAppContext) {
-    let s = scene(cx, "Claude Code", true);
-    s.begin(cx, false);
-    s.key(cx, 1000, true);
-    let id = s.mic.borrow().last();
-    s.o.shell.update(cx, |shell, _| shell.visible = false);
-    s.at(cx, 1200);
-    assert!(s.mic.borrow().cancelled.contains(&id), "nothing is listened to behind the person's back");
-    assert_eq!(s.phase(cx), Phase::Idle);
-    s.o.shell.update(cx, |shell, _| shell.visible = true);
-    s.at(cx, 1400);
-    s.at(cx, 9000);
-    assert_eq!(s.mic.borrow().opened.len(), 1, "it does not listen again by itself");
-    assert!(spoken().is_empty());
-}
-
-#[gpui_kit::test]
-fn a_window_that_the_app_counts_as_not_in_front_is_not_listened_behind(cx: &mut TestAppContext) {
-    let s = scene(cx, "Claude Code", true);
-    s.begin(cx, false);
-    s.key(cx, 1000, true);
-    let id = s.mic.borrow().last();
-    // What a script says of the window (`active no`) is what the call goes by, as the rest of the app does, and not only the system's word.
-    crate::notify::pretend_active(Some(false));
-    s.at(cx, 1200);
-    crate::notify::pretend_active(None);
-    assert!(s.mic.borrow().cancelled.contains(&id), "nothing is listened to behind the person's back");
-    assert_eq!(s.phase(cx), Phase::Idle);
-}
-
-#[gpui_kit::test]
-fn hands_free_that_loses_the_window_waits_to_be_resumed(cx: &mut TestAppContext) {
-    let s = scene(cx, "Codex", true);
-    s.begin(cx, true);
-    s.press(cx, 1000, CallPanelEvent::Listen);
-    let id = s.mic.borrow().last();
-    s.o.shell.update(cx, |shell, _| shell.visible = false);
-    s.at(cx, 1200);
-    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive));
-    assert!(s.mic.borrow().cancelled.contains(&id));
-    s.o.shell.update(cx, |shell, _| shell.visible = true);
-    s.at(cx, 1400);
-    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "it does not go on by itself");
-    assert_eq!(s.mic.borrow().opened.len(), 1);
-    s.press(cx, 1500, CallPanelEvent::Resume);
-    s.at(cx, 1700);
-    assert_eq!(s.phase(cx), Phase::Listening, "the person resumed it");
-    assert_eq!(s.mic.borrow().opened.len(), 2);
+fn switching_apps_keeps_the_same_capture_until_the_person_finishes(cx: &mut TestAppContext) {
+    for hands_free in [false, true] {
+        let s = scene(cx, "Claude Code", true);
+        s.begin(cx, hands_free);
+        if !hands_free { s.key(cx, 1000, true); }
+        let id = s.mic.borrow().last();
+        s.o.shell.update(cx, |shell, _| shell.visible = false);
+        crate::notify::pretend_active(Some(false));
+        s.at(cx, 1200);
+        crate::notify::pretend_active(None);
+        assert_eq!(s.phase(cx), Phase::Listening);
+        assert!(!s.mic.borrow().cancelled.contains(&id));
+        s.o.shell.update(cx, |shell, _| shell.visible = true);
+        s.at(cx, 1400);
+        assert_eq!(s.mic.borrow().last(), id);
+        s.press(cx, 1500, CallPanelEvent::End);
+        assert!(s.mic.borrow().cancelled.contains(&id));
+    }
 }
 
 #[gpui_kit::test]
@@ -954,7 +890,7 @@ fn the_codex_preview_cannot_open_devices_in_a_test_or_send_a_draft(cx: &mut Test
     assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Direct { stage: Stage::Failed, .. }));
     assert!(s.followed(cx).is_none());
     s.press(cx, 60, CallPanelEvent::Begin);
-    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Intro { .. }));
-    s.press(cx, 70, CallPanelEvent::NotNow);
+    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Call { .. }));
+    s.press(cx, 70, CallPanelEvent::End);
     assert_eq!(s.seat_is(cx), None);
 }

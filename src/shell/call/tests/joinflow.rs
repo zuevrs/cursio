@@ -197,7 +197,7 @@ pub(super) fn messages_told() -> Vec<(Option<String>, String)> {
     ChatView::said_by_threads()
         .into_iter()
         .filter_map(|(session, input)| match input {
-            Input::Say { text, .. } => Some((session, text)),
+            Input::Say { text, .. } => Some((session, text.strip_prefix(&voice_message("")).expect("voice directive").to_owned())),
             _ => None,
         })
         .collect()

@@ -51,14 +51,17 @@ impl Mic {
 #[derive(Default)]
 struct Capture {
     requested: AtomicBool,
+    barge_in: AtomicBool,
+    stop_agent: AtomicBool,
+    task_activity: AtomicBool,
     interrupted: AtomicBool,
     applied: AtomicBool,
     peaks: std::sync::atomic::AtomicU64,
 }
 
 impl Capture {
-    fn apply<E>(&self, manual: bool, playback: bool, current: &mut bool, host: impl FnOnce(bool) -> std::result::Result<(), E>) -> std::result::Result<(), E> {
-        let gate = manual || playback;
+    fn apply<E>(&self, manual: bool, current: &mut bool, host: impl FnOnce(bool) -> std::result::Result<(), E>) -> std::result::Result<(), E> {
+        let gate = manual;
         if *current != gate {
             host(gate)?;
             *current = gate;
@@ -154,6 +157,18 @@ impl Preview {
         }
     }
 
+    pub(crate) fn take_task_activity(&self) -> bool {
+        self.capture.task_activity.swap(false, Ordering::AcqRel)
+    }
+
+    pub(crate) fn take_stop_agent(&self) -> bool {
+        self.capture.stop_agent.swap(false, Ordering::AcqRel)
+    }
+
+    pub(crate) fn take_barge_in(&self) -> bool {
+        self.capture.barge_in.swap(false, Ordering::AcqRel)
+    }
+
     pub(crate) fn mute(&self, muted: bool) {
         self.capture.requested.store(muted, Ordering::Release);
         if muted { self.capture.interrupted.store(true, Ordering::Release); }
@@ -172,7 +187,13 @@ fn current(stop: &AtomicBool) -> Result<()> {
     if stop.load(Ordering::Acquire) { Err("Cancelled") } else { Ok(()) }
 }
 
-fn voice_thread(folder: &Path) -> Value {
+fn voice_thread(folder: &Path, connected: bool) -> Value {
+    if connected {
+        return json!({
+            "ephemeral":true,"cwd":folder,"modelProvider":"openai","allowProviderModelFallback":false,
+            "baseInstructions":THREAD_CALL,"approvalPolicy":"untrusted"
+        })
+    }
     // Explicit session isolation disables realtime in Codex. Use a disposable
     // audio conversation outside the project with no attached environment.
     json!({
@@ -430,6 +451,19 @@ fn within_snapshot(params: &Value) -> bool {
         })
 }
 
+// Forward activity to the bound Thread reader without replaying the
+// backend's arguments as a second user request or an approval.
+fn task_activity(v: &Value) -> bool {
+    match v["method"].as_str() {
+        Some("turn/started") => true,
+        Some("thread/realtime/itemAdded") => matches!(v["params"]["item"]["type"].as_str(),
+            Some("function_call" | "tool_call" | "computer_call" | "mcp_call")),
+        Some("item/started") => matches!(v["params"]["item"]["type"].as_str(),
+            Some("commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall" | "webSearch" | "collabAgentToolCall")),
+        _ => false,
+    }
+}
+
 fn event(v: &Value, thread: &str) -> Result<()> {
     if !v["id"].is_null() { return Err("Unexpected server request") }
     if let Some(id) = v.pointer("/params/threadId").and_then(Value::as_str) && id != thread {
@@ -437,11 +471,6 @@ fn event(v: &Value, thread: &str) -> Result<()> {
     }
     match v["method"].as_str() {
         Some("account/updated") => Err(ACCOUNT_CHANGED),
-        Some("thread/realtime/itemAdded") if matches!(v["params"]["item"]["type"].as_str(),
-            Some("function_call" | "tool_call" | "computer_call" | "mcp_call")) => Err("Unexpected voice tool"),
-        Some("item/started") if matches!(v["params"]["item"]["type"].as_str(),
-            Some("commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall" | "webSearch" | "collabAgentToolCall"))
-            => Err("Unexpected voice tool"),
         Some("thread/realtime/started" | "thread/realtime/sdp") => Err("Unexpected voice restart"),
         Some("thread/realtime/error") => {
             let why = v["params"]["message"].as_str().unwrap_or_default();
@@ -450,7 +479,7 @@ fn event(v: &Value, thread: &str) -> Result<()> {
             else { Err("Realtime server error") }
         }
         Some("thread/realtime/closed") => Err("Remote close"),
-        Some("turn/started") => Err("Unexpected task"),
+        Some("turn/started") if v["params"]["threadId"] != thread => Err("Missing voice thread"),
         Some("account/rateLimits/updated") if !within_snapshot(&v["params"]) => Err("Plan limit changed"),
         _ => Ok(()),
     }
@@ -488,6 +517,7 @@ fn history(server: &mut impl Requests, source: Option<&str>) -> Result<Vec<Value
 
 // The realtime conversation owns speech. As in Codex realtime, the handoff is a
 // separate execution request, never authority to act on an unshared window.
+const THREAD_CALL: &str = "Active voice call. Cursio sends the completed user transcript to the connected Thread for execution with its real tools. Let that Thread perform the work once. Yield when interrupted and let voice_speak deliver progress and results.";
 const WINDOW_CALL: &str = "You are Cursio's voice assistant. Wait for live speech. Use earlier messages for context only. Reply briefly in the speaker's language and yield immediately when interrupted. Answer self-contained questions directly. For a live request to do work or change ongoing work, hand off the speaker's exact words once to the current Thread. Do not hand off quotes, capability questions or cancellations. Do not use any other tools. Only Cursio may act in a separately authorized window. Keep acknowledgements short. Wait for the actual outcome. The app voices the result, so do not predict or repeat it.";
 
 // A V3 handoff starts a backend turn even with client-managed replies.
@@ -766,7 +796,8 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     let long = ui.is_some() && probe && std::env::var("CURSIO_VOICE_PROBE_CHAIN").as_deref() == Ok("1");
 
     let tasks = ui.and_then(|(_, _, tasks, _)| tasks);
-    let instruction = if press.as_ref().is_some_and(|w| w.task.is_some()) || tasks.is_some() { WINDOW_CALL } else { CONVERSATION };
+    let instruction = if press.as_ref().is_some_and(|w| w.task.is_some()) { WINDOW_CALL }
+        else if tasks.is_some() { THREAD_CALL } else { CONVERSATION };
     // Permission can change during setup. Check before the paid request
     // and again before opening devices after the remote wait.
     if choice.has_access.is_some_and(|check| !check()) { return Err(DEVICE_CHANGED) }
@@ -868,7 +899,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                         }
                         continue;
                     }
-                    if let Some(request) = interrupt.cancel(&v, thread) {
+                    if dispatch.thread.is_none() && let Some(request) = interrupt.cancel(&v, thread) {
                         server.send(request, stop)?;
                         if probe.is_some() { println!("Turn cancelling"); }
                         continue;
@@ -877,7 +908,11 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                         if probe.is_some() { println!("Turn cancelled"); }
                     } else {
                         event(&v,thread)?;
+                        if dispatch.thread.is_some() && v["params"]["threadId"] == thread && task_activity(&v) {
+                            input.task_activity.store(true, Ordering::Release);
+                        }
                         if dialogue.interrupts(&v, thread, session, &mut delivery) {
+                            input.barge_in.store(true, Ordering::Release);
                             if probe.is_some() && dispatch.holding_window() {
                                 println!("Window interrupted {}", match v["method"].as_str() {
                                     Some("thread/realtime/itemAdded") => "onset",
@@ -895,6 +930,9 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                             && let Some(line) = dialogue.observe(&v, thread, session, &mut dispatch, &mut next, &press) {
                             if probe.is_some() { println!("Window turn complete"); }
                             interrupt.pending = Some(line);
+                        }
+                        if std::mem::take(&mut dialogue.stop_agent) {
+                            input.stop_agent.store(true, Ordering::Release);
                         }
                     }
                     if let Some(words) = probe.as_mut() {
@@ -975,7 +1013,8 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         let manual = input.requested.load(Ordering::Acquire);
         // Mute suppresses microphone interruptions, not incoming audio.
         current(stop)?;
-        if playback.sample(Instant::now(), speaker, if manual { 0 } else { mic }, muted && dispatch.reading) {
+        if playback.sample(Instant::now(), speaker, if manual { 0 } else { mic }, dispatch.muted.load(Ordering::Acquire) && dispatch.reading) {
+            input.barge_in.store(true, Ordering::Release);
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
         // A control can complete before the remote speaker falls quiet. Keep
@@ -1009,14 +1048,14 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         // Keep WebRTC duplex while honoring manual mute and local playback,
         // including when either one ends before the other.
         let grant = playback.grant(dispatch.reading);
-        input.apply(manual, grant, &mut muted, |gate| {
+        input.apply(manual, &mut muted, |gate| {
             host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":gate,"speakerSuppressed":suppressed}}),"audioControlsApplied", stop)?;
             Ok::<(), &'static str>(())
         })?;
         // Permission for local playback is independent of the person's mute switch.
         if dispatch.muted.load(Ordering::Acquire) != grant {
             dispatch.muted.store(grant, Ordering::Release);
-            if probe.is_some() { println!("Local playback {}", if muted { "ready" } else { "released" }); }
+            if probe.is_some() { println!("Local playback {}", if grant { "ready" } else { "released" }); }
         }
         let peaks = meter.observe(Instant::now(), mic, manual || muted);
         input.peaks.store(peaks, Ordering::Release);
@@ -1114,6 +1153,7 @@ fn start(timing: &Timing, saved: &Choice, folder: &Path, home: &Path, call: bool
     // Enumeration opens no device. Overlap it with read-only context and
     // ephemeral thread creation. Both must finish before the final checks.
     let mut startup = Startup { pipe: &mut server, stop };
+    let connected = ui.is_some_and(|(_, _, tasks, _)| tasks.is_some()) && press.is_none();
     let ((), (items, thread)) = connection::parallel(&failed, || {
         let (input, output) = endpoints(&mut host, stop)?;
         saved.route.lock().map_err(|_| DEVICE_CHANGED)?.devices(&input, &output)?;
@@ -1122,7 +1162,7 @@ fn start(timing: &Timing, saved: &Choice, folder: &Path, home: &Path, call: bool
     }, || {
         let items = history(&mut startup, source)?;
         // V3 uses the service preference. The legacy realtime.voice key is ignored.
-        let thread = startup.rpc(5, "thread/start", voice_thread(folder))?;
+        let thread = startup.rpc(5, "thread/start", voice_thread(folder, connected))?;
         if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
         if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
         timing.mark("thread prepared");
@@ -1478,7 +1518,7 @@ mod tests {
 
     #[test]
     fn temporary_conversations_have_no_attached_environment_and_can_start_voice() {
-        let v = voice_thread(Path::new("/private/test"));
+        let v = voice_thread(Path::new("/private/test"), false);
         assert_eq!(v["ephemeral"], true);
         assert!(v["isolatedDynamicTools"].is_null());
         assert_eq!(v["environments"], json!([]));

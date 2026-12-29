@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::config::VoiceRecognizer;
-use crate::voice::turns::local_lack;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -172,25 +171,22 @@ fn the_recognizer_chosen_on_this_computer_is_answered_before_the_system_is_read_
     s.o.shell.update(cx, |shell, _| shell.config.voice.recognizer = VoiceRecognizer::Local);
     system.is_mended();
     s.press(cx, 1_000, CallPanelEvent::Retry);
-    assert_eq!(intro_of(&s, cx), Some((Where::Nowhere, Some(local_lack()))), "what was chosen is never answered by the system's recognizer, mended or not");
-    assert_eq!(system.times_asked(), 1, "and the system was not read for it");
+    // The local model is absent. Retry now checks the system fallback.
+    assert_eq!(intro_of(&s, cx), None);
+    assert_eq!(system.times_asked(), 2);
     assert!(nothing_was_listened_to(&s));
 }
 
 #[gpui_kit::test]
-fn the_first_call_that_is_mended_shows_what_it_does_with_the_voice_and_waits_for_the_persons_yes(cx: &mut TestAppContext) {
+fn a_first_call_starts_immediately_after_a_successful_retry(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", false);
     let system = System::lacking(Fix::Languages, "Add the language, then try again.");
     read_by(&s, cx, &system);
     s.begin(cx, false);
     system.is_mended();
     s.press(cx, 1_000, CallPanelEvent::Retry);
-    assert_eq!(intro_of(&s, cx), Some((Where::OnThisMac, None)), "the explanation of the first call is what the person was owed, and it stands");
-    assert!(!call::intro_seen_in(&s.folder), "it is not marked as read until it was");
+    assert_eq!(intro_of(&s, cx), None);
     assert!(nothing_was_listened_to(&s));
-    s.press(cx, 2_000, CallPanelEvent::Begin);
-    assert_eq!(intro_of(&s, cx), None, "the person's yes begins it");
-    assert!(call::intro_seen_in(&s.folder));
 }
 
 #[gpui_kit::test]

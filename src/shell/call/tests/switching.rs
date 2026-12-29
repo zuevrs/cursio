@@ -218,13 +218,12 @@ fn a_conversation_that_stands_still_is_kept_for_its_thread_and_another_thread_is
 }
 
 #[gpui_kit::test]
-fn an_explanation_that_nobody_answered_does_not_keep_another_thread_from_beginning_a_conversation(cx: &mut TestAppContext) {
+fn a_first_call_already_belongs_to_the_thread_that_started_it(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", false);
     s.thread(cx, OTHER);
     s.begin(cx, false);
-    assert!(matches!(s.model(cx).what, What::Intro { .. }), "the explanation is up");
+    assert!(matches!(s.model(cx).what, What::Call { .. }));
     begin_in(&s, cx, OTHER);
-    assert_eq!(s.seat_is(cx), Some(OTHER), "the Thread that was asked for now has it");
-    assert_eq!(s.strip_in(cx, PANE), None, "and nothing of the explanation that was left is still shown");
-    assert!(s.mic.borrow().opened.is_empty() && s.mic.borrow().asked == 0, "no microphone was asked for on the way");
+    assert_eq!(s.seat_is(cx), Some(PANE));
+    assert_eq!(s.strip_in(cx, OTHER), None);
 }

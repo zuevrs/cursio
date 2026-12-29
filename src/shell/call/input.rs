@@ -32,9 +32,21 @@ impl Shell {
         }
     }
 
+    // Resolve the fallback before preflight so device checks and capture
+    // use the same provider. Never replace a configured external destination.
+    pub(super) fn call_provider(&self) -> Provider {
+        let voice = &self.config.voice;
+        let provider = providers::input(voice);
+        if provider == Provider::Parakeet && ready(provider, voice, &self.call_language()).is_err() {
+            Provider::System
+        } else {
+            provider
+        }
+    }
+
     pub(super) fn input_lack(&self) -> Option<Lack> {
         let voice = &self.config.voice;
-        let input = providers::input(voice);
+        let input = self.call_provider();
         if input == Provider::System { return None }
         ready(input, voice, &self.call_language()).err()
     }

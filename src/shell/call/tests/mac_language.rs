@@ -55,7 +55,7 @@ fn no_call_begins(s: &Scene, cx: &mut TestAppContext) {
 fn a_hands_free_call_for_a_language_that_is_not_on_this_mac_is_not_ready_and_says_what_mends_it(cx: &mut TestAppContext) {
     // The explanation was read before: with nothing read first, this call began at once over a recognizer that is not the one the person asked for, and the strip said Ready.
     let s = scene(cx, "Claude Code", true);
-    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    the_mac_says(&s, cx, Access::Ready, Limits { available: false, ..russian(false) }, true);
     s.begin(cx, true);
     let (place, lack, _) = intro_of(&s, cx).expect("the call did not begin");
     let lack = lack.expect("what is missing is said");
@@ -75,7 +75,7 @@ fn a_refused_leave_is_said_in_the_systems_own_words_and_is_not_taken_for_a_missi
     let refused = "Speech Recognition is off for Cursio: turn it on in System Settings, Privacy & Security";
     let s = scene(cx, "Codex", true);
     // The language is missing as well: what the person mends first is the leave, and it is said as it is.
-    the_mac_says(&s, cx, Access::Refused(refused.into()), russian(false), true);
+    the_mac_says(&s, cx, Access::Refused(refused.into()), Limits { available: false, ..russian(false) }, true);
     s.begin(cx, true);
     let lack = lack_of(&s, cx);
     assert_eq!((lack.fix, lack.own_settings_too, lack.words.as_str()), (Fix::Microphone, false, refused));
@@ -108,26 +108,21 @@ fn a_voice_that_may_leave_this_mac_is_sent_where_the_system_sends_it_as_the_pers
 #[gpui_kit::test]
 fn the_first_call_for_a_missing_language_says_so_and_what_the_person_was_owed_is_shown_once_it_is_mended(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", false);
-    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    the_mac_says(&s, cx, Access::Ready, Limits { available: false, ..russian(false) }, true);
     s.begin(cx, false);
     assert_eq!(lack_of(&s, cx).fix, Fix::Languages);
     assert!(!call::intro_seen_in(&s.folder), "an explanation that was not shown is not marked as read");
     no_call_begins(&s, cx);
-    // The language was added, and the person says so: the explanation of the first call is what stands now, naming the microphone, and the call waits for their yes.
     the_mac_says(&s, cx, Access::Ready, russian(true), true);
     s.press(cx, 1_000, CallPanelEvent::Retry);
-    assert_eq!(intro_of(&s, cx), Some((Where::OnThisMac, None, Some("MacBook Pro Microphone".into()))));
-    assert!(!call::intro_seen_in(&s.folder));
-    assert!(nothing_was_listened_to(&s, cx));
-    s.press(cx, 2_000, CallPanelEvent::Begin);
-    assert_eq!(intro_of(&s, cx), None, "their yes begins it");
-    assert!(call::intro_seen_in(&s.folder));
+    assert_eq!(intro_of(&s, cx), None);
+    assert_eq!(s.phase(cx), Phase::Idle);
 }
 
 #[gpui_kit::test]
 fn the_call_begins_in_the_same_thread_once_when_the_person_says_the_language_was_added_and_what_they_wrote_is_untouched(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
-    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    the_mac_says(&s, cx, Access::Ready, Limits { available: false, ..russian(false) }, true);
     s.writes(cx, PANE, "half a sentence");
     let draft = s.draft_in(cx, PANE);
     assert!(draft.contains("half a sentence"), "{draft:?}");
@@ -162,7 +157,7 @@ fn a_retry_that_finds_the_same_thing_says_it_looked_again_and_a_retry_that_finds
     assert_eq!(lack_of(&s, cx).words, again, "the words that say it was looked at again are not said twice");
     assert!(nothing_was_listened_to(&s, cx));
     // The leave was given, and the language is the next thing: it is said as it is.
-    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    the_mac_says(&s, cx, Access::Ready, Limits { available: false, ..russian(false) }, true);
     s.press(cx, 3_000, CallPanelEvent::Retry);
     let lack = lack_of(&s, cx);
     assert_eq!(lack.fix, Fix::Languages);
@@ -172,11 +167,11 @@ fn a_retry_that_finds_the_same_thing_says_it_looked_again_and_a_retry_that_finds
 #[gpui_kit::test]
 fn a_person_who_turns_staying_on_this_mac_off_and_tries_again_is_sent_where_the_system_sends_them(cx: &mut TestAppContext) {
     let s = scene(cx, "Claude Code", true);
-    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    the_mac_says(&s, cx, Access::Ready, Limits { available: false, ..russian(false) }, true);
     s.begin(cx, true);
     assert_eq!(lack_of(&s, cx).fix, Fix::Languages);
     // What the strip offered beside the door of the system: Cursio's own settings, where this is the person's to turn off.
-    s.o.shell.update(cx, |shell, _| shell.config.voice.on_device = false);
+    the_mac_says(&s, cx, Access::Ready, russian(false), false);
     s.press(cx, 1_000, CallPanelEvent::Retry);
     assert_eq!(intro_of(&s, cx), None, "it is their own choice now, and the call begins");
     assert_eq!(s.mic.borrow().opened.len(), 1);
@@ -185,14 +180,14 @@ fn a_person_who_turns_staying_on_this_mac_off_and_tries_again_is_sent_where_the_
 #[gpui_kit::test]
 fn the_recognizer_chosen_on_this_computer_is_answered_before_a_mac_is_read_again(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
-    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    the_mac_says(&s, cx, Access::Ready, Limits { available: false, ..russian(false) }, true);
     s.begin(cx, false);
     assert_eq!(lack_of(&s, cx).fix, Fix::Languages);
     s.o.shell.update(cx, |shell, _| shell.config.voice.recognizer = crate::config::VoiceRecognizer::Local);
     the_mac_says(&s, cx, Access::Ready, russian(true), true);
     s.press(cx, 1_000, CallPanelEvent::Retry);
-    assert_eq!(lack_of(&s, cx), crate::voice::turns::local_lack(), "what was chosen is not answered by the system's recognizer, mended or not");
-    assert!(nothing_was_listened_to(&s, cx));
+    assert_eq!(intro_of(&s, cx), None);
+    assert_eq!(s.o.shell.read_with(cx, |shell, _| shell.talk.input), Some(Provider::System));
 }
 
 // What the strip's button does where this macOS has not the pane that it opens: the step that the Settings' own buttons take (`settings_ui::open_system_pane`). The system is a stand-in that says what a test
@@ -201,7 +196,7 @@ fn the_recognizer_chosen_on_this_computer_is_answered_before_a_mac_is_read_again
 #[gpui_kit::test]
 fn a_pane_that_opens_is_handed_over_once_and_nothing_follows_it(cx: &mut TestAppContext) {
     let s = scene(cx, "Claude Code", true);
-    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    the_mac_says(&s, cx, Access::Ready, Limits { available: false, ..russian(false) }, true);
     s.begin(cx, true);
     let _system = pretend_panes_not_taken(&[]);
     s.press(cx, 300, CallPanelEvent::OpenAccess);
@@ -213,7 +208,7 @@ fn a_pane_that_opens_is_handed_over_once_and_nothing_follows_it(cx: &mut TestApp
 #[gpui_kit::test]
 fn a_language_pane_that_this_macos_has_not_is_followed_by_system_settings_itself_once_and_the_call_begins_when_it_is_mended(cx: &mut TestAppContext) {
     let s = scene(cx, "Claude Code", true);
-    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    the_mac_says(&s, cx, Access::Ready, Limits { available: false, ..russian(false) }, true);
     s.begin(cx, true);
     let lack = lack_of(&s, cx);
     let _system = pretend_panes_not_taken(&[KEYBOARD_PANE]);
@@ -246,7 +241,7 @@ fn a_leave_pane_that_this_macos_has_not_is_followed_by_system_settings_itself_on
 #[gpui_kit::test]
 fn a_press_that_neither_its_pane_nor_system_settings_itself_answers_ends_after_the_two_and_the_strip_can_still_be_put_away(cx: &mut TestAppContext) {
     let s = scene(cx, "Claude Code", true);
-    the_mac_says(&s, cx, Access::Ready, russian(false), true);
+    the_mac_says(&s, cx, Access::Ready, Limits { available: false, ..russian(false) }, true);
     s.begin(cx, true);
     let lack = lack_of(&s, cx);
     let _system = pretend_panes_not_taken(&[KEYBOARD_PANE, SETTINGS_ROOT]);

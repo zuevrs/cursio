@@ -17,7 +17,7 @@ pub(super) enum Admission {
 pub(super) fn admit(current: bool, tools_pending: bool, working: Option<bool>) -> Admission {
     if !current {
         Admission::Retire
-    } else if tools_pending || working != Some(false) {
+    } else if tools_pending || working.is_none() {
         Admission::Wait
     } else {
         Admission::Send
@@ -300,9 +300,9 @@ mod tests {
     #[test]
     fn cancellation_during_overlap_does_not_replay_when_idle() {
         use Admission::*;
-        for busy in [Some(true), None] {
-            assert_eq!(admit(true, false, busy), Wait);
-        }
+        // A busy Thread now takes a steer. An unknown binding must still wait.
+        assert_eq!(admit(true, false, Some(true)), Send);
+        assert_eq!(admit(true, false, None), Wait);
         assert_eq!(admit(true, true, Some(false)), Wait);
         assert_eq!(admit(false, false, Some(false)), Retire);
         assert_eq!(admit(true, false, Some(false)), Send);
