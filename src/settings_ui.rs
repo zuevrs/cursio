@@ -748,7 +748,6 @@ impl Page {
 
     /// Whether the list of pages has a row for it. Customize has none: it is a sheet of its own (`Shell::open_customize`). The page stays in its
     /// slot of `ALL`, so that the slots of the other pages are not moved by it, and `page-library` is what an old script presses to get to it.
-    /// The page `macOS permissions` has none on Windows, which asks a program for none of the four things it lists (`permissions_page.rs`).
     fn listed(self) -> bool {
         match self {
             Page::Customize => false,
@@ -756,7 +755,6 @@ impl Page {
             Page::Subscriptions => false,
             // The accounts are a part of the card of each agent now (`agent_card`): the page of them is no row of the list and no entry of the search, and a door that opened it opens the page of the agents.
             Page::Accounts => false,
-            Page::Permissions => !mac_only::windows_here(),
             Page::PcSetup => mac_only::windows_here() || crate::pc_setup::stood_in(),
             _ => true,
         }

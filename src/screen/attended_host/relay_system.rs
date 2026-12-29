@@ -2,9 +2,14 @@
 //! make the line's sender known (`peer::pid`, `procinfo::parent_of`, and what `procinfo` says of the programs on the way up and of what the engine started, to tell the agent that runs
 //! from one that its engine has replaced). What is read of a call is what the tool sends; who sends it is read from the connection (`relay::sender_of`).
 
+#[cfg(all(test, unix))]
+use std::os::unix::net::{UnixListener, UnixStream};
 use super::relay::{Answered, Facts, Kin, Kind, Relay};
 use std::io::{self, BufRead as _, Read as _, Write as _};
-use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
+#[cfg(windows)]
+use std::net::{TcpListener as Listener, TcpStream as Stream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,6 +34,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// How the programs of this computer came to run, as the system says it now.
 pub struct System;
 
+#[cfg(unix)]
 impl Kin for System {
     fn parent(&self, pid: u32) -> Option<u32> {
         let parent = crate::procinfo::parent_of(i32::try_from(pid).ok()?)?;
@@ -62,6 +68,7 @@ impl Kin for System {
 /// What the words of a program (its arguments, the program first) say it is: the shell that an engine starts beside an agent to hold the agent's group (`os_process::is_holder`; the number of the group
 /// is its last word), the engine (a file of Cursio's, and `acp`), or any other. A program is Cursio's by its file and never by what it was typed with, and the name that a program gives itself is not
 /// read: an agent is told by its holder, whatever program it is.
+#[cfg(unix)]
 fn kind_of(args: &[String]) -> Kind {
     if crate::os_process::is_holder(args) {
         return args.last().and_then(|group| group.parse().ok()).map_or(Kind::Unsaid, Kind::Holder);
@@ -77,6 +84,7 @@ pub fn socket_path() -> PathBuf {
 
 /// Listens at `path` for the programs of this user's and answers each call on a thread of its own. Nobody is let in that the system does not say is this user's, and a name that another
 /// program answers at is left to it.
+#[cfg(unix)]
 pub fn start(relay: Arc<Relay>, path: &Path) -> io::Result<()> {
     if let Some(problem) = crate::config::socket_path_problem(path) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
@@ -85,7 +93,7 @@ pub fn start(relay: Arc<Relay>, path: &Path) -> io::Result<()> {
         crate::peer::private_folder(folder)?;
     }
     // One program answers at a name: a second window's process does not take it over, for its panes are not the first's and every call of the first's would then be refused.
-    if UnixStream::connect(path).is_ok() {
+    if Stream::connect(path).is_ok() {
         return Err(io::Error::new(io::ErrorKind::AddrInUse, "another Cursio already answers window control on this computer"));
     }
     let listener = crate::peer::bind_private(path)?;
@@ -114,7 +122,7 @@ impl Spoke {
 /// What a program in a pane says to window control: one call, and the one line that comes back, or whether the call was said at all. The door knows who is calling from the
 /// connection; nothing in the call says it.
 pub fn speak_for(path: &Path, call: &str) -> Result<String, Spoke> {
-    let mut stream = UnixStream::connect(path).map_err(Spoke::NotSent)?;
+    let mut stream = connect(path).map_err(Spoke::NotSent)?;
     stream.set_write_timeout(Some(SAY_WITHIN)).map_err(Spoke::NotSent)?;
     stream.set_read_timeout(Some(WAIT_FOR_THE_ANSWER)).map_err(Spoke::NotSent)?;
     stream.write_all(call.trim().as_bytes()).map_err(Spoke::NotSent)?;
@@ -150,7 +158,7 @@ pub(super) fn write_until(out: &mut impl io::Write, call: &str, give_up: &Atomic
 /// `give_up` is set, and when it is, or when `wait` is over, it returns and the connection is closed: the window's process carries the call out all the same, finds nobody to tell, and keeps what
 /// it came to for the Thread (`Relay::undelivered`), as it does for a program that was stopped.
 pub fn speak_until(path: &Path, call: &str, wait: Duration, give_up: &AtomicBool) -> Result<String, Spoke> {
-    let mut stream = UnixStream::connect(path).map_err(Spoke::NotSent)?;
+    let mut stream = connect(path).map_err(Spoke::NotSent)?;
     stream.set_write_timeout(Some(SAY_WITHIN)).map_err(Spoke::NotSent)?;
     stream.set_read_timeout(Some(LOOK_EVERY.min(wait).max(Duration::from_millis(1)))).map_err(Spoke::NotSent)?;
     write_until(&mut stream, call, give_up)?;
@@ -185,7 +193,12 @@ pub fn speak(path: &Path, call: &str) -> io::Result<String> {
     speak_for(path, call).map_err(Spoke::error)
 }
 
-fn serve(relay: &Arc<Relay>, listener: &UnixListener) {
+#[cfg(unix)]
+fn connect(path: &Path) -> io::Result<Stream> {
+    Stream::connect(path)
+}
+
+fn serve(relay: &Arc<Relay>, listener: &Listener, #[cfg(windows)] token: [u8; 32]) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else {
             std::thread::sleep(Duration::from_millis(200));
@@ -193,17 +206,27 @@ fn serve(relay: &Arc<Relay>, listener: &UnixListener) {
         };
         let relay = relay.clone();
         // A call waits for the window and the person for as long as it takes: each has a thread, and none holds up another. Where a thread cannot be made the call is dropped.
-        let _ = std::thread::Builder::new().name("window-control-call".to_string()).spawn(move || call(&relay, stream));
+        let _ = std::thread::Builder::new().name("window-control-call".to_string()).spawn(move || call(&relay, stream, #[cfg(windows)] token));
     }
 }
 
-pub(super) fn call(relay: &Relay, mut stream: UnixStream) {
+pub(super) fn call(relay: &Relay, mut stream: Stream, #[cfg(windows)] token: [u8; 32]) {
+    #[cfg(unix)]
     if !crate::peer::same_user(&stream) {
         return;
     }
+    #[cfg(unix)]
     let peer = crate::peer::pid(&stream);
-    let _ = stream.set_read_timeout(Some(SAY_WITHIN));
-    let _ = stream.set_write_timeout(Some(TAKE_WITHIN));
+    if stream.set_read_timeout(Some(SAY_WITHIN)).is_err() || stream.set_write_timeout(Some(TAKE_WITHIN)).is_err() {
+        return;
+    }
+    #[cfg(windows)]
+    let peer = {
+        let mut presented = [0; 32];
+        if stream.read_exact(&mut presented).is_err() || !authenticated(&presented, &token) { return }
+        let Some(pid) = tcp_owner(&stream, false) else { return };
+        Some(pid)
+    };
     let mut line = String::new();
     let said = io::BufReader::new((&stream).take(MOST_CALL)).read_line(&mut line);
     // A line that did not end, or that was not said in time, is no call.
@@ -223,9 +246,161 @@ fn deliver(relay: &Relay, out: &mut impl io::Write, told: Answered) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod cli_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod undelivered_tests;
+
+#[cfg(windows)]
+impl Kin for System {
+    // Windows uses process jobs instead of a Unix holder shell. Reject a
+    // recycled parent or an inaccessible process anywhere up to the pane.
+    fn parent(&self, pid: u32) -> Option<u32> {
+        let child = i32::try_from(pid).ok()?;
+        let parent = crate::procinfo::Listed::default().parent_of(child)?;
+        (crate::procinfo::started_ticks(parent)? <= crate::procinfo::started_ticks(child)?)
+            .then_some(parent as u32)
+    }
+
+    fn facts(&self, pid: u32) -> Option<Facts> {
+        let began = crate::procinfo::started_secs(i32::try_from(pid).ok()?)?;
+        Some(Facts { began: Some(began), kind: Kind::Plain })
+    }
+}
+
+#[cfg(any(windows, test))]
+fn authenticated(presented: &[u8; 32], expected: &[u8; 32]) -> bool {
+    presented.iter().zip(expected).fold(0u8, |different, (a, b)| different | (a ^ b)) == 0
+}
+
+#[cfg(windows)]
+fn private_directory(folder: &Path) -> io::Result<()> {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt as _;
+    use std::os::windows::fs::MetadataExt as _;
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(text: *const u16, revision: u32,
+            descriptor: *mut *mut c_void, size: *mut u32) -> i32;
+        fn SetFileSecurityW(path: *const u16, info: u32, descriptor: *mut c_void) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LocalFree(pointer: *mut c_void) -> *mut c_void;
+    }
+    std::fs::create_dir_all(folder)?;
+    let meta = folder.symlink_metadata()?;
+    if !meta.is_dir() || meta.file_attributes() & 0x400 != 0 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    // Protected DACL, owner rights only, inherited by files and directories.
+    // Apply before creating even the temporary file used for atomic publication.
+    let rules: Vec<_> = "D:P(A;OICI;FA;;;OW)\0".encode_utf16().collect();
+    let name: Vec<_> = folder.as_os_str().encode_wide().chain([0]).collect();
+    let mut descriptor = std::ptr::null_mut();
+    // SAFETY: both strings are terminated and the descriptor lives through SetFileSecurityW.
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(rules.as_ptr(), 1, &mut descriptor, std::ptr::null_mut()) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let result = SetFileSecurityW(name.as_ptr(), 0x80000004, descriptor);
+        let error = io::Error::last_os_error();
+        LocalFree(descriptor);
+        if result == 0 { return Err(error) }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn start(relay: Arc<Relay>, path: &Path) -> io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    private_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    // Keep an exclusive handle for the listener's lifetime. A crash leaves
+    // only a stale endpoint, which the next lock holder replaces.
+    let lock = std::fs::OpenOptions::new().create(true).write(true).truncate(false).share_mode(0)
+        .open(path.with_extension("lock"))?;
+    let listener = Listener::bind(("127.0.0.1", 0))?;
+    let mut token = [0; 32];
+    crate::os_fs::random_bytes(&mut token).ok_or(io::ErrorKind::Other)?;
+    let mut endpoint = listener.local_addr()?.port().to_le_bytes().to_vec();
+    endpoint.extend_from_slice(&std::process::id().to_le_bytes());
+    endpoint.extend_from_slice(&token);
+    if path.try_exists()? { std::fs::remove_file(path)?; }
+    if !crate::atomic_file::write_new(path, &endpoint, crate::atomic_file::PRIVATE)? {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    std::thread::Builder::new().name("window-control-relay".into()).spawn(move || {
+        let _lock = lock;
+        serve(&relay, &listener, token);
+    })?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn connect(path: &Path) -> io::Result<Stream> {
+    let mut endpoint = [0; 38];
+    std::fs::File::open(path)?.read_exact(&mut endpoint)?;
+    let port = u16::from_le_bytes([endpoint[0], endpoint[1]]);
+    let pid = u32::from_le_bytes(endpoint[2..6].try_into().unwrap());
+    let mut stream = Stream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(1))?;
+    stream.set_write_timeout(Some(SAY_WITHIN))?;
+    if tcp_owner(&stream, true) != Some(pid) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    stream.write_all(&endpoint[6..])?;
+    Ok(stream)
+}
+
+// The accepted stream's peer is the local endpoint of the reversed TCP row.
+// Never accept a process number from a client's request.
+#[cfg(windows)]
+fn tcp_owner(stream: &Stream, server: bool) -> Option<u32> {
+    #[link(name = "iphlpapi")]
+    unsafe extern "system" {
+        fn GetExtendedTcpTable(table: *mut std::ffi::c_void, size: *mut u32, order: i32,
+            family: u32, class: u32, reserved: u32) -> u32;
+    }
+    let peer = stream.peer_addr().ok()?;
+    let local = stream.local_addr().ok()?;
+    let ip = std::net::Ipv4Addr::LOCALHOST;
+    if peer.ip() != ip || local.ip() != ip { return None }
+    let address = u32::from_ne_bytes(ip.octets());
+    let mut size = 0;
+    for _ in 0..4 {
+        if size > 16 * 1024 * 1024 { return None }
+        let mut words = vec![0u32; (size as usize).div_ceil(4)];
+        let buffer = if words.is_empty() { std::ptr::null_mut() } else { words.as_mut_ptr().cast() };
+        // SAFETY: DWORD-aligned buffer of at least size bytes. AF_INET,
+        // TCP_TABLE_OWNER_PID_ALL returns a count and six DWORDs per row.
+        match unsafe { GetExtendedTcpTable(buffer, &mut size, 0, 2, 5, 0) } {
+            122 => continue,
+            0 => {}
+            _ => return None,
+        }
+        let (count, rows) = words.split_first()?;
+        for row in rows.chunks_exact(6).take(*count as usize) {
+            if row[0] == 5 && row[1] == address && row[3] == address
+                && row[2] as u16 == peer.port().to_be() && row[4] as u16 == local.port().to_be() {
+                let pid = row[5];
+                if server && crate::os_query::program_of(pid)?.file != std::env::current_exe().ok()? { return None }
+                return Some(pid);
+            }
+        }
+        return None;
+    }
+    None
+}
+
+#[cfg(test)]
+#[test]
+fn the_whole_session_token_must_match() {
+    let token = [0x73; 32];
+    assert!(authenticated(&token, &token));
+    for i in 0..token.len() {
+        let mut other = token;
+        other[i] ^= 1;
+        assert!(!authenticated(&other, &token));
+    }
+}

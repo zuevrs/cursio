@@ -108,7 +108,7 @@ impl Workspace {
 
 /// Window control's one start, at the start of the app: the station, the door at which the tool's calls are answered, and the strip joined to both. Nothing here lends a window: that is the
 /// person's Go, in a Thread, and the app begins with everything closed. The strip is joined only where the door stands, so that a Go that nothing could answer is not offered.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 pub(crate) fn start(session: &Session) {
     use crate::screen::attended_host::relay::{Panes, Relay};
     use crate::screen::attended_host::relay_system;
@@ -123,16 +123,5 @@ pub(crate) fn start(session: &Session) {
         if relay_system::start(relay, &relay_system::socket_path()).is_ok() {
             station.plug();
         }
-    });
-}
-
-/// Window control's one start on a PC: the station and nothing more. A PC has no door yet at which the tool's calls of a Thread's panes are answered (the Mac's is a private socket of a Unix,
-/// `relay_system`), so the strip is not joined to the station here, no screen button is offered that a Go could not be answered for, and nothing is lent. The station itself is made only where
-/// window control is offered on a PC (`attended_win::OFFERED`), which it is not yet: the app begins as it did, with nothing of it running.
-#[cfg(windows)]
-pub(crate) fn start(_session: &Session) {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        station::start();
     });
 }

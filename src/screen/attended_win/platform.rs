@@ -109,7 +109,21 @@ impl<G: Gate> Platform for Looks<G> {
     }
 
     fn call(&self, request: &Value) -> Value {
-        self.door.call(request)
+        #[cfg(all(windows, feature = "windows-automation", not(test)))]
+        {
+            if request["op"] == "preview" && request.get("image").is_some() {
+                return picture(request).unwrap_or_else(|| serde_json::json!({
+                    "ok":false, "reason":"Look at the shared window again", "evidence":{"code":"stale_frame"}
+                }));
+            }
+            if !matches!(request["op"].as_str(), Some("pause" | "stop")) && interrupted() {
+                return serde_json::json!({"ok":false,"reason":"Window control was interrupted","evidence":{"code":"paused"}});
+            }
+        }
+        let answer = self.door.call(request);
+        #[cfg(all(windows, feature = "windows-automation", not(test)))]
+        if request["op"] == "stop" { ACTIVE.locked().take(); }
+        answer
     }
 
     fn pick(&self, window: u32) -> Result<Picked, String> {
@@ -141,19 +155,40 @@ impl<G: Gate> Platform for Looks<G> {
         if !still_offered || !self.door.matches_pick(hwnd, &picked.window) {
             return Err("Choose the window again".into());
         }
-        self.door.arm(thread, lease, picked, acts, seconds)
+        #[cfg(all(windows, feature = "windows-automation", not(test)))]
+        let input = Active {
+            ticket, lease: lease.to_owned(), window: picked.window.clone(), thread: thread.to_owned(),
+            generation: picked.generation.clone(), until: now.saturating_add(seconds.saturating_mul(1000)),
+            watch: super::hooks::Watch::start().ok_or("Windows could not monitor Escape")?,
+        };
+        self.door.arm(thread, lease, picked, acts, seconds)?;
+        #[cfg(all(windows, feature = "windows-automation", not(test)))]
+        {
+            *ACTIVE.locked() = Some(input);
+            if self.door.standing() == Standing::Revoked {
+                ACTIVE.locked().take();
+                return Err("Window control ended".into());
+            }
+        }
+        Ok(())
     }
 
     fn disarm(&self) {
+        #[cfg(all(windows, feature = "windows-automation", not(test)))]
+        ACTIVE.locked().take();
         self.door.disarm();
     }
 
     fn revoke(&self) {
+        #[cfg(all(windows, feature = "windows-automation", not(test)))]
+        ACTIVE.locked().take();
         self.door.revoke();
         self.tear_up();
     }
 
     fn allow_resume(&self) {
+        #[cfg(all(windows, feature = "windows-automation", not(test)))]
+        if let Some(active) = ACTIVE.locked().as_ref() { active.watch.resume(); }
         self.door.allow_resume();
     }
 
@@ -166,6 +201,10 @@ impl<G: Gate> Platform for Looks<G> {
     }
 
     fn standing(&self) -> Standing {
+        #[cfg(all(windows, feature = "windows-automation", not(test)))]
+        if let Some(signal) = ACTIVE.locked().as_ref().and_then(|active| active.watch.standing()) {
+            return signal;
+        }
         self.door.standing()
     }
 
@@ -196,4 +235,97 @@ pub(crate) fn shipped() -> Arc<dyn Platform> {
 #[cfg(all(windows, not(test)))]
 pub(crate) fn offered(most: usize) -> Offer {
     the_shipped().offer(&super::system::System, most)
+}
+
+#[cfg(all(windows, feature = "windows-automation", not(test)))]
+struct Active {
+    ticket: u32,
+    thread: String,
+    lease: String,
+    window: String,
+    generation: String,
+    until: u64,
+    watch: super::hooks::Watch,
+}
+
+#[cfg(all(windows, feature = "windows-automation", not(test)))]
+static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
+
+#[cfg(all(windows, feature = "windows-automation", not(test)))]
+pub(crate) fn interrupted() -> bool {
+    super::HALTS.waiting() || ACTIVE.locked().as_ref().is_some_and(|active| {
+        active.watch.standing().is_some() || super::door::program_ms() >= active.until
+    })
+}
+
+#[cfg(all(windows, feature = "windows-automation"))]
+pub(crate) fn visual_target(ticket: u32) -> Option<(windows::Win32::Foundation::HWND, u32, (i32, i32), u32, f64, bool)> {
+    #[cfg(test)]
+    { let _ = ticket; None }
+    #[cfg(not(test))]
+    {
+        use super::{automation, identity::Identity, ops, system::System};
+        let (lease, window) = ACTIVE.locked().as_ref().filter(|a| a.ticket == ticket)
+            .map(|a| (a.lease.clone(), a.window.clone()))?;
+        let identity = Identity::parse(&window).ok()?;
+        let valid = || {
+            if interrupted() || the_shipped().standing() != Standing::Running { return None }
+            let active = ACTIVE.locked();
+            let current = active.as_ref().filter(|a| a.lease == lease && a.ticket == ticket)?;
+            (current.window == window).then_some(())
+        };
+        valid()?;
+        let class = {
+            let adapter = super::ADAPTER.try_lock().ok()?;
+            let binding = adapter.bindings.get(&lease)?;
+            binding.usable().ok()?;
+            let super::revoke::Place::Window { identity: held, class } = &binding.place else { return None };
+            if *held != identity { return None }
+            class.clone()
+        };
+        let (_, geometry) = ops::vouched(&System, &identity, Some(&class), true).ok()?;
+        let password = automation::password_present(identity.hwnd)?;
+        if ops::vouched(&System, &identity, Some(&class), true).ok()?.1 != geometry { return None }
+        valid()?;
+        let hwnd = windows::Win32::Foundation::HWND(usize::try_from(identity.hwnd).ok()? as *mut _);
+        Some((hwnd, identity.pid, (geometry.window.x, geometry.window.y), geometry.monitor()?.id, geometry.scale(), password))
+    }
+}
+
+#[cfg(all(windows, feature = "windows-automation", not(test)))]
+fn picture(request: &Value) -> Option<Value> {
+    use super::{ADAPTER, revoke::Place, system};
+    if request["v"] != 1 || request["scope"] != "window" || request.get("selector").is_some() { return None }
+    let frame = request["frame"].as_str()?;
+    let lease = request["lease"].as_str()?;
+    let valid = || {
+        if interrupted() || the_shipped().standing() != Standing::Running { return None }
+        let guard = ACTIVE.locked();
+        let active = guard.as_ref()?;
+        if active.lease != lease || request["thread"] != active.thread || request["window"] != active.window
+            || request["generation"] != active.generation { return None }
+        Some(())
+    };
+    valid()?;
+    let (identity, class, previous) = {
+        let adapter = ADAPTER.locked();
+        let binding = adapter.bindings.get(lease)?;
+        binding.usable().ok()?;
+        let Place::Window { identity, class } = &binding.place else { return None };
+        let observed = binding.frame.as_ref()?;
+        if observed.token != frame || request["window"] != identity.token() { return None }
+        (identity.clone(), class.clone(), observed.clone())
+    };
+    let side = request["image"]["max_side"].as_u64()?.min(4096) as u32;
+    let bytes = request["image"]["max_bytes"].as_u64()?.min(4 * 1024 * 1024) as usize;
+    let (width, height, png) = system::capture_window_png(&identity, &class, &previous, side, bytes)?;
+    valid()?;
+    let adapter = ADAPTER.locked();
+    let binding = adapter.bindings.get(lease)?;
+    binding.usable().ok()?;
+    if binding.frame.as_ref()?.token != frame || interrupted() { return None }
+    Some(serde_json::json!({"ok":true,"reason":"looked","evidence":{
+        "state":"running","window":request["window"],"generation":request["generation"],"frame":frame,
+        "masked":true,"image":{"mime":"image/png","width":width,"height":height,"data":crate::mcp::base64(&png)}
+    }}))
 }

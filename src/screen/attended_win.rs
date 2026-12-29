@@ -62,7 +62,9 @@ mod identity;
 mod lookup;
 mod offer;
 mod ops;
-mod platform;
+pub(crate) mod platform;
+#[cfg(any(test, all(windows, feature = "windows-automation")))]
+mod hooks;
 mod presence;
 #[cfg(any(test, all(windows, feature = "windows-automation")))]
 mod receiver;

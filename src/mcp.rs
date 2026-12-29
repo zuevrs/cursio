@@ -28,6 +28,7 @@ pub mod hold;
 mod tool_names;
 pub mod secret;
 pub mod window;
+mod voice_speak;
 mod ending;
 
 /// The usage text with `{agents}` where the cards name the agents (`usage` says it whole).
@@ -188,9 +189,9 @@ pub(crate) fn screen_served(windows: bool) -> bool {
 /// What a scope or an option that asks for the window of a Thread alone (`Options::attended`) says where no window can be lent: a chat that was begun with it would be told of a tool that its list never has.
 pub(crate) const WINDOW_NOT_SERVED: &str = "window control is not offered on this system, so there is no window to serve";
 
-/// Whether the tool of a lent window is served on the system that `windows` says: the process that lends the window is the Mac's (`window::relayed_here`), and a PC does not offer window control yet.
+/// Whether the tool of a lent window is served on the system that `windows` says: the native window host must be available.
 pub(crate) fn window_served(windows: bool) -> bool {
-    !windows && cfg!(target_os = "macos")
+    if windows { cfg!(all(windows, feature = "windows-automation")) } else { cfg!(target_os = "macos") }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -4101,6 +4102,9 @@ impl Server {
                             list.push(secret::listed());
                         }
                     }
+                    if !self.attended && !self.read_only && voice_speak::is_active() {
+                        list.push(voice_speak::tool_schema());
+                    }
                     // The tool of a window is listed while one is lent to the Thread, asked of the window now; what a client is told is kept to tell it when that changes.
                     if self.window.is_some() {
                         let under = self.window.as_ref().map(|lent| lent.lent_under());
@@ -4110,7 +4114,7 @@ impl Server {
                         if lent {
                             list.push(window::listed());
                             if self.window.as_ref().is_some_and(|w| w.marks()) {
-                                list.push(crate::screen::attended_visual::mcp_route::marks_schema());
+                                list.push(crate::screen::attended_visual::mcp_route::visual_tool_schema());
                             }
                             self.note_the_list_for_the_window(under, receipt);
                         }
@@ -4176,6 +4180,13 @@ impl Server {
         if self.attended && name != window::NAME && !visual {
             return Err(format!("{name} is not one of this server's tools: {ATTENDED_ONLY}"));
         }
+        if name == voice_speak::TOOL_NAME && !self.read_only && voice_speak::is_active() {
+            let result = voice_speak::handle_call(params.get("arguments").unwrap_or(&Value::Null));
+            return Ok(Some(match result {
+                Ok(text) => said(&text, false),
+                Err(message) => said(&message, true),
+            }));
+        }
         if name == ask::NAME
             && let Some(asker) = &self.asker
             && asker.takes_questions()
@@ -4196,11 +4207,11 @@ impl Server {
             }
             let args = params.get("arguments").unwrap_or(&Value::Null);
             if visual {
-                if !lent.marks() { return Err("Window marks are off".into()); }
+                if !lent.marks() { return Err("Window visuals are off".into()); }
                 return Ok(Some(window::call(lent, &json!({"visual_request":args}), cancel, self.hold)));
             }
             if args.get("visual_request").is_some() || args.get("visual_available").is_some() {
-                return Err("Use the window marks tool".into());
+                return Err("Use screen_visual".into());
             }
             return Ok(Some(window::call(lent, args, cancel, self.hold)));
         }

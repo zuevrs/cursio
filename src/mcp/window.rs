@@ -25,7 +25,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-#[cfg(unix)]
 use crate::screen::attended_host::relay_system::{self, Spoke};
 
 mod held;
@@ -41,7 +40,6 @@ mod held_tests;
 pub(crate) const NAME: &str = tool::TOOL;
 
 /// How long a question about what is lent waits for the window's process: it answers from what it holds, so one that does not answer in a moment is not one that will.
-#[cfg(unix)]
 const ASK_WITHIN: Duration = Duration::from_secs(2);
 
 /// How often a call that waits looks whether it was taken back and whether the hold is over.
@@ -77,7 +75,6 @@ pub enum Under {
 
 impl Under {
     /// What the line that the window's process gave to the question says of the yes that the window is lent under (`tool::lent_under`).
-    #[cfg_attr(not(unix), allow(dead_code))]
     pub fn of_the_answer(answer: &str) -> Under {
         match tool::lent_under(answer) {
             Some(Some(name)) => Under::Named(name),
@@ -91,7 +88,14 @@ impl Under {
 pub trait Lent: Send + Sync + std::fmt::Debug {
     /// Whether a window is lent to this Thread now. It is asked of the window each time and never remembered, so that what the person took back is not offered again from a memory of it.
     fn is_lent(&self) -> bool;
-    fn marks(&self) -> bool { false }
+    /// Session wrappers forward calls and stop forwarding as soon as the
+    /// endpoint closes. Probe through that same boundary for a named grant.
+    fn marks(&self) -> bool {
+        let Under::Named(mark) = self.lent_under() else { return false };
+        if tool::listed_of(&json!({"v":1,"listed":mark})).is_none() { return false }
+        self.call(&json!({"visual_available":true}), &AtomicBool::new(false))
+            .is_ok_and(|answer| answer == true) && self.lent_under() == Under::Named(mark)
+    }
 
     /// Which grant is visible to a client watching the tool list. A new grant needs its own list even when the tool name stays the same.
     fn visible_grant(&self) -> Option<Under> {
@@ -267,13 +271,11 @@ pub(super) fn call(lent: &Arc<dyn Lent>, arguments: &Value, cancel: &Cancel, hol
 }
 
 /// The window's process on this computer, as a program of a pane reaches it: the private socket that `cursio screen attended` speaks to. Who is asking is what the system says of the connection.
-#[cfg(unix)]
 #[derive(Debug)]
 pub struct Relayed {
     socket: std::path::PathBuf,
 }
 
-#[cfg(unix)]
 impl Relayed {
     /// The window's process of this user, where it listens.
     pub fn here() -> Relayed {
@@ -287,7 +289,6 @@ impl Relayed {
     }
 }
 
-#[cfg(unix)]
 impl Lent for Relayed {
     fn is_lent(&self) -> bool {
         // Where nothing listens there is no window to lend, and a program is not made to knock at a door that is not there.
@@ -333,7 +334,8 @@ impl Lent for Relayed {
         if give_up.load(Ordering::SeqCst) {
             return Err(Lost::NotSent("the call was given up before it was said".to_string()));
         }
-        let answer = relay_system::speak_until(&self.socket, &line, relay_system::WAIT_FOR_THE_ANSWER, give_up).map_err(|spoke| match spoke {
+        let wait = if arguments.get("visual_available").is_some() { ASK_WITHIN } else { relay_system::WAIT_FOR_THE_ANSWER };
+        let answer = relay_system::speak_until(&self.socket, &line, wait, give_up).map_err(|spoke| match spoke {
             Spoke::NotSent(error) => Lost::NotSent(crate::io_words::why(&error)),
             Spoke::Unanswered(error) => Lost::Unanswered(crate::io_words::why(&error)),
         })?;
@@ -341,15 +343,8 @@ impl Lent for Relayed {
     }
 }
 
-/// The window's relay, where this computer has one: a Unix's socket, as `cursio screen attended` reaches it. A Windows has no such relay, so nothing is lent there and the tool is listed to nobody.
-#[cfg(unix)]
 fn relay() -> Option<Arc<dyn Lent>> {
     Some(Arc::new(Relayed::here()))
-}
-
-#[cfg(not(unix))]
-fn relay() -> Option<Arc<dyn Lent>> {
-    None
 }
 
 /// The window for the door that is opened for the Thread of `agent`: where this computer has a window to lend to that agent (`attended_agent::capabilities::offered_here`), and none for every
@@ -359,7 +354,7 @@ pub fn relayed_for(agent: crate::vendors::VendorId) -> Option<Arc<dyn Lent>> {
 }
 
 /// The window for a program that an agent started (`cursio mcp`). It does not know which agent started it, nor whether it is in a Thread's pane at all: the window's process says that, from the
-/// connection, and where it says no the tool is not listed. Only the Mac has a window to lend.
+/// connection, and where it says no the tool is not listed.
 pub fn relayed_here() -> Option<Arc<dyn Lent>> {
-    cfg!(target_os = "macos").then(relay).flatten()
+    super::window_served(cfg!(windows)).then(relay).flatten()
 }

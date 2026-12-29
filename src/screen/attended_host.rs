@@ -18,7 +18,6 @@ pub mod bridge;
 mod mac;
 pub mod policy;
 pub mod relay;
-#[cfg(unix)]
 pub mod relay_system;
 pub mod risk;
 pub mod station;

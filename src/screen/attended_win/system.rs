@@ -1,7 +1,7 @@
 //! Physical desktop queries and dispatch through the window's UI Automation provider.
 
 use super::backend::{Backend, Hwnd, Monitor, Process, ProcessFacts, Rect, WindowFacts};
-#[cfg(feature = "windows-automation")]
+#[cfg(all(windows, feature = "windows-automation"))]
 use super::backend::{Snapshot, TreeError};
 use crate::os_query::program_of;
 use crate::os_token::compared_program;
@@ -212,7 +212,7 @@ impl Backend for System {
         found.into_iter().map(Hwnd::try_from).collect::<Result<Vec<_>, _>>().unwrap_or_default()
     }
 
-    #[cfg(feature = "windows-automation")]
+    #[cfg(all(windows, feature = "windows-automation"))]
     fn owned_tree(&mut self, hwnd: Hwnd, pid: u32, thread: u32, depth: usize, count: usize) -> Result<Snapshot, TreeError> {
         if self.window(hwnd).is_none_or(|facts| facts.thread != thread) {
             return Err(TreeError::Gone);
@@ -220,7 +220,7 @@ impl Backend for System {
         super::automation::read(hwnd, pid, depth, count)
     }
 
-    #[cfg(feature = "windows-automation")]
+    #[cfg(all(windows, feature = "windows-automation"))]
     fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &super::backend::Do, until: u64, current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), super::backend::DoError> {
         super::automation::dispatch(hwnd, target, what, until, |snapshot| current(self, snapshot))
     }
@@ -336,4 +336,111 @@ fn process_facts(pid: u32) -> Process {
     let Some(image) = program.file.file_name().map(|name| name.to_string_lossy().into_owned()) else { return Process::Denied };
     let same_session = matches!((session_of(pid), session_of(std::process::id())), (Some(theirs), Some(own)) if theirs == own);
     Process::Alive(ProcessFacts { pid, started: program.began, image, elevated: compared.stronger, protected: false, same_user: compared.same_user, same_session })
+}
+
+/// Capture only the still-visible pixels of the last approved outline. No
+/// desktop bitmap or temporary file is handed to the caller.
+#[cfg(all(windows, feature = "windows-automation"))]
+pub(super) fn capture_window_png(
+    identity: &super::identity::Identity, class: &str, frame: &super::lookup::Frame, side: u32, limit: usize,
+) -> Option<(u32, u32, Vec<u8>)> {
+    use crate::screen::tree::{MOST_TREE_DEPTH, MOST_TREE_ELEMENTS};
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::UI::HiDpi::*;
+
+    struct Restore(DPI_AWARENESS_CONTEXT);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            // SAFETY: restore the calling thread's original valid context.
+            unsafe { SetThreadDpiAwarenessContext(self.0); }
+        }
+    }
+
+    #[derive(Default)]
+    struct Capture {
+        source: HDC,
+        destination: HDC,
+        bitmap: HBITMAP,
+        previous: HGDIOBJ,
+    }
+    impl Drop for Capture {
+        fn drop(&mut self) {
+            // SAFETY: release only acquired resources, deselecting the bitmap first.
+            unsafe {
+                if !self.previous.is_invalid() { SelectObject(self.destination, self.previous); }
+                if !self.destination.is_invalid() { let _ = DeleteDC(self.destination); }
+                if !self.bitmap.is_invalid() { let _ = DeleteObject(HGDIOBJ(self.bitmap.0)); }
+                if !self.source.is_invalid() { ReleaseDC(None, self.source); }
+            }
+        }
+    }
+
+    let rect = frame.geometry.window;
+    let length = usize::try_from(rect.area()).ok()?.checked_mul(4)?;
+    if rect.w <= 0 || rect.h <= 0 || length > 128 * 1024 * 1024 || side == 0 || limit < 128 { return None }
+    let parts = frame.geometry.visible(rect)?.parts;
+    if parts.iter().map(Rect::area).sum::<i64>() != rect.area() { return None }
+    let verify = || {
+        if super::platform::interrupted() || super::automation::password_present(identity.hwnd)? { return None }
+        let tree = System.owned_tree(identity.hwnd, identity.pid, identity.thread, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS).ok()?;
+        let (live, geometry) = super::ops::vouched(&System, identity, Some(class), true).ok()?;
+        if live.window.capture_blocked || geometry != frame.geometry || live.window.title != frame.title
+            || super::lookup::list(&live, &geometry, &tree, identity).1 != frame.listed { return None }
+        super::presence::uncovered(&System, identity, &parts).ok()?;
+        (!super::platform::interrupted()).then_some(())
+    };
+
+    // SAFETY: the top-down 32-bit DIB has exactly four bytes per pixel.
+    // The pointer is read only after the blit completes and before cleanup.
+    let pixels = unsafe {
+        let prior = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if prior.0.is_null() { return None }
+        let _restore = Restore(prior);
+        let mut capture = Capture { source: GetDC(None), ..Default::default() };
+        if capture.source.is_invalid() { return None }
+        capture.destination = CreateCompatibleDC(Some(capture.source));
+        if capture.destination.is_invalid() { return None }
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = rect.w;
+        info.bmiHeader.biHeight = -rect.h;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB.0;
+        let mut bits = std::ptr::null_mut();
+        capture.bitmap = CreateDIBSection(Some(capture.source), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        if bits.is_null() { return None }
+        capture.previous = SelectObject(capture.destination, HGDIOBJ(capture.bitmap.0));
+        if capture.previous.is_invalid() { return None }
+        verify()?;
+        BitBlt(capture.destination, 0, 0, rect.w, rect.h, Some(capture.source), rect.x, rect.y, SRCCOPY | CAPTUREBLT).ok()?;
+        if !GdiFlush().as_bool() { return None }
+        verify()?;
+        std::slice::from_raw_parts(bits.cast::<u8>(), length).to_vec()
+    };
+
+    // The existing RGB encoder also works in a standalone automation build.
+    // Budget for scanline filters, stored deflate blocks and PNG headers.
+    let (w, h) = (rect.w as usize, rect.h as usize);
+    let scale = (side as f64 / w.max(h) as f64).min(1.0)
+        .min(((limit - 100) as f64 / (3 * w * h) as f64).sqrt());
+    let mut width = ((w as f64 * scale) as usize).max(1);
+    let mut height = ((h as f64 * scale) as usize).max(1);
+    loop {
+        let bytes = (3 * width + 1) * height;
+        if bytes + 5 * bytes.div_ceil(65535) + 64 <= limit { break }
+        if width == 1 && height == 1 { return None }
+        width = (width * 99 / 100).max(1);
+        height = (height * 99 / 100).max(1);
+    }
+    let mut rgb = Vec::with_capacity(width * height * 3);
+    for y in 0..height {
+        if super::platform::interrupted() { return None }
+        for x in 0..width {
+            let at = ((y * h / height) * w + x * w / width) * 4;
+            rgb.extend_from_slice(&[pixels[at + 2], pixels[at + 1], pixels[at]]);
+        }
+    }
+    let png = crate::term_images::encode_uncompressed_png(width as u32, height as u32, 2, &rgb)?;
+    (png.len() <= limit).then_some((width as u32, height as u32, png))
 }

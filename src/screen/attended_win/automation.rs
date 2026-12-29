@@ -122,7 +122,7 @@ impl Walk {
     #[allow(non_upper_case_globals)]
     fn visit(&mut self, node: &IUIAutomationElement, depth: usize, root: bool) -> Result<Option<Element>, TreeError> {
         self.left = self.left.checked_sub(1).ok_or(TreeError::Denied)?;
-        if super::HALTS.waiting() || System.now() >= self.until {
+        if super::platform::interrupted() || System.now() >= self.until {
             return Err(TreeError::Denied);
         }
         let Some(native) = self.owned_handle(node, root) else {
@@ -318,14 +318,14 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
                     && runtime(&node).as_ref() == Some(&target.runtime_id)
                     && node.CurrentHasKeyboardFocus().is_ok_and(|value| value.as_bool() == target.focused)
                     && node.CurrentIsPassword().is_ok_and(|v| !v.as_bool())
-                    && current(&snapshot)
+                    && current(&snapshot) && !super::platform::interrupted()
             }
         })
     }, || {
         // Keep the original apartment and the addressed proxy alive. Poll only
         // observations, never resolve the selector again to send another call.
         let deadline = until.min(System.now().saturating_add(400));
-        let active = || !super::HALTS.waiting() && System.now() < deadline
+        let active = || !super::platform::interrupted() && System.now() < deadline
             && System.input_desktop_is_default() && System.foreground() == Some(hwnd);
         super::outcome::settled(&snapshot, target, what, active, || {
             self::walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, deadline, None)
@@ -422,7 +422,8 @@ fn keyboard(hwnd: Hwnd, key: &str, check: impl FnOnce() -> bool) -> Result<(), D
         _ => return Err(DoError::Denied),
     };
     let event = |w_vk, flags| INPUT {
-        r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: w_vk, dwFlags: flags, ..Default::default() } },
+        r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: w_vk, dwFlags: flags,
+            dwExtraInfo: crate::screen::attended_visual::win_driver::OWN_INPUT_EXTRA_INFO, ..Default::default() } },
     };
     let mut batch = Vec::new();
     if control { batch.push(event(VK_CONTROL, KEYBD_EVENT_FLAGS(0))); }
@@ -430,7 +431,7 @@ fn keyboard(hwnd: Hwnd, key: &str, check: impl FnOnce() -> bool) -> Result<(), D
     batch.push(event(code, flags));
     batch.push(event(code, flags | KEYEVENTF_KEYUP));
     if control { batch.push(event(VK_CONTROL, KEYEVENTF_KEYUP)); }
-    if !check() || super::HALTS.waiting() || !System.input_desktop_is_default() { return Err(DoError::Changed) }
+    if !check() || super::platform::interrupted() || !System.input_desktop_is_default() { return Err(DoError::Changed) }
     // SAFETY: the batch contains one balanced chord and no mouse input.
     unsafe {
         if [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].iter().any(|vk| GetAsyncKeyState(vk.0.into()) < 0)
@@ -443,4 +444,24 @@ fn keyboard(hwnd: Hwnd, key: &str, check: impl FnOnce() -> bool) -> Result<(), D
         }
     }
     Ok(())
+}
+
+/// A screenshot can include controls omitted from the outline. Ask the raw
+/// subtree only for its protection flags and refuse incomplete observations.
+pub(super) fn password_present(hwnd: Hwnd) -> Option<bool> {
+    let _apartment = apartment().ok()?;
+    let owner = HWND(usize::try_from(hwnd).ok()? as *mut _);
+    // SAFETY: all proxies are local to this apartment and dropped before it.
+    unsafe {
+        let client: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let root = client.ElementFromHandle(owner).ok()?;
+        let controls = root.FindAll(TreeScope_Subtree, &client.CreateTrueCondition().ok()?).ok()?;
+        let count = controls.Length().ok()?;
+        if count <= 0 || count as usize > MOST_TREE_ELEMENTS { return None }
+        for index in 0..count {
+            if super::platform::interrupted() { return None }
+            if controls.GetElement(index).ok()?.CurrentIsPassword().ok()?.as_bool() { return Some(true) }
+        }
+        Some(false)
+    }
 }
