@@ -133,7 +133,7 @@ fn cut(name: String) -> String {
 
 /// What the person said, and the files that went along with it. A prompt that another agent sent has its mark in front of its words (`control::tagged`), which the row leaves off, so it is not read out.
 fn you_said(text: &str, files: &[String]) -> String {
-    let words = squeeze(crate::control::untagged(text).map_or(text, |sender| sender.words));
+    let words = squeeze(crate::control::untagged(text).map_or(crate::assistant_rooms::transcript::visible(text), |sender| sender.words));
     let said = if words.is_empty() { tr!("Your message").to_string() } else { tr_f!("You: {words}", words = words) };
     if files.is_empty() {
         return said;

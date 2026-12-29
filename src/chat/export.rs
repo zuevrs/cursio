@@ -81,7 +81,7 @@ fn document(who: &str, ending: &str, items: &[Item]) -> String {
                 // A prompt that another agent sent has its mark in front of its words: the document names the sender, as the head over the row does, and gives the words alone.
                 let sender = crate::control::untagged(text);
                 speak(&mut blocks, sender.as_ref().map_or(Voice::You, |sender| Voice::Sender(sender.called())));
-                let words = sender.as_ref().map_or(text.as_str(), |sender| sender.words);
+                let words = sender.as_ref().map_or(crate::assistant_rooms::transcript::visible(text), |sender| sender.words);
                 if !words.trim().is_empty() {
                     blocks.push(Block::Text(closed(words.trim_end())));
                 }

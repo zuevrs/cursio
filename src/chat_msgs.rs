@@ -160,7 +160,7 @@ pub fn actions(item: &Item, in_flight: bool, now: Now) -> Vec<Action> {
 /// words (`control::tagged`), which the window does not show (the head says who sent it), so it is left off here as well.
 pub fn plain(item: &Item) -> Option<String> {
     match item {
-        Item::User { text, .. } if !text.trim().is_empty() => Some(crate::control::untagged(text).map_or(text.as_str(), |sender| sender.words).to_string()),
+        Item::User { text, .. } if !text.trim().is_empty() => Some(crate::control::untagged(text).map_or(crate::assistant_rooms::transcript::visible(text), |sender| sender.words).to_string()),
         Item::Said(text) if !text.trim().is_empty() => Some(plain_of(text)),
         _ => None,
     }

@@ -96,7 +96,7 @@ pub(super) fn finished_line(ix: usize, (action, details): (String, String), them
 /// What the card says of a message: its words, or how many files went with them where it has no words. A prompt that another agent sent has its mark in front of its words (`control::tagged`),
 /// which the row of the Thread leaves off (the head over it says who sent it), so the card leaves it off as well.
 pub(super) fn prompt_words(text: &str, files: usize) -> String {
-    let words = crate::control::untagged(text).map_or(text, |sender| sender.words).trim();
+    let words = crate::control::untagged(text).map_or(crate::assistant_rooms::transcript::visible(text), |sender| sender.words).trim();
     match (words.is_empty(), files) {
         (false, _) => words.to_string(),
         (true, 0) => String::new(),

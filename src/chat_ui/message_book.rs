@@ -143,7 +143,7 @@ pub(super) fn offer(log: &chat::ChatLog, ix: usize, plain: bool) -> Option<Offer
     match log.items.get(ix)? {
         Item::Said(text) if plain && !(log.working.is_some() && ix + 1 == log.items.len()) => offer_of(Role::Agent, session, ix, text, &[]),
         Item::User { text, files, queued: false } => {
-            let words = crate::control::untagged(text).map_or(text.as_str(), |sender| sender.words);
+            let words = crate::control::untagged(text).map_or(crate::assistant_rooms::transcript::visible(text), |sender| sender.words);
             offer_of(Role::User, session, ix, words, files)
         }
         _ => None,
