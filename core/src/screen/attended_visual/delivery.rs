@@ -76,6 +76,17 @@ pub trait SurfaceDriver {
     fn double_click(&mut self, at: Point) -> Outcome;
     fn drag(&mut self, from: Point, to: Point) -> Outcome;
     fn scroll(&mut self, at: Point, delta_y: i32) -> Outcome;
+    fn hover(&mut self, _: Point) -> Outcome { Err(SurfaceError::DriverUnavailable) }
+}
+
+/// Each sample is a move only. The backend checks the lease and window immediately before posting it.
+pub(super) fn glide<T>(points: impl IntoIterator<Item = T>, mut move_to: impl FnMut(T) -> Outcome) -> Outcome {
+    for point in points {
+        if remaining_ms() == 0 { return Err(SurfaceError::DeadlineExceeded); }
+        move_to(point)?;
+        std::thread::sleep(std::time::Duration::from_millis(8.min(remaining_ms())));
+    }
+    Ok(())
 }
 
 pub struct NoopDriver;
@@ -108,16 +119,27 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
     /// The token covers the ordered, normalized steps and their time budget together.
     pub fn execute_batch(&mut self, review: &mut VisualReview, token: Token, anchor: &SurfaceAnchor,
                          batch: ActionBatch, capture: Option<&mut Capture<'_>>) -> BatchResult {
-        let _budget = Deadline::enter(review.deadline_ms().min(now_ms().saturating_add(batch.deadline_ms)));
+        self.execute_observed(review, token, anchor, VisualAction::Batch(batch), capture)
+    }
+
+    pub(in crate::screen) fn execute_observed(&mut self, review: &mut VisualReview, token: Token, anchor: &SurfaceAnchor,
+                                             approved: VisualAction, capture: Option<&mut Capture<'_>>) -> BatchResult {
+        let budget = match &approved {
+            VisualAction::Batch(batch) => batch.deadline_ms,
+            _ => STEP_MS,
+        };
+        let _budget = Deadline::enter(review.deadline_ms().min(now_ms().saturating_add(budget)));
         let mut completed_steps = 0;
         let mut successor = None;
         let mut screen_delta = None;
         let outcome = (|| {
-            let approved = VisualAction::Batch(batch);
             review.consume_approved(token, anchor, &approved, now_ms())?;
-            let VisualAction::Batch(batch) = approved else { unreachable!() };
+            let steps = match approved {
+                VisualAction::Batch(batch) => batch.actions,
+                action => vec![action],
+            };
             let before = crate::screen::attended_agent::mcp::baseline(&anchor.frame_sha256);
-            for action in batch.actions {
+            for action in steps {
                 self.step(review, anchor, action)?;
                 completed_steps += 1;
                 check_time(review)?;
@@ -173,6 +195,7 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
             }
             VisualAction::TypeText { text } => self.driver.type_text(&text),
             VisualAction::Key { key, modifiers } => self.driver.press_key(&key, &modifiers),
+            VisualAction::Hover { .. } => self.driver.hover(at),
             VisualAction::Click { .. } => self.driver.click(at),
             VisualAction::DoubleClick { .. } => self.driver.double_click(at),
             VisualAction::Drag { .. } => self.driver.drag(at, end.ok_or(SurfaceError::InvalidPoint)?),
@@ -260,6 +283,20 @@ mod batch_tests {
         let mut review = VisualReview::prepare(anchor(), VisualAction::Batch(batch.clone()), &batch.summary()).unwrap();
         review.approve(review.token(), now_ms()).unwrap();
         review
+    }
+
+    #[test]
+    fn interrupted_hover_never_posts_the_remaining_moves() {
+        for error in [TakeoverDetected, BoundsMoved] {
+            let mut moves = Vec::new();
+            let result = glide([1, 2, 3], |point| {
+                if point == 2 { return Err(error); }
+                moves.push(point);
+                Ok(())
+            });
+            assert_eq!(result, Err(error));
+            assert_eq!(moves, [1]);
+        }
     }
 
     #[test]

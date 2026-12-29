@@ -33,7 +33,7 @@ pub use native::{display, MacSurfaceDriver, SurfaceFacts, sample_live_surface};
 mod native {
     use super::{eased_steps, permission};
     use crate::screen::{self, Program, attended_mac};
-    use crate::screen::attended_visual::{delivery::{Held, SurfaceDriver}, plan::*};
+    use crate::screen::attended_visual::{delivery::{Held, SurfaceDriver, glide}, plan::*};
     use core_graphics::display::CGDisplay;
     use core_graphics::event::{CGEvent, CGEventFlags as Flags, CGEventTapLocation, CGEventType, CGMouseButton, EventField, ScrollEventUnit};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
@@ -119,6 +119,7 @@ mod native {
         anchor: &'a SurfaceAnchor,
         owner: Program,
         facts: &'a dyn Fn() -> Result<SurfaceFacts, SurfaceError>,
+        interrupted: &'a dyn Fn() -> bool,
     }
 
     fn mouse(source: &CGEventSource, kind: CGEventType, at: Point, count: i64) -> Result<CGEvent, SurfaceError> {
@@ -126,6 +127,18 @@ mod native {
             .map_err(|()| SurfaceError::DriverUnavailable)?;
         event.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, count);
         Ok(event)
+    }
+
+    fn motion(source: &CGEventSource, at: Point) -> Result<CGEvent, SurfaceError> {
+        mouse(source, CGEventType::MouseMoved, at, 0)
+    }
+
+    #[test]
+    fn hover_event_has_no_button_transition_or_click_count() {
+        let source = CGEventSource::new(CGEventSourceStateID::Private).unwrap();
+        let event = motion(&source, (20., 30.)).unwrap();
+        assert!(matches!(event.get_type(), CGEventType::MouseMoved));
+        assert_eq!(event.get_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE), 0);
     }
 
     /// Only a balancing up may pass a takeover. The OS can still refuse a posted release.
@@ -182,7 +195,12 @@ mod native {
 
     impl<'a> MacSurfaceDriver<'a> {
         pub fn new(anchor: &'a SurfaceAnchor, owner: Program, facts: &'a dyn Fn() -> Result<SurfaceFacts, SurfaceError>) -> Self {
-            Self { anchor, owner, facts }
+            Self { anchor, owner, facts, interrupted: &|| false }
+        }
+
+        pub(in crate::screen) fn with_interruption(mut self, interrupted: &'a dyn Fn() -> bool) -> Self {
+            self.interrupted = interrupted;
+            self
         }
 
         fn keyboard_focus(&self) -> Outcome {
@@ -194,10 +212,22 @@ mod native {
         }
 
         fn hit(&self, point: Point) -> Outcome {
+            self.check_hit(point, false)
+        }
+
+        fn check_hit(&self, point: Point, hover: bool) -> Outcome {
             let windows = screen::windows_on_screen().map_err(|_| SurfaceError::DriverUnavailable)?;
             let w = screen::at(&windows, point.0, point.1).ok_or(SurfaceError::NotForeground)?;
             if w.is_cursios() { return Err(SurfaceError::CursioOwnWindow); }
             if w.id != self.anchor.window_id || w.pid != self.owner.pid { return Err(SurfaceError::NotForeground); }
+            if hover {
+                let b = self.anchor.bounds;
+                if (w.x, w.y, w.width, w.height) != (b.x, b.y, b.width, b.height) { return Err(SurfaceError::BoundsMoved); }
+                if windows.iter().find(|row| row.is_app_window()).is_none_or(|front| front.id != w.id) {
+                    return Err(SurfaceError::NotForeground);
+                }
+                if (self.interrupted)() { return Err(SurfaceError::TakeoverDetected); }
+            }
             Ok(())
         }
 
@@ -207,7 +237,7 @@ mod native {
             let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|()| SurfaceError::DriverUnavailable)?;
             let here = CGEvent::new(source.clone()).map_err(|()| SurfaceError::DriverUnavailable)?.location();
             for point in path((here.x, here.y), at)? {
-                post(&mouse(&source, CGEventType::MouseMoved, point, 0)?, false)?;
+                post(&motion(&source, point)?, false)?;
                 thread::sleep(Duration::from_millis(8));
             }
             let live = self.observe()?;
@@ -280,6 +310,20 @@ mod native {
             self.keyboard_focus()?;
             key_down(&source, &mut held, key, flags, flags, &[])?;
             held.finish()
+        }
+
+        fn hover(&mut self, at: Point) -> Outcome {
+            check(false)?;
+            self.check_hit(at, true)?;
+            let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| SurfaceError::DriverUnavailable)?;
+            let here = CGEvent::new(source.clone()).map_err(|_| SurfaceError::DriverUnavailable)?.location();
+            // The pointer may start on the approval strip. Only post moves inside the leased window.
+            let b = self.anchor.bounds;
+            let start = (here.x.clamp(b.x, (b.right() - 1.0).max(b.x)), here.y.clamp(b.y, (b.bottom() - 1.0).max(b.y)));
+            glide(path(start, at)?, |point| {
+                self.check_hit(point, true)?;
+                post(&motion(&source, point)?, false)
+            })
         }
 
         fn click(&mut self, at: Point) -> Outcome {

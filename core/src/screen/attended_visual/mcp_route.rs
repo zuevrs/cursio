@@ -41,7 +41,7 @@ pub fn visual_tool_schema() -> Value {
     keys.extend(('a'..='z').chain('0'..='9').map(|c| c.to_string()));
     let action = json!({"oneOf":[
         {"type":"object","additionalProperties":false,"required":["kind","at"],
-         "properties":{"kind":{"enum":["click","double_click"]},"at":point}},
+         "properties":{"kind":{"enum":["click","double_click","hover"]},"at":point}},
         segment("drag"),
         {"type":"object","additionalProperties":false,"required":["kind","ms"],
          "properties":{"kind":{"const":"wait"},"ms":{"type":"integer","minimum":0,"maximum":4294967295u64,
@@ -65,7 +65,7 @@ pub fn visual_tool_schema() -> Value {
     ]});
     json!({
         "name":TOOL,
-        "description":"Inspect status, zoom a retained frame in original pixels, annotate or propose one action or up to 20 visual steps for human approval. Never mix accessibility references with visual steps. Use normalized window points for pointer actions. Keyboard actions use the current focus.",
+        "description":"Inspect status, zoom a retained frame in original pixels, annotate or propose one action or up to 20 visual steps for human approval. Never mix accessibility references with visual steps. Use normalized window points for pointer actions. Propose hover alone to reveal controls without clicking, then inspect the returned picture. Keyboard actions use the current focus.",
         "inputSchema":{"type":"object","additionalProperties":false,
             "properties":{"op":{"enum":["status","propose","annotate","zoom"]},"frame_sha256":frame,
                           "x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},
@@ -229,25 +229,19 @@ mod tests {
 
     fn call(session: &mut VisualSession, args: Value) -> Value { route_visual_call(session, &args, now_ms()) }
 
-    #[cfg(feature = "gui")]
     #[test]
     fn zoom_preserves_the_original_and_maps_rounded_height() {
+        // Only this uniform test picture needs a codec. Its crop is uniform at every resolution.
+        fn blank(w: u32, h: u32) -> Option<Vec<u8>> {
+            crate::term_images::encode_uncompressed_png(w, h, 6, &vec![0; (w * h * 4) as usize])
+        }
         let mut session = ready();
         super::super::install_codec(|bytes| {
-            let rgba = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?.into_rgba8();
-            Some((rgba.width(), rgba.height(), rgba.into_raw()))
-        }, |w, h, rgba, x, y, width, height, out, rows| {
-            let img = image::RgbaImage::from_raw(w, h, rgba)?;
-            let crop = image::imageops::crop_imm(&img, x, y, width, height).to_image();
-            let resized = image::imageops::resize(&crop, out, rows, image::imageops::FilterType::Lanczos3);
-            let mut buf = std::io::Cursor::new(Vec::new());
-            resized.write_to(&mut buf, image::ImageFormat::Png).ok()?;
-            Some(buf.into_inner())
-        });
-        let mut bytes = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::new_rgba8(8, 6).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
-        let digest = crate::sha256::hex(bytes.get_ref());
-        session.retain_frame(SurfaceAnchor { frame_sha256: digest.clone(), ..anchor() }, bytes.into_inner().into()).unwrap();
+            (bytes == blank(8, 6)?).then(|| (8, 6, vec![0; 8 * 6 * 4]))
+        }, |_, _, _, _, _, _, _, out, rows| blank(out, rows));
+        let bytes = blank(8, 6).unwrap();
+        let digest = crate::sha256::hex(&bytes);
+        session.retain_frame(SurfaceAnchor { frame_sha256: digest.clone(), ..anchor() }, bytes.into()).unwrap();
         let mut args = json!({"op":"zoom","frame_sha256":digest,"x":2,"y":1,"width":3,"height":2,"output_width":5});
         let reply = call(&mut session, args.clone());
         assert_eq!(reply["coordinate_mapping"]["original_pixels_per_crop_pixel_y"], 2.0 / 3.0);
@@ -311,6 +305,29 @@ mod tests {
         assert_eq!(status["pending"], true);
         session.approve_pending(token, now_ms()).unwrap();
         assert_eq!(call(&mut session, json!({"op":"status"}))["approved"], true);
+    }
+
+    #[test]
+    fn hover_requires_a_fresh_point_and_cannot_smuggle_a_press() {
+        let mut session = ready();
+        let mut request = json!({"op":"propose","frame_sha256":"cd".repeat(32),"summary":"untrusted",
+            "action":{"kind":"hover","at":{"u":0.25,"v":0.75}}});
+        assert_eq!(call(&mut session, request.clone())["error"], "fresh_frame_required");
+        request["frame_sha256"] = json!(anchor().frame_sha256);
+        for (path, value) in [("/action/at/u", json!(-0.1)), ("/action/at/v", json!(1.1)),
+                              ("/action/at", json!({"x":3,"y":2}))] {
+            let mut bad = request.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            assert_eq!(call(&mut session, bad)["ok"], false);
+        }
+        let mut press = request.clone();
+        press["action"]["button"] = json!("left");
+        assert_eq!(call(&mut session, press)["ok"], false);
+        assert_eq!(call(&mut session, request)["pending"], true);
+        let review = session.review(now_ms()).unwrap();
+        assert_eq!(review.action(), VisualAction::Hover { at: NormPoint { u: 0.25, v: 0.75 } });
+        assert_eq!((review.target_point(), review.end_point()), ((-250.0, 95.0), None));
+        assert!(!review.summary().contains("untrusted"));
     }
 
     #[test]

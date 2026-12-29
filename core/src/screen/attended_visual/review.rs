@@ -44,6 +44,7 @@ impl VisualReview {
         };
         let (summary, crop) = match &action {
             VisualAction::TypeText { text } => (format!("{} · {}", tr!("Characters"), text.chars().count()), bounds),
+            VisualAction::Hover { at } => (format!("{:.1}% × {:.1}%", at.u * 100.0, at.v * 100.0), crop),
             VisualAction::Key { key, modifiers } => {
                 let chord = modifiers.iter().chain(std::iter::once(key)).cloned().collect::<Vec<_>>().join("+");
                 (chord, bounds)

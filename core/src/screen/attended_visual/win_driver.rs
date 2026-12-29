@@ -1,5 +1,5 @@
 //! Pointer and keyboard delivery for an approved surface. The host resolves the ticket to a native window.
-use super::plan::{Point, SurfaceAnchor, SurfaceError};
+use super::plan::{Point, SurfaceAnchor, SurfaceError, SurfaceRect};
 
 pub const OWN_INPUT_EXTRA_INFO: usize = 0x4355_5253_494F_u64 as usize;
 
@@ -12,6 +12,11 @@ pub struct VirtualDesktop {
 }
 
 type Pixel = (i32, i32);
+
+/// The Windows host reports physical bounds. Keep its virtual desktop origin and convert local offsets once.
+pub(in crate::screen) fn window_points(rect: SurfaceRect, scale: f64) -> SurfaceRect {
+    SurfaceRect { width: rect.width / scale, height: rect.height / scale, ..rect }
+}
 
 pub fn to_absolute_input(desktop: VirtualDesktop, px_x: i32, px_y: i32) -> Result<Pixel, SurfaceError> {
     fn axis(pixel: i32, origin: i32, length: i32) -> Result<i32, SurfaceError> {
@@ -57,7 +62,7 @@ pub use native::WinSurfaceDriver;
 #[cfg(all(windows, feature = "windows-automation"))]
 mod native {
     use super::*;
-    use super::super::{delivery::{Held, SurfaceDriver}, plan::{LiveSurface, check_key, check_text}};
+    use super::super::{delivery::{Held, SurfaceDriver, glide}, plan::{LiveSurface, check_key, check_text}};
     use std::{ffi::c_void, mem::{size_of, size_of_val}, time::Duration};
     use windows::Win32::{
         Foundation::{HWND, POINT, RECT},
@@ -98,6 +103,20 @@ mod native {
     fn mouse(flags: MOUSE_EVENT_FLAGS, (dx, dy): Pixel, data: u32) -> INPUT {
         let mouse = MOUSEINPUT { dx, dy, mouseData: data, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT_EXTRA_INFO };
         INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: mouse } }
+    }
+
+    fn motion(absolute: Pixel) -> INPUT {
+        mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, absolute, 0)
+    }
+
+    #[test]
+    fn hover_event_contains_only_absolute_motion_on_the_virtual_desktop() {
+        let event = motion((123, 456));
+        assert_eq!(event.r#type, INPUT_MOUSE);
+        // SAFETY: the discriminator above identifies a mouse event.
+        let input = unsafe { event.Anonymous.mi };
+        assert_eq!(input.dwFlags, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK);
+        assert_eq!(input.dwExtraInfo, OWN_INPUT_EXTRA_INFO);
     }
 
     fn submit(events: &[INPUT]) -> usize {
@@ -271,7 +290,7 @@ mod native {
         fn move_to(&self, at: Pixel, dragging: bool) -> Result<(), SurfaceError> {
             let absolute = to_absolute_input(self.layout, at.0, at.1)?;
             self.check(at, dragging, false)?;
-            send(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, absolute, 0)
+            single(&motion(absolute))
         }
 
         fn tap(&self, at: Pixel) -> Result<(), SurfaceError> {
@@ -304,6 +323,22 @@ mod native {
             let events = chord(key, modifiers)?;
             self.keyboard_ready()?;
             batch(&events, submit, single)
+        }
+
+        fn hover(&mut self, at: Point) -> Result<(), SurfaceError> {
+            let at = self.pixel(at)?;
+            self.check(at, false, false)?;
+            let mut here = POINT::default();
+            // SAFETY: the output is a writable POINT in physical virtual-desktop pixels.
+            unsafe { GetPhysicalCursorPos(&mut here).map_err(|_| SurfaceError::DriverUnavailable)?; }
+            let anchor = self.anchor.as_ref().ok_or(SurfaceError::WindowGone)?;
+            let inside = |pixel: i32, origin: i32, extent: f64| {
+                let last = (extent * anchor.scale_factor).round().max(1.0) as i32 - 1;
+                pixel.clamp(origin, origin.saturating_add(last))
+            };
+            let start = (inside(here.x, self.origin.0, anchor.bounds.width), inside(here.y, self.origin.1, anchor.bounds.height));
+            glide(drag_points(start, at, 12).skip(1), |point| self.move_to(point, false))?;
+            self.check(at, false, true)
         }
 
         fn click(&mut self, at: Point) -> Result<(), SurfaceError> {
@@ -393,7 +428,6 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::plan::SurfaceRect;
 
     const SCREEN: VirtualDesktop = VirtualDesktop { origin_x: 0, origin_y: 0, width: 1920, height: 1080 };
 
@@ -420,6 +454,16 @@ mod tests {
             assert_eq!(dx * d.width / 65536 + d.origin_x, x);
             assert_eq!(dy * d.height / 65536 + d.origin_y, y);
         }
+    }
+
+    #[test]
+    fn physical_window_and_hover_target_round_trip_at_high_dpi() {
+        let bounds = window_points(SurfaceRect { x: -1600., y: 120., width: 900., height: 600. }, 1.5);
+        let anchor = SurfaceAnchor {
+            window_id: 1, generation: "g".into(), display_id: 2, frame_sha256: "a".repeat(64), scale_factor: 1.5, bounds,
+        };
+        let point = bounds.point(super::super::plan::NormPoint { u: 0.25, v: 0.75 }).unwrap();
+        assert_eq!(physical(&anchor, (-1600, 120), point), Ok((-1375, 570)));
     }
 
     #[test]

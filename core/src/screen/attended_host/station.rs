@@ -535,7 +535,7 @@ impl Station {
                     let auto = host::automatic(lease, !routine_visual(&action));
                     if auto {
                         decision = Some((token, None));
-                    } else if matches!(action, VisualAction::Batch(_)) {
+                    } else if action.returns_picture() {
                         let (send, receive) = mpsc::channel();
                         decision = Some((token, Some((receive, review.deadline_ms()))));
                         session.waiting = Some((token, send));
@@ -657,6 +657,8 @@ impl Station {
                     x: place.x, y: place.y, width: place.w, height: place.h,
                 };
                 let (display_id, scale_factor) = visual_live::display(window_id, bounds)?;
+                #[cfg(all(windows, feature = "windows-automation"))]
+                let bounds = crate::screen::attended_visual::win_driver::window_points(bounds, scale_factor);
                 Some(SurfaceAnchor { window_id, generation: facts.generation, bounds, display_id, scale_factor,
                     frame_sha256: crate::sha256::hex(frame.png.as_slice()) })
             });
@@ -913,7 +915,7 @@ impl ui::Controller for Station {
 // Named controls use the native AX guard. Unidentified input stays on the review card.
 fn routine_visual(action: &VisualAction) -> bool {
     match action {
-        VisualAction::Wait { .. } | VisualAction::Scroll { .. } => true,
+        VisualAction::Wait { .. } | VisualAction::Scroll { .. } | VisualAction::Hover { .. } => true,
         VisualAction::Batch(batch) => batch.actions.iter().all(routine_visual),
         _ => false,
     }
@@ -1118,6 +1120,9 @@ fn always_allows_routine_batches_but_never_an_unverified_target() {
         options.automatic(!routine_visual(&batch))
     };
     assert!(automatic(VisualAction::Scroll { at, delta_y: 1 }));
+    assert!(automatic(VisualAction::Hover { at }));
+    let confirm = host::Options { mode: host::ExecutionMode::StepConfirm, ..options };
+    assert!(!confirm.automatic(!routine_visual(&VisualAction::Hover { at })));
     assert!(!automatic(VisualAction::Click { at }));
     assert!(!automatic(VisualAction::Key { key: "delete".into(), modifiers: Vec::new() }));
     for (name, allowed) in [("Green", true), ("Delete", false), ("Password", false)] {

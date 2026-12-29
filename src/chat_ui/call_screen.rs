@@ -64,6 +64,7 @@ pub(super) fn visual_title(action: &crate::screen::attended_visual::plan::Visual
         VisualAction::TypeText { .. } => tr!("Insert text"),
         VisualAction::Key { .. } => tr!("Keys"),
         VisualAction::Scroll { .. } => tr!("Visual scroll review"),
+        VisualAction::Hover { .. } => tr!("Hover"),
         VisualAction::Wait { .. } | VisualAction::Batch(_) => tr!("Approve visual action"),
     }
 }

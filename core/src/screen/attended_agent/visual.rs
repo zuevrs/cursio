@@ -33,7 +33,8 @@ pub fn guidance() -> Value {
     json!({
         "mode": "non_ax",
         "requires": ["visual_opt_in", "frame_sha256", "host_review"],
-        "action": {"kind": ["click", "double_click", "drag", "scroll", "type_text", "key"],
+        "action": {"kind": ["click", "double_click", "drag", "scroll", "type_text", "key", "hover"],
+                   "hover": "Move without clicking, then inspect the returned picture.",
                    "type_text": "text", "key": ["key", "modifiers"],
                    "point": ["u", "v"], "range": [0, 1], "drag": ["from", "to"],
                    "target": "at", "scroll": "delta_y"},

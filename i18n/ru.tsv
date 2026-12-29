@@ -9959,6 +9959,7 @@ Allow this action?	Разрешить это действие?
 Added the element to the prompt	Элемент добавлен в промпт
 Added the area screenshot to the prompt	Снимок области добавлен в промпт
 Added {n} console error to the prompt	Добавлена {n} ошибка консоли в промпт	Добавлены {n} ошибки консоли в промпт	Добавлено {n} ошибок консоли в промпт
+Hover	Навести указатель
 Hover to highlight an element, pick one to add it to the prompt	Наведите на элемент, чтобы подсветить его, и выберите, чтобы добавить в промпт
 Open a page first, then click Area to pick a part of it	Сначала откройте страницу, затем нажмите «Область», чтобы выбрать её часть
 Drag over the page to pick the part to add to the prompt	Проведите мышью по странице, чтобы выбрать часть для промпта

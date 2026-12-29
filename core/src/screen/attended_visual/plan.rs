@@ -112,7 +112,7 @@ impl ActionBatch {
 
     /// The badge has room for 120 characters. Never let a caller hide a step behind free text.
     pub fn summary(&self) -> String {
-        let mut counts = [0; 7];
+        let mut counts = [0; 8];
         let mut wait = 0;
         let mut chars = 0;
         for action in &self.actions {
@@ -124,11 +124,12 @@ impl ActionBatch {
                 VisualAction::TypeText { text } => { chars += text.chars().count(); 4 }
                 VisualAction::Key { .. } => 5,
                 VisualAction::Wait { ms } => { wait += ms; 6 }
+                VisualAction::Hover { .. } => 7,
                 VisualAction::Batch(_) => unreachable!("checked batch"),
             };
             counts[index] += 1;
         }
-        let labels = ["click", "double-click", "drag", "scroll", "type", "key", "wait"];
+        let labels = ["click", "double-click", "drag", "scroll", "type", "key", "wait", "hover"];
         let mut parts = Vec::new();
         for (i, count) in counts.into_iter().enumerate() {
             if count == 0 { continue; }
@@ -152,6 +153,7 @@ pub enum VisualAction {
     Scroll { at: NormPoint, delta_y: i32 },
     TypeText { text: String },
     Key { key: String, #[serde(default)] modifiers: Vec<String> },
+    Hover { at: NormPoint },
 }
 
 impl std::fmt::Debug for VisualAction {
@@ -165,6 +167,7 @@ impl std::fmt::Debug for VisualAction {
             Self::Scroll { .. } => "Scroll",
             Self::TypeText { .. } => "TypeText",
             Self::Key { .. } => "Key",
+            Self::Hover { .. } => "Hover",
         })
     }
 }
@@ -200,6 +203,11 @@ pub(super) fn check_key(key: &str, modifiers: &[String]) -> Result<(), SurfaceEr
 }
 
 impl VisualAction {
+    /// Keep the proposing call open through review so the relay can return the next picture.
+    pub(in crate::screen) fn returns_picture(&self) -> bool {
+        matches!(self, Self::Batch(_) | Self::Hover { .. })
+    }
+
     pub fn checked(mut self) -> Result<Self, SurfaceError> {
         match self {
             Self::Batch(batch) => return batch.checked().map(Self::Batch),
@@ -218,7 +226,7 @@ impl VisualAction {
                 from.check()?;
                 to.check()?;
             }
-            Self::Click { at } | Self::DoubleClick { at } => at.check()?,
+            Self::Click { at } | Self::DoubleClick { at } | Self::Hover { at } => at.check()?,
             Self::Scroll { at, delta_y } => {
                 at.check()?;
                 if delta_y == 0 { return Err(InvalidScroll); }
@@ -235,7 +243,8 @@ impl VisualAction {
             Self::Wait { .. } |
             Self::TypeText { .. } | Self::Key { .. } => Ok((resolve_point(anchor, NormPoint { u: 0.5, v: 0.5 })?, None)),
             Self::Drag { from, to } => Ok((resolve_point(anchor, from)?, Some(resolve_point(anchor, to)?))),
-            Self::Click { at } | Self::DoubleClick { at } | Self::Scroll { at, .. } => Ok((resolve_point(anchor, at)?, None)),
+            Self::Click { at } | Self::DoubleClick { at } | Self::Scroll { at, .. }
+            | Self::Hover { at } => Ok((resolve_point(anchor, at)?, None)),
         }
     }
 }

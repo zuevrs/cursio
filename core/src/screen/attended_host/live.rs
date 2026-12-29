@@ -138,7 +138,7 @@ impl Station {
         let (owner, lease, _) = self.current_visual().ok_or("Window unavailable")?;
         let waiting = self.with_session(&owner, &lease, |s| {
             let review = s.visual.review(now_ms()).filter(|r| r.token() == token).ok_or("Review closed")?;
-            if !matches!(review.action(), VisualAction::Batch(_)) { return Ok(false) }
+            if !review.action().returns_picture() { return Ok(false) }
             let (_, send) = s.waiting.as_ref().filter(|(waiting, _)| *waiting == token).ok_or("Review closed")?;
             send.send(()).map_err(|_| "Review closed")?;
             Ok::<_, &str>(true)
@@ -193,14 +193,18 @@ impl Station {
                 current().ok_or(TakeoverDetected)?;
                 // All steps went out. Clear the old comparison slot before
                 // capture so the returned observation remains reusable.
-                self.with_session(&owner, &lease, |s| {
+                let hover = self.with_session(&owner, &lease, |s| {
                     if s.dispatching != Some(token) || !s.visual.is_opted_in() { return Err(TakeoverAfterDispatch) }
                     let (action, digest) = delivery.take().ok_or(FrameStale)?;
+                    let hover = match &action {
+                        VisualAction::Batch(batch) => matches!(batch.actions.last(), Some(VisualAction::Hover { .. })),
+                        _ => matches!(action, VisualAction::Hover { .. }),
+                    };
                     s.visual.delivered(action, &digest);
-                    Ok(())
+                    Ok(hover)
                 }).ok_or(TakeoverAfterDispatch)??;
                 capturing.set(true);
-                let (surface, reply) = self.successor(&live, anchor, &current)?;
+                let (surface, reply) = self.successor(&live, anchor, &current, hover)?;
                 successor = Some(reply);
                 Ok(surface)
             };
@@ -243,18 +247,25 @@ impl Station {
 
     /// Keep both reads on the authenticated tool lane. The bounded image request
     /// checks the new tree reference and applies the same masks and image budget.
-    fn successor(&self, live: &Live, anchor: &SurfaceAnchor, current: &dyn Fn() -> Option<attended::LeaseFacts>)
+    fn successor(&self, live: &Live, anchor: &SurfaceAnchor, current: &dyn Fn() -> Option<attended::LeaseFacts>, hover: bool)
         -> Result<(LiveSurface, Value), SurfaceError>
     {
         let id = anchor.window_id;
         let place = || -> Result<SurfaceRect, SurfaceError> {
             let p = self.platform.window_place(id).ok_or(WindowGone)?;
-            Ok(SurfaceRect { x: p.x, y: p.y, width: p.w, height: p.h })
+            let bounds = SurfaceRect { x: p.x, y: p.y, width: p.w, height: p.h };
+            #[cfg(all(windows, feature = "windows-automation"))]
+            let bounds = crate::screen::attended_visual::win_driver::window_points(bounds, anchor.scale_factor);
+            Ok(bounds)
         };
         let bounds = place()?;
+        if hover && bounds != anchor.bounds { return Err(BoundsMoved) }
+        // Give delayed tooltips time to open while continuing to watch the shared window.
+        let settle_ms = if hover { 750 } else { 300 };
         let start = std::time::Instant::now();
-        while start.elapsed().as_millis() < 300 {
+        while start.elapsed().as_millis() < settle_ms {
             current().ok_or(TakeoverAfterDispatch)?;
+            if self.platform.standing() != Standing::Running { return Err(TakeoverAfterDispatch) }
             if place()? != bounds || self.platform.lent_app_in_front() != Some(true) { return Err(NotCalm) }
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
@@ -320,7 +331,8 @@ impl Station {
             Ok(SurfaceFacts { generation: grant.generation, frame_sha256: anchor.frame_sha256.clone(), visual_opt_in: true,
                 has_password_field: protection(id).0, calm_ms: start.elapsed().as_millis() as u64 })
         };
-        run(attempt, mac::surface_driver(anchor, owner, &facts), capture, completed)
+        let interrupted = || current().is_none();
+        run(attempt, mac::surface_driver(anchor, owner, &facts).with_interruption(&interrupted), capture, completed)
     }
 
     #[cfg(all(windows, feature = "windows-automation"))]
@@ -329,6 +341,8 @@ impl Station {
                        capture: &mut dyn FnMut() -> Result<LiveSurface, SurfaceError>, completed: &mut usize) -> Result<(), SurfaceError> {
         let id = anchor.window_id;
         let (hwnd, pid, origin, _, _, _) = platform::visual_target(id).ok_or(WindowGone)?;
+        let (width, height) = crate::term_images::image_dimensions(attempt.png().ok_or(FrameStale)?).ok_or(InvalidFrame)?;
+        let side = width.max(height);
         let interrupted = || current().is_none() || self.platform.standing() != Standing::Running;
         let start = std::time::Instant::now();
         let mut sample = || {
@@ -337,12 +351,18 @@ impl Station {
             if (handle, process, at) != (hwnd, pid, origin) { return Err(WindowMismatch); }
             let place = self.platform.window_place(id).ok_or(WindowGone)?;
             let bounds = SurfaceRect { x: place.x, y: place.y, width: place.w, height: place.h };
+            let bounds = crate::screen::attended_visual::win_driver::window_points(bounds, scale_factor);
             if start.elapsed().as_millis() >= 300 {
+                // A tree preview would replace the approved frame. Recapture against its existing ticket instead.
                 let reply = self.platform.call(&json!({"v":1,"op":"preview","scope":"window","thread":grant.thread,
-                    "lease":grant.id,"window":grant.window,"generation":grant.generation}));
+                    "lease":grant.id,"window":grant.window,"generation":grant.generation,"frame":grant.frame,
+                    "image":{"max_side":side,"max_bytes":1048576}}));
                 if reply["ok"] != true || reply["evidence"]["frame"].as_str() != grant.frame.as_deref() {
                     return Err(FrameStale);
                 }
+                let encoded = reply.pointer("/evidence/image/data").and_then(Value::as_str).ok_or(FrameStale)?;
+                let png = crate::term_images::decode_base64(encoded.as_bytes()).ok_or(InvalidFrame)?;
+                if crate::sha256::hex(&png) != anchor.frame_sha256 { return Err(FrameStale); }
             }
             let now = SurfaceAnchor { bounds, display_id, scale_factor, generation: grant.generation, ..anchor.clone() };
             Ok(LiveSurface { current: Some(now), is_cursio_window: pid == std::process::id(),
@@ -379,11 +399,11 @@ pub(super) fn stopped(completed: usize, reason: &str) -> Value {
 
 fn run(attempt: &mut VisualSession, mut driver: impl SurfaceDriver,
        capture: &mut dyn FnMut() -> Result<LiveSurface, SurfaceError>, completed: &mut usize) -> Result<(), SurfaceError> {
-    if attempt.review(now_ms()).is_some_and(|r| matches!(r.action(), VisualAction::Batch(_))) {
-        let (mut review, batch) = attempt.take_approved_batch()?;
+    if attempt.review(now_ms()).is_some_and(|r| r.action().returns_picture()) {
+        let (mut review, action) = attempt.take_approved_plan()?;
         let token = review.token();
         let anchor = attempt.anchor().ok_or(FrameStale)?;
-        let result = VisualExecutor::new(driver).execute_batch(&mut review, token, anchor, batch, Some(capture));
+        let result = VisualExecutor::new(driver).execute_observed(&mut review, token, anchor, action, Some(capture));
         *completed = result.completed_steps;
         result.outcome?;
         result.successor.ok_or(FrameStale)?;
@@ -440,10 +460,45 @@ mod batch_tests {
             self.1.lock().unwrap().push(text.into());
             Ok(())
         }
+        fn hover(&mut self, at: Point) -> Result<(), SurfaceError> {
+            assert_eq!(at, (75.0, 150.0));
+            self.1.lock().unwrap().push("move".into());
+            Ok(())
+        }
         fn click(&mut self, _: Point) -> Result<(), SurfaceError> { unreachable!() }
         fn double_click(&mut self, _: Point) -> Result<(), SurfaceError> { unreachable!() }
         fn drag(&mut self, _: Point, _: Point) -> Result<(), SurfaceError> { unreachable!() }
         fn scroll(&mut self, _: Point, _: i32) -> Result<(), SurfaceError> { unreachable!() }
+    }
+
+    #[test]
+    fn standalone_hover_moves_only_and_accepts_one_same_window_successor() {
+        for error in [None, Some(BoundsMoved), Some(TakeoverDetected)] {
+            let anchor = SurfaceAnchor { window_id: 7, generation: "one".into(), display_id: 1, scale_factor: 1.0,
+                bounds: SurfaceRect { x: 0., y: 0., width: 300., height: 200. }, frame_sha256: "ab".repeat(32) };
+            let mut session = VisualSession::new(attended::Scope::Window, 7, "one".into());
+            session.set_opt_in(true);
+            session.set_verified_anchor(anchor.clone()).unwrap();
+            let reply = mcp::visual_call(&mut session, &json!({"op":"propose","frame_sha256":anchor.frame_sha256,
+                "action":{"kind":"hover","at":{"u":0.25,"v":0.75}}}));
+            assert_eq!(message(&reply).unwrap()["pending"], true);
+            let token = session.review(now_ms()).unwrap().token();
+            session.approve_pending(token, now_ms()).unwrap();
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            let mut next = Driver(SurfaceAnchor { frame_sha256: "cd".repeat(32), ..anchor.clone() }, sent.clone());
+            let mut captures = 0;
+            let mut steps = 0;
+            let result = run(&mut session, Driver(anchor, sent.clone()), &mut || {
+                captures += 1;
+                assert_eq!(sent.lock().unwrap().as_slice(), ["move"]);
+                let mut live = next.observe()?;
+                if error == Some(BoundsMoved) { live.current.as_mut().unwrap().bounds.width += 1.0; }
+                live.takeover = error == Some(TakeoverDetected);
+                Ok(live)
+            }, &mut steps);
+            assert_eq!((steps, captures, result.err()), (1, 1, error));
+            assert!(session.review(now_ms()).is_none());
+        }
     }
 
     #[test]

@@ -3,7 +3,7 @@ use super::frame_gate::{FrameGate, LumaFrame};
 use super::guards::{ProgressGuard, RepeatGuard};
 use super::canvas::{AnnotationScene, AnnotationShape};
 use super::delivery::{SurfaceDriver, VisualExecutor};
-use super::plan::{ActionBatch, VisualAction, LiveSurface, SurfaceAnchor, SurfaceError, validate_anchor};
+use super::plan::{VisualAction, LiveSurface, SurfaceAnchor, SurfaceError, validate_anchor};
 use super::review::{Token, VisualReview};
 use crate::screen::{attended::Scope, attended_agent::visual::Proposal};
 use SurfaceError::*;
@@ -164,14 +164,15 @@ impl VisualSession {
     }
 
     /// Keep the exact approved payload with its single-use token. The badge redacts typed text.
-    pub fn take_approved_batch(&mut self) -> Result<(VisualReview, ActionBatch), SurfaceError> {
+    pub(in crate::screen) fn take_approved_plan(&mut self) -> Result<(VisualReview, VisualAction), SurfaceError> {
         if !self.is_opted_in() { return Err(OptInRequired); }
         let review = self.review.take().ok_or(ReviewClosed)?;
         let now = super::review::now_ms();
         if review.is_expired(now) { return Err(ReviewExpired); }
         if review.pending(now) { return Err(ApprovalRequired); }
-        let VisualAction::Batch(batch) = review.payload().clone() else { return Err(InvalidBatch) };
-        Ok((review, batch))
+        let action = review.payload().clone();
+        if !action.returns_picture() { return Err(ReviewMismatch); }
+        Ok((review, action))
     }
 
     /// Consume even on a failed preflight. Delivery can change the window before returning an error.

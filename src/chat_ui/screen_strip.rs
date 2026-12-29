@@ -675,7 +675,7 @@ fn overlay<R>(ui: &share::Ui, read: impl FnOnce(Option<share::Rect>, Option<&sha
         use crate::screen::attended_visual::plan::VisualAction;
         let badge = session.review(now).and_then(|review| share::visual::badge(review, now)).and_then(|mut badge| {
             let pointer = |step: &VisualAction| matches!(step, VisualAction::Click { .. } | VisualAction::DoubleClick { .. }
-                | VisualAction::Drag { .. } | VisualAction::Scroll { .. });
+                | VisualAction::Drag { .. } | VisualAction::Scroll { .. } | VisualAction::Hover { .. });
             if let VisualAction::Batch(batch) = &badge.action {
                 // A batch spans the whole window. Only draw a real step's pointer.
                 let step = batch.actions.iter().find(|step| pointer(step))?;

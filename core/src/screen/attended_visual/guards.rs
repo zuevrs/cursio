@@ -67,7 +67,8 @@ impl RepeatGuard {
     fn same(&self, action: &VisualAction) -> bool {
         use VisualAction::*;
         match (self.last.as_ref(), action) {
-            (Some(Click { at }), Click { at: b }) | (Some(DoubleClick { at }), DoubleClick { at: b }) => close(*at, *b),
+            (Some(Click { at }), Click { at: b }) | (Some(DoubleClick { at }), DoubleClick { at: b })
+            | (Some(Hover { at }), Hover { at: b }) => close(*at, *b),
             (Some(Drag { from, to }), Drag { from: a, to: b }) => close(*from, *a) && close(*to, *b),
             (Some(Scroll { at, delta_y }), Scroll { at: b, delta_y: d }) => delta_y == d && close(*at, *b),
             (Some(TypeText { .. }), TypeText { .. }) => self.last_text == self.proposed_text,
@@ -128,6 +129,16 @@ mod tests {
         }
         assert!(guard.blocks(&text("first")));
         assert!(!guard.blocks(&text("second")));
+    }
+
+    #[test]
+    fn repeat_hover_does_not_count_as_a_click() {
+        let mut guard = RepeatGuard::default();
+        let at = NormPoint { u: 0.5, v: 0.5 };
+        for _ in 0..3 { guard.sent(VisualAction::Hover { at }); }
+        assert!(guard.blocks(&VisualAction::Hover { at: NormPoint { u: 0.507, ..at } }));
+        assert!(!guard.blocks(&VisualAction::Click { at }));
+        assert!(!guard.blocks(&VisualAction::Hover { at: NormPoint { u: 0.52, ..at } }));
     }
 
     #[test]
