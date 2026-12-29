@@ -18,6 +18,8 @@ const MIN_SPEECH: usize = ms(160);
 const PRE_ROLL: usize = ms(500);
 /// The size of what is judged at once.
 const FRAME: usize = ms(20);
+/// Keep a slow correction after a 1.4 second hesitation in the original piece.
+pub(crate) const PAUSE_MS: usize = 1600;
 
 /// How a piece is cut: the quiet that ends it, and the longest it may be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +34,7 @@ pub struct Cut {
 
 impl Default for Cut {
     fn default() -> Cut {
-        Cut { pause: ms(700), longest: ms(12_000), speech_from: 300 }
+        Cut { pause: ms(PAUSE_MS), longest: ms(12_000), speech_from: 300 }
     }
 }
 
@@ -115,11 +117,14 @@ pub struct Segmenter {
     speech: usize,
     quiet: usize,
     heard: bool,
+    /// Absolute frame positions, including silence, independent of decoder latency.
+    through: u64,
+    voiced: u64,
 }
 
 impl Segmenter {
     pub fn new(cut: Cut) -> Segmenter {
-        Segmenter { cut, rest: Vec::new(), before: std::collections::VecDeque::with_capacity(PRE_ROLL), piece: Vec::new(), speaking: false, speech: 0, quiet: 0, heard: false }
+        Segmenter { cut, rest: Vec::new(), before: std::collections::VecDeque::with_capacity(PRE_ROLL), piece: Vec::new(), speaking: false, speech: 0, quiet: 0, heard: false, through: 0, voiced: 0 }
     }
 
     /// Whether any speech was heard at all, long enough to count.
@@ -129,13 +134,22 @@ impl Segmenter {
 
     /// Takes in more sound and gives back the pieces that are complete, in order.
     pub fn push(&mut self, samples: &[i16]) -> Vec<Vec<i16>> {
+        self.push_timed(samples).into_iter().map(|(_, piece)| piece).collect()
+    }
+
+    pub(super) fn position(&self) -> (u64, u64, bool) {
+        (self.through, self.voiced, self.speaking)
+    }
+
+    pub(super) fn push_timed(&mut self, samples: &[i16]) -> Vec<(u64, Vec<i16>)> {
         let mut done = Vec::new();
         self.rest.extend_from_slice(samples);
         let whole = self.rest.len() / FRAME * FRAME;
         let frames: Vec<i16> = self.rest.drain(..whole).collect();
         for frame in frames.chunks(FRAME) {
+            self.through += frame.len() as u64;
             if let Some(piece) = self.frame(frame) {
-                done.push(piece);
+                done.push((self.through, piece));
             }
         }
         done
@@ -155,6 +169,7 @@ impl Segmenter {
         }
         self.piece.extend_from_slice(frame);
         if loud {
+            self.voiced = self.through;
             self.speech += frame.len();
             self.quiet = 0;
             if self.speech >= MIN_SPEECH {
@@ -285,10 +300,6 @@ mod tests {
         (made, segmenter.heard_speech())
     }
 
-    fn seconds(samples: &[i16]) -> f32 {
-        samples.len() as f32 / RATE as f32
-    }
-
     #[test]
     fn quiet_is_no_speech_and_makes_no_piece() {
         let (pieces, heard) = all(Cut::default(), &[quiet(3000), tone(3000, 40.0)], 1600);
@@ -298,15 +309,16 @@ mod tests {
 
     #[test]
     fn a_phrase_and_the_pause_after_it_are_one_piece() {
-        let (pieces, heard) = all(Cut::default(), &[tone(1000, 3000.0), quiet(1500)], 1600);
+        let (pieces, heard) = all(Cut::default(), &[tone(1000, 3000.0), quiet(1800)], 1600);
         assert_eq!(pieces.len(), 1);
         assert!(heard);
-        assert!(seconds(&pieces[0]) >= 1.6 && seconds(&pieces[0]) <= 1.8, "the phrase and the pause that ended it: {}", seconds(&pieces[0]));
+        // The entire new local silence interval belongs to the piece.
+        assert_eq!(pieces[0].len(), ms(1000 + PAUSE_MS));
     }
 
     #[test]
     fn two_phrases_with_a_pause_between_are_two_pieces_in_order() {
-        let (pieces, _) = all(Cut::default(), &[tone(800, 3000.0), quiet(1000), tone(1200, 5000.0), quiet(1000)], 1600);
+        let (pieces, _) = all(Cut::default(), &[tone(800, 3000.0), quiet(2500), tone(1200, 5000.0), quiet(1000)], 1600);
         assert_eq!(pieces.len(), 2);
         assert!(pieces[0].iter().map(|s| s.unsigned_abs()).max().unwrap() < 4000, "the first piece is the first phrase");
         assert!(pieces[1].iter().map(|s| s.unsigned_abs()).max().unwrap() > 4000, "the second piece is the second");
@@ -330,7 +342,7 @@ mod tests {
     fn pre_roll_wraps_without_repeating_the_previous_piece() {
         let idle: Vec<i16> = (0..ms(920)).map(|n| (n % 199) as i16).collect();
         let voice = tone(400, 3000.0);
-        let (pieces, _) = all(Cut::default(), &[idle.clone(), voice.clone(), quiet(820), voice.clone()], 317);
+        let (pieces, _) = all(Cut::default(), &[idle.clone(), voice.clone(), quiet(PAUSE_MS + 120), voice.clone()], 317);
         assert_eq!(pieces.len(), 2);
         assert_eq!(&pieces[0][..8000], &idle[idle.len() - 8000..]);
         assert_eq!(pieces[1], [quiet(120), voice].concat());
@@ -345,7 +357,7 @@ mod tests {
 
     #[test]
     fn a_click_is_not_a_piece() {
-        let (pieces, heard) = all(Cut::default(), &[quiet(500), tone(40, 8000.0), quiet(1500)], 1600);
+        let (pieces, heard) = all(Cut::default(), &[quiet(500), tone(40, 8000.0), quiet(1800)], 1600);
         assert!(pieces.is_empty());
         assert!(!heard);
     }
@@ -371,7 +383,8 @@ mod tests {
 
     #[test]
     fn the_cuts_do_not_depend_on_how_the_sound_comes_in_pieces() {
-        let parts = [quiet(700), tone(900, 3000.0), quiet(1200), tone(500, 4000.0), quiet(900), tone(300, 3500.0)];
+        // Both separators exceed the slower local cut, regardless of read size.
+        let parts = [quiet(700), tone(900, 3000.0), quiet(2000), tone(500, 4000.0), quiet(1800), tone(300, 3500.0)];
         let (whole, _) = all(Cut::default(), &parts, 1_000_000);
         for step in [1, 7, 160, 321, 1600] {
             assert_eq!(all(Cut::default(), &parts, step).0, whole, "step {step}");

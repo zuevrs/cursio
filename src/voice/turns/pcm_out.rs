@@ -146,6 +146,11 @@ impl Output {
         Some(self.buffers[slot])
     }
 
+    /// HTTP blocks fit one slot. Keep a small playback lead even on a fast connection.
+    pub(super) fn has_room(&self) -> bool {
+        self.free[..self.buffers.len()].iter().filter(|slot| !slot.load(Ordering::Acquire)).count() < 8
+    }
+
     /// The caller drops this reply on any failure, including when a producer outruns the pool.
     pub(super) fn push(&mut self, pcm: &[u8]) -> bool {
         if self.state.get() == QueueState::Lost { return false }

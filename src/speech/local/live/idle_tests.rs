@@ -42,3 +42,24 @@ exit 1
     assert!(cache.expire(Instant::now()));
     assert_eq!(make().backend(), Backend::Auto);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_new_device_revokes_old_tickets_and_warm_timings_once() {
+    use crate::speech::mic_priority::MacInput;
+    let input = |device| MacInput { device, uid: "headset".into(), source: None };
+    let setup = Setup::standing_in(Path::new("unused"), pins::MODEL, Store::new("unused"), PathBuf::new());
+    let host = Arc::new(Host::new(setup));
+    let ticket = host.begin();
+    let mut cache = Cache { host: Some(host.clone()), ..Cache::default() };
+    cache.times.warm_ms = Some(25);
+    cache.select_device(input(1));
+    cache.select_device(input(1));
+    assert!(ticket.over().is_none());
+    cache.select_device(input(2));
+    assert!(ticket.over().is_some());
+    assert!(host.begin().over().is_some());
+    assert_eq!(cache.times(), TranscriptTimes::default());
+    assert_eq!(cache.generation, 1);
+    assert!(cache.acquire().is_none());
+}

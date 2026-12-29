@@ -100,6 +100,9 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 struct Cache {
+    generation: u64,
+    #[cfg(target_os = "macos")]
+    device: Option<crate::speech::mic_priority::MacInput>,
     host: Option<Arc<Host>>,
     timeout: Option<Duration>,
     runtime: prewarm::RuntimeState,
@@ -132,8 +135,17 @@ impl Cache {
         TranscriptTimes { cold_ms: latest.cold_ms.or(self.times.cold_ms), warm_ms: latest.warm_ms.or(self.times.warm_ms) }
     }
 
+    #[cfg(target_os = "macos")]
+    fn select_device(&mut self, device: crate::speech::mic_priority::MacInput) {
+        if self.device.as_ref().is_some_and(|old| *old != device) { self.invalidate(); }
+        self.device = Some(device);
+    }
+
     fn invalidate(&mut self) {
-        if let Some(host) = self.host.take() { host.cancel_prewarm(); }
+        #[cfg(target_os = "macos")]
+        { self.device = None; }
+        self.generation = self.generation.wrapping_add(1);
+        if let Some(host) = self.host.take() { host.retire(); }
         self.runtime.invalidate();
         self.times = TranscriptTimes::default();
     }
@@ -171,8 +183,14 @@ pub fn set_idle(seconds: Option<u32>) {
 pub fn prewarm(seconds: Option<u32>) {
     set_idle(seconds);
     if seconds == Some(0) || cfg!(feature = "offscreen") || !pins::staged(Platform::this(), pins::this_system()) { return }
-    let _ = std::thread::Builder::new().name("speech-prewarm".into()).spawn(|| {
-        let Ok(host) = app_host() else { return };
+    let generation = HOST.lock().unwrap_or_else(PoisonError::into_inner).generation;
+    let _ = std::thread::Builder::new().name("speech-prewarm".into()).spawn(move || {
+        let host = {
+            let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+            if cache.generation != generation { return }
+            let Ok(host) = get_host(&mut cache) else { return };
+            host
+        };
         if host.prewarm().is_err() && host.state().is_none() {
             let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
             if cache.host.as_ref().is_some_and(|h| Arc::ptr_eq(h, &host)) { cache.invalidate(); }
@@ -192,7 +210,15 @@ pub(super) fn diagnostics() -> (BackendHealth, TranscriptTimes) {
     (cache.runtime.snapshot(state), cache.times())
 }
 
-/// Forget a removed device or model. Existing captures retain their own references.
+/// Replacing files for an unrelated store must not interrupt this capture.
+pub(super) fn model_changed(path: &Path) {
+    let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+    if cache.host.as_ref().is_some_and(|host| host.setup().store.path(&host.setup().model) == path) {
+        cache.invalidate();
+    }
+}
+
+/// Forget the removed device or model, including outstanding requests.
 pub fn invalidate() {
     HOST.lock().unwrap_or_else(PoisonError::into_inner).invalidate();
 }
@@ -237,9 +263,31 @@ fn told(fault: &Fault, language: &str) -> String {
     says::fault(fault, language).map_or_else(|| tr!("It was stopped").to_string(), |said| said.line)
 }
 
+// SenseMic checks Ear::lost on each active ear after draining its events.
+// Its driver then delivers Tick on this same thread. A different poll or a
+// new capture must never inherit the old microphone's sample clock.
+thread_local! {
+    static POLLED: std::cell::Cell<Option<(Instant, std::sync::Weak<super::ear::SampleClock>)>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) fn take_clock(since: Instant, tick: Instant) -> Option<Arc<super::ear::SampleClock>> {
+    let (polled, weak) = POLLED.take()?;
+    let clock = weak.upgrade()?;
+    (polled >= tick && clock.opened >= since).then_some(clock)
+}
+
 /// Opens the recognizer on this computer for a talk in `language`: `open_mic` opens the microphone and is given the stream that it feeds, and the ear reads that and has `host` answer each piece.
 /// The microphone is opened first, so that where it will not open there is no capture to begin, and none that was running at the engine is ended for it.
 pub fn open(host: Arc<Host>, language: &str, sink: Sink, open_mic: impl FnOnce(Stream) -> Result<Box<dyn Mic>, String>) -> Result<Box<dyn Ear>, String> {
+    #[cfg(all(target_os = "macos", not(test)))]
+    let host = {
+        let input = crate::speech::mic_priority::MacInput::current(&crate::config::Config::load().0.voice.mic_priority);
+        let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(device) = input && cache.host.as_ref().is_some_and(|held| Arc::ptr_eq(held, &host)) {
+            cache.select_device(device);
+            get_host(&mut cache)?
+        } else { host }
+    };
     let (stream, reader) = stream::stream();
     let mic = open_mic(stream.clone())?;
     let spoken = language.to_string();
@@ -273,7 +321,10 @@ impl Live {
 
 impl Ear for Live {
     fn lost(&self) -> Option<String> {
-        let why = self.mic.lost()?;
+        let Some(why) = self.mic.lost() else {
+            POLLED.set(Some((Instant::now(), self.ear.clock())));
+            return None;
+        };
         // A delayed device loss must not invalidate a newer capture's host.
         {
             let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
@@ -507,11 +558,30 @@ echo $n > "$root/count.txt"
     }
 
     #[test]
+    fn only_the_current_poll_can_supply_a_local_partial_clock() {
+        let rig = rig(pieces());
+        let since = Instant::now();
+        let mut talk = rig.open();
+        talk.give(&[tone(800, 3000.), quiet(1800)]);
+        assert_eq!(talk.told(|one| matches!(one, Heard::Words(_))), [Heard::Words("piece 1".into())]);
+        let tick = Instant::now();
+        let ear = talk.ear.as_ref().unwrap();
+        assert!(ear.lost().is_none());
+        let clock = take_clock(since, tick).unwrap();
+        assert!(clock.quiet("piece 1").unwrap() >= Duration::from_millis(1600));
+        assert!(take_clock(since, tick).is_none());
+        assert!(ear.lost().is_none());
+        assert!(take_clock(since, tick + Duration::from_secs(30)).is_none());
+        assert!(ear.lost().is_none());
+        assert!(take_clock(tick, tick).is_none());
+    }
+
+    #[test]
     fn what_is_said_is_heard_as_it_goes_and_the_last_of_it_is_not_cut_short_when_the_key_is_let_go() {
         let rig = rig(pieces());
         let mut talk = rig.open();
         // A phrase and the pause that ends it: its words come while the person is still talking.
-        talk.give(&[tone(800, 3000.0), quiet(1000)]);
+        talk.give(&[tone(800, 3000.0), quiet(1800)]);
         assert_eq!(talk.told(|one| matches!(one, Heard::Words(_))), [Heard::Words("piece 1".into())]);
         assert_eq!(talk.closed(), 0, "the microphone is open while the person talks");
         // The key is let go in the middle of the next phrase: what is of it is in the stream, and it is heard.
@@ -537,7 +607,7 @@ echo $n > "$root/count.txt"
     fn a_cancel_closes_the_microphone_ends_the_program_and_says_nothing() {
         let rig = rig("echo $$ > \"$root/pid.txt\"\nexec sleep 30\n");
         let mut talk = rig.open();
-        talk.give(&[tone(800, 3000.0), quiet(1000)]);
+        talk.give(&[tone(800, 3000.0), quiet(1800)]);
         let pid = pid_in(&rig.scratch.path().join("pid.txt"));
         talk.cancel();
         assert_eq!(talk.closed(), 1, "the microphone is closed on the spot");
@@ -554,7 +624,7 @@ echo $n > "$root/count.txt"
     fn a_microphone_that_goes_away_is_told_after_the_words_that_came_before_it() {
         let rig = rig(pieces());
         let mut talk = rig.open();
-        talk.give(&[tone(800, 3000.0), quiet(1000)]);
+        talk.give(&[tone(800, 3000.0), quiet(1800)]);
         assert_eq!(talk.told(|one| matches!(one, Heard::Words(_))), [Heard::Words("piece 1".into())]);
         talk.stream.lose("the device was unplugged");
         let all = talk.told(is_end);
@@ -570,7 +640,7 @@ echo $n > "$root/count.txt"
     fn a_failure_of_the_engine_is_told_once_after_the_words_so_far_and_a_next_talk_begins_clean() {
         let rig = rig("if [ \"$n\" -ge 2 ]; then echo 'out of memory' >&2; exit 1; fi\nprintf '%s\\n' \"{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"piece $n\\\"}\"\n");
         let mut talk = rig.open();
-        talk.give(&[tone(800, 3000.0), quiet(1000), tone(800, 3000.0), quiet(1000)]);
+        talk.give(&[tone(800, 3000.0), quiet(1800), tone(800, 3000.0), quiet(1800)]);
         let all = talk.told(is_end);
         assert_eq!(all, [Heard::Words("piece 1".into()), Heard::Failed(told(&Fault::Engine(Trouble::OutOfMemory), "ru-RU"))]);
         assert!(talk.late().is_empty(), "told once");
@@ -579,7 +649,7 @@ echo $n > "$root/count.txt"
         // The next talk is a talk of its own: nothing of the one that failed is in it.
         std::fs::write(rig.scratch.path().join("count.txt"), "0").expect("count");
         let mut next = rig.open();
-        next.give(&[tone(800, 3000.0), quiet(1000)]);
+        next.give(&[tone(800, 3000.0), quiet(1800)]);
         assert_eq!(next.told(|one| matches!(one, Heard::Words(_))), [Heard::Words("piece 1".into())]);
         next.cancel();
     }
@@ -600,7 +670,7 @@ echo $n > "$root/count.txt"
     fn a_talk_that_is_let_go_of_closes_the_microphone_and_ends_what_it_had_begun() {
         let rig = rig("echo $$ > \"$root/pid.txt\"\nexec sleep 30\n");
         let mut talk = rig.open();
-        talk.give(&[tone(800, 3000.0), quiet(1000)]);
+        talk.give(&[tone(800, 3000.0), quiet(1800)]);
         let pid = pid_in(&rig.scratch.path().join("pid.txt"));
         talk.let_go();
         assert_eq!(talk.closed(), 1);
@@ -688,7 +758,8 @@ echo released > "$(dirname "$0")/released"
     let timeout = Duration::from_secs(3);
     let mut cache = Cache { host: Some(host.clone()), timeout: Some(timeout), ..Cache::default() };
     host.prewarm().unwrap();
-    assert_eq!(host.state(), Some(RecognizerState::Ready));
+    // Idle eviction must also reap a worker which has only sent its greeting.
+    assert_eq!(host.state(), Some(RecognizerState::Verified));
     let pid = std::fs::read_to_string(root.join("pid")).unwrap().trim().parse().unwrap();
     let now = Instant::now();
     assert!(!cache.expire(now));

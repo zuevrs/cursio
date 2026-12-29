@@ -11,7 +11,10 @@ use crate::speech::{Ear, Heard, Sink};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+mod timing;
+pub(crate) use timing::SampleClock;
 
 /// The pieces that wait for the engine: at the longest a piece is `Cut::longest`, so this is the most sound that is held, and it is a little over a minute and a half.
 const QUEUE: usize = 8;
@@ -64,13 +67,14 @@ pub struct Listen {
 
 /// What a piece of work for the engine is.
 enum Job {
-    Piece(Vec<i16>),
+    Piece(u64, Vec<i16>),
     /// No more pieces come: say what was heard.
     End,
 }
 
 /// What the two threads and the window share.
 struct Shared {
+    clock: Arc<SampleClock>,
     stopping: AtomicBool,
     cancelled: AtomicBool,
     /// A fault was told (or the receiver is gone), so nothing else is said.
@@ -112,10 +116,12 @@ pub struct LocalEar {
 }
 
 impl LocalEar {
+    pub(super) fn clock(&self) -> std::sync::Weak<SampleClock> { Arc::downgrade(&self.shared.clock) }
+
     /// Starts listening to `pcm`. Whatever an earlier capture still has running at the engine is ended.
     pub fn start(host: Arc<Host>, pcm: Box<dyn Pcm>, listen: Listen, sink: Sink) -> Result<LocalEar, Fault> {
         let Listen { language, cut, say } = listen;
-        let shared = Arc::new(Shared { stopping: AtomicBool::new(false), cancelled: AtomicBool::new(false), over: Mutex::new(false), sink, say });
+        let shared = Arc::new(Shared { clock: Arc::new(SampleClock::new(Instant::now())), stopping: AtomicBool::new(false), cancelled: AtomicBool::new(false), over: Mutex::new(false), sink, say });
         let ticket = host.begin();
         let (jobs, queue) = mpsc::sync_channel(QUEUE);
         let reading = {
@@ -175,6 +181,8 @@ fn read(shared: &Shared, ticket: &Ticket, mut pcm: Box<dyn Pcm>, mut segmenter: 
                 return;
             }
         };
+        let pieces = segmenter.push_timed(&samples);
+        shared.clock.record(segmenter.position(), pieces.last().map(|(through, _)| *through));
         for chunk in samples.chunks(LEVEL_EVERY) {
             block.extend_from_slice(chunk);
             if block.len() >= LEVEL_EVERY {
@@ -182,8 +190,8 @@ fn read(shared: &Shared, ticket: &Ticket, mut pcm: Box<dyn Pcm>, mut segmenter: 
                 block.clear();
             }
         }
-        for piece in segmenter.push(&samples) {
-            match jobs.try_send(Job::Piece(piece)) {
+        for (through, piece) in pieces {
+            match jobs.try_send(Job::Piece(through, piece)) {
                 Ok(()) => {}
                 Err(TrySendError::Full(_)) => {
                     shared.fail(Fault::TooSlow);
@@ -195,7 +203,9 @@ fn read(shared: &Shared, ticket: &Ticket, mut pcm: Box<dyn Pcm>, mut segmenter: 
         // Stopped, and what the source had is all read: or the file is at its end.
         if flow == Flow::End || (stopping && samples.is_empty()) {
             if let Some(last) = segmenter.finish() {
-                if jobs.try_send(Job::Piece(last)).is_err() {
+                let position = segmenter.position();
+                shared.clock.record(position, Some(position.0));
+                if jobs.try_send(Job::Piece(position.0, last)).is_err() {
                     shared.fail(Fault::TooSlow);
                     return;
                 }
@@ -224,11 +234,15 @@ fn answer(shared: &Shared, ticket: &Ticket, host: &Host, language: &str, queue: 
             return;
         }
         match queue.recv_timeout(LOOK) {
-            Ok(Job::Piece(samples)) => match host.recognize(ticket, &samples, language) {
+            Ok(Job::Piece(through, samples)) => match host.recognize(ticket, &samples, language) {
                 Ok(Transcript { text, .. }) => {
-                    if !text.is_empty() {
+                    if text.is_empty() {
+                        shared.clock.decoded(through, None);
+                    } else {
                         said.push(text);
-                        shared.tell(Heard::Words(said.join(" ")));
+                        let words = said.join(" ");
+                        shared.clock.decoded(through, Some(&words));
+                        shared.tell(Heard::Words(words));
                     }
                 }
                 Err(trouble) if trouble.is_a_stop() => return,
@@ -392,7 +406,7 @@ echo $n > "$root/count.txt"
     #[test]
     fn each_phrase_is_answered_as_it_ends_and_all_of_them_are_said_at_the_end() {
         let rig = rig(pieces());
-        let (script, _) = Script::new(&[tone(800, 3000.0), quiet(1000), tone(800, 3000.0), quiet(1000)], Then::End);
+        let (script, _) = Script::new(&[tone(800, 3000.0), quiet(1800), tone(800, 3000.0), quiet(1800)], Then::End);
         let (_ear, mut heard) = rig.start(script);
         let all = told(&mut heard, is_end);
         assert_eq!(
@@ -435,7 +449,7 @@ echo $n > "$root/count.txt"
     #[test]
     fn a_cancel_ends_the_engine_closes_the_microphone_and_nothing_is_said_after_it() {
         let rig = rig("echo $$ > \"$root/pid.txt\"\nexec sleep 30\n");
-        let (script, dropped) = Script::new(&[tone(800, 3000.0), quiet(1000)], Then::Hold);
+        let (script, dropped) = Script::new(&[tone(800, 3000.0), quiet(1800)], Then::Hold);
         let (ear, mut heard) = rig.start(script);
         let pid_file = rig.scratch.path().join("pid.txt");
         let until = Instant::now() + slack_for(Duration::from_secs(10));
@@ -462,7 +476,7 @@ echo $n > "$root/count.txt"
     #[test]
     fn a_failure_of_the_engine_is_told_once_and_ends_the_capture() {
         let rig = rig("echo 'out of memory' >&2\nexit 1\n");
-        let (script, dropped) = Script::new(&[tone(800, 3000.0), quiet(1000), tone(800, 3000.0), quiet(1000)], Then::Hold);
+        let (script, dropped) = Script::new(&[tone(800, 3000.0), quiet(1800), tone(800, 3000.0), quiet(1800)], Then::Hold);
         let (ear, mut heard) = rig.start(script);
         let all = told(&mut heard, is_end);
         assert_eq!(words_only(&all), [&Heard::Failed(format!("{:?}", Fault::Engine(Trouble::OutOfMemory)))], "{all:?}");
@@ -480,7 +494,7 @@ echo $n > "$root/count.txt"
     fn words_that_were_heard_before_a_failure_are_kept_by_what_comes_first() {
         // The first piece is answered, the second fails: the window gets the words and then the failure, in that order.
         let rig = rig("if [ \"$n\" -ge 2 ]; then echo 'out of memory' >&2; exit 1; fi\nprintf '%s\\n' \"{\\\"file\\\":\\\"$wav\\\",\\\"text\\\":\\\"piece $n\\\"}\"\n");
-        let (script, _) = Script::new(&[tone(800, 3000.0), quiet(1000), tone(800, 3000.0), quiet(1000)], Then::Hold);
+        let (script, _) = Script::new(&[tone(800, 3000.0), quiet(1800), tone(800, 3000.0), quiet(1800)], Then::Hold);
         let (_ear, mut heard) = rig.start(script);
         let all = told(&mut heard, is_end);
         let said = words_only(&all);
@@ -505,7 +519,7 @@ echo $n > "$root/count.txt"
         let mut parts = Vec::new();
         for _ in 0..40 {
             parts.push(tone(400, 3000.0));
-            parts.push(quiet(800));
+            parts.push(quiet(1800));
         }
         let (script, _) = Script::new(&parts, Then::Hold);
         let (ear, mut heard) = rig.start(script);
@@ -522,7 +536,7 @@ echo $n > "$root/count.txt"
     #[test]
     fn the_level_goes_on_while_the_engine_works() {
         let rig = rig(&format!("sleep 0.6\n{}", pieces()));
-        let (script, _) = Script::new(&[tone(500, 3000.0), quiet(1000), tone(3000, 3000.0)], Then::Hold);
+        let (script, _) = Script::new(&[tone(500, 3000.0), quiet(1800), tone(3000, 3000.0)], Then::Hold);
         let (ear, mut heard) = rig.start(script);
         let all = told(&mut heard, |one| matches!(one, Heard::Words(_)));
         // The levels of the second phrase were read (and told) while the first was at the engine.
@@ -534,7 +548,7 @@ echo $n > "$root/count.txt"
     #[test]
     fn a_new_capture_ends_the_one_before_it() {
         let rig = rig("echo $$ > \"$root/pid.txt\"\nexec sleep 30\n");
-        let (script, _) = Script::new(&[tone(800, 3000.0), quiet(1000)], Then::Hold);
+        let (script, _) = Script::new(&[tone(800, 3000.0), quiet(1800)], Then::Hold);
         let (_first, mut first_heard) = rig.start(script);
         let pid_file = rig.scratch.path().join("pid.txt");
         let until = Instant::now() + slack_for(Duration::from_secs(10));
@@ -571,7 +585,7 @@ echo $n > "$root/count.txt"
     #[test]
     fn a_window_that_is_gone_ends_the_capture() {
         let rig = rig(pieces());
-        let (script, dropped) = Script::new(&[tone(800, 3000.0), quiet(1000)], Then::Hold);
+        let (script, dropped) = Script::new(&[tone(800, 3000.0), quiet(1800)], Then::Hold);
         let (_ear, heard) = rig.start(script);
         drop(heard);
         let until = Instant::now() + slack_for(Duration::from_secs(5));

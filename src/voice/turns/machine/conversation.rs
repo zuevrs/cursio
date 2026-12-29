@@ -10,6 +10,7 @@ pub(super) struct Conversation {
     pub(super) announced: Option<(TurnId, String)>,
     pub(super) realtime: bool,
     last_answer: Option<String>,
+    local_clock: Option<CaptureId>,
 }
 
 mod companion;
@@ -180,9 +181,32 @@ impl Machine {
     }
 
     pub(super) fn conversation_tick(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.local_audio_pending(now) { return }
         if self.held.is_some() && self.quietly_listening(now) && self.sent.is_none() && self.is_conversation() {
             self.take_floor(now, fx);
         }
+    }
+
+    // A tick follows the microphone poll. Reconcile what was actually recorded
+    // with the partial delivered in that poll before either pause timer can fire.
+    fn local_audio_pending(&mut self, now: Instant) -> bool {
+        if self.mode != Mode::HandsFree || !matches!(self.phase, Phase::Listening | Phase::Pending) { return false }
+        let Some(cap) = &mut self.cap else { return false };
+        if cap.over || cap.stopped.is_some() { return false }
+        let Some(clock) = crate::speech::local::live::take_clock(cap.since, now) else { return false };
+        self.conversation.local_clock = Some(cap.id);
+        let quiet = clock.quiet(&cap.words);
+        if quiet.is_none() {
+            self.listening_since = Some(now);
+            cap.grace = None;
+            self.phase = Phase::Listening;
+        }
+        if !cap.words.is_empty() {
+            // Do not charge a second pause after a slow decode, or advance
+            // the endpoint through an underrun with no incoming samples.
+            cap.words_at = now.checked_sub(quiet.unwrap_or_default()).unwrap_or(cap.since).max(cap.since);
+        }
+        quiet.is_none()
     }
 
     pub(crate) fn settled_question(&self, id: CaptureId) -> bool {
@@ -195,13 +219,15 @@ impl Machine {
     // sentence. Only a recognized control gets the shorter deadline.
     pub(super) fn endpoint(&self, words: &str) -> (Duration, Duration) {
         let t = &self.cfg.timing;
+        let local = self.cap.as_ref().is_some_and(|cap| self.conversation.local_clock == Some(cap.id) && !cap.over);
+        let pause = if local { t.end_of_speech.max(super::super::state::LOCAL_QUIET) } else { t.end_of_speech };
         if quick_control(words) || (self.is_conversation() && (intent(words).is_some()
             || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && goes_on::complete_lookup(words)))) {
             (CONTROL_QUIET, CONTROL_QUIET)
         } else if incomplete_clause(words) {
-            (t.end_of_speech, t.grace.max(CLAUSE_QUIET))
+            (pause, t.grace.max(CLAUSE_QUIET))
         } else {
-            (t.end_of_speech, t.grace)
+            (pause, t.grace)
         }
     }
 

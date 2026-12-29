@@ -1,5 +1,5 @@
 //! An explicitly selected call voice. Only this utterance crosses the socket.
-//! Validate the complete recording before handing any samples to the window.
+//! Network and device queues are bounded separately. Only a framed end and a drained device confirm playback.
 use super::{NoVoice, Pace, SpeechId, Spoke};
 #[cfg(not(test))]
 use super::super::pcm_out::Output;
@@ -42,8 +42,8 @@ impl Source {
         let body = self.request(text, pace).ok_or_else(|| NoVoice::Failed(
             tr!("Check the local speech port, model and voice, then retry with a shorter reply").to_string()
         ))?;
-        Reply::launch(id, super::destination::Destination::capture(), move |until, socket| {
-            http::post(self.port, body, until, socket)
+        Reply::launch(id, super::destination::Destination::capture(), move |until, socket, send| {
+            http::post(self.port, body, until, socket, send)
         })
     }
 
@@ -71,14 +71,25 @@ struct Connection {
     stream: Option<TcpStream>,
 }
 
+const PLAYBACK: Duration = Duration::from_secs(60);
+const QUEUE: usize = 8;
+
+#[derive(Debug)]
+enum Packet {
+    Pcm(Vec<u8>),
+    End,
+    Error(http::ResponseError),
+}
+
 pub(super) struct Reply {
     destination: super::destination::Destination,
     pub(super) id: SpeechId,
     pub(super) began: Option<Instant>,
-    receive: mpsc::Receiver<Result<Vec<u8>, http::ResponseError>>,
+    receive: mpsc::Receiver<Packet>,
     socket: Arc<Mutex<Connection>>,
     until: Instant,
     output: Option<Output>,
+    done: bool,
 }
 
 impl Reply {
@@ -89,18 +100,18 @@ impl Reply {
     fn launch(
         id: SpeechId,
         destination: super::destination::Destination,
-        fetch: impl FnOnce(Instant, &Mutex<Connection>) -> Option<Result<Vec<u8>, http::ResponseError>> + Send + 'static,
+        fetch: impl FnOnce(Instant, &Mutex<Connection>, &mpsc::SyncSender<Packet>) -> Option<Result<(), http::ResponseError>> + Send + 'static,
     ) -> Result<Self, NoVoice> {
         let socket = Arc::new(Mutex::new(Connection::default()));
         let worker = socket.clone();
-        let (send, receive) = mpsc::channel();
+        let (send, receive) = mpsc::sync_channel(QUEUE);
         let until = Instant::now() + Duration::from_secs(25);
         std::thread::Builder::new().name("local-speech".into()).spawn(move || {
-            if let Some(pcm) = fetch(until, &worker) {
-                let _ = send.send(pcm);
+            if let Some(result) = fetch(until, &worker, &send) {
+                let _ = send.send(result.map_or_else(Packet::Error, |()| Packet::End));
             }
         }).map_err(|_| failed())?;
-        Ok(Reply { id, destination, began: None, receive, socket, until, output: None })
+        Ok(Reply { id, destination, began: None, receive, socket, until, output: None, done: false })
     }
 
     pub(super) fn poll(&mut self) -> Option<Spoke> {
@@ -110,15 +121,22 @@ impl Reply {
     fn poll_when_quiet(&mut self, quiet: bool) -> Option<Spoke> {
         let failure = || Some(Spoke::Failed(failed()));
         if self.destination.changed() { return Some(Spoke::Cut); }
-        if self.output.is_none() {
+        if let Some(output) = &self.output {
+            output.busy();
+            if output.failed() { return failure(); }
+        }
+        // Never block the window or keep draining a producer faster than the device.
+        for _ in 0..QUEUE {
+            if self.done { break }
             if Instant::now() >= self.until { return failure(); }
-            if !quiet { return None; }
+            if !quiet || self.output.as_ref().is_some_and(|out| !out.has_room()) { return None }
             let pcm = match self.receive.try_recv() {
-                Ok(Ok(bytes)) => bytes,
-                Ok(Err(http::ResponseError::Rejected)) => return Some(Spoke::Failed(NoVoice::Failed(
+                Ok(Packet::Pcm(bytes)) => bytes,
+                Ok(Packet::End) => { self.done = true; break }
+                Ok(Packet::Error(http::ResponseError::Rejected)) => return Some(Spoke::Failed(NoVoice::Failed(
                     tr!("The local service rejected speech. Check the model and voice, retry or turn off Local speech service").to_string()
                 ))),
-                Ok(Err(http::ResponseError::InvalidAudio)) => return Some(Spoke::Failed(NoVoice::Failed(
+                Ok(Packet::Error(http::ResponseError::InvalidAudio)) => return Some(Spoke::Failed(NoVoice::Failed(
                     tr!("Check the local model and voice. The service must return 24 kHz mono PCM16. Retry or turn off Local speech service").to_string()
                 ))),
                 Err(mpsc::TryRecvError::Empty) => return None,
@@ -126,13 +144,20 @@ impl Reply {
                     tr!("Start the local speech service and check its port. Retry or turn off Local speech service").to_string()
                 ))),
             };
-            let Some(mut output) = Output::at_rate(24_000) else { return failure() };
-            if self.destination.changed() { return Some(Spoke::Cut); }
+            let first = self.output.is_none();
+            if first {
+                self.output = Output::at_rate(24_000);
+                if self.destination.changed() { return Some(Spoke::Cut); }
+            }
+            let Some(output) = &mut self.output else { return failure() };
             if !output.push(&pcm) { return failure(); }
-            self.began = Some(Instant::now());
-            self.output = Some(output);
+            if first {
+                self.began = Some(Instant::now());
+                self.until += PLAYBACK;
+            }
         }
-        let output = self.output.as_ref()?;
+        if !self.done { return None }
+        let Some(output) = &self.output else { return failure() };
         if output.busy() { None } else if output.failed() { failure() } else { Some(Spoke::Finished) }
     }
 }

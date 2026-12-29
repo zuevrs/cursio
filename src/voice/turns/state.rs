@@ -345,6 +345,8 @@ pub struct Timing {
 /// Live endpoint and recognizer share the same quiet interval. Neither
 /// should add another delay after stable words and measured silence.
 pub(super) const LIVE_QUIET: Duration = Duration::from_millis(1350);
+// Local partials carry a sample clock. Reuse the silence already recorded by the segmenter.
+pub(super) const LOCAL_QUIET: Duration = Duration::from_millis(crate::speech::local::audio::PAUSE_MS as u64);
 pub(super) const CONTROL_QUIET: Duration = Duration::from_millis(650);
 pub(super) const CLAUSE_QUIET: Duration = Duration::from_millis(2200);
 

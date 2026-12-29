@@ -37,7 +37,7 @@ pub struct PiperPackHealth {
 
 /// Files alone cannot attest to a loaded recognizer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub enum RecognizerState { Verified, Loading, Ready }
+pub enum RecognizerState { Verified, Loading, Ready, VerifiedOneShot }
 
 /// Last successful first transcript in each class, measured from first submitted audio.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -150,7 +150,12 @@ impl BundleHealth {
         let model = model(&Store::new(data_dir.join("speech")), &pins::MODEL);
         let piper = piper(data_dir, packs::voices(platform));
         let (runtime, first_transcript) = live::diagnostics();
-        let recognizer = runtime.recognizer(&program, &model);
+        // The CLI usually inspects a fresh process with no cached Host.
+        let recognizer = match runtime.recognizer(&program, &model) {
+            Some(RecognizerState::Verified) if pins::program_path(exe_dir, platform)
+                .is_some_and(|path| !super::engine::advertises_residency(&path)) => Some(RecognizerState::VerifiedOneShot),
+            state => state,
+        };
         Self { program, notices, model, piper, runtime, recognizer, first_transcript }
     }
 

@@ -163,6 +163,7 @@ impl Store {
     /// Puts the part in the model's place and notes it. The part must already have been checked: this only moves it, whole, and the move is one rename, so the model is there entirely or not at all.
     pub fn install(&self, model: &Model, now: u64) -> std::io::Result<()> {
         crate::os_fs::rename_over(self.part(model), self.path(model))?;
+        super::live::model_changed(&self.path(model));
         self.note(model, now)
     }
 
@@ -176,6 +177,7 @@ impl Store {
     /// and `remove` is the way to be rid of it. `read` and `stop` are those of `verify::sha256_of`.
     pub fn adopt(&self, model: &Model, now: u64, read: &mut dyn FnMut(u64), stop: &Cancel) -> Result<(), Wrong> {
         verify::deep(&self.path(model), model.bytes, model.sha256, read, stop)?;
+        super::live::model_changed(&self.path(model));
         self.note(model, now).map_err(|error| Wrong::Unreadable(crate::io_words::why(&error)))
     }
 
@@ -215,6 +217,7 @@ impl Store {
             let _ = std::fs::remove_dir(self.models());
             let _ = std::fs::remove_dir(&self.root);
         }
+        super::live::model_changed(&self.path(model));
         Ok(Removed { bytes, left_alone })
     }
 }

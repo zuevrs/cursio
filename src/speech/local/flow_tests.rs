@@ -208,7 +208,7 @@ echo $n > "$root/count.txt"
     }
 
     fn speech() -> Vec<i16> {
-        [tone(800, 3000.0), quiet(1000), tone(800, 3000.0), quiet(1000)].concat()
+        [tone(800, 3000.0), quiet(1800), tone(800, 3000.0), quiet(1800)].concat()
     }
 
     #[test]

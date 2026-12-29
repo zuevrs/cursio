@@ -1,5 +1,5 @@
 use super::*;
-use super::super::{Connection, http};
+use super::super::{Connection, Packet, http};
 use super::super::super::destination::Destination;
 use crate::voice::turns::{Call, ports::Quiet};
 use std::io::{BufReader, Cursor, Read, Write};
@@ -10,10 +10,11 @@ fn queued(id: SpeechId, wire: &[u8]) -> (Reply, Arc<Mutex<Connection>>) {
     let (send, receive) = mpsc::channel();
     let socket = Arc::new(Mutex::new(Connection::default()));
     let stream = BufReader::with_capacity(3, Cursor::new(wire));
-    send.send(http::recording(stream)).unwrap();
+    send.send(http::recording(stream).map_or_else(Packet::Error, Packet::Pcm)).unwrap();
+    send.send(Packet::End).unwrap();
     let reply = Reply {
         id, destination: Destination::stable(), began: None, receive, socket: socket.clone(),
-        until: Instant::now() + crate::testkit::slack_for(Duration::from_secs(3)), output: None,
+        until: Instant::now() + crate::testkit::slack_for(Duration::from_secs(3)), output: None, done: false,
     };
     (reply, socket)
 }
@@ -98,7 +99,7 @@ fn stalled_or_malformed_synthesis_cannot_resume_after_stop_or_timeout() {
     let (done, completed) = mpsc::channel();
     let split = wire.len() - 5;
     writer.write_all(&wire[..split]).unwrap();
-    let stalled = Reply::launch(id, Destination::stable(), move |_, connection| {
+    let stalled = Reply::launch(id, Destination::stable(), move |_, connection, send| {
         // The last HTTP chunk arrives after the person has already cut in.
         let mut delayed = BufReader::new(reader);
         let mut prefix = vec![0; split];
@@ -106,7 +107,7 @@ fn stalled_or_malformed_synthesis_cannot_resume_after_stop_or_timeout() {
         arrived.send(()).unwrap();
         let result = http::recording(BufReader::new(Cursor::new(prefix).chain(delayed)));
         done.send((connection.lock().unwrap().stopped, result.is_ok())).unwrap();
-        Some(result)
+        Some(result.map(|bytes| { let _ = send.send(Packet::Pcm(bytes)); }))
     }).unwrap();
     pc.reply = Some(stalled);
     let limit = crate::testkit::slack_for(Duration::from_secs(3));

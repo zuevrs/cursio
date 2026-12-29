@@ -1,5 +1,5 @@
 //! Read-only voice diagnostics. Runtime state belongs to the calling process.
-use super::{bundle_health::BundleHealth, catalogue::Platform, engine::Backend, pins};
+use super::{bundle_health::{BundleHealth, RecognizerState}, catalogue::Platform, engine::Backend, pins};
 use std::io;
 
 #[derive(Debug)]
@@ -27,7 +27,11 @@ pub fn to_json(report: &VoiceHealthReport) -> serde_json::Result<String> {
 pub fn format_human(report: &VoiceHealthReport) -> String {
     let health = &report.0;
     let runtime = &health.runtime;
-    let mut output = format!("transcribe-cli: {:?}\n", health.program);
+    let mut output = if health.program == super::bundle_health::ProgramHealth::Ready {
+        "transcribe-cli: Verified\n".to_string()
+    } else {
+        format!("transcribe-cli: {:?}\n", health.program)
+    };
     for (name, status) in &health.notices {
         output.push_str(&format!("{name}: {status:?}\n"));
     }
@@ -44,7 +48,11 @@ pub fn format_human(report: &VoiceHealthReport) -> String {
     output.push_str(if runtime.prewarming {
         "State: Prewarming\n"
     } else if runtime.warm {
-        "State: Warm\n"
+        "State: Ready (warm)\n"
+    } else if health.recognizer == Some(RecognizerState::VerifiedOneShot) {
+        "State: Verified (one-shot)\n"
+    } else if health.recognizer == Some(RecognizerState::Verified) && !runtime.idle_unloaded {
+        "State: Verified\n"
     } else if runtime.idle_unloaded {
         "State: Idle (unloaded)\n"
     } else {
@@ -73,8 +81,13 @@ mod tests {
         assert_eq!(json(&report)["runtime"]["fallback_latched"], false);
         assert!(format_human(&report).contains("Prewarming"));
         report.0.runtime.prewarming = false;
+        report.0.recognizer = Some(RecognizerState::VerifiedOneShot);
+        assert!(format_human(&report).contains("Verified (one-shot)"));
+        assert_eq!(json(&report)["recognizer"], "VerifiedOneShot");
+        report.0.recognizer = Some(RecognizerState::Ready);
         report.0.runtime.warm = true;
-        assert!(format_human(&report).contains("Auto\nState: Warm"));
+        assert!(format_human(&report).contains("Auto\nState: Ready (warm)"));
+        report.0.recognizer = None;
         report.0.runtime.backend = Backend::Cpu;
         report.0.runtime.warm = false;
         report.0.runtime.idle_unloaded = true;

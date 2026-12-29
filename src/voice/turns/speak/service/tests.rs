@@ -109,7 +109,7 @@ fn one_failure_then_a_new_call_only_sends_its_own_text() {
     let id = SpeechId::new(Call::next(), 1);
     let second = source.start(id, "新 \"word\"\n\\", Pace::Fast).unwrap();
     assert_eq!(second.id, id);
-    assert_eq!(second.receive.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).unwrap().unwrap(), [1, 128, 255, 127]);
+    assert_eq!(samples(&second), [1, 128, 255, 127]);
     worker.join().unwrap();
 }
 
@@ -174,7 +174,7 @@ fn fixed_and_chunked_pcm_preserve_the_same_samples() {
 fn dropping_a_queued_reply_revokes_the_worker_before_it_can_write() {
     let (server, source) = listener();
     let socket = Mutex::new(Connection { stopped: true, stream: None });
-    assert!(http::post(source.port, "discarded".into(), Instant::now() + crate::testkit::slack_for(Duration::from_secs(1)), &socket).is_none());
+    assert!(http::post(source.port, "discarded".into(), Instant::now() + crate::testkit::slack_for(Duration::from_secs(1)), &socket, &mpsc::sync_channel(1).0).is_none());
     server.set_nonblocking(true).unwrap();
     assert_eq!(server.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
 }
@@ -193,7 +193,7 @@ fn two_calls_keep_separate_sockets_and_cancellation() {
     assert!(body.contains("south") && !body.contains("north") && body.contains("baritone"));
     drop(earlier);
     second.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/pcm\r\nContent-Length: 4\r\n\r\n\x02\x01\xff\xff").unwrap();
-    assert_eq!(later.receive.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).unwrap().unwrap(), [2, 1, 255, 255]);
+    assert_eq!(samples(&later), [2, 1, 255, 255]);
 }
 
 #[test]
@@ -270,11 +270,11 @@ fn mislabeled_audio_fails_before_output_and_a_fresh_reply_has_its_own_samples() 
         ).into_bytes();
         wire.extend_from_slice(payload);
         let (send, receive) = mpsc::channel();
-        send.send(http::recording(wire.as_slice())).unwrap();
+        send.send(http::recording(wire.as_slice()).map_or_else(Packet::Error, Packet::Pcm)).unwrap();
         Reply {
             destination: super::super::destination::Destination::stable(),
             id: SpeechId::new(Call::next(), 1), began: None, receive, socket: Arc::default(),
-            until: Instant::now() + crate::testkit::slack_for(Duration::from_secs(3)), output: None,
+            until: Instant::now() + crate::testkit::slack_for(Duration::from_secs(3)), output: None, done: false,
         }
     };
     let mut broken = queued(b"fLaC\x00\x00\x00\x22");
@@ -283,7 +283,7 @@ fn mislabeled_audio_fails_before_output_and_a_fresh_reply_has_its_own_samples() 
     assert!(broken.began.is_none() && broken.output.is_none());
     drop(broken);
     assert!(!later.socket.lock().unwrap().stopped);
-    assert_eq!(later.receive.try_recv().unwrap().unwrap(), [17, 93, 0, 0, 4, 231]);
+    assert_eq!(samples(&later), [17, 93, 0, 0, 4, 231]);
 }
 
 // Hold the driver's queue until the test returns it or the speaker drops it.
@@ -304,6 +304,7 @@ impl Output {
     }
 
     pub(super) fn stop_with_progress(self) -> Option<(u64, u32)> { None }
+    pub(super) fn has_room(&self) -> bool { true }
     pub(super) fn busy(&self) -> bool { self.playing.get() }
     pub(super) fn failed(&self) -> bool { false }
 }
@@ -312,4 +313,69 @@ impl Drop for Output {
     fn drop(&mut self) {
         self.playing.set(false);
     }
+}
+
+fn samples(reply: &Reply) -> Vec<u8> {
+    let Packet::Pcm(bytes) = reply.receive.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).unwrap()
+        else { panic!("no samples") };
+    bytes
+}
+
+fn until_playing(reply: &mut Reply, count: usize) {
+    let deadline = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
+    while reply.output.as_ref().is_none_or(|out| out.samples.len() < count) {
+        assert!(reply.poll().is_none());
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
+    }
+}
+
+fn slow_reply() -> (Reply, TcpStream) {
+    let (server, source) = listener();
+    let mut reply = source.start(SpeechId::new(Call::next(), 1), "stream", Pace::Normal).unwrap();
+    reply.destination = super::super::destination::Destination::stable();
+    let (mut socket, _) = accept(&server);
+    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/pcm\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nabcde\r\n").unwrap();
+    // The peer cannot send the last chunk until the first frames reach Output.
+    until_playing(&mut reply, 4);
+    assert_eq!(reply.output.as_ref().unwrap().samples, b"abcd");
+    assert!(reply.began.take().is_some());
+    (reply, socket)
+}
+
+#[test]
+fn an_underrun_is_not_eof_and_the_last_chunk_must_drain() {
+    let (mut reply, mut socket) = slow_reply();
+    reply.output.as_ref().unwrap().playing.set(false);
+    assert!(reply.poll().is_none());
+    socket.write_all(b"3\r\nfgh\r\n0\r\n\r\n").unwrap();
+    until_playing(&mut reply, 8);
+    assert!(reply.began.is_none());
+    let out = reply.output.as_ref().unwrap();
+    assert_eq!(out.samples, b"abcdefgh");
+    assert!(out.busy());
+    out.playing.set(false);
+    assert_eq!(finish(&mut reply), Spoke::Finished);
+}
+
+#[test]
+fn mid_stream_cancel_interrupts_the_device_and_blocked_socket() {
+    let (reply, mut socket) = slow_reply();
+    let playing = reply.output.as_ref().unwrap().playing.clone();
+    drop(reply);
+    assert!(!playing.get());
+    match socket.read(&mut [0]) {
+        Ok(0) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {}
+        other => panic!("socket still live: {other:?}"),
+    }
+}
+
+#[test]
+fn a_truncated_sample_after_playback_fails_without_restarting() {
+    let (mut reply, mut socket) = slow_reply();
+    socket.write_all(b"0\r\n\r\n").unwrap();
+    assert!(matches!(finish(&mut reply), Spoke::Failed(_)));
+    assert_eq!(reply.output.as_ref().unwrap().samples, b"abcd");
+    assert!(reply.began.is_none());
 }

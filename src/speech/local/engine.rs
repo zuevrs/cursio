@@ -262,8 +262,10 @@ impl Host {
     /// A capture begins: whatever an earlier one still has running is ended, and its answer, if one is on the way, is not given.
     pub fn begin(&self) -> Ticket {
         let stop = Cancel::new();
+        let mut newest = lock(&self.newest);
         let mine = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
-        if let Some(older) = lock(&self.newest).replace(stop.clone()) {
+        if self.stop_loading.is_cancelled() { stop.cancel(); }
+        if let Some(older) = newest.replace(stop.clone()) {
             older.cancel();
         }
         Ticket { latest: Arc::clone(&self.latest), mine, stop, first: Arc::default() }
@@ -335,6 +337,13 @@ impl Host {
 
     pub(super) fn cancel_prewarm(&self) { self.stop_loading.cancel(); }
 
+    // A replacement must also revoke a decode already waiting for its reply.
+    pub(super) fn retire(&self) {
+        self.cancel_prewarm();
+        if let Some(stop) = lock(&self.newest).take() { stop.cancel(); }
+        self.latest.fetch_add(1, Ordering::SeqCst);
+    }
+
     /// The idle watcher has removed this host from the cache. Give the worker
     /// a bounded chance to release its model on EOF, outside the cache lock.
     pub(super) fn shutdown(&self) {
@@ -363,8 +372,13 @@ impl Host {
             return Err(error);
         }
         self.reap(session);
-        if session.worker.is_none() { *lock(&self.state) = Some(RecognizerState::Verified); }
-        session.resident.get_or_insert_with(|| advertises_residency(&self.setup));
+        let resident = *session.resident.get_or_insert_with(|| {
+            let path = self.setup.leading.first().map(Path::new).unwrap_or(&self.setup.program);
+            advertises_residency(path)
+        });
+        if session.worker.is_none() {
+            *lock(&self.state) = Some(if resident { RecognizerState::Verified } else { RecognizerState::VerifiedOneShot });
+        }
         Ok(())
     }
 
@@ -375,8 +389,9 @@ impl Host {
         let result = Worker::start(&self.setup, self.backend(), ticket, &self.stop_loading);
         match result {
             Ok(worker) => {
+                // The greeting alone does not prove that the loaded model can decode.
                 session.worker = Some(worker);
-                *lock(&self.state) = Some(RecognizerState::Ready);
+                *lock(&self.state) = Some(RecognizerState::Verified);
                 Ok(())
             }
             Err(error) => {
@@ -391,9 +406,11 @@ impl Host {
         self.load(session, Some(ticket))?;
         let Some(worker) = &mut session.worker else { return self.once(ticket, samples, language, self.backend()) };
         let result = worker.recognize(ticket, samples, language, self.setup.limits);
-        if result.is_err() || !worker.alive() {
+        if result.is_err() || ticket.over().is_some() || !worker.alive() {
             *lock(&self.state) = Some(RecognizerState::Verified);
             session.worker = None;
+        } else if result.as_ref().is_ok_and(|words| !words.cut) {
+            *lock(&self.state) = Some(RecognizerState::Ready);
         }
         result
     }
@@ -518,8 +535,7 @@ struct Session {
 // starting a legacy CLI on prewarm. Only the live handshake establishes readiness.
 const RESIDENT: &str = "--resident-stdio-v1";
 
-fn advertises_residency(setup: &Setup) -> bool {
-    let path = setup.leading.first().map(Path::new).unwrap_or(&setup.program);
+pub(super) fn advertises_residency(path: &Path) -> bool {
     let Ok(mut file) = std::fs::File::open(path) else { return false };
     let mut buffer = vec![0; 64 * 1024];
     let mut kept = 0;
@@ -888,6 +904,9 @@ done
         let rig = rig(RESIDENT_SCRIPT);
         let host = &rig.host;
         assert_eq!(host.state(), None);
+        host.prewarm().unwrap();
+        // A live PID with a valid greeting is still unproven until its first matching decode.
+        assert_eq!(host.state(), Some(RecognizerState::Verified));
         let first = host.begin();
         assert_eq!(host.recognize(&first, &[0; 1600], "en").unwrap().text, "en 3244");
         assert_eq!(host.state(), Some(RecognizerState::Ready));
@@ -911,11 +930,11 @@ done
         let host = &rig.host;
         host.prewarm().unwrap();
         assert!(!rig.path("batches").exists());
-        assert_eq!(host.state(), Some(RecognizerState::Verified));
+        assert_eq!(host.state(), Some(RecognizerState::VerifiedOneShot));
         assert_eq!(host.setup.store.users(), 0);
         for _ in 0..2 {
             assert_eq!(host.recognize(&host.begin(), &[0; 1600], "en").unwrap().text, "cold");
-            assert_eq!(host.state(), Some(RecognizerState::Verified));
+            assert_eq!(host.state(), Some(RecognizerState::VerifiedOneShot));
         }
         assert_eq!(std::fs::read_to_string(rig.path("batches")).unwrap().lines().count(), 2);
         assert!(host.times().cold_ms.is_some());
