@@ -1,4 +1,26 @@
-//! Search only the labels supplied by the assistant's own destinations.
+//! Match destinations immediately. A menu owns only its latest background read.
+mod content;
+mod menu;
+pub(super) use menu::listen;
+
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+#[derive(Default)]
+struct Flight(Option<Arc<AtomicBool>>);
+
+impl Flight {
+    fn cancel(&mut self) {
+        if let Some(old) = self.0.take() { old.store(true, Ordering::Release) }
+    }
+
+    fn start(&mut self) -> Arc<AtomicBool> {
+        self.cancel();
+        let stop = Arc::new(AtomicBool::new(false));
+        self.0 = Some(stop.clone());
+        stop
+    }
+}
+
 pub(super) fn index(fields: &[&str]) -> String {
     fields.join("\n").to_lowercase()
 }

@@ -59,7 +59,8 @@ fn bot_avatar(id: &str, name: &str, theme: Theme) -> gpui_kit::Div {
 }
 
 fn portrait(id: &str, name: &str, icon: Option<&'static str>, size: f32, letters: f32, theme: Theme) -> gpui_kit::Div {
-    let tint = gpui_kit::rgb(mark::auto_rgb(id)).into();
+    let colour = AssistantId::parse(id).map_or_else(|| mark::auto_rgb(name), |id| super::assistant_sheet::bot_colour(&id, name));
+    let tint = gpui_kit::rgb(colour).into();
     let fill = crate::theme::mix(theme.ground, tint, 0.20);
     let ink = crate::theme::readable(crate::theme::mix(tint, theme.text, 0.45), fill, 4.5);
     let circle = div().relative().flex_none().size(px(size)).shaped(Form::Round)
@@ -403,16 +404,18 @@ impl Workspace {
         let pulse = branch.pulse(line.pulse);
         let avatar_id = line.id.clone();
         let avatar_key = format!("{stem}-avatar");
-        let picture = bot_avatar(line.id.as_str(), &line.name, theme)
+        let side = if self.list_at_right() { widgets::TipSide::Left } else { widgets::TipSide::Right };
+        let anchor = widgets::Anchor::default().beside(side);
+        let mut picture = bot_avatar(line.id.as_str(), &line.name, theme)
             .id(SharedString::from(avatar_key.clone()))
             .role(gpui_kit::Role::Button)
             .aria_label(tr!("Change avatar"))
-            .tooltip(widgets::tip_with(tr!("Change avatar").to_owned(), line.name.clone(), theme))
             .children(bot_ring(pulse, &stem, &theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.pick_avatar(avatar_id.clone(), revision, window, cx);
             }));
+        anchor.hang(picture.interactivity(), widgets::tip_with(tr!("Change avatar").to_owned(), line.name.clone(), theme));
         let avatar_handle = self.assistants.stop_of(&avatar_key, cx);
         let picture = controls::key_stop(picture, &avatar_handle, avatar_key.clone(), &theme);
         let picture = probe::named(picture, move || avatar_key);
@@ -445,8 +448,10 @@ impl Workspace {
         let end = div().relative().flex_none().min_w(px(end_width)).h(px(ROW)).flex().items_center().justify_end()
             .children(meta.map(|meta| meta.group_hover(stem.clone(), |style| style.opacity(0.0))))
             .child(more);
-        let row = div()
+        let mut row = div()
             .id(SharedString::from(stem.clone()))
+            .relative()
+            .child(anchor.mark())
             .group(stem.clone())
             .w_full()
             .flex_none()
@@ -462,7 +467,6 @@ impl Workspace {
             .child(div().flex_1().min_w_0().child(first_line))
             .children(has_workers.then(|| self.branch_toggle(line, cx)))
             .child(end)
-            .tooltip(widgets::tip_with(title, tip, theme))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if has_workers && matches!(event.keystroke.key.as_str(), "left" | "right") && !event.keystroke.modifiers.shift {
                     cx.stop_propagation();
@@ -490,6 +494,7 @@ impl Workspace {
                     this.open_assistant_menu(menu_id.clone(), revision, event.position, window, cx);
                 }),
             );
+        anchor.hang(row.interactivity(), widgets::tip_with(title, tip, theme));
         // A stop of the Tab key, pressed by Return and Space as by a click: the rows of the assistants are reached and opened from the keyboard.
         let handle = self.assistants.stop_of(line.id.as_str(), cx);
         let row = probe::named(row, move || format!("owner-{stem}"));
@@ -1430,22 +1435,7 @@ impl Workspace {
         let popup = crate::controls::build_menu(window, cx, Some(424.0), move |menu, window, cx| {
             let menu = menu.min_w(px(320.0));
             let focus = field.read(cx).focus.clone();
-            // The field is given to what makes the rows each time, not kept by it: what the field's listener holds lives as long as the field, and a field that held itself would
-            // never be let go of when its menu is shut.
-            let build = Rc::new({
-                let results = results.clone();
-                move |menu: PopupMenu, query: &str, field: &Entity<Field>| assistant_results(menu.item(assistant_field(field, theme)), &results, query, &this, theme)
-            });
-            {
-                let build = build.clone();
-                cx.subscribe_in(&field, window, move |menu: &mut PopupMenu, field, _: &FieldEvent, window, cx| {
-                    let query = field.read(cx).text().to_string();
-                    menu.rebuild(window, cx, |menu, _, _| build(menu, &query, field));
-                    let presses = if query.trim().is_empty() { 1 } else { 2 };
-                    window.defer(cx, move |window, cx| assistant_down(presses, window, cx));
-                })
-                .detach();
-            }
+            search::listen(&field, results.clone(), this.clone(), theme, window, cx);
             // The window gives the keyboard to the first row of a menu when it has put it up, one turn after this: the field takes it after that, so that what is typed is what is
             // searched for, and the first press of the arrow down begins at the first row.
             window.defer(cx, move |window, cx| {
@@ -1454,7 +1444,8 @@ impl Workspace {
                     assistant_down(1, window, cx);
                 });
             });
-            build(menu, "", &field)
+            let (menu, count) = assistant_results(menu.item(assistant_field(&field, theme)), &results, "", &this, theme);
+            if count == 0 { menu.item(assistant_status(theme, tr!("No matches"), "assistant-search-nothing")) } else { menu }
         });
 
         self.show_tab_menu("assistant-search", None, at, popup, window, cx);
@@ -1484,12 +1475,12 @@ fn assistant_field(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
     .disabled(true)
 }
 
-/// What a query that nothing matches says: one quiet row that cannot be chosen.
-fn assistant_empty(theme: Theme) -> PopupMenuItem {
+/// Status lines cannot take the keyboard away from a result.
+fn assistant_status(theme: Theme, text: &'static str, name: &'static str) -> PopupMenuItem {
     crate::controls::menu_item(move |_, _| {
         probe::named(
-            div().w_full().h(px(controls::MENU_ROW)).flex().items_center().px(px(controls::XS)).text_size(px(12.5)).text_color(theme.text_faint).child(tr!("No matches")),
-            || "assistant-search-nothing".to_string(),
+            div().w_full().h(px(controls::MENU_ROW)).flex().items_center().px(px(controls::XS)).text_size(px(12.5)).text_color(theme.text_faint).child(text),
+            || name.to_string(),
         )
     })
     .disabled(true)
@@ -1504,7 +1495,7 @@ fn assistant_down(times: usize, window: &mut Window, cx: &mut gpui_kit::App) {
 fn assistant_results(
     mut menu: PopupMenu, results: &Rc<Vec<Destination>>, query: &str,
     owner: &gpui_kit::WeakEntity<Workspace>, theme: Theme,
-) -> PopupMenu {
+) -> (PopupMenu, usize) {
     let folded = query.to_lowercase();
     let words = folded.split_whitespace().collect::<Vec<_>>();
     let mut count = 0;
@@ -1547,5 +1538,5 @@ fn assistant_results(
             }).ok();
         }));
     }
-    if count == 0 { menu.item(assistant_empty(theme)) } else { menu }
+    (menu, count)
 }

@@ -91,7 +91,7 @@ impl Scope {
             && tie.retired.is_none_or(|end| matches!(end.why, Ended::Closed))
     }
 
-    fn allowed(&self, snapshot: &Snapshot) -> bool {
+    pub(crate) fn allowed(&self, snapshot: &Snapshot) -> bool {
         let Some(one) = snapshot.get(&self.assistant) else { return false };
         let who = &self.who;
         crate::assistants::opening::readable(snapshot) && snapshot.revision() == self.revision && one.is_active() && who.host.is_empty()
@@ -100,7 +100,18 @@ impl Scope {
     }
 }
 
+/// Search Memory and Room text with the same spelling and clipping as a saved reply.
+pub(crate) fn excerpt(text: &str, words: &[String]) -> Option<String> {
+    let folded = crate::fold::lower(text);
+    let at = matches::match_at(&folded, words)?;
+    Some(super::snippet(text, &folded, at, &words[0]))
+}
+
 impl Place {
+    pub(crate) fn thread(&self) -> &Thread {
+        &self.thread
+    }
+
     pub(crate) fn exact(&self) -> (u64, usize) {
         (self.position.anchor, self.position.occurrence)
     }

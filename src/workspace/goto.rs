@@ -76,6 +76,8 @@ pub(super) struct Goto {
     /// How the message that such a Thread is to be shown at begins, and which of those that begin so it is (`Index::occurrence`), by its pane: what tells one of a phrase that was said again and again from
     /// the others, where the count of the messages that say the words is not what the Thread has.
     waiting_exact: Vec<(PaneId, u64, usize)>,
+    /// Room, turn id and transcript offset for the Room host during a search jump.
+    pub(super) room_turn: Option<(crate::assistant_rooms::record::RoomId, String, usize)>,
     /// Where the Threads may be looked through, as the last read of them found it (`Here`), and what the search of the words may look through, made of that and of the marks of the Threads that were put away
     /// (`words_scope`): the second is made again when the first or the marks change.
     here: Option<Arc<Here>>,
@@ -139,6 +141,7 @@ impl Goto {
             words_failed: None,
             waiting_hits: Vec::new(),
             waiting_exact: Vec::new(),
+            room_turn: None,
             here: None,
             here_made: 0,
             scope: None,
@@ -439,6 +442,13 @@ impl Workspace {
             tasks: if self.machine.is_some() { None } else { self.goto.tasks.clone() },
             ..Sources::default()
         }
+    }
+
+    /// The lens reuses an existing task index only on its original account.
+    /// Opening it must not start a scan of unrelated sessions.
+    pub(super) fn bot_task_index(&self) -> Option<Arc<session_index::Index>> {
+        if self.goto.account_turned() { return None }
+        self.goto.words.clone()
     }
 
     /// The index of the words said in the Threads, as it is now, and why there is none when there is none. When it was never read or is old,

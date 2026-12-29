@@ -341,6 +341,27 @@ pub(super) fn stopped() -> Found {
 /// `index` is the index of the words that the one search keeps (none where that search is off or not ready): the Threads of tasks are looked through by it and by nothing else. `stop` is
 /// looked at between tasks.
 pub fn search(gated: &Gated, index: Option<&Index>, query: &Query, limits: &Limits, stop: &AtomicBool) -> Found {
+    search_where(gated, index, query, limits, stop, |_| true, |_, _| true)
+}
+
+/// The Bots lens takes literal words. Apply its exact owner and Project pairs
+/// before ranking or counting, even when two bots have the same display name.
+pub fn completed(gated: &Gated, index: Option<&Index>, words: Words, limits: &Limits, stop: &AtomicBool,
+    permits: impl Fn(&Operation) -> bool) -> Found {
+    use super::query::Only;
+    let query = Query { words: Some(words), assistants: Only::Any, projects: Only::Any, said: Said::Nothing };
+    search_where(gated, index, &query, limits, stop, |op| {
+        op.phase.is_ended() && op.host.is_empty() && op.caller.host.is_empty() && permits(op)
+    }, |op, record| {
+        // A provider id can also occur in a different Project. Never look
+        // through its indexed messages, even if both use the same login.
+        let cwd = op.place.as_ref().map_or(op.folder.as_str(), |place| place.cwd.as_str());
+        Path::new(&record.cwd) == Path::new(cwd) && op.child.as_ref().is_some_and(|child| child.native == record.id)
+    })
+}
+
+fn search_where(gated: &Gated, index: Option<&Index>, query: &Query, limits: &Limits, stop: &AtomicBool,
+    permits: impl Fn(&Operation) -> bool, same_project: impl Fn(&Operation, &crate::session_index::Record) -> bool) -> Found {
     if stop.load(Ordering::Relaxed) {
         return stopped();
     }
@@ -358,12 +379,14 @@ pub fn search(gated: &Gated, index: Option<&Index>, query: &Query, limits: &Limi
         found.said = Said::TooShort;
         return found;
     }
-    let views: Vec<View<'_>> = gated.views().into_iter().filter(|view| query.assistants.admits(&view.assistant.id) && query.projects.admits(&view.op.project)).collect();
+    let views: Vec<View<'_>> = gated.views().into_iter().filter(|view| permits(view.op) && query.assistants.admits(&view.assistant.id) && query.projects.admits(&view.op.project)).collect();
     let wheres: Vec<Where<'_>> = views.iter().map(where_is).collect();
     let places = places_of(index, &wheres);
     // A task whose Thread lies where another account keeps its Threads is that account's, whatever its record says of the account: it is left out like a task that the gate left out, in a list as
     // in a look for words, and nothing is said of it.
-    let ours: Vec<bool> = views.iter().zip(&places).map(|(view, place)| is_ours(index, view, *place)).collect();
+    let ours: Vec<bool> = views.iter().zip(&places).map(|(view, place)| {
+        is_ours(index, view, *place) && index.zip(*place).is_none_or(|(index, at)| same_project(view.op, index.record_at(at)))
+    }).collect();
     // A preview that was taken back and made again is no task of its own: the one that stands in its place is the row, in a list as in a look for words. It is judged among the tasks that are let
     // through (by the gate, and by where the Thread lies, above) and no others, so that a task that this look would not show never takes another out of it: the earlier preview is then the row
     // that there is, and the rows are what they would be if the task that was left out were not in the file at all.
