@@ -12,7 +12,7 @@
 use super::screen_ask;
 use super::screen_overlay::OverlayPlan;
 use crate::screen::attended_host::station;
-use crate::screen::attended_visual::{canvas::AnnotationScene, review::now_ms};
+use crate::screen::attended_visual::{ReviewSnapshot, canvas::AnnotationScene, review::{Token, now_ms}};
 use super::screen_card::scope_words;
 use super::*;
 use crate::panel::{self, Look, Native};
@@ -24,7 +24,7 @@ use futures::StreamExt as _;
 use gpui_kit::{AnyWindowHandle, CursorStyle, Global, MouseDownEvent, px};
 
 /// How wide the strip is, and how high with nothing asked and with a question under it, in points: wide enough for the agent's words, the microphone, Pause and Stop.
-const STRIP_WIDTH: f64 = 440.0;
+const STRIP_WIDTH: f64 = 540.0;
 const BAR_HEIGHT: f64 = 44.0;
 const ASK_HEIGHT: f64 = 156.0;
 /// How far from the edges of the free part of the screen the strip is first put.
@@ -191,11 +191,42 @@ pub(super) fn head_words(live: &share::Live) -> String {
 /// The strip's view: what it draws is read from the share each time.
 pub(super) struct Strip {
     theme: Theme,
+    displayed: Option<Token>,
+    _keys: Option<Subscription>,
+    #[cfg(target_os = "macos")]
+    pointer: Option<crate::screen::attended_mac::review::Review<'static>>,
 }
 
 impl Strip {
     pub(super) fn new(theme: Theme) -> Self {
-        Strip { theme }
+        Strip {
+            theme, displayed: None, _keys: None,
+            #[cfg(target_os = "macos")]
+            pointer: None,
+        }
+    }
+
+    /// The macOS tap must know which one strip press belongs to this review.
+    /// Binding the surface enumerates windows, so keep that off the UI thread.
+    #[cfg(target_os = "macos")]
+    fn guard_pointer(&mut self, token: Option<Token>, cx: &mut Context<Self>) {
+        self.pointer = None;
+        let Some(token) = token else { return };
+        let Some(owner) = share::with(|ui| ui.owner().map(str::to_owned)) else { return };
+        cx.spawn(async move |this, cx| {
+            let guard = cx.background_executor().spawn(async move {
+                let live = crate::screen::attended::live()?;
+                let facts = live.controller().lease_facts(&owner)?;
+                if live.pending_visual_review()?.token != token { return None; }
+                crate::screen::attended_mac::review::begin(&owner, &facts.id, &facts.window, &facts.generation)
+            }).await;
+            let _ = this.update(cx, |strip, cx| {
+                if strip.displayed == Some(token) && guard.is_some() {
+                    strip.pointer = guard;
+                    super::screen_share::changed(cx);
+                }
+            });
+        }).detach();
     }
 }
 
@@ -272,10 +303,27 @@ impl Render for Strip {
             widgets::button("screen-strip-stop", tr!("Stop"), widgets::Kind::Secondary, theme).on_click(cx.listener(|_, _: &ClickEvent, _, cx| press(share::Intent::Stop, cx))),
             || "screen-strip-stop".to_string(),
         );
+        let review = pending();
+        let token = review.as_ref().map(|r| r.token);
+        if self.displayed != token {
+            self.displayed = token;
+            #[cfg(target_os = "macos")]
+            self.guard_pointer(token, cx);
+            if let Some(review) = &review {
+                let delay = std::time::Duration::from_millis(review.deadline_ms.saturating_sub(now_ms()) + 1);
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update(cx, |strip, cx| {
+                        if strip.displayed == token { super::screen_share::changed(cx); }
+                    });
+                }).detach();
+            }
+        }
         let options = share::with(|ui| ui.owner().map(str::to_owned)).and_then(|owner| {
             let (lease, marks, trace) = station::the_app()?.session_options(&owner)?;
             Some((owner, lease, marks, trace))
         }).filter(|_| !paused && live.asking.is_none());
+        let can_work = live.reach == share::Reach::Work;
         let bar = div()
             .h(px(36.0))
             .w_full()
@@ -304,10 +352,16 @@ impl Render for Strip {
                 ))
             })
             .when_some(options, |mut bar, (owner, lease, marks, trace)| {
-                for (id, label, active, visual) in [
-                    ("screen-strip-marks", tr!("Marks"), marks, true),
-                    ("screen-strip-trace", tr!("Trace"), trace, false),
+                // On a control lease Marks only changes presentation. It must never
+                // grant visual input, even though the host shares one opt-in with annotations.
+                let visible = cx.try_global::<Panels>().is_none_or(|panels| panels.hidden_marks != Some(stamp.0));
+                let control = station::the_app().is_some_and(|app| app.visual_control_enabled());
+                for (id, label, active) in [
+                    ("screen-strip-marks", tr!("Marks"), if can_work { visible } else { marks }),
+                    ("screen-strip-visual", tr!("Visual"), control),
+                    ("screen-strip-trace", tr!("Trace"), trace),
                 ] {
+                    if id == "screen-strip-visual" && !can_work { continue; }
                     let owner = owner.clone();
                     let lease = lease.clone();
                     let button = crate::controls::chip(id, label, theme).on(crate::design::Tone::Floating).selected(active)
@@ -317,7 +371,17 @@ impl Render for Strip {
                                 && let Some((current, m, t)) = app.session_options(&owner)
                                 && current == lease && (m, t) == (marks, trace)
                             {
-                                app.set_session_options(&owner, &lease, if visual { !m } else { m }, if visual { t } else { !t });
+                                match id {
+                                    "screen-strip-visual" => {
+                                        if app.visual_control_enabled() == control { app.set_visual_control(!control); }
+                                    }
+                                    "screen-strip-marks" if can_work => {
+                                        cx.default_global::<Panels>().hidden_marks = visible.then_some(stamp.0);
+                                        super::screen_share::changed(cx);
+                                    }
+                                    "screen-strip-marks" => app.set_session_options(&owner, &lease, !m, t),
+                                    _ => app.set_session_options(&owner, &lease, m, !t),
+                                }
                                 cx.notify();
                             }
                         }));
@@ -331,10 +395,68 @@ impl Render for Strip {
         let root = div().size_full().flex().flex_col().gap(px(6.0)).p(px(4.0)).child(named(bar, || "screen-strip".to_string()));
         let root = match live.asking.as_ref() {
             Some(ask) => root.child(ask_card(ask, stamp.0, &live.agent, theme, cx)),
-            None => root,
+            None => root.when_some(review, |root, review| root.child(visual_ask_card(review, theme, cx))),
         };
         root.into_any_element()
     }
+}
+
+/// A visual decision must belong to this share and to the exact preview being shown.
+fn pending() -> Option<ReviewSnapshot> {
+    let owner = share::with(|ui| {
+        let live = ui.live()?;
+        if live.paused.is_some() || live.asking.is_some() || live.reach != share::Reach::Work { return None; }
+        ui.owner().map(str::to_owned)
+    })?;
+    let app = station::the_app()?;
+    let review = app.pending_visual_review()?;
+    let current = app.overlay(&owner, |_, session| session.review(now_ms()).map(|r| r.token()))??;
+    (current == review.token && now_ms() < review.deadline_ms).then_some(review)
+}
+
+fn asking_now() -> bool {
+    share::with(|ui| ui.live().is_some_and(|live| live.asking.is_some())) || pending().is_some()
+}
+
+fn decide(strip: &mut Strip, token: Token, approve: bool, keyboard: bool, cx: &mut App) {
+    let Some(app) = station::the_app() else { return };
+    if strip.displayed != Some(token) || pending().is_none_or(|review| review.token != token) { return; }
+    #[cfg(target_os = "macos")]
+    let pointer = strip.pointer.take();
+    #[cfg(not(target_os = "macos"))]
+    let _ = keyboard;
+    cx.spawn(async move |cx| {
+        cx.background_executor().spawn(async move {
+            #[cfg(target_os = "macos")]
+            let approve = {
+                let clicked = pointer.is_some_and(|guard| guard.answered());
+                approve && (keyboard || clicked)
+            };
+            if approve {
+                if app.approve_visual_token(token).is_err() { eprintln!("cursio: visual action was not confirmed"); }
+            } else {
+                app.reject_visual_token(token);
+            }
+        }).await;
+        cx.update(super::screen_share::changed);
+    }).detach();
+}
+
+fn visual_ask_card(review: ReviewSnapshot, theme: Theme, cx: &mut Context<Strip>) -> impl IntoElement {
+    let token = review.token;
+    let reject = named(widgets::button("screen-visual-reject", tr!("Reject · Esc"), widgets::Kind::Quiet, theme)
+        .on_click(cx.listener(move |strip, _: &ClickEvent, _, cx| decide(strip, token, false, false, cx))),
+        || "screen-visual-reject".to_owned());
+    let approve = named(widgets::button("screen-visual-approve", tr!("Approve · Ctrl+Enter"), widgets::Kind::Secondary, theme) // words-allow: exact keyboard shortcut
+        .on_click(cx.listener(move |strip, _: &ClickEvent, _, cx| decide(strip, token, true, false, cx))),
+        || "screen-visual-approve".to_owned());
+    named(widgets::card(theme).p(px(12.0)).flex().flex_col().gap(px(6.0))
+        .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text)
+            .child(super::call_screen::visual_title(review.action)))
+        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.warn)
+            .child(SharedString::from(review.summary.replace(['\r', '\n', '\t'], " "))))
+        .child(div().flex().justify_end().gap(px(8.0)).child(reject).child(approve)),
+        || "screen-strip-ask".to_owned())
 }
 
 /// The question under the strip, with its answers: the Thread names the same step. During a guarded review only this panel can answer it.
@@ -438,7 +560,9 @@ impl Render for Marks {
             (mark, ui.live().and_then(|live| live.asking.clone()), plan)
         });
         let within = (self.whole.w, self.whole.h);
+        let reviewing = overlay.reviewing();
         let mut root = overlay.render(theme);
+        if reviewing { return root; }
         // What the agent points at, with what it calls it and says of it; and what it is about to work, with the step it is about to take, in the colour of what is not only shown. The
         // question's element is on top.
         let mut things: Vec<(share::Rect, String, String, bool)> = Vec::new();
@@ -519,6 +643,7 @@ struct Panels {
     theme: Option<Theme>,
     selecting: Option<(WeakEntity<ChatView>, u64)>,
     listening: bool,
+    hidden_marks: Option<u64>,
     strip: Option<Opened>,
     marks: Option<Opened>,
 }
@@ -596,18 +721,30 @@ fn open_strip(theme: Theme, asking: bool, cx: &mut App) -> Option<Opened> {
     // The screen controls stay above floating windows, on every Space and beside a full-screen window, so that what says an agent is looking is in sight wherever the person goes; and
     // left out of what the system shares of the screen, so that the agent is not shown its own strip.
     match panel::open_share(options, theme.appearance, frame, false, cx, move |window, cx| {
-        #[cfg(not(target_os = "macos"))]
-        let _ = window;
-        cx.new(|_cx| {
+        cx.new(|_cx: &mut Context<Strip>| {
+            let strip = _cx.weak_entity();
+            let keys = _cx.intercept_keystrokes(move |event, window, cx| {
+                let key = &event.keystroke;
+                let approve = key.key == "enter" && key.modifiers == gpui_kit::Modifiers::control();
+                if !approve && !(key.key == "escape" && key.modifiers == gpui_kit::Modifiers::none()) { return; }
+                let Some(token) = strip.upgrade().and_then(|view| view.read(cx).displayed) else { return };
+                if !crate::key_repeat::repeats(window, key) {
+                    let _ = strip.update(cx, |strip, cx| decide(strip, token, approve, true, cx));
+                }
+                cx.stop_propagation();
+                window.prevent_default();
+            });
+            #[cfg(not(target_os = "macos"))]
+            let _ = window;
             #[cfg(target_os = "macos")]
             {
                 _cx.observe_window_bounds(window, |_, window, _| {
-                    let asking = share::with(|ui| ui.live().is_some_and(|live| live.asking.is_some()));
+                    let asking = asking_now();
                     publish_strip(Native::of(window).as_ref(), asking);
                 }).detach();
                 publish_strip(Native::of(window).as_ref(), asking);
             }
-            Strip::new(theme)
+            Strip { _keys: Some(keys), ..Strip::new(theme) }
         })
     }) {
         Ok((handle, _)) => Some(Opened { handle, over: None }),
@@ -708,7 +845,7 @@ fn fit_strip(opened: &Opened, asking: bool, displays_moved: bool, cx: &mut App) 
         cx.spawn(async move |cx| {
             // A withdrawal or a replacement strip can precede this deferred resize.
             let current = handle.update(cx, |_, _, _| {
-                share::with(|ui| ui.live().is_some_and(|live| live.asking.is_some() == asking))
+                asking_now() == asking
             });
             if !matches!(current, Ok(true)) { return }
             native.show(&Look { frame, shapes: Vec::new(), parts: None });
@@ -762,15 +899,26 @@ fn keep(displays_moved: bool, cx: &mut App) {
     let mut held = std::mem::take(cx.global_mut::<Panels>());
     let mut lost = false;
     if let Some(theme) = held.theme {
+        let reviewing = pending().is_some();
         match share::with(|ui| {
             let mut wanted = plan(ui.step())?;
+            if reviewing {
+                wanted.asking = true;
+                wanted.pointed = overlay_target(ui);
+                return Some(wanted);
+            }
             if !wanted.asking && ui.point_area != share::PointArea::Standard {
                 wanted.pointed = guide::panel_mark(ui).and_then(|(mark, area)| guide::target(area?, mark.rect));
             }
-            wanted.pointed = wanted.pointed.or_else(|| overlay_target(ui));
+            if !wanted.asking && held.hidden_marks == Some(ui.control_stamp().0) {
+                wanted.pointed = None;
+            } else {
+                wanted.pointed = wanted.pointed.or_else(|| overlay_target(ui));
+            }
             Some(wanted)
         }) {
             None => {
+                held.hidden_marks = None;
                 #[cfg(target_os = "macos")]
                 crate::screen::attended_mac::review::position(None);
                 for opened in [held.strip.take(), held.marks.take()].into_iter().flatten() {

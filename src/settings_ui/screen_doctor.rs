@@ -25,6 +25,33 @@ impl ScreenDoctor {
 }
 
 impl SettingsView {
+    pub(super) fn screen_doctor_rows(&self) -> Vec<Item> {
+        let Some(report) = &self.screen_doctor.result else { return Vec::new() };
+        let theme = self.theme;
+        report.checks.iter().map(|check| {
+            let (status, ink) = match check.status {
+                CheckStatus::Ok => (tr!("Ready"), theme.ok),
+                CheckStatus::Warn => (tr!("Needs attention"), theme.warn),
+                CheckStatus::Blocked => (tr!("Blocked"), theme.danger),
+                CheckStatus::Unsupported => (tr!("Unavailable"), theme.text_dim),
+            };
+            let id = check.id;
+            let badge = named(div().flex_none().shaped(Form::Chip).px(px(6.0)).py(px(2.0))
+                .text_size(px(12.0)).text_color(ink).bg(ink.opacity(0.10)).child(status),
+                move || format!("screen-doctor-{id}"));
+            let mut detail = tr!(check.detail).to_owned();
+            if let Some(hint) = check.fix_hint {
+                detail.push(' ');
+                detail.push_str(tr!(hint));
+            }
+            // Keep the entire recovery instruction visible even in a narrow Settings window.
+            match self.row_told(tr!(check.label), Some((detail.into(), theme.text_dim)), id, badge) {
+                Item::Row(row) => Item::Row(Row { tipped: false, ..row }),
+                other => other,
+            }
+        }).collect()
+    }
+
     pub(super) fn refresh_screen_doctor(&mut self, cx: &mut Context<Self>) {
         if self.page != Page::Permissions || cfg!(test) || crate::flavour::offscreen() {
             return;

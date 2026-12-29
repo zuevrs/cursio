@@ -98,7 +98,9 @@ fn mac_report(record: bool, ax: bool, listen: bool, post: bool, secure: bool, ex
     use CheckStatus::{Blocked, Warn};
     let privacy = crate::os_words::by_system(|| "Open Privacy & Security and allow the app that started this check.",
         || "Review the app's privacy permissions.");
+    let backend = "CoreGraphics for windows, screencapture for fallback and displays.";
     report("macos", vec![
+        DoctorCheck { id: "capture_backend", label: "Capture backend", status: CheckStatus::Ok, detail: backend, fix_hint: None },
         DoctorCheck::new("screen_recording", "Screen Recording", record, "Capture allowed.", Blocked, "Capture not allowed.", privacy),
         DoctorCheck::new("accessibility", "Accessibility", ax, "Control allowed.", Blocked, "Control not allowed.", privacy),
         DoctorCheck::new("input_monitoring", "Input Monitoring", listen, "Can listen for input.", Warn,
@@ -107,8 +109,8 @@ fn mac_report(record: bool, ax: bool, listen: bool, post: bool, secure: bool, ex
             "Cannot send mouse or keyboard events.", "Review Accessibility access for the app that started this check."),
         DoctorCheck::new("secure_input", "Secure Keyboard Input", !secure, "Inactive.", Blocked,
             "Secure input is active.", "Finish entering private text, leave the protected field and check again."),
-        DoctorCheck::new("overlay_exclusion", "Overlay exclusion", exclusion, "ScreenCaptureKit supports window filters.", Warn,
-            "Window filters unavailable.", "Hide overlays before taking a capture."),
+        DoctorCheck::new("overlay_exclusion", "Overlay exclusion", exclusion, "Overlay exclusion verified.", Warn,
+            "Display captures may include overlays.", "Share one window or hide overlays before capture."),
     ])
 }
 
@@ -128,17 +130,11 @@ pub(crate) fn run() -> DoctorReport {
     unsafe extern "C" {
         fn IsSecureEventInputEnabled() -> u8;
     }
-    // SAFETY: all five queries take no arguments. Only look up the filter class in the
-    // system framework, without enumerating displays or creating a capture session.
+    // The display tool cannot verify exclusion. No capture is made during preflight.
+    // SAFETY: these five permission and state queries take no arguments.
     unsafe {
-        let kit = libc::dlopen(c"/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit".as_ptr(), libc::RTLD_LOCAL | libc::RTLD_LAZY);
-        let exclusion = !kit.is_null() && {
-            let found = !libc::dlsym(kit, c"OBJC_CLASS_$_SCContentFilter".as_ptr()).is_null();
-            libc::dlclose(kit);
-            found
-        };
         mac_report(CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() != 0, CGPreflightListenEventAccess(),
-            CGPreflightPostEventAccess(), IsSecureEventInputEnabled() != 0, exclusion)
+            CGPreflightPostEventAccess(), IsSecureEventInputEnabled() != 0, false)
     }
 }
 

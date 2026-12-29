@@ -191,3 +191,62 @@ mod tests {
         }
     }
 }
+
+/// Ask only the selected app for its web hierarchy, once per process launch.
+/// Electron often accepts the write without exposing the attribute for reads.
+pub(super) fn wake_web(pid: i32) {
+    use core_foundation::{base::{CFType, CFTypeRef, TCFType}, boolean::CFBoolean, string::{CFString, CFStringRef}};
+    use std::{os::unix::ffi::OsStrExt, path::Path, sync::Mutex};
+    static LAST: Mutex<Option<(i32, u64)>> = Mutex::new(None);
+    let Some(start) = super::process_started(pid) else { return };
+    let launch = (pid, start);
+    if LAST.lock().is_ok_and(|last| *last == Some(launch)) { return; }
+    let mut buffer = [0u8; 4096];
+    // SAFETY: proc_pidpath writes at most the length of the supplied buffer.
+    let length = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+    if length <= 0 { return; }
+    let path = Path::new(std::ffi::OsStr::from_bytes(&buffer[..length as usize]));
+    let Some(contents) = path.parent().and_then(Path::parent) else { return };
+    let flag = if contents.join("Frameworks/Electron Framework.framework").is_dir() {
+        "AXManualAccessibility"
+    } else if path.file_name().and_then(|n| n.to_str()).is_some_and(chromium) {
+        "AXEnhancedUserInterface"
+    } else {
+        if let Ok(mut last) = LAST.lock() { *last = Some(launch); }
+        return;
+    };
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+        fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
+        fn AXUIElementSetAttributeValue(element: CFTypeRef, attribute: CFStringRef, value: CFTypeRef) -> i32;
+    }
+    let attribute = CFString::from_static_string(flag);
+    let enabled = CFBoolean::true_value();
+    // SAFETY: the create result is owned until the end of the scope. Both CF arguments
+    // outlive the synchronous write. Never clear a flag another accessibility client uses.
+    unsafe {
+        let ptr = AXUIElementCreateApplication(pid);
+        if ptr.is_null() { return; }
+        let app = CFType::wrap_under_create_rule(ptr);
+        if super::process_started(pid) != Some(start) { return; }
+        AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), 0.25);
+        AXUIElementSetAttributeValue(app.as_CFTypeRef(), attribute.as_concrete_TypeRef(), enabled.as_CFTypeRef());
+    }
+    if let Ok(mut last) = LAST.lock() { *last = Some(launch); }
+}
+
+fn chromium(executable: &str) -> bool {
+    ["Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser", "Arc", "Vivaldi", "Opera"]
+        .iter().any(|name| executable == *name || executable.strip_prefix(*name)
+            .is_some_and(|channel| matches!(channel, " Beta" | " Dev" | " Canary" | " Nightly")))
+}
+
+#[cfg(test)]
+#[test]
+fn web_accessibility_recognizes_channels_but_not_helpers() {
+    assert!(chromium("Google Chrome Canary"));
+    assert!(chromium("Chromium"));
+    assert!(!chromium("Google Chrome Helper"));
+    assert!(!chromium("Finder"));
+}

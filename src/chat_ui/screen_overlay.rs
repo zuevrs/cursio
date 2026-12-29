@@ -71,6 +71,8 @@ fn rect(area: SurfaceRect) -> Rect {
 }
 
 impl OverlayPlan {
+    pub(super) fn reviewing(&self) -> bool { self.review.is_some() }
+
     pub(super) fn new(
         whole: &Frame, ceiling: f64, window_place: Option<Rect>, badge: Option<&Badge<'_>>, scene: &AnnotationScene,
     ) -> Self {

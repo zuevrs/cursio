@@ -55,6 +55,16 @@ fn single_line(text: &str) -> String {
     line
 }
 
+pub(super) fn visual_title(action: crate::screen::attended_visual::plan::VisualAction) -> &'static str {
+    use crate::screen::attended_visual::plan::VisualAction;
+    match action {
+        VisualAction::Click { .. } => tr!("Visual click review"),
+        VisualAction::DoubleClick { .. } => tr!("Visual double-click review"),
+        VisualAction::Drag { .. } => tr!("Visual drag review"),
+        VisualAction::Scroll { .. } => tr!("Visual scroll review"),
+    }
+}
+
 fn review_action(review: &crate::screen::attended::Review) -> Option<String> {
     match (review.kind, review.preview.as_deref()) {
         ("type", Some(text)) => Some(tr_f!("Type “{text}”", text = single_line(text))),

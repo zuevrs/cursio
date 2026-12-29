@@ -541,7 +541,12 @@ impl SettingsView {
     pub(super) fn permissions_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut rows: Vec<_> = Permission::ALL.iter().map(|which| self.permission_row(*which, cx)).collect();
         let status = div().flex_none().text_size(px(12.0)).text_color(self.theme.text_dim).child(self.screen_doctor.summary());
-        rows.push(self.calm_drawn(tr!("Screen"), None, "screen doctor permissions", status));
+        let again = named(widgets::button("screen-doctor-refresh", tr!("Check again"), widgets::Kind::Quiet, self.theme)
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_screen_doctor(cx))),
+            || "screen-doctor-refresh".to_owned());
+        let header = div().flex().items_center().gap(px(controls::MD)).child(status).child(again);
+        rows.push(self.calm_drawn(tr!("Screen"), None, "screen doctor permissions", header));
+        rows.extend(self.screen_doctor_rows());
         let mut items = self.calm_group(calm::Group::untitled(), rows);
         items.extend(self.capture_items(cx));
         items

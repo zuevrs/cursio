@@ -839,9 +839,9 @@ pub(crate) struct Input {
 
 /// How long after a lease is armed or goes on its first inputs are not judged: the person said yes with a click or a key that may still
 /// be letting go, and that is not taking over.
-const GRACE_MS: u64 = 250;
+const GRACE_MS: u64 = 120;
 /// A mouse that only moves counts when it travels this many points within this many milliseconds: a bump of the desk is not a take-over.
-const DRIFT_POINTS: f64 = 60.0;
+const DRIFT_POINTS: f64 = 10.0;
 const DRIFT_MS: u64 = 1_000;
 /// The key code of Esc, and how close together, in milliseconds, two of them are the person taking everything back.
 const KEY_ESCAPE: i64 = 53;
@@ -3400,6 +3400,7 @@ impl Mac for RealMac {
         process_started(pid)
     }
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
+        target::wake_web(window.pid);
         super::tree::mac::read_shared_tree(window, depth)
     }
     fn settle_window_controls(&mut self, delayed: bool, lock: &Interlock, epoch: u64) {
@@ -3410,7 +3411,17 @@ impl Mac for RealMac {
         }
     }
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
-        platform::press_element_if(window, path, &|found| platform::can_control() && meant(self, found))
+        let button = std::cell::Cell::new(false);
+        let result = platform::press_element_if(window, path, &|found| {
+            button.set(found.element.role == "AXButton");
+            platform::can_control() && meant(self, found)
+        });
+        // A modal button can consume the press and time out while its dialog is open.
+        // The tree adapter exposes the native error only in this exact diagnostic.
+        match result {
+            Err(error) if button.get() && error == format!("AXPress failed on window {} (AXError -25204)", window.id) => Ok(Pressed::Done),
+            other => other,
+        }
     }
     fn key(&self, window: &Window, path: &[usize], original: &AxNode, key: &str,
         authorized: &dyn Fn(&Self) -> bool, current: &dyn Fn(&Self) -> bool) -> field::Delivery {
@@ -3433,6 +3444,9 @@ impl Mac for RealMac {
         Ok(dir)
     }
     fn window_picture(&mut self, window: &Window, out: &Path, widest: u32, wanted: &dyn Fn() -> bool) -> Result<(), String> {
+        if let Some(png) = capture::fast(window.id, widest, None, wanted)? {
+            return crate::atomic_file::write_quick(out, &png, crate::atomic_file::PRIVATE).map_err(|e| crate::io_words::why(&e));
+        }
         capture::window(window.id, out, wanted)?;
         if !wanted() {
             return Err("The capture was interrupted".into());
@@ -3441,6 +3455,7 @@ impl Mac for RealMac {
         Ok(())
     }
     fn window_png(&mut self, window: &Window, side: u32, bytes: u64, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
+        if let Some(png) = capture::fast(window.id, side, Some(bytes), wanted)? { return Ok(png); }
         // As a screen is: the system writes a capture to a file and to nothing else, so the file is made in the person's own folder and is gone, however this ends, before
         // anything is done with what was read of it. What goes to an agent in a failure says what failed and not where: no place on this computer is named.
         static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -6504,12 +6519,12 @@ pub(crate) mod tests {
         let mut rig = Rig::armed(true);
         let mut takeover = settled(&mut rig);
         let at = rig.fixture.clock;
-        // Five points ten times in under a second: a desk that was knocked.
-        for n in 0..10 {
-            assert_eq!(takeover.hear(drift(5.0), at + n * 90, &rig.session.interlock), Heard::Nothing);
+        // Nine points stay below the new ten-point takeover threshold.
+        for n in 0..9 {
+            assert_eq!(takeover.hear(drift(1.0), at + n * 90, &rig.session.interlock), Heard::Nothing);
         }
         assert_eq!(state_of(&rig), State::Running);
-        assert_eq!(takeover.hear(drift(12.0), at + 950, &rig.session.interlock), Heard::Took, "sixty points inside a second");
+        assert_eq!(takeover.hear(drift(1.0), at + 950, &rig.session.interlock), Heard::Took, "ten points inside a second");
         assert_eq!(state_of(&rig), State::Paused(Why::Manual));
         // A mouse that creeps never adds up: each second begins afresh.
         let mut rig = Rig::armed(true);
@@ -6517,7 +6532,7 @@ pub(crate) mod tests {
         let mut now = rig.fixture.clock;
         for _ in 0..200 {
             now += DRIFT_MS + 100;
-            assert_eq!(takeover.hear(drift(40.0), now, &rig.session.interlock), Heard::Nothing);
+            assert_eq!(takeover.hear(drift(9.0), now, &rig.session.interlock), Heard::Nothing);
         }
         assert_eq!(state_of(&rig), State::Running);
     }

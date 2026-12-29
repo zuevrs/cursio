@@ -1,12 +1,5 @@
-//! The system's tool that makes a picture of a window or of a screen (`screencapture`), run so that it can be given up.
-//!
-//! A picture is made by a program of its own, and the adapter's session is held for as long as it takes: nothing else is done to the window while it is made. A person who stops,
-//! takes the control with their hands or says yes to another window is not made to wait for the tool to end by itself, and what it was making is not left to come to an agent that was
-//! not lent it any more. So the tool is watched while it runs. When what asked for the picture does not stand any more (`wanted` says no), the tool is ended and waited for, and what it
-//! had written of the picture is taken away, before this gives the session back: nothing of it runs or is left, and the one who asked is told that it was given up. A tool that does not
-//! end by itself is ended after a time that is far more than any picture takes.
-//!
-//! What this does not reach: `sips`, which makes a picture smaller after it was made and found wanted. It is short and writes the file that the caller takes away.
+//! Capture the selected window in memory. The cancellable system tool handles displays
+//! and windows for which the window server returns no image.
 
 use super::{Display, target};
 use std::path::Path;
@@ -44,6 +37,100 @@ impl Failed {
             Failed::NotRun(why) => format!("screencapture could not be run: {why}"),
             Failed::NoPicture => format!("{of} could not be pictured"),
         }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ObserveToken {
+    window: u32,
+    width: usize,
+    height: usize,
+    limit: u32,
+    budget: Option<u64>,
+    digest: [u8; 32],
+}
+
+/// A cache hit still requires a fresh capture, the same surface and a live request.
+/// None is reserved for a null image from the window server.
+pub(super) fn fast(id: u32, limit: u32, budget: Option<u64>, wanted: &dyn Fn() -> bool) -> Result<Option<Vec<u8>>, String> {
+    use core_graphics::{geometry::CGRect, window};
+    use sha2::{Digest, Sha256};
+    use std::sync::Mutex;
+    static LAST: Mutex<Option<(ObserveToken, Vec<u8>)>> = Mutex::new(None);
+    unsafe extern "C" { static CGRectNull: CGRect; }
+    let interrupted = "The capture was interrupted";
+    if id == 0 || !wanted() { return Err(interrupted.into()); }
+    let before = target::Surface::read(id).ok_or("Restore the window on the current desktop and look again")?;
+    // SAFETY: Quartz exports this immutable rectangle for the selected window's own bounds.
+    let Some(frame) = window::create_image(unsafe { CGRectNull }, window::kCGWindowListOptionIncludingWindow,
+        id, window::kCGWindowImageBoundsIgnoreFraming) else { return Ok(None) };
+    let (width, height) = (frame.width(), frame.height());
+    if !wanted() || width == 0 || height == 0 || width.saturating_mul(height) > 64 * 1024 * 1024 {
+        return Err(interrupted.into());
+    }
+    let token = ObserveToken { window: id, width, height, limit, budget,
+        digest: Sha256::digest(frame.data().bytes()).into() };
+    let cached = LAST.lock().ok().and_then(|last| last.as_ref()
+        .filter(|(key, _)| key == &token).map(|(_, png)| png.clone()));
+    let fresh = cached.is_none();
+    let png = match cached {
+        Some(png) => png,
+        None => encode(&frame, limit, budget, wanted)?,
+    };
+    if !before.current() || !wanted() { return Err(interrupted.into()); }
+    if fresh && let Ok(mut last) = LAST.lock() { *last = Some((token, png.clone())); }
+    Ok(Some(png))
+}
+
+fn encode(frame: &core_graphics::image::CGImage, limit: u32, budget: Option<u64>, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
+    use core_graphics::{base::kCGImageAlphaPremultipliedLast, color_space::CGColorSpace, context::CGContext,
+        geometry::{CGPoint, CGRect, CGSize}};
+    let (w, h) = (frame.width(), frame.height());
+    let extent = if budget.is_some() { w.max(h) } else { w };
+    let mut longest = extent.min(limit as usize);
+    loop {
+        if !wanted() || longest == 0 { return Err("The capture was interrupted".into()); }
+        let scaled;
+        let image = if extent > longest {
+            let (width, height) = ((w * longest / extent).max(1), (h * longest / extent).max(1));
+            let bitmap = CGContext::create_bitmap_context(None, width, height, 8, width * 4,
+                &CGColorSpace::create_device_rgb(), kCGImageAlphaPremultipliedLast);
+            bitmap.draw_image(CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(width as f64, height as f64)), frame);
+            scaled = bitmap.create_image().ok_or("The window could not be resized")?;
+            &scaled
+        } else { frame };
+        let png = png_bytes(image).ok_or("The window image could not be encoded")?;
+        if budget.is_none_or(|bytes| png.len() as u64 <= bytes) { return Ok(png); }
+        let next = longest - longest / 4;
+        if next < super::SCREEN_LEAST_SIDE as usize || next >= longest { return Err("The window image is too large".into()); }
+        longest = next;
+    }
+}
+
+/// ImageIO writes to memory in both the desktop app and the standalone screen command.
+fn png_bytes(image: &core_graphics::image::CGImage) -> Option<Vec<u8>> {
+    use core_foundation::{base::{CFType, CFTypeRef, TCFType}, data::{CFData, CFDataCreateMutable, CFMutableDataRef},
+        string::{CFString, CFStringRef}};
+    use std::ptr::null;
+    #[link(name = "ImageIO", kind = "framework")]
+    unsafe extern "C" {
+        fn CGImageDestinationCreateWithData(data: CFMutableDataRef, kind: CFStringRef, count: usize, options: CFTypeRef) -> CFTypeRef;
+        fn CGImageDestinationAddImage(destination: CFTypeRef, image: CFTypeRef, properties: CFTypeRef);
+        fn CGImageDestinationFinalize(destination: CFTypeRef) -> u8;
+    }
+    let kind = CFString::from_static_string("public.png");
+    // SAFETY: both create results are checked and released by their CF owners.
+    // Dereferencing CGImage borrows the native CGImageRef through finalization.
+    unsafe {
+        let buffer = CFDataCreateMutable(null(), 0);
+        if buffer.is_null() { return None; }
+        let data = CFData::wrap_under_create_rule(buffer);
+        let dest = CGImageDestinationCreateWithData(buffer, kind.as_concrete_TypeRef(), 1, null());
+        if dest.is_null() { return None; }
+        let destination = CFType::wrap_under_create_rule(dest);
+        CGImageDestinationAddImage(destination.as_CFTypeRef(), std::ptr::from_ref(&**image).cast(), null());
+        if CGImageDestinationFinalize(destination.as_CFTypeRef()) == 0 { return None; }
+        Some(data.bytes().to_vec())
     }
 }
 
@@ -179,6 +266,21 @@ mod tests {
     use crate::testkit::slack_for;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn in_memory_capture_respects_each_limit_and_cancellation() {
+        use core_graphics::{base::kCGImageAlphaPremultipliedLast, color_space::CGColorSpace, context::CGContext};
+        let pixels = CGContext::create_bitmap_context(None, 16, 32, 8, 64,
+            &CGColorSpace::create_device_rgb(), kCGImageAlphaPremultipliedLast).create_image().unwrap();
+        let size = |budget| {
+            let png = encode(&pixels, 8, budget, &|| true).unwrap();
+            crate::screen::png_size(&png).unwrap()
+        };
+        assert_eq!(size(None), (8, 16));
+        assert_eq!(size(Some(4096)), (4, 8));
+        assert!(encode(&pixels, 8, Some(1), &|| true).is_err());
+        assert!(encode(&pixels, 8, None, &|| false).is_err());
+    }
 
     #[test]
     fn cancellation_at_exit_discards_the_file_before_an_authorized_retry() {
