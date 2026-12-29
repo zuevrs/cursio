@@ -33,6 +33,8 @@ pub struct Room {
     pub revision: u64,
     pub archived: bool,
     #[serde(default)]
+    pub last_read_seq: u64,
+    #[serde(default)]
     pub history: super::transcript::Transcript,
 }
 
@@ -45,12 +47,19 @@ impl Room {
             members,
             revision: 0,
             archived: false,
+            last_read_seq: 0,
             history: Default::default(),
         }
     }
 
+    pub fn unread(&self) -> u64 {
+        self.history.reply_seq.saturating_sub(self.last_read_seq)
+    }
+
     pub(super) fn valid(&self) -> bool {
         RoomId::parse(self.id.as_str()).is_some()
+            && !self.members.is_empty()
+            && self.last_read_seq <= self.history.reply_seq
             && self.history.entries().len() <= 128
             && self.history.entries().all(|e| e.text.len() <= 16384 && e.turn_id.len() <= 256)
             && !self.title.trim().is_empty()

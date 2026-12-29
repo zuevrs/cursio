@@ -118,8 +118,11 @@ impl RoomStore {
         self.commit(revision, |room| room.history = history.clone())
     }
 
+    pub fn mark_read(&mut self, revision: u64) -> Result<&Room, StoreError> {
+        self.commit(revision, |room| room.last_read_seq = room.history.reply_seq)
+    }
+
     pub fn set_members(&mut self, revision: u64, members: Vec<AssistantId>) -> Result<&Room, StoreError> {
-        if members.len() < 2 { return Err(StoreError::Invalid); }
         self.commit(revision, |room| room.members = members)
     }
 
@@ -134,11 +137,16 @@ impl RoomStore {
     }
 
     pub fn add_member(&mut self, revision: u64, member: AssistantId) -> Result<&Room, StoreError> {
-        self.commit(revision, |room| room.members.push(member))
+        let mut members = self.current.members.clone();
+        members.push(member);
+        self.set_members(revision, members)
     }
 
     pub fn remove_member(&mut self, revision: u64, member: &AssistantId) -> Result<&Room, StoreError> {
-        self.commit(revision, |room| room.members.retain(|id| id != member))
+        if !self.current.members.contains(member) { return Err(StoreError::Invalid); }
+        let mut members = self.current.members.clone();
+        members.retain(|id| id != member);
+        self.set_members(revision, members)
     }
 
     pub fn archive(&mut self, revision: u64) -> Result<&Room, StoreError> {
@@ -147,5 +155,51 @@ impl RoomStore {
 
     pub fn restore(&mut self, revision: u64) -> Result<&Room, StoreError> {
         self.commit(revision, |room| room.archived = false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant_rooms::{record::RoomId, transcript::{RoomEntry, Sender}};
+    use crate::assistants::id::ProjectId;
+
+    fn create(label: &str) -> RoomStore {
+        let path = crate::testkit::scratch::fresh(label).join("room.json");
+        let project = ProjectId::of("", path.parent().unwrap());
+        let room = Room::new(RoomId::fresh().unwrap(), "Review", project, vec![AssistantId::fresh(|_| false).unwrap()]);
+        RoomStore::create(path, room).unwrap()
+    }
+
+    #[test]
+    fn a_room_can_return_to_one_member_but_never_zero() {
+        let mut store = create("room-roster");
+        let first = store.room().members[0].clone();
+        let other = AssistantId::fresh(|_| false).unwrap();
+        assert!(matches!(store.remove_member(1, &first), Err(StoreError::Invalid)));
+        assert!(matches!(store.remove_member(1, &other), Err(StoreError::Invalid)));
+        store.add_member(1, other.clone()).unwrap();
+        assert!(matches!(store.add_member(2, other.clone()), Err(StoreError::Invalid)));
+        store.remove_member(2, &first).unwrap();
+        assert_eq!(RoomStore::open(store.path).unwrap().room().members, vec![other]);
+    }
+
+    #[test]
+    fn only_replies_advance_unread_even_after_history_rolls_over() {
+        let mut store = create("room-unread");
+        let mut history = store.room().history.clone();
+        let entry = |sender| RoomEntry { sender, timestamp: 7, text: "same".into(), turn_id: "r".into() };
+        let reply = entry(Sender::Assistant(store.room().members[0].clone()));
+        history.append(entry(Sender::User));
+        assert_eq!(store.save_history(1, &history).unwrap().unread(), 0);
+        for _ in 0..130 { history.append(reply.clone()); }
+        assert_eq!(store.save_history(2, &history).unwrap().unread(), 130);
+        let mut reopened = RoomStore::open(store.path.clone()).unwrap();
+        assert_eq!(reopened.room().unread(), 130);
+        assert_eq!(reopened.mark_read(3).unwrap().unread(), 0);
+        assert!(matches!(store.mark_read(3), Err(StoreError::Conflict)));
+        history.append(reply);
+        assert_eq!(reopened.save_history(4, &history).unwrap().unread(), 1);
+        assert_eq!(RoomStore::open(store.path).unwrap().room().unread(), 1);
     }
 }

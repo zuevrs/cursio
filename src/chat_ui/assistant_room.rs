@@ -31,7 +31,7 @@ impl RoomViewModel {
     }
 }
 
-use crate::assistant_rooms::transcript::Sender;
+use crate::assistant_rooms::{mentions, transcript::Sender};
 use crate::assistants::snapshot::Snapshot;
 use crate::assistants::lines::Pulse;
 use crate::design::{MD, SM, XS};
@@ -55,6 +55,7 @@ pub(crate) struct Panel<'a> {
     pub editing: Option<&'a [AssistantId]>,
     pub field: Entity<Field>,
     pub scroll: &'a ScrollHandle,
+    pub managing: bool,
     pub deleting: bool,
     pub error: Option<&'a str>,
     pub theme: Theme,
@@ -86,10 +87,10 @@ impl Panel<'_> {
         let mut footer = div().flex().flex_none().items_center().gap(px(SM));
         let mut members = div().flex().flex_wrap().gap(px(XS));
         let mut submit = None;
+        let mut completion = None;
+        let mut helper = None;
         if let Some(selected) = self.editing {
-            if self.room.is_none() {
-                header = header.child(div().flex_1().min_w_0().child(self.field.clone()));
-            }
+            header = header.child(div().flex_1().min_w_0().child(self.field.clone()));
             stream = stream.child(div().text_color(theme.text_dim).child(tr!("Choose at least two assistants in this Project")));
             for id in self.choices {
                 let picked = selected.contains(id);
@@ -97,24 +98,28 @@ impl Panel<'_> {
                     picked, if picked { theme.accent } else { theme.text_dim }, cx));
             }
             stream = stream.child(members);
-            footer = footer.child(self.button("save", if self.room.is_some() { tr!("Save") } else { tr!("Create") },
-                Action::Save, false, theme.accent, cx));
-            if self.room.is_some() {
-                footer = footer.child(self.button("archive", tr!("Archive"), Action::Archive, false, theme.text_dim, cx));
-            } else {
-                submit = Some(Action::Save);
-            }
+            footer = footer.child(self.button("save", tr!("Create"), Action::Save, false, theme.accent, cx));
+            submit = Some(Action::Save);
         } else if let (Some(room), Some(model)) = (self.room, model) {
             if room.room().archived {
                 footer = footer.child(self.button("restore", tr!("Restore"), Action::Restore, false, theme.accent, cx))
                     .child(self.button("delete", if self.deleting { tr!("Delete room permanently") } else { tr!("Delete") },
                         Action::Delete, self.deleting, theme.warn, cx));
             } else {
-                if !model.can_stop_all {
-                    header = header.child(self.button("members", tr!("Members"), Action::Edit, false, theme.text_dim, cx));
-                }
+                header = header.child(self.button("members", tr!("Members"), Action::Edit, self.managing, theme.text_dim, cx));
+                let draft = self.field.read(cx);
+                let query = draft.text().get(..draft.caret(cx)).and_then(mentions::query);
+                let mut suggestions = div().flex().flex_wrap().gap(px(XS));
                 for badge in model.members {
                     let name = self.name(&badge.id);
+                    if query.is_some_and(|token| mentions::matches(&name, token)) {
+                        let action = Action::Mention(name.clone());
+                        let first = completion.is_none();
+                        if first { completion = Some(action.clone()); }
+                        suggestions = suggestions.child(self.button(&format!("suggest-{}", badge.id.as_str()),
+                            &format!("@{name}"), action, first, theme.accent, cx));
+                    }
+                    if self.managing { continue; }
                     let status = match self.pulses.get(&badge.id) {
                         Some(Pulse::Waiting) => tr!("Waiting"),
                         Some(Pulse::Working) => tr!("Working"),
@@ -123,6 +128,19 @@ impl Panel<'_> {
                     };
                     members = members.child(self.button(badge.id.as_str(), &format!("@{name} · {status}"),
                         Action::Mention(name), badge.speaking, badge.foreground, cx));
+                }
+                if completion.is_some() { helper = Some(suggestions); }
+                if self.managing {
+                    for id in self.choices {
+                        let picked = room.room().members.contains(id);
+                        let sign = if picked { "−" } else { "+" };
+                        members = members.child(self.button(id.as_str(), &format!("{sign} {}", self.name(id)),
+                            Action::Toggle(id.clone()), picked, if picked { theme.accent } else { theme.text_dim }, cx));
+                    }
+                    if !model.can_stop_all {
+                        members = members.child(self.button("archive", tr!("Archive"), Action::Archive, false, theme.text_dim, cx));
+                    }
+                    members = members.bg(theme.sunken).rounded(px(SM)).p(px(SM));
                 }
                 header = header.child(members);
                 let send = controls::icon_button("room-send", assets::SEND, theme).tip_said(tr!("Send"), None)
@@ -148,6 +166,15 @@ impl Panel<'_> {
         header = header.child(self.button("close", tr!("Close"), Action::Close, false, theme.text_dim, cx));
         body = body.child(header).child(stream);
         if let Some(error) = self.error { body = body.child(div().text_color(theme.warn).child(error.to_owned())); }
+        if let Some(helper) = helper { body = body.child(helper); }
+        if let Some(action) = completion {
+            body = body.capture_key_down(cx.listener(move |ws, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "tab" && !event.keystroke.modifiers.modified() {
+                    cx.stop_propagation();
+                    ws.room_action(action.clone(), window, cx);
+                }
+            }));
+        }
         body.child(footer).on_key_down(cx.listener(move |ws, event: &KeyDownEvent, window, cx| {
             let action = match event.keystroke.key.as_str() {
                 "escape" => Some(Action::Close),

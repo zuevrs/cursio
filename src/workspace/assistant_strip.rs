@@ -82,9 +82,19 @@ impl Workspace {
         let front = self.assistant_in_front(cx);
         let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
         let mut drawn = TOP + HEAD + AFTER;
-        for row in self.room_rows(cx) {
+        let rooms = self.room_rows(cx);
+        for (row, unread) in rooms.into_iter().zip(self.room_unread(cx)) {
             drawn += LINE;
-            rows.push(row);
+            if unread == 0 {
+                rows.push(row);
+                continue;
+            }
+            let badge = div().flex_none().rounded(px(design::SM)).px(px(design::XS))
+                .text_size(px(WORDS)).font_weight(crate::theme::medium())
+                .bg(self.theme.accent).text_color(self.theme.on_fill)
+                .child(if unread > 99 { "99+".to_owned() } else { unread.to_string() });
+            rows.push(div().flex().flex_none().items_center().pr(px(design::SM))
+                .child(div().flex_1().min_w_0().child(row)).child(badge).into_any_element());
         }
         let mut reveal: Option<(String, usize)> = None;
         let groups = std::rc::Rc::new(group_menu::snapshot());

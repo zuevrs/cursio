@@ -2,7 +2,7 @@
 use super::*;
 use super::assistants::Act;
 use crate::assistant_rooms::{
-    delivery::RoomCoordinator, record::{Room, RoomId, TurnReservation}, store::{RoomStore, StoreError},
+    delivery::RoomCoordinator, mentions::{query, recipients}, record::{Room, RoomId, TurnReservation}, store::{RoomStore, StoreError},
 };
 use crate::assistants::{id::{AssistantId, ProjectId}, snapshot::Snapshot};
 use crate::chat::{How, Item};
@@ -13,15 +13,16 @@ use std::cell::RefCell;
 pub(super) struct Host {
     index: RefCell<HashMap<ProjectId, Vec<Summary>>>,
     live: HashMap<RoomId, Live>,
-    open: Option<Open>,
+    open: HashMap<PaneId, Open>,
 }
 
 struct Open {
-    pane: PaneId,
     project: ProjectId,
     id: Option<RoomId>,
     field: Entity<Field>,
     editing: Option<Vec<AssistantId>>,
+    managing: bool,
+    read_error: Option<String>,
     deleting: bool,
     error: Option<String>,
 }
@@ -42,6 +43,7 @@ struct Summary {
     title: String,
     count: usize,
     archived: bool,
+    unread: u64,
 }
 
 fn folder(project: &ProjectId) -> PathBuf {
@@ -67,7 +69,7 @@ fn list(project: &ProjectId) -> Vec<Summary> {
             let Some(id) = file.file_stem().and_then(|s| s.to_str()).and_then(RoomId::parse) else { continue };
             if let Ok(store) = load(project, &id) {
                 let room = store.room();
-                rooms.push(Summary { id, title: room.title.clone(), count: room.members.len(), archived: room.archived });
+                rooms.push(Summary { id, title: room.title.clone(), count: room.members.len(), archived: room.archived, unread: room.unread() });
             }
         }
     }
@@ -98,6 +100,14 @@ impl Live {
         Ok(())
     }
 
+    fn mark_read(&mut self) -> Result<(), StoreError> {
+        // A second window must not advance the revision under an ongoing delivery.
+        let _lock = if self.owner.is_none() { Some(self.lock()?) } else { None };
+        let room = self.store.mark_read(self.turns.room().revision)?;
+        self.turns.sync(room).map_err(|_| StoreError::Conflict)?;
+        Ok(())
+    }
+
     fn lock(&self) -> Result<std::fs::File, StoreError> {
         let room = self.store.room();
         let lock = std::fs::File::options().create(true).truncate(false).read(true).write(true)
@@ -113,6 +123,16 @@ impl Workspace {
         Some(ProjectId::of("", &root))
     }
 
+    // Same order as room_rows, including archived rooms.
+    pub(super) fn room_unread(&self, cx: &gpui_kit::App) -> Vec<u64> {
+        let Some(project) = self.room_project(cx) else { return Vec::new() };
+        let host = &self.projects.rooms;
+        let index = host.index.borrow();
+        index.get(&project).into_iter().flatten().map(|row| {
+            host.live.get(&row.id).map_or(row.unread, |live| live.store.room().unread())
+        }).collect()
+    }
+
     pub(super) fn room_summaries(&self, cx: &gpui_kit::App) -> Vec<(RoomId, String, usize, &'static str, bool)> {
         let Some(project) = self.room_project(cx) else { return Vec::new() };
         let host = &self.projects.rooms;
@@ -122,7 +142,7 @@ impl Workspace {
             let busy = host.live.get(&row.id).is_some_and(|r| r.turns.active().is_some());
             let status = if row.archived { tr!("Archived") } else if busy { tr!("Working") } else { tr!("Idle") };
             (row.id.clone(), row.title.clone(), row.count, status,
-                host.open.as_ref().and_then(|o| o.id.as_ref()) == Some(&row.id))
+                self.tabs.get(self.active).and_then(|tab| host.open.get(&tab.focused)).and_then(|o| o.id.as_ref()) == Some(&row.id))
         }).collect()
     }
 
@@ -139,10 +159,13 @@ impl Workspace {
                 self.say_here(tr!("Reopen the room and try again").to_owned(), true, cx);
                 return;
             };
-            let live = host.live.entry(key.clone()).or_insert_with(|| Live {
-                turns: RoomCoordinator::new(store.room().clone()),
-                draft: cx.new(|cx| Field::new(tr!("Message everyone or @mention an assistant"), self.theme, 13.0, window, cx)),
-                scroll: ScrollHandle::new(), request: String::new(), store, error: None, owner: None,
+            let live = host.live.entry(key.clone()).or_insert_with(|| {
+                let draft = cx.new(|cx| Field::new(tr!("Message everyone or @mention an assistant"), self.theme, 13.0, window, cx));
+                cx.subscribe(&draft, |_, _, _: &crate::field::FieldEvent, cx| cx.notify()).detach();
+                Live {
+                    turns: RoomCoordinator::new(store.room().clone()), draft,
+                    scroll: ScrollHandle::new(), request: String::new(), store, error: None, owner: None,
+                }
             });
             if live.owner.is_none() {
                 match live.store.reload() {
@@ -159,22 +182,29 @@ impl Workspace {
             cx.new(|cx| Field::new(tr!("Room name"), self.theme, 13.0, window, cx))
         };
         field.read(cx).focus.clone().focus(window, cx);
-        host.open = Some(Open { pane, project, editing: id.is_none().then(Vec::new), id, field, deleting: false, error: None });
+        host.open.insert(pane, Open { project, managing: false, read_error: None, editing: id.is_none().then(Vec::new), id, field, deleting: false, error: None });
         cx.notify();
     }
 
     pub(super) fn room_layer(&mut self, panes: &[(PaneId, Rect)], focused: PaneId, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let host = &self.projects.rooms;
-        let open = host.open.as_ref()?;
-        if open.pane != focused || self.room_project(cx).as_ref() != Some(&open.project) {
-            self.projects.rooms.open = None;
-            return None;
-        }
+        let project = self.room_project(cx)?;
         let rect = panes.iter().find(|(id, _)| *id == focused)?.1;
+        let host = &mut self.projects.rooms;
+        host.open.retain(|pane, _| self.panes.contains_key(pane));
+        let open = host.open.get_mut(&focused)?;
+        if open.project != project { return None; }
+        if let Some(live) = open.id.as_ref().and_then(|id| host.live.get_mut(id))
+            && live.store.room().unread() != 0 && open.read_error.is_none()
+        {
+            open.read_error = live.mark_read().err().map(problem);
+            cx.notify();
+        }
         let people = self.assistants_seen().snapshot;
+        let host = &self.projects.rooms;
+        let open = host.open.get(&focused)?;
         let live = open.id.as_ref().and_then(|id| host.live.get(id));
         let mut choices = Vec::new();
-        if let Some(selected) = &open.editing {
+        if let Some(selected) = open.editing.as_ref().or_else(|| live.filter(|_| open.managing).map(|r| &r.store.room().members)) {
             choices.extend(people.active().filter(|one| allowed(&people, &open.project, &one.id)).map(|one| one.id.clone()));
             for id in selected {
                 if !choices.contains(id) { choices.push(id.clone()); }
@@ -183,11 +213,11 @@ impl Workspace {
         let scroll = ScrollHandle::new();
         let pulses = self.assistant_pulses(&people, cx);
         let panel = Panel {
-            pulses: &pulses,
+            pulses: &pulses, managing: open.managing,
             theme: self.theme, people: &people, choices: &choices, editing: open.editing.as_deref(),
             field: open.field.clone(), room: live.map(|r| &r.turns), deleting: open.deleting,
             scroll: live.map_or(&scroll, |r| &r.scroll),
-            error: open.error.as_deref().or_else(|| live.and_then(|r| r.error.as_deref())),
+            error: open.error.as_deref().or(open.read_error.as_deref()).or_else(|| live.and_then(|r| r.error.as_deref())),
         };
         Some(probe::named(div().absolute().occlude().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h))
             .overflow_hidden().child(panel.draw(cx)), || "assistant-room".into()).into_any_element())
@@ -195,12 +225,16 @@ impl Workspace {
 
     pub(crate) fn room_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
-        let Some(mut open) = self.projects.rooms.open.take() else { return };
+        let Some(pane) = self.tabs.get(self.active).map(|t| t.focused) else { return };
+        let Some(mut open) = self.projects.rooms.open.remove(&pane) else { return };
         if self.room_project(cx).as_ref() != Some(&open.project) { return; }
         open.error = None;
+        open.read_error = None;
         let result = match action {
-            Action::Close if open.id.is_some() && open.editing.is_some() => { open.editing = None; Ok(()) }
+            Action::Close if open.managing => { open.managing = false; Ok(()) }
+            Action::Edit => { open.managing = !open.managing; Ok(()) }
             Action::Close => { self.focus_current(window, cx); return; }
+            Action::Toggle(id) if open.managing => self.toggle_room_member(&open, id),
             Action::Toggle(id) => {
                 if let Some(ids) = &mut open.editing {
                     if ids.contains(&id) { ids.retain(|other| other != &id); } else { ids.push(id); }
@@ -210,8 +244,19 @@ impl Workspace {
             Action::Mention(name) => {
                 open.field.update(cx, |field, cx| {
                     field.focus.focus(window, cx);
-                    let prefix = if field.text().is_empty() || field.text().ends_with(' ') { "" } else { " " };
-                    field.type_text(&format!("{prefix}@{name} "), window, cx);
+                    let caret = field.caret(cx);
+                    let Some(before) = field.text().get(..caret) else { return };
+                    if let Some(token) = query(before) {
+                        let start = caret - token.len();
+                        let after = &field.text()[caret..];
+                        let rest = after.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+                        let space = if rest.starts_with(char::is_whitespace) { "" } else { " " };
+                        let text = format!("{}{name}{space}{rest}", &before[..start]);
+                        field.restore(&text, start + name.len() + space.len(), window, cx);
+                    } else {
+                        let prefix = if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " };
+                        field.type_text(&format!("{prefix}@{name} "), window, cx);
+                    }
                 });
                 Ok(())
             }
@@ -219,9 +264,33 @@ impl Workspace {
             other => self.change_room(&mut open, other, window, cx),
         };
         if let Err(message) = result { open.error = Some(message); }
-        if self.projects.rooms.open.is_none() && (open.id.is_none() || open.id.as_ref().is_some_and(|id| self.projects.rooms.live.contains_key(id))) {
-            self.projects.rooms.open = Some(open);
+        if open.id.as_ref().is_none_or(|id| self.projects.rooms.live.contains_key(id)) {
+            self.projects.rooms.open.entry(pane).or_insert(open);
         }
+    }
+
+    fn toggle_room_member(&mut self, open: &Open, member: AssistantId) -> Result<(), String> {
+        let host = &mut self.projects.rooms;
+        let live = open.id.as_ref().and_then(|id| host.live.get_mut(id)).ok_or_else(|| problem(StoreError::Conflict))?;
+        let _lock = if live.owner.is_none() { Some(live.lock().map_err(problem)?) } else { None };
+        let room = live.store.room();
+        if room.archived { return Err(problem(StoreError::Conflict)); }
+        let revision = room.revision;
+        let updated = if room.members.contains(&member) {
+            if room.members.len() == 1 { return Err(tr!("Keep at least one assistant in the room").into()); }
+            if live.turns.active().is_some_and(|lease| lease.speaker == member) {
+                return Err(tr!("Wait for this assistant to finish replying").into());
+            }
+            live.store.remove_member(revision, &member)
+        } else {
+            if !allowed(&self.assistants.store.read(), &open.project, &member) {
+                return Err(tr!("Check the room members").into());
+            }
+            live.store.add_member(revision, member)
+        }.map_err(problem)?;
+        live.turns.sync(updated).map_err(|_| problem(StoreError::Conflict))?;
+        host.index.borrow_mut().remove(&open.project);
+        Ok(())
     }
 
     fn change_room(&mut self, open: &mut Open, action: Action, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
@@ -233,34 +302,26 @@ impl Workspace {
             if members.len() < 2 || members.iter().any(|id| !allowed(&people, &open.project, id)) {
                 return Err(tr!("Choose at least two assistants in this Project").into());
             }
-            if let Some(id) = &open.id {
-                let live = host.live.get_mut(id).ok_or_else(|| problem(StoreError::Conflict))?;
-                let _lock = live.lock().map_err(problem)?;
-                live.store.set_members(revision, members).map_err(problem)?;
-                live.turns = RoomCoordinator::new(live.store.room().clone());
-                open.editing = None;
-            } else {
-                let title = open.field.read(cx).text().trim();
-                if title.is_empty() { return Err(tr!("Enter a room name").into()); }
-                let id = RoomId::fresh().ok_or_else(|| problem(StoreError::Invalid))?;
-                let room = Room::new(id.clone(), title, open.project.clone(), members);
-                RoomStore::create(path(&open.project, &id), room).map_err(problem)?;
-                host.index.borrow_mut().remove(&open.project);
-                self.open_room(Some(id), window, cx);
-                return Ok(());
-            }
+            let title = open.field.read(cx).text().trim();
+            if title.is_empty() { return Err(tr!("Enter a room name").into()); }
+            let id = RoomId::fresh().ok_or_else(|| problem(StoreError::Invalid))?;
+            let room = Room::new(id.clone(), title, open.project.clone(), members);
+            RoomStore::create(path(&open.project, &id), room).map_err(problem)?;
+            host.index.borrow_mut().remove(&open.project);
+            self.open_room(Some(id), window, cx);
+            return Ok(());
         } else if let Some(id) = &open.id {
             let live = host.live.get_mut(id).ok_or_else(|| problem(StoreError::Conflict))?;
             if live.owner.is_some() { return Err(problem(StoreError::Conflict)); }
             let _lock = live.lock().map_err(problem)?;
             match action {
-                Action::Edit => { open.editing = Some(live.store.room().members.clone()); return Ok(()); }
                 Action::Archive => { live.store.archive(revision).map_err(problem)?; }
                 Action::Restore => { live.store.restore(revision).map_err(problem)?; }
                 Action::Delete if !open.deleting => { open.deleting = true; return Ok(()); }
                 Action::Delete => {
                     live.store.delete().map_err(problem)?;
                     host.live.remove(id);
+                    host.open.retain(|_, other| other.id.as_ref() != Some(id));
                     host.index.borrow_mut().remove(&open.project);
                     self.focus_current(window, cx);
                     return Ok(());
@@ -268,33 +329,12 @@ impl Workspace {
                 _ => return Err(problem(StoreError::Invalid)),
             }
             live.turns = RoomCoordinator::new(live.store.room().clone());
-            open.editing = None;
+            open.managing = false;
             open.deleting = false;
         }
         host.index.borrow_mut().remove(&open.project);
         Ok(())
     }
-}
-
-// An unknown or ambiguous address must never silently become a broadcast.
-fn recipients(text: &str, names: &[(AssistantId, String)]) -> Option<Vec<AssistantId>> {
-    let mut ids = Vec::new();
-    let lower = text.to_lowercase();
-    for (at, _) in lower.match_indices('@') {
-        if at != 0 && !lower[..at].ends_with(char::is_whitespace) { continue; }
-        let tail = &lower[at + 1..];
-        let mut matches = names.iter().filter(|(_, name)| {
-            tail.strip_prefix(name.to_lowercase().as_str()).is_some_and(|rest| {
-                rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with([',', ':', '.', '!', '?'])
-            })
-        }).collect::<Vec<_>>();
-        matches.sort_by_key(|(_, name)| std::cmp::Reverse(name.len()));
-        let (id, name) = *matches.first()?;
-        if matches.get(1).is_some_and(|other| other.1.to_lowercase() == name.to_lowercase()) { return None; }
-        if !ids.contains(id) { ids.push(id.clone()); }
-    }
-    if ids.is_empty() { ids.extend(names.iter().map(|(id, _)| id.clone())); }
-    Some(ids)
 }
 
 struct Flight {
@@ -411,8 +451,7 @@ impl Workspace {
                 if let Some(previous) = before.filter(|p| self.panes.contains_key(p)) {
                     self.go_to_pane(previous, window, cx);
                 }
-                if let Some(open) = &mut self.projects.rooms.open {
-                    open.pane = self.tabs.get(self.active).ok_or(())?.focused;
+                if let Some(open) = before.and_then(|pane| self.projects.rooms.open.get(&pane)) {
                     open.field.read(cx).focus.clone().focus(window, cx);
                 }
                 Ok(pane)

@@ -1,6 +1,7 @@
 //! Project rooms shared by several assistants, with one runtime owner per room.
 
 pub mod delivery;
+pub(crate) mod mentions;
 pub mod record;
 pub mod store;
 pub mod transcript;

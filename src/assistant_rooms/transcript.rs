@@ -21,6 +21,9 @@ pub struct RoomEntry {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Transcript {
     entries: VecDeque<RoomEntry>,
+    // Only incoming replies advance the cursor. Older transcripts start read.
+    #[serde(default)]
+    pub(super) reply_seq: u64,
 }
 
 fn clean(value: &str) -> String {
@@ -86,6 +89,9 @@ impl Transcript {
         entry.turn_id = crate::graphemes::head_bytes(&entry.turn_id, 256).to_owned();
         if self.entries.len() >= 128 {
             self.entries.pop_front();
+        }
+        if matches!(entry.sender, Sender::Assistant(_)) {
+            self.reply_seq = self.reply_seq.saturating_add(1);
         }
         self.entries.push_back(entry);
     }
