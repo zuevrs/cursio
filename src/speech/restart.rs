@@ -144,7 +144,7 @@ struct Held<S> {
     kept: Duration,
 }
 
-impl<S: Clone> Held<S> {
+impl<S> Held<S> {
     fn new() -> Held<S> {
         Held { pieces: VecDeque::new(), end: Duration::ZERO, kept: Duration::ZERO }
     }
@@ -161,18 +161,9 @@ impl<S: Clone> Held<S> {
         }
     }
 
-    /// The pieces that end after `at`, oldest first, each with where it begins. The piece that `at` falls in comes whole.
-    fn after(&self, at: Duration) -> Vec<(S, Duration)> {
-        self.pieces.iter().filter(|piece| piece.start + piece.length > at).map(|piece| (piece.sound.clone(), piece.start)).collect()
-    }
-
-    /// The pieces that end after `at` and begin before `until`, oldest first, each with where it begins.
-    fn between(&self, at: Duration, until: Duration) -> Vec<(S, Duration)> {
-        self.pieces
-            .iter()
-            .filter(|piece| piece.start + piece.length > at && piece.start < until)
-            .map(|piece| (piece.sound.clone(), piece.start))
-            .collect()
+    /// Replay whole pieces, including one that straddles the boundary.
+    fn after(&self, at: Duration) -> impl Iterator<Item = &Piece<S>> {
+        self.pieces.iter().skip_while(move |piece| piece.start + piece.length <= at)
     }
 
     /// Lets go of the pieces that end by `at`.
@@ -587,8 +578,7 @@ impl<R: Recognizer> Talk<R> {
         let how = match (&ending, unsaid) {
             (Ending::Said { .. }, _) => "said_its_last",
             (Ending::Cut, _) => "said_less_than_was_shown",
-            (_, true) => "said_none_of_the_words_it_showed",
-            (Ending::Unsaid, false) => "said_nothing",
+            (Ending::Unsaid, _) | (Ending::Failed { .. }, true) => "said_none_of_the_words_it_showed",
             (Ending::Failed { again: true, .. }, false) => "failed_as_its_own_end",
             (Ending::Failed { .. }, false) => "failed",
         };
@@ -604,7 +594,9 @@ impl<R: Recognizer> Talk<R> {
         };
         let from = from.max(was.origin);
         // Those words are heard again once: a request that was begun for it and ends the same way is the end of it, so that sound that no request will say is never a loop.
-        let hears_again = unsaid && !was.retry;
+        let listening = self.stage == Stage::Listening && !self.gone;
+        let retry_stop = self.stage == Stage::Stopping && (unsaid || over) && !self.at_stop;
+        let retry_phrase = listening && said_none && was.retry && !was.closed;
         // A watch can deliver the first syllables faster than wall time. Give
         // an early silence endpoint one replacement on this same microphone.
         // Leave retry false for unseen words so a second immediate failure ends it.
@@ -614,7 +606,7 @@ impl<R: Recognizer> Talk<R> {
             && matches!(&fault, Some(why) if super::Trouble::told(why) == super::Trouble::NoSpeech);
         let well_begun = was.retry || early_silence || elapsed >= WELL_BEGUN;
         info!("voice talk: request {} ended, {how}, {} ms of its sound, {} requests so far", was.epoch, self.held.end.saturating_sub(was.origin).as_millis(), self.began);
-        if self.stage == Stage::Listening && !self.gone && again && well_begun && (hears_again || !unsaid) {
+        if listening && again && well_begun && (!unsaid || !was.retry) {
             // A request that hears again does not hear the quiet that came long before the words were first shown, and hears all of the sound from a little before them.
             let from = if early_silence {
                 was.origin
@@ -627,23 +619,14 @@ impl<R: Recognizer> Talk<R> {
                 Ok(()) => return self.tell_words(told),
                 Err(why) => fault = Some(why),
             }
-        } else if self.stage == Stage::Stopping && (unsaid || over) && !self.at_stop && !self.held.after(was.origin).is_empty() {
-            // The last words were asked for and the request that had words said none (a request that heard them again in the middle of the talk counts too): the words are heard once more, over what
-            // was held of them and no more (a microphone that is gone leaves none, `lost`), by a request that is given all of it at once and shows no words. What it says is the last. Only what a
-            // request says in full is told as the talk's words: the words that were shown are never taken for them. A request that the system had ended by itself before the stop (`over`) is heard
-            // again too, over the sound that came after its words: nobody heard that.
+        } else if (retry_stop || retry_phrase) && self.held.after(was.origin).next().is_some() {
+            // A live retry that ended empty gets one closed replay without trailing silence.
+            // At stop, also recover sound recorded after the recognizer ended on its own.
             match self.rec.allowed().and_then(|()| self.hear_again(at, from)) {
-                Ok(true) => {
+                Ok(true) if retry_stop => {
                     self.at_stop = true;
                     return;
                 }
-                Ok(false) => {}
-                Err(why) => fault = Some(why),
-            }
-        } else if self.stage == Stage::Listening && !self.gone && said_none && was.retry && !was.closed && !self.held.after(was.origin).is_empty() {
-            // The words were heard again over everything that was held, the quiet after them too, and none of them was said as the last: that quiet is what a recognizer takes for the end of everything.
-            // They are heard once more as at the stop, over the stretch that they lie in and none of the quiet after it, and the talk goes on listening over what comes after what that says in full.
-            match self.rec.allowed().and_then(|()| self.hear_again(at, was.origin)) {
                 Ok(true) => return self.tell_words(told),
                 Ok(false) => {}
                 Err(why) => fault = Some(why),
@@ -659,7 +642,7 @@ impl<R: Recognizer> Talk<R> {
         if self.stage == Stage::Stopping && was.closed && !self.rest_heard && !cut && !self.gone && fault.is_none() {
             if let Some(rest) = self.rest_from.take() {
                 self.rest_heard = true;
-                match self.rec.allowed().and_then(|()| self.hear_rest(at, rest)) {
+                match self.rec.allowed().and_then(|()| self.begin_closed(at, rest, self.held.end, false)) {
                     Ok(true) => return,
                     Ok(false) => {}
                     Err(why) => {
@@ -672,21 +655,6 @@ impl<R: Recognizer> Talk<R> {
         }
         // Words that were shown and never said in full are not taken back where the talk ends with others that were (`end`): they stay as they were last told, for the person.
         self.end(fault, cut, told);
-    }
-
-    /// Begins the one hearing of the sound held from `from` on that no request was given while it could hear it (`rest_from`), all at once and told that no more comes, and that shows no words. False
-    /// where there is none.
-    fn hear_rest(&mut self, at: Instant, from: Duration) -> Result<bool, String> {
-        let replay = self.held.between(from, self.held.end);
-        let Some(origin) = replay.first().map(|(_, start)| *start) else { return Ok(false) };
-        self.began += 1;
-        let epoch = self.began;
-        let count = replay.len();
-        let sounds: Vec<R::Sound> = replay.into_iter().map(|(sound, _)| sound).collect();
-        let request = self.rec.begin_closed(epoch, &sounds)?;
-        info!("voice talk: request {epoch} begun at the stop from {} ms over {count} pieces, {} ms of sound that no request heard, it shows no words", origin.as_millis(), self.held.end.saturating_sub(origin).as_millis());
-        self.now = Some(Running { request, epoch, origin, since: at, text: String::new(), retry: true, closed: true, given_to: self.held.end });
-        Ok(true)
     }
 
     /// How much of the newest sound the next request is given when the one before it failed with no words: the moments before the failure was told, and as far back as the recognizer was seen to be late.
@@ -721,18 +689,17 @@ impl<R: Recognizer> Talk<R> {
         self.began += 1;
         let epoch = self.began;
         let request = self.rec.begin(epoch)?;
-        let replay = self.held.after(from);
-        let origin = replay.first().map_or(self.held.end, |(_, start)| *start);
-        for (sound, _) in &replay {
-            self.rec.append(&request, sound);
+        self.held.release_to(from);
+        let origin = self.held.pieces.front().map_or(self.held.end, |piece| piece.start);
+        for piece in &self.held.pieces {
+            self.rec.append(&request, &piece.sound);
         }
         info!(
             "voice talk: request {epoch} begun from {} ms over {} pieces, {} ms of sound, hears again {retry}",
             origin.as_millis(),
-            replay.len(),
+            self.held.pieces.len(),
             self.held.end.saturating_sub(origin).as_millis()
         );
-        self.held.release_to(origin);
         self.now = Some(Running { request, epoch, origin, since: at, text: String::new(), retry, closed: false, given_to: Duration::ZERO });
         Ok(())
     }
@@ -741,29 +708,21 @@ impl<R: Recognizer> Talk<R> {
     /// shown in (`stretch_from`), is given all at once to a request that shows no words and is told that no more comes. False where there is nothing to hear.
     fn hear_again(&mut self, at: Instant, from: Duration) -> Result<bool, String> {
         let (begins, until) = self.stretch_from(from);
-        let replay = self.held.between(begins, until);
-        let Some(origin) = replay.first().map(|(_, start)| *start) else { return Ok(false) };
-        self.rest_from = (self.over_at_stop && until < self.held.end).then_some(until);
+        self.begin_closed(at, begins, until, true)
+    }
+
+    /// The final remainder must never schedule another replay of its own.
+    fn begin_closed(&mut self, at: Instant, from: Duration, until: Duration, may_leave_rest: bool) -> Result<bool, String> {
+        let mut replay = self.held.after(from).take_while(|piece| piece.start < until).peekable();
+        let Some(origin) = replay.peek().map(|piece| piece.start) else { return Ok(false) };
+        let sounds: Vec<_> = replay.map(|piece| piece.sound.clone()).collect();
+        if may_leave_rest {
+            self.rest_from = (self.over_at_stop && until < self.held.end).then_some(until);
+        }
         self.began += 1;
         let epoch = self.began;
-        let count = replay.len();
-        let sounds: Vec<R::Sound> = replay.into_iter().map(|(sound, _)| sound).collect();
         let request = self.rec.begin_closed(epoch, &sounds)?;
-        // How much sound it is given before the words and after them, and by what that was told: the numbers that a look at a trace needs to tell a quiet that is too long from words that were cut.
-        let (marks, by) = match (self.spoken_span(), self.shown_first.zip(self.shown_last)) {
-            (Some(marks), _) => (Some(marks), "the times that the system gave the words"),
-            (None, Some(marks)) => (Some(marks), "when the words were shown"),
-            (None, None) => (None, "no words shown"),
-        };
-        let (before, after) = marks.map_or((0, 0), |(first, last)| (first.saturating_sub(origin).as_millis(), until.saturating_sub(last).as_millis()));
-        info!(
-            "voice talk: request {epoch} begun at the stop from {} ms over {count} pieces, {} ms of sound out of {} ms held, words shown from {} ms to {} ms, told by {by}: {before} ms of it before the first words and {after} ms after the last, it shows no words",
-            origin.as_millis(),
-            until.saturating_sub(origin).as_millis(),
-            self.held.end.saturating_sub(from).as_millis(),
-            self.shown_first.map_or(0, |first| first.as_millis()),
-            self.shown_last.map_or(0, |last| last.as_millis())
-        );
+        info!("voice talk: request {epoch} closed replay from {} to {} ms over {} pieces", origin.as_millis(), until.as_millis(), sounds.len());
         self.now = Some(Running { request, epoch, origin, since: at, text: String::new(), retry: true, closed: true, given_to: until });
         Ok(true)
     }
@@ -2510,9 +2469,10 @@ mod tests {
         for block in 0..10u32 {
             held.push(block, BLOCK);
         }
-        let from = held.after(BLOCK * 3 + BLOCK / 2);
-        assert_eq!(from.iter().map(|(block, _)| *block).collect::<Vec<_>>(), (3..10).collect::<Vec<_>>());
-        assert_eq!(from[0].1, BLOCK * 3);
+        // Replay borrows the original pieces and keeps the entire intersecting block.
+        let from: Vec<_> = held.after(BLOCK * 3 + BLOCK / 2).collect();
+        assert_eq!(from.iter().map(|piece| piece.sound).collect::<Vec<_>>(), (3..10).collect::<Vec<_>>());
+        assert_eq!(from[0].start, BLOCK * 3);
         held.release_to(BLOCK * 3);
         assert_eq!(held.pieces.front().map(|piece| piece.sound), Some(3));
         assert_eq!(held.kept, BLOCK * 7);

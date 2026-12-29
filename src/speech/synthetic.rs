@@ -1,3 +1,5 @@
+#![cfg(any(test, feature = "offscreen"))]
+
 //! Two phrases made in memory, and a recognizer that is a script of its own over them: what a talk that goes on over a recognizer that ends by itself (`restart`) is tried with, with no microphone
 //! opened, no system recognizer asked, and nothing heard, played or waited for.
 //!

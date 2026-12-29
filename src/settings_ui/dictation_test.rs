@@ -216,9 +216,7 @@ impl Test {
     fn begin(&mut self, phase: Phase, now: Instant) {
         self.run += 1;
         self.phase = phase;
-        self.words.clear();
-        self.levels.clear();
-        self.note = None;
+        self.forget();
         self.began = now;
     }
 
@@ -310,9 +308,7 @@ impl Test {
             Phase::Listening => {
                 let age = now.saturating_duration_since(self.began);
                 if age >= LONGEST {
-                    self.phase = Phase::Finishing;
-                    self.stopped = now;
-                    vec![Do::Stop]
+                    self.stop(now)
                 } else if self.words.is_empty() && age >= NOTHING {
                     self.end(Some(Note::Nothing))
                 } else {
@@ -327,42 +323,26 @@ impl Test {
     /// What macOS says of the microphone and the speech recognition, read again. A test that goes on stops where Cursio may not listen any more, and says macOS's words for it; a question that
     /// was answered in the meantime (in System Settings, or by a click on its own card that this page did not see) is over with what was answered.
     pub(super) fn access_is(&mut self, access: &Access) -> Vec<Do> {
-        match (self.phase, access) {
-            (Phase::Listening | Phase::Finishing, Access::Ready) | (Phase::Asking, Access::Undecided) => Vec::new(),
-            (Phase::Listening | Phase::Finishing, Access::Refused(why)) => self.revoked(why.clone()),
-            (Phase::Listening | Phase::Finishing, Access::Undecided) => self.revoked(tr!("macOS does not let Cursio listen any more").to_string()),
-            (Phase::Asking, Access::Ready) => {
-                self.run += 1;
-                self.end(Some(Note::Allowed))
-            }
-            (Phase::Asking, Access::Refused(why)) => {
-                self.run += 1;
-                self.end(Some(Note::Refused(why.clone())))
-            }
-            (Phase::Idle, _) => Vec::new(),
-        }
-    }
-
-    fn revoked(&mut self, why: String) -> Vec<Do> {
+        let note = match (self.phase, access) {
+            (Phase::Idle, _) | (Phase::Listening | Phase::Finishing, Access::Ready) | (Phase::Asking, Access::Undecided) => return Vec::new(),
+            (_, Access::Refused(why)) => Note::Refused(why.clone()),
+            (_, Access::Undecided) => Note::Refused(tr!("macOS does not let Cursio listen any more").to_string()),
+            (Phase::Asking, Access::Ready) => Note::Allowed,
+        };
         self.run += 1;
-        self.end(Some(Note::Refused(why)))
+        self.end(Some(note))
     }
 
-    /// The test is ended from outside. Whatever the microphone and the recognizer still say is of a run that is over and is not heard.
+    /// Discard the field when leaving the page. A changed input keeps the draft visible.
     pub(super) fn leave(&mut self, why: Leave) -> Vec<Do> {
-        if self.phase == Phase::Idle {
-            if why == Leave::Gone {
-                self.forget();
-            }
+        if why == Leave::Gone {
+            self.forget();
+        }
+        if !self.busy() {
             return Vec::new();
         }
         self.run += 1;
-        if why == Leave::Gone {
-            self.forget();
-            self.phase = Phase::Idle;
-            return vec![Do::Drop];
-        }
-        self.end(Some(Note::Stopped(why)))
+        self.end((why != Leave::Gone).then_some(Note::Stopped(why)))
     }
 }
 
@@ -529,18 +509,16 @@ impl SettingsView {
                 }
                 Do::Listen => {
                     // Dictation or a conversation has a microphone open: the test opens no second one, and says so as it says any microphone that cannot be opened.
-                    if self.permissions_system.mic_busy() {
-                        let run = self.voice_test.test.run();
-                        let more = self.voice_test.test.heard(run, Heard::Failed(tr!("The microphone is in use right now").to_string()));
-                        self.test_do(more, cx);
-                        continue;
-                    }
-                    let sink = self.test_channel(cx);
-                    self.voice_test.input = self.permissions_system.input_name();
-                    let settings = self.test_settings();
-                    match self.permissions_system.listen(&settings, sink) {
+                    let result = if self.permissions_system.mic_busy() {
+                        Err(tr!("The microphone is in use right now").to_string())
+                    } else {
+                        let sink = self.test_channel(cx);
+                        self.voice_test.input = self.permissions_system.input_name();
+                        let settings = self.test_settings();
+                        self.permissions_system.listen(&settings, sink)
+                    };
+                    match result {
                         Ok(ear) => self.voice_test.ear = Some(ear),
-                        // Not a microphone to open: that is how the test ends.
                         Err(why) => {
                             let run = self.voice_test.test.run();
                             let more = self.voice_test.test.heard(run, Heard::Failed(why));
@@ -669,10 +647,10 @@ impl SettingsView {
         let open = self.voice_test.test.is_open();
         let room = (self.page_line.get() - 2.0 * controls::MD).max(0.0);
         let bars = (((room + BAR_GAP) / (BAR_WIDTH + BAR_GAP)) as usize).clamp(8, LEVELS);
-        let levels: Vec<f32> = self.voice_test.test.levels().collect();
-        let kept = &levels[levels.len().saturating_sub(bars)..];
-        let mut high = vec![BAR_LEAST; bars - kept.len()];
-        high.extend(kept.iter().map(|level| BAR_LEAST + (BAR_MOST - BAR_LEAST) * level));
+        let levels = &self.voice_test.test.levels;
+        let padding = bars.saturating_sub(levels.len());
+        let newest = levels.iter().skip(levels.len().saturating_sub(bars)).copied();
+        let high = std::iter::repeat_n(0.0, padding).chain(newest).map(|level| BAR_LEAST + (BAR_MOST - BAR_LEAST) * level);
         let ink = if open { theme.accent } else { theme.text_faint };
         named(
             div()
@@ -684,7 +662,7 @@ impl SettingsView {
                 .justify_end()
                 .overflow_hidden()
                 .gap(px(BAR_GAP))
-                .children(high.into_iter().map(|bar| div().w(px(BAR_WIDTH)).h(px(bar)).flex_none().rounded(px(1.0)).bg(ink))),
+                .children(high.map(|bar| div().w(px(BAR_WIDTH)).h(px(bar)).flex_none().rounded(px(1.0)).bg(ink))),
             || "dictation-test-level".to_string(),
         )
     }
@@ -733,12 +711,12 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.test_clear(cx))),
             || "dictation-test-clear".to_string(),
         );
-        // What the button is: it starts a test, ends the one that goes on, or - where macOS has refused - is the way to the pane where it is switched on.
+        let action = |id: &'static str, label: &'static str| {
+            widgets::button(id, label, kind, theme).track_focus(&main_stop).key_context(controls::stop_context(MAIN_STOP))
+        };
         let main = match (&facts.access, phase) {
             (_, Phase::Listening) => named(
-                widgets::button("dictation-test-stop", tr!("Stop"), kind, theme)
-                    .track_focus(&main_stop)
-                    .key_context(controls::stop_context(MAIN_STOP))
+                action("dictation-test-stop", tr!("Stop"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.test_stop(cx))),
                 || "dictation-test-stop".to_string(),
             ),
@@ -758,45 +736,33 @@ impl SettingsView {
                     None => (open_settings_words(), voice_pane(&facts.voice)),
                 };
                 named(
-                    widgets::button("dictation-test-open", label, kind, theme)
-                        .track_focus(&main_stop)
-                        .key_context(controls::stop_context(MAIN_STOP))
+                    action("dictation-test-open", label)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_pane(pane, cx))),
                     || "dictation-test-open".to_string(),
                 )
             }
             _ => named(
-                widgets::button("dictation-test-start", tr!("Start"), kind, theme)
-                    .track_focus(&main_stop)
-                    .key_context(controls::stop_context(MAIN_STOP))
+                action("dictation-test-start", tr!("Start"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.test_start(cx))),
                 || "dictation-test-start".to_string(),
             ),
         };
-        // Where the Mac says that Dictation is switched off, the way to the switch stands beside `Start`, which is the person's own way to try again: nothing is opened, turned on or tried by itself.
-        let keyboard = (phase == Phase::Idle && test.note() == Some(&Note::DictationOff)).then(|| {
-            let stop = self.stop("dictation-test-keyboard", cx).tab_stop(true);
+        let mut pane_button = |id: &'static str, label: &'static str, pane: &'static str| {
+            let stop = self.stop(id, cx).tab_stop(true);
             named(
-                widgets::button("dictation-test-keyboard", tr!("Open keyboard settings"), kind, theme)
+                widgets::button(id, label, kind, theme)
                     .track_focus(&stop)
-                    .key_context(controls::stop_context("dictation-test-keyboard"))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_pane(crate::screen::KEYBOARD_PANE, cx))),
-                || "dictation-test-keyboard".to_string(),
-            )
-        });
-        // Where this PC lacks a recognizer for the language (or Windows has the online recognition switched off), the way to where Windows mends it stands beside Start: nothing is changed by itself.
-        // Where the microphone is refused the main button is that way already.
-        let door = (phase == Phase::Idle && !matches!(facts.access, Access::Refused(_))).then_some(facts.door).flatten().map(|door| {
-            let stop = self.stop("dictation-test-door", cx).tab_stop(true);
-            let pane = door.pane;
-            named(
-                widgets::button("dictation-test-door", tr!(door.label), kind, theme)
-                    .track_focus(&stop)
-                    .key_context(controls::stop_context("dictation-test-door"))
+                    .key_context(controls::stop_context(id))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_pane(pane, cx))),
-                || "dictation-test-door".to_string(),
+                || id.to_string(),
             )
+        };
+        let keyboard = (phase == Phase::Idle && test.note() == Some(&Note::DictationOff)).then(|| {
+            pane_button("dictation-test-keyboard", tr!("Open keyboard settings"), crate::screen::KEYBOARD_PANE)
         });
+        // A refused microphone already uses the main button for Settings.
+        let door = facts.door.filter(|_| phase == Phase::Idle && !matches!(facts.access, Access::Refused(_)))
+            .map(|door| pane_button("dictation-test-door", tr!(door.label), door.pane));
         div()
             .w_full()
             .flex_none()
@@ -822,9 +788,8 @@ impl SettingsView {
             (Phase::Finishing, _) => (tr!("Finishing\u{2026}").to_string(), theme.text_dim),
             (Phase::Idle, Some(note)) => match note {
                 Note::Allowed => (tr!("Allowed. Press Start, and talk").to_string(), theme.ok),
-                Note::Refused(why) => (why.clone(), theme.danger),
+                Note::Refused(why) | Note::Failed(why) => (why.clone(), theme.danger),
                 Note::Nothing => (tr!("Heard nothing").to_string(), theme.warn),
-                Note::Failed(why) => (why.clone(), theme.danger),
                 Note::DictationOff => (tr!(DICTATION_OFF).to_string(), theme.danger),
                 Note::Interrupted => (tr!(INTERRUPTED).to_string(), theme.warn),
                 Note::Stopped(Leave::Device) => (tr!("Stopped: the microphone changed").to_string(), theme.warn),
