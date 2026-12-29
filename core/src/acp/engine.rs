@@ -1354,6 +1354,8 @@ pub struct Engine {
     /// Whether the note of a failed compaction was already told, with its reason, by a notice that came before the frame that says the compaction ended
     /// (omp says `Compaction failed: <why>` and then ends it): the end then says nothing more. A compaction that begins takes it away.
     compaction_failure_told: bool,
+    /// The terminal frame wins over a second report in the command reply.
+    compaction_result: Option<compaction::Stage>,
     /// What the Thread was told of such a compaction as work (`VendorAcpQuirks::idle_compaction_is_work`: Claude Code's adapter, which compacts an idle
     /// session by itself): the live line and the pill stand from its beginning to its end, and a Stop gives it up. A turn that begins takes it away (`enter`;
     /// the turn's own work is then what the Thread shows), and so does the end of the compaction (`compaction.rs`).
@@ -1653,6 +1655,7 @@ impl Engine {
             closed_folder_said: false,
             self_compacting: None,
             compaction_failure_told: false,
+            compaction_result: None,
             compaction_shown: compaction::Shown::Nothing,
             ended_children: HashMap::new(),
             last_usage: None,

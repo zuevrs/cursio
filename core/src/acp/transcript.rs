@@ -557,6 +557,12 @@ fn texts_of<'a>(value: &'a Value, depth: usize, into: &mut Vec<&'a str>) {
 /// can be shown as a whole.
 #[derive(Default)]
 pub struct Transcript {
+    /// Live successes only. Restored from the binding when advancing after a reconnect.
+    pub(super) compaction_generation: u64,
+    /// Window sends already waiting at the time of success cannot refresh
+    /// their standing in the composer. Only those exact queue entries qualify.
+    pub(super) before_compaction: Option<(crate::assistants::id::BindingId, Vec<u64>)>,
+    pub(super) queued_context: Option<(u64, crate::assistant_memory::context::Context)>,
     pub(super) tools: HashMap<String, Tool>,
     /// The calls that an agent began again under an id that it had given another call: for each such id, the id under which the call at work is kept
     /// (`id#2`, `id#3`) and how many calls bore it. What the agent says of the id after that (its end, a question about it) is said of that call (`live_id`).

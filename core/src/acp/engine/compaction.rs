@@ -30,20 +30,24 @@ pub(super) enum Shown {
 }
 
 /// What a `compaction_update` says of the compaction it is about.
-enum Stage {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stage {
     /// It is at work.
     Began,
-    /// It is over: it finished, failed, was cancelled, or was left undone.
-    Ended,
+    Succeeded,
+    Cancelled,
+    Failed,
     /// A status that is not told apart (the protocol leaves room for custom ones): nothing waits for it, and it ends nothing.
     Other,
 }
 
 impl Stage {
-    fn of(status: &str) -> Stage {
+    pub(super) fn of(status: &str) -> Stage {
         match status.trim().to_ascii_lowercase().as_str() {
             "in_progress" | "started" | "running" | "compacting" => Stage::Began,
-            "completed" | "done" | "failed" | "error" | "cancelled" | "canceled" | "aborted" | "skipped" | "stopped" => Stage::Ended,
+            "completed" | "done" | "succeeded" | "success" => Stage::Succeeded,
+            "failed" | "error" => Stage::Failed,
+            "cancelled" | "canceled" | "aborted" | "skipped" | "stopped" => Stage::Cancelled,
             _ => Stage::Other,
         }
     }
@@ -54,17 +58,90 @@ impl Engine {
     /// and so is one that begins inside a turn of the agent's own (it ends the turn and goes on compacting: the turn's end is not the end of
     /// it); the compaction that the person asked for with `/compact` is the turn itself and is over when the turn is. Any end of a compaction
     /// lets what waited go.
-    pub(super) fn compaction_said(&mut self, status: &str, out: &mut Vec<Out>) {
-        if matches!(Stage::of(status), Stage::Began) {
-            self.compaction_failure_told = false;
-        }
-        match Stage::of(status) {
-            Stage::Began if self.phase == Phase::Idle || (matches!(self.phase, Phase::Turn(_)) && !self.compacting) => {
-                self.self_compacting = Some(self.now);
-                self.compaction_shows(out);
+    pub(super) fn compaction_said(&mut self, stage: Stage, out: &mut Vec<Out>) {
+        if self.is_replaying() { return }
+        match stage {
+            Stage::Began => {
+                self.compaction_failure_told = false;
+                self.compaction_result = None;
+                if self.phase == Phase::Idle || (matches!(self.phase, Phase::Turn(_)) && !self.compacting) {
+                    self.self_compacting = Some(self.now);
+                    self.compaction_shows(out);
+                }
             }
-            Stage::Ended => self.compaction_over(out),
-            Stage::Began | Stage::Other => {}
+            Stage::Succeeded | Stage::Cancelled | Stage::Failed => {
+                // A manual command can still be stopped or fail after a frame.
+                // Commit it at turn end. Automatic compactions can outlive a turn.
+                if self.compaction_result.is_none() {
+                    self.compaction_result = Some(stage);
+                    if !self.compacting && stage == Stage::Succeeded && self.compaction_shown != Shown::Stopping {
+                        self.compacted();
+                    }
+                }
+                self.compaction_over(out);
+            }
+            Stage::Other => {}
+        }
+    }
+
+    /// The engine and the window can be separate processes. Publish before
+    /// releasing the queue, under the same lock as the window's receipts.
+    pub(super) fn compacted(&mut self) {
+        let next = self.transcript.compaction_generation.saturating_add(1);
+        self.transcript.compaction_generation = next;
+        self.transcript.queued_context = None;
+        self.transcript.before_compaction = None;
+        if !self.chat.on || self.vendor().is_none() { return }
+        let snapshot = crate::assistants::store::Store::here().inspect();
+        let Some(who) = self.live_recipient(&snapshot) else { return };
+        let memory = crate::assistant_memory::store::Memory::here();
+        if let Ok(generation) = memory.compacted(&who, next) {
+            self.transcript.compaction_generation = generation;
+            let ids: Vec<_> = self.queue.iter().filter(|p| !p.wake && p.id != 0).map(|p| p.id).collect();
+            if !ids.is_empty() {
+                self.transcript.before_compaction = who.binding.cloned().map(|id| (id, ids));
+            }
+        }
+    }
+
+    fn live_recipient<'a>(&self, snapshot: &'a crate::assistants::snapshot::Snapshot) -> Option<crate::assistant_memory::context::Use<'a>> {
+        use crate::vendors::session_actions::Said;
+        let account = self.account_folder().as_deref().map(Said::account_name).unwrap_or_default();
+        crate::assistant_memory::context::live_thread(snapshot, self.session.as_deref()?, &self.opts.cwd, self.vendor()?.key, &account)
+    }
+
+    /// The composer has already released these messages. Rebuild only at
+    /// actual dispatch, after profile and room checks, without rewriting the
+    /// saved queue or putting the old standing back into the transcript.
+    pub(super) fn refresh_compacted_queue(&mut self, turn: u64, prompt: &mut Saying) {
+        let Some((binding, ids)) = &self.transcript.before_compaction else { return };
+        if !ids.contains(&prompt.id) || prompt.wake || prompt.text.trim_start().starts_with(['/', '!']) { return }
+        let snapshot = crate::assistants::store::Store::here().inspect();
+        let Some(who) = self.live_recipient(&snapshot).filter(|who| who.binding == Some(binding)) else { return };
+        let Some(one) = snapshot.get(who.assistant) else { return };
+        let (role, rules) = crate::assistants::persona_save::reviewed_fields(one).unwrap_or_default();
+        let book = crate::assistant_memory::store::Memory::here().inspect();
+        let tasks = crate::assistant_tasks::store::Tasks::here().read();
+        let context = book.thread_context(&snapshot, &who, &tasks, rules);
+        if context.generation != self.transcript.compaction_generation || context.held_back.is_some() { return }
+        if crate::acp::begins_with_the_standing_note(&prompt.text)
+            && let Some(words) = crate::acp::after_the_note(&prompt.text)
+        {
+            prompt.text = words.to_owned();
+        }
+        if !context.has_delivery() { return }
+        let note = crate::acp::standing_note_for(&one.name, role, rules, &context.text);
+        if !prompt.note.is_empty() { prompt.note.push_str("\n\n"); }
+        prompt.note.push_str(&note);
+        self.transcript.queued_context = Some((turn, context));
+    }
+
+    pub(super) fn confirm_compacted_queue(&mut self, succeeded: bool) {
+        let Some((turn, context)) = self.transcript.queued_context.take() else { return };
+        if !succeeded || self.phase != Phase::Turn(turn) { return }
+        let snapshot = crate::assistants::store::Store::here().inspect();
+        if let Some(who) = self.live_recipient(&snapshot) {
+            let _ = crate::assistant_memory::store::Memory::here().given(&who, &context);
         }
     }
 
@@ -134,6 +211,46 @@ impl Engine {
             && self.now.saturating_sub(since) > SELF_COMPACTION_WITHIN
         {
             self.compaction_over(out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acp::tests::{Talk, chatty, last_prompt, prompts_sent};
+
+    #[test]
+    fn only_a_live_success_advances_the_transcript() {
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        for (status, generation) in [("cancelled", 0), ("failed", 0), ("skipped", 0), ("completed", 1), ("done", 2)] {
+            talk.update(json!({"sessionUpdate":"compaction_update", "status":"started"}));
+            for _ in 0..2 {
+                talk.update(json!({"sessionUpdate":"compaction_update", "status":status}));
+                assert_eq!(talk.engine.transcript.compaction_generation, generation);
+            }
+        }
+        talk.engine.replaying = true;
+        talk.update(json!({"sessionUpdate":"compaction_update", "status":"started"}));
+        talk.update(json!({"sessionUpdate":"compaction_update", "status":"completed"}));
+        assert_eq!(talk.engine.transcript.compaction_generation, 2);
+    }
+
+    #[test]
+    fn a_manual_command_counts_once_and_only_after_a_successful_turn() {
+        for (stage, stop, expected) in [("completed", "end_turn", 1), ("completed", "cancelled", 0),
+            ("failed", "end_turn", 0), ("aborted", "end_turn", 0)]
+        {
+            let mut talk = Talk::new(chatty());
+            talk.up();
+            talk.says(chat::Input::Say { text: "/compact".into(), files: vec![] });
+            assert_eq!(prompts_sent(&talk), ["/compact"]);
+            talk.update(json!({"sessionUpdate":"compaction_update", "status":stage}));
+            assert_eq!(talk.engine.transcript.compaction_generation, 0);
+            talk.update(json!({"sessionUpdate":"agent_message_chunk", "content":{"type":"text","text":"Compacted."}}));
+            talk.hears(json!({"jsonrpc":"2.0", "id":last_prompt(&talk), "result":{"stopReason":stop}}));
+            assert_eq!(talk.engine.transcript.compaction_generation, expected);
         }
     }
 }

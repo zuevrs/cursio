@@ -12,7 +12,7 @@
 use super::assistants::Of;
 use super::*;
 use crate::assistant_memory::book::Book;
-use crate::assistant_memory::context::{Context as Words, Use};
+use crate::assistant_memory::context::{Context as Words, ThreadProfile, Use, live_thread};
 use crate::assistants::id::BindingId;
 use std::time::SystemTime;
 
@@ -27,7 +27,7 @@ pub(super) struct Seen {
 pub(super) struct Made {
     /// The note, as it is put in front of the person's words.
     pub(super) note: String,
-    pub(super) profile: (String, Option<String>),
+    pub(super) profile: (ThreadProfile, String),
     /// What it told of the decisions, to be marked as told once a message has taken it: none where it told none.
     pub(super) told: Option<Told>,
 }
@@ -68,22 +68,38 @@ impl Workspace {
         self.make_standing(pane, &look.snapshot, || self.decisions_seen(), cx)
     }
 
+    /// Reopening a saved session only supports the default login. An already
+    /// running named login can prove both its account and its live binding.
+    fn standing_recipient(&self, pane: PaneId, snapshot: &crate::assistants::snapshot::Snapshot, cx: &gpui_kit::App) -> Option<Of> {
+        if self.machine.is_some() { return None }
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        let account = terminal.chat().and_then(|log| log.account_told()).unwrap_or_default();
+        if account.is_empty() {
+            return self.tie_of_pane(pane, snapshot, cx);
+        }
+        let log = terminal.chat()?;
+        if self.assistant_waits_for_tie(pane) || log.awaiting_declaration || !log.watches_accounts() { return None }
+        let who = live_thread(snapshot, terminal.session()?, &log.folder()?, Self::assistant_provider(terminal)?, account)?;
+        Some(Of { assistant: who.assistant.clone(), project: who.project.clone(), host: who.host.into(),
+            agent: who.agent.into(), account: who.account.into(), binding: who.binding.cloned() })
+    }
+
     fn make_standing(&self, pane: PaneId, snapshot: &crate::assistants::snapshot::Snapshot, book: impl FnOnce() -> Rc<Book>, cx: &gpui_kit::App) -> Option<Made> {
-        let of = self.tie_of_pane(pane, snapshot, cx)?;
+        let of = self.standing_recipient(pane, snapshot, cx)?;
         let one = snapshot.get(&of.assistant)?;
         let key = of.binding.as_ref().map_or("", BindingId::as_str);
-        let words = book().with_work(snapshot, &of.using(key), &self.delegate.stores.tasks.read());
-        if words.held_back.is_some() { return None }
-        // A rule typed for the assistant is not something learned from a Project. Only the latter is marked as told.
         let (role, rules) = crate::assistants::persona_save::reviewed_fields(one).unwrap_or_default();
+        let words = book().thread_context(snapshot, &of.using(key), &self.delegate.stores.tasks.read(), rules);
+        if words.held_back.is_some() { return None }
         let note = crate::acp::standing_note_for(&one.name, role, rules, &words.text);
-        let profile = (
-            profile_key([
-                of.assistant.as_str(), of.project.as_str(), &of.host, &of.agent, &of.account,
-                &one.name, role, rules,
-            ]),
-            of.binding.as_ref().map(|id| id.as_str().to_owned()),
-        );
+        let profile = (ThreadProfile {
+            recipient: profile_key([of.assistant.as_str(), of.project.as_str(), &of.host, &of.agent, &of.account]),
+            binding: of.binding.as_ref().map(|id| id.as_str().to_owned()),
+            generation: words.generation,
+            role: profile_key([&one.name, role]),
+            rules: crate::graphemes::on_one_line(&rules.split_whitespace().collect::<Vec<_>>().join(" ")).into_owned(),
+            revision: words.delivery_revision(),
+        }, words.text.clone());
         let told = words.has_delivery().then(|| Told { of, words });
         Some(Made { note, profile, told })
     }
@@ -93,7 +109,7 @@ impl Workspace {
     /// message, and it is never marked as told to work that did not get it.
     pub(super) fn standing_sent(&self, pane: PaneId, told: &Told, cx: &gpui_kit::App) {
         let snapshot = self.assistants.store.read();
-        let Some(now) = self.tie_of_pane(pane, &snapshot, cx) else { return };
+        let Some(now) = self.standing_recipient(pane, &snapshot, cx) else { return };
         let Some(binding) = now.binding.as_ref() else { return };
         // The pane can already hold a new conversation of the same assistant. Only a note made before
         // the first binding was known may acquire one here, and only for the same account and Computer.
@@ -123,7 +139,7 @@ impl Workspace {
 
 // Bind delivery to the recipient and the saved personality. Activity, grants and
 // decision receipts can advance the record revision without changing this key.
-fn profile_key(parts: [&str; 8]) -> String {
+fn profile_key<const N: usize>(parts: [&str; N]) -> String {
     let mut bytes = Vec::new();
     for part in parts {
         bytes.extend_from_slice(&part.len().to_le_bytes());

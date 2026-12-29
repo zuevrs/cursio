@@ -5,6 +5,7 @@
 //! really taken it, what it says is what the window says now, so that a decision that was taken back since the person pressed Return is not told. When it is gone from the words, a message took it: that is
 //! the one moment in which the window is told that what the note said was told (`StandingNote::sent`), and it is told once.
 
+use crate::assistant_memory::context::ThreadProfile;
 use gpui_kit::App;
 use std::rc::Rc;
 
@@ -12,8 +13,8 @@ use std::rc::Rc;
 #[derive(Clone)]
 pub struct StandingNote {
     pub words: String,
-    /// Recipient and personality digest, plus the conversation binding when known.
-    pub profile: Option<(String, Option<String>)>,
+    /// The full note and its memory-only body share one delivery receipt.
+    pub profile: Option<(ThreadProfile, String)>,
     pub sent: Option<Rc<dyn Fn(&mut App)>>,
 }
 
@@ -34,8 +35,24 @@ pub(super) struct Latch {
     taken: bool,
     /// Stop polling between sends. Dispatch may discover a new recipient or saved profile.
     gone: bool,
-    delivered: Option<(String, Option<String>)>,
+    delivered: Option<ThreadProfile>,
     flight: Option<crate::session::Attempt>,
+}
+
+fn same_thread(old: &ThreadProfile, now: &ThreadProfile) -> bool {
+    old.recipient == now.recipient && old.generation == now.generation
+        && (old.binding.is_none() || old.binding == now.binding)
+}
+
+impl StandingNote {
+    /// Keep the protocol envelope so commands bypass this note and replay
+    /// still displays only the user's message.
+    fn delta(mut self, previous: &ThreadProfile) -> Option<Self> {
+        let (now, body) = self.profile.as_ref()?;
+        if !same_thread(previous, now) || previous.role != now.role { return Some(self) }
+        self.words = now.delta(previous, &self.words, body)?;
+        Some(self)
+    }
 }
 
 impl Latch {
@@ -67,55 +84,48 @@ impl Latch {
     /// words, the answer is what it says now, put in the place of what stood there, and none (the Thread is no assistant's any more) takes it back out. When the words that stand there are none, a
     /// message took it, and what is to be done now is given back, once.
     pub(super) fn look(&mut self, answer: Option<StandingNote>, prelude: &mut Option<String>) -> Option<Rc<dyn Fn(&mut App)>> {
-        if self.gone {
-            let (identity, binding) = answer.as_ref()?.profile.as_ref()?;
-            if let Some((previous, session)) = &mut self.delivered {
-                // A new conversation can receive its binding after the first turn.
-                if previous == identity && (session.is_none() || session == binding) {
-                    if session.is_none() {
-                        session.clone_from(binding);
-                    }
-                    return None;
-                }
-            }
-            self.gone = false;
+        let current = answer.as_ref().and_then(|note| note.profile.as_ref()).map(|(profile, _)| profile);
+        // Delivery can be acknowledged on the first frame after a compaction
+        // or a pane replacement. Never run the old callback for that frame.
+        if self.taken && prelude.is_none()
+            && let Some((sent, _)) = self.note.as_ref().and_then(|note| note.profile.as_ref())
+            && !current.is_some_and(|now| same_thread(sent, now))
+        {
+            *self = Self::default();
+        }
+        if self.flight.is_some() { return None }
+        if self.taken && prelude.is_none() {
+            self.gone = true;
             self.taken = false;
+            let note = self.note.take()?;
+            self.delivered = note.profile.map(|(mut sent, _)| {
+                if sent.binding.is_none() { sent.binding = current.and_then(|now| now.binding.clone()); }
+                sent
+            });
+            return note.sent;
         }
-        if self.flight.is_some() {
-            return None;
+        if self.gone && current.is_none() { return None }
+        if let (Some(previous), Some(now)) = (&mut self.delivered, current)
+            && same_thread(previous, now) && previous.binding.is_none()
+        {
+            previous.binding.clone_from(&now.binding);
         }
-        let answer = answer.filter(|note| note.profile.is_none() || note.profile != self.delivered);
+        let answer = match (&self.delivered, answer) {
+            (Some(previous), Some(note)) => note.delta(previous),
+            (_, answer) => answer,
+        };
+        if self.gone && answer.is_none() { return None }
+        self.gone = false;
         if !self.taken {
             self.note = answer;
             return None;
         }
-        let waiting = prelude.clone();
-        let ours = self.note.as_ref().map(|note| note.words.as_str());
-        match waiting.as_deref() {
-            None => {
-                self.gone = true;
-                self.delivered = self.note.as_mut().and_then(|note| note.profile.take());
-                self.note.take().and_then(|note| note.sent)
-            }
-            Some(words) if Some(words) == ours => {
-                match answer {
-                    Some(note) => {
-                        if note.words != words {
-                            *prelude = Some(note.words.clone());
-                        }
-                        self.note = Some(note);
-                    }
-                    None => {
-                        *prelude = None;
-                        self.note = None;
-                        self.taken = false;
-                    }
-                }
-                None
-            }
-            // Other words of the window's own stand in front: what they are is theirs.
-            Some(_) => None,
+        if prelude.as_deref() == self.note.as_ref().map(|note| note.words.as_str()) {
+            *prelude = answer.as_ref().map(|note| note.words.clone());
+            self.taken = answer.is_some();
+            self.note = answer;
         }
+        None
     }
 
     /// The Thread is about to say words: where nothing else of the window's goes in front of them, the note does, once.
@@ -133,6 +143,61 @@ impl Latch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn profiled(generation: u64, body: &str) -> StandingNote {
+        let profile = ThreadProfile { recipient: "Mira".into(), binding: Some("session".into()), generation,
+            role: "editor".into(), rules: String::new(), revision: body.into() };
+        StandingNote {
+            words: crate::acp::standing_note_with("Mira", "editor", body),
+            profile: Some((profile, body.into())),
+            sent: Some(Rc::new(|_| {})),
+        }
+    }
+
+    #[test]
+    fn memory_changes_do_not_repeat_the_role_and_a_new_generation_rearms_once() {
+        let (mut latch, mut prelude) = (Latch::default(), None);
+        for (generation, body, role) in [(0, "One", true), (0, "Two", false), (1, "Two", true)] {
+            let note = profiled(generation, body);
+            latch.look(Some(note.clone()), &mut prelude);
+            latch.take_up(&mut prelude);
+            assert_eq!(crate::chat_restart::take_prelude(&mut prelude, "/compact"), "/compact");
+            let input = crate::chat_restart::take_prelude(&mut prelude, "request");
+            assert!(input.contains(body));
+            assert_eq!(input.contains("editor"), role);
+            assert_eq!(crate::chat_restart::displayed_user_text(&input), "request");
+            let attempt = crate::session::Attempt::next();
+            assert!(latch.track(attempt, &prelude));
+            assert!(!latch.waiting(|id| (id == attempt).then_some(true)));
+            assert!(latch.look(Some(note.clone()), &mut prelude).is_some());
+            latch.look(Some(note), &mut prelude);
+            latch.take_up(&mut prelude);
+            assert!(prelude.is_none());
+        }
+    }
+
+    #[test]
+    fn a_stale_attempt_cannot_acknowledge_a_new_generation_or_recipient() {
+        let (mut latch, mut prelude) = (Latch::default(), None);
+        latch.look(Some(profiled(0, "old")), &mut prelude);
+        latch.take_up(&mut prelude);
+        prelude.take();
+        let old = crate::session::Attempt::next();
+        assert!(latch.track(old, &prelude));
+        assert!(latch.waiting(|_| None));
+        assert!(latch.look(Some(profiled(1, "new")), &mut prelude).is_none());
+        latch.take_up(&mut prelude);
+        assert!(prelude.take().unwrap().contains("new"));
+        let new = crate::session::Attempt::next();
+        assert!(latch.track(new, &prelude));
+        assert!(latch.waiting(|id| (id == old).then_some(true)));
+        assert!(!latch.waiting(|id| (id == new).then_some(true)));
+        let mut other = profiled(1, "replacement");
+        other.profile.as_mut().unwrap().0.binding = Some("replacement".into());
+        assert!(latch.look(Some(other), &mut prelude).is_none());
+        latch.take_up(&mut prelude);
+        assert!(prelude.take().unwrap().contains("replacement"));
+    }
 
     #[test]
     fn a_failed_attempt_rearms_with_the_current_recipient_and_a_late_result_is_ignored() {

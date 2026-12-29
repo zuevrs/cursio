@@ -709,7 +709,9 @@ impl Engine {
             }
             Some("compaction_update") => {
                 let status = text(update, "status").or_else(|| text(update, "phase")).unwrap_or_default();
-                if matches!(status, "completed" | "done") {
+                if child_session.is_some() { return }
+                let stage = compaction::Stage::of(status);
+                if stage == compaction::Stage::Succeeded {
                     let before = update.get("tokensBefore").and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.round() as u64)));
                     let after = update.get("tokensAfter").and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.round() as u64)));
                     let note = match (before, after) {
@@ -722,7 +724,7 @@ impl Engine {
                         },
                     };
                     self.agent_note(note, false, out);
-                } else if matches!(status.trim().to_ascii_lowercase().as_str(), "failed" | "error") {
+                } else if stage == compaction::Stage::Failed {
                     // A compaction that failed left the context as full as it was, and the agent may refuse the next message for it: say so, in the red of
                     // a thing that failed, with the agent's reason when it gives one. The other ends (cancelled, skipped, stopped) were a choice, and say nothing.
                     let why = update
@@ -742,7 +744,7 @@ impl Engine {
                     if !std::mem::take(&mut self.compaction_failure_told) {
                         self.agent_note(note, true, out);
                     }
-                } else if self.at_work() {
+                } else if stage == compaction::Stage::Began && self.at_work() {
                     // omp compacts a full context by itself, and may do it when no turn is open: that is shown by its end (the note above),
                     // and is not told as work, which nothing but the end of a turn would take away.
                     let doing = compaction::COMPACTING.to_string();
@@ -750,7 +752,7 @@ impl Engine {
                     self.tell(Told { state: Some(AgentState::Working), activity: Some(doing), ..Told::default() }, out);
                 }
                 // What is said while the agent compacts with no turn open waits for its end, after the note of it (`compaction.rs`).
-                self.compaction_said(status, out);
+                self.compaction_said(stage, out);
                 return;
             }
             Some("notice") => {

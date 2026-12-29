@@ -176,8 +176,9 @@ impl Engine {
         // The person's own instructions go before the words of the first turn of an agent that was not told them in its system prompt (`paragraph.rs`).
         let prompt = self.with_instructions_note(prompt);
         // What a turn that the person took back says goes with the next message that can carry it, once (`undone.rs`).
-        let prompt = self.with_undone_note(prompt);
+        let mut prompt = self.with_undone_note(prompt);
         let id = self.next_id();
+        self.refresh_compacted_queue(id, &mut prompt);
         self.enter(Phase::Turn(id));
         self.turn_began = self.now;
         // What runs under the agent is recorded as the turn begins, for a card that ends the commands of a stopped turn (`command_end.rs`).
@@ -209,6 +210,7 @@ impl Engine {
         self.omp_steering.clear();
         self.agent_turn_id = None;
         self.pending_steers.clear();
+        self.compaction_result = None;
         self.compacting = dialect::is_compact_prompt(&prompt.text);
         // An agent that says nothing of its own compaction (its card names the command) has the live line put by the Thread for the turn's length, and the end said as one note (`own_compaction_end`).
         self.compacts_alone =
@@ -273,6 +275,17 @@ impl Engine {
         let alone = std::mem::replace(&mut self.compacts_alone, false);
         let answer = refused.map_or_else(|| self.transcript.answer().to_string(), str::to_string);
         let note = dialect::compaction_note(&answer).or_else(|| if alone && ended_well { self.own_compaction_end(&answer) } else { None });
+        // Quiet refusals ("nothing to compact", "already compacted") are
+        // successful turns, but leave the model's context unchanged.
+        let confirmed = match self.compaction_result {
+            Some(stage) => stage == compaction::Stage::Succeeded,
+            None => note.as_ref().is_some_and(|(line, bad)| !bad
+                && line != "Nothing to compact yet" && line != "Already compacted"),
+        };
+        if ended_well && self.cancelling.is_none() && refused.is_none() && confirmed {
+            self.compaction_result = Some(compaction::Stage::Succeeded);
+            self.compacted();
+        }
         match note {
             Some((note, bad)) => {
                 self.window(out, chat::Event::Note { text: note.clone(), bad });
@@ -384,6 +397,7 @@ impl Engine {
         // settled, and the answer comes behind the end of the turn: a turn that ended by itself had nothing to take the message into, which is
         // no fault, and the message is the next in line. A turn that was stopped or failed may or may not have taken it: that is the plain note.
         let by_itself = matches!(&result, Ok(value) if stop_reason_of(value) == "end_turn");
+        self.confirm_compacted_queue(by_itself && self.cancelling.is_none());
         for steer in std::mem::take(&mut self.pending_steers).into_iter().rev() {
             if steer.way == SteerWay::Session && by_itself {
                 self.give_back_steer(steer, out);

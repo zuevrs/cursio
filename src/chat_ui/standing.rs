@@ -1,12 +1,5 @@
-//! Who an assistant's Thread is for, told to its agent: the name and the role that the person gave the assistant, and what the person decided for it in the place it works in, go in front of the first
-//! message that the person says in the Thread, once.
-//!
-//! An assistant's Thread is an ordinary Thread of its agent, and nothing in the request that the agent gets says whose it is: two assistants of one agent and one model, with two roles, would be told the
-//! same. The window knows the tie (`Workspace::standing_of`, the same one that names the Thread over its head) and gives the Thread the note (`acp::standing_note_with`); the Thread puts it in front of the
-//! next message that can carry it, as it puts any words of the window's own (`restart_prelude`), and shows the person's words alone (`chat_restart::displayed_user_text`). It is said with the first message
-//! after the Thread was opened, whether the conversation is a new one or one that was gone back to (the role may have been changed since), and not again while the Thread stays open. What the person
-//! decided is in it only as the window says it is still to be told to this conversation, and the window is told once a message has really taken it (`standing_latch`), so that a conversation that is gone
-//! back to is told what changed and not the same words again. A Thread that is no assistant's is given nothing and says nothing. What the note says gives no permission to do anything.
+//! The window resolves the live Bot and its approved context at dispatch.
+//! A receipt belongs to one send attempt and one generation of its binding.
 
 use super::*;
 
@@ -26,12 +19,19 @@ impl ChatView {
     }
 
     pub(super) fn refresh_standing(&mut self, dispatch: bool, cx: &mut Context<Self>) {
-        if (!dispatch && self.standing.is_done()) || self.standing.waiting(|attempt| {
-            self.terminal.read(cx).sends().standing_taken(attempt)
-        }) {
-            return;
-        }
+        if !dispatch && self.standing.is_done() { return }
+        let waiting = self.standing.waiting(|attempt| self.terminal.read(cx).sends().standing_taken(attempt));
+        if waiting && !dispatch { return }
         let answer = self.standing_source.clone().and_then(|source| source(cx, dispatch));
+        // A Bot starting over must not inherit the inline transcript of a
+        // missing session. Leave explicit switches and non-Bot Threads alone.
+        if answer.as_ref().is_some_and(|note| note.profile.is_some())
+            && self.restart_prelude.as_deref().and_then(crate::handoff::pointer_of_prelude)
+                .and_then(crate::handoff::carried_from).is_some_and(|brief| brief.file.is_none()
+                    && self.terminal.read(cx).chat().is_some_and(|log| log.who.trim() == brief.from))
+        {
+            self.restart_prelude = None;
+        }
         // A receipt can arrive on the dispatch frame itself. Finish the preceding
         // turn before checking the next one against the same fresh snapshot.
         let pending = dispatch && !self.standing.is_done();

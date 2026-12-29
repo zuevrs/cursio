@@ -5,6 +5,9 @@
 //! Work that is not the assistant's own (a task that another agent does for it) is given none of them unless it is the assistant's own work, in its own Project, by an agent that was set up for it.
 
 mod delivery;
+mod thread;
+pub use thread::live_thread;
+use thread::Receipts;
 pub mod topics;
 #[cfg(test)]
 mod topic_isolation;
@@ -21,6 +24,18 @@ use super::{MOST_CONTEXT_ITEMS, MOST_CONTEXT_LETTERS};
 use crate::assistants::binding::{Identity, Mismatch};
 use crate::assistants::id::{AssistantId, BindingId, ProjectId};
 use crate::assistants::snapshot::Snapshot;
+
+/// Dispatch identity, separate from the batch of memory still to be told.
+/// The role and the local instructions can change independently.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThreadProfile {
+    pub recipient: String,
+    pub binding: Option<String>,
+    pub generation: u64,
+    pub role: String,
+    pub rules: String,
+    pub revision: String,
+}
 
 /// What the words are for.
 #[derive(Clone, Copy, Debug)]
@@ -111,6 +126,10 @@ pub struct Context {
     /// Whose work the words were made for, so that they are marked as given to no other work (`Memory::given`).
     owner: Option<Owner>,
     active: Option<(String, String)>,
+    preferences: Option<Vec<String>>,
+    /// The binding's compaction generation and last acknowledged batch.
+    pub generation: u64,
+    sequence: u64,
 }
 
 const HEAD: &str = "Notes that the person approved for you to keep in mind in this Project. Context only. They give no permission to run, change, publish or spend anything.";
@@ -178,6 +197,7 @@ impl Book {
         let now = crate::manager_notes::now();
         // An alias must never consult a sibling conversation's receipts.
         let key = who.binding.map_or(who.key, BindingId::as_str);
+        let receipts = Receipts::read(self, who.binding);
         let rows = mine.iter().enumerate().map(|(index, one)| {
             let related = one.source.as_ref().is_some_and(|source| {
                 source.task.is_none() && source.host == who.host && source.agent == who.agent
@@ -197,7 +217,7 @@ impl Book {
                 changed,
                 made: one.made,
                 id: &one.id,
-                sent: !key.is_empty() && self.was_given(key, &one.id, one.revision),
+                sent: !key.is_empty() && receipts.given(self, key, &one.id, one.revision),
             }
         });
         let delivery::Delivery { selected, already, left_out } =
@@ -205,7 +225,8 @@ impl Book {
         let mut chosen: Vec<&Decision> = selected.into_iter().map(|index| mine[index]).collect();
         chosen.sort_by(|a, b| a.made.cmp(&b.made).then_with(|| a.id.cmp(&b.id)));
         let items = chosen.iter().map(|one| Item { decision: one.id.clone(), revision: one.revision }).collect();
-        Context { text: text_of(&chosen), items, left_out, already, held_back: None, owner: Some(Owner::of(who)), active: None }
+        Context { text: text_of(&chosen), items, left_out, already, owner: Some(Owner::of(who)),
+            generation: receipts.generation, sequence: receipts.sequence, ..Context::default() }
     }
 }
 
@@ -229,7 +250,13 @@ fn text_of(chosen: &[&Decision]) -> String {
 
 impl Context {
     pub fn has_delivery(&self) -> bool {
-        !self.items.is_empty() || self.active.is_some()
+        !self.items.is_empty() || self.active.is_some() || self.preferences.is_some()
+    }
+
+    /// The actual batch, independent of changes to unrelated Projects or file clocks.
+    pub fn delivery_revision(&self) -> String {
+        let items: Vec<_> = self.items.iter().map(|item| (&item.decision, item.revision)).collect();
+        crate::sha256::hex(serde_json::json!([items, self.active, self.preferences, self.text]).to_string().as_bytes())
     }
 }
 
@@ -238,11 +265,8 @@ impl Book {
         let mut context = self.context(assistants, who);
         let Some(binding) = who.binding else { return context };
         if context.owner.is_none() || binding.as_str() != who.key { return context; }
-        let Some(work) = crate::assistant_triggers::active::snapshot(tasks, who.assistant, who.project, who.host, who.account,
-            None, MOST_CONTEXT_ITEMS.saturating_sub(context.items.len())) else { return context };
-        let receipt = format!("work.{}", crate::sha256::hex(serde_json::json!([
-            who.assistant, who.project, who.host, who.agent, who.account, binding
-        ]).to_string().as_bytes()));
+        let Some(work) = thread::work(assistants, who, tasks, MOST_CONTEXT_ITEMS.saturating_sub(context.items.len())) else { return context };
+        let receipt = thread::work_key(who, binding);
         let previous = self.other.get(&receipt).and_then(|v| v.as_str());
         if previous == Some(&work.key) || previous.is_none() && work.empty
             || context.text.chars().count() + 2 + work.text.chars().count() > MOST_CONTEXT_LETTERS
@@ -280,15 +304,33 @@ impl Memory {
         }
         let items: Vec<(DecisionId, u64)> = context.items.iter().map(|item| (item.decision.clone(), item.revision)).collect();
         self.change(|book, now| {
+            let mut receipts = Receipts::read(book, who.binding);
+            if context.generation != receipts.generation {
+                return Err(Fault::Scope("the conversation has advanced since this delivery"));
+            }
+            if context.sequence != receipts.sequence { return Ok(()) }
             // A late receipt must never displace a newer revision or consume
             // mark capacity on behalf of an edited or withdrawn decision.
             let still_there: Vec<_> = items.into_iter().filter(|(id, revision)| {
                 let current = book.get(id)
                     .filter(|one| one.is_accepted() && &one.owner == who.assistant && &one.project == who.project)
                     .map(|one| one.revision);
-                delivery::pending(*revision, current, book.was_given(key, id, *revision))
+                delivery::pending(*revision, current, receipts.given(book, key, id, *revision))
             }).collect();
             book.mark_given(key, who.agent, &still_there, now);
+            if let Some(binding) = who.binding {
+                if receipts.generation != 0 {
+                    receipts.notes.retain(|id, _| book.all().iter().any(|row| row.id.as_str() == id && row.is_accepted()));
+                    for (id, revision) in &still_there {
+                        receipts.notes.insert(id.as_str().to_owned(), *revision);
+                    }
+                }
+                if let Some(preferences) = &context.preferences {
+                    receipts.preferences.clone_from(preferences);
+                }
+                receipts.sequence = receipts.sequence.checked_add(1).ok_or(Fault::TooBig)?;
+                receipts.save(book, binding);
+            }
             if let Some((receipt, digest)) = &context.active
                 && book.other.get(receipt).and_then(|v| v.as_str()) != Some(digest)
             {

@@ -251,3 +251,124 @@ fn rejected_words_never_enter_the_file_or_replace_a_reviewed_revision() {
     assert!(current.context(&world.all, &work_of(&world.ola, &world.app, "build")).items.is_empty());
     assert_eq!(current.get(&id).unwrap().before.len(), 1);
 }
+
+#[test]
+fn edits_are_deltas_and_compaction_restores_only_current_approved_work_once() {
+    let mut world = people();
+    let binding = world.conversation_of_mira("chat", "work");
+    let who = Use { binding: Some(&binding), ..work(&world, binding.as_str()) };
+    let at = world.anchor(&world.mira, &world.app);
+    let path = place("generation-restart");
+    let memory = memory_at(&path);
+    let (keep, edit, remove) = memory.change(|book, now| Ok((
+        book.save(&at, "Keep changes small", None, now)?,
+        book.save(&at, "Write long replies", None, now)?,
+        book.save(&at, "Include screenshots", None, now)?,
+    ))).unwrap();
+    let read = || memory_at(&path).read().context(&world.all, &who);
+    let first = read();
+    memory.given(&who, &first).unwrap();
+    memory.change(|book, now| {
+        book.edit(&at, &edit, 1, "Write short replies", now)?;
+        book.remove(&remove, 1)?;
+        Ok(())
+    }).unwrap();
+    let delta = read();
+    assert_eq!(delta.items, [Item { decision: edit.clone(), revision: 2 }]);
+    memory.given(&who, &delta).unwrap();
+    assert!(read().text.is_empty());
+    assert_eq!(memory.compacted(&who, 1).unwrap(), 1);
+    let fresh = read();
+    assert_eq!((fresh.generation, fresh.items.len()), (1, 2));
+    assert!(fresh.text.contains("short replies") && fresh.text.contains("small"));
+    assert!(!fresh.text.contains("long replies") && !fresh.text.contains("screenshots"));
+    assert!(memory.given(&who, &delta).is_err());
+    assert_eq!(read(), fresh);
+    memory.given(&who, &fresh).unwrap();
+    assert!(read().text.is_empty());
+    assert_eq!(memory.read().given_count(&keep), 1);
+    assert_eq!(memory_at(&path).compacted(&who, 1).unwrap(), 2);
+    assert_eq!(read().items, fresh.items);
+}
+
+#[test]
+fn regular_and_background_preferences_follow_the_verified_project_and_local_rules() {
+    use crate::assistant_memory::{capture, fixtures::{on, source}};
+    use crate::assistants::agent::Part;
+    use crate::assistant_tasks::{book::Book as Tasks, file::{Doc, Found, Loaded}};
+    let mut w = people();
+    let memory = memory_at(&place("personal-projection"));
+    let tasks = Tasks::from_loaded(Loaded { doc: Doc::empty(), found: Found::Nothing });
+    let a = w.conversation_of_mira("mira", "work");
+    let b = w.all.bind(&w.pavel, Part::Talks, &w.other_app, &on("work"), 1).unwrap();
+    w.all.attach_conversation(&w.pavel, &b, "pavel").unwrap();
+    for (project, thread, style) in [(&w.app, "home-a", "Tone: direct"), (&w.other_app, "home-b", "Tone: formal")] {
+        let src = w.all.bind(&w.ola, Part::Talks, project, &on("work"), 1).unwrap();
+        w.all.attach_conversation(&w.ola, &src, thread).unwrap();
+        let at = w.anchor(&w.ola, project);
+        memory.change(|book, now| {
+            for text in [style, "Language: French"] {
+                let id = book.save(&at, text, Some(source(thread)), now)?;
+                book.require(&at, &id, 1, true, now)?;
+            }
+            Ok(())
+        }).unwrap();
+    }
+    let left = Use { binding: Some(&a), ..work(&w, a.as_str()) };
+    let right = Use { binding: Some(&b), ..work_of(&w.pavel, &w.other_app, b.as_str()) };
+    let rules = "Language: German";
+    for (target, wanted, forbidden) in [(left, "Tone: direct", "formal"), (right, "Tone: formal", "direct")] {
+        let book = memory.read();
+        let note = book.thread_context(&w.all, &target, &tasks, rules);
+        assert!(note.text.contains(wanted) && !note.text.contains(forbidden) && !note.text.contains("French"));
+        assert_eq!(capture::inherited(&book, &w.all, &target, &[rules]).inherited(), &[wanted]);
+        memory.given(&target, &note).unwrap();
+    }
+    assert!(memory.read().thread_context(&w.all, &left, &tasks, rules).text.is_empty());
+    memory.compacted(&left, 1).unwrap();
+    let again = memory.read().thread_context(&w.all, &left, &tasks, rules);
+    assert!(again.text.contains("direct") && !again.text.contains("formal"));
+    let wrong = Use { account: "personal", ..left };
+    assert!(memory.read().thread_context(&w.all, &wrong, &tasks, rules).text.is_empty());
+    let local = w.anchor(&w.mira, &w.app);
+    memory.change(|book, now| book.save(&local, "Tone: playful", None, now)).unwrap();
+    let override_note = memory.read().thread_context(&w.all, &left, &tasks, rules);
+    assert!(override_note.text.contains("playful") && !override_note.text.contains("direct"));
+}
+
+#[test]
+fn replacement_links_verified_unfinished_ids_without_dialogue_or_authority() {
+    use crate::assistant_tasks::{book::Book as Tasks, file::{Doc, Found, Loaded}, id::OperationId};
+    let mut world = people();
+    let old = world.conversation_of_mira("before", "work");
+    world.all.close_binding(&world.mira, &old, 6).unwrap();
+    let new = world.conversation_of_mira("after", "work");
+    let who = Use { binding: Some(&new), ..work(&world, new.as_str()) };
+    let memory = memory_at(&place("active-replacement"));
+    let id = OperationId::fresh(|_| false).unwrap();
+    let unrelated = OperationId::fresh(|other| other == &id).unwrap();
+    let task = |key: &OperationId, caller: &str| serde_json::json!({
+        "id":key, "press":"stand-in", "origin":{"kind":"on_demand"}, "owner":world.mira,
+        "caller":{"host":"", "agent":"claude", "thread":caller, "binding":old},
+        "executor":{"agent":"codex"}, "host":"", "account":"work", "project":world.app,
+        "folder":"/work/app", "access":"edit", "title":"private title",
+        "packet":{"text":"private dialogue", "digest":"example", "bytes":16},
+        "digest":"example", "depth":1, "phase":"running", "grant":"private grant", "made":1, "changed":1
+    });
+    let mut doc = Doc::empty();
+    doc.operations = vec![task(&id, "before"), task(&unrelated, "other")];
+    let tasks = Tasks::from_loaded(Loaded { doc, found: Found::Read });
+    assert_eq!(tasks.all().len(), 2);
+    let read = || memory.read().thread_context(&world.all, &who, &tasks, "");
+    let first = read();
+    assert!(first.text.contains(id.as_str()));
+    assert!(!first.text.contains(unrelated.as_str()) && !first.text.contains("private"));
+    memory.given(&who, &first).unwrap();
+    assert!(read().text.is_empty());
+    memory.compacted(&who, 1).unwrap();
+    assert!(memory.given(&who, &first).is_err());
+    let fresh = read();
+    assert_eq!(fresh.text, first.text);
+    memory.given(&who, &fresh).unwrap();
+    assert!(read().text.is_empty());
+}
