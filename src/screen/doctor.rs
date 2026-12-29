@@ -98,7 +98,11 @@ fn mac_report(record: bool, ax: bool, listen: bool, post: bool, secure: bool, ex
     use CheckStatus::{Blocked, Warn};
     let privacy = crate::os_words::by_system(|| "Open Privacy & Security and allow the app that started this check.",
         || "Review the app's privacy permissions.");
-    let backend = "CoreGraphics for windows, screencapture for fallback and displays.";
+    let backend = if exclusion {
+        "ScreenCaptureKit (SCScreenshotManager) with overlay exclusion"
+    } else {
+        "CoreGraphics for windows, screencapture for fallback and displays."
+    };
     report("macos", vec![
         DoctorCheck { id: "capture_backend", label: "Capture backend", status: CheckStatus::Ok, detail: backend, fix_hint: None },
         DoctorCheck::new("screen_recording", "Screen Recording", record, "Capture allowed.", Blocked, "Capture not allowed.", privacy),
@@ -109,10 +113,30 @@ fn mac_report(record: bool, ax: bool, listen: bool, post: bool, secure: bool, ex
             "Cannot send mouse or keyboard events.", "Review Accessibility access for the app that started this check."),
         DoctorCheck::new("secure_input", "Secure Keyboard Input", !secure, "Inactive.", Blocked,
             "Secure input is active.", "Finish entering private text, leave the protected field and check again."),
-        DoctorCheck::new("overlay_exclusion", "Overlay exclusion", exclusion, "Overlay exclusion verified.", Warn,
+        DoctorCheck::new("overlay_exclusion", "Overlay exclusion", exclusion, "Cursio is excluded from native captures.", Warn,
             "Display captures may include overlays.", "Share one window or hide overlays before capture."),
     ])
 }
+
+/// Keep the system framework loaded for the lifetime of asynchronous callbacks.
+/// Looking up the macOS 14 class does not enumerate windows or prompt for access.
+#[cfg(target_os = "macos")]
+pub(super) fn screenshot_available() -> bool {
+    #[link(name = "objc")]
+    unsafe extern "C" {
+        fn objc_getClass(name: *const libc::c_char) -> *mut libc::c_void;
+    }
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    // SAFETY: both names are static, terminated strings. Only Apple's system framework is loaded.
+    *AVAILABLE.get_or_init(|| unsafe {
+        !libc::dlopen(c"/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit".as_ptr(), libc::RTLD_LAZY).is_null()
+            && !objc_getClass(c"SCScreenshotManager".as_ptr()).is_null()
+    })
+}
+
+/// A failed display capture downgrades preflight until native exclusion succeeds again.
+#[cfg(target_os = "macos")]
+pub(super) static DISPLAY_FALLBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(target_os = "macos")]
 pub(crate) fn run() -> DoctorReport {
@@ -130,11 +154,11 @@ pub(crate) fn run() -> DoctorReport {
     unsafe extern "C" {
         fn IsSecureEventInputEnabled() -> u8;
     }
-    // The display tool cannot verify exclusion. No capture is made during preflight.
+    let exclusion = screenshot_available() && !DISPLAY_FALLBACK.load(std::sync::atomic::Ordering::Relaxed);
     // SAFETY: these five permission and state queries take no arguments.
     unsafe {
         mac_report(CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() != 0, CGPreflightListenEventAccess(),
-            CGPreflightPostEventAccess(), IsSecureEventInputEnabled() != 0, false)
+            CGPreflightPostEventAccess(), IsSecureEventInputEnabled() != 0, exclusion)
     }
 }
 
@@ -233,6 +257,18 @@ mod tests {
 
     fn readiness(report: DoctorReport) -> (bool, bool) {
         (report.ready_for_ax, report.ready_for_visual)
+    }
+
+    #[test]
+    fn mac_capture_and_exclusion_follow_the_same_backend() {
+        for native in [true, false] {
+            let result = mac_report(true, true, true, true, false, native);
+            let backend = result.checks.iter().find(|c| c.id == "capture_backend").unwrap();
+            let exclusion = result.checks.iter().find(|c| c.id == "overlay_exclusion").unwrap();
+            assert_eq!(backend.detail.contains("SCScreenshotManager"), native);
+            assert_eq!(exclusion.status, if native { CheckStatus::Ok } else { CheckStatus::Warn });
+            assert_eq!(exclusion.fix_hint.is_none(), native);
+        }
     }
 
     #[test]

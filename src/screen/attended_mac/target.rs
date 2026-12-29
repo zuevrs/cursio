@@ -41,6 +41,10 @@ impl Surface {
         Some(Self { identity, window: window.clone(), displays })
     }
 
+    pub(super) fn size(&self) -> (f64, f64) {
+        (self.window.width, self.window.height)
+    }
+
     pub(super) fn current(&self) -> bool {
         Self::read(self.identity.window).as_ref() == Some(self)
     }

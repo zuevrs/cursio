@@ -1,5 +1,4 @@
-//! Capture the selected window in memory. The cancellable system tool handles displays
-//! and windows for which the window server returns no image.
+//! Capture one approved target in memory. Keep the system tool for older Macs and failed snapshots.
 
 use super::{Display, target};
 use std::path::Path;
@@ -50,6 +49,233 @@ struct ObserveToken {
     digest: [u8; 32],
 }
 
+fn preferred<T>(available: bool, wanted: &dyn Fn() -> bool, native: impl FnOnce() -> Option<T>,
+    fallback: impl FnOnce() -> Option<T>) -> Result<Option<T>, String> {
+    let interrupted = "The capture was interrupted";
+    if !wanted() { return Err(interrupted.into()); }
+    let image = if available { native() } else { None };
+    if !wanted() { return Err(interrupted.into()); }
+    Ok(image.or_else(fallback))
+}
+
+/// Both requests share one deadline. Keep the Objective-C ABI here so the CLI
+/// can use still capture without linking the desktop UI or a newer macOS SDK.
+mod snapshot {
+    use core_graphics::image::CGImage;
+    use std::ffi::{c_char, c_void};
+    use std::sync::{Arc, atomic::{AtomicPtr, Ordering}};
+    use std::time::{Duration, Instant};
+
+    type Id = *mut c_void;
+    #[cfg(target_arch = "aarch64")]
+    type Bool = bool;
+    #[cfg(not(target_arch = "aarch64"))]
+    type Bool = i8;
+
+    pub(super) enum Target { Window(u32, i32), Display(u32) }
+
+    #[link(name = "objc")]
+    unsafe extern "C" {
+        fn objc_getClass(name: *const c_char) -> Id;
+        fn sel_registerName(name: *const c_char) -> Id;
+        fn objc_msgSend();
+        fn objc_retain(object: Id) -> Id;
+        fn objc_release(object: Id);
+        fn objc_autoreleasePoolPush() -> Id;
+        fn objc_autoreleasePoolPop(pool: Id);
+        fn CGImageRetain(image: Id) -> Id;
+        fn CGImageRelease(image: Id);
+        static _NSConcreteStackBlock: [usize; 32];
+        fn dispatch_semaphore_create(value: isize) -> Id;
+        fn dispatch_semaphore_signal(semaphore: Id) -> isize;
+        fn dispatch_semaphore_wait(semaphore: Id, deadline: u64) -> isize;
+        fn dispatch_time(base: u64, nanos: i64) -> u64;
+        fn dispatch_release(object: Id);
+    }
+
+    // Each call specifies the exact selector signature, including scalar return registers.
+    macro_rules! send {
+        ($object:expr, $selector:literal, $result:ty $(, $arg:ty => $value:expr)*) => {{
+            let invoke = std::mem::transmute::<unsafe extern "C" fn(), unsafe extern "C" fn(Id, Id $(, $arg)*) -> $result>(objc_msgSend);
+            invoke($object, sel_registerName($selector.as_ptr()) $(, $value)*)
+        }};
+    }
+
+    struct Pool(Id);
+    impl Drop for Pool {
+        fn drop(&mut self) {
+            // SAFETY: take creates and drops this pool on the same thread.
+            unsafe { objc_autoreleasePoolPop(self.0) }
+        }
+    }
+
+    struct Reply {
+        semaphore: Id,
+        value: AtomicPtr<c_void>,
+        image: bool,
+    }
+
+    // SAFETY: dispatch semaphores support concurrent use. The single completion
+    // transfers a retained result through the atomic slot, even after timeout.
+    unsafe impl Send for Reply {}
+    unsafe impl Sync for Reply {}
+
+    impl Drop for Reply {
+        fn drop(&mut self) {
+            let value = *self.value.get_mut();
+            // SAFETY: the last block or waiter releases any unclaimed result.
+            unsafe {
+                if !value.is_null() {
+                    if self.image { CGImageRelease(value) } else { objc_release(value) }
+                }
+                dispatch_release(self.semaphore);
+            }
+        }
+    }
+
+    // Apple Blocks ABI, BLOCK_HAS_COPY_DISPOSE. A copied completion owns its
+    // own Arc count and never points into the waiting thread's stack.
+    #[repr(C)]
+    struct Descriptor {
+        reserved: usize,
+        size: usize,
+        copy: unsafe extern "C" fn(*mut Block, *const Block),
+        dispose: unsafe extern "C" fn(*const Block),
+    }
+    #[repr(C)]
+    struct Block {
+        isa: *const usize,
+        flags: i32,
+        reserved: i32,
+        invoke: unsafe extern "C" fn(*const Block, Id, Id),
+        descriptor: &'static Descriptor,
+        reply: *const Reply,
+    }
+    static DESCRIPTOR: Descriptor = Descriptor { reserved: 0, size: size_of::<Block>(), copy, dispose };
+
+    unsafe extern "C" fn copy(_: *mut Block, source: *const Block) {
+        // SAFETY: the runtime has copied the pointer and the source is live.
+        unsafe { Arc::increment_strong_count((*source).reply) }
+    }
+    unsafe extern "C" fn dispose(block: *const Block) {
+        // SAFETY: balances copy for this heap block.
+        unsafe { Arc::decrement_strong_count((*block).reply) }
+    }
+    unsafe extern "C" fn complete(block: *const Block, value: Id, error: Id) {
+        // SAFETY: the invoking block owns the reply for this entire callback.
+        unsafe {
+            let reply = &*(*block).reply;
+            if error.is_null() && !value.is_null() {
+                let owned = if reply.image { CGImageRetain(value) } else { objc_retain(value) };
+                reply.value.store(owned, Ordering::Release);
+            }
+            dispatch_semaphore_signal(reply.semaphore);
+        }
+    }
+
+    fn request(image: bool, until: Instant, wanted: &dyn Fn() -> bool, submit: impl FnOnce(*const Block)) -> Option<Id> {
+        if !wanted() || Instant::now() >= until { return None; }
+        // SAFETY: dispatch returns a new semaphore. A submitted stack block
+        // is live throughout submission and copied by the asynchronous API.
+        unsafe {
+            let semaphore = dispatch_semaphore_create(0);
+            if semaphore.is_null() { return None; }
+            let reply = Arc::new(Reply { semaphore, value: AtomicPtr::default(), image });
+            let block = Block { isa: _NSConcreteStackBlock.as_ptr(), flags: 1 << 25, reserved: 0,
+                invoke: complete, descriptor: &DESCRIPTOR, reply: Arc::as_ptr(&reply) };
+            submit(&block);
+            while wanted() {
+                let remaining = until.checked_duration_since(Instant::now())?;
+                let nanos = remaining.min(super::LOOK_EVERY).as_nanos() as i64;
+                if dispatch_semaphore_wait(semaphore, dispatch_time(0, nanos)) == 0 {
+                    if Instant::now() >= until { return None; }
+                    let value = reply.value.swap(std::ptr::null_mut(), Ordering::Acquire);
+                    return (!value.is_null()).then_some(value);
+                }
+            }
+            None
+        }
+    }
+
+    #[test]
+    fn copied_completion_survives_cancellation() {
+        unsafe extern "C" {
+            fn _Block_copy(block: *const c_void) -> *const c_void;
+            fn _Block_release(block: *const c_void);
+        }
+        let mut copied = std::ptr::null();
+        let wanted = std::cell::Cell::new(true);
+        let result = request(false, Instant::now() + Duration::from_secs(3), &|| wanted.get(), |block| {
+            // SAFETY: simulate the system retaining a live completion for later delivery.
+            copied = unsafe { _Block_copy(block.cast()).cast::<Block>() };
+            assert!(!copied.is_null() && copied != block);
+            wanted.set(false);
+        });
+        assert!(result.is_none());
+        // SAFETY: the copied block owns the sole remaining reply reference.
+        unsafe {
+            ((*copied).invoke)(copied, std::ptr::null_mut(), std::ptr::null_mut());
+            _Block_release(copied.cast());
+        }
+    }
+
+    pub(super) fn take(target: Target, (width, height): (f64, f64), wanted: &dyn Fn() -> bool) -> Option<CGImage> {
+        let until = Instant::now() + Duration::from_secs(3);
+        // SAFETY: the framework probe precedes this call. The pool owns all
+        // temporary objects through both requests. Only a retained image escapes.
+        unsafe {
+            let _pool = Pool(objc_autoreleasePoolPush());
+            let content = request(false, until, wanted, |block| {
+                send!(objc_getClass(c"SCShareableContent".as_ptr()),
+                    c"getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:", (),
+                    Bool => false as Bool, Bool => true as Bool, *const Block => block);
+            })?;
+            send!(content, c"autorelease", Id);
+            let elements = |array| (0..send!(array, c"count", usize))
+                .map(move |i| send!(array, c"objectAtIndex:", Id, usize => i));
+            let own = std::process::id() as i32;
+            let class = objc_getClass(c"SCContentFilter".as_ptr());
+            let filter = match target {
+                Target::Window(id, pid) => {
+                    let window = elements(send!(content, c"windows", Id)).find(|&w| send!(w, c"windowID", u32) == id)?;
+                    let owner = send!(window, c"owningApplication", Id);
+                    if pid == own || send!(owner, c"processID", i32) != pid { return None; }
+                    send!(send!(class, c"alloc", Id), c"initWithDesktopIndependentWindow:", Id, Id => window)
+                }
+                Target::Display(id) => {
+                    let display = elements(send!(content, c"displays", Id)).find(|&d| send!(d, c"displayID", u32) == id)?;
+                    let excluded = send!(objc_getClass(c"NSMutableArray".as_ptr()), c"array", Id);
+                    for app in elements(send!(content, c"applications", Id)) {
+                        if send!(app, c"processID", i32) == own { send!(excluded, c"addObject:", (), Id => app); }
+                    }
+                    let empty = send!(objc_getClass(c"NSArray".as_ptr()), c"array", Id);
+                    send!(send!(class, c"alloc", Id), c"initWithDisplay:excludingApplications:exceptingWindows:", Id,
+                        Id => display, Id => excluded, Id => empty)
+                }
+            };
+            if filter.is_null() { return None; }
+            send!(filter, c"autorelease", Id);
+            let scale = f64::from(send!(filter, c"pointPixelScale", f32));
+            let (w, h) = ((width * scale).round() as usize, (height * scale).round() as usize);
+            if w == 0 || h == 0 || w.saturating_mul(h) > 64 * 1024 * 1024 { return None; }
+            let config = send!(objc_getClass(c"SCStreamConfiguration".as_ptr()), c"new", Id);
+            if config.is_null() { return None; }
+            send!(config, c"autorelease", Id);
+            send!(config, c"setWidth:", (), usize => w);
+            send!(config, c"setHeight:", (), usize => h);
+            send!(config, c"setShowsCursor:", (), Bool => false as Bool);
+            send!(config, c"setIgnoreShadowsSingleWindow:", (), Bool => true as Bool);
+            let image = request(true, until, wanted, |block| {
+                send!(objc_getClass(c"SCScreenshotManager".as_ptr()), c"captureImageWithFilter:configuration:completionHandler:", (),
+                    Id => filter, Id => config, *const Block => block);
+            })?;
+            // core-graphics 0.25 declares CGImage via foreign_type! as a
+            // transparent non-null pointer. Its Drop balances CGImageRetain.
+            Some(std::mem::transmute::<Id, CGImage>(image))
+        }
+    }
+}
+
 /// A cache hit still requires a fresh capture, the same surface and a live request.
 /// None is reserved for a null image from the window server.
 pub(super) fn fast(id: u32, limit: u32, budget: Option<u64>, wanted: &dyn Fn() -> bool) -> Result<Option<Vec<u8>>, String> {
@@ -61,9 +287,13 @@ pub(super) fn fast(id: u32, limit: u32, budget: Option<u64>, wanted: &dyn Fn() -
     let interrupted = "The capture was interrupted";
     if id == 0 || !wanted() { return Err(interrupted.into()); }
     let before = target::Surface::read(id).ok_or("Restore the window on the current desktop and look again")?;
-    // SAFETY: Quartz exports this immutable rectangle for the selected window's own bounds.
-    let Some(frame) = window::create_image(unsafe { CGRectNull }, window::kCGWindowListOptionIncludingWindow,
-        id, window::kCGWindowImageBoundsIgnoreFraming) else { return Ok(None) };
+    let Some(frame) = preferred(crate::screen::doctor::screenshot_available(), wanted,
+        || snapshot::take(snapshot::Target::Window(id, before.identity.pid), before.size(), wanted),
+        || {
+            // SAFETY: Quartz exports this immutable rectangle for the selected window's own bounds.
+            window::create_image(unsafe { CGRectNull }, window::kCGWindowListOptionIncludingWindow,
+                id, window::kCGWindowImageBoundsIgnoreFraming)
+        })? else { return Ok(None) };
     let (width, height) = (frame.width(), frame.height());
     if !wanted() || width == 0 || height == 0 || width.saturating_mul(height) > 64 * 1024 * 1024 {
         return Err(interrupted.into());
@@ -161,14 +391,22 @@ pub(super) fn display(display: &Display, out: &Path, wanted: &dyn Fn() -> bool) 
     let before = target::layout(super::read_displays()?)
         .filter(|screens| screens.contains(display))
         .ok_or("The display changed. Choose the screen again")?;
-    let area = format!(
-        "-R{},{},{},{}",
-        display.x.round() as i64,
-        display.y.round() as i64,
-        display.width.round() as i64,
-        display.height.round() as i64
-    );
-    make(Path::new(SCREENCAPTURE), &["-x", "-t", "png", &area], out, wanted, LONGEST).map_err(|failed| failed.words(&format!("the screen {}", display.id)))?;
+    let png = preferred(crate::screen::doctor::screenshot_available(), wanted,
+        || snapshot::take(snapshot::Target::Display(display.id), (display.width, display.height), wanted)
+            .as_ref().and_then(png_bytes), || None)?;
+    crate::screen::doctor::DISPLAY_FALLBACK.store(png.is_none(), std::sync::atomic::Ordering::Relaxed);
+    if let Some(bytes) = png {
+        crate::atomic_file::write_quick(out, &bytes, crate::atomic_file::PRIVATE).map_err(|e| crate::io_words::why(&e))?;
+    } else {
+        let area = format!(
+            "-R{},{},{},{}",
+            display.x.round() as i64,
+            display.y.round() as i64,
+            display.width.round() as i64,
+            display.height.round() as i64
+        );
+        make(Path::new(SCREENCAPTURE), &["-x", "-t", "png", &area], out, wanted, LONGEST).map_err(|failed| failed.words(&format!("the screen {}", display.id)))?;
+    }
     let after = super::read_displays().ok().and_then(target::layout);
     checked(out, after.as_ref() == Some(&before), wanted)
 }
@@ -266,6 +504,15 @@ mod tests {
     use crate::testkit::slack_for;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn native_success_skips_legacy_and_cancellation_never_retries() {
+        assert_eq!(preferred(true, &|| true, || Some(1), || panic!()).unwrap(), Some(1));
+        assert_eq!(preferred(false, &|| true, || panic!(), || Some(2)).unwrap(), Some(2));
+        assert_eq!(preferred(true, &|| true, || None, || Some(2)).unwrap(), Some(2));
+        let active = std::cell::Cell::new(true);
+        assert!(preferred::<u8>(true, &|| active.get(), || { active.set(false); None }, || panic!()).is_err());
+    }
 
     #[test]
     fn in_memory_capture_respects_each_limit_and_cancellation() {
