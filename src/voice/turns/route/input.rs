@@ -7,6 +7,8 @@ pub(in crate::voice::turns) struct Selection {
     read: Option<Box<dyn Fn() -> Option<Endpoint>>>,
     #[cfg(target_os = "macos")]
     routes: Option<super::mac::InputRoutes>,
+    #[cfg(windows)]
+    order: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     selected: Option<Endpoint>,
 }
 
@@ -21,12 +23,15 @@ impl Selection {
         }
         #[cfg(windows)]
         if !cfg!(feature = "offscreen") {
-            return Self::new(super::input_id);
+            let mut selection = Self::default();
+            let order = selection.order.clone();
+            selection.read = Some(Box::new(move || super::input_id(&order.borrow())));
+            return selection;
         }
         Self::default()
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(test)]
     pub fn new(read: fn() -> Option<Endpoint>) -> Self {
         Self { read: Some(Box::new(read)), ..Self::default() }
     }
@@ -40,6 +45,12 @@ impl Selection {
     pub fn set_priority(&mut self, order: &[String]) {
         let Some(routes) = &self.routes else { return };
         let mut saved = routes.order.borrow_mut();
+        if saved.as_slice() != order { *saved = order.to_vec(); }
+    }
+
+    #[cfg(windows)]
+    pub fn set_priority(&mut self, order: &[String]) {
+        let mut saved = self.order.borrow_mut();
         if saved.as_slice() != order { *saved = order.to_vec(); }
     }
 

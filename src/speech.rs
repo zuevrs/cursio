@@ -431,7 +431,7 @@ pub fn listening() -> usize {
     let open = OPEN.load(std::sync::atomic::Ordering::SeqCst);
     #[cfg(any(windows, test))]
     let open = open + CALLS.load(std::sync::atomic::Ordering::SeqCst);
-    open
+    open.max(usize::from(mic_priority::AUDIO.busy()))
 }
 
 /// How many microphones are open for dictation or for the trial of Settings, which a conversation does not open for itself: where it looks before it opens one, a conversation is not a second thing
@@ -1421,6 +1421,7 @@ mod system {
 
     struct Capture {
         engine: Retained<AVAudioEngine>,
+        lease: RefCell<Option<super::mic_priority::AudioLease<'static>>>,
         input: MacInput,
         pinned: bool,
         recording: Option<crate::dictation::keep::Tap>,
@@ -1469,6 +1470,7 @@ mod system {
                 self.engine.stop();
                 self.engine.inputNode().removeTapOnBus(0);
             }
+            self.lease.borrow_mut().take();
         }
 
         fn discard_recording(&self) {
@@ -1480,13 +1482,15 @@ mod system {
 
     fn start_capture(processing: bool, tap: &AudioTap, closed: &AtomicBool,
         recording: Option<crate::dictation::keep::Tap>) -> Result<Capture, String> {
+        let lease = super::mic_priority::AUDIO.claim(std::time::Duration::ZERO)
+            .ok_or_else(|| tr!("Microphone in use").to_string())?;
         let order = crate::config::Config::load().0.voice.mic_priority;
         let input = MacInput::current(&order).ok_or_else(|| tr!("There is no microphone to listen to").to_string())?;
         let pinned = order.contains(&input.uid);
         let attempt = |processing| {
             // SAFETY: creates a private, stopped engine on the controlling thread.
             let engine = unsafe { AVAudioEngine::new() };
-            let capture = Capture { engine, input: input.clone(), pinned, recording: recording.clone() };
+            let capture = Capture { engine, lease: RefCell::default(), input: input.clone(), pinned, recording: recording.clone() };
             // SAFETY: each attempt owns a stopped engine. Processing may replace
             // the unit, so bind afterwards and before negotiating the tap format.
             unsafe {
@@ -1527,7 +1531,10 @@ mod system {
                 attempt(false)
             }
             result => result,
-        }
+        }.map(|capture| {
+            capture.lease.replace(Some(lease));
+            capture
+        })
     }
 
     fn processing_of(engine: &AVAudioEngine) -> Option<bool> {

@@ -27,11 +27,29 @@ struct Buffer {
 
 #[derive(Default)]
 pub struct Pcm {
+    #[cfg(windows)]
+    pub(crate) endpoint: Option<crate::speech::mic_priority::WindowsEndpoint>,
+    pub(crate) watch: bool,
     buffer: Mutex<Buffer>,
     ready: Condvar,
 }
 
 impl Pcm {
+    pub(crate) fn prepare(provider: &dyn Provider, watch: bool) -> Result<Arc<Self>, String> {
+        #[cfg(windows)]
+        let endpoint = if provider.native_input() {
+            Some(crate::speech::mic_priority::WindowsEndpoint::saved().ok_or_else(|| Trouble::NoDevice.say())?)
+        } else { None };
+        #[cfg(not(windows))]
+        let _ = provider;
+        Ok(Arc::new(Self {
+            #[cfg(windows)]
+            endpoint,
+            watch,
+            ..Self::default()
+        }))
+    }
+
     fn lock(&self) -> MutexGuard<'_, Buffer> {
         self.buffer.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -145,12 +163,16 @@ pub struct Input(pub Arc<Pcm>);
 
 impl Input {
     pub fn start(provider: Arc<dyn Provider>, language: Option<Tag>) -> Result<Self, String> {
-        let input = Self(Arc::default());
-        let pcm = input.0.clone();
+        let pcm = Pcm::prepare(provider.as_ref(), true)?;
+        Self::produce(provider, pcm, language)
+    }
+
+    pub(crate) fn produce(provider: Arc<dyn Provider>, pcm: Arc<Pcm>, language: Option<Tag>) -> Result<Self, String> {
+        let input = Self(pcm.clone());
         std::thread::Builder::new().name("speech-windows-input".into()).spawn(move || {
             // Refuse an online-only language before a level could interrupt playback.
             let local = Policy { local_only: true, consent: None };
-            if let Err(missing) = decide(&provider.facts(), language.as_ref(), &local) {
+            if pcm.watch && let Err(missing) = decide(&provider.facts(), language.as_ref(), &local) {
                 pcm.fail(Trouble::Start(missing.say()));
             } else if !pcm.closed() {
                 let result = provider.record(pcm.clone());

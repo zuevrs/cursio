@@ -6,7 +6,8 @@ pub(super) mod wasapi;
 use super::facts::{Facts, Mic, Way};
 use super::provider::{Provider, Recognizer, pcm::Pcm};
 use super::trouble::Trouble;
-use super::{meter, online, sapi, settings};
+use super::{online, sapi, settings};
+use crate::speech::mic_priority::WindowsEndpoint;
 use std::sync::Arc;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
@@ -45,6 +46,8 @@ fn apartment() {
 }
 
 impl Provider for System {
+    fn native_input(&self) -> bool { true }
+
     fn refusal(&self) -> Option<Trouble> {
         settings::microphone_refused().then_some(Trouble::Denied)
     }
@@ -53,12 +56,10 @@ impl Provider for System {
         apartment();
         let microphone = if settings::microphone_refused() {
             Mic::Denied
+        } else if WindowsEndpoint::saved().is_some() {
+            Mic::Ready
         } else {
-            match meter::has_input() {
-                Some(true) => Mic::Ready,
-                Some(false) => Mic::NoDevice,
-                None => Mic::Unknown,
-            }
+            Mic::NoDevice
         };
         Facts { offline: sapi::catalog(), online: online::facts(), microphone, system_language: online::system_language() }
     }
@@ -75,11 +76,14 @@ impl Provider for System {
         Ok(Box::new(sapi::open(capture, recognizer, name, language, Some(pcm))?))
     }
 
-    fn open(&self, capture: u64, way: &Way) -> Result<Box<dyn Recognizer>, Trouble> {
+    fn open_online(&self, capture: u64, way: &Way, pending: &Pcm) -> Result<Box<dyn Recognizer>, Trouble> {
         apartment();
-        match way {
-            Way::OnThisPc { recognizer, name, language } => sapi::open(capture, recognizer, name, language, None).map(|open| Box::new(open) as Box<dyn Recognizer>),
-            Way::Online { language } => online::open(capture, language).map(|open| Box::new(open) as Box<dyn Recognizer>),
-        }
+        let Way::Online { language } = way else { return Err(Trouble::Unavailable) };
+        Ok(Box::new(online::open(capture, language, pending)?))
+    }
+
+    fn open(&self, _: u64, _: &Way) -> Result<Box<dyn Recognizer>, Trouble> {
+        // Never allow an unbound open to substitute the recognizer's default.
+        Err(Trouble::Unavailable)
     }
 }

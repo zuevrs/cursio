@@ -255,7 +255,10 @@ impl Shell {
         };
         let language = self.call_language();
         #[cfg(target_os = "macos")]
-        { self.talk.direct = direct::Direct::offer(&target); }
+        {
+            crate::speech::mic_priority::install_live_audio();
+            self.talk.direct = direct::Direct::offer(&target);
+        }
         let chosen = self.input_lack();
         // Only a pending device check or an actionable failure needs the setup strip.
         let reading = if chosen.is_some() { None } else { self.call_reading() };
@@ -550,7 +553,7 @@ impl Shell {
             Some(turns) => turns,
             None => self.call_devices(),
         };
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let turns = turns.with_microphones(&self.config.voice.mic_priority);
         let mut turns = turns;
         let provider = self.call_provider();
@@ -1137,7 +1140,7 @@ impl Shell {
             }
         }
         if let Some(turns) = self.talk.turns.as_mut() {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             turns.microphone_order(&self.config.voice.mic_priority);
             let before = turns.snapshot(now);
             let idle_input = before.as_ref().is_some_and(|s| s.listening && s.armed && !s.muted && s.words.is_empty()

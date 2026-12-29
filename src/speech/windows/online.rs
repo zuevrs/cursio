@@ -7,7 +7,7 @@
 
 use super::facts::Online;
 use super::meter::Meter;
-use super::provider::{Event, Gauge, Recognizer, Stamped, look};
+use super::provider::{Event, Gauge, Recognizer, Stamped, look, pcm::Pcm};
 use super::settings;
 use super::tag::Tag;
 use super::trouble::{Slow, Trouble};
@@ -23,6 +23,7 @@ use windows::core::{HSTRING, Interface};
 
 /// How long Windows is given to compile the dictation topic, and then to start the session: the thread of the capture waits no longer than this for either.
 const OPEN_LIMIT: Duration = Duration::from_secs(6);
+const ROUTE_CHECK: Duration = Duration::from_millis(100);
 
 /// How often the status of an operation that Windows has not finished is looked at.
 const LOOK: Duration = Duration::from_millis(10);
@@ -60,6 +61,8 @@ fn ready_for_results(status: impl Fn() -> Option<i32>, within: Duration) -> bool
 
 /// An online session that is open, or is being opened: what is held of it is let go of when the value is dropped, whichever way it ends.
 pub struct Listening {
+    endpoint: crate::speech::mic_priority::WindowsEndpoint,
+    checked: Instant,
     capture: u64,
     told: Sender<Event>,
     events: Receiver<Event>,
@@ -71,24 +74,31 @@ pub struct Listening {
     meter: Option<Meter>,
     finishing: bool,
     closed: bool,
+    _lease: crate::speech::mic_priority::AudioLease<'static>,
 }
 
 /// Opens the dictation of Windows in `language`, for the capture `capture`.
-pub fn open(capture: u64, language: &Tag) -> Result<Listening, Trouble> {
+pub fn open(capture: u64, language: &Tag, pending: &Pcm) -> Result<Listening, Trouble> {
+    let lease = crate::speech::mic_priority::AUDIO.claim(Duration::from_secs(2)).ok_or(Trouble::Busy)?;
+    if pending.closed() { return Err(Trouble::Unavailable) }
+    let endpoint = pending.endpoint.clone().ok_or(Trouble::NoDevice)?;
+    if !endpoint.online {
+        return Err(Trouble::Start(tr!("Online speech needs the selected microphone as the default for all audio roles").into()))
+    }
     let name = language.to_string();
     let fail = |error: windows::core::Error| Trouble::from_code(error.code().0, &name);
     let chosen = Language::CreateLanguage(&HSTRING::from(name.as_str())).map_err(fail)?;
     let recognizer = SpeechRecognizer::Create(&chosen).map_err(fail)?;
     let (told, events) = channel();
     let mut listening =
-        Listening { capture, told, events, recognizer, session: None, hypothesis: None, result: None, finished: None, meter: None, finishing: false, closed: false };
+        Listening { endpoint, checked: Instant::now(), _lease: lease, capture, told, events, recognizer, session: None, hypothesis: None, result: None, finished: None, meter: None, finishing: false, closed: false };
     // A failure from here on drops `listening`, which closes the recognizer and takes the handlers off.
-    listening.begin(&name)?;
+    listening.begin(&name, pending)?;
     Ok(listening)
 }
 
 impl Listening {
-    fn begin(&mut self, name: &str) -> Result<(), Trouble> {
+    fn begin(&mut self, name: &str, pending: &Pcm) -> Result<(), Trouble> {
         let fail = |error: windows::core::Error| Trouble::from_code(error.code().0, name);
         let topic = SpeechRecognitionTopicConstraint::Create(SpeechRecognitionScenario::Dictation, &HSTRING::from("dictation")).map_err(fail)?;
         let constraint: ISpeechRecognitionConstraint = topic.cast().map_err(fail)?;
@@ -143,11 +153,13 @@ impl Listening {
         self.finished = Some(session.Completed(&done).map_err(fail)?);
 
         self.session = Some(session.clone());
+        if pending.closed() || !self.endpoint.online_ready() { return Err(Trouble::DeviceLost) }
         let starting = session.StartAsync().map_err(fail)?;
         if !ready_for_results(|| starting.Status().ok().map(|status| status.0), OPEN_LIMIT) {
             return Err(Trouble::Slow(Slow::Start));
         }
         starting.GetResults().map_err(fail)?;
+        if pending.closed() || !self.endpoint.online_ready() { return Err(Trouble::DeviceLost) }
         self.meter = Meter::open();
         let _ = self.told.send(Event::Listening);
         Ok(())
@@ -179,6 +191,14 @@ impl Recognizer for Listening {
     fn poll(&mut self, out: &mut Vec<Stamped>) {
         if self.closed {
             return;
+        }
+        if Instant::now() >= self.checked + ROUTE_CHECK {
+            if !self.endpoint.online_ready() {
+                self.close();
+                out.push(Stamped { capture: self.capture, event: Event::Trouble(Trouble::DeviceLost) });
+                return;
+            }
+            self.checked = Instant::now();
         }
         while let Ok(event) = self.events.try_recv() {
             out.push(Stamped { capture: self.capture, event });

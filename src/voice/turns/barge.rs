@@ -95,7 +95,7 @@ pub(super) const BUILT_IN_CALL: Proven = &[(Platform::Mac, Way::Cancelled)];
 
 pub const PROVEN: Proven = &[
     (Platform::Mac, Way::Isolated), (Platform::Mac, Way::Headset), (Platform::Mac, Way::Cancelled),
-    (Platform::Windows, Way::Isolated), (Platform::Windows, Way::Headset), (Platform::Windows, Way::Cancelled),
+    (Platform::Windows, Way::Isolated), (Platform::Windows, Way::Headset),
 ];
 
 pub fn offered(platform: Platform, proven: Proven) -> bool {
@@ -211,7 +211,9 @@ mod tests {
                 assert_eq!(decide(platform, true, true, &sound(route, Processing::Off), PROVEN), Ok(way));
             }
             for route in [Route::Unknown, Route::Other, Route::Speakers] {
-                assert_eq!(decide(platform, true, true, &sound(route, Processing::On), PROVEN), Ok(Way::Cancelled));
+                // Windows has no verified echo cancellation, even if a driver reports processing.
+                let expected = if platform == Platform::Mac { Ok(Way::Cancelled) } else { Err(Limit::NotProven(Way::Cancelled)) };
+                assert_eq!(decide(platform, true, true, &sound(route, Processing::On), PROVEN), expected);
             }
         }
         assert!(!offered(Platform::Other, PROVEN));

@@ -13706,3 +13706,7 @@ Local edits in the Worktree. Resolve them and refresh.	В рабочем дер�
 Worktree and PR differ. Check the branch and refresh.	Рабочее дерево и PR расходятся. Проверьте ветку и обновите данные.
 Merge outcome unknown. Check the PR before trying again.	Результат слияния неизвестен. Проверьте PR перед повторной попыткой.
 Worktree changed since completion. Request a fresh result.	Рабочее дерево изменилось после завершения задачи. Запросите новый результат.
+Online speech needs the selected microphone as the default for all audio roles	Для распознавания в сети назначьте выбранный микрофон основным для звука и связи
+Interrupt by voice when local recognition is listening	Перебивайте голосом, когда работает местное распознавание
+Interrupt manually. Echo cancellation is unavailable	Перебивайте кнопкой. Эхоподавление недоступно
+No verified Codex Live host. Use Windows speech	Нет проверенного модуля Codex Live. Используйте распознавание речи Windows

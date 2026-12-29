@@ -76,12 +76,17 @@ pub struct Worker {
 impl Worker {
     /// Starts the thread of capture `id`. Nothing is opened here: the thread decides the way first, and opens nothing that the decision does not allow.
     pub fn spawn(provider: Arc<dyn Provider>, id: u64, ask: Ask, limits: Limits) -> Result<Worker, String> {
-        let pcm = ask.input.as_ref().map(|input| input.0.clone());
+        // Resolve before queuing work. Never follow a changed default after
+        // waiting for language enumeration or a previous stream to close.
+        let pending = if ask.input.is_none() && provider.native_input() {
+            Some(Pcm::prepare(provider.as_ref(), false)?)
+        } else { None };
+        let pcm = ask.input.as_ref().map(|input| input.0.clone()).or_else(|| pending.clone());
         let (commands, command_rx) = channel();
         let (out, heard) = channel();
         std::thread::Builder::new()
             .name("speech-windows".to_string())
-            .spawn(move || run(provider.as_ref(), id, &ask, limits, &command_rx, &out))
+            .spawn(move || run(provider, id, ask, pending, limits, &command_rx, &out))
             .map_err(|error| tr_f!("The microphone would not open: {why}", why = crate::io_words::why(&error)))?;
         Ok(Worker { commands, heard, pcm })
     }
@@ -103,7 +108,7 @@ impl Worker {
     }
 }
 
-fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &Receiver<Command>, out: &Sender<Told>) {
+fn run(provider: Arc<dyn Provider>, id: u64, mut ask: Ask, pending: Option<Arc<Pcm>>, limits: Limits, commands: &Receiver<Command>, out: &Sender<Told>) {
     // What the PC can do and what was allowed decide the way before anything is opened: a way that is not allowed is not tried, and a failure is told without a microphone having been touched.
     let facts = provider.facts();
     let way = match decide(&facts, ask.language.as_ref(), &ask.policy) {
@@ -126,9 +131,21 @@ fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &R
             Err(TryRecvError::Empty) => break,
         }
     }
-    let opened = match &ask.input {
-        Some(input) => provider.open_pcm(id, &way, input.0.clone()),
-        None => provider.open(id, &way),
+    if let Some(pcm) = &pending && matches!(way, super::facts::Way::OnThisPc { .. }) {
+        let started = pcm.adopt(Duration::ZERO).map_err(|why| why.say())
+            .and_then(|()| Input::produce(provider.clone(), pcm.clone(), ask.language.clone()));
+        match started {
+            Ok(input) => ask.input = Some(input),
+            Err(why) => {
+                let _ = out.send(Told::Heard(Heard::Failed(why)));
+                return;
+            }
+        }
+    }
+    let opened = match (&ask.input, pending.as_deref()) {
+        (Some(input), _) => provider.open_pcm(id, &way, input.0.clone()),
+        (None, Some(pcm)) => provider.open_online(id, &way, pcm),
+        (None, None) => provider.open(id, &way),
     };
     let mut recognizer = match opened {
         Ok(recognizer) => recognizer,

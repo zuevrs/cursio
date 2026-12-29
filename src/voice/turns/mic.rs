@@ -48,16 +48,19 @@ pub(super) fn gone() -> String {
 }
 
 impl super::Turns {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn with_microphones(mut self, order: &[String]) -> Self {
         self.microphone_order(order);
+        #[cfg(windows)]
+        return self;
+        #[cfg(target_os = "macos")]
         match self.input.routes() {
             Some(routes) => self.with_routes(routes),
             None => self,
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn microphone_order(&mut self, order: &[String]) {
         self.input.set_priority(order);
     }

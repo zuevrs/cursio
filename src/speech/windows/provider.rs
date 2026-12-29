@@ -95,6 +95,8 @@ pub trait Recognizer {
 
 /// What opens a recognizer, and tells what can be opened.
 pub trait Provider: Send + Sync {
+    /// Native local recognition consumes the same bound PCM as a playback watch.
+    fn native_input(&self) -> bool { false }
     /// Whether the Privacy settings of Windows refuse desktop apps the microphone: a read of settings, with no device touched, cheap enough for the window's own thread.
     fn refusal(&self) -> Option<Trouble>;
     /// What this PC can do. It reads settings and lists recognizers, opens no microphone and asks nobody, and it may take a moment: from the thread of a capture, never the window's.
@@ -105,6 +107,11 @@ pub trait Provider: Send + Sync {
     }
     /// A recognizer that cannot consume PCM must never substitute another input.
     fn open_pcm(&self, _capture: u64, _way: &Way, _pcm: std::sync::Arc<pcm::Pcm>) -> Result<Box<dyn Recognizer>, Trouble> {
+        Err(Trouble::Unavailable)
+    }
+    /// WinRT cannot consume PCM. It may open only if its implicit default
+    /// still matches the input pinned when the person started this capture.
+    fn open_online(&self, _capture: u64, _way: &Way, _pending: &pcm::Pcm) -> Result<Box<dyn Recognizer>, Trouble> {
         Err(Trouble::Unavailable)
     }
     /// Opens the microphone and the recognizer for `way`, for the capture stamped `capture`. From the thread of the capture, which keeps what comes back.

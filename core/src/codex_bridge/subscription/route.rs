@@ -1,12 +1,34 @@
 //! Only the call that chose these endpoints can resume on them.
 use super::{DEVICE_CHANGED, Result};
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+/// Core does not depend on the window or its platform audio frameworks.
+/// The UI installs these two functions before offering its first call.
+pub struct Audio {
+    pub input: fn(&[String]) -> Option<Microphone>,
+    pub claim: fn() -> Option<Box<dyn Send>>,
+}
+
+pub(super) static AUDIO: OnceLock<Audio> = OnceLock::new();
+
+pub fn install_audio(audio: Audio) {
+    let _ = AUDIO.set(audio);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Microphone {
+    pub uid: String,
+    pub handle: u32,
+    pub source: Option<u32>,
+    pub name: String,
+}
 
 #[derive(Default, Clone)]
 pub struct Choice {
     pub(super) voice: String,
     pub has_access: Option<fn() -> bool>,
+    pub(super) order: Arc<OnceLock<Vec<String>>>,
     pub(super) route: Arc<std::sync::Mutex<Route>>,
 }
 
@@ -24,6 +46,7 @@ impl Choice {
 #[derive(Default)]
 pub(super) struct Route {
     owner: Option<(String, String, String)>,
+    input: Option<Microphone>,
     pair: Option<(String, String)>,
 }
 
@@ -36,11 +59,26 @@ impl Route {
         Ok(())
     }
 
+    pub(super) fn pin(&mut self, input: Microphone) -> Result<()> {
+        if self.input.as_ref().is_some_and(|first| first != &input) { return Err(DEVICE_CHANGED) }
+        self.input = Some(input);
+        Ok(())
+    }
+
     pub(super) fn devices(&mut self, input: &str, output: &str) -> Result<()> {
         let pair = self.pair.get_or_insert_with(|| (input.into(), output.into()));
         if pair.0 != input || pair.1 != output { return Err(DEVICE_CHANGED) }
         Ok(())
     }
+}
+
+/// The host accepts a name only. Match exactly once among all eligible
+/// inputs, including non-default devices with the same display name.
+pub(super) fn named<'a>(names: impl Iterator<Item = Option<&'a str>>, wanted: &str) -> Result<String> {
+    if wanted.trim().is_empty() || names.filter(|name| *name == Some(wanted)).count() != 1 {
+        return Err(DEVICE_CHANGED)
+    }
+    Ok(wanted.to_owned())
 }
 
 // Named opening picks the first match. A duplicate could open another device.
@@ -65,6 +103,24 @@ mod tests {
         for bad in [vec![], vec![other], vec![mic, mic], vec![mic, (mic.0, Some(false))],
                     vec![mic, (other.0, Some(true))], vec![(None, Some(true))]] {
             assert!(selected(bad.into_iter()).is_err());
+        }
+    }
+
+    #[test]
+    fn saved_input_must_be_unique_and_cannot_change_identity_during_retry() {
+        let names = [Some("Laptop"), Some("USB")];
+        assert_eq!(named(names.into_iter(), "USB").unwrap(), "USB");
+        assert!(named(names.into_iter(), "Gone").is_err());
+        assert!(named([Some("USB"), Some("USB")].into_iter(), "USB").is_err());
+        let usb = Microphone { uid: "dock".into(), handle: 7, source: Some(2), name: "USB".into() };
+        let mut call = Route::default();
+        call.pin(usb.clone()).unwrap();
+        call.pin(usb.clone()).unwrap();
+        for other in [Microphone { uid: "other".into(), ..usb.clone() },
+                      Microphone { source: Some(3), ..usb.clone() },
+                      Microphone { handle: 9, ..usb.clone() }] {
+            assert_eq!(call.pin(other.clone()), Err(DEVICE_CHANGED));
+            Route::default().pin(other).unwrap();
         }
     }
 

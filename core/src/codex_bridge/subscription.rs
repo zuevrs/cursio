@@ -26,7 +26,7 @@ mod intent;
 mod drain;
 #[cfg(test)]
 mod voice_tests;
-pub use route::Choice;
+pub use route::{Audio, Choice, Microphone, install_audio};
 
 // Set only by the explicit window call. No selectors or pixels are passed to Codex.
 pub struct WindowPress {
@@ -209,6 +209,9 @@ const MAX: usize = 131072;
 const SECOND: Duration = Duration::from_secs(1);
 
 struct Pipe {
+    // Drop runs kill + wait before releasing this claim, including on
+    // cancellation, failed open and transport timeout.
+    audio: Option<Box<dyn Send>>,
     child: Child,
     input: connection::Writer,
     output: Receiver<Value>,
@@ -221,7 +224,10 @@ struct Pipe {
 impl Drop for Pipe {
     fn drop(&mut self) {
         let _ = self.child.kill();
-        let _ = self.child.wait();
+        if self.child.wait().is_err() && let Some(audio) = self.audio.take() {
+            // No proof of local closure. Fail closed instead of opening a second stream.
+            std::mem::forget(audio);
+        }
     }
 }
 
@@ -265,7 +271,7 @@ impl Pipe {
             let _ = child.kill();
             let _ = child.wait();
         })?;
-        let pipe = Self { child, input, output, media, start_queued: false, failed, until: Instant::now() + SECOND * 40 };
+        let pipe = Self { audio: None, child, input, output, media, start_queued: false, failed, until: Instant::now() + SECOND * 40 };
         std::thread::Builder::new().name("voice control".into()).spawn(move || {
             while let Some(message) = read_message(&mut reader, media) {
                 if tx.send(message).is_err() { break }
@@ -768,20 +774,31 @@ fn output_active(last: Option<Instant>, now: Instant) -> bool {
 
 const DEVICE_CHANGED: &str = "Voice device changed";
 
-fn endpoints(host: &mut Pipe, stop: &AtomicBool) -> Result<(String, String)> {
-    let mut selected = |kind: &str| {
+fn endpoints(host: &mut Pipe, stop: &AtomicBool, choice: &Choice) -> Result<(String, String)> {
+    let order = choice.order.get_or_init(|| crate::config::Config::load().0.voice.mic_priority);
+    let saved = order.iter().any(|id| !id.is_empty());
+    let input = match route::AUDIO.get() {
+        Some(audio) => Some((audio.input)(order).ok_or(DEVICE_CHANGED)?),
+        None if saved || choice.has_access.is_some() => return Err(DEVICE_CHANGED),
+        None => None, // Standalone diagnostics without an application audio adapter.
+    };
+    let mut selected = |kind: &str, native: Option<&Microphone>| {
         let reply = host.exchange(json!({"type":"listDevices","kind":kind}), "deviceList", stop)
             .map_err(|error| if error == "Cancelled" { error } else { DEVICE_CHANGED })?;
         let devices = reply["devices"].as_array().ok_or(DEVICE_CHANGED)?;
-        route::selected(devices.iter().map(|d| (d["name"].as_str(), d["isDefault"].as_bool())))
+        if let Some(mic) = native && saved {
+            return route::named(devices.iter().map(|d| d["name"].as_str()), &mic.name)
+        }
+        let name = route::selected(devices.iter().map(|d| (d["name"].as_str(), d["isDefault"].as_bool())))?;
+        if native.is_some_and(|mic| mic.name != name) { return Err(DEVICE_CHANGED) }
+        Ok(name)
     };
-    Ok((selected("input")?, selected("output")?))
-}
-
-fn verify_devices(host: &mut Pipe, stop: &AtomicBool, microphone: &str, speaker: &str) -> Result<()> {
-    let (input, output) = endpoints(host, stop)?;
-    if input != microphone || output != speaker { return Err(DEVICE_CHANGED) }
-    Ok(())
+    let microphone = selected("input", input.as_ref())?;
+    let speaker = selected("output", None)?;
+    let mut route = choice.route.lock().map_err(|_| DEVICE_CHANGED)?;
+    if let Some(input) = input { route.pin(input)?; }
+    route.devices(&microphone, &speaker)?;
+    Ok((microphone, speaker))
 }
 
 fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
@@ -820,14 +837,13 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     current(stop)?;
     host.until = Instant::now() + SECOND * 5;
     if choice.has_access.is_some_and(|check| !check()) { return Err(DEVICE_CHANGED) }
-    let (microphone, speaker) = endpoints(host, stop)?;
-    choice.route.lock().map_err(|_| DEVICE_CHANGED)?.devices(&microphone, &speaker)?;
+    let (microphone, speaker) = endpoints(host, stop, choice)?;
     host.until = Instant::now() + connection::TRANSPORT;
     let selection = json!({"microphone":microphone,"speaker":speaker});
     host.exchange(json!({"type":"openDevices","selection":selection}),"devicesOpened", stop).map_err(|_| DEVICE_CHANGED)?;
     timing.mark("devices opened");
     host.until = Instant::now() + SECOND * 3;
-    verify_devices(host, stop, &microphone, &speaker)?;
+    endpoints(host, stop, choice)?;
     timing.mark("devices verified");
     let mut checked = Instant::now();
     current(stop)?;
@@ -871,7 +887,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         if checked.elapsed() >= SECOND {
             if choice.has_access.is_some_and(|check| !check()) { return Err(DEVICE_CHANGED) }
             host.until = Instant::now() + SECOND * 2;
-            verify_devices(host, stop, &microphone, &speaker)?;
+            endpoints(host, stop, choice)?;
             checked = Instant::now();
         }
         if interrupt.until.is_some_and(|at| Instant::now() >= at) { return Err("Turn cancellation timed out") }
@@ -1157,14 +1173,17 @@ fn start(timing: &Timing, saved: &Choice, folder: &Path, home: &Path, call: bool
         return Ok(())
     }
     current(stop)?;
+    if let Some(audio) = route::AUDIO.get() {
+        host.audio = Some((audio.claim)().ok_or(DEVICE_CHANGED)?);
+    }
+    current(stop)?;
     host.until = Instant::now() + SECOND * 5;
     // Enumeration opens no device. Overlap it with read-only context and
     // ephemeral thread creation. Both must finish before the final checks.
     let mut startup = Startup { pipe: &mut server, stop };
     let connected = ui.is_some_and(|(_, _, tasks, _)| tasks.is_some()) && press.is_none();
     let ((), (items, thread)) = connection::parallel(&failed, || {
-        let (input, output) = endpoints(&mut host, stop)?;
-        saved.route.lock().map_err(|_| DEVICE_CHANGED)?.devices(&input, &output)?;
+        endpoints(&mut host, stop, saved)?;
         timing.mark("devices checked");
         Ok(())
     }, || {

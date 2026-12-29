@@ -168,10 +168,11 @@ impl SettingsView {
 }
 
 use crate::speech::mic_priority::{LoopbackBuffer, MicDevice, resolve_priority};
-#[cfg(any(test, windows))]
+#[cfg(test)]
 use crate::speech::mic_priority::MicKind;
 use crate::config_edit::{Change, Setting};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+#[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -201,6 +202,11 @@ impl Models {
 }
 
 fn preferred_id(order: &[String], devices: &[MicDevice]) -> Option<String> {
+    #[cfg(windows)]
+    if order.iter().any(|key| key.starts_with("winmm:")) && !crate::flavour::offscreen() {
+        let endpoint = crate::speech::mic_priority::WindowsEndpoint::current(order)?;
+        return devices.iter().find(|mic| mic.id == endpoint.id).map(|mic| mic.id.clone())
+    }
     resolve_priority(order, devices).map(|device| device.id.clone())
 }
 
@@ -314,20 +320,22 @@ impl SettingsView {
         let devices = &self.voice_models.2.devices;
         let saved = &self.config.voice.mic_priority;
         let active = preferred_id(saved, devices);
-        let chosen = devices.iter().position(|mic| Some(&mic.id) == active.as_ref()).map_or(0, |at| at + 1);
+        let chosen = if saved.iter().all(String::is_empty) { Some(0) } else {
+            devices.iter().position(|mic| Some(&mic.id) == active.as_ref()).map(|at| at + 1)
+        };
         let labels = std::iter::once(SharedString::from(tr!("System default")))
             .chain(devices.iter().map(|mic| SharedString::from(mic.name.clone()))).collect();
         let ids: Vec<_> = devices.iter().map(|mic| mic.id.clone()).collect();
         let view = cx.weak_entity();
         let id = "voice-microphone";
-        let picker = controls::select(id, labels, Some(chosen), self.theme, move |index, _, cx| {
+        let picker = controls::select(id, labels, chosen, self.theme, move |index, _, cx| {
             let _ = view.update(cx, |view, cx| {
                 let selected = index.checked_sub(1).and_then(|at| ids.get(at)).cloned();
                 let order = reordered(view.config.voice.mic_priority.clone(), selected);
                 view.voice_models.stop_mic_test();
                 view.save_voice_changes(vec![Change::Set { table: "voice", key: "mic_priority", value: Setting::List(order) }], cx);
             });
-        }).within(self.scroll.bounds()).stop(self.stop(id, cx));
+        }).empty(tr!("Microphone unavailable")).within(self.scroll.bounds()).stop(self.stop(id, cx));
         let running = self.voice_models.2.test.is_some();
         let test = widgets::button("voice-test-mic", if running { tr!("Stop") } else { tr!("Test mic") }, Kind::Secondary, self.theme)
             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.toggle_mic_test(cx)));
@@ -374,10 +382,7 @@ impl SettingsView {
         }
         #[cfg(any(target_os = "macos", windows))]
         {
-            #[cfg(target_os = "macos")]
             let selected = self.config.voice.mic_priority.clone();
-            #[cfg(windows)]
-            let selected = preferred_id(&self.config.voice.mic_priority, &self.voice_models.2.devices);
             let cancel = Arc::new(AtomicBool::new(false));
             self.voice_models.2.test = Some(cancel.clone());
             self.problem = None;
@@ -385,10 +390,7 @@ impl SettingsView {
             let (send, capture) = futures::channel::oneshot::channel();
             // The native capture waits on a device. Leave GPUI's executor free for other work.
             if std::thread::Builder::new().name("microphone-test".into()).spawn(move || {
-                #[cfg(target_os = "macos")]
                 let result = native_mic::record(selected, &worker);
-                #[cfg(windows)]
-                let result = native_mic::record(selected, &worker).ok_or_else(|| tr!("Check mic").to_owned());
                 let _ = send.send(result);
             }).is_err() {
                 self.voice_models.stop_mic_test();
@@ -479,7 +481,9 @@ mod native_mic {
     }
 
     pub(super) fn record(order: Vec<String>, cancel: &AtomicBool) -> Result<LoopbackBuffer, String> {
-        let input = MacInput::current(&order).ok_or_else(|| tr!("Check mic").to_owned())?;
+        let _lease = crate::speech::mic_priority::AUDIO.claim(Duration::from_secs(2))
+            .ok_or_else(|| tr!("Microphone in use").to_string())?;
+        let input = MacInput::current(&order).ok_or_else(|| tr!("Microphone unavailable").to_owned())?;
         let failed = || tr!("Check mic").to_owned();
         if cancel.load(Ordering::Acquire) { return Err(failed()) }
         let audio = Box::new(Mutex::new(LoopbackBuffer::default()));
@@ -505,7 +509,7 @@ mod native_mic {
         };
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(11) {
-            if cancel.load(Ordering::Acquire) || crate::speech::listening() != 0 { return Err(failed()) }
+            if cancel.load(Ordering::Acquire) { return Err(failed()) }
             if !input.still_connected() {
                 // Synchronous disposal stops callbacks before Drop wipes the ring.
                 return Err(tr!(crate::speech::MIC_GONE).to_owned());
@@ -534,75 +538,17 @@ mod native_mic {
 mod native_mic {
     use super::*;
 
-    #[repr(C)]
-    #[derive(Default)]
-    struct Caps { maker: u16, product: u16, version: u32, name: [u16; 32], formats: u32, channels: u16, reserved: u16 }
-    #[repr(C, packed(2))]
-    struct Format { tag: u16, channels: u16, rate: u32, bytes: u32, alignment: u16, bits: u16, extra: u16 }
-    #[repr(C)]
-    struct Header {
-        data: *mut i16, bytes: u32, recorded: u32, user: usize, flags: u32, loops: u32, next: usize, reserved: usize,
-    }
+    use crate::speech::mic_priority::WindowsEndpoint;
+
     #[link(name = "winmm")]
     unsafe extern "system" {
-        fn waveInGetNumDevs() -> u32;
-        fn waveInGetDevCapsW(device: usize, caps: &mut Caps, size: u32) -> u32;
-        fn waveInOpen(handle: &mut usize, device: u32, format: &Format, callback: usize, instance: usize, flags: u32) -> u32;
-        fn waveInPrepareHeader(handle: usize, header: *mut Header, size: u32) -> u32;
-        fn waveInAddBuffer(handle: usize, header: *mut Header, size: u32) -> u32;
-        fn waveInStart(handle: usize) -> u32;
-        fn waveInReset(handle: usize) -> u32;
-        fn waveInUnprepareHeader(handle: usize, header: *mut Header, size: u32) -> u32;
-        fn waveInClose(handle: usize) -> u32;
         fn PlaySoundW(sound: *const u8, module: isize, flags: u32) -> i32;
     }
 
-    fn inputs() -> Vec<(u32, MicDevice)> {
-        // SAFETY: the capabilities buffer is sized for the wide Windows structure.
-        unsafe {
-            (0..waveInGetNumDevs()).filter_map(|index| {
-                let mut caps = Caps::default();
-                if waveInGetDevCapsW(index as usize, &mut caps, std::mem::size_of::<Caps>() as u32) != 0 { return None }
-                let end = caps.name.iter().position(|ch| *ch == 0).unwrap_or(caps.name.len());
-                let name = String::from_utf16_lossy(&caps.name[..end]);
-                let id = format!("winmm:{}:{}:{name}", caps.maker, caps.product);
-                Some((index, MicDevice { id, name, kind: MicKind::Other, connected: true }))
-            }).collect()
-        }
-    }
+    pub(super) fn devices() -> Vec<MicDevice> { WindowsEndpoint::devices() }
 
-    pub(super) fn devices() -> Vec<MicDevice> { inputs().into_iter().map(|(_, mic)| mic).collect() }
-
-    pub(super) fn record(selected: Option<String>, cancel: &AtomicBool) -> Option<LoopbackBuffer> {
-        if cancel.load(Ordering::Acquire) { return None }
-        let device = match selected {
-            Some(id) => inputs().into_iter().find(|(_, mic)| mic.id == id)?.0,
-            None => u32::MAX,
-        };
-        let format = Format { tag: 1, channels: 1, rate: 16_000, bytes: 32_000, alignment: 2, bits: 16, extra: 0 };
-        let mut samples = vec![0i16; 160_000];
-        let mut header = Header { data: samples.as_mut_ptr(), bytes: 320_000, recorded: 0, user: 0, flags: 0, loops: 0, next: 0, reserved: 0 };
-        let size = std::mem::size_of::<Header>() as u32;
-        let mut handle = 0;
-        // SAFETY: the driver owns the header and its fixed allocation only until reset returns.
-        let started = unsafe {
-            if waveInOpen(&mut handle, device, &format, 0, 0, 0) != 0 { return None }
-            if waveInPrepareHeader(handle, &mut header, size) != 0 { waveInClose(handle); return None }
-            let started = waveInAddBuffer(handle, &mut header, size) == 0 && waveInStart(handle) == 0;
-            let start = Instant::now();
-            while started && start.elapsed() < Duration::from_secs(10) && !cancel.load(Ordering::Acquire)
-                && crate::speech::listening() == 0 {
-                std::thread::sleep(Duration::from_millis(40));
-            }
-            waveInReset(handle);
-            waveInUnprepareHeader(handle, &mut header, size);
-            waveInClose(handle);
-            started
-        };
-        let mut audio = LoopbackBuffer::default();
-        audio.push(&samples[..(header.recorded as usize / 2).min(samples.len())]);
-        samples.fill(0);
-        (started && header.recorded > 0 && crate::speech::listening() == 0).then_some(audio)
+    pub(super) fn record(order: Vec<String>, cancel: &AtomicBool) -> Result<LoopbackBuffer, String> {
+        WindowsEndpoint::test_mic(&order, cancel).map_err(|why| why.say())
     }
 
     pub(super) fn play(wav: Vec<u8>, cx: &mut Context<SettingsView>) {

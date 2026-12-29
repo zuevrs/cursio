@@ -1,6 +1,42 @@
 //! Input preferences and a local recording for checking the selected microphone.
 
 use std::time::{Duration, Instant};
+use std::sync::{Condvar, Mutex};
+
+/// Counts describe UI state. Only the handle that closes the native stream
+/// can release this claim, even after its window has forgotten the capture.
+#[derive(Default)]
+pub(crate) struct AudioOwner {
+    busy: Mutex<bool>,
+    closed: Condvar,
+}
+
+pub(crate) static AUDIO: AudioOwner = AudioOwner { busy: Mutex::new(false), closed: Condvar::new() };
+
+pub(crate) struct AudioLease<'a>(&'a AudioOwner);
+
+impl AudioOwner {
+    pub(crate) fn claim(&self, wait: Duration) -> Option<AudioLease<'_>> {
+        let busy = self.busy.lock().ok()?;
+        let (mut busy, _) = self.closed.wait_timeout_while(busy, wait, |busy| *busy).ok()?;
+        if *busy { return None }
+        *busy = true;
+        Some(AudioLease(self))
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        self.busy.lock().map_or(true, |busy| *busy)
+    }
+}
+
+impl Drop for AudioLease<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut busy) = self.0.busy.lock() {
+            *busy = false;
+            self.0.closed.notify_one();
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MicKind {
@@ -18,11 +54,59 @@ pub struct MicDevice {
     pub connected: bool,
 }
 
-/// None leaves selection to the operating system. Enumeration order has no meaning.
+/// No match can mean either a missing choice or an empty preference list.
 pub fn resolve_priority<'a>(priority_order: &[String], available: &'a [MicDevice]) -> Option<&'a MicDevice> {
     priority_order.iter().filter(|id| !id.is_empty()).find_map(|id| {
         available.iter().find(|mic| mic.connected && mic.id == *id)
     })
+}
+
+/// WASAPI opens a capture endpoint by ID. The console role is the normal
+/// input. A multimedia fallback is only for a machine without that role.
+/// WinRT cannot be bound to an ID, so a split default must not be used there.
+#[cfg(any(windows, test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WindowsEndpoint {
+    pub id: String,
+    pub online: bool,
+}
+
+#[cfg(any(windows, test))]
+impl WindowsEndpoint {
+    pub(crate) fn resolve(order: &[String], mut active: impl FnMut(&str) -> Option<String>,
+        console: Option<String>, media: Option<String>, communications: Option<String>) -> Option<Self> {
+        let id = if order.iter().all(String::is_empty) {
+            console.clone().or_else(|| media.clone())?
+        } else {
+            order.iter().filter(|id| !id.is_empty()).find_map(|id| active(id))?
+        };
+        let online = [&console, &media, &communications].iter().all(|role| role.as_ref() == Some(&id));
+        Some(Self { id, online })
+    }
+
+    /// The old picker saved WinMM manufacturer, product and truncated name.
+    /// Two such entries may refer to different devices. Never guess which.
+    pub(crate) fn legacy<'a>(key: &str, entries: &'a [(String, String)]) -> Option<&'a str> {
+        let mut matches = entries.iter().filter(|(old, _)| old == key);
+        let id = &matches.next()?.1;
+        matches.next().is_none().then_some(id)
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "gui"))]
+pub(crate) fn install_live_audio() {
+    use crate::codex_bridge::subscription::{Audio, Microphone, install_audio};
+    install_audio(Audio {
+        claim: || Some(Box::new(AUDIO.claim(Duration::from_secs(2))?)),
+        input: |order| {
+            let input = MacInput::current(order)?;
+            let devices = MacInput::devices();
+            let mic = devices.iter().find(|mic| mic.id == input.uid)?;
+            if devices.iter().filter(|other| other.name == mic.name).count() != 1 || !input.still_connected()
+                || mic.name != input.name() { return None }
+            Some(Microphone { uid: input.uid, name: mic.name.clone(), handle: input.device, source: input.source })
+        },
+    });
 }
 
 /// A UID survives a reconnect. The numeric handle and jack source belong to
@@ -39,9 +123,10 @@ pub(crate) struct MacInput {
 impl MacInput {
     pub(crate) fn resolve(order: &[String], mut lookup: impl FnMut(&str) -> Option<Self>,
         default: impl FnOnce() -> Option<Self>) -> Option<Self> {
+        if order.iter().all(String::is_empty) { return default() }
         order.iter().filter(|uid| !uid.is_empty()).find_map(|uid| {
             lookup(uid).filter(|input| input.device != 0 && input.uid == *uid)
-        }).or_else(default)
+        })
     }
 
     /// Never authorize capture on an input the unit silently substituted.
@@ -170,28 +255,26 @@ pub mod endpoint {
 
     pub fn classify_endpoint(form_factor: u32, _name: &str) -> Route {
         const SPEAKERS: u32 = 1;
-        const LINE_LEVEL: u32 = 2;
         const HEADPHONES: u32 = 3;
         const HEADSET: u32 = 5;
         match form_factor {
-            HEADPHONES | LINE_LEVEL => Route::Headphones,
+            HEADPHONES => Route::Headphones,
             HEADSET => Route::Headset,
             SPEAKERS => Route::Speakers,
             _ => Route::Unknown,
         }
     }
 
-    /// Reading PKEY_AudioEndpoint_FormFactor requires Win32_UI_Shell_PropertiesSystem,
-    /// which this build lacks. Never infer isolation from a friendly name.
-    #[cfg(all(windows, feature = "gui"))]
+    #[cfg(windows)]
     pub fn read() -> Route {
-        Route::Unknown
+        use crate::voice::turns::{Routes, SystemRoutes};
+        SystemRoutes.route()
     }
 
     #[cfg(test)]
     #[test]
     fn only_a_known_form_factor_identifies_a_route() {
-        for (factor, expected) in [(1, Route::Speakers), (2, Route::Headphones), (3, Route::Headphones),
+        for (factor, expected) in [(1, Route::Speakers), (2, Route::Unknown), (3, Route::Headphones),
                                    (5, Route::Headset), (0, Route::Unknown), (99, Route::Unknown)] {
             assert_eq!(classify_endpoint(factor, "Headphones"), expected);
         }
@@ -203,7 +286,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reconnect_restores_priority_and_no_match_uses_system_default() {
+    fn windows_prefers_active_endpoint_ids_and_never_guesses_a_bluetooth_profile() {
+        let choose = |ids: &[&str], order: &[String], console: Option<&str>, media: &str| {
+            WindowsEndpoint::resolve(order, |id| ids.contains(&id).then(|| id.to_owned()),
+                console.map(String::from), Some(media.into()), Some(media.into()))
+        };
+        let order = ["hands-free".into(), "usb".into()];
+        let first = choose(&["usb", "hands-free"], &order, Some("built-in"), "usb").unwrap();
+        assert_eq!(first.id, "hands-free");
+        assert!(!first.online);
+        assert!(choose(&["stereo"], &order, Some("built-in"), "usb").is_none());
+        let next = choose(&["usb"], &order, Some("usb"), "usb").unwrap();
+        assert_eq!(next.id, "usb");
+        assert!(next.online);
+        assert_ne!(first, next);
+        assert_eq!(choose(&["hands-free"], &order, Some("built-in"), "usb"), Some(first));
+        assert_eq!(choose(&[], &[], None, "usb").unwrap().id, "usb");
+        let split = choose(&[], &[], Some("console"), "media").unwrap();
+        assert_eq!(split.id, "console");
+        assert!(!split.online);
+        let old = [("winmm:1:2:Desk".into(), "one".into()), ("winmm:1:2:Desk".into(), "two".into())];
+        assert_eq!(WindowsEndpoint::legacy("winmm:1:2:Desk", &old[..1]), Some("one"));
+        assert!(WindowsEndpoint::legacy("winmm:1:2:Desk", &old).is_none());
+    }
+
+    #[test]
+    fn hangup_does_not_release_the_stream_until_the_owner_closes_it() {
+        let owner = AudioOwner::default();
+        for _ in 0..8 {
+            let host = owner.claim(Duration::ZERO).unwrap();
+            std::thread::scope(|scope| {
+                let (close, closing) = std::sync::mpsc::channel();
+                scope.spawn(move || {
+                    closing.recv().unwrap();
+                    drop(host);
+                });
+                assert!(owner.busy());
+                assert!(owner.claim(Duration::ZERO).is_none());
+                close.send(()).unwrap();
+                let dictation = owner.claim(Duration::from_secs(5)).unwrap();
+                assert!(owner.claim(Duration::ZERO).is_none());
+                drop(dictation);
+                let call = owner.claim(Duration::ZERO).unwrap();
+                assert!(owner.claim(Duration::ZERO).is_none());
+                drop(call);
+            });
+            assert!(!owner.busy());
+        }
+    }
+
+    #[test]
+    fn reconnect_restores_priority_and_a_missing_id_never_matches_by_name() {
         let mic = |id: &str, connected| MicDevice {
             id: id.into(), name: "same".into(), kind: MicKind::Usb, connected,
         };
@@ -235,7 +368,9 @@ mod tests {
         assert!(!active.matches(Some(laptop.device), Some(&usb)));
         assert!(!active.matches(Some(11), None));
         assert_eq!(choose(&[input("usb", 0), desk.clone()]), desk);
-        assert_eq!(choose(&[]), laptop);
+        // Losing all saved inputs requires an explicit new choice.
+        assert_eq!(MacInput::resolve(&order, |_| None, || Some(laptop.clone())), None);
+        assert_eq!(MacInput::resolve(&[], |_| None, || Some(laptop.clone())), Some(laptop.clone()));
         let returned = choose(&[input("usb", 35)]);
         assert!(!active.matches(Some(11), Some(&returned)));
         assert!(returned.matches(Some(35), Some(&returned)));

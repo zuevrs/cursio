@@ -158,8 +158,20 @@ impl System for Pc {
         }
     }
 
-    /// Windows does not say which input it listens to: nothing is claimed.
+    /// Read the same capture endpoint and both playback roles as the call.
     fn input_name(&self) -> Option<String> {
+        #[cfg(windows)]
+        if self.provider.native_input() && !crate::flavour::offscreen() {
+            use crate::speech::mic_priority::{WindowsEndpoint, endpoint};
+            use crate::voice::turns::Route;
+            let selected = WindowsEndpoint::saved()?;
+            let mic = WindowsEndpoint::devices().into_iter().find(|mic| mic.id == selected.id)?;
+            let status = match endpoint::read() {
+                Route::Headset | Route::Headphones => tr!("Interrupt by voice when local recognition is listening"),
+                _ => tr!("Interrupt manually. Echo cancellation is unavailable"),
+            };
+            return Some(format!("{} · {} · {}", mic.name, status, tr!("No verified Codex Live host. Use Windows speech")))
+        }
         None
     }
 
