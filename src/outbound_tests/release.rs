@@ -482,6 +482,8 @@ fn the_entitlements_ask_for_the_microphone_alone_and_the_plist_for_nothing_the_c
                 r#"libc::dlopen(c"/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit".as_ptr(), libc::RTLD_LAZY)"#, "")
                 .replace("ScreenCaptureKit (SCScreenshotManager) with overlay exclusion", ""),
             "screen/attended_mac/capture.rs" => text.replace("SCStreamConfiguration", ""),
+            "screen/ocr/macos.rs" => text.replace(
+                r#"libc::dlopen(c"/System/Library/Frameworks/Vision.framework/Vision".as_ptr(), libc::RTLD_LAZY)"#, ""),
             _ => text,
         };
         for word in words {
