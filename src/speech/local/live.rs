@@ -298,6 +298,49 @@ impl Drop for Live {
 }
 
 #[cfg(test)]
+mod download_tests {
+    use super::*;
+    use crate::speech::local::{cancel::Cancel, fake_tests::{Act, Fake, model_bytes, model_of}, fetch::{self, Fault, Outcome}};
+    use crate::testkit::scratch::Scratch;
+
+    #[test]
+    fn only_a_verified_download_warms_the_host_after_resuming() {
+        let scratch = Scratch::new("speech-resume-prewarm");
+        let bytes = model_bytes(4096);
+        let here = Here {
+            platform: Platform::MacArm, exe_dir: None, model: model_of(&bytes),
+            store: Store::new(scratch.path().join("speech")), program: Some(ProgramLook::Present),
+        };
+        let state = || readiness(&here, "ru-RU", Microphone::Ready);
+        assert!(state().needs_download());
+        let mut road = Fake::new(bytes, [Act::Cut(512, Fault::Incomplete), Act::Whole]);
+        let mut run = || fetch::run(&here.store, &here.model, &mut road, &|_| None, 1_700_000_000, &mut |_| {}, &Cancel::new());
+        let mut warmed = Vec::new();
+        let interrupted = run();
+        interrupted.prewarm_if_verified(Some(60), |idle| warmed.push(idle));
+        assert!(warmed.is_empty());
+        assert!(matches!(state(), Readiness::Needs(Need::Download { have: 512, .. })));
+        let completed = run();
+        assert_eq!(completed, Outcome::Installed);
+        completed.prewarm_if_verified(Some(60), |idle| {
+            assert_eq!(state(), Readiness::Ready);
+            warmed.push(idle);
+        });
+        assert_eq!(warmed, [Some(60)]);
+        assert_eq!(road.calls, [(false, 0), (true, 512)]);
+    }
+
+    #[test]
+    fn a_cancelled_or_rejected_model_never_starts_prewarm() {
+        for outcome in [Outcome::Stopped { kept: 512 }, Outcome::Changed, Outcome::Busy,
+            Outcome::Damaged(crate::speech::local::verify::Wrong::Size { want: 512, got: 1 })]
+        {
+            outcome.prewarm_if_verified(None, |_| panic!("unexpected prewarm for {outcome:?}"));
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     #![cfg(unix)]
     use super::*;

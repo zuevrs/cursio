@@ -85,6 +85,15 @@ pub enum Outcome {
     Blocked(String),
 }
 
+impl Outcome {
+    /// Only a published, verified model can be used by the live host.
+    pub(crate) fn prewarm_if_verified(&self, idle: Option<u32>, prewarm: impl FnOnce(Option<u32>)) {
+        if matches!(self, Self::Installed | Self::Already) {
+            prewarm(idle);
+        }
+    }
+}
+
 /// One download, to the end or until it fails or is stopped. `free` says the room at a place (the real one is `disk::free_bytes`); `now` is the time, in seconds since 1970, for the note.
 pub fn run(
     store: &Store,

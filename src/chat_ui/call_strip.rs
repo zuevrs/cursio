@@ -10,6 +10,7 @@ use super::*;
 use crate::call_panel::{self, CallChoice, CallPanelEvent, Model, What};
 use crate::chat::spoken_rows::Exchange;
 use crate::os_words::by_system;
+use crate::speech::local::{cancel::Cancel, catalogue, disk, fetch, live, ready::Microphone, says};
 use crate::voice::call::{self, Main};
 use crate::voice::turns::{Fix, Mode, Pause, Phase, Place as Where, Snapshot};
 
@@ -240,7 +241,75 @@ mod direct_presses {
     }
 }
 
+/// One model is shared across Threads. Check it on call entry, never on microphone frames.
+#[derive(Default)]
+struct CallDownload {
+    missing: bool,
+    stop: Option<Cancel>,
+}
+
+impl gpui_kit::Global for CallDownload {}
+
+fn missing_model() -> Option<crate::config::VoiceConfig> {
+    let voice = config_of_the_thread().voice;
+    if voice.recognizer != crate::config::VoiceRecognizer::Local { return None }
+    #[cfg(any(target_os = "macos", windows, test))]
+    let language = crate::voice::language_for(&voice.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language()));
+    #[cfg(not(any(target_os = "macos", windows, test)))]
+    let language = voice.language.clone();
+    let language = catalogue::asked_language(&language, || crate::host::system_languages().into_iter().next());
+    live::readiness(&live::Here::real(), &language, Microphone::Unknown).needs_download().then_some(voice)
+}
+
+fn can_offer_download(model: &Model) -> bool {
+    matches!(&model.what, What::Intro { .. })
+        || matches!(&model.what, What::Call { snapshot } if !matches!(snapshot.phase, Phase::Ended(_)))
+}
+
 impl ChatView {
+    fn download_model(&mut self, cx: &mut Context<Self>) {
+        if !self.call.as_ref().is_some_and(can_offer_download) || cx.default_global::<CallDownload>().stop.is_some() { return }
+        let Some(voice) = missing_model() else {
+            cx.default_global::<CallDownload>().missing = false;
+            cx.notify();
+            return;
+        };
+        let stop = Cancel::new();
+        cx.default_global::<CallDownload>().stop = Some(stop.clone());
+        cx.notify();
+        let working = cx.background_executor().spawn(async move {
+            let here = live::Here::real();
+            let mut road = fetch::Curl::new(crate::agents::on_path("curl"));
+            let outcome = fetch::run(&here.store, &here.model, &mut road, &disk::free_bytes, crate::tabs::unix_now(), &mut |_| {}, &stop);
+            outcome.prewarm_if_verified(voice.model_idle_seconds, live::prewarm);
+            outcome
+        });
+        cx.spawn(async move |this, cx| {
+            let outcome = working.await;
+            cx.update(|cx| {
+                let state = cx.default_global::<CallDownload>();
+                state.stop = None;
+                state.missing = missing_model().is_some();
+                if let Some(note) = says::download(&outcome) {
+                    let _ = this.update(cx, |chat, cx| chat.input_error(note.line, cx));
+                }
+                cx.refresh_windows();
+            });
+        }).detach();
+    }
+
+    fn model_way(&self, model: &Model, cx: &mut Context<Self>) -> Option<Way> {
+        let state = cx.try_global::<CallDownload>()?;
+        if !state.missing || !can_offer_download(model) { return None }
+        if let Some(stop) = state.stop.clone() {
+            return Some(Way::new("call-cancel-download", tr!("Cancel download"), move |_, _, _| stop.cancel()));
+        }
+        let view = cx.entity().downgrade();
+        Some(Way::new("call-download-model", tr!("Download model"), move |_, _, cx| {
+            let _ = view.update(cx, |chat, cx| chat.download_model(cx));
+        }))
+    }
+
     /// The strip follows the conversation: it is shown while the conversation is tied to this Thread and none when it is over or is tied to another. The window pushes it to the Thread
     /// that the conversation began with and to no other (`Workspace::voice_set_bar`).
     pub fn set_call(&mut self, mut model: Option<Model>, cx: &mut Context<Self>) {
@@ -270,6 +339,11 @@ impl ChatView {
         }
         let begun = |model: Option<&Model>| matches!(model.map(|model| &model.what), Some(What::Call { .. }));
         let begins = begun(model.as_ref()) && !begun(self.call.as_ref());
+        if model.as_ref().is_some_and(can_offer_download)
+            && (call_moved || !self.call.as_ref().is_some_and(can_offer_download))
+        {
+            cx.default_global::<CallDownload>().missing = missing_model().is_some();
+        }
         let previous = self.screen_call();
         let was_talking = self.in_conversation();
         let begin = model.as_ref().is_some_and(automatic_start) && !matches!((&self.call, &model),
@@ -408,6 +482,8 @@ impl ChatView {
             "call-codex-history",
             "call-codex-task",
             "call-local",
+            "call-download-model",
+            "call-cancel-download",
             "call-screen",
             "chat-call-lines",
             "chat-call-empty",
@@ -511,7 +587,7 @@ impl ChatView {
                 }
             }).collect();
         let at = ways.len().saturating_sub(1);
-        ways.splice(at..at, self.call_screen_way(cx).into_iter().chain(self.call_gear_way(cx)));
+        ways.splice(at..at, self.model_way(model, cx).into_iter().chain(self.call_screen_way(cx)).chain(self.call_gear_way(cx)));
         let on = width >= 340.0 && !levels.is_empty();
         let chart = on.then(|| {
             let ink = if live { theme.text_dim } else { theme.text_faint };

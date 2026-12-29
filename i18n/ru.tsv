@@ -11788,6 +11788,9 @@ The model could not be removed: {why}	Модель не удалось удал�
 A file of the model is there that cannot be used	Файл модели на месте, но использовать его нельзя
 Checking the file	Проверяется файл
 Download	Загрузить
+Download speech model	Скачать модель речи
+Download model	Скачать модель
+Cancel download	Отменить загрузку
 Downloading {have} of {size}	Загружается {have} из {size}
 Installed · {size}	Установлена · {size}
 NVIDIA Parakeet TDT 0.6B v3, CC BY 4.0. It runs on this computer and sends nothing	NVIDIA Parakeet TDT 0.6B v3, CC BY 4.0. Работает на этом компьютере и ничего не отправляет

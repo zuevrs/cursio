@@ -15,7 +15,7 @@ use std::sync::Arc;
 use crate::speech::local::{
     cancel::Cancel,
     catalogue::{self, Platform, System},
-    disk,
+    disk, live,
     fetch::{self, Event, Outcome, Transport},
     pins::{self, Model},
     ready::{self, Look, Microphone, Need, ProgramLook, Readiness},
@@ -177,7 +177,7 @@ impl Press {
 
     fn label(self) -> &'static str {
         match self {
-            Press::Download => tr!("Download"),
+            Press::Download => tr!("Download speech model"),
             Press::Resume => tr!("Resume"),
             Press::Retry => tr!("Retry"),
             Press::Cancel => tr!("Cancel"),
@@ -368,7 +368,13 @@ impl SettingsView {
             items.push(self.calm_drawn(tr!(RECOGNIZER_TITLE), Some((tr!(RECOGNIZER_ABOUT).to_string(), self.theme.text_dim)), RECOGNIZER_WORDS, kinds));
         }
         let buttons = plan.buttons.iter().map(|press| self.local_button(*press, cx)).collect::<Vec<_>>();
-        let control = div().flex().flex_row().items_center().gap(px(controls::XS)).children(buttons);
+        let progress = self.local_speech.job.as_ref().filter(|job| job.doing != Doing::Removing).map(|job| {
+            let fraction = job.have.min(env.model.bytes) as f32 / env.model.bytes.max(1) as f32;
+            let fill = div().h_full().w(gpui_kit::relative(fraction)).bg(self.theme.accent);
+            let track = div().w(px(controls::ROW * 3.0)).h(px(crate::progress::THICK)).bg(self.theme.card_border).child(fill);
+            named(track, || "speech-model-progress".into())
+        });
+        let control = div().flex().flex_row().items_center().gap(px(controls::XS)).children(progress).children(buttons);
         items.push(self.calm_drawn(tr!(MODEL_TITLE), Some((plan.line, ink)), MODEL_WORDS, control));
         items.push(Item::Break);
         items
@@ -410,6 +416,7 @@ impl SettingsView {
         }
         let env = self.local_env();
         let stop = Cancel::new();
+        let idle = self.config.voice.model_idle_seconds;
         let (tell, mut heard) = unbounded::<Told>();
         let working = {
             let (env, stop, tell) = (env.clone(), stop.clone(), tell.clone());
@@ -424,6 +431,7 @@ impl SettingsView {
                     let mut road = (env.road)();
                     fetch::run(&env.store, &env.model, &mut *road, &*env.free, now, &mut progress, &stop)
                 };
+                outcome.prewarm_if_verified(idle, live::prewarm);
                 let _ = tell.unbounded_send(Told::Over(outcome));
             })
         };
@@ -476,7 +484,10 @@ impl SettingsView {
                             job.have = from;
                         }
                         Event::Fetched { have } => job.have = have,
-                        Event::Checking { .. } => job.doing = Doing::Checking,
+                        Event::Checking { read } => {
+                            job.doing = Doing::Checking;
+                            job.have = read;
+                        }
                     }
                 }
             }
@@ -487,6 +498,7 @@ impl SettingsView {
             }
             Told::Removed(done) => {
                 self.local_speech.job = None;
+                if done.is_ok() { live::invalidate(); }
                 self.local_speech.note = done.err().map(|why| says::not_removed(&why));
                 self.local_speech.seen.replace(None);
             }

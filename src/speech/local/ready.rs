@@ -65,6 +65,11 @@ pub enum Readiness {
 }
 
 impl Readiness {
+    /// Both a new download and an interrupted one use the same transport.
+    pub(crate) fn needs_download(&self) -> bool {
+        matches!(self, Self::Needs(Need::Download { .. }))
+    }
+
     /// Whether the recognizer on this computer may be opened now.
     pub fn is_ready(&self) -> bool {
         matches!(self, Readiness::Ready)
