@@ -11,6 +11,37 @@ use crate::voice::turns::{NoVoice, Voice, installed_voices};
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
+pub(super) enum RealtimeHint { Off, Live, Detail(String, bool) }
+
+// A saved loopback address is not evidence that a compatible peer answered.
+pub(super) fn realtime_hint(voice: &config::VoiceConfig) -> RealtimeHint {
+    if voice.realtime_port == 0 && voice.realtime_model.is_empty() && voice.realtime_voice.is_empty() {
+        return RealtimeHint::Off;
+    }
+    let title = tr!("Realtime");
+    #[cfg(target_os = "macos")]
+    {
+        use crate::voice::turns::realtime::{Status, status};
+        let model = &voice.realtime_model;
+        match status(voice) {
+            Status::Live => RealtimeHint::Live,
+            Status::Checked => RealtimeHint::Detail(format!("{title} · {model} · {}", tr!("Ready")), false),
+            Status::Connecting => RealtimeHint::Detail(format!("{title} · {model} · {}", tr!("Connecting")), false),
+            Status::Unchecked => RealtimeHint::Detail(format!("{title} · {model} · {}", tr!("Not checked yet")), false),
+            Status::Invalid => {
+                let check = if !voice.on_device || crate::speech::providers::input(voice) != crate::speech::providers::Provider::System {
+                    tr!("Live system recognition")
+                } else if voice.realtime_port == 0 { tr!("Enter a port from 1 to 65535") }
+                else { tr!("Model ID") };
+                RealtimeHint::Detail(format!("{title} · {} · {check}", tr!("Voice unavailable")), true)
+            }
+            Status::Failed => RealtimeHint::Detail(format!("{title} · {model} · {}", tr!("Disconnected")), true),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    RealtimeHint::Detail(format!("{title} · {}", tr!("Not available on Windows")), true)
+}
+
 /// The row of the installed voice and the sample of it.
 pub(super) const VOICE_TITLE: &str = tr_const!("Voice");
 pub(super) const VOICE_ABOUT: &str = tr_const!("Your Mac reads other languages.");
@@ -149,6 +180,23 @@ impl SettingsView {
                     }));
                 control.child(named(edit, || "voice-edit-local".into()))
             }).child(try_it);
+        #[cfg(target_os = "macos")]
+        let control = {
+            use crate::voice::turns::realtime;
+            control.when(matches!(realtime::status(voice), realtime::Status::Failed), |row| {
+                let retry = widgets::button("voice-realtime-retry", tr!("Retry"), Kind::Secondary, self.theme)
+                    .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                        let Some(check) = realtime::retry(&view.config.voice) else { return };
+                        let work = cx.background_executor().spawn(async move { check() });
+                        cx.spawn(async move |this, cx| {
+                            work.await;
+                            let _ = this.update(cx, |_, cx| cx.notify());
+                        }).detach();
+                        cx.notify();
+                    }));
+                row.child(named(retry, || "voice-realtime-retry".into()))
+            })
+        };
         let control = if self.speech.refused.is_some() {
             named(control, || "voice-speech-refused".to_string())
         } else if playing {
@@ -156,7 +204,7 @@ impl SettingsView {
         } else {
             control
         };
-        let hint = (self.speech.refused.is_some() || playing || local || is_gone(known.as_deref(), saved)).then(|| self.speech_hint());
+        let hint = Some(self.speech_hint());
         let speed = self.segments_said(
             "voice-speech-rate",
             &[(tr_const!("Slow"), config::SpeechRate::Slow), (tr_const!("Normal"), config::SpeechRate::Normal), (tr_const!("Fast"), config::SpeechRate::Fast)],
@@ -175,7 +223,10 @@ impl SettingsView {
         let known = self.speech.voices.borrow();
         let config = &self.config.voice;
         let saved = config.speech_voice.trim();
-        let direct = cfg!(target_os = "macos") && config.realtime_port != 0 && !config.realtime_model.is_empty();
+        let direct = realtime_hint(config);
+        if self.speech.refused.is_none() && let RealtimeHint::Detail(hint, refused) = &direct {
+            return (hint.clone(), if *refused { self.theme.warn } else { self.theme.text_dim });
+        }
         let fallback = |words: &str| (format!("{} · {words}", short_name(saved)), self.theme.warn);
         match &self.speech.refused {
             Some(Wrong::Voice(NoVoice::Failed(message))) if !message.is_empty() => (message.clone(), self.theme.warn),
@@ -186,16 +237,18 @@ impl SettingsView {
             Some(why) => (refused_words(why), self.theme.warn),
             None if reply_engine(&self.config.voice) == ReplyEngine::Piper => {
                 let name = std::path::Path::new(&self.config.voice.piper_model).file_stem().unwrap_or_default().to_string_lossy();
-                let info = if direct { tr_f!("Piper · {info}", info = tr!("Direct audio uses the model’s voice")) } else { name.into_owned() };
+                let info = if matches!(direct, RealtimeHint::Live) {
+                    tr_f!("Piper · {info}", info = tr!("Direct audio uses the model’s voice"))
+                } else { name.into_owned() };
                 (info, self.theme.text_dim)
             }
             None if reply_engine(&self.config.voice) == ReplyEngine::Incomplete =>
                 (tr!("Piper configuration incomplete").to_string(), self.theme.warn),
             None if is_gone(known.as_deref(), saved) => fallback(tr!("Voice unavailable. Select System or try again")),
             None if known.as_deref().is_some_and(<[_]>::is_empty) => (tr!("No system voices found").to_string(), self.theme.warn),
-            None if direct =>
+            None if matches!(direct, RealtimeHint::Live) =>
                 (tr!("Preview uses your device. Calls use the model’s voice.").to_string(), self.theme.text_dim),
-            None => (tr!(voice_about()).to_string(), self.theme.text_dim),
+            None => (format!("{} · {} · {}", tr!(voice_about()), tr!("Realtime"), tr!("Not set")), self.theme.text_dim),
         }
     }
 

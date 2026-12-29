@@ -92,6 +92,23 @@ pub(super) struct Output {
     state: Cell<QueueState>,
 }
 
+/// The transport thread owns this queue until the last rendered sample or a cut.
+#[derive(Default)]
+pub(super) struct Reply(Option<Output>);
+
+impl super::realtime::Playback for Reply {
+    fn play(&mut self, pcm: &[u8]) -> bool {
+        if self.0.is_none() { self.0 = Output::at_rate(24_000); }
+        self.0.as_mut().is_some_and(|out| out.push(pcm))
+    }
+
+    fn drained(&self) -> Option<bool> {
+        let Some(out) = self.0.as_ref() else { return Some(false) };
+        if out.busy() { return Some(false) }
+        (!out.failed()).then_some(true)
+    }
+}
+
 impl Output {
     pub(super) fn at_rate(rate: u32) -> Option<Self> {
         if !(8_000..=48_000).contains(&rate) { return None; }

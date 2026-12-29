@@ -397,15 +397,13 @@ impl SettingsView {
             None if state == Engine::Unsupported => tr!("Piper requires macOS. Select System to use installed voices"),
             None => tr!("System reads replies aloud"),
         };
-        let direct = cfg!(target_os = "macos") && voice.realtime_port != 0 && !voice.realtime_model.is_empty();
-        let route = if service && direct {
-            tr!("Try and Read aloud only. Calls use the service or the direct model’s voice")
-        } else if direct {
-            tr!("Try, Read aloud and spoken replies. Direct calls use the model’s voice")
-        } else if service {
-            tr!("Try and Read aloud only. The local service speaks call replies")
-        } else {
-            tr!("Try, Read aloud and spoken replies. Dictation uses speech recognition")
+        use super::speech_rows::{RealtimeHint, realtime_hint};
+        let (route, refused) = match realtime_hint(voice) {
+            RealtimeHint::Detail(hint, warn) => (hint, warn),
+            RealtimeHint::Live if service => (tr!("Try and Read aloud only. Calls use the service or the direct model’s voice").to_string(), false),
+            RealtimeHint::Live => (tr!("Try, Read aloud and spoken replies. Direct calls use the model’s voice").to_string(), false),
+            RealtimeHint::Off if service => (tr!("Try and Read aloud only. The local service speaks call replies").to_string(), false),
+            RealtimeHint::Off => (tr!("Try, Read aloud and spoken replies. Dictation uses speech recognition").to_string(), false),
         };
         let mut control = div().flex().flex_wrap().items_center().gap(px(controls::SM));
         if files == Some(Files::Ready) {
@@ -426,7 +424,7 @@ impl SettingsView {
                 }));
             control = control.child(named(retry, || "voice-engine-recheck".to_owned()));
         }
-        let warning = matches!(state, Engine::Incomplete | Engine::Unsupported)
+        let warning = refused || matches!(state, Engine::Incomplete | Engine::Unsupported)
             || matches!(files, Some(Files::Program | Files::Model | Files::Metadata));
         let hint = if state == Engine::System && files != Some(Files::Ready) && files.is_some() {
             format!("{} · {hint}", tr!("System is active"))

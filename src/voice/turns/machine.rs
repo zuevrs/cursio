@@ -64,6 +64,8 @@ pub(super) fn stop_word(text: &str) -> bool {
 /// What the conversation is told.
 #[derive(Clone, Debug)]
 pub enum Input {
+    #[cfg(target_os = "macos")]
+    RealtimeFailed(SpeechId),
     // The person.
     /// The key of the conversation went down. `repeat`: the system's repeat of a key that is held. `composing`: an input method has the key.
     KeyDown { repeat: bool, composing: bool },
@@ -171,6 +173,9 @@ pub enum Effect {
     Submit { turn: TurnId, text: String },
     /// Say these words aloud.
     Speak { id: SpeechId, text: String },
+    /// Commit the captured question after the playback watch has opened.
+    #[cfg(target_os = "macos")]
+    Realtime(SpeechId),
     /// Stop saying them.
     Silence(SpeechId),
     /// Stop waiting for the reply to a message.
@@ -588,6 +593,10 @@ impl Machine {
             Input::MicLost { capture, why } => self.mic_lost(capture, why, now, &mut fx),
             Input::MicTaken(taken) => self.mic_taken(taken, now, &mut fx),
             Input::Access(answer) => self.access(answer, now, &mut fx),
+            #[cfg(target_os = "macos")]
+            Input::RealtimeFailed(id) => {
+                if self.talk.as_ref().is_some_and(|t| t.id == id) { self.refuse_realtime(now, &mut fx); }
+            }
             Input::Spoke { speech, how } => self.spoke(speech, how, now),
             Input::Look(look) => self.looked(look, now, &mut fx),
             Input::Sent { turn, outcome } => self.sent(turn, outcome, now, &mut fx),
@@ -627,20 +636,30 @@ impl Machine {
             Input::Pressed { turn, said } => self.pressed(turn, said, now, &mut fx),
         }
         #[cfg(target_os = "macos")]
-        if self.audio.endpoint.is_some() && !self.is_conversation() {
-            self.audio.revoke();
-            if let Some((_, tap)) = self.conversation.completed.take() { tap.discard(); }
+        {
+            // A new recognizer can continue a held key or the grace period.
+            // Seal the old tap before the driver installs its replacement.
+            if self.audio.capture.as_ref().is_some_and(|(id, _)| Some(*id) != self.open_capture())
+                && !fx.iter().any(|e| matches!(e, Effect::Realtime(_))) {
+                if self.open_capture().is_some() && self.realtime_selected() {
+                    if self.audio.drain(true).is_none() {
+                        fx.retain(|e| !matches!(e, Effect::Open { .. }));
+                        self.refuse_realtime(now, &mut fx);
+                    }
+                } else {
+                    self.audio.cancel();
+                }
+            }
+            if self.audio.reply.is_some_and(|id| self.talk.as_ref().is_none_or(|t| t.id != id)) {
+                self.audio.cancel();
+            }
+            if (self.audio.capture.is_some() || self.audio.reply.is_some())
+                && (!self.realtime_selected() || !self.check_realtime(now, &mut fx)) {
+                self.audio.cancel();
+            }
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
-        #[cfg(target_os = "macos")]
-        if self.conversation.completed.as_ref().is_some_and(|(id, _)| Some(*id) != self.open_capture()) {
-            self.conversation.completed = None;
-        }
-        #[cfg(target_os = "macos")]
-        if self.audio.capture.as_ref().is_some_and(|(id, _)| Some(*id) != self.open_capture()) {
-            self.audio.capture = None;
-        }
         fx
     }
 
@@ -839,6 +858,10 @@ impl Machine {
             return;
         }
         let Phase::Paused(why) = self.phase else { return };
+        if why == Pause::ReplyLost && self.realtime_selected() {
+            if !self.check_realtime(now, fx) { return }
+            self.notice = None;
+        }
         match why {
             // The person decides what becomes of the words (`Resend`, `Discard`).
             Pause::Uncertain => return,
@@ -985,6 +1008,7 @@ impl Machine {
                 return;
             }
         }
+        if !self.check_realtime(now, fx) { return }
         let id = self.begin_capture(held, now);
         fx.push(Effect::Open { id });
     }
@@ -1048,17 +1072,10 @@ impl Machine {
         }
         match cap.last {
             Some(text) => {
-                // Never pair a complete transcript with just the tail of a different
-                // recording. A continued phrase uses the text model if available.
-                #[cfg(target_os = "macos")]
-                if !cap.before.is_empty() {
-                    self.audio.capture = self.conversation.completed.take()
-                        .filter(|(id, _)| *id == cap.id && cap.before == text);
-                }
                 if self.mode == Mode::HandsFree && (filler_only(&text) || stop_word(&text)) {
                     self.cut_talk = None;
                     self.adopted = None;
-                    if stop_word(&text) {
+                    if stop_word(&text) && !self.realtime_selected() {
                         self.stop_agent(text, fx);
                     }
                     return self.rest(now, Duration::ZERO);
@@ -1099,6 +1116,15 @@ impl Machine {
                     self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
                     if control == super::control::Control::Pause { return self.pause(Pause::Person, now, fx) }
                     return self.rest(now, Duration::ZERO)
+                }
+                if self.realtime_selected() {
+                    if cap.lent_moved || cap.heard_without_tool || echo {
+                        return self.refuse_realtime(now, fx);
+                    }
+                    #[cfg(target_os = "macos")]
+                    return self.realtime_question(cap.id, now, fx);
+                    #[cfg(not(target_os = "macos"))]
+                    return self.refuse_realtime(now, fx);
                 }
                 if !cap.lent_moved && !cap.heard_without_tool && self.answer_in_call(cap.id, &text, now, fx) {
                     return;
@@ -2316,6 +2342,8 @@ impl Machine {
         if self.notice.as_ref().is_some_and(|(_, until)| until.is_some_and(|until| now >= until)) {
             self.notice = None;
         }
+        #[cfg(target_os = "macos")]
+        self.realtime_tick(now, fx);
         self.conversation_tick(now, fx);
         self.report_wait(now, fx);
         self.watch_starved(now, fx);

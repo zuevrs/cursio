@@ -64,6 +64,8 @@ struct Voiced {
 }
 
 pub struct Turns {
+    #[cfg(windows)]
+    pending_voice: Option<crate::config::VoiceConfig>,
     mic: Box<dyn Microphone>,
     revoked: bool,
     pub(super) input: super::route::Selection,
@@ -86,7 +88,10 @@ pub struct Turns {
 
 impl Turns {
     pub fn new(mic: Box<dyn Microphone>, speaker: Box<dyn Speaker>) -> Turns {
-        Turns { mic, revoked: false, input: Default::default(), speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, voiced: None, pace: Pace::default(), spoke: None }
+        Turns {
+            #[cfg(windows)]
+            pending_voice: None,
+            mic, revoked: false, input: Default::default(), speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, voiced: None, pace: Pace::default(), spoke: None }
     }
 
     /// A conversation by the system's own microphone and recognizer, and, where the build has one, its voice.
@@ -124,9 +129,12 @@ impl Turns {
     #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn reply_voice(&mut self, voice: &crate::config::VoiceConfig) {
         self.speaker.call_voice(voice);
-        #[cfg(target_os = "macos")]
-        if let Some(machine) = &mut self.machine {
-            machine.audio_target(voice);
+        // Windows supplies the route before start. A selected, unsupported
+        // destination must refuse there too, before any transcript can escape.
+        #[cfg(windows)]
+        { self.pending_voice = Some(voice.clone()); }
+        if self.machine.as_mut().is_some_and(|machine| machine.audio_target(voice)) {
+            self.pause(Instant::now());
         }
     }
 
@@ -176,6 +184,8 @@ impl Turns {
         self.language = config.language.clone();
         self.on_device = config.on_device;
         let mut machine = Machine::new(call, binding, config, now);
+        #[cfg(windows)]
+        if let Some(voice) = self.pending_voice.take() { machine.audio_target(&voice); }
         let _ = machine.step(Input::Look(look), now);
         self.machine = Some(machine);
         self.speaker.prepare();
@@ -485,7 +495,7 @@ impl Turns {
     /// person's sound began in it, which the ears are told before any word comes: the recognizer is slow, and a last word that has no word before it says nothing of when it began.
     fn overheard(&mut self, capture: CaptureId, heard: Heard, now: Instant) -> Input {
         let talk = self.machine.as_ref().is_some_and(|machine| {
-            machine.accepts_audio(capture) && match &heard {
+            !machine.realtime_selected() && machine.accepts_audio(capture) && match &heard {
                 Heard::Words(text) | Heard::Said(text) => !machine.playback_copy(capture, text, now),
                 _ => true,
             }
@@ -547,11 +557,11 @@ impl Turns {
                 }
                 #[cfg(target_os = "macos")]
                 if opened.is_ok() && self.on_device && let Some(m) = self.machine.as_mut()
-                    && m.audio.endpoint.is_some() && m.mode() == super::Mode::HandsFree
+                    && m.realtime_selected() && m.audio.endpoint.is_some()
                 {
                     let tap = super::realtime::Tap::default();
                     self.mic.audio_tap(id, tap.clone());
-                    m.audio.capture = Some((id, tap));
+                    m.audio.attach(id, tap);
                 }
                 opened.err().map(|why| Input::OpenFailed { capture: id, why })
             }
@@ -656,6 +666,12 @@ impl Turns {
                         }
                         out = Some(Submission { turn, text, delivery, press: None });
                     }
+                    #[cfg(target_os = "macos")]
+                    Effect::Realtime(id) => {
+                        if let Some(m) = self.machine.as_mut() && m.audio.commit(id).is_none() {
+                            queue.push_front(Input::RealtimeFailed(id));
+                        }
+                    }
                     Effect::Speak { id, text } => {
                         voiceless = false;
                         // The sentence that a person asked to hear the voice by is said by the voice that was chosen whatever its language, as the Settings' own sample is: it is that voice that is
@@ -707,7 +723,7 @@ impl Turns {
                                     m.require_watch_words(id);
                                 }
                                 #[cfg(target_os = "macos")]
-                                if self.on_device && let Some(m) = self.machine.as_mut() && m.audio.endpoint.is_some() {
+                                if self.on_device && let Some(m) = self.machine.as_mut() && m.realtime_selected() && m.audio.endpoint.is_some() {
                                     let tap = super::realtime::Tap::default();
                                     self.mic.audio_tap(id, tap.clone());
                                     m.audio.watch = Some((id, tap));
@@ -743,9 +759,13 @@ impl Turns {
                             queue.push_back(Input::OpenFailed { capture: id, why });
                         } else {
                             #[cfg(target_os = "macos")]
-                            if let Some(m) = self.machine.as_mut() && let Some((_, tap)) = m.audio.watch.take().filter(|(old, _)| *old == watch) {
-                                tap.adopt(preroll);
-                                m.audio.capture = Some((id, tap));
+                            if let Some(m) = self.machine.as_mut() && m.realtime_selected() {
+                                let tap = match m.audio.watch.take().filter(|(old, _)| *old == watch) {
+                                    Some((_, tap)) => { tap.adopt(preroll); tap }
+                                    None => super::realtime::Tap::default(),
+                                };
+                                self.mic.audio_tap(id, tap.clone());
+                                m.audio.attach(id, tap);
                             }
                             info!("voice interruption adopted preroll_ms={}", preroll.as_millis());
                         }

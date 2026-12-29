@@ -8,10 +8,7 @@ pub(super) struct Conversation {
     pub(super) enabled: bool,
     pub(super) interrupted: Option<TurnId>,
     pub(super) announced: Option<(TurnId, String)>,
-    // A natural final can open another recognizer for the grace period.
-    // The new microphone may have recorded only silence.
-    #[cfg(target_os = "macos")]
-    pub(super) completed: Option<(CaptureId, crate::voice::turns::realtime::Tap)>,
+    pub(super) realtime: bool,
     last_answer: Option<String>,
 }
 
@@ -51,11 +48,68 @@ impl Machine {
         self.conversation.enabled = true;
     }
 
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn audio_target(&mut self, voice: &crate::config::VoiceConfig) -> bool {
+        let selected = voice.realtime_port != 0 || !voice.realtime_model.is_empty() || !voice.realtime_voice.is_empty();
+        #[cfg(target_os = "macos")]
+        let changed = self.audio.configure(voice.realtime_port, &voice.realtime_model, &voice.realtime_voice,
+            super::super::realtime::supported(voice));
+        #[cfg(windows)]
+        let changed = self.conversation.realtime != selected;
+        self.conversation.realtime = selected;
+        if changed { self.forget_answers(); }
+        changed && (self.cap.is_some() || self.talk.is_some())
+    }
+
+    pub(crate) fn realtime_selected(&self) -> bool {
+        self.conversation.enabled && self.conversation.realtime && self.edit.is_none()
+    }
+
+    fn realtime_available(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.audio.endpoint.is_some() && self.cfg.on_device && self.is_ours()
+            && self.look.as_ref().is_some_and(|l| l.facts.lent_under.is_none() && !l.facts.awaits_tool) {
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn refuse_realtime(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        #[cfg(target_os = "macos")]
+        self.audio.fail();
+        self.pause(Pause::ReplyLost, now, fx);
+        let why = format!("{} · {} · {}", tr!("Realtime"), tr!("Voice unavailable"), tr!("Retry"));
+        self.notice = Some((Notice::Failed(why), None));
+    }
+
+    pub(super) fn check_realtime(&mut self, now: Instant, fx: &mut Vec<Effect>) -> bool {
+        if !self.realtime_selected() || self.realtime_available() { return true }
+        self.refuse_realtime(now, fx);
+        false
+    }
+
     #[cfg(target_os = "macos")]
-    pub(crate) fn audio_target(&mut self, voice: &crate::config::VoiceConfig) {
-        if self.audio.configure(voice.realtime_port, &voice.realtime_model, &voice.realtime_voice) {
-            self.forget_answers();
-            if let Some((_, tap)) = self.conversation.completed.take() { tap.discard(); }
+    pub(super) fn realtime_question(&mut self, capture: CaptureId, now: Instant, fx: &mut Vec<Effect>) {
+        if !self.realtime_available() || !self.audio.capture.as_ref().is_some_and(|(id, _)| *id == capture) {
+            return self.refuse_realtime(now, fx);
+        }
+        self.shut = None;
+        self.speeches += 1;
+        let id = SpeechId::new(self.call, self.speeches);
+        // Keep the existing watch, key and mute controls. Only the transport
+        // can finish this speech. No placeholder text goes to the synthesizer.
+        self.spoken = None;
+        self.talk = Some(Talk { id, text: String::new(), until: now + Duration::from_secs(180), kind: Saying::Announce });
+        self.phase = Phase::Speaking;
+        fx.push(Effect::Realtime(id));
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn realtime_tick(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        match self.audio.poll() {
+            Ok(Some(id)) => self.spoke(id, Spoke::Finished, now),
+            Ok(None) if !self.talk.as_ref().is_some_and(|t| self.audio.reply == Some(t.id) && now >= t.until) => {}
+            _ => self.refuse_realtime(now, fx),
         }
     }
 

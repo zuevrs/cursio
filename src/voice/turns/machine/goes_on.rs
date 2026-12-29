@@ -245,9 +245,6 @@ impl Machine {
             if self.audio.unverified == Some(old.id) {
                 self.audio.unverified = Some(id);
             }
-            self.conversation.completed = self.audio.capture.take()
-                .filter(|(capture, _)| *capture == old.id && old.before.is_empty())
-                .map(|(_, tap)| (id, tap));
         }
         self.phase = Phase::Pending;
         if let Some(cap) = self.cap.as_mut() {

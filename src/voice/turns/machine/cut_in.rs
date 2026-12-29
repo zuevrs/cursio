@@ -105,6 +105,8 @@ impl Machine {
                 // On Mac, opening the processed speaker input rebuilds the
                 // output graph. After a device handoff wait for the next Speak.
                 let starting = matches!(fx.last(), Some(Effect::Speak { .. }));
+                #[cfg(target_os = "macos")]
+                let starting = starting || matches!(fx.last(), Some(Effect::Realtime(_)));
                 if self.cfg.platform == Platform::Mac && self.sound.route == Route::Speakers && !starting {
                     return;
                 }
@@ -186,7 +188,7 @@ impl Machine {
         self.onsets += 1;
         let preroll = watch.onset.preroll(began, now);
         #[cfg(target_os = "macos")]
-        let from_audio = self.audio.endpoint.is_some() && self.talk.as_ref().is_some_and(|t| t.text.is_empty());
+        let from_audio = self.audio.reply.is_some();
         self.cut_voice(now, fx);
         let id = self.begin_capture(false, now);
         #[cfg(target_os = "macos")]
