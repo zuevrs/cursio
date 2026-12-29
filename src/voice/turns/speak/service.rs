@@ -82,6 +82,10 @@ pub(super) struct Reply {
 }
 
 impl Reply {
+    pub(super) fn stop_with_progress(&mut self) -> Option<(u64, u32)> {
+        self.output.take().and_then(Output::stop_with_progress)
+    }
+
     fn launch(
         id: SpeechId,
         destination: super::destination::Destination,

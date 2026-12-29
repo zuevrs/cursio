@@ -635,6 +635,7 @@ mod dictation_kept;
 mod dictation_terms;
 pub(crate) use dictation_seat::{Dictated, Wrote};
 mod call_strip;
+pub(crate) mod voice_orb;
 mod call_gear;
 mod call_screen;
 mod call_field;

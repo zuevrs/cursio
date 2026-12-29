@@ -168,6 +168,13 @@ impl Output {
         ok
     }
 
+    pub(super) fn stop_with_progress(self) -> Option<(u64, u32)> {
+        let position = self.playback_position();
+        let rate = self.rate;
+        drop(self);
+        Some((position.samples(), rate))
+    }
+
     /// Keep this handle when interrupting a reply. Drop takes the final reading.
     pub(super) fn playback_position(&self) -> PlaybackPosition {
         self.clock.borrow().position.clone()

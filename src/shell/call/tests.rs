@@ -392,23 +392,38 @@ fn another_thread_in_front_does_not_take_the_conversation_and_listens_to_nothing
 }
 
 #[gpui_kit::test]
-fn a_hands_free_conversation_whose_thread_is_left_stands_still_until_the_person_is_back_and_resumes_it(cx: &mut TestAppContext) {
+fn a_hands_free_call_floats_across_tabs_and_returns_to_its_original_thread(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
     s.thread(cx, OTHER);
     s.begin(cx, true);
     s.press(cx, 1000, CallPanelEvent::Listen);
     let id = s.mic.borrow().last();
+    let floating = |cx: &mut TestAppContext| s.o.shell.read_with(cx, |shell, _| shell.talk.seat.as_ref().unwrap().orb.is_some());
     s.go_to(cx, OTHER);
     s.at(cx, 1200);
-    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "it stands still while its Thread is not in front");
-    assert!(s.mic.borrow().cancelled.contains(&id), "and lets go of the microphone");
-    s.go_to(cx, PANE);
+    // The floating controls replace the old automatic pause on tab switches.
+    assert!(floating(cx));
+    assert_eq!(s.phase(cx), Phase::Listening);
+    assert!(!s.mic.borrow().cancelled.contains(&id));
+    let press = |cx: &mut TestAppContext, action| ask(cx, &s.o, move |shell, window, cx| {
+        let number = shell.talk.seat.as_ref().unwrap().number;
+        shell.orb_pressed(number, action, window, cx);
+    });
+    press(cx, OrbAction::Mute(true));
+    assert!(s.snapshot(cx).muted);
+    assert!(s.mic.borrow().cancelled.contains(&id));
+    press(cx, OrbAction::Mute(false));
     s.at(cx, 1400);
-    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "it does not go on by itself");
-    assert_eq!(s.mic.borrow().opened.len(), 1);
-    s.press(cx, 1500, CallPanelEvent::Resume);
-    s.at(cx, 1700);
-    assert_eq!(s.phase(cx), Phase::Listening, "the person resumed it");
+    assert_eq!(s.phase(cx), Phase::Listening);
+    crate::notify::pretend_active(Some(true));
+    press(cx, OrbAction::Return);
+    crate::notify::pretend_active(None);
+    assert!(!floating(cx));
+    assert!(s.o.shell.read_with(cx, |shell, cx| shell.call_seat_in_front(cx)));
+    s.go_to(cx, OTHER);
+    s.at(cx, 1600);
+    press(cx, OrbAction::End);
+    assert_eq!(s.seat_is(cx), None);
 }
 
 // ---- what waits on the screen is answered on the screen -------------------------------------------------------------------------------------------

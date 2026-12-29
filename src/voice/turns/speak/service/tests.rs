@@ -303,6 +303,7 @@ impl Output {
         true
     }
 
+    pub(super) fn stop_with_progress(self) -> Option<(u64, u32)> { None }
     pub(super) fn busy(&self) -> bool { self.playing.get() }
     pub(super) fn failed(&self) -> bool { false }
 }

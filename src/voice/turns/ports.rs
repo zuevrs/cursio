@@ -124,6 +124,12 @@ pub trait Speaker {
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice>;
     /// Stops what is said, at once. What is not said is no matter.
     fn stop(&mut self, id: SpeechId);
+    /// Rendered mono samples and sample rate at interruption. System voices without
+    /// a device clock still stop immediately and leave the position unknown.
+    fn stop_with_progress(&mut self, id: SpeechId) -> Option<(u64, u32)> {
+        self.stop(id);
+        None
+    }
     /// What ended since it was last asked, oldest first.
     fn poll(&mut self) -> Vec<(SpeechId, Spoke)>;
     /// What began to sound since it was last asked, oldest first, with the moment that the system said so. The sound comes after the ask (a voice is chosen and made first), and the conversation does not

@@ -1,13 +1,5 @@
-//! The mark of a spoken conversation that stands still in a Thread that is out of sight, and the way back to it.
-//!
-//! A conversation (`shell/call.rs`) lets go of the microphone when its Thread leaves the front: another tab is shown, another pane is zoomed over it, its float is put away. Its strip stands in
-//! that Thread, so nobody can see or press it, and it waits until the person is back and resumes it. The tab of that Thread says so with the sign of the strip's own head after its name, where a
-//! tab that sleeps has its crescent (`tab_rest.rs`): in the strip, in a pinned chip (at the corner of its tile), on the chip of a project that is folded and in the list at the side, where a folded
-//! project keeps the row of the tab that waits (`sidebar::waits`). A press on the mark takes the person to the tab, the pane and the Thread, and does nothing else: the conversation stays
-//! paused and the microphone stays shut until the person asks for it in the strip (`Turns::resume`), which `Turns::focus` never does for them.
-//!
-//! The window learns of the conversation from the strip it is asked to show (`voice_set_bar`), so one place says that a conversation is on and one draws what it says. Nothing here is saved and
-//! nothing has a timer: where the Thread is is asked of the panes at each frame, and the mark follows the pane when it is moved to another tab or another project, and goes with it when it is closed.
+//! Paused calls keep their tab mark. A live call uses the floating controls
+//! while its Thread is away. Both return to the original pane without resuming audio.
 
 use super::*;
 
@@ -43,7 +35,16 @@ impl Workspace {
     /// is as shut, because being in front again is not a request to listen (`Turns::focus`), and what goes on is the person's to ask for in the strip.
     pub(crate) fn voice_return(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(pane) = self.call_held.as_ref().map(|held| held.pane) else { return false };
+        self.return_to_call(pane, window, cx)
+    }
+
+    pub(crate) fn call_strip_visible(&self, pane: PaneId) -> bool {
+        self.overview.is_none() && self.voice_pane_in_front(pane)
+    }
+
+    pub(crate) fn return_to_call(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(ix) = self.tab_of_pane(pane) else { return false };
+        self.board_gives_way(window, cx);
         self.select_tab_at(ix, window, cx);
         if !self.restore_float(pane, window, cx) {
             self.focus_pane(pane, window, cx);

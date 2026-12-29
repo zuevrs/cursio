@@ -7,8 +7,7 @@
 //! Dictation (`voice`) is left as it is. While a conversation is going on (not paused, not over) the key of dictation is the conversation's and a tap on the microphone says so; while dictation has the
 //! microphone the conversation does not open it (`Turns::mic_taken`).
 //!
-//! A call follows its Thread across app switches. Changing the selected
-//! Thread still suspends the local microphone.
+//! A live call stays bound to its Thread across app and tab switches.
 
 mod inbox;
 mod carried;
@@ -21,6 +20,7 @@ mod handed;
 mod pressed;
 
 use super::*;
+use crate::chat_ui::voice_orb::{self, Action as OrbAction};
 use crate::speech::providers::{self, Provider};
 use crate::call_panel::{CallChoice, CallPanelEvent, Gear, Model, What};
 use crate::layout::PaneId;
@@ -104,6 +104,7 @@ struct ReadFor {
 
 /// The conversation that is on (or about to begin), and what is tied to it.
 struct Seat {
+    orb: Option<voice_orb::Orb>,
     inbox: Option<inbox::Inbox>,
     after_stop: Option<(Submission, Instant)>,
     /// Which conversation this is among the ones of this window: what comes late is for the seat that it names, or for nobody.
@@ -259,6 +260,7 @@ impl Shell {
         if self.talk.direct.is_some() { self.talk.turns = None; }
         self.talk.seats += 1;
         self.talk.seat = Some(Seat {
+            orb: None,
             inbox: None,
             after_stop: None,
             number: self.talk.seats,
@@ -945,6 +947,67 @@ impl Shell {
 
     /// One beat, at `now`: what the Mac did, what the window did, what the Thread said, what became of the words, and the devices. Whether there is more to look after.
     pub(super) fn call_tick_at(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let more = self.advance_call(now, window, cx);
+        self.sync_voice_orb(window, cx);
+        more
+    }
+
+    fn sync_voice_orb(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let foreground = self.visible && crate::notify::window_active(window);
+        let current = self.workspace();
+        let Some(seat) = self.talk.seat.as_mut() else { return };
+        let workspace = seat.workspace.read(cx);
+        let in_thread = current.as_ref() == Some(&seat.workspace) && workspace.call_strip_visible(seat.pane);
+        let theme = workspace.theme;
+        let (Some(chat), Some(model)) = (workspace.voice_chat_to_stop(seat.pane), seat.shown.as_ref()) else {
+            seat.orb = None;
+            return;
+        };
+        let main = window.window_handle();
+        let shell = cx.weak_entity();
+        let number = seat.number;
+        voice_orb::sync(&mut seat.orb, &chat, model, foreground, in_thread, theme, cx, move |action, cx| {
+            let shell = shell.clone();
+            cx.defer(move |cx| {
+                let _ = main.update(cx, |_, window, cx| {
+                    let _ = shell.update(cx, |shell, cx| shell.orb_pressed(number, action, window, cx));
+                });
+            });
+        });
+    }
+
+    fn orb_pressed(&mut self, number: u64, action: OrbAction, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(seat) = self.talk.seat.as_ref().filter(|s| s.number == number && s.orb.is_some()) else { return };
+        match action {
+            OrbAction::Return => {
+                let (workspace, pane) = (seat.workspace.clone(), seat.pane);
+                let Some(ix) = self.position_of(&workspace) else { return };
+                if ix != self.active { self.select(ix, window, cx); }
+                self.show(window, cx);
+                workspace.update(cx, |ws, cx| ws.return_to_call(pane, window, cx));
+            }
+            OrbAction::End => self.end_call(window, cx),
+            OrbAction::Mute(on) => {
+                #[cfg(target_os = "macos")]
+                if self.talk.direct.is_some() {
+                    self.direct_mute(number, on, cx);
+                    self.sync_voice_orb(window, cx);
+                    return;
+                }
+                if on { self.cut_speech(); }
+                self.call_do(window, cx, |turns, now| {
+                    if turns.snapshot(now).is_some_and(|s| s.mode == Mode::PushToTalk) {
+                        return if on { turns.cancel(now) } else { None };
+                    }
+                    let result = turns.mute(on, now);
+                    if on { result } else { result.or_else(|| turns.listen(now)) }
+                });
+            }
+        }
+        self.sync_voice_orb(window, cx);
+    }
+
+    fn advance_call(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((workspace, pane, listened)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane, seat.intro.is_none())) else { return false };
         #[cfg(target_os = "macos")]
         if self.talk.direct.is_some() { return self.direct_tick(now, window, cx) }
@@ -1262,7 +1325,10 @@ impl Shell {
             CallPanelEvent::Direct | CallPanelEvent::DirectTask | CallPanelEvent::DirectWithHistory | CallPanelEvent::DirectWindow | CallPanelEvent::DirectMute { .. } => {}
             CallPanelEvent::TalkDown => self.call_talk(true, window, cx),
             CallPanelEvent::TalkUp => self.call_talk(false, window, cx),
-            CallPanelEvent::Listen => self.call_do(window, cx, |turns, now| turns.listen(now)),
+            CallPanelEvent::Listen => self.call_do(window, cx, |turns, now| {
+                if turns.snapshot(now).is_some_and(|s| s.muted) { return turns.mute(false, now).or_else(|| turns.listen(now)) }
+                turns.listen(now)
+            }),
             CallPanelEvent::StopListening | CallPanelEvent::CancelPhrase => self.call_do(window, cx, |turns, now| turns.cancel(now)),
             CallPanelEvent::StopSpeaking => self.call_do(window, cx, |turns, now| turns.interrupt(now)),
             CallPanelEvent::StopTask => {

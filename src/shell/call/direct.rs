@@ -416,12 +416,19 @@ impl Shell {
     // audio and window-only sessions as tightly as calls that can send tasks.
     fn direct_thread(&self, window: &Window, cx: &App) -> Option<String> {
         let direct = self.talk.direct.as_ref()?;
-        let thread = self.call_thread_in_front(cx)?;
         let seat = self.talk.seat.as_ref()?;
-        if !self.config.voice.enabled || self.voice.has_the_microphone() || !self.call_in_front(window, cx)
-            || direct.thread.as_ref().is_some_and(|original| original != &thread) {
-            return None;
-        }
+        if !self.config.voice.enabled || self.voice.has_the_microphone() { return None }
+        // Consent still requires the focused Thread. Once connected, resolve
+        // the original chat again on every beat, even when another tab is up.
+        let thread = if direct.busy() {
+            self.position_of(&seat.workspace)?;
+            let chat = seat.workspace.read(cx).voice_chat_to_stop(seat.pane)?;
+            crate::screen::attended::thread_name(chat.entity_id().as_u64())
+        } else {
+            if !self.call_in_front(window, cx) { return None }
+            self.call_thread_in_front(cx)?
+        };
+        if direct.thread.as_ref().is_some_and(|original| original != &thread) { return None }
         let target = seat.workspace.read(cx).voice_target(seat.pane, cx).ok()?;
         (target.binding == direct.owner && target.facts.link_up).then_some(thread)
     }
@@ -598,9 +605,7 @@ impl Shell {
         let Some(thread) = self.direct_thread(window, cx) else {
             if crate::codex_bridge::subscription::assignment::tracing() {
                 let reason = if !self.config.voice.enabled || self.voice.has_the_microphone() { "device" }
-                    else if !self.call_seat_in_front(cx) { "thread" }
-                    else if !self.visible && !self.call_in_front(window, cx) { "hidden" }
-                    else if !self.call_in_front(window, cx) { "inactive" } else { "binding" };
+                    else { "binding" };
                 println!("Voice detached {reason}");
             }
             self.end_call(window,cx);

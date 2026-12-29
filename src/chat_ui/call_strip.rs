@@ -15,7 +15,21 @@ use crate::voice::call::{self, Main};
 use crate::voice::turns::{Fix, Mode, Pause, Phase, Place as Where, Snapshot};
 
 /// How many bars the chart of the microphone has before the stage: as wide at the first word as at the last, so that nothing beside it moves.
-const BARS: usize = 10;
+const BARS: usize = 8;
+
+/// Keep the baseline fixed. A short weighted average softens isolated peaks
+/// without animating a stale sample after the microphone closes.
+pub(super) fn meter(levels: &[f32], count: usize, live: bool, theme: Theme) -> Div {
+    let motion = live && widgets::moves();
+    let bars = dictation_bar::chart_of(if motion { levels } else { &[] }, count + 2);
+    let ink = if live { theme.done } else { theme.text_faint };
+    div().flex_none().h(px(dictation_bar::BAR_MOST)).flex().items_center().gap(px(dictation_bar::BAR_GAP))
+        .children(bars.windows(3).map(|samples| {
+            let high = (samples[0] + 2.0 * samples[1] + 3.0 * samples[2]) / 6.0;
+            div().w(px(dictation_bar::BAR_WIDTH)).h(px(high)).flex_none().rounded_full().bg(ink)
+        }))
+}
+
 /// One thing a person can press on the strip.
 #[derive(Debug, PartialEq)]
 pub(super) struct Pressing {
@@ -65,6 +79,8 @@ fn automatic_start(model: &Model) -> bool {
 
 fn microphone(snapshot: &Snapshot) -> Option<Pressing> {
     let (label, event) = match snapshot.phase {
+        _ if snapshot.muted && snapshot.mode == Mode::HandsFree && !matches!(snapshot.phase, Phase::Paused(_) | Phase::Ended(_)) =>
+            (tr!("Unmute microphone"), Some(CallPanelEvent::Listen)),
         Phase::Speaking | Phase::Waiting if snapshot.mode == Mode::PushToTalk => (tr!("Hold to talk"), None),
         Phase::Speaking | Phase::Waiting | Phase::Sending => (tr!("Interrupt and listen"), Some(CallPanelEvent::StopSpeaking)),
         Phase::Finalizing => (tr!("Mute microphone"), Some(CallPanelEvent::StopListening)),
@@ -514,6 +530,9 @@ impl ChatView {
         }
         crate::probe::forget_named("chat-screen-hud");
         let Some(model) = self.call.as_ref() else { return self.screen_hud_card(cx) };
+        if super::voice_orb::replaces_inline(cx.entity().entity_id().as_u64(), cx) {
+            return self.screen_hud_card(cx);
+        }
         let theme = self.theme;
         let width = self.foot_width();
         let mut strip = plan(model, width);
@@ -590,10 +609,7 @@ impl ChatView {
         ways.splice(at..at, self.model_way(model, cx).into_iter().chain(self.call_screen_way(cx)).chain(self.call_gear_way(cx)));
         let on = width >= 340.0 && !levels.is_empty();
         let chart = on.then(|| {
-            let ink = if live { theme.text_dim } else { theme.text_faint };
-            let bars = div().flex_none().h(px(dictation_bar::BAR_MOST)).flex().items_center().gap(px(dictation_bar::BAR_GAP)).children(
-                dictation_bar::chart_of(&levels, BARS).into_iter().map(|high| div().w(px(dictation_bar::BAR_WIDTH)).h(px(high)).flex_none().bg(ink)),
-            );
+            let bars = meter(&levels, BARS, live, theme);
             crate::probe::named(bars, || "chat-call-chart".to_string())
         });
         // What stands before the head's sentence takes room that the shape of the head does not count: the card is told it is narrower by so much.

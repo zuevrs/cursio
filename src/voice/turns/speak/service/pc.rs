@@ -72,6 +72,12 @@ impl Speaker for Pc {
         Ok(())
     }
 
+    fn stop_with_progress(&mut self, id: SpeechId) -> Option<(u64, u32)> {
+        let progress = self.reply.as_mut().filter(|r| r.id == id).and_then(Reply::stop_with_progress);
+        self.stop(id);
+        progress
+    }
+
     fn stop(&mut self, id: SpeechId) {
         if self.installed == Some(id) || self.reply.as_ref().is_some_and(|reply| reply.id == id) {
             self.interrupt();

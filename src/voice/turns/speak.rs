@@ -872,6 +872,16 @@ mod mac {
             Ok(())
         }
 
+        fn stop_with_progress(&mut self, id: SpeechId) -> Option<(u64, u32)> {
+            let progress = if let Some(reply) = self.reading.as_mut().filter(|r| r.id == id) {
+                reply.stop_with_progress()
+            } else {
+                self.synthesis.as_mut().filter(|r| r.id == id).and_then(|r| r.stop_with_progress())
+            };
+            self.stop(id);
+            progress
+        }
+
         fn stop(&mut self, id: SpeechId) {
             if self.relay.is_live(id) || self.reading.as_ref().is_some_and(|r| r.id == id)
                 || self.synthesis.as_ref().is_some_and(|r| r.id == id)

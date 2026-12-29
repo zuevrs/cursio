@@ -62,6 +62,23 @@ impl Output {
         true
     }
 
+    pub(super) fn stop_with_progress(self) -> Option<(u64, u32)> {
+        use windows::Win32::Media::{Audio::waveOutGetPosition, MMTIME, TIME_BYTES, TIME_SAMPLES};
+        let mut at = MMTIME { wType: TIME_SAMPLES, ..Default::default() };
+        // SAFETY: query this live device before Drop resets it. Drivers can
+        // substitute a different unit, so only read the corresponding field.
+        let samples = unsafe {
+            if waveOutGetPosition(self.device, &mut at, size_of::<MMTIME>() as u32) != 0 { return None }
+            match at.wType {
+                TIME_SAMPLES => at.u.sample,
+                TIME_BYTES => at.u.cb / 2,
+                _ => return None,
+            }
+        };
+        let limit = self.buffer.as_ref()?.1.len() / 2;
+        Some((u64::from(samples).min(limit as u64), self.bytes_per_second / 2))
+    }
+
     pub(super) fn busy(&self) -> bool {
         if !self.prepared.get() { return false; }
         let Some((header, _)) = &self.buffer else { return false };

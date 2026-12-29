@@ -322,6 +322,26 @@ pub fn open_share<V: Render>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> Result<(AnyWindowHandle, Entity<V>)> {
+    open_private(options, appearance, frame, through, false, cx, build)
+}
+
+/// The call controls take pointer presses without taking the foreground app's keyboard.
+pub(crate) fn open_voice<V: Render>(
+    width: f32, height: f32, appearance: crate::theme::Appearance, cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> Result<(AnyWindowHandle, Entity<V>)> {
+    let (free, ceiling) = area(crate::flavour::scripted());
+    let w = f64::from(crate::scale::lens(width));
+    let h = f64::from(crate::scale::lens(height));
+    let frame = Frame { x: free.x + (free.w - w) / 2.0, y: free.y + 24.0, w, h };
+    open_private(options(frame, ceiling, false), appearance, frame, false, true, cx, build)
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+fn open_private<V: Render>(
+    options: WindowOptions, appearance: crate::theme::Appearance, frame: Frame, through: bool, voice: bool,
+    cx: &mut App, build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> Result<(AnyWindowHandle, Entity<V>)> {
     #[cfg(windows)]
     let options = WindowOptions { show: false, ..options };
     let opened = crate::theme::open_window(options, cx, move |window, cx| {
@@ -341,7 +361,7 @@ pub fn open_share<V: Render>(
             window.remove_window();
             return Err(std::io::ErrorKind::Unsupported.into());
         };
-        if !native.set_sharing(true) || (through && !native.click_through(true)) {
+        if !native.set_sharing(true) || (through && !native.click_through(true)) || (voice && !native.float_without_focus()) {
             window.remove_window();
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
@@ -350,9 +370,20 @@ pub fn open_share<V: Render>(
         Ok(())
     })??;
     #[cfg(target_os = "macos")]
-    after_panel_open(opened.0, cx, Native::of, move |native| {
-        crate::macos::finish_share_panel(&native.window, appearance, frame, through);
-    });
+    if voice {
+        after_panel_open(opened.0, cx, |window| Some((Native::of(window)?, crate::macos::panel_view(window)?)), move |(native, view)| {
+            let shape = Shape { x: 0.0, y: 0.0, w: frame.w, h: frame.h, radius: frame.h / 2.0 };
+            let mut plan = crate::macos::quick_plan();
+            plan.level = crate::railplan::LEVEL;
+            crate::macos::prepare_panel_with(&view, &[shape], appearance, &plan);
+            native.set_sharing(true);
+            crate::macos::reshape_panel(&native.window, frame, &[shape]);
+        });
+    } else {
+        after_panel_open(opened.0, cx, Native::of, move |native| {
+            crate::macos::finish_share_panel(&native.window, appearance, frame, through);
+        });
+    }
     Ok(opened)
 }
 
@@ -376,6 +407,22 @@ pub struct Native {
 }
 
 impl Native {
+    #[cfg(windows)]
+    fn float_without_focus(&self) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        // SAFETY: this window is still hidden and owned by the opening update.
+        unsafe {
+            let flags = (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW).0 as isize;
+            let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+            SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style | flags);
+            GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) & flags == flags
+                && SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE).is_ok()
+        }
+    }
+
     /// Whether the system can move a panel once it is open (`show`), as it can on a Mac: where it cannot, a panel is opened where it is to stay,
     /// for it would stay at the edge it was to slide in from, partly past the screen.
     pub const fn moves_panels() -> bool {

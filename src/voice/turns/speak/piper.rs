@@ -215,6 +215,10 @@ pub(super) struct Reply {
 }
 
 impl Reply {
+    pub(super) fn stop_with_progress(&mut self) -> Option<(u64, u32)> {
+        self.output.take().and_then(Output::stop_with_progress)
+    }
+
     pub(super) fn poll(&mut self) -> Option<Spoke> {
         let failed = || Some(Spoke::Failed(NoVoice::Failed(
             tr!("Check Piper and the audio output, then try again").to_string()

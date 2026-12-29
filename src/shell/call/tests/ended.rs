@@ -254,18 +254,19 @@ fn the_end_says_nothing_of_a_helper_that_finishes_after_it(cx: &mut TestAppConte
 fn a_thread_that_is_left_under_the_call_does_not_get_a_helpers_words_late(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
     s.thread(cx, OTHER);
-    // The conversation that stands still when its Thread is left is the hands-free one that is listening (`Machine::focused`); a talk by the key has no microphone open behind the person's back and goes on.
     s.begin(cx, true);
     s.press(cx, 500, CallPanelEvent::Listen);
+    // Only an explicit pause suppresses announcements across tab switches.
+    s.press(cx, 600, CallPanelEvent::Pause);
     s.go_to(cx, OTHER);
     s.at(cx, 700);
-    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "the call stands still while its Thread is not in front");
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Person), "the call stands still while its Thread is not in front");
     s.agent_says(cx, PANE, vec![report(90, "builder", AgentState::Done, "Done while away")]);
     s.at(cx, 1300);
     assert!(s.rows(cx, PANE).iter().any(|item| matches!(item, Item::Report { .. })), "what the helper told is in the Thread, on the screen");
     s.go_to(cx, PANE);
     s.at(cx, 1900);
-    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "coming back is no asking to go on: it stands still until the person resumes it");
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Person), "coming back is no asking to go on: it stands still until the person resumes it");
     s.press(cx, 2000, CallPanelEvent::Resume);
     s.at(cx, 2600);
     s.at(cx, 3200);

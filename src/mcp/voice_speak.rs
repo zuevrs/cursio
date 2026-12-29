@@ -54,6 +54,15 @@ fn enqueue(arguments: &Value, dir: Option<PathBuf>) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+fn interrupted(status: &str) -> Option<String> {
+    if status == "cut" { return Some("Interrupted by user.".into()) }
+    let (samples, rate) = status.strip_prefix("cut ")?.split_once(' ')?;
+    let samples = samples.parse::<u64>().ok()?;
+    let rate = rate.parse::<std::num::NonZeroU32>().ok()?;
+    let ms = u128::from(samples) * 1000 / u128::from(rate.get());
+    Some(format!("Interrupted by user. Rendered {samples} samples at {rate} Hz ({ms} ms)."))
+}
+
 pub(crate) fn handle_call(arguments: &Value) -> Result<String, String> {
     let path = enqueue(arguments, endpoint())?;
     let reply = path.with_extension("reply");
@@ -63,8 +72,7 @@ pub(crate) fn handle_call(arguments: &Value) -> Result<String, String> {
             let _ = std::fs::remove_file(&reply);
             return match status.as_str() {
                 "done" => Ok("Spoken aloud.".into()),
-                "cut" => Ok("Interrupted by user.".into()),
-                _ => Err("Voice playback failed.".into()),
+                other => interrupted(other).ok_or_else(|| "Voice playback failed.".into()),
             }
         }
         if !path.exists() && !reply.exists() { return Ok("Interrupted by user.".into()) }
@@ -79,6 +87,16 @@ pub(crate) fn handle_call(arguments: &Value) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupted_pcm_keeps_the_fractional_millisecond_in_samples() {
+        let reply = interrupted("cut 11026 22050").unwrap();
+        assert!(reply.contains("11026") && reply.contains("500"));
+        assert!(interrupted("cut").is_some());
+        assert!(interrupted("cut 10 0").is_none());
+        assert!(interrupted("cut 10").is_none());
+        assert!(interrupted("failed").is_none());
+    }
 
     #[test]
     fn speech_schema_and_inactive_refusal() {

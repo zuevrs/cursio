@@ -39,8 +39,9 @@ impl Inbox {
 
     fn stop(&mut self) {
         if let Some((mut speaker, id, path)) = self.playing.take() {
-            speaker.stop(id);
-            finish(&path, "cut");
+            let cut = "cut";
+            let status = speaker.stop_with_progress(id).map(|(samples, rate)| format!("{cut} {samples} {rate}"));
+            finish(&path, status.as_deref().unwrap_or(cut));
         }
     }
 

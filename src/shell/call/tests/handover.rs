@@ -246,7 +246,11 @@ fn a_late_transcript_after_the_recipient_changed_reaches_no_assistant_of_the_sam
     s.at(cx, 1100);
     s.go_to(cx, OTHER);
     s.at(cx, 1200);
-    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "the conversation stands still while its Thread is not in front");
+    // Switching recipients on screen does not end capture. Pause explicitly
+    // to exercise a late transcript from a retired microphone.
+    assert_eq!(s.phase(cx), Phase::Listening);
+    s.press(cx, 1250, CallPanelEvent::Pause);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Person));
     s.said(YES);
     s.at(cx, 1400);
     assert!(spoken().is_empty(), "the last words come late and go to no Thread: not to the one the conversation is with, and not to the one in front, whose assistant has the same name");
@@ -269,7 +273,7 @@ fn a_late_transcript_after_the_recipient_changed_reaches_no_assistant_of_the_sam
     assert!(Path::new(&task_b.folder).ends_with("hand-b"), "in the Project of the assistant that asked: {}", task_b.folder);
     assert_eq!(task_b.caller.thread, synthetic_session("Claude Code", s.number * 10 + OTHER), "to the Thread that asked");
     assert_ne!(task_a.caller.thread, task_b.caller.thread, "the two are of two Threads");
-    assert_eq!((s.phase(cx), s.seat_is(cx)), (Phase::Paused(Pause::Inactive), Some(PANE)), "the conversation stood still through all of it");
+    assert_eq!((s.phase(cx), s.seat_is(cx)), (Phase::Paused(Pause::Person), Some(PANE)), "the conversation stood still through all of it");
 
     // The first conversation ends and one begins with the Thread in front. A last word of the first recognizer still comes, and it is nobody's.
     s.press(cx, 5000, CallPanelEvent::End);

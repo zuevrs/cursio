@@ -1,4 +1,4 @@
-//! A hands-free conversation whose first words of a phrase were heard and then left without the person asking for it: the recognizer ended with nothing to say, or the Thread was left under the call. The
+//! A hands-free conversation whose first words of a phrase were heard and then left without the person asking for it: the recognizer ended with nothing to say, or the computer went to sleep during the call. The
 //! words that were heard stay in sight as text to write over and are never handed to the Thread as they are; the person sends what they wrote once, to the Thread that the call is with, with the note
 //! that they had in its field as it was; the reply is said; and what is said next goes once. What the capture that was let go of tells late is nobody's, and coming back to the Thread is no asking to go
 //! on. The engine is the real one with stand-ins for the microphone, the voice and the clock; the settings file is a scratch one. The words are made up. Not run here: a real recognizer that ends a
@@ -147,12 +147,16 @@ fn the_first_words_of_a_talk_that_ends_with_nothing_to_say_are_kept_to_write_ove
 }
 
 #[gpui_kit::test]
-fn the_first_words_of_a_talk_whose_thread_is_left_are_kept_and_the_person_comes_back_to_write_them_over_and_send_them_once(cx: &mut TestAppContext) {
+fn sleep_while_away_keeps_the_first_words_to_edit_and_send_once(cx: &mut TestAppContext) {
     let (s, _config, first, draft) = first_words_heard(cx);
     s.go_to(cx, OTHER);
     s.at(cx, 1400);
+    // Leaving the tab preserves capture. Sleep still retires it and keeps partial words.
+    assert_eq!(s.phase(cx), Phase::Listening);
+    assert!(!s.mic.borrow().cancelled.contains(&first));
+    ask(cx, &s.o, |shell, _, cx| shell.call_slept(cx));
     let standing = s.snapshot(cx);
-    assert_eq!(standing.phase, Phase::Paused(Pause::Inactive), "the call stands still while its Thread is not in front, and says so");
+    assert_eq!(standing.phase, Phase::Paused(Pause::Sleep));
     assert_eq!(kept_of(&standing), Some((HEARD, KeptWhy::Partial)), "what was heard is kept as text, and not as a phrase that was said");
     assert!(s.mic.borrow().cancelled.contains(&first), "the microphone was let go of");
     assert!(standing.can_edit(), "and the words may be written over");
@@ -164,7 +168,7 @@ fn the_first_words_of_a_talk_whose_thread_is_left_are_kept_and_the_person_comes_
         s.at(cx, at);
     }
     assert!(spoken().is_empty(), "nothing was handed to the Thread, by the loss, the late words or the time that went by: {:?}", spoken());
-    assert_eq!((s.phase(cx), s.mic.borrow().opened.len()), (Phase::Paused(Pause::Inactive), 1), "it waits for the person, with no microphone opened in its place");
+    assert_eq!((s.phase(cx), s.mic.borrow().opened.len()), (Phase::Paused(Pause::Sleep), 1), "it waits for the person, with no microphone opened in its place");
     assert_eq!(kept_of(&drawn(&s, cx)), Some((HEARD, KeptWhy::Partial)), "the Thread is given the same words to show in the strip");
     assert_eq!(s.draft_in(cx, PANE), draft, "the note in the field is as it was");
     // The person writes them over, which takes them in hand with no microphone, and sends them: once, as written.

@@ -61,7 +61,7 @@ fn in_front(s: &Scene, cx: &mut TestAppContext, pane: PaneId) -> bool {
     s.o.shell.read_with(cx, |shell, cx| shell.local().read(cx).voice_pane_in_front(pane))
 }
 
-/// A hands-free conversation with `PANE`, listening; the person goes to `OTHER`, and the conversation stands still. The microphone that it had was let go of.
+/// The person pauses before leaving, so the tab keeps its return mark.
 fn left_behind(cx: &mut TestAppContext, who: &str, layout: TabsLayout) -> Scene {
     let s = scene(cx, who, true);
     s.thread(cx, OTHER);
@@ -69,9 +69,11 @@ fn left_behind(cx: &mut TestAppContext, who: &str, layout: TabsLayout) -> Scene 
     s.begin(cx, true);
     s.press(cx, 1000, CallPanelEvent::Listen);
     let id = s.mic.borrow().last();
+    // A tab switch alone now keeps a live call on the floating controls.
+    s.press(cx, 1100, CallPanelEvent::Pause);
     s.go_to(cx, OTHER);
     s.at(cx, 1200);
-    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "it stands still while its Thread is not in front");
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Person), "it stands still while its Thread is not in front");
     assert!(s.mic.borrow().cancelled.contains(&id), "and lets go of the microphone");
     s
 }
@@ -86,7 +88,7 @@ fn left_and_back(cx: &mut TestAppContext, layout: TabsLayout) {
     assert_eq!(s.seat_is(cx), Some(PANE));
     assert!(s.strip_in(cx, PANE).is_some(), "the strip of the conversation is where the person is");
     s.at(cx, 1400);
-    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "coming back is no asking to listen: it does not go on by itself");
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Person), "coming back is no asking to listen: it does not go on by itself");
     assert_eq!(s.mic.borrow().opened.len(), 1, "the microphone was not opened again");
     assert!(marks(&s, cx, prefix).is_empty(), "the Thread is in sight, and the strip is what says it waits");
     // What goes on is the person's, in the strip.
