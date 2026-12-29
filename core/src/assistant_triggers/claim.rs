@@ -226,7 +226,11 @@ impl Book {
                 return Ok(Decision::Quiet("the previous start is uncertain"));
             }
         }
-        let n = self.take_number(at);
+        let n = if want.key.starts_with("watch:") && let Some(slot) = self.watch_slot(&trigger) {
+            self.receipts.remove(slot).n
+        } else {
+            self.take_number(at)
+        };
         let why = if !want.note.is_empty() {
             super::one_line(&want.note)
         } else if want.passed > 0 {

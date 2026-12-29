@@ -13709,3 +13709,8 @@ Online speech needs the selected microphone as the default for all audio roles	�
 Interrupt by voice when local recognition is listening	Перебивайте голосом, когда работает местное распознавание
 Interrupt manually. Echo cancellation is unavailable	Перебивайте кнопкой. Эхоподавление недоступно
 No verified Codex Live host. Use Windows speech	Нет проверенного модуля Codex Live. Используйте распознавание речи Windows
+Delivery pending	Ожидает доставки
+Probe failed. Retry at {time}	Проверка не удалась. Повтор в {time}
+Queue full. {n} findings await another check	Очередь заполнена. Ждут повторной проверки: {n}
+{n} findings await another check	Ждут повторной проверки: {n}
+Dismiss {n} queued	Отклонить из очереди: {n}

@@ -22,11 +22,12 @@ use super::*;
 use crate::assistant_memory::history::Row;
 use crate::assistant_tasks::record::Operation;
 use crate::assistant_triggers::door::{Barred, Door, Launched, Shot, TaskDoor, drifted, land};
-use crate::assistant_triggers::driver::{Driver, Meter, Remembered, Woke};
+use crate::assistant_triggers::driver::{Driver, Remembered, Woke};
 use crate::assistant_triggers::event::Source;
 use crate::assistant_triggers::limits::{Caps, Held};
 use crate::assistant_triggers::make::Make;
-use crate::assistant_triggers::record::{Cause, Quota, Spent, Stage, Stand, State, Trigger, TriggerId, press_of};
+use crate::assistant_triggers::provider::Reported;
+use crate::assistant_triggers::record::{Cause, Quota, Stage, Stand, State, Trigger, TriggerId, press_of};
 use crate::assistant_triggers::store::Triggers;
 use crate::assistant_triggers::watch::Disk;
 use crate::assistant_triggers::{Fault as WakeFault, history, one_line};
@@ -94,7 +95,7 @@ impl Engine {
     fn asking<T>(&self, then: impl FnOnce(&Driver<'_>) -> T) -> T {
         let wheres = Wheres { of: HashMap::new(), rest: self.look.get() };
         let door = OfferDoor { stores: &self.stores, run: &self.run, wheres: &wheres, fresh: Mutex::new(Vec::new()) };
-        let driver = Driver::new(&self.triggers, &self.stores.tasks, &door, &Disk, &Unreported, Caps::default());
+        let driver = Driver::new(&self.triggers, &self.stores.tasks, &door, &Disk, &Reported, Caps::default());
         then(&driver)
     }
 }
@@ -123,6 +124,10 @@ pub(in crate::workspace) struct Fresh {
 }
 
 impl Clock {
+    pub(in crate::workspace) fn dismiss_patrol(&self, rule: &Trigger, token: &str, now: i64) -> Result<(), WakeFault> {
+        self.triggers.dismiss_patrol(rule, token, now)
+    }
+
     /// The assistants that have a trigger that is on. None, and there is nothing to step.
     pub(in crate::workspace) fn owners(&self) -> Vec<AssistantId> {
         let book = self.triggers.read();
@@ -154,12 +159,12 @@ impl Clock {
     fn advance(&self, now: i64, wheres: &Wheres) -> (Vec<Fresh>, bool) {
         let door = OfferDoor { stores: &self.stores, run: &self.run, wheres, fresh: Mutex::new(Vec::new()) };
         let past = lock(&self.kept).take().unwrap_or_default();
-        let driver = Driver::new(&self.triggers, &self.stores.tasks, &door, &Disk, &Unreported, Caps::default()).remembering(past);
+        let driver = Driver::new(&self.triggers, &self.stores.tasks, &door, &Disk, &Reported, Caps::default()).remembering(past);
         self.acknowledge_sweeps();
         let step = driver.step(now);
         // An unchanged active-work sweep advances only its cursor. Keep the
         // open Thread and its review card untouched on that tick.
-        let changed = step.settled > 0 || step.missed > 0
+        let changed = step.settled > 0 || step.missed > 0 || step.observed || !step.trouble.is_empty()
             || step.woke.iter().any(|(_, woke)| !matches!(woke, Woke::Quiet(_) | Woke::Duplicate));
         *lock(&self.kept) = Some(driver.into_remembered());
         let fresh = std::mem::take(&mut *lock(&door.fresh));
@@ -584,15 +589,6 @@ fn said(woke: Woke) -> Result<(), WakeFault> {
         Woke::Held(Held::WaitsForYes | Held::AtOnce { .. }) => Err(WakeFault::Busy),
         Woke::Held(held) => Err(WakeFault::Text(held.words())),
         Woke::Quiet(why) => Err(WakeFault::Text(why.to_string())),
-    }
-}
-
-/// What a run of a trigger cost, as far as the agent said. This window reads none of what an agent says of its cost, so no run says what it cost, and a cost that nobody said is not none.
-struct Unreported;
-
-impl Meter for Unreported {
-    fn spent(&self, _task: &Operation) -> Option<Spent> {
-        None
     }
 }
 

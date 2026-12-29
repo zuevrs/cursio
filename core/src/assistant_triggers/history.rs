@@ -101,7 +101,11 @@ pub fn row_of_receipt(receipt: &Receipt, trigger: Option<&Trigger>, task: Option
         what: name.to_string(),
         outcome: outcome_of(receipt.stage, receipt.skip),
         wake: Some((receipt.cause.clone(), receipt.stage)),
-        because: receipt.why.clone(),
+        because: match receipt.other.get("watch_tail").and_then(|v| v.as_str()) {
+            Some(tail) if receipt.why.is_empty() => tail.to_owned(),
+            Some(tail) if receipt.why != tail => format!("{} · {tail}", receipt.why),
+            _ => receipt.why.clone(),
+        },
         repeats: receipt.repeats,
         spend: Spend::of(receipt.invoked(), receipt.spent.and_then(|spent| spent.tokens), receipt.spent.and_then(|spent| spent.micro_usd)),
         source: task.and_then(|task| thread_of(task, &receipt.assistant, name, people)),

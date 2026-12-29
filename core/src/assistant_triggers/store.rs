@@ -37,7 +37,8 @@ impl Triggers {
         if let Some(folder) = self.file.parent() {
             crate::atomic_file::make_private_folders(folder).map_err(|error| Fault::Disk(crate::io_words::why(&error)))?;
         }
-        let _turn = crate::install::hold(&self.file);
+        let turn = crate::install::hold(&self.file);
+        if turn.gave_up() { return Err(Fault::Busy) }
         let mut book = Book::from_loaded(file::load(&self.file));
         if let Some(fault) = book.found().forbids_writing() {
             return Err(fault);

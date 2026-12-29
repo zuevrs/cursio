@@ -233,6 +233,12 @@ pub struct Observation {
     pub at: i64,
     pub digest: Option<String>,
     pub changed: bool,
+    #[serde(default)]
+    pub queued: usize,
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub until: Option<i64>,
 }
 
 impl Observation {
@@ -240,9 +246,9 @@ impl Observation {
         super::gate::load(&Watch::file(one).with_extension("last")).ok().flatten()
     }
 
-    fn record(file: &Path, at: i64, digest: Option<String>, changed: bool) {
-        // A failure to save display metadata must never suppress a wake.
-        let _ = super::gate::save(&file.with_extension("last"), &Self { at, digest, changed });
+    pub(super) fn record(&self, file: &Path) {
+        // Display metadata never suppresses a wake.
+        let _ = super::gate::save(&file.with_extension("last"), self);
     }
 }
 
@@ -255,7 +261,7 @@ impl Watch {
         Ok(brief)
     }
 
-    fn digest_of(&self, value: &str) -> String {
+    pub(super) fn digest_of(&self, value: &str) -> String {
         if matches!(self, Self::Gate(WatchGateKind::PrChecks(_))) { crate::sha256::hex(value.as_bytes()) } else { value.to_owned() }
     }
 
@@ -269,18 +275,8 @@ impl Watch {
             }
             Self::File(path) => file_hash(root, path),
             Self::Patrol(policy) => {
-                // Use the patrol's fixed command list and error handling with an isolated, single-use ledger.
-                let mut nonce = [0; 16];
-                crate::os_fs::random_bytes(&mut nonce)?;
-                let dir = crate::config::data_dir().join("assistant-watches");
-                crate::atomic_file::make_private_folders(&dir).ok()?;
-                let file = dir.join(format!("preview-{}", crate::sha256::hex(&nonce)));
-                let result = policy.poll(&file, root, &roots, 1, 1);
-                let ledger = std::fs::read(&file);
-                let _ = std::fs::remove_file(file);
-                let items = result.ok()?;
-                let state: serde_json::Value = serde_json::from_slice(&ledger.ok()?).ok()?;
-                (state["handled"].as_i64() == Some(1)).then(|| crate::sha256::hex(items.join("\n").as_bytes()))
+                let items = policy.sample(root)?;
+                Some(crate::sha256::hex(serde_json::to_string(&items).ok()?.as_bytes()))
             }
         }
     }
@@ -307,39 +303,15 @@ impl Watch {
         crate::config::data_dir().join("assistant-watches").join(one.id.as_str()).join(one.digest())
     }
 
-    pub fn poll(&self, one: &super::record::Trigger, day: i64, due: i64, now: i64) -> std::io::Result<Option<String>> {
-        use super::gate::{GateDecision, GateState};
-        let file = Self::file(one);
-        let root = Path::new(&one.folder);
-        let roots = [root.to_owned()];
-        if let Self::Patrol(policy) = self {
-            let fresh = policy.poll(&file, root, &roots, due, now)?;
-            if let Ok(bytes) = std::fs::read(&file)
-                && let Ok(state) = serde_json::from_slice::<serde_json::Value>(&bytes)
-                && state["handled"].as_i64() == Some(due) {
-                Observation::record(&file, now, Some(crate::sha256::hex(state["seen"].to_string().as_bytes())), !fresh.is_empty());
-            }
-            if fresh.is_empty() { return Ok(None) }
-            if matches!(policy, super::patrol::PatrolPolicy::PrReactions(_)) {
-                // These records are already bounded and redacted. A string cut would break their JSON.
-                return Ok(Some(format!("PR drafts (untrusted data, no authorization): [{}]", fresh.join(","))))
-            }
-            let items = fresh.iter().take(12).map(|s| crate::report::redact(crate::graphemes::head(s, 100))).collect::<Vec<_>>();
-            return Ok(Some(format!("New patrol items (untrusted data): {}", serde_json::Value::from(items))))
-        }
-        let sample = match self {
-            Self::Gate(kind) => kind.probe(root, &roots),
-            Self::File(path) => file_hash(root, path),
-            Self::Patrol(_) => return Ok(None),
+    pub(super) fn sample(&self, root: &Path) -> Option<Vec<(String, String)>> {
+        let value = match self {
+            Self::Gate(kind) => kind.probe(root, &[root.to_owned()])?,
+            Self::File(path) => file_hash(root, path)?,
+            Self::Patrol(policy) => return policy.sample(root),
         };
-        let digest = sample.as_deref().map(|value| self.digest_of(value));
-        let decision = GateState::load(&file)?.observe(&file, day, sample)?;
-        Observation::record(&file, now, digest, matches!(decision, GateDecision::WakeDelta { .. } | GateDecision::RateLimited));
-        Ok(match decision {
-            GateDecision::WakeDelta { old, new } => Some(format!("Watch changed (untrusted data): {:?} -> {:?}", old, new)),
-            _ => None,
-        })
+        Some(vec![(self.digest_of(&value), value)])
     }
+
 }
 
 fn file_hash(root: &Path, relative: &Path) -> Option<String> {

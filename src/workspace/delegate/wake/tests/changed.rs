@@ -56,7 +56,7 @@ fn an_assistant_changed_between_the_last_look_of_a_step_and_the_offer_is_not_off
         let door = OfferDoor { stores: &rig.stores, run: "run-test", wheres: &wheres, fresh: Mutex::new(Vec::new()) };
         let (people, mira) = (&rig.stores.people, &rig.mira);
         let hooked = Before { door: &door, then: Mutex::new(Some(|| retune(people, mira))) };
-        let driver = Driver::new(&rig.triggers, &rig.stores.tasks, &hooked, &Disk, &Unreported, Caps::default());
+        let driver = Driver::new(&rig.triggers, &rig.stores.tasks, &hooked, &Disk, &Reported, Caps::default());
 
         driver.step(NOW + 10);
         std::fs::write(&file, "fn parse() { todo!() }\n").expect("the file changes");
@@ -175,7 +175,7 @@ fn an_offer_that_could_not_be_made_leaves_no_task_that_waits_for_a_yes_that_nobo
     let broken = Stores { people: rig.stores.people.clone(), tasks: rig.stores.tasks.clone(), grants: Grants::at(blocked.join("a-file").join("grants.json")) };
     let wheres = rig.wheres();
     let door = OfferDoor { stores: &broken, run: "run-test", wheres: &wheres, fresh: Mutex::new(Vec::new()) };
-    let driver = Driver::new(&rig.triggers, &rig.stores.tasks, &door, &Disk, &Unreported, Caps::default());
+    let driver = Driver::new(&rig.triggers, &rig.stores.tasks, &door, &Disk, &Reported, Caps::default());
 
     driver.step(NOW + 10);
     std::fs::write(&file, "fn parse() { todo!() }\n").expect("the file changes");

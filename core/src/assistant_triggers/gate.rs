@@ -94,10 +94,11 @@ pub enum WatchGateKind {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GateState {
-    baseline: Option<String>,
-    day: i64,
-    wakes: u8,
+    pub(super) baseline: Option<String>,
+    pub(super) day: i64,
+    pub(super) wakes: u8,
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -105,7 +105,13 @@ fn summary_lines(rule: &Trigger, now: i64) -> Option<(String, String)> {
     } else {
         detail.push(tr!("No probes yet").to_owned());
     }
-    if let Some(last) = last { detail.push(probe_time(last.at)); }
+    if let Some(last) = last {
+        detail.push(probe_time(last.at));
+        if last.queued > 0 { detail.push(tr_f!("{n} queued", n = last.queued)); }
+        if let Some(until) = last.until.filter(|at| *at > now && *at <= 253_402_300_799) {
+            detail.push(tr_f!("Usage limit resets at {time}", time = crate::zone::Zone::local().show(until)));
+        }
+    }
     if let Some(left) = budget && !matches!(rule.state, State::Paused { .. }) {
         detail.push(tr_f!("{left}/{total} wakes left", left = left, total = DAILY_LIMIT));
     }
@@ -180,8 +186,6 @@ impl Workspace {
     pub(super) fn restore_gate_status(&mut self, rule: &Trigger) {
         let Some(owner) = self.assistants.notes.card.as_ref().and_then(Card::whose_lines) else { return };
         let Some(gate) = self.assistants.notes.unsent.gates.iter_mut().find(|g| g.owner == owner) else { return };
-        // Scheduled patrols hash their history, whereas a manual probe samples the current items.
-        if gate.kind == Kind::Patrol { return }
         if let Some(last) = Observation::load(rule) {
             let state = Sample::observed(&last);
             gate.last = Some((last.at, last.digest, state));
@@ -272,6 +276,21 @@ impl Workspace {
                 let mut ways = div().id("assistant-watch-actions").flex_none().flex().items_center().opacity(0.0)
                     .group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0)).child(probe);
                 if let Some(selected) = self.selected_watch(card, cx) {
+                    if g.kind == Kind::Patrol && let Some(last) = Observation::load(selected).filter(|o| o.queued > 0) {
+                        let rule = selected.clone();
+                        let label = tr_f!("Dismiss {n} queued", n = last.queued);
+                        ways = ways.child(self.notes_button("assistant-watch-dismiss".into(), label, widgets::Kind::Quiet, cx,
+                            move |this, _, cx| {
+                                let current = this.assistants.notes.card.as_ref().and_then(|card| this.selected_watch(card, cx));
+                                let dismissed = current == Some(&rule) && this.assistants.notes.wake.clock()
+                                    .is_some_and(|clock| clock.dismiss_patrol(&rule, &last.token, this.notes_now()).is_ok());
+                                this.notes_reload();
+                                if !dismissed && let Some(card) = this.assistants.notes.card.as_mut() {
+                                    card.fault = Some(tr!("The rule or its permissions changed. Review it again.").to_string());
+                                }
+                                cx.notify();
+                            }));
+                    }
                     let rule = selected.clone();
                     ways = ways.child(self.notes_button("assistant-watch-pause".into(), Do::Pause.words(), widgets::Kind::Quiet, cx,
                         move |this, window, cx| {

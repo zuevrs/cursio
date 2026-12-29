@@ -81,6 +81,8 @@ pub enum Woke {
 pub struct Stepped {
     /// How many looks at files were made.
     pub looks: u32,
+    /// A watch updated the last probe or delivery status.
+    pub observed: bool,
     pub woke: Vec<(TriggerId, Woke)>,
     /// How many times of a trigger passed with the computer not there, and were written as one line each.
     pub missed: u32,
@@ -91,6 +93,7 @@ pub struct Stepped {
 
 pub(super) mod clock;
 mod scan;
+mod delivery;
 use scan::Mind;
 
 // Stored alongside the fingerprint so all windows observe the same resume,
@@ -271,7 +274,9 @@ impl<'a> Driver<'a> {
         // The Computer can stay awake through an assistant pause. A recent
         // tick inside that pause is a manual choice even after a restart.
         let Ok(active_since) = crate::assistant_availability::active_since(one.assistant.as_str()) else { return };
-        if !clock::launch_at(&moment, active_since, &zone, now, one.catches_up()) {
+        if !clock::launch_at(&moment, active_since, &zone, now, one.catches_up())
+            && !(one.brief.starts_with("[watch ") && active_since.is_none_or(|since| moment.due > since)
+                && delivery::outstanding(one)) {
             if self.write(out, |book| {
                 if book.get(&one.id) != Some(one) {
                     return Ok(false);
@@ -296,49 +301,15 @@ impl<'a> Driver<'a> {
             note: String::new(),
         };
         use super::gate_probes::Watch;
-        let mut delta = None;
-        let mut turn = None;
         if one.brief.starts_with("[watch ") {
             let Ok((Some(watch), _)) = Watch::split(&one.brief) else { return };
             if once || one.access != Access::Read { return }
-            let checked = self.door.place(one).and_then(|_| self.door.stand(one));
-            let barred = match checked {
-                Ok(stand) if one.approved.as_ref() == Some(&stand) && self.triggers.read().has_trial(one) => None,
-                Ok(_) => Some(Barred::not_switched_on_for("watch")),
-                Err(Barred::Trouble(_)) => return,
-                Err(reason) => Some(reason),
-            };
-            if let Some(reason) = barred {
-                let woke = self.refuse(one, &want, reason, now);
-                out.woke.push((one.id.clone(), woke));
-                return
+            if let Err(fault) = self.watch_due(one, watch, want, zone.local_of(now).div_euclid(86400), now, out) {
+                out.trouble.push(one_line(&fault.to_string()));
             }
-            // Serialize windows per rule, without blocking edits to other triggers.
-            let file = Watch::file(one);
-            if let Err(error) = crate::atomic_file::make_private_folders(file.parent().unwrap()) {
-                out.trouble.push(crate::io_words::why(&error));
-                return
-            }
-            let held = crate::install::hold(&file);
-            if held.gave_up() || self.triggers.read().get(&one.id) != Some(one) { return }
-            turn = Some(held);
-            delta = match watch.poll(one, zone.local_of(now).div_euclid(86400), moment.due, now) {
-                Ok(value) => value,
-                Err(error) => { out.trouble.push(crate::io_words::why(&error)); None }
-            };
-            if delta.is_none() {
-                self.write(out, |book| {
-                    if book.get(&one.id) == Some(one) {
-                        let at = book.slot(&one.id)?;
-                        book.advance(at, &want.advance, now);
-                    }
-                    Ok(())
-                });
-                return
-            }
+            return
         }
-        let woke = self.wake(one, want, delta.as_deref(), now);
-        drop(turn);
+        let woke = self.wake(one, want, None, now);
         out.woke.push((one.id.clone(), woke));
     }
 
@@ -600,7 +571,7 @@ impl<'a> Driver<'a> {
                 return Ok((Decision::Quiet(CHANGED_SINCE), None));
             }
             // A check requested by hand must not follow a competing claim made during preflight.
-            if (want.cause.by_hand() || matches!(want.cause, Cause::Files)) && book.get(&one.id) != Some(one) {
+            if (want.cause.by_hand() || matches!(want.cause, Cause::Files) || want.key.starts_with("watch:")) && book.get(&one.id) != Some(one) {
                 return Ok((Decision::Quiet(CHANGED_SINCE), None));
             }
             if !want.cause.by_hand() && !book.has_trial(one) {
@@ -619,7 +590,19 @@ impl<'a> Driver<'a> {
                 }
             }
             let Some((event, numbers)) = batch else {
-                return book.decide(&want, &self.caps, now).map(|decision| (decision, None));
+                let decision = book.decide(&want, &self.caps, now)?;
+                if let Decision::Go(grant) = &decision {
+                    let slot = book.receipt_slot(&one.id, grant.n).ok_or(Fault::Busy)?;
+                    let key = super::provider::account_key(&stand);
+                    book.receipt_mut(slot).other.insert("provider_account".into(), key.into());
+                    if want.key.starts_with("watch:") {
+                        if !want.note.is_empty() {
+                            book.receipt_mut(slot).other.insert("watch_tail".into(), want.note.clone().into());
+                        }
+                        book.receipts.retain(|row| row.trigger != one.id || row.key != delivery::STATUS);
+                    }
+                }
+                return Ok((decision, None));
             };
             book.decide_news(&mut want, &self.caps, event, numbers, now)
         }) {

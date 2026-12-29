@@ -46,6 +46,7 @@ pub mod make;
 pub mod notice;
 pub mod patrol;
 pub mod preview;
+pub mod provider;
 pub mod record;
 pub mod settle;
 pub mod status;
