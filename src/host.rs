@@ -59,6 +59,9 @@ pub(crate) trait SetupPreview {
     fn would_put_in(&self, agent: crate::welcome::Agent) -> Self::Output;
 }
 
+/// A window returns false when its channel has closed.
+pub type MemoryListener = Box<dyn FnMut(crate::memory::pressure::Pressure) -> bool + Send>;
+
 /// The optional services of the host. The session server supplies none.
 #[derive(Clone, Copy, Default)]
 pub struct Hooks {
@@ -67,6 +70,7 @@ pub struct Hooks {
     pub languages: Option<Languages>,
     pub matches: Option<Matches>,
     pub decoder: Option<Decoder>,
+    pub memory_watch: Option<fn(MemoryListener) -> bool>,
     pub plugin_watch: Option<PluginWatch>,
     pub window_note: Option<WindowNote>,
     pub window_log: Option<WindowLog>,
@@ -117,6 +121,11 @@ pub fn pattern_matches(pattern: &str, text: &str) -> Option<bool> {
 /// A picture that is not a PNG, decoded; nothing in a program that carries no decoder.
 pub fn decode_image(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     told().decoder.and_then(|decode| decode(bytes))
+}
+
+/// Hosts without a source of memory notices leave the caller to poll.
+pub fn listen_memory(heard: MemoryListener) -> bool {
+    told().memory_watch.is_some_and(|watch| watch(heard))
 }
 
 /// The folder of a plugin listened to, as the system tells that its files changed; none in a program that cannot (it reads the folder again instead).
@@ -215,6 +224,7 @@ mod tests {
     #[test]
     fn a_program_that_was_told_nothing_has_no_language_no_pattern_and_no_listening() {
         let plain = Hooks::default();
+        assert!(plain.memory_watch.is_none());
         assert!(plain.deterministic_clock.is_none());
         assert!(plain.say.is_none() && plain.languages.is_none() && plain.matches.is_none() && plain.decoder.is_none() && plain.plugin_watch.is_none() && plain.window_note.is_none() && plain.window_log.is_none() && plain.squeeze.is_none() && plain.strict.is_none());
     }
@@ -226,6 +236,7 @@ mod tests {
         assert_eq!(found.say.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.languages.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.matches.is_some(), cfg!(feature = "gui"));
+        assert_eq!(found.memory_watch.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.plugin_watch.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.window_note.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.window_log.is_some(), cfg!(feature = "gui"));

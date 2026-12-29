@@ -30,28 +30,10 @@ pub fn set_remarks(remarks: Remarks) {
     let _ = REMARKS.set(remarks);
 }
 
-/// What a program finds that was told nothing: nothing in a program of its own, and what the window says in a test of a build that has one.
-#[cfg(not(test))]
-fn untold() -> Option<Remarks> {
-    None
-}
-
-#[cfg(test)]
-fn untold() -> Option<Remarks> {
-    #[cfg(feature = "gui")]
-    {
-        Some(crate::keymap::keys_apply::remarks)
-    }
-    #[cfg(not(feature = "gui"))]
-    {
-        None
-    }
-}
-
 /// What becomes of each key, in the words of a row, where the window's keys are known (a program that has none says nothing of what a person
 /// has set).
 fn remarks(blocks: &[Block]) -> Vec<Vec<Option<String>>> {
-    match REMARKS.get().copied().or_else(untold) {
+    match REMARKS.get() {
         Some(remarks) => remarks(blocks),
         None => blocks.iter().map(|block| block.read.as_ref().map(|read| vec![None; read.plans.len()]).unwrap_or_default()).collect(),
     }

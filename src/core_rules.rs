@@ -119,6 +119,12 @@ const WINDOW: &[&str] = &[
     "window_capture", "window_spots", "windows", "words_running", "work_motion", "workspace",
 ];
 
+/// The browser protocol belongs to the engine. Its nested desktop WebView and
+/// all its children belong to WINDOW, including their tests.
+fn window_submodule(path: &[String]) -> bool {
+    matches!(path, [parent, child, ..] if parent == "browser" && child == "native")
+}
+
 /// What a finding is about; each kind has its own rows in `ALLOWED`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Kind {
@@ -145,7 +151,6 @@ const MACROS: &str = "a macro that is exported is a path into the engine's own r
 const NATIVE: &str = "the native web view is a module of the window";
 const ACP_FOR_THE_WINDOW: &str = "strict mode is built into the test builds and the scripted app only, so that the app that is shipped holds none of it (the strict mode of the ACP client); `keeping` (the Delete and the rename of a Sessions row) and the words of the sign-in question are asked for by the window only, so a build with no window leaves them out";
 const WINDOW_ASKS: &str = "only the window asks for it, so a build with no window leaves it out and holds no function that nothing calls: it moves to the window's side when the engine is cut out";
-const MEMORY: &str = "the verdict of the Mac's memory (`memory::pressure`) is read by the window and by the tests only, so it is built for them";
 const SCRIPTED_HOME: &str = "the layout of the folders of the agents in a home of its own (`Folders::under`) is asked for by the tests and by the scripted app (built with `offscreen`), which gives Settings, Agents such a home, and never by the app that is shipped";
 const TASK_DOORS: &str = "what an assistant may do with work that it handed out, beyond the start and the look at it (more words to a Thread that exists, an answer to its question, the reading back of the book), is asked for by the tests and the session server's commands only, until the window offers it";
 const PALETTE_ONLY: &str = "the messages that stand next to a hit in the palette and the ring of periods that narrows the words of the Threads are asked for by the palette alone, so a build with no window leaves them out";
@@ -181,18 +186,6 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     // A NEW row, the fact of a deliberate change: the trigger checks are built into the app, and the refusals of a message, an answer and a missing Thread stay behind the gate. The row of `src/assistants/boundary.rs` is out: that file holds none now.
     ("src/assistant_triggers/door.rs", Kind::Gate,       2, TASK_DOORS),
     ("src/browser.rs",                 Kind::Gate,       1, NATIVE),
-    ("src/browser/native/macos.rs",    Kind::Gpui,       3, NATIVE),
-    ("src/browser/native/mod.rs",      Kind::Gpui,       2, NATIVE),
-    ("src/browser/native/mod.rs",      Kind::Gate,       1, NATIVE),
-    ("src/browser/native/mod.rs",      Kind::GateRead,   1, NATIVE),
-    ("src/browser/native/windows/chords.rs", Kind::Window,     6, NATIVE),
-    ("src/browser/native/windows/chords.rs", Kind::Gpui,       1, NATIVE),
-    ("src/browser/native/windows/cursor.rs", Kind::Gpui,       1, NATIVE),
-    ("src/browser/native/windows/layer.rs", Kind::Gpui,       2, NATIVE),
-    ("src/browser/native/windows/mod.rs", Kind::Gpui,       1, NATIVE),
-    ("src/browser/native/windows/mouse.rs", Kind::Gpui,       1, NATIVE),
-    ("src/browser/native/windows/place.rs", Kind::Gpui,       1, NATIVE),
-    ("src/browser/native/windows/tabs.rs", Kind::Gpui,       1, NATIVE),
     ("src/chat.rs",                    Kind::Gate,       1, WINDOW_ASKS), // lowered to the new fact: the second gate left with the window's read of the tree of the calls, which moved out of this file
     ("src/chat/filed_rows.rs",         Kind::Gate,       3, WINDOW_ASKS),
     ("src/gitops.rs",                  Kind::Gate,       1, WINDOW_ASKS),
@@ -200,7 +193,6 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/library.rs",                 Kind::Gate,       1, SCRIPTED_HOME),
     // A NEW row, the fact of a deliberate change: the press of a switch for a server in an agent's own list is Settings', so the re-export of `switch_server` carries one `allow` that only the build with no window needs.
     ("src/library_mcp.rs",             Kind::Gate,       1, WINDOW_ASKS),
-    ("src/memory/pressure.rs",         Kind::Gate,      19, MEMORY), // six more since the verdict for Linux and Windows came (idle tabs sleep sooner); the window-side items of that file would need ONE gate on a module to leave the table again
     // A NEW row, the fact of a deliberate change: the module that finds the messages next to a hit, its two names and the ring of periods are the palette's alone, so three gates, which go when that module moves to the window's side.
     ("src/session_index.rs",          Kind::Gate,       3, PALETTE_ONLY),
     ("src/small_jobs.rs",             Kind::Gate,       2, WINDOW_ASKS), // MENDED to the new fact (a new Thread starts at the level a person picked last): `picked` and the two names it gives are asked for by the window only, and the row goes when that module moves to the window's side
@@ -633,6 +625,14 @@ pub(crate) fn findings_of(file: &str, text: &str, core: &[&str], window: &[&str]
             paths.push((index, kind));
         }
     }
+    // A reference to the WebView crosses the boundary even though its parent is CORE.
+    if plain.contains("native") && plain.contains("browser") {
+        for (index, path, _) in test_edges::root_paths(&plain) {
+            if window_submodule(&path) {
+                paths.push((index, Kind::Window));
+            }
+        }
+    }
     paths.sort_by_key(|&(index, _)| index);
     let lines = line_numbers(&plain, &paths.iter().map(|&(index, _)| index).collect::<Vec<_>>());
     for (&(index, kind), line) in paths.iter().zip(lines) {
@@ -728,7 +728,11 @@ pub(crate) fn findings() -> Vec<Finding> {
     let root = crate::testkit::tree::root();
     let mut found = Vec::new();
     for module in CORE {
-        for file in module_files(root, module) {
+        for placed in test_edges::placed_files(root, module, None, false) {
+            if placed.whole_test || window_submodule(&placed.module) {
+                continue;
+            }
+            let file = placed.path;
             if let Ok(text) = fs::read_to_string(root.join(&file)) {
                 found.extend(findings_of(&file, &text, CORE, WINDOW));
             }
@@ -806,5 +810,19 @@ fn the_table_names_only_files_of_the_engine_and_has_no_row_twice() {
         assert!(!seen.contains(&(*file, *kind)), "{file} has two rows of {kind:?}: one row, with the sum");
         assert!(*count > 0, "{file}: a row of {kind:?} that says 0 is a row to take out");
         seen.push((file, *kind));
+    }
+}
+
+#[test]
+fn the_native_browser_is_a_window_module_inside_the_browser_protocol() {
+    let root = crate::testkit::tree::root();
+    let files = test_edges::placed_files(root, "browser", None, false);
+    assert!(files.iter().any(|file| file.path == "src/browser/native/windows/chords.rs" && window_submodule(&file.module)));
+    let text = "use crate::browser::Protocol;\nuse crate::browser::{native::Surface, Protocol};";
+    let program = findings_of("src/example.rs", text, CORE, WINDOW);
+    let tests = test_edges::test_findings_of("src/example.rs", text, true, 1, CORE, WINDOW, &[]);
+    for found in [program, tests] {
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].line, found[0].kind), (2, Kind::Window));
     }
 }

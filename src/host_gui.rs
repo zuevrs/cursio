@@ -8,6 +8,9 @@ use std::io::Read;
 use crate::host::{Hooks, Level, Listening};
 use crate::settings_ui::agents_page;
 
+#[path = "memory_gui.rs"]
+mod memory_gui;
+
 impl crate::host::SetupPreview for agents_page::Places {
     type Output = agents_page::PutIn;
 
@@ -32,7 +35,7 @@ pub fn hooks() -> Hooks {
             Some(buf.into_inner())
         },
     );
-    Hooks { deterministic_clock: Some(crate::motion_flags::deterministic_clock), say: Some(say), languages: Some(languages), matches: Some(matches), decoder: decoder(), plugin_watch: Some(plugin_watch), window_note: Some(window_note), window_log: Some(crate::window_log::note), squeeze: Some(squeeze), strict: strict() }
+    Hooks { memory_watch: Some(memory_gui::listen), deterministic_clock: Some(crate::motion_flags::deterministic_clock), say: Some(say), languages: Some(languages), matches: Some(matches), decoder: decoder(), plugin_watch: Some(plugin_watch), window_note: Some(window_note), window_log: Some(crate::window_log::note), squeeze: Some(squeeze), strict: strict() }
 }
 
 fn say(level: Level, target: &str, words: Arguments<'_>) {

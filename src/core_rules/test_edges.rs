@@ -21,11 +21,9 @@ use std::collections::BTreeSet;
 
 /// What the tests of the engine still say about the window or the root: the file, the kind, how many places, and what takes it out. The table only gets shorter.
 const ALLOWED_TESTS: &[(&str, Kind, usize, &str)] = &[
-    ("src/browser/native/windows/chords.rs",   Kind::Window,    3, "move the chord tests with their layout fixtures and POSITIONS lookups to the window keymap tests"),
     ("src/cli_hooks.rs",                       Kind::Root,      2, "register usage_of and the far_verb predicate with cli_hooks::register in root tests, then drop both test fallbacks"),
     ("src/cmdblocks/long_tests.rs",            Kind::Window,    1, "move the folded block find_all assertion and terminal setup to search tests, keeping selection and copy checks here"),
     ("src/host.rs",                            Kind::Window,    1, "set host_gui::hooks via host::set in window tests and keep only strict checks in the engine test fallback"),
-    ("src/import/keys_cli.rs",                 Kind::Window,    1, "install keys_apply::remarks via set_remarks in window tests and use None for unregistered engine tests"),
     ("src/import/keys_tests.rs",               Kind::Window,    2, "move with_the_keymap to keymap tests and expose the import cases and command IDs through testkit"),
     ("src/marks.rs",                           Kind::Window,    1, "move the prompt link_at assertion and shell fixture to links tests, keeping prompt positions here"),
     ("src/plugin_check/shipped_tests.rs",      Kind::Window,    1, "check shipped shader IDs against program in shader_scenes tests using testkit plugin folders, keeping layer checks here"),
@@ -255,7 +253,10 @@ pub(crate) fn super_roots(scan: &str, whole: &str, depth: usize) -> Vec<(usize, 
 pub(crate) fn test_findings_of(file: &str, text: &str, whole_test: bool, depth: usize, core: &[&str], window: &[&str], test_modules: &[&str]) -> Vec<Finding> {
     let (kept, whole) = mask(text);
     let plain = if whole_test { whole.clone() } else { only_test_items(&kept, &whole).1 };
-    let mut places: Vec<(usize, String, bool)> = root_paths(&plain).into_iter().map(|(at, path, is_macro)| (at, path[0].clone(), is_macro)).collect();
+    let mut places: Vec<(usize, String, bool)> = root_paths(&plain).into_iter().map(|(at, path, is_macro)| {
+        let name = if window_submodule(&path) { "browser::native".to_string() } else { path[0].clone() };
+        (at, name, is_macro)
+    }).collect();
     places.extend(super_roots(&plain, &whole, depth).into_iter().map(|(at, name)| (at, name, false)));
     places.sort_by_key(|place| place.0);
     let lines = line_numbers(&plain, &places.iter().map(|place| place.0).collect::<Vec<_>>());
@@ -265,7 +266,7 @@ pub(crate) fn test_findings_of(file: &str, text: &str, whole_test: bool, depth: 
         if is_macro || first == "testkit" || core.contains(&first.as_str()) || !seen.insert((line, first.clone())) {
             continue;
         }
-        let kind = if window.contains(&first.as_str()) {
+        let kind = if first == "browser::native" || window.contains(&first.as_str()) {
             Kind::Window
         } else if test_modules.contains(&first.as_str()) {
             Kind::RootTest
@@ -353,6 +354,9 @@ pub(crate) fn only_tests_of_the_engine(root: &Path, core: &[&str]) -> OnlyTests 
     let mut only = OnlyTests::default();
     for module in core {
         for placed in placed_files(root, module, None, false) {
+            if window_submodule(&placed.module) {
+                continue;
+            }
             if let Ok(text) = fs::read_to_string(root.join(&placed.path)) {
                 only_tests_in(&placed, &text, &mut only);
             }
@@ -518,6 +522,9 @@ pub(crate) fn test_findings() -> Vec<Finding> {
     let mut found = Vec::new();
     for module in CORE {
         for placed in placed_files(root, module, None, false) {
+            if window_submodule(&placed.module) {
+                continue;
+            }
             if let Ok(text) = fs::read_to_string(root.join(&placed.path)) {
                 found.extend(test_findings_of(&placed.path, &text, placed.whole_test, placed.module.len(), CORE, WINDOW, &test_modules));
             }
@@ -537,7 +544,7 @@ pub(crate) fn item_findings() -> Vec<ItemFinding> {
         for placed in placed_files(root, &declared.name, declared.path.as_deref(), declared.test_only) {
             if let Ok(text) = fs::read_to_string(root.join(&placed.path)) {
                 uses.insert(placed.module.clone(), use_names_of(&mask(&text).1, &placed.module));
-                if !CORE.contains(&declared.name.as_str()) && declared.name != "testkit" {
+                if (!CORE.contains(&declared.name.as_str()) || window_submodule(&placed.module)) && declared.name != "testkit" {
                     files.push((placed, text));
                 }
             }
