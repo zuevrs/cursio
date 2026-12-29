@@ -114,13 +114,21 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
                 if facts.scope == attended::Scope::Window && host::options(&facts.id).is_none() {
                     host::bind_windows(&facts.window, &facts.id);
                 }
-                held.locked().replace(Session {
+                // The bridge announces a grant without geometry. Seed the
+                // strip before the first preview, even for a stationary window.
+                let place = (facts.scope == attended::Scope::Window).then(|| {
+                    let p = reviewer.upgrade()?.platform.window_place(window)?;
+                    Some(ui::Rect::new(p.x, p.y, p.w, p.h))
+                }).flatten();
+                let old = held.locked().replace(Session {
                     window, waiting: None, dispatching: None, frame: None, can_act: facts.authority == attended::Authority::Do,
                     lease: facts.id, snapshot: None, preview_gate: Arc::default(),
-                    place: None,
+                    place,
                     visual: VisualSession::new(facts.scope, window, facts.generation),
                     trace: TraceRecorder::default(),
-                })
+                });
+                if place.is_some() && let Some(station) = reviewer.upgrade() { station.refresh_overlay(); }
+                old
             }
             Event::Approval { thread, id, target, .. } => {
                 // A spoken proposal waits inside the controller. Answer it on the
@@ -420,6 +428,15 @@ impl Station {
 
     pub fn on_overlay_change(&self, wake: ui::Wake) {
         *self.overlay_changed.locked() = Some(wake);
+    }
+
+    /// Read only the current task's geometry. Poll and preview fill in a
+    /// missing first position, and the platform's move callback updates it.
+    pub fn strip_place(&self, owner: &str, window: u32) -> Option<ui::Rect> {
+        let task = self.task.try_lock().ok()?;
+        let task = task.as_ref().filter(|t| t.thread == owner)?;
+        let sessions = task.sessions.try_lock().ok()?;
+        sessions.as_ref().filter(|s| s.window == window && s.visual.is_window())?.place
     }
 
     /// Reading the overlay must never wait for a task being closed by the host.
@@ -1080,6 +1097,12 @@ pub use spoken_press::voice_press;
 pub fn window_handoff(thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>,
     adviser: Option<&mut crate::screen::attended::Adviser<'_>>,
 ) -> Option<crate::screen::attended::SpokenResult> {
+    window_handoff_while(thread, mark, words, cancelled, adviser, || true)
+}
+
+pub fn window_handoff_while(thread: &str, mark: &str, words: &str, cancelled: Arc<AtomicBool>,
+    adviser: Option<&mut crate::screen::attended::Adviser<'_>>, granted: impl Fn() -> bool,
+) -> Option<attended::SpokenResult> {
     let station = station_for_the_wait()?;
     let selected = || {
         let seen = station.seen.locked();
@@ -1098,19 +1121,34 @@ pub fn window_handoff(thread: &str, mark: &str, words: &str, cancelled: Arc<Atom
         || grant.paused || grant.scope != crate::screen::attended::Scope::Window
         || crate::screen::attended_agent::mcp::mark_of(&grant.id) != mark { return None }
     let current = || {
-        !cancelled.load(Ordering::Acquire)
+        !cancelled.load(Ordering::Acquire) && granted()
             && selected().is_some_and(|facts| Arc::ptr_eq(&facts, &known))
             && active().is_some_and(|(_, current)| current == serial)
-            && live.controller().lease_facts(thread).is_some_and(|now| now.id == grant.id && !now.paused)
+            && live.controller().lease_facts(thread).is_some_and(|now| now.id == grant.id && !now.paused
+                && now.window == grant.window && now.generation == grant.generation && now.authority == grant.authority)
     };
+    let mut acted_in_front = false;
+    let mut left_window = false;
     let reply = live.follow_window_goal(thread, mark, words, cancelled.clone(), adviser, |args| {
-        if !current() { return closed() }
-        Station::measured(args, || live.call(thread, args))
+        if left_window || !current() { return closed() }
+        let front = station.platform.lent_app_in_front();
+        if front == Some(false) {
+            // A new window may have taken focus between the receipt and
+            // this next preview. Never read or click through it.
+            left_window = acted_in_front;
+            return closed();
+        }
+        let result = Station::measured(args, || live.call(thread, args));
+        // A separate Settings window can take focus without replacing the
+        // original lease. Never inspect that new window or press behind it.
+        if args["op"] == "act" && front == Some(true) {
+            acted_in_front = true;
+            left_window = station.platform.lent_app_in_front() == Some(false);
+        }
+        result
     });
-    // The failed dispatch can outlive the pane that asked. Keep its reason scoped to that call.
-    if matches!(reply, Some(crate::screen::attended::SpokenResult::Covered(_))) && !current() {
-        return None;
-    }
+    if !current() { return None }
+    if left_window { return Some(attended::SpokenResult::NeedsNewWindow) }
     reply
 }
 

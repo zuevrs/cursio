@@ -264,6 +264,57 @@ fn press(intent: share::Intent, cx: &mut App) {
     super::screen_share::press(intent, cx);
 }
 
+/// A painted control names a specific call and share. Re-read both when
+/// clicked. A stale call button never falls through to Thread dictation.
+#[derive(Clone, Copy, PartialEq)]
+struct CallMic {
+    call: u64,
+    muted: bool,
+    applied: bool,
+    offer: bool,
+}
+
+fn call_mic(cx: &App) -> Option<(Entity<ChatView>, CallMic)> {
+    #[cfg(target_os = "macos")]
+    {
+        use crate::call_panel::What;
+        use crate::codex_bridge::subscription::Stage;
+        let (view, session) = cx.try_global::<Panels>()?.selecting.as_ref()?;
+        let view = view.upgrade()?;
+        let owner = crate::screen::attended::thread_name(view.entity_id().as_u64());
+        let chat = view.read(cx);
+        if chat.share_generation(cx) != *session { return None }
+        let What::Direct { call, stage: Stage::Listening, mic, window, .. } = &chat.call.as_ref()?.what else { return None };
+        let state = share::with(|ui| {
+            if !ui.is_of(&owner) || ui.call_of(&owner).is_some_and(|id| id != *call)
+                || chat.share_agent(cx)? != ui.live()?.agent { return None }
+            Some(CallMic { call: *call, muted: mic.requested, applied: mic.applied,
+                offer: *window && ui.during_call_offer(&owner, *call).is_some() })
+        })?;
+        Some((view, state))
+    }
+    #[cfg(not(target_os = "macos"))]
+    { let _ = cx; None }
+}
+
+fn press_call(stamp: (u64, u64), shown: CallMic, bind: bool, cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    {
+        use crate::call_panel::CallPanelEvent;
+        let Some((view, current)) = call_mic(cx) else { return };
+        if current != shown || share::with(|ui| ui.control_stamp()) != stamp { return }
+        let event = if bind {
+            if !current.offer { return }
+            CallPanelEvent::DirectWindow
+        } else {
+            CallPanelEvent::DirectMute { call: current.call, muted: !current.muted }
+        };
+        view.update(cx, |_, cx| cx.emit(ChatEvent::Call(event)));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (stamp, shown, bind, cx);
+}
+
 impl Render for Strip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
@@ -280,7 +331,9 @@ impl Render for Strip {
         let refused = self.draft.as_ref().is_some_and(|draft| draft.refused);
         let recording = Recording::current(cx);
         let processing = recording.is_some() && !live.listening;
-        let (paused, listening) = (live.paused.is_some(), live.listening);
+        let call = call_mic(cx).map(|(_, mic)| mic);
+        let paused = live.paused.is_some();
+        let listening = call.map_or(live.listening, |mic| !mic.muted && !mic.applied);
         let subject = if asking {
             tr!("Needs you").to_string()
         } else if refused {
@@ -291,6 +344,8 @@ impl Render for Strip {
             tr!("Processing voice input…").to_string()
         } else if recording.is_some() {
             tr!("Listening…").to_string()
+        } else if call.is_some() && !listening {
+            tr!("Muted").to_string()
         } else if live.reach == share::Reach::Look {
             tr!("View only").to_string()
         } else if hud.settling {
@@ -332,7 +387,9 @@ impl Render for Strip {
             || "screen-strip-drag".to_string(),
         );
         let sending = listening && recording.is_some();
-        let mic_words = if processing { tr!("Processing voice input…") } else if sending { tr!("Send voice input") }
+        let mic_words = if let Some(mic) = call {
+            if mic.muted { tr!("Unmute microphone") } else { tr!("Mute microphone") }
+        } else if processing { tr!("Processing voice input…") } else if sending { tr!("Send voice input") }
             else if listening { tr!("Turn the microphone off") } else { tr!("Speak to the agent") };
         let mic = named(
             round_button("screen-strip-mic", if sending { assets::SEND } else { assets::MIC },
@@ -341,13 +398,14 @@ impl Render for Strip {
                 .tooltip(widgets::tip_of(mic_words.to_string(), None, theme))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |strip, _, _, cx| {
                     strip.mic_held = false;
-                    if !processing && !listening { strip.hold_mic(stamp, cx); }
+                    if call.is_none() && !processing && !listening { strip.hold_mic(stamp, cx); }
                 }))
                 .on_mouse_up(MouseButton::Left, cx.listener(|strip, _, _, cx| strip.release_mic(cx)))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(|strip, _, _, cx| strip.release_mic(cx)))
                 .on_click(cx.listener(move |strip, event: &ClickEvent, _, cx| {
                     if matches!(event, ClickEvent::Mouse(_)) && strip.mic_held { return }
-                    if !processing && share::with(|ui| ui.control_stamp() == stamp && ui.live().is_some_and(|now| now.listening == listening)) {
+                    if let Some(mic) = call { return press_call(stamp, mic, false, cx) }
+                    if call_mic(cx).is_none() && !processing && share::with(|ui| ui.control_stamp() == stamp && ui.live().is_some_and(|now| now.listening == listening)) {
                         press(share::Intent::Listen(!listening), cx);
                     }
                 })),
@@ -589,7 +647,14 @@ impl Render for Strip {
             .shaped(Form::Round).bg(theme.card).edged(crate::design::edge_on(&theme, theme.card))
             .when(!expanded, |bar| bar.child(drag)
                 .child(div().flex_none().w(px(1.0)).h(px(20.0)).bg(design::edge_on(&theme, theme.card)))
-                .child(input))
+                .child(input)
+                .when_some(call.filter(|mic| mic.offer && !asking && !preview), |bar, mic| {
+                    let button = crate::controls::chip("screen-strip-link-call", tr!("Allow voice control"), theme)
+                        .on(crate::design::Tone::Floating).px(px(5.0))
+                        .tooltip(widgets::tip_of(tr!("Allow control and talk").to_string(), None, theme))
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| press_call(stamp, mic, true, cx)));
+                    bar.child(named(button, || "screen-strip-link-call".into()))
+                }))
             .when(expanded, |bar| bar.child(div().id("screen-strip-controls").flex_1().min_w_0().overflow_x_scroll().child(tools)))
             .child(mic).children(cancel)
             .when(available, |bar| bar.child(named(toggle, || "screen-strip-tools".into())))
@@ -1062,9 +1127,11 @@ fn flip(frame: Frame, ceiling: f64) -> Frame {
 
 fn dock(rect: share::Rect, area: Frame, ceiling: f64, height: f64) -> Frame {
     let width = STRIP_WIDTH.min(area.w);
+    let below = ceiling - rect.y - rect.h - EDGE - height;
+    let above = ceiling - rect.y + EDGE;
     let frame = Frame {
         x: rect.x + (rect.w - width) / 2.0,
-        y: ceiling - rect.y - rect.h - EDGE - BAR_HEIGHT,
+        y: if below < area.y && above + height <= area.y + area.h { above } else { below },
         w: width, h: height,
     };
     in_sight(&frame, &[area])
@@ -1312,7 +1379,18 @@ fn keep(displays_moved: bool, cx: &mut App) {
                 }
             }
             Some(plan) => {
-                let target = share::with(|ui| ui.live().and_then(window_place));
+                // Grant and move notifications update the station even when no
+                // picture or highlight has ever been requested for this share.
+                let target = share::with(|ui| {
+                    let live = ui.live()?;
+                    if let share::Scope::Window { id, .. } = live.scope
+                        && let Some(place) = station::the_app().and_then(|app| app.strip_place(ui.owner()?, id))
+                        && place.w > 0.0 && place.h > 0.0 && live.frame != Some(place)
+                    {
+                        ui.apply(share::Event::Moved(place));
+                    }
+                    ui.live().and_then(window_place)
+                });
                 let anchor = target.filter(|_| !held.dragged && (target != held.anchor || displays_moved));
                 held.anchor = target;
                 match &held.strip {

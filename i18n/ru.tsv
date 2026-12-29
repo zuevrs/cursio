@@ -12943,6 +12943,7 @@ Manage projects…	Управление проектами…
 Personal files	Личные файлы
 Switch folder…	Сменить папку…
 Could not verify the active build on {host}. Check Settings, Computers before reconnecting. Roll back if needed.	Не удалось проверить активную сборку на {host}. Перед повторным подключением проверьте компьютер в настройках. При необходимости откатите обновление.
+Allow voice control	Управлять голосом
 Allow control and talk	Разрешить управление и начать разговор
 Audio only	Только аудио
 Mute microphone	Выключить микрофон

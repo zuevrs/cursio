@@ -32,14 +32,9 @@ impl Drop for PinnedTurn {
     fn drop(&mut self) { LIST_TURN.with(|slot| slot.take()); }
 }
 
-/// Only a confirmed press can contribute to either count. A missing or
-/// ambiguous target ends this turn. A clarification is always a new order.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SpokenResult {
-    Pressed(u8),
-    NeedsTitle(u8),
-    Covered(u8),
-}
+mod goal;
+mod execute;
+pub use goal::SpokenResult;
 
 impl Controller {
     /// Called only by the host, before delivering the final user transcript.
@@ -82,13 +77,16 @@ impl Controller {
         mut call: impl FnMut(&Value) -> Value,
     ) -> Option<SpokenResult> {
         if LIST_TURN.with(|slot| slot.borrow().is_some()) { return None }
-        let turn = self.delegate_voice(thread, Some(mark), words, cancelled.clone())?;
+        // Do not give the title-list adapter any authority over a state goal.
+        let steps = goal::parse(words);
+        if steps.is_none() && goal::state_request(words) && super::delegation::orders(words).is_none() { return None }
+        let turn = self.delegate_voice(thread, Some(mark), if steps.is_some() { "" } else { words }, cancelled.clone())?;
         let (id, guided) = {
             let mut desk = self.desk.locked();
             let epoch = desk.epoch;
             let plan = desk.delegated.get_mut(thread)?;
             if !turn.owns(plan.identity()) { return None }
-            let guided = adviser.is_some() && plan.begin_advice(epoch);
+            let guided = (steps.is_some() || adviser.is_some()) && plan.begin_advice(epoch);
             if !plan.pending(epoch) {
                 if std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some() {
                     println!("Window order unavailable");
@@ -99,6 +97,10 @@ impl Controller {
         };
         LIST_TURN.with(|slot| slot.replace(Some(id.clone())));
         let _bound = PinnedTurn;
+        if let Some(steps) = steps {
+            if !guided { return None }
+            return execute::follow(self, thread, &id, &turn, &steps, &cancelled, &mut call);
+        }
         if guided {
             return self.suggest_steps(thread, &id, &turn, words, adviser.take()?, &mut call);
         }
@@ -281,6 +283,14 @@ impl SpokenStep<'_> {
             self.label = Some(expected);
             self.approval = Some(approval.to_owned());
             return Ok(());
+        }
+        if let Some((key, role, state)) = plan.goal_control() {
+            if request.selector.as_ref().and_then(|s| s.reference.as_deref()) != Some(key)
+                || facts["role"] != role || facts["secure"] != false || facts["enabled"] != true
+                || state.is_some() && ["checked", "selected", "value"].iter().any(|k| facts.get(*k).is_some())
+                    && super::readback::toggle(facts) != state {
+                return Err(outside());
+            }
         }
         drop(desk);
         let target = Target::of(facts);

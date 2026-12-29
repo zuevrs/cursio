@@ -88,7 +88,7 @@ fn options(tree: &Value) -> Option<Vec<(&str, Target)>> {
 
 // The adapter can hide additional controls, including secret-looking
 // labels and descendants of secure fields. It can only narrow the host list.
-fn scoped_tree(reply: &Value, frame: &str, window: &str, generation: &str) -> Option<Value> {
+pub(super) fn scoped_tree(reply: &Value, frame: &str, window: &str, generation: &str) -> Option<Value> {
     let [part] = reply.get("content")?.as_array()?.as_slice() else { return None };
     if part["type"] != "text" { return None }
     let body: Value = serde_json::from_str(part["text"].as_str()?).ok()?;
@@ -98,7 +98,7 @@ fn scoped_tree(reply: &Value, frame: &str, window: &str, generation: &str) -> Op
     Some(tree["root"].clone())
 }
 
-fn public_titles(root: &Value) -> Option<std::collections::HashMap<String, String>> {
+pub(super) fn public_titles(root: &Value) -> Option<std::collections::HashMap<String, String>> {
     let mut titles = std::collections::HashMap::new();
     let mut nodes = vec![(root, true)];
     while let Some((node, visible)) = nodes.pop() {
@@ -118,7 +118,7 @@ fn public_titles(root: &Value) -> Option<std::collections::HashMap<String, Strin
     Some(titles)
 }
 
-fn current<'a>(desk: &'a Desk, thread: &str, id: &Arc<AtomicBool>, index: usize) -> Option<&'a Lease> {
+pub(super) fn current<'a>(desk: &'a Desk, thread: &str, id: &Arc<AtomicBool>, index: usize) -> Option<&'a Lease> {
     let plan = desk.delegated.get(thread)?;
     if !Arc::ptr_eq(id, plan.identity()) || !plan.reviewing(desk.epoch, index) { return None }
     desk.lease.as_ref().filter(|l| l.thread == thread && l.authority == Authority::Do && l.scope == Scope::Window

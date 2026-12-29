@@ -29,6 +29,7 @@ pub struct Delegation {
     refused: bool,
     advising: bool,
     entry: Option<Entry>,
+    goal: Option<(String, String, Option<u8>)>,
     reviewed: Option<(String, std::thread::ThreadId)>,
     receipt: Arc<AtomicUsize>,
     covered: Arc<std::sync::OnceLock<usize>>,
@@ -81,7 +82,7 @@ impl Delegation {
         let turn = DelegatedTurn { closed: closed.clone(), receipt: receipt.clone(), covered: covered.clone(), russian };
         let remaining = orders(words).unwrap_or_default();
         let mentions = if remaining.is_empty() { Mentions::from_request(words) } else { None };
-        (Self { epoch, cancelled, closed, remaining, mentions, sent: 0, observed: 0, refused: false, advising: false, entry: None, reviewed: None, receipt, covered }, turn)
+        (Self { epoch, cancelled, closed, remaining, mentions, sent: 0, observed: 0, refused: false, advising: false, entry: None, goal: None, reviewed: None, receipt, covered }, turn)
     }
 
     fn live(&self, epoch: u64) -> bool {
@@ -100,6 +101,18 @@ impl Delegation {
 
     pub(super) fn reviewing(&self, epoch: u64, index: usize) -> bool {
         self.advising && self.remaining.is_empty() && self.ready_for(epoch, index)
+    }
+
+    // A built-in press still goes through the normal permission policy. It
+    // has no approval ticket and is usable only by this worker on this frame.
+    pub(super) fn bind_goal(&mut self, label: String, frame: String, key: String, role: String, state: Option<bool>) {
+        self.goal = Some((key, role, state.map(u8::from)));
+        self.reviewed = Some((frame, std::thread::current().id()));
+        self.remaining.push_back(label);
+    }
+
+    pub(super) fn goal_control(&self) -> Option<(&str, &str, Option<u8>)> {
+        self.goal.as_ref().map(|(key, role, state)| (key.as_str(), role.as_str(), *state))
     }
 
     pub(super) fn reviewed_action(&mut self, label: String, frame: String, approval: String, entry: Option<(String, String, super::Action)>) {
@@ -174,6 +187,7 @@ impl Delegation {
         self.observed += 1;
         if self.advising {
             self.reviewed = None;
+            self.goal = None;
             self.entry = None;
             return false;
         }
@@ -200,6 +214,8 @@ impl Delegation {
     pub fn refuse(&mut self) {
         // A refusal is never an exhausted list, even if a late result arrives.
         self.refused = true;
+        self.goal = None;
+        self.reviewed = None;
         self.entry = None;
         self.remaining.clear();
         self.mentions = None;
@@ -212,7 +228,7 @@ impl Delegation {
 
 // Parse the whole utterance before offering even its first step. A space in a
 // title is ambiguous with free speech unless the person delimited the title.
-fn orders(words: &str) -> Option<VecDeque<String>> {
+pub(super) fn orders(words: &str) -> Option<VecDeque<String>> {
     if words.len() > 512 || words.contains(char::is_control) { return None }
     let text = words.trim().to_lowercase();
     let text = text.strip_suffix(['.', '!']).unwrap_or(&text).trim_end();

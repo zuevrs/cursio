@@ -10,6 +10,22 @@ use crate::voice::turns::{Call, Delivery, SpeechId};
 use std::sync::mpsc;
 
 use playback::WindowTurn;
+use crate::screen::attended::SpokenResult;
+
+// Only fixed statuses can leave the device. Read control names with the
+// existing local speaker after the bridge grants this exact turn.
+fn window_result(result: Option<SpokenResult>, ru: bool) -> (Status, Option<String>) {
+    use SpokenResult::*;
+    let text = match result {
+        Some(Pressed(n) | Verified(n)) => return (Status::Window(Some(n)), None),
+        Some(NeedsTitle(n)) => return (Status::WindowTitle(n), None),
+        Some(Covered(n)) => return (Status::WindowCovered(n), None),
+        None => return (Status::Window(None), None),
+        Some(outcome) => outcome.local_reply(ru),
+    };
+    (Status::Window(None), text)
+}
+
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 struct Job {
@@ -54,6 +70,7 @@ impl Job {
 #[derive(Default)]
 struct Tasks {
     control: Option<WindowTurn>,
+    local_reply: Option<mpsc::Receiver<String>>,
     incoming: Option<mpsc::Receiver<Request>>,
     window: Option<mpsc::Receiver<Request>>,
     waiting: Option<(Request, bool)>,
@@ -72,6 +89,7 @@ impl Tasks {
     // mute and speech identity across handovers within the same call.
     fn interrupt(&mut self, seat: &Seat, cx: &mut Context<Shell>) {
         self.control = None;
+        self.local_reply = None;
         for inbox in [self.incoming.as_ref(), self.window.as_ref()].into_iter().flatten() {
             if let Ok(request) = inbox.try_recv() { request.cancelled.store(true, Ordering::Release); }
         }
@@ -92,7 +110,14 @@ impl Tasks {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
         }
         if let Some(turn) = self.control.as_mut() {
-            if turn.done(config, SpeechId::in_reading(Call(seat.number), self.count)) { self.control = None; }
+            let preparing = turn.reading.is_none();
+            if turn.done(config, SpeechId::in_reading(Call(seat.number), self.count)) {
+                self.control = None;
+                self.local_reply = None;
+            } else if preparing && let Some((reader, _)) = &mut turn.reading
+                && let Some(line) = self.local_reply.take().and_then(|inbox| inbox.try_recv().ok()) {
+                reader.line = Some(line);
+            }
             return;
         }
         if let Some(job) = self.running.as_mut() {
@@ -160,6 +185,8 @@ impl Tasks {
             let model = config.window_model.clone();
             let call_number = seat.number;
             let (receipt, result) = mpsc::sync_channel(1);
+            let (local, lines) = mpsc::sync_channel(1);
+            self.local_reply = Some(lines);
             self.count += 1;
             self.control = Some(WindowTurn {
                 cancelled: request.cancelled.clone(), grant: request.muted.clone(), result,
@@ -181,27 +208,24 @@ impl Tasks {
                     };
                     let planner: Option<&mut crate::screen::attended::Adviser<'_>> =
                         if port > 0 && !model.trim().is_empty() { Some(&mut advise) } else { None };
-                    station::window_handoff(&owner, &mark, &request.words, request.cancelled.clone(), planner)
+                    station::window_handoff_while(&owner, &mark, &request.words, request.cancelled.clone(), planner,
+                        || WindowCall::granted(&owner, call_number, grant))
                 } else { None };
                 if !WindowCall::granted(&owner, call_number, grant) {
                     request.cancelled.store(true, Ordering::Release);
                 }
                 if !request.cancelled.load(Ordering::Acquire) {
-                    use crate::screen::attended::SpokenResult;
-                    let reply = match result {
-                        Some(SpokenResult::Pressed(n)) => Status::Window(Some(n)),
-                        Some(SpokenResult::NeedsTitle(n)) => Status::WindowTitle(n),
-                        Some(SpokenResult::Covered(n)) => Status::WindowCovered(n),
-                        None => Status::Window(None),
-                    };
                     if crate::codex_bridge::subscription::assignment::tracing() {
-                        match result {
+                        match &result {
                             Some(SpokenResult::Covered(n)) => println!("Window occluded after {n}"),
                             Some(SpokenResult::NeedsTitle(n)) => println!("Window needs title after {n}"),
-                            Some(SpokenResult::Pressed(n)) => println!("Window verified {n}"),
+                            Some(SpokenResult::Pressed(n) | SpokenResult::Verified(n)) => println!("Window verified {n}"),
+                            Some(_) => println!("Window local result"),
                             None => println!("Window unconfirmed"),
                         }
                     }
+                    let (reply, line) = window_result(result, ru);
+                    if let Some(line) = line { let _ = local.try_send(line); }
                     let _ = receipt.try_send(reply);
                 }
             }).detach();
@@ -324,8 +348,8 @@ pub(super) struct Direct {
     thread_tasks: bool,
     local_intro: Option<Intro>,
     pub(super) scoped: bool,
-    /// Only a call started for an approved window can restore a window command route.
-    window_call: bool,
+    /// Consent follows this share generation through a mute, never a new picker choice.
+    window_call: Option<u64>,
     offer: Option<share::Command>,
     control: Option<WindowCall>,
     owner: Binding,
@@ -340,6 +364,7 @@ impl Direct {
     #[cfg(target_os = "macos")]
     pub(super) fn stop_synthesis(&mut self) {
         if let Some(turn) = &mut self.tasks.control && turn.reading.take().is_some() {
+            self.tasks.local_reply = None;
             turn.settled = turn.notify.try_send(Status::WindowFinished).is_ok();
             self.tasks.control = None;
         }
@@ -357,7 +382,7 @@ impl Direct {
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { preset: Default::default(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), thread: None, thread_tasks: false, local_intro: None, scoped: false, window_call: false, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { preset: Default::default(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), thread: None, thread_tasks: false, local_intro: None, scoped: false, window_call: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
     pub(super) fn restore_local(self, seat: &mut Seat) {
@@ -369,7 +394,7 @@ impl Direct {
     }
 
     pub(super) fn what(&self, call: u64) -> What {
-        What::Direct { scoped: self.scoped, call, mic: self.channel.as_ref().map(Preview::mic).unwrap_or_default(), stage: self.stage, window: self.stage == Stage::Offer && self.offer.is_some(), history: self.stage == Stage::Offer && self.context.is_some() }
+        What::Direct { scoped: self.scoped, call, mic: self.channel.as_ref().map(Preview::mic).unwrap_or_default(), stage: self.stage, window: self.offer.is_some(), history: self.stage == Stage::Offer && self.context.is_some() }
     }
 
     pub(super) fn voice_settings_available(&self) -> bool {
@@ -379,7 +404,8 @@ impl Direct {
     pub(super) fn busy(&self) -> bool { matches!(self.stage, Stage::Connecting | Stage::Listening) }
 
     pub(super) fn controlling(&self) -> bool {
-        self.stage == Stage::Listening || (self.busy() && self.control.is_some())
+        self.window_call.is_some() && (self.stage == Stage::Listening || self.busy() && self.control.is_some())
+            && self.channel.as_ref().is_none_or(|channel| !channel.mic().requested)
     }
 
     fn connect(&mut self) {
@@ -508,10 +534,14 @@ impl Shell {
             && let Some(channel) = &direct.channel
         {
             channel.mute(muted);
+            if let (Some(thread), Some(generation)) = (&direct.thread, direct.window_call) {
+                share::with(|ui| ui.call_listening(thread, call, generation, !muted));
+            }
             if muted {
                 direct.tasks.interrupt(seat, cx);
             }
             self.call_refresh(self.call_clock(), cx);
+            cx.refresh_windows();
         }
     }
 
@@ -550,8 +580,21 @@ impl Shell {
         let Some(thread) = self.direct_thread(window, cx) else { return };
         let now = self.call_clock();
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
-        if direct.stage != Stage::Offer { return }
         let Some(command) = direct.offer.take() else { return };
+        if direct.stage == Stage::Listening {
+            if direct.thread_tasks || direct.control.is_some() || direct.channel.is_none() { return }
+            let Some((generation, request)) = share::with(|ui| ui.accept_call_offer(&thread, seat.number, command)) else { return };
+            direct.window_call = Some(generation);
+            direct.control = Some(WindowCall {
+                thread, call: seat.number, generation, release_on_drop: true,
+                grant: None, mark: None, until: now + Duration::from_secs(4),
+            });
+            direct.scoped = true;
+            share::send(request);
+            self.call_refresh(now, cx);
+            return;
+        }
+        if direct.stage != Stage::Offer { return }
         let Some(generation) = share::with(|ui| {
             if !ui.bind_window_call(&thread, &command, seat.number) { return None }
             ui.call_window(&thread, seat.number)
@@ -559,7 +602,7 @@ impl Shell {
             self.window_lost(now, cx);
             return;
         };
-        direct.window_call = true;
+        direct.window_call = Some(generation);
         direct.thread = Some(thread.clone());
         direct.checking = None;
         direct.context = None;
@@ -602,6 +645,7 @@ impl Shell {
         seat.focus = Some(true);
         direct.thread = Some(thread);
         direct.thread_tasks = tasks;
+        direct.offer = None;
         if history {
             if direct.context.is_none() || !direct.ask(seat, now, cx) { direct.fail() }
         } else {
@@ -655,15 +699,27 @@ impl Shell {
         // A window can leave an established audio call. Retire only the
         // old command route, including pending work, before accepting another.
         if let Some(channel) = &direct.channel && let Some(control) = &mut direct.control
-            && (control.thread != thread || !control.current()) {
+            && (control.thread != thread || !control.current() || control.grant.is_none() && now >= control.until) {
             channel.detach_window();
             if let Some(grant) = control.grant { direct.recovery.retire(grant); }
             control.release_on_drop = false;
             direct.control = None;
             direct.tasks.clear(seat, cx);
         }
-        if direct.stage == Stage::Listening && direct.window_call && direct.control.is_none()
+        if direct.stage == Stage::Listening && direct.control.is_none() {
+            if direct.window_call != share::with(|ui| ui.call_window(&thread, seat.number)) {
+                direct.window_call = None;
+            }
+            let offered = share::with(|ui| ui.during_call_offer(&thread, seat.number));
+            if direct.offer != offered {
+                direct.offer = offered;
+                cx.refresh_windows();
+            }
+        }
+        if direct.stage == Stage::Listening && direct.control.is_none()
+            && let Some(generation) = direct.window_call
             && let Some(grant) = share::with(|ui| ui.voice_grant(&thread, seat.number))
+            && grant.0 == generation
             && direct.recovery.accepts(grant)
         {
             // Retire the Thread reader and its delegated authority before
@@ -677,7 +733,15 @@ impl Shell {
             });
         }
         if let Some(control) = &mut direct.control {
-            let grant = share::with(|ui| ui.voice_grant(&control.thread, control.call));
+            let grant = share::with(|ui| {
+                // A combined resume can return the keyboard without a Front
+                // event. Complete only the explicitly accepted handover.
+                if control.grant.is_none() && now < control.until &&
+                    direct.channel.as_ref().is_none_or(|channel| !channel.mic().requested && !channel.mic().applied) {
+                    ui.call_listening(&control.thread, control.call, control.generation, true);
+                }
+                ui.voice_grant(&control.thread, control.call)
+            });
             if direct.channel.is_none() && (!control.current() || now >= control.until) {
                 return self.window_lost(now, cx);
             }
@@ -773,6 +837,7 @@ impl Shell {
             }
         } else {
             direct.tasks.control = None;
+            direct.tasks.local_reply = None;
             if let Some(job) = &mut direct.tasks.running { job.screen_turn = None; }
         }
         // Dismissing a finished call later must not add the time spent reading it.

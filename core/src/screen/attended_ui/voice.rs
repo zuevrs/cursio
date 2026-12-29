@@ -138,11 +138,37 @@ impl Ui {
     /// the call picker. Only an explicit combined press can resume it.
     pub fn window_call_offer(&self, thread: &str) -> Option<Command> {
         if self.call.is_some() { return None }
+        self.call_offer(thread)
+    }
+
+    /// The picker recorded an existing conversation. Picking a window still
+    /// leaves the voice route closed until the person accepts this offer.
+    pub fn during_call_offer(&self, thread: &str, call: u64) -> Option<Command> {
+        self.call_window(thread, call)?;
+        self.call_offer(thread)
+    }
+
+    fn call_offer(&self, thread: &str) -> Option<Command> {
         self.work_and_front(thread).or_else(|| self.front_and_resume(thread)).or_else(|| {
             let live = self.live()?;
             (live.asking.is_none() && self.access_matches(thread, &live.scope, self.access_epoch, Reach::Work))
                 .then(|| Command::FrontForCall { owner: thread.to_owned(), scope: live.scope.clone(), epoch: self.access_epoch })
         })
+    }
+
+    /// A delayed click cannot switch a new window or another conversation.
+    pub fn accept_call_offer(&mut self, thread: &str, call: u64, command: Command) -> Option<(u64, Request)> {
+        let generation = self.call_window(thread, call)?;
+        if self.during_call_offer(thread, call)? != command { return None }
+        Some((generation, self.command(thread, command).ok()??))
+    }
+
+    /// A mute revokes the voice epoch synchronously, including between beats.
+    pub fn call_listening(&mut self, thread: &str, call: u64, generation: u64, on: bool) {
+        if self.call_window(thread, call) == Some(generation) && self.live().is_some_and(|live|
+            live.listening != on && (!on || live.handed && live.turned.is_none() && live.paused.is_none() && self.strip_up())) {
+            self.apply(Event::Listening(on));
+        }
     }
 
     /// One explicit action for the Thread's own unpaused window. The ordinary access action never switches apps.
@@ -320,4 +346,45 @@ pub fn command(thread: &str, command: Command) -> Result<(), Cannot> {
 /// What the Voice screen shows for `thread`, read from the one strip that the windows draw from.
 pub fn voice(thread: &str) -> Option<Voice> {
     with(|ui| ui.voice(thread))
+}
+
+#[cfg(test)]
+#[test]
+fn both_start_orders_need_the_original_call_and_an_explicit_handover() {
+    for call_first in [true, false] {
+        let mut ui = Ui::new();
+        let owner = "owner";
+        let call = 21;
+        let scope = Scope::Window { id: 8, app: "Paint".into(), title: "Sheet".into() };
+        ui.command(owner, Command::Select { agent: "Codex".into(), scope, listed: None, call: call_first.then_some(call) }).unwrap();
+        ui.intend(Intent::Share).unwrap();
+        ui.apply(Event::Granted { frame: None });
+        ui.strip_is(true);
+        ui.apply(Event::Reach(Reach::Work));
+        let generation = ui.control_stamp().0;
+        if call_first {
+            let cmd = ui.during_call_offer(owner, call).unwrap();
+            assert!(ui.accept_call_offer("else", call, cmd.clone()).is_none());
+            assert!(ui.accept_call_offer(owner, call + 1, cmd.clone()).is_none());
+            assert_eq!(ui.accept_call_offer(owner, call, cmd.clone()), Some((generation, Request::Front)));
+            assert!(ui.accept_call_offer(owner, call, cmd).is_none());
+        } else {
+            let cmd = ui.window_call_offer(owner).unwrap();
+            assert!(ui.bind_window_call(owner, &cmd, call));
+            assert_eq!(ui.command(owner, cmd).unwrap(), Some(Request::Front));
+        }
+        assert!(ui.voice_grant(owner, call).is_none());
+        ui.apply(Event::Handed(true));
+        ui.call_listening(owner, call, generation, true);
+        let first = ui.voice_grant(owner, call).unwrap();
+        ui.call_listening(owner, call + 1, generation, false);
+        assert_eq!(ui.voice_grant(owner, call), Some(first));
+        ui.call_listening(owner, call, generation, false);
+        assert!(ui.voice_grant(owner, call).is_none());
+        ui.call_listening(owner, call, generation, true);
+        assert_ne!(ui.voice_grant(owner, call).unwrap(), first);
+        ui.intend(Intent::Stop);
+        ui.call_listening(owner, call, generation, true);
+        assert!(ui.voice_grant(owner, call).is_none());
+    }
 }
