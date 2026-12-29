@@ -202,6 +202,8 @@ pub struct Foot {
     /// to it, drawn over the rows (the soft edges at the top and at the foot of the list, `soft_edge`, are `FADE_TOP` and `FADE` points of it). None where the pane is see-through (the glass, and every plain look: nothing of the Thread's own can be painted in the
     /// colour of such a pane), where the list is cut `rise` points over the foot, as it is cut under what sticks at the top (`stand`).
     pub ground: Option<Hsla>,
+    /// Glass uses the card's divider instead of painting a second translucent surface.
+    pub glass: Option<crate::theme::Theme>,
     /// How far over the foot the list is cut where there is no ground to fade into: set in each frame, `ZONE` once the way back is wholly up and nothing
     /// before it comes.
     pub rise: Rc<Cell<f32>>,
@@ -1464,7 +1466,18 @@ impl RenderOnce for MessageScroller {
         // as the foot's band does not either), the rows go from whole to gone over `FADE_TOP` points at the top and `FADE` at the foot, at an edge that has more of the list behind it, and
         // are not cut at a line. The foot eases in and out over the table's `NORMAL`, and at once where motion is off (a still picture, a scripted run, reduced motion). The top does not
         // ease: Cursor's Thread turns its top on and off in the moment that the list passes `AT_TOP` points from its first row, and sets no transition on it.
-        let soft = self.foot.as_ref().and_then(|foot| foot.ground);
+        let glass = self.foot.as_ref().and_then(|foot| foot.glass);
+        let soft = self.foot.as_ref().filter(|_| glass.is_none()).and_then(|foot| foot.ground);
+        let hairline = glass.and_then(|theme| {
+            let below_top = list_state.scroll_px_offset_for_scrollbar().y < px(0.);
+            let duration = if below_top && crate::widgets::moves() && !crate::widgets::step_mode() {
+                Duration::from_millis(120)
+            } else {
+                Duration::ZERO
+            };
+            let opacity = transition((root_id.clone(), "glass-divider"), if below_top { 1. } else { 0. }, Transition::new(duration), window, cx);
+            below_top.then(|| crate::design::divider(&theme, crate::design::Tone::Raised).absolute().top_0().left_0().opacity(opacity))
+        });
         let (soft_top, soft_foot) = if soft.is_some() {
             // The kit's transition runs on the wall clock, which a run that steps its motion by hand cannot step: there the band is whole or not at once.
             let time = if crate::widgets::moves() && !crate::widgets::step_mode() { crate::design::motion::NORMAL } else { Duration::ZERO };
@@ -1580,6 +1593,7 @@ impl RenderOnce for MessageScroller {
             .min_h_0()
             .overflow_hidden()
             .child(viewport)
+            .children(hairline)
             // The soft edges, over the rows and under the foot below (whose bare ground covers the soft foot whole while the way back is up). They are pictures: no
             // press, no drag and no wheel is taken by them (`soft_edge`).
             .when_some(soft.filter(|_| soft_top > 0.), |this, ground| this.child(soft_edge(ground, true, soft_top)))

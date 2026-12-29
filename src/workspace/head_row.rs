@@ -27,6 +27,34 @@ use crate::theme::Appearance;
 /// the row leaves (`bar::bar_draws`), as it does with the tabs along the top.
 pub(super) const HEAD_LEAST: f32 = 160.0;
 
+pub(super) const THREAD_BUTTON: f32 = 28.0;
+
+/// Give the live controls priority in a split. Expand them only after the
+/// title, the pane menu and each available action have a place.
+pub(super) fn thread_tools(width: f32, call: Option<bool>, share: Option<bool>) -> ([f32; 3], f32) {
+    let mut room = (width - HEAD_LEAST).max(0.0);
+    let initial = room;
+    let states = [call, share, Some(false)];
+    let mut sizes = [0.0; 3];
+    for live in [true, false] {
+        for (index, state) in states.iter().enumerate() {
+            let slot = THREAD_BUTTON + design::rhythm::BETWEEN_BUTTONS;
+            if *state == Some(live) && room >= slot {
+                sizes[index] = THREAD_BUTTON;
+                room -= slot;
+            }
+        }
+    }
+    for (index, width) in [(0, 84.0), (1, 100.0)] {
+        let extra = width - THREAD_BUTTON;
+        if states[index] == Some(true) && sizes[index] > 0.0 && room >= extra {
+            sizes[index] = width;
+            room -= extra;
+        }
+    }
+    (sizes, initial - room)
+}
+
 /// The same for the head of the Files and Changes card when the bar's buttons stand over it (`HeadRow::over`): what the head holds without the count and the chip of the
 /// pull request, which give way first (`card::head_fit_with`): its margins, the switch between the two views and the way to put the card away (`card::HEAD_BARE`), and the line round
 /// the card that the head stands inside. Under it the buttons would lie over the way to put the card away, which is never covered.
@@ -299,6 +327,18 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn in_a_split_a_live_share_keeps_a_way_back_before_an_idle_call() {
+        let one = HEAD_LEAST + THREAD_BUTTON + design::rhythm::BETWEEN_BUTTONS;
+        let ([call, share, _], used) = thread_tools(one, Some(false), Some(true));
+        assert!(share > 0.0 && call == 0.0 && used <= one - HEAD_LEAST);
+        for width in 0..800 {
+            let width = width as f32;
+            let (_, used) = thread_tools(width, Some(true), Some(true));
+            assert!(used <= (width - HEAD_LEAST).max(0.0));
+        }
+    }
 
     #[test]
     fn the_buttons_take_from_a_head_only_what_lies_over_them_and_never_more_than_it_can_spare() {

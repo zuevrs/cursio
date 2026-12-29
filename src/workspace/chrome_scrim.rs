@@ -23,7 +23,8 @@ pub(super) fn height(row: f32, foot: f32) -> f32 {
 /// What the scrim is at its top edge and at its foot: the ground's colour at `PEAK` and at nothing. The colour is the same at both ends, so that what lies between is not another hue.
 pub(super) fn ends(theme: &Theme) -> (Hsla, Hsla) {
     let ground = Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) };
-    (Hsla { a: PEAK, ..ground }, Hsla { a: 0.0, ..ground })
+    let peak = if theme.glass { 0.0 } else { PEAK };
+    (Hsla { a: peak, ..ground }, Hsla { a: 0.0, ..ground })
 }
 
 /// The scrim, as a child of the pill: `width` wide and `height` tall from the window's top edge. The pill stands `lift` points below its place while it comes and goes, so the scrim
@@ -31,7 +32,8 @@ pub(super) fn ends(theme: &Theme) -> (Hsla, Hsla) {
 pub(super) fn scrim(theme: &Theme, width: f32, height: f32, lift: f32) -> gpui_kit::AnyElement {
     let (top, foot) = ends(theme);
     probe::named(
-        div().absolute().top(px(-lift)).left_0().w(px(width)).h(px(height)).bg(linear_gradient(180.0, linear_color_stop(top, 0.0), linear_color_stop(foot, 1.0))),
+        div().absolute().top(px(-lift)).left_0().w(px(width)).h(px(height))
+            .when(top.a > 0.0, |layer| layer.bg(linear_gradient(180.0, linear_color_stop(top, 0.0), linear_color_stop(foot, 1.0)))),
         || "chrome-scrim".to_string(),
     )
     .into_any_element()

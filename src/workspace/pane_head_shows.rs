@@ -25,6 +25,23 @@ impl Workspace {
         !(asking.who || asking.state || asking.asleep || asking.words || helpers_ask)
     }
 
+    /// One target for the Thread header and its shortcut. Assistant threads
+    /// use their own details, other threads use the project side panel.
+    pub(super) fn toggle_thread_inspector(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.panes.get(&id).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) else { return };
+        self.focus_pane(id, window, cx);
+        if self.space_tie(id, cx).is_some() {
+            if chat.read(cx).space_is_up() {
+                self.space_leave(id, cx);
+            } else {
+                self.space_show(id, cx);
+            }
+        } else {
+            self.toggle_files(window, cx);
+        }
+        cx.notify();
+    }
+
     /// `Reveal pane head`: the head of the pane that has the keyboard is drawn whole until the command is run again. Heads of panes that are gone are let go of with it.
     pub(super) fn reveal_pane_head(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.tabs.get(self.active).map(|tab| self.float.lead(tab)) else { return };

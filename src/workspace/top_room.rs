@@ -101,6 +101,10 @@ impl Workspace {
     /// What this frame says of the head of the pane `id`: only a card of the layout that begins at the window's top (the first row of cards) gives its room back, and only while the row is concealed
     /// and the head is not one that is drawn all the time. A float, a card that is on its way somewhere and every pane below the first row keep what they had.
     pub(super) fn top_room_of(&self, id: PaneId) -> TopRoom {
+        // Keep the card under the Thread header. A released header would need a second fill and a fade over glass.
+        if self.theme.glass && self.panes.get(&id).is_some_and(|pane| pane.shows_chat()) {
+            return TopRoom::KEPT;
+        }
         let at_top = self.layout.panes.iter().any(|(pane, rect)| *pane == id && rect.y <= design::GLASS_GUTTER + 0.5);
         let released = at_top && head_room(1.0, self.top_row_concealed(), self.bar_at_foot(), self.config.pane_head == PaneHeadShows::Always) == 0.0;
         if released { TopRoom { released, reveal: self.top_row_reveal() } } else { TopRoom::KEPT }

@@ -909,7 +909,7 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         };
         let find_w = if fit.find == ChipFit::Hidden { 0.0 } else { FIND_BUTTON };
         let sound_w = if fit.sound == ChipFit::Hidden { 0.0 } else { SOUND_BUTTON };
-        let asleep_w = if fit.asleep == ChipFit::Hidden { 0.0 } else { ASLEEP_WORD };
+        let asleep_w = if fit.asleep == ChipFit::Hidden { 0.0 } else { ASLEEP_TARGET };
         let parent_w = if fit.parent == ChipFit::Hidden { 0.0 } else { PARENT_BASE + chips.parent_chars.min(PARENT_LETTERS) as f32 * LETTER };
         let to_tab_w = if fit.to_tab == ChipFit::Hidden { 0.0 } else { TO_TAB_WIDTH };
         let place_w = if fit.place == ChipFit::Hidden { 0.0 } else { PLACE_BASE + chips.place_chars.unwrap_or(0).min(PLACE_LETTERS) as f32 * LETTER };
@@ -995,11 +995,8 @@ pub(super) const NAME_LETTER: f32 = 7.4;
 pub(super) const NAME_LETTERS_LEAST: usize = 3;
 /// The word that says how many processes run in the pane (`12 processes`: a pill of 20, 8 of room each side of the words; it was 72 for `12 running`).
 const RUNNING_WORD: f32 = 84.0;
-/// The chip of a Thread whose agent was let go of (`Asleep`: a pill of 20, 8 of room each side of the word, and the crescent that leads the word with the gap after it).
-const ASLEEP_WORD: f32 = 62.0 + controls::ICON_SMALL + controls::XS;
-/// What the chip says when it is rested on: what happened, and what wakes it (the pane's menu has the same line, `Wake this Thread`). Where the window knows what put the Thread to sleep, the
-/// second line says it with what wakes it (`asleep::Cause::words`), and this one is what it says where the window does not (a Thread that went to sleep before this window began).
-const ASLEEP_TIP: &str = tr_const!("Its agent was let go to save memory.");
+/// Keep the wake target larger than the visible status dot.
+const ASLEEP_TARGET: f32 = 20.0;
 const ASLEEP_TIP_MORE: &str = tr_const!("Your next message wakes it.");
 /// What a chip that a plugin put next to the title takes besides its letters: the padding of the pill (7 each side), a picture or an icon (14) and the gap after it (4).
 const PLACE_BASE: f32 = 32.0;
@@ -1500,44 +1497,22 @@ impl Workspace {
         ))
     }
 
-    /// The chip of a Thread whose agent was let go of while the Thread was quiet (`asleep.rs`): the word `Asleep`, quietly, in the colour of
-    /// the pane's other quiet words (a state is said in words, and this is no dot). A press brings the agent back, as the line `Wake this
-    /// Thread` of the pane's menu does, with no message (a message does it by itself). It is `pane-asleep-N`. `head` is the head's band and
-    /// whether the chip is drawn while the pointer is not on it (`AtRest`).
+    /// The status dot still wakes the Thread without sending a message.
     fn asleep_chip(&self, id: PaneId, head: (&SharedString, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let quiet = design::quiet(&theme);
         let menu_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
-        seen(with_head(
-            probe::named(
-                div()
-                    .id(("pane-asleep", id))
-                    .flex_none()
-                    .h(px(20.0))
-                    .px(px(8.0))
-                    .flex()
-                    .items_center()
-                    .shaped(crate::design::Form::Round)
-                    .cursor_pointer()
-                    .bg(quiet.fill)
-                    .lit_shaped(&theme, Lit::Button)
-                    .text_size(px(11.0))
-                    .font_weight(crate::theme::medium())
-                    .text_color(theme.text_dim)
-                    .when(!menu_open, |chip| chip.tooltip(widgets::tip(tr!(ASLEEP_TIP), Some(self.slept_for(id).map_or_else(|| tr!(ASLEEP_TIP_MORE), super::asleep::Cause::words)), None, theme)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.wake_thread(id, cx);
-                    }))
-                    // The crescent that every list of tabs has for a sleeping tab leads the word, so that the head says it in the one mark too (`tab_rest.rs`).
-                    .gap(px(controls::XS))
-                    .child(glyph(assets::MOON, controls::ICON_SMALL, theme.text_dim))
-                    .child(tr!("Asleep")),
-                move || format!("pane-asleep-{id}"),
-            ),
-            head.0,
-            head.1,
-        ))
+        let reason = self.slept_for(id).map_or_else(|| tr!(ASLEEP_TIP_MORE), super::asleep::Cause::words);
+        let dot = div().id(("pane-asleep", id)).flex_none().size(px(ASLEEP_TARGET))
+            .flex().items_center().justify_center().shaped(crate::design::Form::Round)
+            .role(gpui_kit::Role::Button).aria_label(tr!("Wake this Thread"))
+            .cursor_pointer().lit_shaped(&theme, Lit::Button)
+            .when(!menu_open, |dot| dot.tooltip(widgets::tip(tr!("Asleep"), Some(reason), None, theme)))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.wake_thread(id, cx);
+            }))
+            .child(widgets::dot(theme.text_faint, 6.0));
+        seen(with_head(probe::named(dot, move || format!("pane-asleep-{id}")), head.0, head.1))
     }
 
     /// Handles a mouse-down on a split divider between panes: a double-click (`click_count >= 2`)
@@ -1709,7 +1684,10 @@ impl Workspace {
         // The card of its programs or of its services hangs from the head too. With a menu or a card open the pointer is on that and not on the head,
         // which stays as it is meanwhile (`AtRest`), and its buttons wait for no group. The same holds while the pointer is on the room beside the head that the bar's buttons lie
         // over (`head_pointed_at`): that is the head to the eye, and the bar's buttons are drawn then.
-        let held_open = self.head_held_open(id) || self.head_pointed_at(id);
+        let thread = pane.chat.as_ref().filter(|_| shows_chat);
+        let (call, share) = thread.map(|view| view.update(cx, |chat, cx| chat.header_media(cx))).unwrap_or_default();
+        let live_media = call == Some(true) || share == Some(true);
+        let held_open = self.head_held_open(id) || self.head_pointed_at(id) || live_media;
         // The head of a card at the window's top that lies in the row of the window's own buttons comes and goes with that row, as one thing (his A1374: the buttons came for a pointer in the band and
         // the head's name and tools for a pointer on the head, so one was up while the other waited, and the menu of the head lost the buttons): while the row is in, wholly or on its way, the head is drawn
         // whole and its buttons wait for no group, as they do for a head that a menu holds (`top_room.rs` says how far in it is; the pointer's place is the row's, `reveal.rs`).
@@ -1788,9 +1766,13 @@ impl Workspace {
         let asking = AtRest::of(asks);
         let asking = AtRest { who: asking.who || helpers_ask || replaying, words: asking.words || replaying, ..asking };
         // What is drawn is all of it while the row is in; what the pane ASKS stays what it asks (`head_asks`: a head that asks is not faded with the row, and is no box that waits for the pointer).
-        let at_rest = if row_is_in { AtRest::of(Asks { open: true, ..asks }) } else { asking };
+        let at_rest = if row_is_in {
+            AtRest::of(Asks { open: true, ..asks })
+        } else {
+            AtRest { who: asking.who || thread.is_some(), ..asking }
+        };
         // With `pane_head` hidden, a head that asks the person nothing is not drawn at all, not even under the pointer, and keeps its room (`pane_head_shows.rs`).
-        let head_hidden = self.head_is_hidden(id, asks, helpers_ask);
+        let head_hidden = !live_media && self.head_is_hidden(id, asks, helpers_ask);
         // A card at the window's top gives its head's room back while the top row is concealed (`top_room.rs`): the head then lies over the card's first rows, drawn as far as the row is in and
         // wherever its pane asks the person for something, and it is no box for a press while it is not drawn, so the first line of the text is the text's.
         let head_asks = asking.who || asking.state || asking.asleep || asking.words || helpers_ask;
@@ -1825,8 +1807,14 @@ impl Workspace {
         let place = self.place_chip();
         // The speaker of the scene that the Thread wears, where the scene has a sound.
         let speaker = self.head_speaker(id, cx);
+        let width = (rect.w - corner_taken - door_taken - row_taken).max(0.0);
+        let ([call_width, share_width, inspector_width], media_width) = if thread.is_some() && !head_hidden {
+            head_row::thread_tools(width, call, share)
+        } else {
+            ([0.0; 3], 0.0)
+        };
         let fit = header_fit_with(
-            (rect.w - corner_taken - door_taken - row_taken).max(0.0),
+            width - media_width,
             HeaderChips {
                 heading_chars: heading.chars().count(),
                 zoomed: zoom == Some(true),
@@ -2012,6 +2000,20 @@ impl Workspace {
         let files_door = files_door.then(|| self.files_door(id, buttons.clone(), menu_open, cx));
         // A list at the right edge that is out of the layout has its door at the right end of the head at the window's right end, after the head's own buttons (`list_door_in_the_head`).
         let list_door = self.list_door_in_the_head(id, buttons.clone(), menu_open, cx);
+        let call_button = thread.filter(|_| call_width > 0.0).map(|view| ChatView::header_button(view, true, call_width, head_row::THREAD_BUTTON));
+        let share_button = thread.filter(|_| share_width > 0.0).map(|view| ChatView::header_button(view, false, share_width, head_row::THREAD_BUTTON));
+        let inspector = thread.filter(|_| inspector_width > 0.0).map(|view| {
+            let open = if self.space_tie(id, cx).is_some() { view.read(cx).space_is_up() } else { self.files.open };
+            let key = crate::keymap::live::chord_or("⌘I", "ctrl-i");
+            let button = controls::icon_button(("pane-inspector", id), assets::PANEL_RIGHT, theme)
+                .chrome().boxed(inspector_width).selected(open)
+                .when(!menu_open, |button| button.tip(tr!("Inspector"), Some(key)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.toggle_thread_inspector(id, window, cx);
+                }));
+            probe::named(button, move || format!("pane-inspector-{id}"))
+        });
         let controls = div()
             .flex_none()
             .flex()
@@ -2108,11 +2110,14 @@ impl Workspace {
                 ))
             })
             .children(switch_button)
+            .children(call_button)
+            .children(share_button)
+            .children(inspector)
             .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .chrome()
                     // The `...` of a pane that has a problem in the list of the notices stays where it is without the pointer, and wears a quiet dot (`notices_list.rs`).
-                    .when(unseen_notices == 0, |btn| btn.shown_with(buttons.clone()))
+                    .when(unseen_notices == 0 && thread.is_none(), |btn| btn.shown_with(buttons.clone()))
                     .when(unseen_notices > 0, |btn| {
                         btn.child(probe::named(
                             div().absolute().top(px(4.0)).right(px(4.0)).child(widgets::dot(theme.waiting, 6.0)),
@@ -2760,6 +2765,17 @@ impl Workspace {
                         |glow, delta| glow.opacity(delta.clamp(0.0, 1.0)),
                     ))
                 }
+            })
+            .when_some(thread.cloned(), |card, chat| {
+                card.capture_key_down(cx.listener(move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    let keys = &event.keystroke;
+                    if keys.key == "i" && crate::keymap::windows::secondary_alone(&keys.modifiers)
+                        && chat.read(cx).inspector_key_available(window, cx)
+                    {
+                        cx.stop_propagation();
+                        if !event.is_held { this.toggle_thread_inspector(id, window, cx); }
+                    }
+                }))
             })
             .children(room)
             .children(body)

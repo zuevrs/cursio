@@ -234,8 +234,7 @@ pub(super) fn attach_fills(theme: &Theme) -> design::Fills {
     design::quiet_on_picked(theme)
 }
 
-/// The `+` of the field's bar before it opens its list (his A810, as Cursor's): the bar's round button with the same picture at the same size, a box of `slots::HEIGHT`. The mic beside it
-/// stays bare. It is the library's button, which is what a list hangs from (`plus_button`), and it is a stop of the Tab key. It is the click box and the picture and has no fill of its
+/// The `+` of the field's bar before it opens its list (his A810, as Cursor's): the bar's round button with the same picture at the same size, a box of `slots::HEIGHT`. It is the library's button, which is what a list hangs from (`plus_button`), and it is a stop of the Tab key. It is the click box and the picture and has no fill of its
 /// own: the disc that is seen is behind it (`attach_circle`), the whole box, 24 points and 0.60 of the one row (`field::PLUS_CIRCLE`; his A964e asked for 0.61, which does not fit).
 pub(super) fn plus_base(stop: &gpui_kit::FocusHandle) -> Button {
     Button::new("chat-attach-button")
@@ -322,6 +321,231 @@ pub(super) fn attach_circle(theme: Theme, group: &'static str, keyed: bool) -> i
             .group_hover(group, move |style| style.bg(fills.hover)),
         || "chat-attach-circle".to_string(),
     )
+}
+
+/// Render under the header's own element path. Resolving the recipient can read
+/// the Workspace, so it must wait until the window has finished building the pane.
+#[derive(IntoElement)]
+struct HeaderMedia {
+    view: Entity<ChatView>,
+    call: bool,
+    width: f32,
+    side: f32,
+}
+
+impl gpui_kit::RenderOnce for HeaderMedia {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // A transcript can redraw without its Workspace. Invalidate the header
+        // once per displayed second or call transition, never on every sound level.
+        if self.call {
+            let key = ("thread-call-clock", self.view.entity_id().as_u64());
+            window.use_keyed_state(key, cx, |_, cx: &mut Context<Subscription>| {
+                let mut shown = self.view.read(cx).header_clock();
+                cx.observe(&self.view, move |_, view, cx| {
+                    let current = view.read(cx).header_clock();
+                    if current != shown {
+                        shown = current;
+                        cx.notify();
+                    }
+                })
+            });
+        }
+        self.view.update(cx, |chat, cx| chat.media_button(self.call, self.width, self.side, window, cx))
+    }
+}
+
+impl ChatView {
+    fn header_clock(&self) -> Option<(Option<u64>, u64, bool)> {
+        self.call.as_ref().map(|model| (self.screen_call(), model.elapsed.unwrap_or_default().as_secs(), model.is_paused()))
+    }
+
+    /// Each available control reports whether it has a live session to identify.
+    pub(crate) fn header_media(&self, cx: &Context<Self>) -> (Option<bool>, Option<bool>) {
+        let call = self.in_conversation();
+        let calls = call || (crate::voice::call::is_supported()
+            && self.terminal.read(cx).chat().is_some_and(|log| !log.agentless && !log.over));
+        let sharing = self.has_live_share(cx);
+        let windows = sharing || (self.local && crate::screen::attended_ui::connected() && self.attended_agent(cx).is_some());
+        (calls.then_some(call), windows.then_some(sharing))
+    }
+
+    pub(crate) fn header_button(view: &Entity<Self>, call: bool, width: f32, side: f32) -> AnyElement {
+        HeaderMedia { view: view.clone(), call, width, side }.into_any_element()
+    }
+
+    pub(crate) fn inspector_key_available(&self, window: &Window, cx: &App) -> bool {
+        !self.a_sheet_covers_the_cards() && self.edit_session.is_none() && !self.find.is_open()
+            && (!self.focus.is_focused(window) || self.composer.read(cx).selected_range().is_empty())
+    }
+
+    fn media_button(&self, call: bool, width: f32, side: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use crate::screen::attended_ui as share;
+        let theme = self.theme;
+        let (id, icon, shortcut) = if call {
+            ("chat-voice-call", assets::AUDIO_LINES, crate::keymap::live::chord_or("⌥⌘J", "ctrl-alt-j"))
+        } else {
+            ("chat-screen", assets::DESKTOP, crate::keymap::live::chord_or("⌥⌘Y", "ctrl-alt-y"))
+        };
+        let active = if call { self.in_conversation() } else { self.has_live_share(cx) };
+        let pending = !call && !active && share::with(|ui| ui.is_of(&self.share_owner(cx))
+            && matches!(ui.step(), share::Step::Preview(_) | share::Step::Starting(_)));
+        let tip = match (call, active) {
+            (true, false) => tr!("Call"),
+            (true, true) => tr!("Return to call"),
+            (false, false) if pending => tr!("Cancel"),
+            (false, false) => tr!("Share window"),
+            (false, true) => tr!("Sharing options"),
+        };
+        let mut face = div().id(id).relative().flex_none().flex().items_center().justify_center()
+            .w(px(width)).h(px(side)).gap(px(S1)).cursor_pointer()
+            .role(gpui_kit::Role::Button).aria_label(tip)
+            .shaped(if active { Form::Round } else { Form::Control })
+            .when(active, |pill| pill.bg(theme.pill_hover))
+            .hover(move |style| style.bg(design::hover(&theme, Tone::Raised)))
+            .active(move |style| style.bg(design::pressed(&theme, Tone::Raised)))
+            .tooltip(widgets::tip(tip, None, Some(shortcut.to_owned()), theme));
+        if active && width > side {
+            face = face.px(px(S2)).text_size(px(THREAD_META)).text_color(theme.text);
+            if call {
+                let (_, elapsed, paused) = self.header_clock().unwrap_or_default();
+                face = face.child(widgets::dot(if paused { theme.waiting } else { theme.done }, 6.0))
+                    .child(format!("{:02}:{:02}", elapsed / 60, elapsed % 60))
+                    .child(glyph(icon, crate::controls::ICON_SMALL, theme.text_dim));
+            } else {
+                let owner = self.share_owner(cx);
+                let label = share::with(|ui| ui.live().filter(|_| ui.is_of(&owner)).map(|live| match &live.scope {
+                    share::Scope::Window { app, title, .. } => screen_choose::target::label(if app.is_empty() { title } else { app }),
+                    share::Scope::Display { name, .. } => screen_choose::target::label(name),
+                })).filter(|s| !s.is_empty()).unwrap_or_else(|| tr!("Window").to_string());
+                face = face.child(glyph(icon, crate::controls::ICON_SMALL, theme.text_dim))
+                    .child(div().min_w_0().truncate().child(label));
+            }
+        } else {
+            face = face.child(glyph(icon, crate::controls::ICON, if active { theme.done } else { theme.text_dim }));
+        }
+        let button = crate::controls::key_stop(face, &self.stop_handle(id, cx), id, &theme);
+        if call {
+            let guard = self.voice_guard(id, window, cx);
+            let session = self.screen_call();
+            let button = button.child(guard.measure).on_mouse_down(MouseButton::Left, guard.down)
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    let allowed = match event {
+                        ClickEvent::Mouse(_) => (guard.accept)(this, event, window, cx),
+                        _ => this.stop_handle(id, cx).is_focused(window),
+                    };
+                    if allowed && this.screen_call() == session {
+                        this.header_call(window, cx);
+                    }
+                }));
+            let button = named(named(button, move || id.to_string()), || "chat-more-wave".to_string());
+            let control = self.mic_with_menu(button, theme, cx);
+            div().flex_none().on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation()).child(control).into_any_element()
+        } else {
+            let session = self.share_generation(cx);
+            let generation = share::with(|ui| ui.control_stamp().0);
+            let button = button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if this.share_generation(cx) == session && share::with(|ui| ui.control_stamp().0 == generation) {
+                    this.header_share(event.position(), window, cx);
+                }
+            }));
+            named(named(button, move || id.to_string()), || "chat-more-screen".to_string()).into_any_element()
+        }
+    }
+
+    fn header_call(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.call_is_on() {
+            self.converse_as_chosen(cx);
+            return;
+        }
+        // Return to the stage without changing microphone, pause or permission state.
+        if self.find.is_open() { self.close_find(window, cx); }
+        self.call_transcript = false;
+        if let Some(call) = self.live_call() && self.call_shown.contains(&call) {
+            self.call_shown.retain(|shown| *shown != call);
+            self.words_follow_call(cx);
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn header_share(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::screen::attended_ui as share;
+        use super::screen_share::Stand;
+        if !self.local || !share::connected() { return }
+        let Some(agent) = self.share_agent(cx) else { return };
+        let picker = self.screen_picker(agent, cx);
+        let owner = self.share_owner(cx);
+        let (stand, stamp, call, live) = share::with(|ui| (
+            screen_share::stand(ui, &owner), ui.control_stamp(), ui.call_of(&owner),
+            ui.live().filter(|_| ui.is_of(&owner)).map(|live| (live.scope.clone(), live.reach, live.paused.is_some())),
+        ));
+        if stand == Stand::Mine && live.is_none() {
+            let preview = share::with(|ui| matches!(ui.step(), share::Step::Preview(_)));
+            self.press_share(if preview { share::Intent::Cancel } else { share::Intent::Stop }, window, cx);
+            return;
+        }
+        let can_control = self.can_hand_over_share(call);
+        self.open_popup_with("chat-screen-list", at, Anchor::TopRight, move |menu, view, theme, window, cx| {
+            let Some((scope, reach, paused)) = live else {
+                return screen_choose::list(view, picker, theme, stand)(menu, window, cx);
+            };
+            let item = |words: &'static str, command: share::Command, selected: bool| {
+                let view = view.clone();
+                let picker = picker.clone();
+                let scope = scope.clone();
+                let owner = owner.clone();
+                crate::controls::menu_item(move |_, _| {
+                    let icon = if selected { assets::CHECK } else { assets::BLANK };
+                    crate::controls::menu_line(words.to_owned(), crate::controls::MenuLook { icon: Some(icon), ..Default::default() }, true, theme)
+                }).on_click(move |_, window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.close_small_menu(window, cx);
+                        let valid = share::with(|ui| {
+                            let now = ui.control_stamp();
+                            ui.is_of(&owner) && ui.call_of(&owner) == call && now.0 == stamp.0
+                                && ui.live().is_some_and(|live| live.scope == scope)
+                                && (now == stamp || matches!(command, share::Command::Stop | share::Command::Access(share::Reach::Look)))
+                        });
+                        if valid && picker.current(this.share_agent(cx).as_deref(), this.share_generation(cx), this.screen_call(), stamp.0) {
+                            this.voice_command(command.clone(), window, cx);
+                        }
+                    }).ok();
+                })
+            };
+            let menu = menu.item(item(tr!("View only"), share::Command::Access(share::Reach::Look), reach == share::Reach::Look))
+                .item(item(tr!("Control allowed"), share::Command::Access(share::Reach::Work), reach == share::Reach::Work)
+                    .disabled(!can_control || paused || scope.is_display()))
+                .separator()
+                .item(item(tr!("Stop showing"), share::Command::Stop, false));
+            menu.submenu(tr!("Choose another window"), window, cx, move |menu, window, cx| {
+                screen_choose::rows(menu, &view, picker.clone(), theme, window, cx)
+            })
+        }, window, cx);
+    }
+}
+
+/// A short click toggles dictation. Holding the mouse records only until release,
+/// including a release outside the circle or after a redraw.
+#[derive(Clone, Default)]
+struct MicHold {
+    pending: std::rc::Rc<std::cell::Cell<Option<Instant>>>,
+    consumed: std::rc::Rc<std::cell::Cell<bool>>,
+    released: std::rc::Rc<std::cell::Cell<Option<Instant>>>,
+}
+
+/// Touch has a native long press. Open the same menu as the keyboard and right button.
+fn mic_long_press(handle: FocusHandle) -> AnyElement {
+    gpui_kit::canvas(|_, _, _| {}, move |bounds, _, window, _| {
+        window.on_mouse_event(move |event: &gpui_kit::LongPressEvent, phase, window, cx| {
+            if phase == gpui_kit::DispatchPhase::Bubble && event.phase == gpui_kit::TouchPhase::Started
+                && bounds.contains(&event.start_position) && bounds.contains(&event.position)
+            {
+                window.prevent_default();
+                cx.stop_propagation();
+                handle.dispatch_action(&crate::actions::ContextMenu, window, cx);
+            }
+        });
+    }).absolute().inset_0().into_any_element()
 }
 
 impl ChatView {
@@ -427,6 +651,67 @@ impl ChatView {
     /// last layers of `draw`; a sheet that is added there is added here too, or the cards of the foot stand over it. (`a_sheet_is_up` of the empty room knows the first two only.)
     fn a_sheet_covers_the_cards(&self) -> bool {
         self.omp_sheet.is_some() || self.picker_sheet.is_some() || self.table_big.is_some() || self.report.is_some() || self.subs.open.is_some() || self.link_ask.is_some()
+    }
+
+    /// The meter and Stop already occupy the empty field. Keep the transcript,
+    /// Cancel and Send available without repeating the chart above the composer.
+    fn inline_dictation_caption(&self) -> Option<AnyElement> {
+        use super::foot_card::{FootCard, Sign, Way};
+        use crate::summon::{Command, send};
+        let bar = self.dictation.as_ref()?;
+        let filtered = crate::dictation::FILLER_LANGUAGE.with_borrow(|language| language.as_deref()
+            .map(|language| crate::dictation::cleanup::strip_fillers(&bar.words, language)));
+        let words = filtered.as_deref().unwrap_or(&bar.words);
+        let heard = if words.is_empty() { tr!("Listening…").to_string() } else { dictation_bar::latest(words, self.foot_width()) };
+        let card = FootCard::new(self.theme, "chat-dictation", Sign::Mic, heard).one_line().title_also_named("chat-dictation-words")
+            .ways([
+                Way::icon("chat-dictation-cancel", assets::CLOSE, tr!("Cancel recording"), |_, _, _| send(Command::DictateCancel)),
+                Way::icon("chat-dictation-send", assets::SEND, tr!("Send voice input"), |_, _, _| send(Command::DictateSend)),
+            ]);
+        Some(card.width(self.foot_width()).element())
+    }
+
+    fn recording(&self) -> bool {
+        self.dictation.as_ref().is_some_and(|bar| bar.stage == crate::dictation::Stage::Listening)
+            || self.attach.audio.as_ref().is_some_and(|audio| matches!(audio.state, super::call_field::AudioState::Capturing { stopping: false, .. }))
+    }
+
+    fn end_recording(&mut self, cx: &mut Context<Self>) {
+        if self.recording() && !self.stop_audio(false, cx) {
+            crate::summon::send(crate::summon::Command::Dictate);
+        }
+    }
+
+    fn hold_mic(&self, held: MicHold, window: &mut Window, cx: &mut Context<Self>) {
+        let began = Instant::now();
+        held.released.set(None);
+        held.pending.set(Some(began));
+        let owner = self.who_now(cx);
+        let focus = window.focused(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(220)).await;
+            this.update_in(cx, |this, window, cx| {
+                if held.pending.get() == Some(began) && window.is_window_active() && focus == window.focused(cx)
+                    && this.focus.contains_focused(window, cx) && this.who_now(cx) == owner
+                    && this.empty && this.files.is_empty() && this.dictation.is_none() && this.attach.audio.is_none()
+                    && !this.call_is_on() && !this.can_stop(cx)
+                {
+                    held.consumed.set(true);
+                    this.composer_mic(window, cx);
+                }
+            }).ok();
+        }).detach();
+    }
+
+    fn release_mic(&mut self, held: &MicHold, cx: &mut Context<Self>) {
+        if held.pending.take().is_some() && held.consumed.get() {
+            if self.recording() {
+                self.end_recording(cx);
+            } else if self.dictation.is_none() && self.attach.audio.is_none() {
+                // A release can beat the shell's first listening frame.
+                held.released.set(Some(Instant::now()));
+            }
+        }
     }
 
     pub(super) fn composer_mic_label(&self, cx: &App) -> &'static str {
@@ -861,7 +1146,7 @@ impl ChatView {
             // While the way back to the latest is up, the foot of the list lets go of the rows over clear ground that the way back stands on: a soft band of the
             // pane's colour where the pane is solid, and the list cut above that ground where it is see-through, for nothing of the Thread's own can be painted in
             // the colour of such a pane. The list is cut once, as a whole, at the same place as under the stand at the top (`cursor::trimmed`), and no row is cut for itself.
-            let see_through = theme.pane_is_see_through();
+            let see_through = theme.glass || theme.pane_is_see_through();
             let rise: std::rc::Rc<std::cell::Cell<f32>> = Default::default();
             MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
                 // The last row takes the height that a bar took from the foot of the list in this very frame from its room, so that no row moves (see `rest`).
@@ -877,7 +1162,7 @@ impl ChatView {
             // A reader whom a small turn of the wheel left a few points short of the end is taken back to it once his hand is still (`takes_the_end_back`).
             .with_idle_relatch()
             .with_hold(holds)
-            .with_foot(super::scroller::Foot { ground: (!see_through).then(|| pane(theme)), rise, stand })
+            .with_foot(super::scroller::Foot { ground: (!see_through).then(|| pane(theme)), glass: theme.glass.then_some(theme), rise, stand })
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin)).pr(px(margin)))
@@ -947,12 +1232,13 @@ impl ChatView {
         // The question to sign in is no turn of the agent's to stop: nothing runs while it waits, and a stop square there asked what it would stop
         // (build240, his A712); the arrow is the muted one, as in a Thread that has nothing written.
         let busy = self.can_stop(cx);
-        let as_stop = busy && !sending;
+        let recording = self.recording();
+        let as_stop = busy && !sending && !recording;
         // A stop that this window asked for is over with the turn it stopped.
         if !busy || !self.stop_stands(cx) {
             self.stop_asked = false;
         }
-        // The pictures of the `+` and of the voice are quieter while the agent works (`field::working`: Cursor's follow-up input draws them at 0.70 and 0.74 of the ink).
+        // The attachment button is quieter while the agent works.
         let signs = field::working::signs(theme, working);
         let clip = (self.local && usable).then(|| {
             // The box that is clicked is `slots::HEIGHT` as it was, and it is the library's button that opens the list of the `+` (`plus_button`); the disc that is seen in it is
@@ -965,47 +1251,21 @@ impl ChatView {
             named(div().group(group).relative().flex_none().size(px(slots::HEIGHT)).child(attach_circle(theme, group, keyed)).child(button), || "chat-attach".to_string())
         });
         let clip = clip.map(|clip| named(clip, || "chat-attach-menu".to_string()));
-        // While the agent is on its way and the field takes no words the `+` and the bare microphone are not offered, but each has its place kept: a box as wide as the button, empty, so that the
-        // text of the field is as wide as it is once the agent is up and no line of what was written breaks in another place when it comes (b4991). The microphone has a place only where it
-        // stands once the agent is up: beside the words written (or the files), and where dictation is off; with nothing written and dictation on the round button in Send's place is the microphone.
+        // Keep the attachment slot while the agent starts. The primary slot never changes width.
         let coming = !usable && terminal.read(cx).chat().is_some_and(|log| !log.over);
-        let room = || div().flex_none().size(px(slots::HEIGHT)).into_any_element();
-        let clip = clip.map(IntoElement::into_any_element).or_else(|| (self.local && coming).then(room));
-        // Nothing is written, nothing waits to be stopped and dictation is on (the owner's A959, P2; Cursor's field does it): the round button in Send's place is the microphone, the fill of a lit Send
-        // with the microphone in the colour of the ground and no arrow, and the bare microphone beside it is not drawn (the model's chip, and what is before it, move right by its room). With words
-        // written the arrow Send comes back and the bare microphone stands beside it, as it always did; where dictation is off, or the Thread cannot take words, the muted arrow stays.
-        // What the settings say is asked once for the frame: the microphone's places below all go by the one answer.
-        let raw = dictation_settings().2 && self.can_record_audio(cx);
-        let enabled = dictation_is_on() || raw;
-        let mic_tip = self.composer_mic_label(cx);
-        let dictation = enabled && !self.call_is_on();
-        let mic_here = usable && !sending && !as_stop && dictation;
-        // While a turn runs with nothing written, the Stop stands in the same place and the bare microphone stays away too, so that the model's chip does not move when a turn begins or ends.
-        let stop_in_place = as_stop && dictation;
-        // Dictation is the window's: a tap on the button listens, and the words are typed where the keyboard is.
-        let bare = self.voice_guard("chat-voice", window, cx);
-        let voice = (usable && self.attach.audio.is_none() && !self.call_is_on() && !mic_here && !stop_in_place).then(|| {
-            named(
-                round_button("chat-voice-bare", assets::MIC, Theme { text_dim: signs.1, ..theme }, slots::HEIGHT)
-                    .stop("chat-voice")
-                    // The key of dictation is in its tip, as the settings give it (`dictation_key_words`), asked when the tip is shown and not at each frame.
-                    .tooltip(move |window, cx| widgets::tip(mic_tip, None, dictation_key_words(), theme)(window, cx))
-                    .child(bare.measure)
-                    .on_mouse_down(MouseButton::Left, bare.down)
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        if !this.call_is_on() && (bare.accept)(this, event, window, cx) {
-                            this.composer_mic(window, cx);
-                        }
-                    })),
-                || "chat-voice".to_string(),
-            )
-        });
-        let voice = voice.map(|mic| self.mic_with_menu(mic, theme, cx)).or_else(|| ((coming || self.call_is_on()) && (written || !enabled)).then(room));
-        // The wave, where a conversation can be held with this Thread's agent: beside the microphone, quiet as it is (`wave_button`).
-        let wave = self.wave_button(theme, signs.1, window, cx)
-            .or_else(|| (coming && dictation && crate::voice::call::is_supported()).then(room));
-        // The screen button, beside the microphone where a controller of the desktop is connected (`screen_entry`): its place is kept while the agent is on its way, as the microphone's is.
-        let screen = self.screen_entry(theme, signs.1, usable, coming, cx);
+        let clip = clip.map(IntoElement::into_any_element)
+            .or_else(|| (self.local && coming).then(|| div().flex_none().size(px(slots::HEIGHT)).into_any_element()));
+        let inline = self.empty && self.dictation.as_ref().is_some_and(|bar| bar.stage == crate::dictation::Stage::Listening);
+        let enabled = dictation_is_on() || (dictation_settings().2 && self.can_record_audio(cx));
+        let mic_here = recording || (usable && !sending && !as_stop && enabled && !self.call_is_on());
+        let mic_tip = if recording { tr!("Stop recording") } else { self.composer_mic_label(cx) };
+        let held = window.use_keyed_state(("mic-hold", cx.entity_id().as_u64()), cx, |_, _| MicHold::default()).read(cx).clone();
+        if !mic_here {
+            held.pending.set(None);
+            held.released.set(None);
+        } else if recording && held.released.take().is_some_and(|at| at.elapsed() < Duration::from_millis(500)) {
+            self.end_recording(cx);
+        }
         let files = self.files_row(cx);
         // What the card is in this frame: one row, or the stacked card that it was before the row (`field::shape`, from what is written,
         // what is attached and what the bar measured last).
@@ -1020,12 +1280,13 @@ impl ChatView {
             let epoch = self.morph.epoch;
             // What the button is made of is one function, which the field of a side's card asks too (`cards::send_colours`).
             let colours_of = |lit: bool, as_stop: bool| send_colours(theme, lit, as_stop);
-            let colours = colours_of(lit, as_stop);
+            let colours = colours_of(lit, as_stop || recording);
             forget_named(if as_stop || mic_here { "chat-send" } else { "chat-stop" });
             if mic_here {
                 forget_named("chat-stop");
+                forget_named("chat-send-circle");
             } else {
-                // The disc of the microphone in Send's place is not drawn where the arrow or the Stop stands (the bare microphone beside Send has no disc).
+                forget_named("chat-voice");
                 forget_named("chat-voice-circle");
             }
             forget_named("chat-stop-spinner");
@@ -1059,7 +1320,9 @@ impl ChatView {
                     .group_hover(group, move |style| style.bg(colours.hover))
                     .group_active(group, move |style| style.bg(colours.press))
                     // The arrow is half of its disc, 12 on the 24, where the microphone keeps the 16 of a button's picture.
-                    .child(if mic_here {
+                    .child(if recording {
+                        crate::controls::stop_mark(colours.text)
+                    } else if mic_here {
                         glyph(assets::MIC, crate::controls::ICON, colours.text)
                     } else {
                         glyph(assets::SEND, crate::controls::ICON_SMALL, colours.text)
@@ -1092,14 +1355,39 @@ impl ChatView {
                     })
                     .child(circle);
                 let button = if mic_here {
-                    // A press listens, as the bare microphone's does; the words are typed where the keyboard is. The button is the one stop of the Tab key that Send is.
+                    let handle = self.stop_handle(action_stop, cx);
                     let button = button.role(gpui_kit::Role::Button).aria_label(mic_tip);
-                    disc_stop(button, &self.stop_handle(action_stop, cx), id, &theme, ring)
-                        .tooltip(move |window, cx| widgets::tip(mic_tip, None, dictation_key_words(), theme)(window, cx))
+                    let menu = !recording && self.voice_menu_agent(cx).is_some();
+                    let press = held.clone();
+                    let outside = held.clone();
+                    let release = held.clone();
+                    disc_stop(button, &handle, id, &theme, ring)
+                        .tooltip(move |window, cx| {
+                            let hint = menu.then(|| tr_f!("Hold to talk. {key}-click starts a call.", key = crate::os_words::alt_key()).into());
+                            let rows = vec![(mic_tip.into(), dictation_key_words().map(SharedString::from))];
+                            widgets::tip_rows_of(rows, hint, theme)(window, cx)
+                        })
                         .child(disc.measure)
+                        .when(menu, |button| button.child(mic_long_press(handle)))
                         .on_mouse_down(MouseButton::Left, disc.down)
+                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
+                            press.consumed.set(false);
+                            press.released.set(None);
+                            if !recording && !event.modifiers.alt && !event.first_mouse {
+                                this.hold_mic(press.clone(), window, cx);
+                            }
+                        }))
+                        .on_mouse_up(MouseButton::Left, cx.listener(move |this, _, _, cx| this.release_mic(&release, cx)))
+                        .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, _, _, cx| this.release_mic(&outside, cx)))
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            if !this.call_is_on() && (disc.accept)(this, event, window, cx) {
+                            if !(disc.accept)(this, event, window, cx) || this.call_is_on() || (matches!(event, ClickEvent::Mouse(_)) && held.consumed.get()) {
+                                return;
+                            }
+                            if recording {
+                                this.end_recording(cx);
+                            } else if menu && event.modifiers().alt {
+                                this.converse_as_chosen(cx);
+                            } else {
                                 this.composer_mic(window, cx);
                             }
                         }))
@@ -1122,9 +1410,14 @@ impl ChatView {
                             this.send(window, cx);
                         }))
                 };
+                let button = button.when(inline, |button| named(button, || "chat-dictation-stop".to_string()));
                 let sent = named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), move || id.to_string());
-                // The microphone that stands in Send's place has the menu of its right button as the bare one has (`mic_with_menu`); the arrow has the one line that sets the words for later (`send_with_menu`).
-                if mic_here { self.mic_with_menu(sent, theme, cx) } else { self.send_with_menu(sent, cx) }
+                // The two menus share a slot, so a change of state leaves no second focus stop.
+                if mic_here {
+                    self.mic_with_menu(named(sent, || "chat-more-voice".to_string()), theme, cx)
+                } else {
+                    self.send_with_menu(sent, cx)
+                }
             }
         };
         let spell_layer = self.spell_layer(usable, window, cx);
@@ -1413,6 +1706,7 @@ impl ChatView {
             // The smallest size is the one that has nothing above and below the text; the line is `field::LINE`, not the kit's 20 points.
             .child(
                 Textarea::new(&self.composer)
+                    .when(inline, |field| field.opacity(0.))
                     .appearance(false)
                     .bordered(false)
                     .disabled(!usable)
@@ -1426,18 +1720,25 @@ impl ChatView {
             )
             // The quiet `Tab` key at the end of the first line while a prediction of the agent stands in the empty field (`suggest.rs`).
             .relative()
-            .children(self.suggestion_tab(cx))
+            .when(!recording, |input| input.children(self.suggestion_tab(cx)))
+            .when_some(self.dictation.as_ref().filter(|_| inline), |input, bar| {
+                let meter = div().absolute().inset_0().flex().items_center().overflow_hidden().gap(px(dictation_bar::BAR_GAP))
+                    .children(dictation_bar::chart(&bar.levels).into_iter().map(|height| {
+                        div().flex_none().rounded_full().w(px(dictation_bar::BAR_WIDTH)).h(px(height)).bg(theme.text_dim)
+                    }));
+                input.child(named(meter, || "chat-dictation-chart".to_string()))
+            })
             // The lines under the words that the system calls wrong, over the field (`view_spell`).
             .children(spell_layer);
         let input = named(input, || "chat-input".to_string());
         // What goes along the bottom control bar of the card, with no rule above it (the field is one card): the `+` attachment button at the left, then the mode where the agent has one,
-        // and the model, the ring of the context, the voice and the Send/Stop button at the right, one row of 24 point controls (`slots`); where the Thread works is its head's. In the one
-        // row the text is the bar's own control, between the `+` and the voice; in the stacked card it stands over the bar, with nothing above the bar (the text has its own room over it)
+        // and the model, the ring of the context and the primary button at the right, one row of 24 point controls (`slots`); where the Thread works is its head's. In the one
+        // row the text is the bar's own control, between the `+` and the model; in the stacked card it stands over the bar, with nothing above the bar (the text has its own room over it)
         // and `field::BOTTOM` under, as the numbers of `field.rs` say.
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
         let frame = self.footer_frame(cx);
-        let bar = self.bar(clip, voice, wave, screen, action.into_any_element(), inside, &frame, cx);
+        let bar = self.bar(clip, None, None, None, action.into_any_element(), inside, &frame, cx);
         let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).when(!one_row, |this| this.pb(px(field::BOTTOM))).child(bar);
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
@@ -1639,7 +1940,7 @@ impl ChatView {
         // The listening strip while dictation is on (`dictation_bar.rs`): the chart of the microphone, the words so far and the buttons that end the talk, over the card.
         // The words of a talk that could not go where it began stand in its place when the talk is over (`dictation_kept.rs`).
         // A correction that the person made by hand to words that were dictated, offered, takes the place when nothing else of the dictation stands (`dictation_terms.rs`).
-        let hearing = self.audio_chip(cx).or_else(|| self.dictation_strip()).or_else(|| self.dictation_kept_strip(cx)).or_else(|| self.term_offer_strip(cx)).map(clear);
+        let hearing = self.audio_chip(cx).or_else(|| if inline { self.inline_dictation_caption() } else { self.dictation_strip() }).or_else(|| self.dictation_kept_strip(cx)).or_else(|| self.term_offer_strip(cx)).map(clear);
         // The strip of a spoken conversation with this Thread's agent (`call_strip.rs`): whom it is with, the stage it is at, the words, and the few things to do. It stands where the listening strip does.
         // The field of the message that the conversation puts together follows what the conversation holds, before the strip is made (`call_field.rs`).
         self.call_field_follow(window, cx);
@@ -1889,6 +2190,26 @@ impl ChatView {
                 // Ctrl-C stops the agent, as it does on the screen of the program; the field has no use for it.
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     let keys = &event.keystroke;
+                    let mods = &keys.modifiers;
+                    if mods.alt && !mods.shift && crate::keymap::windows::secondary(mods)
+                        && !crate::keymap::windows::other_than_secondary(mods) && !event.prefer_character_input
+                        && !(crate::keymap::windows::windows_keys() && keys.key_char.is_some())
+                        && matches!(keys.key.as_str(), "j" | "y") && !this.a_sheet_covers_the_cards()
+                    {
+                        let (call, share) = this.header_media(cx);
+                        if keys.key == "j" && call.is_some() {
+                            cx.stop_propagation();
+                            if !event.is_held { this.header_call(window, cx); }
+                            return;
+                        }
+                        if keys.key == "y" && share.is_some() {
+                            cx.stop_propagation();
+                            if !event.is_held && let (Some((_, right)), Some(top)) = (this.rest.marks.pane_span(), this.rest.marks.pane_top()) {
+                                this.header_share(gpui_kit::point(gpui_kit::px(right), gpui_kit::px(top)), window, cx);
+                            }
+                            return;
+                        }
+                    }
                     let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
                     // A letter while the keyboard is on the words of a message goes to the field, and the keyboard goes with it.
                     if this.letter_on_words(keys, window, cx) {
