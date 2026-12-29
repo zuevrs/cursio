@@ -1016,8 +1016,8 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         current(stop)?;
         let now = Instant::now();
         let reading = dispatch.muted.load(Ordering::Acquire) && dispatch.reading;
-        let active = !manual && room.active(now, mic, reading);
-        if playback.sample_call(now, speaker, if active { mic } else { 0 }, reading, dispatch.holding_window()) {
+        let active = !muted && !manual && room.active(now, mic, reading);
+        if playback.sample(now, speaker, if active { mic } else { 0 }, reading) {
             input.barge_in.store(true, Ordering::Release);
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
@@ -1049,10 +1049,9 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             dispatch.sent(speech_id);
             if probe.is_some() { println!("Thread status sent"); }
         }
-        // Keep WebRTC duplex while honoring manual mute and local playback,
-        // including when either one ends before the other.
+        // Wait for the host to acknowledge the gate before starting local speech.
         let grant = playback.grant(dispatch.reading);
-        input.apply(manual, &mut muted, |gate| {
+        input.apply(playback.gate_input(manual, dispatch.reading, dispatch.holding_window()), &mut muted, |gate| {
             host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":gate,"speakerSuppressed":suppressed}}),"audioControlsApplied", stop)?;
             Ok::<(), &'static str>(())
         })?;

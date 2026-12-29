@@ -106,11 +106,11 @@ pub(crate) struct Playback {
 }
 
 impl Playback {
-    /// The local window receipt is outside the WebRTC echo reference. During it,
-    /// use the peer's speech onset or transcript for interruption, never raw peaks
-    /// from our own speaker. Competing remote output still preempts immediately.
-    pub(crate) fn sample_call(&mut self, now: Instant, speaker: u64, mic: u64, reading: bool, window: bool) -> bool {
-        self.sample(now, speaker, if reading && window { 0 } else { mic }, reading)
+    /// Local speech is outside the peer's echo reference. Do not feed a
+    /// window receipt back as a new command. Reopen on completion unless
+    /// the person muted the call. Ordinary conversation stays duplex.
+    pub(crate) fn gate_input(&self, manual: bool, reading: bool, window: bool) -> bool {
+        manual || (window && self.grant(reading))
     }
 
     // Don't infer silence during a stalled inspection. Require consecutive
@@ -184,15 +184,17 @@ mod tests {
     }
 
     #[test]
-    fn window_reader_survives_its_own_peaks_but_yields_to_remote_audio() {
+    fn only_a_granted_window_receipt_gates_capture_and_preserves_manual_mute() {
         let start = Instant::now();
         let mut reader = Playback::default();
-        for n in 0..=10 {
-            let reading = n > 4;
-            assert!(!reader.sample_call(start + Duration::from_millis(n*100), 0, 900, reading, true));
-        }
-        assert!(reader.grant(true));
-        assert!(reader.sample_call(start + Duration::from_millis(1100), 900, 0, true, true));
+        assert!(!reader.gate_input(false, true, true));
+        for n in 0..=4 { reader.sample(start + Duration::from_millis(n*100), 0, 0, false); }
+        assert!(!reader.gate_input(false, true, false));
+        assert!(reader.gate_input(false, true, true));
+        assert!(!reader.gate_input(false, false, true));
+        assert!(reader.gate_input(true, false, false));
+        assert!(reader.sample(start + Duration::from_millis(500), 900, 0, true));
+        assert!(!reader.gate_input(false, true, true));
     }
 
     #[test]
