@@ -3160,7 +3160,7 @@ the agent was let go to save memory: a message brings it back	агента от�
 waking {who}…	пробуждаю {who}…
 {who} is back	{who} снова на месте
 # src/acp/engine/door.rs
-{name} asks in words, not with a card	{name} спрашивает словами, не карточкой
+{name} asks questions in chat	{name} задаёт вопросы в чате
 {name} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card.	{name} не принимает инструменты по адресу, поэтому Cursio не может дать ему инструмент, который спрашивает вас карточкой.
 {who} could not reach Cursio's tools, so this Thread has none	{who} не смог добраться до инструментов Cursio, поэтому в этом Треде их нет
 {who} takes tools only at an address, so {names} is left out: only Cursio's own tools are given to it.	{who} принимает инструменты только по адресу, поэтому {names} пропущен: ему даны только собственные инструменты Cursio.	{who} принимает инструменты только по адресу, поэтому {names} пропущены: ему даны только собственные инструменты Cursio.	{who} принимает инструменты только по адресу, поэтому {names} пропущены: ему даны только собственные инструменты Cursio.
@@ -7954,6 +7954,12 @@ Control allowed	Управление разрешено
 Switch and resume	Перейти и продолжить
 Allow control and switch	Разрешить управление и перейти
 View only	Только просмотр
+· View	· Просмотр
+· Control	· Управление
+Choose window	Выбрать окно
+Pause sharing	Приостановить показ
+Resume sharing	Возобновить показ
+Stop sharing	Остановить показ
 an element	элемент
 the window	окно
 Clicked {what}	Нажато: {what}

@@ -1,8 +1,5 @@
-//! The listening strip over a Thread's field (b3286). While dictation is on, the card of the field has a strip over it, as Cursor's voice input has: a live chart of the
-//! microphone, the words heard so far, and the buttons that end the talk (`Cancel recording`, `Stop recording`, `Send voice input`); while the last words are awaited it says
-//! `Processing voice input…`, and where there was no way to listen it says `Voice input unavailable` and why. The talk itself is the window's (`voice.rs`, `dictation.rs`): this
-//! only shows what is pushed to the Thread that has the keyboard (`Workspace::dictation_bar`), and a press on a button is a command of the window (`summon::Command`), as the
-//! microphone's own press is.
+//! The Thread gives dictation the composer row until the recording ends.
+//! Hosts without an editable composer can still present the same talk as a card.
 
 use super::foot_card::{FootCard, Sign, Way, letters_in};
 use super::thread_card;
@@ -60,6 +57,20 @@ pub(super) fn latest(words: &str, room: f32) -> String {
     format!("\u{2026}{}", kept.trim_start())
 }
 
+/// Preserve space for the newest words in a split pane by dropping the oldest samples first.
+fn inline_caption(bar: &Bar, room: f32, motion: bool) -> (Vec<f32>, String) {
+    let count = ((room * 0.35 / (BAR_WIDTH + BAR_GAP)) as usize).clamp(3, BARS);
+    let mut bars = chart(if motion { &bar.levels } else { &[] });
+    bars.drain(..BARS - count);
+    let filtered = crate::dictation::FILLER_LANGUAGE.with_borrow(|language| language.as_deref()
+        .map(|language| crate::dictation::cleanup::strip_fillers(&bar.words, language)));
+    let words = filtered.as_deref().unwrap_or(&bar.words).trim();
+    let space = room - count as f32 * (BAR_WIDTH + BAR_GAP) + BAR_GAP;
+    let heard = if words.is_empty() { tr!("Listening…").to_owned() }
+        else { latest(&words.replace(['\r', '\n', '\t'], " "), space) };
+    (bars, heard)
+}
+
 /// The way that lets go of the sound that a failed talk left, which is the window's `DictateCancel`.
 fn discard() -> Way {
     Way::new("chat-dictation-discard", tr!("Discard"), move |_: &ClickEvent, _, _| send(Command::DictateCancel))
@@ -86,12 +97,92 @@ impl ChatView {
         self.dictation.as_ref()
     }
 
-    /// Whether the strip stands where the row of the empty Thread (the folder and where it runs, `newroom::room_row`) stands. Where the field is in the middle of the pane there is no list
-    /// over it to give the strip room, so it hangs from the top edge of the card (`render.rs`), and that is the place of the row; the card lets the desktop through on the Glass, so the chips
-    /// showed through its chart and its words. While the strip is up it is the one owner of the place: the row keeps its room, so that the card does not move, and is not drawn, so that nothing of it
-    /// shows and no press reaches it. It holds for every stage of the strip, a talk that could not begin included, and the row is back the moment the strip goes.
+    /// Only cards hanging above the composer displace the project and computer chips.
     pub(super) fn dictation_over_the_row(&self) -> bool {
-        self.attach.audio.is_some() || self.dictation.is_some() || self.dictation_is_kept() || self.term_offer_stands()
+        self.dictation.is_none() && (self.attach.audio.is_some() || self.dictation_is_kept() || self.term_offer_stands())
+    }
+
+    /// Keep the draft and its selection in the editor model. While this row has the keyboard,
+    /// no typing or Return can accidentally change or send a draft hidden behind the caption.
+    pub(super) fn inline_dictation(&self, bar: &Bar, cx: &Context<Self>) -> Div {
+        let theme = self.theme;
+        let stage = bar.stage;
+        let listening = stage == Stage::Listening;
+        let control = |id: &'static str, tip: &'static str, command: Command, face: AnyElement| {
+            let button = div().id(id).flex_none().size(px(SEND)).flex().items_center().justify_center()
+                .shaped(Form::Round).cursor_pointer().role(gpui_kit::Role::Button).aria_label(tip)
+                .when(!matches!(command, Command::DictateSend | Command::DictateRetry), |button| {
+                    button.hover(move |style| style.bg(theme.pill_hover))
+                })
+                .tooltip(widgets::tip(tip, None, None, theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    if this.dictation.as_ref().is_some_and(|bar| bar.stage == stage) {
+                        if this.stop_handle(id, cx).is_focused(window) {
+                            window.focus(&this.focus, cx);
+                        }
+                        send(command);
+                        cx.stop_propagation();
+                    }
+                })).child(face);
+            named(crate::controls::key_stop(button, &self.stop_handle(id, cx), id, &theme), move || id.to_string())
+        };
+        let mut row = div().w_full().min_w_0().h(px(field::ONE_ROW)).flex().items_center().gap(px(S1))
+            .track_focus(&self.focus).key_context("Composer")
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key != "escape" || !this.dictation.as_ref().is_some_and(|bar| bar.stage == stage) {
+                    return;
+                }
+                if !this.share_escape_pressed(cx) {
+                    window.focus(&this.focus, cx);
+                    send(Command::DictateCancel);
+                }
+                cx.stop_propagation();
+            }));
+        let words = if listening {
+            // The dot retains Stop (keep the words in the draft) without adding a third trailing button.
+            let dot = widgets::breathing(widgets::dot(theme.danger, 8.0), "chat-dictation-pulse");
+            let stop = control("chat-dictation-stop", tr!("Stop recording"), Command::Dictate, dot);
+            row = row.child(named(named(named(stop, || "chat-voice".into()), || "chat-voice-circle".into()), || "chat-more-voice".into()));
+            let room = self.foot_width() - 2.0 * field::SIDE_CONTROLS - 3.0 * SEND - 4.0 * S1;
+            let (bars, heard) = inline_caption(bar, room, widgets::moves());
+            let meter = div().flex_none().h(px(BAR_MOST)).flex().items_center().gap(px(BAR_GAP))
+                .children(bars.into_iter().map(|high| div().flex_none().w(px(BAR_WIDTH)).h(px(high)).rounded_full().bg(theme.text_dim)));
+            row = row.child(named(meter, || "chat-dictation-chart".into()));
+            heard
+        } else if matches!(stage, Stage::Processing | Stage::Retrying) {
+            row = row.child(div().flex_none().size(px(SEND)).flex().items_center().justify_center()
+                .child(widgets::spinner(crate::controls::ICON, theme.text_dim, "chat-dictation-processing")));
+            if stage == Stage::Retrying { tr!("Hearing it again on this computer…") } else { tr!("Processing voice input…") }.to_string()
+        } else {
+            row = row.child(glyph(assets::ALERT, crate::controls::ICON, theme.warn));
+            let title = if stage == Stage::Unavailable { tr!("Voice input unavailable") } else { tr!("Voice input failed") };
+            if bar.words.is_empty() { title.to_owned() } else { format!("{title} · {}", bar.words) }
+        };
+        let line = div().id("chat-dictation-caption").flex_1().min_w_0().truncate().text_size(px(THREAD_META))
+            .when(listening, |line| line.text_ellipsis_start())
+            .text_color(if listening { theme.text } else { theme.text_dim })
+            .when(matches!(stage, Stage::Unavailable | Stage::Retry | Stage::NoRetry), |line| {
+                line.tooltip(widgets::tip_of(words.clone(), None, theme))
+            }).child(words);
+        let (cancel, tip) = match stage {
+            Stage::Listening | Stage::Processing => ("chat-dictation-cancel", tr!("Cancel recording")),
+            Stage::Unavailable => ("chat-dictation-cancel", tr!("Close")),
+            _ => ("chat-dictation-discard", tr!("Discard")),
+        };
+        row = row.child(named(line, || "chat-dictation-words".into()))
+            .child(control(cancel, tip, Command::DictateCancel, glyph(assets::CLOSE, crate::controls::ICON, theme.text_dim).into_any_element()));
+        if listening || stage == Stage::Retry {
+            let (id, tip, command, icon) = if listening {
+                ("chat-dictation-send", tr!("Send voice input"), Command::DictateSend, assets::SEND)
+            } else {
+                ("chat-dictation-retry", tr!("Retry"), Command::DictateRetry, assets::RELOAD)
+            };
+            let colours = send_colours(theme, true, false);
+            let arrow = glyph(icon, crate::controls::ICON_SMALL, colours.text).into_any_element();
+            row = row.child(control(id, tip, command, arrow).bg(colours.fill)
+                .hover(move |style| style.bg(colours.hover)).active(move |style| style.bg(colours.press)));
+        }
+        named(named(row, || "chat-input".into()), || "chat-dictation".into())
     }
 
     /// The strip over the card while dictation is on, or nothing.
@@ -160,6 +251,18 @@ impl ChatView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inline_caption_keeps_the_latest_sample_and_words_and_respects_reduced_motion() {
+        let bar = Bar { stage: Stage::Listening, words: "first\nsecond\tthird and last".into(), levels: vec![0.2, 0.9] };
+        let (live, heard) = inline_caption(&bar, 110.0, true);
+        let (still, quiet) = inline_caption(&bar, 110.0, false);
+        assert_eq!(live.last(), Some(&height(0.9)));
+        assert!(still.iter().all(|bar| *bar == BAR_LEAST));
+        assert_eq!(heard, quiet);
+        assert!(heard.ends_with("last"));
+        assert_eq!(inline_caption(&bar, 700.0, true).1, "first second third and last");
+    }
 
     #[test]
     fn the_chart_is_always_as_many_bars_and_the_last_levels_are_at_its_end() {

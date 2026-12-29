@@ -137,7 +137,7 @@ impl Engine {
         let name = card.map_or(self.who.as_str(), |card| card.display_name);
         self.skipped_mcp_notes.push(format!(
             "{}\n{}",
-            tr_f!("{name} asks in words, not with a card", name = name),
+            tr_f!("{name} asks questions in chat", name = name),
             tr_f!("{name} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card.", name = name)
         ));
     }

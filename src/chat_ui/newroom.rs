@@ -280,6 +280,8 @@ pub(super) struct Placing {
     next: Option<crate::chat_states::continue_with::NextSource>,
     /// How the words that send a person to the agent's own screen name the way (`ScreenWaySource`); none until the window has said: the button.
     screen_way: Option<ScreenWaySource>,
+    /// Both the shortcut and a click open the picker under the last painted header control.
+    pub(super) share_anchor: Rc<Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>>,
     /// Whether the window has a computer open besides this Mac (see `DoorSource`); none until the window has said: there is none.
     computers: Option<DoorSource>,
     /// Whether the tab list at the side says the plan of the Thread's agent itself in this frame (see `LimitsSource`, `limits_strip`): then the line under the field stands down. None until
@@ -1036,9 +1038,9 @@ impl ChatView {
         .flex_shrink(GIVES_LAST)
         .min_h_0()
         .px(px(self.column_margin()))
-        // While a screen question, dictation or conversation stands over the field it is the one owner of this place: the row keeps its room (the card does not move) and is not drawn,
+        // While a screen question, audio attachment or conversation stands over the field it is the one owner of this place: the row keeps its room (the card does not move) and is not drawn,
         // so nothing shows through the strip.
-        .when(screen_over_row || self.dictation_over_the_row() || self.call_over_the_row(), |row| row.invisible())
+        .when(self.room_row_covered(screen_over_row, cx), |row| row.invisible())
         .into_any_element()
     }
 
@@ -1109,8 +1111,12 @@ impl ChatView {
         placed
     }
 
-    pub(super) fn assistant_row_visible(&self, lift: f32, screen_over_row: bool) -> bool {
-        row_stands_now(&self.rest.marks, &self.placing.marks, lift) && !screen_over_row && !self.dictation_over_the_row() && !self.call_over_the_row()
+    pub(super) fn assistant_row_visible(&self, lift: f32, screen_over_row: bool, cx: &Context<Self>) -> bool {
+        row_stands_now(&self.rest.marks, &self.placing.marks, lift) && !self.room_row_covered(screen_over_row, cx)
+    }
+
+    fn room_row_covered(&self, screen_over_row: bool, cx: &Context<Self>) -> bool {
+        screen_over_row || self.screen_hud_card(cx).is_some() || self.dictation_over_the_row() || self.call_over_the_row()
     }
 
     /// The listener that reads how high the row's parts stand (`Marks::row_high`): from the top of the highest to the foot of the lowest, where they were laid out, which is also what

@@ -119,6 +119,126 @@ impl ChatView {
         }
     }
 
+    /// Keep the emergency gesture available when dictation owns the composer.
+    pub(super) fn share_escape_pressed(&mut self, cx: &mut Context<Self>) -> bool {
+        let first = self.share_escape.take();
+        if !self.has_live_share(cx) { return false }
+        let now = widgets::now();
+        if first.is_some_and(|at| now.saturating_duration_since(at).as_millis() <= 700) {
+            press(share::Intent::Stop, cx);
+        } else {
+            self.share_escape = Some(now);
+        }
+        true
+    }
+
+    /// The pane header and its shortcut share the same popup and recipient checks.
+    pub(super) fn header_share(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        use share::{Command, Reach};
+        if !self.local || !share::connected() { return }
+        let Some(agent) = self.share_agent(cx) else { return };
+        let picker = self.screen_picker(agent, cx);
+        let owner = self.share_owner(cx);
+        let (stand, stamp, call, live) = share::with(|ui| (
+            stand(ui, &owner), ui.control_stamp(), ui.call_of(&owner),
+            ui.live().filter(|_| ui.is_of(&owner)).map(|live| (live.scope.clone(), live.reach, live.paused.is_some())),
+        ));
+        if stand == Stand::Mine && live.is_none() {
+            let preview = share::with(|ui| matches!(ui.step(), share::Step::Preview(_)));
+            self.press_share(if preview { share::Intent::Cancel } else { share::Intent::Stop }, window, cx);
+            return;
+        }
+        let can_control = self.can_hand_over_share(call);
+        self.open_popup_with("chat-screen-list", at, Anchor::TopRight, move |menu, view, theme, window, cx| {
+            let Some((scope, reach, paused)) = live else {
+                return screen_choose::list(view, picker, theme, stand)(menu, window, cx);
+            };
+            let allow = can_control && !paused && !scope.is_display();
+            let (handoff, resume) = share::with(|ui| (
+                ui.work_and_front(&owner).filter(|_| allow),
+                ui.front_and_resume(&owner).filter(|_| can_control),
+            ));
+            let front = match &scope {
+                share::Scope::Window { app, .. } if !app.trim().is_empty() => Some(tr_f!("Switch to {app}", app = app.trim())),
+                _ => None,
+            };
+            let target = view.clone();
+            let recipient = picker.clone();
+            let item = move |name: &'static str, words: String, icon: &'static str, command: Command| {
+                let view = target.clone();
+                let picker = recipient.clone();
+                let scope = scope.clone();
+                let owner = owner.clone();
+                let danger = command == Command::Stop;
+                let selected = command == Command::Access(reach);
+                let enabled = command != Command::Access(Reach::Work) || allow;
+                let words = SharedString::from(words);
+                // The kit reserves one leading icon column for every row once the submenu has an icon.
+                // Inherit its row height and type and put the check in its trailing column.
+                crate::controls::menu_item(move |_, _| {
+                    let row = div().id(name).flex_1().min_w_0().truncate().child(words.clone())
+                        .when(danger, |row| row.text_color(theme.danger));
+                    let row = named(row, move || name.to_string());
+                    row.when(name == "voice-access-pause", |row| named(row, || "voice-toggle".into()))
+                })
+                .icon(Icon::empty().path(icon).text_color(if danger { theme.danger } else { theme.text_dim }))
+                .checked(selected).disabled(!enabled)
+                .on_click(move |_, window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.close_small_menu(window, cx);
+                        if !enabled || !this.local || !share::connected() || this.share_owner(cx) != owner
+                            || !picker.current(this.share_agent(cx).as_deref(), this.share_generation(cx), this.screen_call(), stamp.0) {
+                            return;
+                        }
+                        let valid = share::with(|ui| {
+                            let now = ui.control_stamp();
+                            if !ui.is_of(&owner) || ui.call_of(&owner) != call || now.0 != stamp.0 { return false }
+                            let Some(live) = ui.live().filter(|live| live.scope == scope) else { return false };
+                            // Revocation and Stop stay available throughout this lease. All other
+                            // commands must still be the action offered when the menu opened.
+                            match &command {
+                                Command::Stop | Command::Access(Reach::Look) => true,
+                                _ if now != stamp => false,
+                                Command::Access(Reach::Work) => live.paused.is_none() && !scope.is_display(),
+                                Command::WorkAndFront { .. } => ui.work_and_front(&owner).as_ref() == Some(&command),
+                                Command::FrontAndResume { .. } => ui.front_and_resume(&owner).as_ref() == Some(&command),
+                                Command::Pause => live.paused.is_none(),
+                                Command::Resume => live.paused.is_some() && ui.front_and_resume(&owner).is_none(),
+                                Command::Front => true,
+                                _ => false,
+                            }
+                        });
+                        if valid { this.voice_command(command.clone(), window, cx); }
+                    }).ok();
+                })
+            };
+            let toggle = if paused {
+                item("voice-access-pause", tr!("Resume sharing").into(), assets::PLAY, resume.unwrap_or(Command::Resume))
+            } else {
+                item("voice-access-pause", tr!("Pause sharing").into(), "icons/pause.svg", Command::Pause)
+            };
+            let stop = item("voice-access-stop", tr!("Stop sharing").into(), assets::STOP, Command::Stop);
+            let room = f32::from(crate::scale::viewport(window).height - at.y) - 2.0 * S2;
+            menu.min_w(px(220.0)).max_h(px(room.max(1.0))).check_side(gpui_kit::component::Side::Right)
+                .label(tr!("Access"))
+                .item(item("voice-access-look", tr!("View only").into(), assets::EYE, Command::Access(Reach::Look)))
+                .item(item("voice-access-work", tr!("Control allowed").into(), assets::HAND, Command::Access(Reach::Work)))
+                .separator()
+                .submenu_with_icon(Some(Icon::empty().path(assets::DESKTOP).text_color(theme.text_dim)), tr!("Choose window"), window, cx, move |menu, window, cx| {
+                    // Switching focus is a separate, explicit choice about the current window.
+                    let mut menu = menu;
+                    if let Some(words) = &front {
+                        menu = menu.item(item("voice-access-front", words.clone(), assets::OPEN, Command::Front));
+                    }
+                    if let Some(command) = &handoff {
+                        menu = menu.item(item("voice-access-work-front", tr!("Allow control and switch").into(), assets::HAND, command.clone()));
+                    }
+                    screen_choose::rows(menu, &view, picker.clone(), theme, window, cx)
+                })
+                .item(toggle).item(stop)
+        }, window, cx);
+    }
+
     /// The composer still needs a slot and overflow rows. The header only needs
     /// the element, anchored below its button.
     pub(super) fn screen_entry(&mut self, theme: Theme, ink: gpui_kit::Hsla, usable: bool, coming: bool, cx: &mut Context<Self>) -> Option<Entry> {
