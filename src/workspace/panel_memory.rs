@@ -76,7 +76,7 @@ impl Page {
 /// The width and the page of the panel for one Tab.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct TabPanel {
-    /// How wide, once the edge was taken; none is half of the room.
+    /// An untouched panel uses the page's starting width.
     pub(super) width: Option<Made>,
     pub(super) page: Page,
 }
@@ -89,7 +89,7 @@ impl TabPanel {
         TabPanel { width: Made::of_saved(saved.ratio, saved.width), page: Page::of_saved(saved.page.as_deref()) }
     }
 
-    /// What a layout keeps of it. A share within a thousandth of half, which is what the panel begins with, is none, as the window's own is.
+    /// Keep every explicit share, including a drag to the midpoint.
     pub(super) fn saved(&self) -> PanelState {
         let (ratio, width) = Made::saved(self.width);
         PanelState { width, ratio, page: self.page.saved() }
@@ -206,7 +206,7 @@ impl Workspace {
 mod tests {
     use super::*;
 
-    /// A Tab's panel with the share `width` of the room (none is half), and its page.
+    /// A Tab's panel with its optional share of the room and its page.
     fn panel(width: Option<f32>, page: Page) -> TabPanel {
         TabPanel { width: width.map(Made::Share), page }
     }
@@ -259,10 +259,14 @@ mod tests {
     }
 
     #[test]
-    fn the_share_the_panel_begins_with_is_written_as_none() {
-        assert_eq!(panel(Some(PANEL_SHARE), Page::Files).saved(), PanelState { width: None, ratio: None, page: None });
-        assert_eq!(panel(Some(PANEL_SHARE + 0.0004), Page::Files).saved().ratio, None);
-        assert_eq!(panel(Some(PANEL_SHARE + 0.002), Page::Files).saved().ratio, Some(PANEL_SHARE + 0.002));
+    fn only_an_untouched_files_panel_omits_its_share() {
+        // Files now starts at a fixed width, so even a drag to half must survive a restore.
+        for ratio in [None, Some(0.5), Some(0.5004), Some(0.502)] {
+            let original = panel(ratio, Page::Files);
+            let saved = original.saved();
+            assert_eq!(saved, PanelState { width: None, ratio, page: None });
+            assert_eq!(TabPanel::of_saved(&saved), original);
+        }
     }
 
     #[test]

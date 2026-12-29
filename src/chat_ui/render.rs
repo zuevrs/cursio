@@ -1890,7 +1890,9 @@ impl ChatView {
         let calling = self.call_card(window, cx);
         // The question that a window or a screen shown to this Thread's agent asks before anything is given, and the line that holds its place while the share starts (`screen_card.rs`): the person's own yes.
         // While a conversation stands too, the share's card is a section of the conversation's own frame under its rows: one panel, and no band drawn twice.
-        let screen_over_row = sharing.is_some();
+        // An active call can still show a download even when its controls moved to the header.
+        // Use the cards drawn this frame so the scope chips return as soon as both are gone.
+        let card_over_row = calling.is_some() || sharing.is_some();
         let (calling, sharing) = match (calling, sharing) {
             (Some(call), Some(share)) => (Some(call.then(share)), None),
             other => other,
@@ -1956,7 +1958,7 @@ impl ChatView {
         forget_named("chat-assistant-start");
         let assistant_start = empty_assistant::placement(
             start.room_is_alive && self.addressee(cx).is_some(),
-            middle && self.assistant_row_visible(lift, screen_over_row, cx),
+            middle && self.assistant_row_visible(lift, card_over_row, cx),
         );
         let thread_start = assistant_start == empty_assistant::Placement::Thread;
         let onboarding = hanging && thread_start;
@@ -2036,7 +2038,7 @@ impl ChatView {
         } else {
             Vec::new()
         };
-        let placed = if spaced { Vec::new() } else { self.field_placed(middle, assistant_start, composer, hang, lift, screen_over_row, window, cx) };
+        let placed = if spaced { Vec::new() } else { self.field_placed(middle, assistant_start, composer, hang, lift, card_over_row, window, cx) };
         // Shared window controls stay in the header. A docked call always
         // leaves the list in place, including during a permission request.
         let (voice_head, voice_middle) = match self.voice_screen(margin, window, cx) {

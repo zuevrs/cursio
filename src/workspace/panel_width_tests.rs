@@ -1,4 +1,4 @@
-//! The width of the work panel as the window lays it out (his A1089a, way B of the sessions study): a share of the room beside the list, half to begin with, never less than its least,
+//! The width of the work panel as the window lays it out (his A1089a, way B of the sessions study): a share of the room beside the list once resized, never less than its least,
 //! giving way to the panes' least and then going; the tree's own column in the Files tab; what a layout keeps of both. Pure sums and state, no window: the windows that read them are
 //! `panel_memory_tests` and `panel_width_window_tests`.
 
@@ -147,7 +147,7 @@ fn an_edge_taken_far_leaves_the_panes_their_least_and_the_panel_has_no_half_wind
 }
 
 #[test]
-fn what_a_layout_says_of_the_width_is_read_with_the_share_first_and_written_as_the_share_with_half_left_out() {
+fn a_saved_share_takes_precedence_over_points_and_preserves_the_midpoint() {
     assert_eq!(Made::of_saved(Some(0.4), None), Some(Made::Share(0.4)));
     assert_eq!(Made::of_saved(None, Some(300.0)), Some(Made::Points(300.0)));
     assert_eq!(Made::of_saved(Some(0.4), Some(300.0)), Some(Made::Share(0.4)), "the share is the newer word");
@@ -161,10 +161,10 @@ fn what_a_layout_says_of_the_width_is_read_with_the_share_first_and_written_as_t
     for bad in [f32::NAN, f32::INFINITY, 0.0, -5.0] {
         assert_eq!(Made::of_saved(None, Some(bad)), None, "{bad}");
     }
-    // What is written: half is what the panel begins with, a share that is not is kept, and a width in points that no frame has made a share yet stays as it was read.
+    // Files starts at a fixed width. Only an untouched panel has neither a share nor a width in points.
     assert_eq!(Made::saved(None), (None, None));
-    assert_eq!(Made::saved(Some(Made::Share(0.5))), (None, None));
-    assert_eq!(Made::saved(Some(Made::Share(0.5004))), (None, None));
+    assert_eq!(Made::saved(Some(Made::Share(0.5))), (Some(0.5), None));
+    assert_eq!(Made::saved(Some(Made::Share(0.5004))), (Some(0.5004), None));
     assert_eq!(Made::saved(Some(Made::Share(0.4))), (Some(0.4), None));
     assert_eq!(Made::saved(Some(Made::Points(300.0))), (None, Some(300.0)));
 }

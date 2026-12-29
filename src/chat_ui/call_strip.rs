@@ -225,12 +225,46 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
     Plan { sign, title, note, said: String::new(), warn, ways, levels, live, field: false }
 }
 
+#[cfg(target_os = "macos")]
+enum AccountCheck {
+    SignIn,
+    Network(String),
+    Unknown,
+}
+
+#[cfg(target_os = "macos")]
+fn codex_account_check(name: &str, signed_out: impl FnOnce() -> bool) -> AccountCheck {
+    use crate::limits::{self, at_hand};
+    // Direct calls use the default login. Never show another profile's failure or
+    // raw server output. Only a recent failed check can supply a network hint.
+    if !limits::feed_is_of(name, Some("")) { return AccountCheck::Unknown }
+    if signed_out() || matches!(at_hand::outcome_of(name), Some(at_hand::Outcome::SignIn)) {
+        return AccountCheck::SignIn;
+    }
+    if let limits::Ask::Failed(words) = limits::ask_state_for(name) {
+        return account_network_issue(&words);
+    }
+    AccountCheck::Unknown
+}
+
+#[cfg(target_os = "macos")]
+fn account_network_issue(words: &str) -> AccountCheck {
+    use crate::thread_states::errors_form::{Cause, cause_of, parts_of};
+    let parts = parts_of(words);
+    match cause_of(&parts) {
+        cause @ (Cause::ProxyBlocked | Cause::ProxySignIn | Cause::NoAddress | Cause::NotVerified | Cause::Lost | Cause::Region) =>
+            AccountCheck::Network(cause.line(&parts)),
+        _ => AccountCheck::Unknown,
+    }
+}
+
 impl Plan {
     /// The bridge can report a failed connection without a reason. Check known
     /// blockers only on failure. The account action belongs to the Thread.
     #[cfg(target_os = "macos")]
     fn direct_access(&mut self, stage: crate::codex_bridge::subscription::Stage,
-        microphone: impl FnOnce() -> crate::speech::Grant, signed_out: impl FnOnce() -> bool) -> bool {
+        microphone: impl FnOnce() -> crate::speech::Grant, host_available: impl FnOnce() -> bool,
+        account: impl FnOnce() -> AccountCheck) -> bool {
         use crate::codex_bridge::subscription::Stage;
         use crate::speech::Grant;
         if matches!(stage, Stage::Failed | Stage::DeviceUnavailable) && matches!(microphone(), Grant::Refused | Grant::Restricted) {
@@ -240,9 +274,24 @@ impl Plan {
                 event: Some(CallPanelEvent::OpenAccess), main: false, danger: false });
             return false;
         }
-        if matches!(stage, Stage::Failed | Stage::AccountChanged) && signed_out() {
-            self.title = tr!("Sign in to Codex with ChatGPT").into();
-            return true;
+        if stage == Stage::Failed && !host_available() {
+            self.title = tr!("Codex voice host unavailable").into();
+            self.ways.insert(0, Pressing { probe: "call-open-settings", label: tr!("Open Cursio Settings"),
+                event: Some(CallPanelEvent::OpenOwnSettings), main: false, danger: false });
+            return false;
+        }
+        if matches!(stage, Stage::Failed | Stage::AccountChanged) {
+            match account() {
+                AccountCheck::SignIn => {
+                    self.title = tr!("Sign in to Codex with ChatGPT").into();
+                    return true;
+                }
+                AccountCheck::Network(reason) => self.note = tr_f!("Codex account check · {reason}", reason = reason),
+                AccountCheck::Unknown if stage == Stage::Failed => {
+                    self.note = tr!("Check your ChatGPT sign-in in Codex and your network connection.").into();
+                }
+                AccountCheck::Unknown => {}
+            }
         }
         stage == Stage::AccountChanged
     }
@@ -283,7 +332,8 @@ fn accepts_press(displayed: Option<DirectStamp>, current: Option<DirectStamp>, e
     displayed == current
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
+#[cfg(test)]
 mod direct_presses {
     use super::*;
     use crate::codex_bridge::subscription::Stage;
@@ -297,12 +347,27 @@ mod direct_presses {
             what: What::Direct { call: 9, stage: Stage::Failed, mic: Default::default(), history: false, window: false, scoped: false },
         };
         let mut strip = plan(&model, 640.0);
-        assert!(!strip.direct_access(Stage::Failed, || Grant::NotAsked, || false));
-        assert_eq!(strip, plan(&model, 640.0));
-        assert!(strip.direct_access(Stage::Failed, || Grant::Given, || true));
-        assert!(!strip.direct_access(Stage::Failed, || Grant::Refused, || unreachable!()));
+        assert!(!strip.direct_access(Stage::Failed, || Grant::NotAsked, || true, || AccountCheck::Unknown));
+        // A failure without a reported cause offers guidance without claiming a sign-in failure.
+        assert!(!strip.note.is_empty());
+        assert_eq!(strip.ways, plan(&model, 640.0).ways);
+        let mut strip = plan(&model, 640.0);
+        assert!(strip.direct_access(Stage::Failed, || Grant::Given, || true, || AccountCheck::SignIn));
+        let mut strip = plan(&model, 640.0);
+        assert!(!strip.direct_access(Stage::Failed, || Grant::Refused, || unreachable!(), || unreachable!()));
         assert!(strip.ways.iter().any(|way| way.event == Some(CallPanelEvent::OpenAccess)));
         assert!(strip.ways.iter().any(|way| way.event == Some(CallPanelEvent::Retry)));
+        let mut strip = plan(&model, 640.0);
+        assert!(!strip.direct_access(Stage::Failed, || Grant::Given, || false, || unreachable!()));
+        assert!(strip.ways.iter().any(|way| way.event == Some(CallPanelEvent::OpenOwnSettings)));
+        assert!(strip.ways.iter().any(|way| way.event == Some(CallPanelEvent::Retry)));
+        let mut strip = plan(&model, 640.0);
+        assert!(matches!(account_network_issue("Codex did not answer"), AccountCheck::Unknown));
+        let issue = account_network_issue("Codex said: ENETUNREACH");
+        assert!(matches!(issue, AccountCheck::Network(_)));
+        assert!(!strip.direct_access(Stage::Failed, || Grant::Given, || true, || issue));
+        assert!(!strip.note.is_empty() && !strip.note.contains("ENETUNREACH"));
+        assert_eq!(strip.ways, plan(&model, 640.0).ways);
     }
 
     #[test]
@@ -712,12 +777,16 @@ impl ChatView {
         }
         #[cfg(target_os = "macos")]
         let account_settings = if let What::Direct { stage, .. } = &model.what {
-            strip.direct_access(*stage, || crate::speech::standing().microphone, || {
+            strip.direct_access(*stage, || crate::speech::standing().microphone, crate::codex_bridge::subscription::available, || {
                 let codex = crate::vendors::VendorId::Codex;
-                self.placing.list_limits.as_ref().is_some_and(|source| source(codex.spec().display_name, cx).signed_out)
-                    || self.terminal.read(cx).chat().is_some_and(|log| {
-                        crate::vendors::by_name(&log.who) == Some(codex) && log.asked().is_some_and(|ask| ask.shape.sign_in)
-                    })
+                let name = codex.spec().display_name;
+                if self.terminal.read(cx).chat().is_some_and(|log| {
+                    crate::vendors::by_name(&log.who) == Some(codex) && log.asked().is_some_and(|ask| ask.shape.sign_in)
+                }) {
+                    AccountCheck::SignIn
+                } else {
+                    codex_account_check(name, || self.placing.list_limits.as_ref().is_some_and(|source| source(name, cx).signed_out))
+                }
             })
         } else { false };
         use crate::screen::attended_ui as share;
@@ -726,7 +795,14 @@ impl ChatView {
             share::with(|ui| super::call_screen::thread_hud(ui, &owner, self.screen_call()))
         } else { None };
         let sharing = hud.is_some();
-        if let Some(hud) = hud { strip.include_screen(hud); }
+        if let Some(hud) = hud {
+            // An independent share can outlive a failed call. Keep both diagnostics visible.
+            #[cfg(target_os = "macos")]
+            let hud = if matches!(model.what, What::Direct { .. }) && strip.warn && !strip.note.is_empty() {
+                super::call_screen::ScreenHud { status: format!("{} · {}", strip.note, hud.status), ..hud }
+            } else { hud };
+            strip.include_screen(hud);
+        }
         if let What::Intro { lack: Some(lack), .. } = &model.what && lack.fix != Fix::Consent {
             let retry = self.call_details || lack.fix == Fix::Words;
             strip.ways.retain(|way| match way.event {

@@ -13545,6 +13545,9 @@ No microphone access	Нет доступа к микрофону
 Microphone unavailable	Микрофон недоступен
 Voice unavailable	Голосовая связь недоступна
 Codex call failed	Не удалось начать звонок Codex
+Codex voice host unavailable	Голосовой модуль Codex недоступен
+Codex account check · {reason}	Проверка аккаунта Codex · {reason}
+Check your ChatGPT sign-in in Codex and your network connection.	Проверьте вход в Codex через ChatGPT и подключение к сети.
 Saved Codex voice unavailable	Выбранный голос Codex недоступен
 Sign in to Codex with ChatGPT	Войдите в Codex через ChatGPT
 Shared window unavailable	Общее окно недоступно
