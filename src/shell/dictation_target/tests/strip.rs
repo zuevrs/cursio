@@ -3,6 +3,7 @@
 //! stand-in of these tests, so what is shown is the window's decisions and the words' way: that a real device hears is not.
 
 use super::screen::{Installed, named};
+use crate::chat_ui::ChatView;
 use super::*;
 use crate::screen::attended::Authority;
 use crate::screen::attended_host::bridge::{Desktop, Ending, Press, Stage, Talks};
@@ -66,9 +67,14 @@ fn pill(cx: &mut TestAppContext, o: &Opened) -> Option<String> {
 #[gpui_kit::test]
 fn the_strips_microphone_begins_the_threads_own_talk_and_is_lit_only_while_that_microphone_is_open(cx: &mut TestAppContext) {
     let _store = no_accounts("shell-strip-mic-begin");
+    let _link = crate::terminal::pretend_link_up();
+    ChatView::forget_told();
     let o = scene(cx);
     let thread = named(cx, &o);
     sharing(&thread);
+    begin_a_talk(cx, &o, "private draft");
+    stop_listening(cx, &o);
+    hears(cx, &o, Heard::Said("private draft".into()));
     let press = pressed(&thread);
     let before = sent(cx, &o);
     assert!(!lit(), "nothing is lit before the window has answered");
@@ -87,8 +93,79 @@ fn the_strips_microphone_begins_the_threads_own_talk_and_is_lit_only_while_that_
     assert!(busy(cx, &o), "the last words are still awaited, as for any talk");
     assert_eq!((press.stage(), holds_a_strip_talk(cx, &o)), (Stage::Over, false));
     hears(cx, &o, Heard::Said("fix the login".to_string()));
-    assert_eq!(draft_of(cx, &o, THREAD), "fix the login ", "the words are written in the Thread that has the keyboard, as every talk's are");
-    assert_eq!(sent(cx, &o), before, "no terminal was told anything");
+    // A strip final now submits exactly one instruction without touching an existing draft.
+    hears(cx, &o, Heard::Said("duplicate".into()));
+    assert_eq!(draft_of(cx, &o, THREAD), "private draft ");
+    assert!(matches!(ChatView::said_by_threads().as_slice(),
+        [(Some(session), crate::chat::Input::Say { text, files })]
+            if session == "dictation-target-1" && text == "fix the login" && files.is_empty()));
+    assert_eq!(sent(cx, &o), before, "no bytes were typed into a terminal");
+}
+
+#[gpui_kit::test]
+fn the_strip_submits_a_final_without_a_second_press(cx: &mut TestAppContext) {
+    let _store = no_accounts("strip-auto-final");
+    let _link = crate::terminal::pretend_link_up();
+    let o = scene(cx);
+    let thread = named(cx, &o);
+    sharing(&thread);
+    ChatView::forget_told();
+    asked(cx, &o, Ask::Begin(pressed(&thread)));
+    hears(cx, &o, Heard::Words("show".into()));
+    assert!(ChatView::said_so().is_empty());
+    hears(cx, &o, Heard::Said("show the issue".into()));
+    assert!(matches!(ChatView::said_so().as_slice(), [crate::chat::Input::Say { text, files }]
+        if text == "show the issue" && files.is_empty()));
+    assert_eq!(draft_of(cx, &o, THREAD), "");
+}
+
+#[gpui_kit::test]
+fn a_failed_or_empty_final_never_sends_the_partial(cx: &mut TestAppContext) {
+    let _store = no_accounts("strip-recovered");
+    let _link = crate::terminal::pretend_link_up();
+    let o = scene(cx);
+    let thread = named(cx, &o);
+    sharing(&thread);
+    ChatView::forget_told();
+    for end in [Heard::Failed("offline".into()), Heard::Said(String::new())] {
+        asked(cx, &o, Ask::Begin(pressed(&thread)));
+        hears(cx, &o, Heard::Words("incomplete send".into()));
+        hears(cx, &o, end);
+        assert!(ChatView::said_so().is_empty());
+        assert_eq!(draft_of(cx, &o, THREAD), "");
+    }
+    assert_eq!(kept_in(cx, &o, THREAD).as_deref(), Some("incomplete send incomplete send"));
+}
+
+#[gpui_kit::test]
+fn cancellation_and_a_replaced_share_reject_late_finals(cx: &mut TestAppContext) {
+    let _store = no_accounts("strip-cancel-final");
+    let _link = crate::terminal::pretend_link_up();
+    let o = scene(cx);
+    let thread = named(cx, &o);
+    sharing(&thread);
+    ChatView::forget_told();
+    for replace in [false, true] {
+        let press = pressed(&thread);
+        asked(cx, &o, Ask::Begin(press.clone()));
+        hears(cx, &o, Heard::Words("show the issue".into()));
+        asked(cx, &o, Ask::End(press, Ending::Finish));
+        if replace {
+            share::with(|ui| {
+                ui.intend(share::Intent::Stop);
+                let scope = share::Scope::Window { id: 8, app: "Other".into(), title: "Other".into() };
+                let recipient = share::Recipient { agent: "Claude".into(), computer: None };
+                ui.choose(&thread, recipient, scope, share::Asked::Person).unwrap();
+                ui.intend(share::Intent::Share).unwrap();
+                ui.apply(share::Event::Granted { frame: None });
+            });
+        } else {
+            cx.update(|cx| strip_voice::Recording::current(cx).unwrap().cancel(cx));
+        }
+        hears(cx, &o, Heard::Said("show the issue".into()));
+        assert!(ChatView::said_so().is_empty());
+        assert_eq!((draft_of(cx, &o, THREAD), kept_in(cx, &o, THREAD)), (String::new(), None));
+    }
 }
 
 #[gpui_kit::test]
@@ -252,7 +329,7 @@ fn a_talk_that_ends_by_itself_darkens_the_strip_and_a_later_end_for_it_does_not_
 /// MENDED TO THE NEW FACT: the agent is at work (`at_work`), as a person who speaks over it finds it: the first words said to an agent at rest hold nothing back from it (`screen.rs` pins that for a talk
 /// of every kind), so only a talk over its work holds the window back.
 #[gpui_kit::test]
-fn the_words_of_a_talk_that_the_strip_began_are_written_as_every_talks_are_and_hold_the_agent_back_from_the_window(cx: &mut TestAppContext) {
+fn speaking_over_work_pauses_the_window_and_keeps_an_undeliverable_instruction_out_of_the_draft(cx: &mut TestAppContext) {
     let _alone = ALONE.locked();
     let _store = no_accounts("shell-strip-mic-words");
     let o = scene(cx);
@@ -271,7 +348,9 @@ fn the_words_of_a_talk_that_the_strip_began_are_written_as_every_talks_are_and_h
     assert_eq!(screen.look(&thread, &grant)["code"], "paused", "held back before the sentence was over: nobody is worked over");
     asked(cx, &o, Ask::End(press, Ending::Finish));
     hears(cx, &o, Heard::Said("wait why did you click that".to_string()));
-    assert_eq!(draft_of(cx, &o, THREAD), "wait why did you click that ", "the words are the person's to the agent, written as always");
+    // A disconnected agent leaves the strip instruction recoverable without editing the draft.
+    assert_eq!(draft_of(cx, &o, THREAD), "");
+    assert_eq!(kept_in(cx, &o, THREAD).as_deref(), Some("wait why did you click that"));
     assert!(screen.controller.lease_of(&thread).is_some(), "held back, not ended");
 }
 

@@ -126,6 +126,15 @@ impl Shell {
     /// Return follows. Where the talk was not in a Thread, or the host has no screen control, they are not taken. The Thread that the talk began in is told what came of the words, as it is for typed
     /// ones and for those said in a conversation (`ChatView::screen_heard`): a line of what was done or why not, and the question on the screen that words waiting for the person's hand ask.
     pub(super) fn dictation_taken(&mut self, began: Option<&Begun>, words: &str, cx: &mut Context<Self>) -> bool {
+        if let Some(thread) = began.and_then(|start| start.seat.as_ref()?.thread())
+            && let Some(input) = super::strip_voice::Recording::for_talk(self.voice.talks(), thread, cx)
+        {
+            cx.refresh_windows();
+            if !input.valid() { return true }
+            // Failed recognition must not issue even a local screen command.
+            if self.voice.draft_only() { return false }
+            input.mark_final();
+        }
         let Some(mut ears) = Self::dictation_ears(began) else { return false };
         Self::dictation_works(began, cx);
         let hearing = ears.said(&format!("dictation-{}", self.voice.talks()), words);

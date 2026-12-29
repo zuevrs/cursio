@@ -19,14 +19,14 @@ use super::*;
 use crate::panel::{self, Look, Native};
 use crate::quick_terminal::{overlap, usable};
 use crate::screen::attended_ui as share;
-use crate::shell::guide;
+use crate::shell::{guide, strip_voice::Recording};
 use crate::summon::Frame;
 use futures::StreamExt as _;
 use gpui_kit::{AnyWindowHandle, CursorStyle, Global, MouseDownEvent, px};
 
 /// How wide the strip is, and how high with nothing asked and with a question under it, in points: wide enough for the agent's words, the microphone, Pause and Stop.
-const STRIP_WIDTH: f64 = 456.0;
-const BAR_HEIGHT: f64 = 44.0;
+const STRIP_WIDTH: f64 = 368.0;
+const BAR_HEIGHT: f64 = 40.0;
 const ASK_HEIGHT: f64 = 156.0;
 /// How far from the edges of the free part of the screen the strip is first put.
 const EDGE: f64 = 12.0;
@@ -252,8 +252,14 @@ impl Render for Strip {
         };
         let mut detail = format!("{} · {} · {}", live.agent, scope_words(&live.scope), hud.status);
         if !hud.hint.is_empty() { detail.push_str(&format!(" · {}", hud.hint)); }
+        let recording = Recording::current(cx);
+        let processing = recording.is_some() && !live.listening;
         let subject = if hud.warn || hud.settling {
             hud.status
+        } else if processing {
+            tr!("Processing voice input…").to_string()
+        } else if recording.is_some() {
+            tr!("Listening…").to_string()
         } else {
             head_words(&live)
         };
@@ -268,7 +274,7 @@ impl Render for Strip {
                 .h_full()
                 .flex()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(6.0))
                 .cursor(CursorStyle::OpenHand)
                 .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
@@ -276,26 +282,39 @@ impl Render for Strip {
                         window.start_window_move();
                     }
                 })
-                .child(div().size(px(8.0)).flex_none().rounded_full().bg(dot))
+                .child(widgets::dot(dot, 6.0))
                 .tooltip(move |window, cx| widgets::tip_of(detail.clone(), None, theme)(window, cx))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(13.0)).font_weight(crate::theme::medium())
                     .text_color(if hud.warn { theme.warn } else { theme.text }).child(SharedString::from(subject))),
             || "screen-strip-drag".to_string(),
         );
-        let mic_words = if listening { tr!("Turn the microphone off") } else { tr!("Speak to the agent") }.to_string();
+        let sending = listening && recording.is_some();
+        let mic_words = if processing { tr!("Processing voice input…") } else if sending { tr!("Send voice input") }
+            else if listening { tr!("Turn the microphone off") } else { tr!("Speak to the agent") };
         let mic = named(
-            round_button("screen-strip-mic", assets::MIC, Theme { text_dim: if listening { theme.text } else { theme.text_dim }, ..theme }, 28.0)
+            round_button("screen-strip-mic", if sending { assets::SEND } else { assets::MIC },
+                Theme { text_dim: if listening { theme.text } else { theme.text_dim }, ..theme }, 28.0)
                 .bg(if listening { theme.pill_hover } else { gpui_kit::transparent_black() })
-                .tooltip(move |window, cx| widgets::tip_of(mic_words.clone(), None, theme)(window, cx))
+                .tooltip(widgets::tip_of(mic_words.to_string(), None, theme))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                    if share::with(|ui| ui.control_stamp() == stamp && ui.live().is_some_and(|now| now.listening == listening)) {
+                    if !processing && share::with(|ui| ui.control_stamp() == stamp && ui.live().is_some_and(|now| now.listening == listening)) {
                         press(share::Intent::Listen(!listening), cx);
                     }
                 })),
             || "screen-strip-mic".to_string(),
         );
+        let cancel = recording.map(|input| {
+            // A painted button must not keep an old capture alive or cancel its successor.
+            let input = std::rc::Rc::downgrade(&input);
+            let button = round_button("screen-strip-cancel", assets::CLOSE, theme, 28.0)
+                .tooltip(widgets::tip(tr!("Cancel recording"), None, Some(tr!("Esc").to_string()), theme))
+                .on_click(move |_, _, cx| {
+                    if let Some(input) = input.upgrade() { input.cancel(cx); }
+                });
+            named(button, || "screen-strip-cancel".to_string())
+        });
         let pause = named(
-            widgets::button_of("screen-strip-pause", &[tr!("Pause"), tr!("Resume")], usize::from(paused), widgets::Kind::Quiet, theme).on_click(cx.listener(
+            widgets::button_of("screen-strip-pause", &[tr!("Pause"), tr!("Resume")], usize::from(paused), widgets::Kind::Quiet, theme).px(px(6.0)).on_click(cx.listener(
                 move |_, _: &ClickEvent, _, cx| {
                     if share::with(|ui| if paused { ui.control_stamp() == stamp } else { ui.control_stamp().0 == stamp.0 }) {
                         press(if paused { share::Intent::Resume } else { share::Intent::Pause }, cx);
@@ -305,7 +324,11 @@ impl Render for Strip {
             || "screen-strip-pause".to_string(),
         );
         let stop = named(
-            widgets::button("screen-strip-stop", tr!("Stop"), widgets::Kind::Secondary, theme).on_click(cx.listener(|_, _: &ClickEvent, _, cx| press(share::Intent::Stop, cx))),
+            round_button("screen-strip-stop", assets::STOP, Theme { text_dim: theme.danger, ..theme }, 28.0)
+                .tooltip(widgets::tip_of(tr!("Stop showing").to_string(), None, theme))
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    if share::with(|ui| ui.control_stamp().0 == stamp.0) { press(share::Intent::Stop, cx); }
+                })),
             || "screen-strip-stop".to_string(),
         );
         let review = pending();
@@ -510,7 +533,8 @@ impl Render for Strip {
                 }
                 bar
             });
-        let bar = div().h(px(36.0)).w_full().px(px(8.0)).flex().items_center().gap(px(4.0))
+        let bar = div().flex_none().h(px(BAR_HEIGHT as f32 - 8.0)).w_full()
+            .pl(px(10.0)).pr(px(2.0)).flex().items_center().gap(px(2.0))
             .shaped(Form::Round).bg(theme.card).edged(crate::design::edge_on(&theme, theme.card))
             .when(!expanded, |bar| bar.child(drag))
             .when(expanded, |bar| bar.child(div().id("screen-strip-controls").flex_1().min_w_0().overflow_x_scroll().child(tools)))
@@ -519,6 +543,7 @@ impl Render for Strip {
                     .text_color(theme.warn).text_size(px(12.0)).child(tr!("Review"));
                 bar.child(named(badge, || "screen-strip-review".to_owned()))
             })
+            .children(cancel)
             .child(mic)
             .when(available, |bar| bar.child(named(toggle, || "screen-strip-tools".into())))
             .child(pause)
@@ -934,6 +959,12 @@ fn open_strip(theme: Theme, asking: bool, cx: &mut App) -> Option<Opened> {
                 let key = &event.keystroke;
                 let approve = key.key == "enter" && key.modifiers == gpui_kit::Modifiers::control();
                 if !approve && !(key.key == "escape" && key.modifiers == gpui_kit::Modifiers::none()) { return; }
+                if !approve && let Some(input) = Recording::current(cx) {
+                    if !crate::key_repeat::repeats(window, key) { input.cancel(cx); }
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    return;
+                }
                 let Some(token) = strip.upgrade().and_then(|view| view.read(cx).displayed) else { return };
                 if !crate::key_repeat::repeats(window, key) {
                     let _ = strip.update(cx, |strip, cx| decide(strip, token, approve, true, cx));

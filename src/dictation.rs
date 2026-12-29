@@ -202,6 +202,11 @@ impl Dictation {
         self.finish_wait = wait;
     }
 
+    /// A timeout, failure or empty final can salvage partial words for review only.
+    pub(crate) fn draft_only(&self) -> bool {
+        self.draft_only
+    }
+
     /// Recovered words stay literal, even if the last word usually submits the draft.
     pub fn delivery(&self, words: &str, send: bool, commands: &[String]) -> Typing {
         if self.draft_only {

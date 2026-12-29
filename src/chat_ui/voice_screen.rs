@@ -13,8 +13,6 @@ use crate::call_panel::What;
 use crate::screen::attended_ui as share;
 use gpui_kit::{Image, ImageFormat};
 
-/// How tall the line at the head is.
-const HEAD: f32 = 36.0;
 /// How far a ring stands from what it rings, in points: as far as the ring over the screen stands (`screen_strip`).
 const RING_GAP: f32 = 3.0;
 /// How wide the lists are at the least: their rows are short, and a list that is no wider than they are looks cut.
@@ -154,7 +152,7 @@ fn image_of(owner: &str, frame: &share::Frame, window: &mut Window, cx: &mut App
 
 impl ChatView {
     /// What this Thread's Voice screen shows, where it is up: the Thread is on this computer and its share of a window goes on. A share that is chosen, started or over, and a Thread that holds
-    /// none, keep the list of messages and the card of the share; a share that goes on has the head, whether a conversation has begun or not.
+    /// none, keep the list of messages and the card of the share; a live share belongs to the pane header.
     pub(super) fn voice_state(&self, cx: &Context<Self>) -> Option<share::Voice> {
         if !self.local || !share::connected() {
             return None;
@@ -209,19 +207,20 @@ impl ChatView {
             }
             return dock.map(|head| (head, None));
         };
-        forget_named("voice-");
-        let share_head = self.voice_head(margin, &voice, cx);
-        let head = match dock {
-            Some(dock) => div().flex_none().w_full().flex().flex_col().child(share_head).child(dock)
-                .children(self.screen_hud_card(cx).map(|card| card.element())).into_any_element(),
-            None => share_head,
-        };
+        // A standalone Thread has no surrounding pane to host its pill. Never
+        // reserve another row inside an ordinary pane, including while paused.
+        let standalone = window.root::<gpui_kit::base::Root>().flatten()
+            .is_some_and(|root| root.read(cx).view().entity_id() == cx.entity_id());
+        let head = if standalone {
+            forget_named("voice-");
+            let pill = self.share_pill(&voice, 160.0, CHIP, true, cx);
+            Some(div().flex_none().flex().flex_col().items_end().px(px(margin)).child(pill).children(dock).into_any_element())
+        } else { dock };
         if !self.show_call_picture(&voice, cx) {
-            // The Thread is visible: the person has the head to pause, stop or change the window from, and the Thread keeps its list. No picture is held for it.
-            return Some((head, None));
+            return head.map(|head| (head, None));
         }
         let middle = self.voice_middle(margin, &voice, &owner, window, cx);
-        Some((head, Some(middle)))
+        Some((head.unwrap_or_else(|| div().h_0().into_any_element()), Some(middle)))
     }
 
     /// A Thread without a call may hand over its own window. During a call only the window
@@ -249,103 +248,65 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The line at the head: whom the Thread is with, the window that is shown (a list of the others, to change it) and how far the agent reaches (a list of the ways to give or take it back, to
-    /// pause and to stop).
-    fn voice_head(&self, margin: f32, voice: &share::Voice, cx: &mut Context<Self>) -> AnyElement {
+    /// Reuse the pane's allotted width. The dropdown follows the button's
+    /// lower edge even when a click lands at the very top of the pill.
+    pub(super) fn live_share_pill(&self, width: f32, side: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let voice = self.voice_state(cx)?;
+        Some(self.share_pill(&voice, width, side, false, cx))
+    }
+
+    fn share_pill(&self, voice: &share::Voice, width: f32, side: f32, standalone: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let view = cx.entity().downgrade();
-        let name = voice.agent.clone();
-        let who = div()
-            .max_w(px(self.foot_width() * 0.25))
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .child(glyph(assets::BOT, crate::controls::ICON_SMALL, theme.text))
-            .child(div().min_w_0().truncate().font_weight(crate::theme::medium()).child(SharedString::from(name)));
-        let divide = div().flex_none().w(px(1.0)).h(px(16.0)).bg(theme.text_faint.opacity(0.35));
-
-        let target = self.voice_chip(
-            "voice-target-button",
-            div()
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .child(glyph(assets::DESKTOP, crate::controls::ICON_SMALL, theme.text_dim))
-                .child(div().min_w_0().truncate().child(SharedString::from(target_words(voice))))
-                .child(glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_faint)),
-            theme.text,
-            cx,
-        );
-        let picker = self.screen_picker(voice.agent.clone(), cx);
+        let view = cx.weak_entity();
         let owner = self.share_owner(cx);
+        let picker = self.screen_picker(voice.agent.clone(), cx);
         let call = share::with(|ui| ui.call_of(&owner));
-        let list = {
-            let view = view.clone();
-            move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| screen_choose::rows(menu, &view, picker.clone(), theme, window, cx).min_w(px(LIST_LEAST))
+        let menu = AccessMenu {
+            active: picker.call, session: picker.session, generation: picker.generation,
+            view: view.clone(), owner, scope: voice.scope.clone(), call,
         };
-        let tip = widgets::tip_of(tr_f!("Show another window to {agent}", agent = voice.agent), None, theme);
-        let target = named(widgets::list_button("voice-target-list", target, Anchor::TopLeft, list, tip), || "voice-target".to_string());
-
-        let mut access = access_of(voice);
-        let reason = share::with(|ui| {
-            let live = ui.live()?;
-            (ui.is_of(&owner) && (live.paused.is_some() || live.turned.is_some() || live.covered))
-                .then(|| super::screen_strip::head_words(live))
-        });
-        if let Some(words) = &reason {
-            access.words = words.clone();
-            access.dot = Dot::Waiting;
-        }
-        let dot = match access.dot {
-            Dot::Allowed => theme.done,
-            Dot::Quiet => theme.text_faint,
-            Dot::Waiting => theme.waiting,
+        let access = access_of(voice);
+        let ink = match access.dot {
+            Dot::Waiting => theme.warn,
+            Dot::Allowed => theme.ok,
+            Dot::Quiet => theme.text_dim,
         };
-        let access_button = self.voice_chip(
-            "voice-access-button",
-            div()
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .child(div().size(px(8.0)).flex_none().rounded_full().bg(dot))
-                .child(div().min_w_0().truncate().child(SharedString::from(access.words)))
-                .child(glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_faint)),
-            theme.text,
-            cx,
-        );
-        let tip = widgets::tip_of(reason.unwrap_or_else(|| tr_f!("What {agent} may do", agent = voice.agent)), None, theme);
-        // Reopening the menu after granting control counts as taking over the mouse.
-        // Ask for control and focus together only when the person chooses that row.
-        let menu = AccessMenu { active: self.screen_call(), session: self.share_generation(cx), view, owner, scope: voice.scope.clone(), call, generation: share::with(|ui| ui.control_stamp().0) };
-        let Some((epoch, toggle)) = menu.toggle(self, cx) else { return div().into_any_element() };
-        let label = toggle_words(&toggle);
-        let rows = access_rows(menu.clone(), theme);
-        let access_button = named(widgets::list_button("voice-access-list", access_button, Anchor::TopRight, rows, tip), || "voice-access".to_string());
-
-        let pause = self.voice_chip("voice-toggle-button", label, theme.text, cx)
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                if this.share_owner(cx) == menu.owner && menu.toggle(this, cx) == Some((epoch, toggle.clone())) {
-                    this.voice_command(toggle.clone(), window, cx);
-                }
-            }));
-        let line = div()
-            .w_full()
-            .h(px(HEAD))
-            .flex_none()
-            .pl(px(margin))
-            .pr(px(margin))
-            .flex()
-            .items_center()
-            .gap(px(S3))
-            .text_size(px(THREAD_META))
-            .text_color(theme.text)
-            .when(self.foot_width() >= 500.0, |row| row.child(who).child(divide))
-            .child(target)
-            .child(div().flex_1().min_w_0())
-            .child(access_button)
-            .child(named(pause, || "voice-toggle".to_string()));
-        named(in_column(line), || "voice-head".to_string()).into_any_element()
+        let name = voice.scope.as_ref().map(super::screen_card::app_name).unwrap_or_default();
+        let face = div().min_w_0().flex().items_center().gap(px(S1))
+            .child(glyph(assets::DESKTOP, crate::controls::ICON_SMALL, ink))
+            .when(width > side, |el| el.child(div().min_w_0().truncate().child(name)));
+        let button = self.voice_chip("chat-screen", face, theme.text, cx)
+            .w(px(width)).h(px(side)).px(px(if width > side { S2 } else { 0.0 }))
+            .shaped(Form::Round).bg(theme.pill_hover)
+            .accessibility_label(tr_f!("What {agent} may do", agent = voice.agent));
+        let tip = widgets::tip_of(format!("{} · {}", target_words(voice), access.words), None, theme);
+        let rows = access_rows(menu, theme);
+        let targets = view.clone();
+        let selection = picker.clone();
+        let list = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
+            let menu = rows(menu, window, cx);
+            if standalone { return menu }
+            let view = targets.clone();
+            let picker = selection.clone();
+            menu.separator().submenu(tr!("Choose another window"), window, cx, move |menu, window, cx| {
+                screen_choose::rows(menu, &view, picker.clone(), theme, window, cx)
+            })
+        };
+        let pill = widgets::list_button("voice-access-list", button, Anchor::TopRight, list, tip);
+        let pill = named(pill, || "voice-access".to_string());
+        let head = if standalone {
+            let target = self.voice_chip("voice-target-button", glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_dim), theme.text, cx);
+            let list = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
+                screen_choose::rows(menu, &view, picker.clone(), theme, window, cx)
+            };
+            let tip = widgets::tip_of(tr_f!("Show another window to {agent}", agent = voice.agent), None, theme);
+            let target = widgets::list_button("voice-target-list", target, Anchor::TopRight, list, tip);
+            div().flex_none().flex().items_center().child(pill).child(named(target, || "voice-target".to_string()))
+        } else {
+            let pill = named(named(pill, || "chat-screen".into()), || "chat-more-screen".into());
+            div().flex_none().flex().child(named(pill, || "voice-target".into()))
+        };
+        named(head, || "voice-head".to_string()).into_any_element()
     }
 
     /// A chip of the head: a quiet button that is a stop of the Tab key and opens a list, like the chips over the field.
@@ -535,7 +496,7 @@ fn access_rows(view: AccessMenu, theme: Theme) -> impl Fn(PopupMenu, &mut Window
             snapshot.replace(action);
             let row = div().id("voice-access-pause").w_full().flex().items_center().gap(px(S2))
                 .text_size(px(MENU_WORDS)).child(div().size(px(crate::controls::ICON_SMALL))).child(SharedString::from(words.unwrap_or_default()));
-            named(row, || "voice-access-pause".to_string())
+            named(named(row, || "voice-access-pause".to_string()), || "voice-toggle".to_string())
         }).on_click({
             let target = view.clone();
             move |_, window, cx| {

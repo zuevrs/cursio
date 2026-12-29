@@ -7,14 +7,88 @@
 //! share, a stop or a second press of the microphone ends the talk (`Ask::End`).
 //!
 //! Nothing here opens a device, reads a word or authorizes a step. The words of the talk go as every talk's go (`dictation_target.rs`): the screen control of the Thread hears them first, and what it does not
-//! take is written in the Thread's draft.
+//! take goes directly to the owning agent. The draft belongs to the Thread microphone.
 
 use super::*;
 use crate::screen::attended_host::bridge::{Ending, Press, Talks};
+use crate::screen::attended_ui as share;
 use crate::unpoisoned::Locked as _;
 use crate::voice::call::Unavailable;
 use futures::channel::mpsc::UnboundedSender;
+use std::cell::Cell;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
+
+/// Only the synchronous start of a strip press can bind a dictation seat.
+/// Its receipt lives on that seat through recognition, even after the mic goes dark.
+#[derive(Default)]
+struct StripInput {
+    current: Weak<Recording>,
+}
+
+impl gpui_kit::Global for StripInput {}
+
+pub(crate) struct Recording {
+    owner: String,
+    generation: u64,
+    shell: gpui_kit::WeakEntity<Shell>,
+    window: gpui_kit::AnyWindowHandle,
+    talk: Cell<Option<u64>>,
+    cancelled: Cell<bool>,
+    heard: Cell<bool>,
+}
+
+impl Recording {
+    pub(crate) fn bind(owner: &str, talk: u64, cx: &mut App) -> Option<Rc<Self>> {
+        let input = cx.try_global::<StripInput>()?.current.upgrade()?;
+        if input.owner != owner || input.talk.get().is_some() { return None }
+        input.talk.set(Some(talk));
+        Some(input)
+    }
+
+    pub(super) fn for_talk(talk: u64, owner: u64, cx: &App) -> Option<Rc<Self>> {
+        let input = cx.try_global::<StripInput>()?.current.upgrade()?;
+        (input.talk.get() == Some(talk) && input.owner == crate::screen::attended::thread_name(owner)).then_some(input)
+    }
+
+    /// A manual retry bypasses the controller, so it never gets marked final.
+    pub(super) fn mark_final(&self) {
+        self.heard.set(true);
+    }
+
+    pub(crate) fn heard_live(&self) -> bool {
+        self.heard.get()
+    }
+
+    pub(crate) fn current(cx: &App) -> Option<Rc<Self>> {
+        let input = cx.try_global::<StripInput>()?.current.upgrade()?;
+        let shell = input.shell.upgrade()?;
+        (input.valid() && input.talk.get().is_some_and(|talk| shell.read(cx).voice.accepts_input(talk))).then_some(input)
+    }
+
+    pub(crate) fn valid(&self) -> bool {
+        !self.cancelled.get() && share::with(|ui| ui.control_stamp().0 == self.generation
+            && ui.is_of(&self.owner) && ui.live().is_some())
+    }
+
+    /// Reject a late result immediately. Close only this recording, including
+    /// when the recognizer is processing a second tap in a different window.
+    pub(crate) fn cancel(self: &Rc<Self>, cx: &mut App) {
+        if !self.valid() { return }
+        self.cancelled.set(true);
+        let input = self.clone();
+        cx.defer(move |cx| {
+            let _ = input.window.update(cx, |_, window, cx| {
+                let _ = input.shell.update(cx, |shell, cx| {
+                    if input.talk.get() == Some(shell.voice.talks()) {
+                        shell.command(Command::DictateCancel, window, cx);
+                    }
+                });
+            });
+        });
+        cx.refresh_windows();
+    }
+}
 
 /// What the strip's microphone asks of the window, in the order it was asked.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -134,17 +208,22 @@ impl Shell {
             press.closed();
             return;
         }
-        // The Thread's own microphone, tapped as its menu entry taps it: the system's leave, a missing device and the place of the words are its own.
+        let input = Rc::new(Recording {
+            owner: press.thread().to_owned(), generation: share::with(|ui| ui.control_stamp().0),
+            shell: cx.weak_entity(), window: window.window_handle(), talk: Cell::new(None), cancelled: Cell::new(false), heard: Cell::new(false),
+        });
+        cx.default_global::<StripInput>().current = Rc::downgrade(&input);
         self.command(Command::Dictate, window, cx);
         if !self.voice.listening() {
             // The system asked or refused, or there was no microphone to open: the pill and the strip over the Thread's field say which, and the strip of the screen stays dark.
             press.closed();
             return;
         }
-        if press.opened() {
+        if input.talk.get() == Some(self.voice.talks()) && input.valid() && press.opened() {
             self.strip_talk = Some(Going { press: press.clone(), talk: self.voice.talks(), call: false });
         } else {
-            // The press ended while the microphone was being opened: it is closed again at once, and nothing that it heard is written.
+            // A press that ended or lost its Thread while the microphone opened owns no words.
+            press.closed();
             self.command(Command::DictateCancel, window, cx);
         }
     }

@@ -143,14 +143,17 @@ impl ChatView {
         if !self.local || !share::connected() { return None }
         let owner = self.share_owner(cx);
         let call = self.screen_call();
-        let (hud, asking) = share::with(|ui| Some((thread_hud(ui, &owner, call)?, ui.live()?.asking.is_some())))?;
-        let sign = if hud.warn { Sign::Warn } else if hud.settling { Sign::Working } else { Sign::Info };
-        let mut card = FootCard::new(self.theme, "chat-screen-hud", sign, hud.status).width(self.foot_width()).one_line();
+        // A live share already has a header control and a floating strip. Only
+        // attach review details to a decision actually shown here in the foot.
+        let hud = share::with(|ui| {
+            ui.live()?.asking.as_ref()?;
+            thread_hud(ui, &owner, call)
+        })?;
+        if self.voice_middle_state(cx).is_some() { return None }
+        let sign = if hud.warn { Sign::Warn } else { Sign::Info };
+        let mut card = FootCard::new(self.theme, "chat-screen-hud", sign, hud.status)
+            .width(self.foot_width()).one_line().also_named("chat-screen-card-strip");
         if !hud.hint.is_empty() { card = card.note(hud.hint); }
-        // The HUD owns the combined strip when the Thread question is appended to it.
-        if asking && self.voice_middle_state(cx).is_none() {
-            card = card.also_named("chat-screen-card-strip");
-        }
         Some(card)
     }
 

@@ -84,6 +84,8 @@ pub(super) struct Seat {
 }
 
 enum Editor {
+    /// A strip press sends only its own words, even with a selection or files in the composer.
+    Strip { input: std::rc::Rc<crate::shell::strip_voice::Recording>, session: u64 },
     /// The field under the conversation, and the place in it where the words go.
     Composer(Place),
     /// Something else takes what is typed (the card that asks, the bar of the find, the box that edits a message, a sheet over the Thread): the words are typed there, as they always were, for as
@@ -114,7 +116,9 @@ impl ChatView {
     pub(crate) fn dictation_begins(&mut self, talk: u64, window: &Window, cx: &mut Context<Self>) {
         let focused = window.focused(cx);
         let elsewhere = focused.as_ref().is_some_and(|handle| *handle != self.focus) || self.page.is_some() || self.picker_sheet.is_some() || self.omp_sheet.is_some();
-        let editor = if elsewhere {
+        let editor = if let Some(input) = crate::shell::strip_voice::Recording::bind(&self.share_owner(cx), talk, cx) {
+            Editor::Strip { input, session: self.share_generation(cx) }
+        } else if elsewhere {
             Editor::Field(focused)
         } else {
             let field = self.composer.read(cx);
@@ -166,12 +170,37 @@ impl ChatView {
         if seat.who.replaced_by(&owner) {
             return Wrote::Gone;
         }
+        if let Editor::Strip { input, .. } = &seat.editor && !input.valid() {
+            return Wrote::Gone;
+        }
         if !same_place || !seat.who.is_still(&owner) {
             self.dictation_keep(said, cx);
             return Wrote::Kept;
         }
         let question = self.question_waiting(cx);
         match seat.editor {
+            Editor::Strip { input, session } => {
+                if !input.heard_live() || session != self.share_generation(cx) || question != seat.asked {
+                    self.dictation_keep(said, cx);
+                    return Wrote::Kept;
+                }
+                let words = Self::dictation_corrected_words(said, corrections).words;
+                if words.trim().is_empty() { return Wrote::Gone }
+                // The normal voice send checks the Workspace (including first-turn isolation).
+                // Wait until its dictation update returns, then validate the exact recipient again.
+                cx.defer_in(window, move |this, _, cx| {
+                    use crate::voice::turns::Delivery;
+                    if !input.valid() || this.share_generation(cx) != session || !owner.is_still(&this.dictation_who(cx)) {
+                        return;
+                    }
+                    let delivery = if this.voice_at_work(false, cx).steers { Delivery::Steer } else { Delivery::Turn };
+                    if this.say_by_voice_placed(&words, false, delivery, None, cx).is_err() {
+                        this.keep_unsent_words(&words, cx);
+                    }
+                    cx.refresh_windows();
+                });
+                Wrote::Sent
+            }
             Editor::Field(handle) => {
                 if window.focused(cx) != handle || question != seat.asked {
                     self.dictation_keep(said, cx);

@@ -351,6 +351,11 @@ impl Voice {
         self.config.enabled && self.access_now() == Access::Ready
     }
 
+    /// A strip must not dispatch a recovered partial as an instruction.
+    pub(crate) fn draft_only(&self) -> bool {
+        self.dictation.draft_only()
+    }
+
     pub fn draft_typing(&self, words: &str, commands: &[String]) -> crate::dictation::Typing {
         self.dictation.delivery(words, false, commands)
     }
