@@ -222,6 +222,7 @@ pub(super) type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static
 /// A folder as it stands before the name of a file: the folder whole when it is short, and else its END, from a part of the path on and with an
 /// ellipsis before it, so that what tells two files of one name apart (the last folders) is what stays. The cut is by whole grapheme clusters
 /// (`graphemes::tail`), and the name of the file is never cut here: it is not passed in.
+#[inline(never)]
 pub(super) fn folder_cut(folder: &str, most: usize) -> String {
     if folder.chars().count() <= most {
         return folder.to_string();
@@ -260,6 +261,7 @@ pub(super) fn key_hint(text: impl Into<SharedString>, ink: gpui_kit::Hsla, fill:
 /// `+3 −2` for the right edge of a row or of a head: the words of `rows::count_pieces`, each fitted to the card's ground as a word is (`figure_ink`). A count of nothing is no piece at all.
 /// They are in the mono font, so that the numbers of the rows stand in a column, on a seat that is a table of rows; on the seat of the card at the end of an answer they are in the
 /// window's own face in figures of one width (`Measures::plain_figures`), as a sentence is.
+#[inline(never)]
 pub(super) fn figures(counts: (usize, usize), seat: Seat, theme: Theme, mono: &SharedString) -> Div {
     let m = seat.measures();
     let counted = div().flex_none().flex().gap(px(m.apart)).text_size(px(m.figure)).line_height(px(m.line));
@@ -271,6 +273,11 @@ pub(super) fn figures(counts: (usize, usize), seat: Seat, theme: Theme, mono: &S
 /// towards the text by as little as makes it read 4.5 to 1 on the card's own ground (`legible_on`). They are words, so they are never the tokens of the dots (`waiting`, `done`).
 pub(super) fn figure_ink(words: &str, seat: Seat, theme: Theme) -> gpui_kit::Hsla {
     legible_on(code_blocks::figure_mark(theme, words.starts_with('+')), seat.ground(theme), theme)
+}
+
+#[inline(never)]
+fn sign_slot(m: Measures, sign: AnyElement) -> AnyElement {
+    div().flex_none().w(px(m.sign)).h(px(m.line)).flex().items_center().justify_center().child(sign).into_any_element()
 }
 
 /// A row of a card.
@@ -523,7 +530,7 @@ impl Row {
         // A box with no width, at the place where the figures begin: what is in it stands from its right edge towards the name and takes no room of the row's (`over`).
         let over_part = (!over.is_empty()).then(|| div().relative().flex_none().size_0().h(px(m.line)).child(div().absolute().top_0().right_0().h_full().flex().items_center().children(over)));
         row = row
-            .children(sign.map(|sign| div().flex_none().w(px(m.sign)).h(px(m.line)).flex().items_center().justify_center().child(sign)))
+            .children(sign.map(|sign| sign_slot(m, sign)))
             .child(name_part)
             .children(over_part)
             .children(figures)
@@ -757,7 +764,7 @@ impl Head {
             lead = named(lead, move || mark);
         }
         let mut head = head
-            .children(sign.map(|sign| div().flex_none().w(px(m.sign)).h(px(m.line)).flex().items_center().justify_center().child(sign)))
+            .children(sign.map(|sign| sign_slot(m, sign)))
             .child(lead)
             // The quiet words of a button have a room of `S2` of their own at each side, so they end `ROOM + S2` from the card's edge where the frame's room is `ROOM`; a card whose frame
             // leaves more than that has them take the difference back, so that the last word ends 12 points from the edge, where the title begins.

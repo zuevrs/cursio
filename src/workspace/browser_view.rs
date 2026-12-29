@@ -761,6 +761,7 @@ fn reach(start: bool, viewport: (u32, u32)) -> Reached {
 }
 
 /// Formats the page's recent console errors and JS exceptions into a message suitable for an agent.
+#[inline(never)]
 pub(super) fn format_console_errors_for_agent(url: &str, title: &str, errors: &[String]) -> Option<String> {
     if errors.is_empty() {
         return None;
@@ -2460,7 +2461,10 @@ impl Workspace {
         // The pane is a page of its own, not a row of a list: the block takes the room that is left under the head and
         // above the line of how things stand, and has its words in the middle of it.
         let block = |phase: Phase, title: String| state_block(phase, Room::Page, title, &theme);
-        let page = |block: controls::StateBlock| div().flex_1().min_h_0().flex().flex_col().child(block);
+        #[inline(never)]
+        fn page(block: controls::StateBlock) -> gpui_kit::AnyElement {
+            div().flex_1().min_h_0().flex().flex_col().child(block).into_any_element()
+        }
         // The keyboard of a pane of the Browser is on the page's handle from the moment the pane is made (`make_browser`), and only the live page draws that handle. Where there is
         // no page the block that says why holds it instead: a handle that no element of the frame has leaves the path of the keyboard through the window empty, and every key of the
         // window (Cmd D, Cmd T, Cmd W) is heard by nothing until a click puts the keyboard somewhere else (`seat_tests`).
@@ -3307,7 +3311,17 @@ impl Workspace {
     /// strip grows to the three things it did last (the newest at the bottom, fading as they age), with a pulse on the newest and
     /// **Take over** (`"browser-take-over"`) at the right. While the person holds the control lease, the strip shows what the agent
     /// did (including `"waited: you have control"`) above `"You have control"` with **Hand back** (`"browser-hand-back"`).
+    #[inline(never)]
     fn browser_agent(&self, driving: bool, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        #[inline(never)]
+        fn driving_dot(theme: &Theme, active: bool) -> gpui_kit::AnyElement {
+            if active {
+                widgets::breathing(widgets::dot(theme.working(), 6.0), "browser-driving")
+            } else {
+                widgets::dot(theme.text_faint, 6.0).into_any_element()
+            }
+        }
+
         let theme = self.theme;
         let taken_over = self.browser.agent.taken_over;
         let driving = driving && !taken_over;
@@ -3428,11 +3442,7 @@ impl Workspace {
                     .gap(px(2.0))
                     .children(lines.iter().enumerate().skip(shown).map(|(ix, (text, at))| {
                         let last = ix == newest;
-                        let dot = if driving && last {
-                            widgets::breathing(widgets::dot(theme.working(), 6.0), "browser-driving")
-                        } else {
-                            widgets::dot(theme.text_faint, 6.0).into_any_element()
-                        };
+                        let dot = driving_dot(&theme, driving && last);
                         line(
                             dot,
                             theme.text_dim,
@@ -3442,11 +3452,7 @@ impl Workspace {
                         )
                     }))
                     .when(lines.is_empty(), |strip| {
-                        let dot = if driving {
-                            widgets::breathing(widgets::dot(theme.working(), 6.0), "browser-driving")
-                        } else {
-                            widgets::dot(theme.text_faint, 6.0).into_any_element()
-                        };
+                        let dot = driving_dot(&theme, driving);
                         strip.child(line(dot, theme.text_dim, tr!("The agent is driving").into(), None, Some(take_over_btn())))
                     }),
                 || "browser-agent".to_string(),
@@ -3532,6 +3538,7 @@ impl Workspace {
     /// What the card says where there is no browser to show, by how the browser stands, and the buttons that go with it (the ones of the card in
     /// Settings, so that a person who meets it here has the way out here): a browser that was not found is installed or chosen, one that was chosen
     /// and is not there is chosen again or given up, and where the browser cannot run yet there is the sentence and nothing to press.
+    #[inline(never)]
     fn no_browser_block(&self, standing: &browser::Standing, cx: &mut Context<Self>) -> StateBlock {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());

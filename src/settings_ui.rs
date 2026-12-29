@@ -2624,6 +2624,7 @@ impl SettingsView {
 
     /// What is typed for a computer, and how far reaching the one that was
     /// just added has come, for tests.
+    #[inline(never)]
     fn describe_form(&self, cx: &gpui_kit::App) -> String {
         let (name, host) = (self.machine_name.read(cx).text(), self.machine_host.read(cx).text());
         let mut out = String::new();
@@ -3577,8 +3578,19 @@ impl SettingsView {
         change: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> Switched {
+        self.switched_inner(id, name, on, Rc::new(change), cx)
+    }
+
+    #[inline(never)]
+    fn switched_inner(
+        &self,
+        id: ElementId,
+        name: String,
+        on: bool,
+        change: Rc<dyn Fn(&mut Self, bool, &mut Context<Self>)>,
+        cx: &mut Context<Self>,
+    ) -> Switched {
         let stop = self.stop(&name, cx);
-        let change = Rc::new(change);
         let flip: Flip = {
             let change = change.clone();
             Rc::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -3724,34 +3736,52 @@ impl SettingsView {
                 BUILT_SWITCHES.with(|switches| switches.borrow_mut().push((id.to_string(), on, off, drawn)));
             }
         }
+        let labels = options.into_iter().map(|(label, _)| label).collect();
+        let pick = Rc::new(move |at: usize| values.get(at).map(|value| pick(value.clone())));
+        self.choice_control(id, labels, chosen, pick, reset, lead, tips, english, cx)
+    }
+
+    // Only the conversion of an index to a Pick depends on the setting's value type.
+    #[allow(clippy::too_many_arguments)]
+    #[inline(never)]
+    fn choice_control(
+        &self,
+        id: &'static str,
+        labels: Vec<SharedString>,
+        chosen: Option<usize>,
+        pick: Rc<dyn Fn(usize) -> Option<Pick>>,
+        reset: Option<Pick>,
+        lead: Option<Rc<dyn Fn(usize) -> AnyElement>>,
+        tips: &[(usize, &'static str)],
+        english: &[&str],
+        cx: &mut Context<Self>,
+    ) -> Div {
         // What the choice is drawn with is told by how many words it has and how wide they are (`controls::choice_shape`): a track for up to three short ones, else a chip and a list under it
         // (`controls::select`), so that the row keeps the pitch of its sentence. The words of the list keep the names they had in the track (`ID-WORD`).
-        let labels: Vec<SharedString> = options.iter().map(|(label, _)| label.clone()).collect();
         let listed = controls::choice_shape::shape_for(cx, controls::choice_shape::Asks::Value, &labels) == controls::choice_shape::Shape::Select || LISTED_THREES.contains(&id);
         #[cfg(all(test, feature = "offscreen"))]
         {
-            BUILT_CHOICES.with(|built| built.borrow_mut().push((id.to_string(), options.len(), listed)));
-            BUILT_LABELS.with(|built| built.borrow_mut().push((id.to_string(), options.iter().map(|(label, _)| label.to_string()).collect())));
+            BUILT_CHOICES.with(|built| built.borrow_mut().push((id.to_string(), labels.len(), listed)));
+            BUILT_LABELS.with(|built| built.borrow_mut().push((id.to_string(), labels.iter().map(|label| label.to_string()).collect())));
             // A list has no tips (its words are rows), so only a track's are told.
             if !listed {
                 BUILT_TIPS.with(|built| built.borrow_mut().extend(tips.iter().map(|(_, words)| (id.to_string(), *words))));
             }
         }
+        // A click on a listed or segmented choice records the same pair of labels.
+        let this = cx.entity();
+        let shown = labels.clone();
+        let clicked = pick.clone();
+        let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
+            if let Some(pick) = clicked(at) {
+                let said = (chosen.and_then(|was| shown.get(was).cloned()), shown.get(at).cloned());
+                this.update(cx, |this, cx| match said {
+                    (was, Some(now)) => this.pick_said(pick, was, now, cx),
+                    (_, None) => this.pick(pick, cx),
+                });
+            }
+        };
         if listed {
-            let this = cx.entity();
-            let shown = labels.clone();
-            // A press on a row picks its word, the one that is chosen too, as a press on a word of the track always did. The words that the row shows for the two are told to the list of the
-            // changes of the visit (`pick_said`), which says them where it says the setting.
-            let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
-                if let Some(value) = values.get(at) {
-                    let pick = pick(value.clone());
-                    let said = (chosen.and_then(|was| shown.get(was).cloned()), shown.get(at).cloned());
-                    this.update(cx, |this, cx| match said {
-                        (was, Some(now)) => this.pick_said(pick, was, now, cx),
-                        (_, None) => this.pick(pick, cx),
-                    });
-                }
-            };
             let select = controls::select(id, labels, chosen, self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop(id, cx));
             let select = match lead {
                 Some(lead) => select.leading(move |at| lead(at)),
@@ -3760,10 +3790,11 @@ impl SettingsView {
             return self.with_reset(id, div().flex_none().child(select), reset, cx);
         }
         let theme = self.theme;
-        let words: Vec<controls::Word> = options
-            .into_iter()
+        let words: Vec<controls::Word> = labels
+            .iter()
+            .cloned()
             .enumerate()
-            .map(|(ix, (label, _))| {
+            .map(|(ix, label)| {
                 // The name is made of the English of the label: in a Russian window the word is another, and a word with no Latin letters has none for a name (`i18n::source`).
                 let named: &str = match english.get(ix) {
                     Some(english) => english,
@@ -3775,28 +3806,15 @@ impl SettingsView {
             })
             .collect();
         // One stop of the Tab key for the whole row: the arrows choose inside it.
-        let keyed = values.clone();
-        let this = cx.entity();
-        let shown = labels.clone();
-        let bar = controls::words_track(id, words, chosen, theme, move |at, _, cx| {
-            if let Some(value) = values.get(at) {
-                let pick = pick(value.clone());
-                let said = (chosen.and_then(|was| shown.get(was).cloned()), shown.get(at).cloned());
-                this.update(cx, |this, cx| match said {
-                    (was, Some(now)) => this.pick_said(pick, was, now, cx),
-                    (_, None) => this.pick(pick, cx),
-                });
-            }
-        });
+        let bar = controls::words_track(id, words, chosen, theme, on_pick);
         let track = div().flex_none().child(self.stop_of(
             id,
             Form::Control.corner(),
             move |this, event, _, cx| {
-                let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen.unwrap_or(0), keyed.len(), event.is_held) else {
+                let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen.unwrap_or(0), labels.len(), event.is_held) else {
                     return false;
                 };
-                if let Some(value) = keyed.get(to).filter(|_| Some(to) != chosen) {
-                    let asked = pick(value.clone());
+                if let Some(asked) = (Some(to) != chosen).then(|| pick(to)).flatten() {
                     match labels.get(to).cloned() {
                         Some(now) => this.pick_said(asked, chosen.and_then(|was| labels.get(was).cloned()), now, cx),
                         None => this.pick(asked, cx),
@@ -3906,13 +3924,18 @@ impl SettingsView {
     ) -> Item {
         // A switch is told by its type: its row is pressed anywhere to flip it, as the row of a checkbox is.
         let flip = (&control as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
+        self.row_control(title, detail, _words, control.into_any_element(), flip)
+    }
+
+    #[inline(never)]
+    fn row_control(&self, title: &'static str, detail: Option<(SharedString, Hsla)>, _words: &'static str, control: AnyElement, flip: Option<Flip>) -> Item {
         let tipped = detail.as_ref().is_some_and(|(_, color)| *color == self.theme.text_dim);
         Item::Row(Row {
             title,
             detail,
             #[cfg(test)]
             words: _words,
-            control: control.into_any_element(),
+            control,
             fit: RowFit::Line,
             flip,
             differs: project_scope::Differs::Never,
@@ -4468,6 +4491,7 @@ impl SettingsView {
 
     /// The one row of a list that has nothing in it (or nothing left): what is missing, in the quiet ink and in the size of a row's name, where a plate with a title and a sentence stood. The row is
     /// known as `name` and its words as `name-title`.
+    #[inline(never)]
     fn empty_line(&self, words: &'static str, name: &'static str) -> Div {
         let words = div().text_size(px(calm::NAME_SIZE)).line_height(px(calm::NAME_LINE)).text_color(self.theme.text_dim).child(words);
         div().child(named(self.list_row().child(named(words, move || format!("{name}-title"))), move || name.to_string()))
@@ -5671,6 +5695,7 @@ impl SettingsView {
     /// What was found, as lines to pick from: one line for each row, its name with the letters that were looked for written stronger, at the end of the line, quietly, the
     /// name of its page, and under the name the one line that the row says under it on its page, where it says one. The one the keyboard is on is lit. A page that was found by what
     /// it is for (not by a row) says its lead where a row's page would stand.
+    #[inline(never)]
     fn result_rows(&self, found: &[Found], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut out = Vec::new();

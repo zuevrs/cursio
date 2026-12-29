@@ -420,6 +420,11 @@ fn pressed_gate(el: Stateful<Div>, gate: Rc<Cell<widgets::TipGate>>) -> Stateful
 /// not a point more, and nothing beside it moves. Give the box the control's handlers and the drawn control as its child: a press
 /// on the points that are only the box's is a press on the control. A side that is `HIT` or more already is left as it is.
 pub fn hit_box(id: impl Into<ElementId>, drawn: (f32, f32)) -> Stateful<Div> {
+    hit_box_inner(id.into(), drawn)
+}
+
+#[inline(never)]
+fn hit_box_inner(id: ElementId, drawn: (f32, f32)) -> Stateful<Div> {
     let (across, down) = ((HIT - drawn.0).max(0.0), (HIT - drawn.1).max(0.0));
     div()
         .id(id)
@@ -444,6 +449,11 @@ pub fn card_lift(theme: &Theme) -> Vec<gpui_kit::BoxShadow> {
 /// as wide as what is in it, centred on the drawn control, with the margins that take the extra points back. Same rule, one side: the width
 /// of such a button is its words' and is not known here.
 pub fn hit_tall(id: impl Into<ElementId>, drawn_height: f32) -> Stateful<Div> {
+    hit_tall_inner(id.into(), drawn_height)
+}
+
+#[inline(never)]
+fn hit_tall_inner(id: ElementId, drawn_height: f32) -> Stateful<Div> {
     let down = (HIT - drawn_height).max(0.0);
     div().id(id).flex_none().flex().items_center().h(px(drawn_height + down)).my(px(-down / 2.0))
 }
@@ -490,7 +500,11 @@ pub struct IconButton {
 
 /// An icon button with this picture (a path of the assets).
 pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -> IconButton {
-    let id = id.into();
+    icon_button_inner(id.into(), icon, theme)
+}
+
+#[inline(never)]
+fn icon_button_inner(id: ElementId, icon: &'static str, theme: Theme) -> IconButton {
     let el = div()
         .id(id.clone())
         .size(px(ICON_BUTTON))
@@ -527,6 +541,11 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
 /// button's and its margins take the extra back, so that it takes the room of 16 and its neighbours stay where they were, while the
 /// fills of its states are painted on a face of 16 (`lit_face`). For what sits inside something else.
 pub fn small_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -> IconButton {
+    small_button_inner(id.into(), icon, theme)
+}
+
+#[inline(never)]
+fn small_button_inner(id: ElementId, icon: &'static str, theme: Theme) -> IconButton {
     let mut button = icon_button(id, icon, theme).icon_size(ICON_SMALL);
     button.corner = Form::Chip.corner();
     let pad = (HIT - ICON_BUTTON_SMALL) / 2.0;
@@ -542,12 +561,22 @@ pub const TAB_CLOSE_ICON: f32 = ICON;
 /// The close of a tab, one for the strip and the list: a small button (drawn 16 points, found in `HIT`) with its picture at `TAB_CLOSE_ICON`, and the box of it as tall as the chip or the row that holds
 /// it (`reach`; none for a row that has a second line, where the close stands on the first). The picture is the same and the size is the same in every state of a tab, at the front or pointed at.
 pub fn tab_close(id: impl Into<ElementId>, theme: Theme, reach: f32) -> IconButton {
+    tab_close_inner(id.into(), theme, reach)
+}
+
+#[inline(never)]
+fn tab_close_inner(id: ElementId, theme: Theme, reach: f32) -> IconButton {
     small_button(id, crate::assets::CLOSE, theme).icon_size(TAB_CLOSE_ICON).reach(reach)
 }
 
 /// A button of the window's frame (the top bar, the head of the list at the side): the icon button at the bar's one height, with the corners of a control,
 /// on the ground, drawn in the frame's ink (`design::rhythm::CONTROL`, `build133` t3). What it does and says is for the caller to add.
 pub fn bar_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -> IconButton {
+    bar_button_inner(id.into(), icon, theme)
+}
+
+#[inline(never)]
+fn bar_button_inner(id: ElementId, icon: &'static str, theme: Theme) -> IconButton {
     icon_button(id, icon, theme).on(Tone::Ground).chrome().boxed(design::rhythm::CONTROL)
 }
 
@@ -886,7 +915,11 @@ pub fn settings_card(theme: &Theme) -> Div {
 /// The name's own box is known to the scripts as `settings-header-NAME`. The groups of the pages of the settings stand under a small grey label
 /// instead (`settings_ui::rhythm::group_label`, which keeps these probe names), where a title would read as a second title of the page (`design51`).
 pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<SharedString>, theme: &Theme) -> Div {
-    let (title, about) = (title.into(), about.into());
+    settings_section_header_inner(title.into(), about.into(), theme)
+}
+
+#[inline(never)]
+fn settings_section_header_inner(title: SharedString, about: SharedString, theme: &Theme) -> Div {
     // The names are made of the English of the title (`i18n::source`): in a Russian window the title is another word.
     let name = format!("settings-header-{}", crate::probe::slug(crate::i18n::source(&title), || "section".to_string()));
     let about_name = format!("settings-about-{}", crate::probe::slug(crate::i18n::source(&title), || "section".to_string()));
@@ -945,7 +978,11 @@ pub struct Chip {
 
 /// A chip with these words on it.
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: Theme) -> Chip {
-    let id = id.into();
+    chip_inner(id.into(), label.into(), theme)
+}
+
+#[inline(never)]
+fn chip_inner(id: ElementId, label: SharedString, theme: Theme) -> Chip {
     let el = div()
         .id(id.clone())
         .h(px(ICON_BUTTON))
@@ -961,7 +998,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         el,
         id,
         theme,
-        label: label.into(),
+        label,
         icon: None,
         big_icon: false,
         chrome: false,
@@ -1166,8 +1203,11 @@ fn chosen_fill(theme: &Theme) -> Div {
 /// The raised fill is the track's and not the choice's (`segment_glide`): the choice that is chosen only says where it stands, and its id says which it is, so a
 /// track that is made with no id of its own needs none. A choice that is chosen and stands in no track fills itself, as it always did.
 pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool, theme: Theme) -> Stateful<Div> {
-    let id = id.into();
-    let label: SharedString = label.into();
+    segment_inner(id.into(), label.into(), active, theme)
+}
+
+#[inline(never)]
+fn segment_inner(id: ElementId, label: SharedString, active: bool, theme: Theme) -> Stateful<Div> {
     let chosen = segment_glide::id_of(&id);
     let plate = ElementId::from((id.clone(), "plate"));
     let segment = div()
@@ -1213,8 +1253,11 @@ pub struct Word {
 /// that is chosen, as a press on a word of a track always did). Each word is known to a script by its `probe`. The track is known between two frames by the line that called this (`track_caller`).
 #[track_caller]
 pub fn words_track(id: impl Into<SharedString>, words: Vec<Word>, chosen: Option<usize>, theme: Theme, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> Div {
-    let id: SharedString = id.into();
-    let pick = Rc::new(pick);
+    words_track_inner(id.into(), words, chosen, theme, Rc::new(pick))
+}
+
+#[inline(never)]
+fn words_track_inner(id: SharedString, words: Vec<Word>, chosen: Option<usize>, theme: Theme, pick: Picked) -> Div {
     let choices = words.into_iter().enumerate().map(|(at, word)| {
         let pick = pick.clone();
         let choice = segment((id.clone(), at), word.label, chosen == Some(at), theme).on_click(move |_: &gpui_kit::ClickEvent, window, cx| pick(at, window, cx));
@@ -1249,6 +1292,11 @@ pub fn picture_track(theme: &Theme) -> Div {
 /// click does is for the caller to add. The picture is cut to the small corners, so that its edge is the colour of what is drawn
 /// in it and never a line.
 pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: bool, picture: impl IntoElement, theme: &Theme) -> Stateful<Div> {
+    picture_choice_inner(id.into(), label, active, picture.into_any_element(), theme)
+}
+
+#[inline(never)]
+fn picture_choice_inner(id: ElementId, label: &'static str, active: bool, picture: AnyElement, theme: &Theme) -> Stateful<Div> {
     let choice = div()
         .id(id)
         .flex_none()
@@ -1317,6 +1365,11 @@ pub fn forget_spoken() {
 /// and filled with that colour only in its confirm step, the press after the first, where the words say what the next press
 /// does. What the first press does is for the caller to add (it asks; it does not do).
 pub fn destructive_button(id: impl Into<ElementId>, label: &'static str, confirming: bool, theme: Theme) -> Button {
+    destructive_button_inner(id.into(), label, confirming, theme)
+}
+
+#[inline(never)]
+fn destructive_button_inner(id: ElementId, label: &'static str, confirming: bool, theme: Theme) -> Button {
     let button = if confirming {
         widgets::button(id, label, widgets::Kind::Secondary, theme).danger()
     } else {
@@ -1385,6 +1438,11 @@ pub fn refusal_flash_when(motion: bool, id: &'static str, theme: &Theme) -> Opti
 /// red of a refusal when what it holds is not a shortcut), the key in it, and a step of tone under the pointer. What a click does
 /// is for the caller to add.
 pub fn key_well(id: impl Into<ElementId>, theme: &Theme, recording: bool, on: bool, valid: bool, shown: String) -> Stateful<Div> {
+    key_well_inner(id.into(), theme, recording, on, valid, shown)
+}
+
+#[inline(never)]
+fn key_well_inner(id: ElementId, theme: &Theme, recording: bool, on: bool, valid: bool, shown: String) -> Stateful<Div> {
     let state = if recording {
         FieldState::Focused
     } else if on && !valid {
@@ -1521,6 +1579,11 @@ pub fn key_cap(text: impl Into<SharedString>, theme: &Theme) -> Div {
 
 /// A key cap in the colours it is given, for where it stands on a fill of its own (the chosen row of the palette).
 pub fn key_cap_over(text: impl Into<SharedString>, ink: Hsla, fill: Hsla) -> Div {
+    key_cap_over_inner(text.into(), ink, fill)
+}
+
+#[inline(never)]
+fn key_cap_over_inner(text: SharedString, ink: Hsla, fill: Hsla) -> Div {
     let cap = div()
         .h(px(CAP))
         .min_w(px(CAP))
@@ -1534,7 +1597,7 @@ pub fn key_cap_over(text: impl Into<SharedString>, ink: Hsla, fill: Hsla) -> Div
         .text_size(px(11.0))
         .font_weight(crate::theme::medium())
         .text_color(ink)
-        .child(chord(&text.into(), ink, CAP_MARK));
+        .child(chord(&text, ink, CAP_MARK));
     design::keys_line::key_signs(cap)
 }
 
@@ -1585,12 +1648,22 @@ pub fn menu_aside(text: impl Into<SharedString>, theme: &Theme) -> Div {
 /// The same aside in the ink it is given, for where it stands on a fill of its own: the row of the palette that is chosen. The palette's
 /// rows write their keys and the number of a tab this way too, as the menus do; the caps are for the foot of the palette and for tooltips.
 pub fn aside_over(text: impl Into<SharedString>, ink: Hsla) -> Div {
-    div().flex_none().text_size(px(ASIDE)).text_color(ink).child(chord(&text.into(), ink, ASIDE_MARK))
+    aside_over_inner(text.into(), ink)
+}
+
+#[inline(never)]
+fn aside_over_inner(text: SharedString, ink: Hsla) -> Div {
+    div().flex_none().text_size(px(ASIDE)).text_color(ink).child(chord(&text, ink, ASIDE_MARK))
 }
 
 /// What a line of a menu of the library holds: a picture when there is one, the words, and the keys as plain faint words at the end
 /// (`menu_aside`). The menu lights the line when it is pointed at or reached by the keys, and takes the click.
 pub fn menu_line(label: impl Into<SharedString>, look: MenuLook, enabled: bool, theme: Theme) -> Div {
+    menu_line_inner(label.into(), look, enabled, theme)
+}
+
+#[inline(never)]
+fn menu_line_inner(label: SharedString, look: MenuLook, enabled: bool, theme: Theme) -> Div {
     let words = if !enabled {
         theme.text_faint
     } else if look.destructive {
@@ -1607,7 +1680,7 @@ pub fn menu_line(label: impl Into<SharedString>, look: MenuLook, enabled: bool, 
         .text_size(px(12.5))
         .text_color(words)
         .children(look.icon.map(|icon| glyph(icon, ICON, if look.destructive && enabled { theme.danger } else { theme.text_dim })))
-        .child(div().flex_1().min_w_0().truncate().child(label.into()))
+        .child(div().flex_1().min_w_0().truncate().child(label))
         .children(look.note.map(|note| menu_aside(note, &theme)))
         .children(look.keys.map(|shortcut| menu_aside(menu_keys(&shortcut), &theme)))
 }
@@ -1896,6 +1969,11 @@ pub fn stop_here(window: &Window) -> Option<String> {
 /// pressed by Enter and Space as by a click (GPUI does that for a focused element with a click listener), and it has the one ring, grey,
 /// drawn only for a key and never for the pointer. `name` is what `stop_here` says of it.
 pub fn key_stop(element: Stateful<Div>, handle: &gpui_kit::FocusHandle, name: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
+    key_stop_inner(element, handle, name.into(), theme)
+}
+
+#[inline(never)]
+fn key_stop_inner(element: Stateful<Div>, handle: &gpui_kit::FocusHandle, name: SharedString, theme: &Theme) -> Stateful<Div> {
     let theme = *theme;
     element
         .track_focus(handle)
@@ -2007,7 +2085,19 @@ fn chip_face_led(
     chevron: &'static str,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let word = div().min_w_0().truncate().text_color(theme.text).child(value.into());
+    chip_face_led_inner(id.into(), lead, value.into(), open, chevron, theme)
+}
+
+#[inline(never)]
+fn chip_face_led_inner(
+    id: ElementId,
+    lead: Option<Div>,
+    value: SharedString,
+    open: bool,
+    chevron: &'static str,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let word = div().min_w_0().truncate().text_color(theme.text).child(value);
     let extra = if lead.is_some() { SELECT_LEAD + SM } else { 0.0 };
     // An open list is told by the lit edge that a pointer on the chip gives, never by the ring, which is for a key (`key_stop`).
     field_well(theme, if open { FieldState::Focused } else { FieldState::Rest })
@@ -2039,7 +2129,18 @@ pub fn select(
     theme: Theme,
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> Select {
-    Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None, leading: None, empty: None, faced: None }
+    select_inner(name, options, chosen, theme, Rc::new(on_pick))
+}
+
+#[inline(never)]
+fn select_inner(
+    name: &'static str,
+    options: Vec<SharedString>,
+    chosen: Option<usize>,
+    theme: Theme,
+    on_pick: Picked,
+) -> Select {
+    Select { name, options, chosen, theme, on_pick, within: None, focus: None, leading: None, empty: None, faced: None }
 }
 
 /// The words on the chip of a select: those of the option that is chosen, and `empty` where none is, so that a chip that has no choice does not stand blank.
@@ -2830,11 +2931,16 @@ pub struct StateBlock {
 
 /// A place that is empty or being read. A place that failed is `StateBlock::failed`.
 pub fn state_block(phase: Phase, room: Room, title: impl Into<SharedString>, theme: &Theme) -> StateBlock {
+    state_block_inner(phase, room, title.into(), theme)
+}
+
+#[inline(never)]
+fn state_block_inner(phase: Phase, room: Room, title: SharedString, theme: &Theme) -> StateBlock {
     let body = match phase {
         Phase::Empty => Body::Empty { icon: None, hint: None, example: None, action: None },
         Phase::Loading => Body::Loading,
     };
-    StateBlock { room, theme: *theme, title: title.into(), name: None, body }
+    StateBlock { room, theme: *theme, title, name: None, body }
 }
 
 /// The reason of a failure as one line: its first line with words, cut where a line should end.

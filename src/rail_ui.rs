@@ -1937,8 +1937,14 @@ thread_local! {
     static PRESSED: RefCell<Option<(Key, Asked)>> = const { RefCell::new(None) };
 }
 
+#[inline(never)]
+fn rail_line(words: SharedString, size: f32, ink: Hsla) -> gpui_kit::AnyElement {
+    div().flex_1().min_w_0().truncate().text_size(px(size)).text_color(ink).child(words).into_any_element()
+}
+
 /// The answers the agent offers, a row for each. What is being held for this agent is shown made, and the others step
 /// back.
+#[inline(never)]
 fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
     let key = card.agent.key.clone();
     let held_here = card.pending.as_ref().filter(|held| held.key == key).map(|held| held.option);
@@ -2002,19 +2008,7 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                     None => div().w(px(crate::controls::CAP)).flex_none().into_any_element(),
                 })
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(SAID_SIZE))
-                        .text_color(if chosen {
-                            primary.ink
-                        } else if stepped_back {
-                            theme.text_faint
-                        } else {
-                            theme.text
-                        })
-                        .child(SharedString::from(option)),
+                    rail_line(SharedString::from(option), SAID_SIZE, if chosen { primary.ink } else if stepped_back { theme.text_faint } else { theme.text }),
                 )
                 .children(ticked.map(|on| {
                     div()
@@ -2121,13 +2115,7 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                         .child(SharedString::from(row.who.clone())),
                 )
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(anatomy::SUB))
-                        .text_color(theme.text_faint)
-                        .child(SharedString::from(row.title.clone())),
+                    rail_line(SharedString::from(row.title.clone()), anatomy::SUB, theme.text_faint),
                 )
                 .child(crate::probe::named(
                     chevron_place(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint)),
@@ -2217,6 +2205,11 @@ fn chevron_place(chevron: gpui_kit::Svg) -> gpui_kit::Div {
 /// named `{name}-words` and `{name}-chevron` for the scripts. A row that is a button gives `lit`, the ink its words take under the pointer, and its
 /// chevron deepens with them: there is no box round such a row for the pointer to wash.
 fn opening_row(words: impl Into<SharedString>, ink: Hsla, lit: Option<Hsla>, open: bool, name: &'static str, theme: Theme) -> gpui_kit::Div {
+    opening_row_inner(words.into(), ink, lit, open, name, theme)
+}
+
+#[inline(never)]
+fn opening_row_inner(words: SharedString, ink: Hsla, lit: Option<Hsla>, open: bool, name: &'static str, theme: Theme) -> gpui_kit::Div {
     let group = SharedString::from(format!("{name}-group"));
     let words = crate::probe::named(
         opening_words(words, ink).when_some(lit, |this, lit| this.group_hover(group.clone(), move |style| style.text_color(lit))),
@@ -2241,6 +2234,7 @@ fn opening_row(words: impl Into<SharedString>, ink: Hsla, lit: Option<Hsla>, ope
 /// (`agent_row::draw`, as the family card over the Thread's field draws a helper): the mark, the name, the state as a dot and a word in the word's own ink, and the arrow that
 /// opens it at the row's end (`agent_row::action_button`, the one look of a row's buttons). A press on the row of a pane opens that pane's card. The arrow shows the pane in the
 /// window; a subagent has no pane of its own, so its arrow shows the pane of its manager, where its helpers are told of (what the card's own Open does).
+#[inline(never)]
 fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
     let head = &agent.key;
     let kin = rail::kin_of(agent);

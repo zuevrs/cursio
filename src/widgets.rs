@@ -78,12 +78,17 @@ pub(crate) fn buttons_drawn() -> std::collections::BTreeMap<String, Kind> {
 /// the button's box is asked, so the 12.5 that stood here was never the size of any word that a button drew. Measured in `button_text_tests`: the
 /// label is the same width whether the box asks 12.5 or 14, and it is the width of 14, so asking 14 moves nothing in any picture.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Kind, theme: Theme) -> Button {
+    button_inner(id.into(), label.into(), kind, theme)
+}
+
+#[inline(never)]
+fn button_inner(id: ElementId, label: SharedString, kind: Kind, theme: Theme) -> Button {
     base_button(id, kind, theme).label(label)
 }
 
 /// What a button is before it has a word: the box, the size and the weight of its words, and its colours.
-fn base_button(id: impl Into<ElementId>, kind: Kind, theme: Theme) -> Button {
-    let id: ElementId = id.into();
+#[inline(never)]
+fn base_button(id: ElementId, kind: Kind, theme: Theme) -> Button {
     #[cfg(test)]
     BUTTONS_DRAWN.with(|drawn| drawn.borrow_mut().insert(id.to_string(), kind));
     let button = Button::new(id)
@@ -115,6 +120,11 @@ pub fn room_for_words(words: &[&str], shown: usize) -> (String, Div) {
 /// A button whose word changes with what it is doing (`Copy` and then `Copied`, `Check now` and then `Checking…`): `words` are all the words it can have and `shown` is the one it has now. The
 /// button is as wide as the widest of them (`room_for_words`): it stays in its box when the word changes, and what stands beside it does not move, nor does the edge that the person's hand is on.
 pub fn button_of(id: impl Into<ElementId>, words: &[&str], shown: usize, kind: Kind, theme: Theme) -> Button {
+    button_of_inner(id.into(), words, shown, kind, theme)
+}
+
+#[inline(never)]
+fn button_of_inner(id: ElementId, words: &[&str], shown: usize, kind: Kind, theme: Theme) -> Button {
     let (now, stack) = room_for_words(words, shown);
     base_button(id, kind, theme).accessibility_label(now).child(stack)
 }
@@ -131,6 +141,11 @@ pub fn on_picked(button: Button, theme: Theme, cx: &App) -> Button {
 /// A word on a small chip, to pick one of a few: the one that is chosen is filled with a tone, the others are words. It is
 /// the library's button as well, a little smaller than the rest.
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bool, theme: Theme) -> Button {
+    chip_inner(id.into(), label.into(), chosen, theme)
+}
+
+#[inline(never)]
+fn chip_inner(id: ElementId, label: SharedString, chosen: bool, theme: Theme) -> Button {
     let chip = Button::new(id)
         .label(label)
         .with_size(Size::Small)
@@ -154,6 +169,11 @@ pub struct RoundButton {
 
 /// A round button of this width, with this picture (a path of the assets) on it.
 pub fn round_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme, size: f32) -> RoundButton {
+    round_button_inner(id.into(), icon, theme, size)
+}
+
+#[inline(never)]
+fn round_button_inner(id: ElementId, icon: &'static str, theme: Theme, size: f32) -> RoundButton {
     let button = Button::new(id)
         .icon(Icon::empty().path(icon))
         // The library draws the picture at three quarters of the size it is given: this makes it one of the three sizes of a picture.
@@ -175,7 +195,12 @@ impl RoundButton {
 
     /// What shows beside the pointer when it rests on the button (`tip`, `tip_of`, `tip_with`): the library's own
     /// tooltip says one line, and these say what it does, a line more, and its key.
-    pub fn tooltip(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
+    pub fn tooltip(self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
+        self.tooltip_inner(Rc::new(build))
+    }
+
+    #[inline(never)]
+    fn tooltip_inner(mut self, build: TipView) -> Self {
         // GPUI waits nothing: the wait is the tooltip's own, so that the next of a run (`TIP_WARM`) can have none.
         self.button.interactivity().tooltip_show_delay(Duration::ZERO);
         self.button.interactivity().tooltip(move |window, cx| {
@@ -243,6 +268,11 @@ pub struct Pill {
 /// A pill of this height, with its colours. Its fill at rest is the pill's own (`bg`, which a caller may put another over): the kit lays the
 /// colour of a custom button on what is under it at a fifth of its alpha, which left a primary pill grey with dark words on it (2.3 to 1).
 pub fn pill(id: impl Into<ElementId>, height: f32, colours: Colours) -> Pill {
+    pill_inner(id.into(), height, colours)
+}
+
+#[inline(never)]
+fn pill_inner(id: ElementId, height: f32, colours: Colours) -> Pill {
     let button = Button::new(id)
         .with_size(Size::XSmall)
         .h(px(height))
@@ -306,12 +336,22 @@ impl RenderOnce for Pill {
 /// at, and can be taken and dragged. `area` is the element that scrolls and tracks `handle`; what comes out takes
 /// the room in a column that `area` would have taken.
 pub fn scrolling(area: impl IntoElement, handle: &ScrollHandle) -> Div {
+    scrolling_inner(area.into_any_element(), handle)
+}
+
+#[inline(never)]
+fn scrolling_inner(area: AnyElement, handle: &ScrollHandle) -> Div {
     div().relative().flex_1().min_h_0().flex().flex_col().child(area).vertical_scrollbar(handle)
 }
 
 /// `scrolling` for an area that goes sideways as well (it has `overflow_x_scroll` too): each axis has its bar at its own edge, shown as
 /// the other is, while there is more of that axis than the window holds.
 pub fn scrolling_both(area: impl IntoElement, handle: &ScrollHandle) -> Div {
+    scrolling_both_inner(area.into_any_element(), handle)
+}
+
+#[inline(never)]
+fn scrolling_both_inner(area: AnyElement, handle: &ScrollHandle) -> Div {
     div().relative().flex_1().min_h_0().flex().flex_col().child(area).scrollbar(handle, ScrollbarAxis::Both)
 }
 
@@ -446,6 +486,11 @@ fn pulse_over(time: Duration) -> Animation {
 
 /// A dot that breathes while something is going on. Where the window was asked for less motion it is a slow pulse of its opacity alone (`quiet`), and it sits still where nothing may fade.
 pub fn breathing(dot: Div, id: impl Into<ElementId>) -> AnyElement {
+    breathing_inner(dot, id.into())
+}
+
+#[inline(never)]
+fn breathing_inner(dot: Div, id: ElementId) -> AnyElement {
     if step_mode() {
         return dot.into_any_element();
     }
@@ -683,6 +728,19 @@ pub fn menu_row(
     cursor: bool,
     theme: Theme,
 ) -> Stateful<Div> {
+    menu_row_inner(id.into(), label.into(), hint, lead, enabled, cursor, theme)
+}
+
+#[inline(never)]
+fn menu_row_inner(
+    id: ElementId,
+    label: SharedString,
+    hint: Option<SharedString>,
+    lead: Option<AnyElement>,
+    enabled: bool,
+    cursor: bool,
+    theme: Theme,
+) -> Stateful<Div> {
     div()
         .id(id)
         .h(px(MENU_ROW))
@@ -696,7 +754,7 @@ pub fn menu_row(
         .when(cursor, |row| row.selected_tone(&theme, Tone::Floating))
         .lit(&theme, Lit::Menu)
         .children(lead)
-        .child(div().flex_1().min_w_0().truncate().child(label.into()))
+        .child(div().flex_1().min_w_0().truncate().child(label))
         .children(hint.map(|hint| crate::controls::menu_aside(hint, &theme)))
 }
 
@@ -1300,8 +1358,17 @@ pub fn tip_picture(
     picture: impl Fn() -> gpui_kit::AnyElement + 'static,
     theme: Theme,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    tip_picture_inner(label, hint, Rc::new(picture), theme)
+}
+
+#[inline(never)]
+fn tip_picture_inner(
+    label: String,
+    hint: Option<String>,
+    picture: Rc<dyn Fn() -> gpui_kit::AnyElement>,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let (label, hint) = (SharedString::from(label), hint.map(SharedString::from));
-    let picture: Rc<dyn Fn() -> gpui_kit::AnyElement> = Rc::new(picture);
     move |_, cx| {
         let (label, hint, picture) = (label.clone(), hint.clone(), picture.clone());
         cx.new(|_| {
@@ -1514,7 +1581,12 @@ impl TipGate {
 /// The gate of the control with this id, kept for as long as the control is drawn. A control is made again every time its parent is
 /// drawn, so what the gate has learnt cannot be in the control.
 pub(crate) fn gate_of(id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> Rc<Cell<TipGate>> {
-    let key = ElementId::NamedChild(std::sync::Arc::new(id.into()), "tip-gate".into());
+    gate_of_inner(id.into(), window, cx)
+}
+
+#[inline(never)]
+fn gate_of_inner(id: ElementId, window: &mut Window, cx: &mut App) -> Rc<Cell<TipGate>> {
+    let key = ElementId::NamedChild(std::sync::Arc::new(id), "tip-gate".into());
     window.use_keyed_state(key, cx, |_, _| Rc::new(Cell::new(TipGate::default()))).read(cx).clone()
 }
 
@@ -1558,14 +1630,24 @@ pub fn list_button(
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
     tip: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
 ) -> ListButton {
-    let id = id.into();
+    list_button_inner(id.into(), button, corner, Rc::new(menu), Rc::new(tip))
+}
+
+#[inline(never)]
+fn list_button_inner(
+    id: ElementId,
+    button: Button,
+    corner: gpui_kit::Anchor,
+    menu: ListRows,
+    tip: TipView,
+) -> ListButton {
     ListButton {
         el: div().id(id.clone()).flex_none(),
         id,
         button,
         corner,
-        menu: Rc::new(menu),
-        tip: Rc::new(tip),
+        menu,
+        tip,
         marks: Vec::new(),
         gap: None,
     }
@@ -2085,6 +2167,11 @@ pub fn status_dot(colour: gpui_kit::Hsla) -> Div {
 /// wanted (see `moves`) it is a dot of the same colour in the same place, so that what is beside it does not move, and where the window was asked for less motion that dot pulses slowly in its opacity
 /// (`quiet`).
 pub fn spinner(size: f32, color: gpui_kit::Hsla, id: impl Into<ElementId>) -> AnyElement {
+    spinner_inner(size, color, id.into())
+}
+
+#[inline(never)]
+fn spinner_inner(size: f32, color: gpui_kit::Hsla, id: ElementId) -> AnyElement {
     if step_mode() {
         return still_dot(size, color);
     }
@@ -2465,6 +2552,11 @@ impl Anchor {
     /// what it shows. GPUI builds a tooltip at the moment that it reads where the pointer is, so the pointer is where the tooltip
     /// is set from.
     pub fn hang(&self, element: &mut Interactivity, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) {
+        self.hang_inner(element, Rc::new(build))
+    }
+
+    #[inline(never)]
+    fn hang_inner(&self, element: &mut Interactivity, build: TipView) {
         let (seen, shown, gate, prefer) = (self.seen.clone(), self.shown.clone(), self.gate.clone(), self.prefer);
         // GPUI waits nothing and builds the tooltip as soon as the pointer is on the element: the wait is the tooltip's own
         // (`tip_arrives`), so that the next of a run (`TIP_WARM`) can have none. A tooltip that was built a hair after the pointer came

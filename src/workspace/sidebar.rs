@@ -48,9 +48,19 @@ const PLATE_TIE: f32 = 0.001;
 /// How wide the box of the close is at the end of a row's title line: the 32 points that its slot has always been.
 const END_CLOSE: f32 = 32.0;
 
+#[inline(never)]
+fn side_annotation(words: SharedString, size: f32, ink: gpui_kit::Hsla) -> gpui_kit::Div {
+    div().flex_none().text_size(px(size)).line_height(px(model::morph::LINE)).text_color(ink).child(words)
+}
+
 /// What stands at the end of a row's title line comes by a fade where it stands (A1572): its place is kept from the first frame of the row, so nothing moves, and where motion is not wanted
 /// (`widgets::moves`) it is there at once.
 pub(super) fn fading_in(child: impl IntoElement, key: (&'static str, u64)) -> gpui_kit::AnyElement {
+    fading_in_inner(child.into_any_element(), key)
+}
+
+#[inline(never)]
+fn fading_in_inner(child: gpui_kit::AnyElement, key: (&'static str, u64)) -> gpui_kit::AnyElement {
     let holder = div().flex_none().child(child);
     if widgets::moves() {
         holder.with_animation(key, Animation::new(widgets::FADE), |holder, done| holder.opacity(widgets::settle(done))).into_any_element()
@@ -2071,7 +2081,7 @@ impl Workspace {
                 let others = model::others_words(row).map(|more| {
                     probe::named(
                         // In the ink of the words it ends, a little softer, so it reads as the end of that line and not as a second count beside the panes' `+1`.
-                        div().flex_none().text_size(px(line_size)).line_height(px(model::morph::LINE)).text_color(tone.opacity(0.85)).child(SharedString::from(more)),
+                        side_annotation(SharedString::from(more), line_size, tone.opacity(0.85)),
                         move || format!("side-others-{ix}"),
                     )
                 });
@@ -2084,7 +2094,7 @@ impl Workspace {
                             .child(div().flex_1().min_w_0().flex().items_center().gap(px(controls::XS)).child(words).children(others))
                             .children(age.map(|age| {
                                 probe::named(
-                                    div().flex_none().text_size(px(line_size)).line_height(px(model::morph::LINE)).text_color(theme.text_faint).child(SharedString::from(age)),
+                                    side_annotation(SharedString::from(age), line_size, theme.text_faint),
                                     move || format!("side-age-{ix}"),
                                 )
                             })),
@@ -3827,6 +3837,7 @@ impl Workspace {
     // ---- the menu of a tab -------------------------------------------------
 
     /// Opens the menu of a tab where it was asked for. The keyboard goes to it, to be given back when it is closed.
+    #[inline(never)]
     pub(super) fn open_tab_menu(
         &mut self,
         tab: u64,
@@ -3955,6 +3966,7 @@ impl Workspace {
     /// Opens the list of the tabs that were closed lately where it was asked for (a right click on a `+`, in the strip or in the
     /// sidebar): the same list the palette shows for "Reopen Closed Tab...", the latest first, and a click on a line brings that tab
     /// back. With none it says so, in a line that does nothing: a menu that does not open would look like a click that was lost.
+    #[inline(never)]
     pub(super) fn open_closed_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let home = crate::procinfo::home();
         let lines: Vec<(String, String)> = self.closed.iter().map(|closed| tabs::closed_line(closed, home.as_deref())).collect();
@@ -4092,6 +4104,7 @@ impl Workspace {
     /// Opens the menu of the eye where it was asked for (a right press on it): `Keep in the list` over the two filters of the list of what goes on
     /// (`build131_tab_list_computers_and_eye`, t2), and under them `Group by` over the two ways the list can be put in order, the one in force of
     /// each ticked (`eye_group`, `build129` t4). A line writes its key and the menu goes; the `Group by` line in force writes nothing.
+    #[inline(never)]
     pub(super) fn open_eye_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this, now) = (self.theme, cx.entity().downgrade(), self.config.eye_group);
         let (idle, each, past) = (self.config.activity_idle, self.config.activity_each_process, self.sidebar.past);
@@ -4433,6 +4446,7 @@ impl Workspace {
     }
 
     /// The menu of a tab, open where it was asked for.
+    #[inline(never)]
     pub(super) fn render_tab_menu(&self, menu: &TabMenu, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let this = cx.entity();
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {

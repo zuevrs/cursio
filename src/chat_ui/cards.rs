@@ -5,6 +5,11 @@ use crate::vendors::own_files::{is_agents_own, is_agents_own_by_words};
 use gpui_kit::RenderOnce;
 use crate::design::{Form, Lit, Shaped};
 
+#[inline(never)]
+fn truncated_notice(words: SharedString, ink: gpui_kit::Hsla) -> AnyElement {
+    div().min_w_0().truncate().text_color(ink).child(words).into_any_element()
+}
+
 /// What the conversation shows before anything is said: who it is with (its face, its name, the folder it works in), and the two
 /// things that are worth knowing about the field.
 pub(super) fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), theme: Theme) -> AnyElement {
@@ -1274,6 +1279,7 @@ fn menu_room_in(view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> Optio
 /// row, a switch with the option's own words and what it is for under them. A value is named `chat-setting-{id}-{value}` for a script to
 /// choose it by, and the row of a switch `chat-setting-{id}-switch`. In a pane under 300 points the menu is as wide as the pane's room at most (`menu_room`).
 /// (The model has a menu of its own with how much it thinks in it and Fast mode, `model_menu`, and the mode has the one of its kind, `mode_menu`.)
+#[inline(never)]
 pub(super) fn other_menu(
     control: &chat_options::OtherControl,
     live: LiveTheme,
@@ -1406,6 +1412,7 @@ pub(super) fn switch_look(on: bool, theme: Theme) -> Div {
 /// ONE line, cut with an ellipsis where it is longer than the menu has room for: the menu is as wide as its longest note takes (`MODE_MENU_MIN` to `MODE_MENU_MAX`, and as wide as
 /// the pane's room at most in a pane under 300 points, and as the window leaves it: `menu_room_in`).
 /// It has no title: the chip says what it is. A value is named `chat-setting-{id}-{value}`, as it is in every menu of a setting.
+#[inline(never)]
 pub(super) fn mode_menu(
     control: &chat_options::ModeControl,
     live: LiveTheme,
@@ -1963,6 +1970,7 @@ pub(super) struct FailureWays {
 /// service gave an id of the request, `Copy request ID` is a quiet word that goes at the left of the foot. It is asked while the view is being drawn (the card
 /// stands in the foot), so what it needs of the view is read off `this` and never through the view's handle, which cannot be read then.
 #[allow(clippy::too_many_arguments)]
+#[inline(never)]
 pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, model_setting: Option<chat::Setting>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> FailureWays {
     let next_profile = this.account_to_switch_to(who, cx).map(|p| p.profile);
     // Where no account of the agent is ready, a limit may be got round with another agent that is (`continue_with`): asked of the window for a limit only.
@@ -2209,6 +2217,7 @@ pub(super) fn dismiss_error_button(ix: usize, theme: Theme, view: &WeakEntity<Ch
 /// The word that opens what the program said of a failure, or shuts it: `more` and `less`, in the quiet ink. The line of the turn and the card over the field
 /// each have one, with the name of its own, and both flip the same `err-N` of the turn, so the two say the same. `handle` is the word's stop of the Tab key
 /// (`ChatView::stop_handle`), which the caller asks of the view because the card is drawn while the view is being drawn and cannot be read through its handle.
+#[inline(never)]
 pub(super) fn failure_more(ix: usize, name: &'static str, handle: FocusHandle, expanded: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let view = view.clone();
     let label = tr!(if expanded { chat_states::words::LESS } else { chat_states::words::MORE });
@@ -2284,6 +2293,7 @@ pub(super) fn line_ways(ix: usize, words: &str, theme: Theme, view: &WeakEntity<
 /// place and the buttons that come with the pointer (b3988); it says it where there is no card (the cross put it away, or the view has none). Nothing is red but the mark, and the
 /// mark of a limit is the amber of waiting (`failure_mark`).
 #[allow(clippy::too_many_arguments)]
+#[inline(never)]
 pub(super) fn turn_error_line(
     ix: usize,
     words: &str,
@@ -3040,7 +3050,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
         .justify_between()
         .gap(px(S2))
         .text_size(px(THREAD_META))
-        .child(div().min_w_0().truncate().text_color(theme.warn).child(SharedString::from(summary)))
+        .child(truncated_notice(SharedString::from(summary), theme.warn))
         .child(
             div()
                 .flex_none()
@@ -3169,7 +3179,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, note: Option<
                 // go under the words, at the right.
                 .when(then == Then::Send, |row| row.flex_col().gap(px(S1)))
                 .when(then == Then::Revert, |row| row.items_center().justify_between().gap(px(S2)))
-                .child(div().min_w_0().truncate().text_color(tone).child(SharedString::from(words)))
+                .child(truncated_notice(SharedString::from(words), tone))
                 .child(
                     div()
                         .flex_none()
@@ -3280,6 +3290,7 @@ pub(super) fn take_back_button(n: usize, place: usize, text: String, target: std
 /// messages from `first_held` on wait for the agent to come up (`held`) and are moved among themselves, never into the engine's own queue; `join` is
 /// what the program called the line and how it stands in the pick (`view_strips::queue_join`), none for a line that is not told by name.
 #[allow(clippy::too_many_arguments)]
+#[inline(never)]
 pub(super) fn queue_menu(
     n: usize,
     place: usize,

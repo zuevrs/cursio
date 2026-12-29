@@ -6078,8 +6078,14 @@ impl Palette {
         true
     }
 
+    #[inline(never)]
+    fn chip_strip() -> gpui_kit::Div {
+        div().flex_none().px(px(controls::MD)).pb(px(controls::SM)).flex().items_center().gap(px(controls::XS))
+    }
+
     /// The chips under the field while the list is of the words of the Threads: one for each thing the words can be narrowed to, and `Reset` once any is on. A chip that is on says its value and is filled; one
     /// that is off says what it narrows. A press turns it to the next value, and Shift to the one before.
+    #[inline(never)]
     fn filter_chips(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let Some(one) = &self.one else { return div() };
@@ -6112,7 +6118,7 @@ impl Palette {
                 .into_any_element(),
             );
         }
-        div().flex_none().px(px(controls::MD)).pb(px(controls::SM)).flex().items_center().gap(px(controls::XS)).children(chips)
+        Self::chip_strip().children(chips)
     }
 
     /// The row that is lit and how many rows are listed (a window test asks where a key put the light).
@@ -7157,6 +7163,7 @@ impl Palette {
 
     /// What is said when there is nothing to list, and what to try: no commands at all, nothing like the query, or, in the one
     /// search, where it looked.
+    #[inline(never)]
     fn empty_words(&self, cx: &gpui_kit::App) -> (String, Option<String>) {
         // A path typed in the list of recent paths that found nothing: what the look says (no name like it, no leave to look, the folder could not be read).
         if let Some(words) = self.path_words(&self.query(cx)) {
@@ -7186,6 +7193,7 @@ impl Palette {
 
     /// What the list says when it has no rows and the reason is that the files of the project could not be read: the sentence and why, for the block that has `Try again`. None when what the list
     /// says is anything else (the files are read, there are none, nothing matches).
+    #[inline(never)]
     fn files_failure(&self, cx: &gpui_kit::App) -> Option<(String, String)> {
         let one = self.one.as_ref()?;
         let FilesRead::Failed(why) = &one.sources.files_read else {
@@ -7200,6 +7208,7 @@ impl Palette {
     }
 
     /// The block that stands in the list when the files of the project could not be read and nothing else is listed (`files_failure`): the sentence, why in a line under it, and `Try again`.
+    #[inline(never)]
     fn files_failed_block(&self, cx: &mut Context<Self>) -> Option<controls::StateBlock> {
         let (title, why) = self.files_failure(cx)?;
         let again = controls::Way::retry("palette-files-try-again", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PaletteEvent::FilesAgain)));
@@ -7439,7 +7448,7 @@ impl Render for Palette {
             let chips: Vec<Narrow> = Narrow::chips().collect();
             let marks: Vec<(String, &str)> = chips.iter().map(|narrow| (narrow.prefix().unwrap_or('?').to_string(), prefix_word(*narrow))).collect();
             let chips_kept = foot::chips_kept(window, &marks, width.min(0.94 * f32::from(viewport.width)) - 2.0 * controls::MD - 2.0);
-            div().flex_none().px(px(controls::MD)).pb(px(controls::SM)).flex().items_center().gap(px(controls::XS)).children(
+            Self::chip_strip().children(
                 chips.into_iter().enumerate().filter(|(place, _)| chips_kept[*place]).map(|(place, narrow)| {
                     let mark = narrow.prefix().unwrap_or('?');
                     probe::named(
