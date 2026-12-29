@@ -1,4 +1,10 @@
 use super::{Chat, Go, Stand, Task};
+use gpui_kit::{AnyElement, Div, ParentElement, Styled, div};
+
+/// Hover and keyboard focus mark each action. Only the tabs need a divider.
+pub(super) fn rows(items: Vec<AnyElement>) -> Div {
+    div().w_full().flex().flex_col().children(items)
+}
 
 /// Today is capped before it reaches the page. A decision needs a destination
 /// even if every available slot was taken by an outstanding handoff.

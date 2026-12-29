@@ -767,8 +767,12 @@ impl Workspace {
                 // A live pane has its own tab. A resumed pane takes the saved one on its first frame.
                 self.assistants.asked.borrow_mut().remove(&pane);
                 self.assistants.views.borrow_mut().return_to(assistant);
+                // A restored pane may not have drawn its first frame yet. Make
+                // its page source see the same owner we verified at the press.
+                self.assistants.forget();
                 if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone())
-                    && chat.read(cx).space_owner() == Some(assistant.as_str()) {
+                    && chat.read(cx).space_owner().is_none_or(|owner| owner == assistant.as_str())
+                {
                     chat.update(cx, |chat, cx| chat.show_space(cx));
                 }
             }
@@ -824,6 +828,27 @@ impl Workspace {
         };
         if !self.single_local_session(&conversation, holder.is_some(), cx) {
             return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
+        }
+        // A restored worker can outlive its caller. Home only needs a page
+        // host, so prefer a live conversation of this owner in this Project
+        // before asking the provider to resume the absent caller.
+        if matches!(home_page, Destination::Restore) && holder.is_none() {
+            for other in one.bindings.iter().rev().filter(|other| other.part == Part::Talks
+                && other.is_active() && &other.project == project && other.id != binding.id)
+            {
+                let Some(session) = other.conversation.as_deref() else { continue };
+                let Ok(Some(pane)) = self.assistant_holder(session, &other.who.agent, cx) else { continue };
+                if self.tab_of_pane(pane).is_none() || !self.single_local_session(session, true, cx)
+                    || !self.panes.get(&pane).is_some_and(|held| held.shows_chat() && held.chat.is_some())
+                    || !self.tie_of_pane(pane, &snapshot, cx).is_some_and(|tie| &tie.assistant == assistant
+                        && &tie.project == project && tie.binding.as_ref() == Some(&other.id))
+                {
+                    continue;
+                }
+                self.space_go_to(pane, window, cx);
+                self.present_selection(pane, assistant, Destination::Restore, window, cx);
+                return;
+            }
         }
         if let Some(holder) = holder {
             if self.holder_of_session(holder, &conversation, cx).is_some()
@@ -885,6 +910,40 @@ mod tests {
 
     fn id() -> AssistantId {
         AssistantId::parse(&format!("asst-{:032x}", 7)).expect("an id")
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn home_with_an_absent_caller_reuses_a_verified_project_thread(cx: &mut gpui_kit::TestAppContext) {
+        use crate::assistants::{binding::Identity, record::Draft};
+        use crate::testkit::assistants::{of_project, seat};
+        use crate::workspace::assistants_tests::{boxes, changed, claude_thread, counts, found_agents, project_folder, scene, tie, with};
+
+        let (opened, store) = scene(cx, "home-absent-caller", &[(71211, "worker"), (71212, "host")]);
+        let (_guard, handle, ws, _clock) = opened;
+        found_agents(cx, &ws, &["claude"]);
+        let root = project_folder("home-absent-caller");
+        let owner = store.create(Draft { talks: seat("claude"), ..of_project("River", &root.to_string_lossy()) }).unwrap();
+        tie(&store, &owner, &root, "claude", "absent");
+        let snapshot = store.read();
+        let one = snapshot.get(&owner).unwrap();
+        let clear = one.check_use("", &root).unwrap();
+        let caller = &one.bindings[0].id;
+        let who = Identity { host: String::new(), agent: "claude".into(), account: String::new() };
+        crate::assistants::opening::save_session(&store, &owner, &clear, &who, "host", Some(caller)).unwrap();
+        claude_thread(cx, &ws, 71212, &root, "host", crate::wire::AgentState::Done);
+        with(cx, handle, &ws, |ws, window, cx| ws.chat_changed(71212, window, cx));
+        changed(cx, &ws);
+        boxes(cx, handle, &ws);
+        let before = counts(cx, &ws);
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.space_conversation(71212, &owner, cx);
+            ws.select_tab_at(0, window, cx);
+            ws.select_assistant_page(&owner, &clear.project, caller.as_str(), Destination::Restore, window, cx);
+            assert_eq!(ws.tabs[ws.active].focused, 71212);
+        });
+        assert!(boxes(cx, handle, &ws).contains_key("assistant-space"));
+        assert_eq!(counts(cx, &ws), before);
     }
 
     #[test]

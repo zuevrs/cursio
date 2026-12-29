@@ -24,11 +24,11 @@ mod history;
 pub(crate) use history::{Transfer, transfer_excerpt};
 
 /// The size of the picture in the head of the page.
-const PICTURE: f32 = 56.0;
+const PICTURE: f32 = 40.0;
 /// The size of the name in the head of the page.
-const NAME: f32 = 22.0;
+const NAME: f32 = 18.0;
 /// The size of the title of a part of a tab.
-const PART: f32 = 15.0;
+const PART: f32 = THREAD_ROW;
 /// The size of the words of a line.
 const WORDS: f32 = 14.0;
 /// The least height of a line.
@@ -548,7 +548,7 @@ impl ChatView {
             .when(leads, |row| row.cursor_pointer().shaped(Form::Control).map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised))))
             .children(mark)
             .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(words)))
-            .children(right.map(|(said, ink)| div().flex_none().text_size(px(THREAD_META)).text_color(ink).child(SharedString::from(said))))
+            .children(right.map(|(said, ink)| div().min_w_0().max_w(relative(0.45)).truncate().text_size(px(THREAD_META)).text_color(ink).child(SharedString::from(said))))
             .children(leads.then(|| glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme))));
         let row = match go {
             Some(go) => {
@@ -670,7 +670,8 @@ impl ChatView {
                 .child(glyph(assets::FOLDER, crate::controls::ICON_SMALL, dim(theme)))
                 .child(div().min_w_0().truncate().child(SharedString::from(space.project.clone())))
         });
-        let sub = div().min_w_0().flex().items_center().gap(px(8.0)).text_size(px(THREAD_ROW)).text_color(dim(theme)).children(role).children(apart).children(project);
+        let sub = div().min_w_0().flex().items_center().gap(px(S2)).text_size(px(THREAD_META)).text_color(dim(theme))
+            .children(role).children(apart).children(project);
         // Keep the current conversation within reach even when older Threads fill the Overview.
         let current = space.chats.iter().position(|chat| chat.here);
         let label = current.map(|at| overview::subject(&space.chats[at], &space.tasks, tr!("Thread"))).filter(|title| !title.is_empty() && *title != tr!("Thread"))
@@ -692,7 +693,7 @@ impl ChatView {
             }))
             .flex_1().min_w_0().flex().items_center().gap(px(S2))
             .px(px(S2)).min_h(px(LINE_LEAST)).shaped(Form::Control)
-            .bg(mix(theme.chip, theme.text, 0.07))
+            .bg(theme.chip)
             .cursor_pointer()
             .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised)))
             .child(glyph(assets::CHAT, crate::controls::ICON_SMALL, theme.text))
@@ -713,8 +714,8 @@ impl ChatView {
             },
         ));
         let identity = div().w_full()
-            .pt(px(28.0))
-            .pb(px(14.0))
+            .pt(px(S4))
+            .pb(px(S3))
             .flex()
             .items_center()
             .gap(px(S2))
@@ -735,13 +736,13 @@ impl ChatView {
                         div().min_w_0().truncate().text_size(px(NAME)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(space.name.clone())),
                         || "assistant-space-name".to_string(),
                     ))
-                    .child(sub)
-                    .children(agent),
+                    .child(sub.children(agent.map(|label| div().min_w_0().flex().items_center().gap(px(S2))
+                        .child(glyph(assets::CHAT, crate::controls::ICON_SMALL, dim(theme))).child(label)))),
             )
             .child(self.settings_button(space, cx))
             .child(named(div().flex_none().child(more), || "assistant-space-more".to_string()));
         let thread = named(thread, move || current.map_or_else(|| "assistant-space-talk".to_string(), |at| format!("assistant-space-chat-{at}")));
-        let fresh = widgets::button("assistant-space-new", tr!("New Thread"), widgets::Kind::Secondary, theme)
+        let fresh = crate::controls::icon_button("assistant-space-new", assets::PLUS, theme).tip_said(tr!("New Thread"), None)
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 cx.emit(ChatEvent::AssistantSpace(Act::NewConversation));
@@ -790,7 +791,7 @@ impl ChatView {
                         .flex()
                         .items_center()
                         .rounded_full()
-                        .bg(mix(theme.chip, theme.text, 0.07))
+                        .bg(theme.chip)
                         .text_size(px(11.0))
                         .text_color(dim(theme))
                         .child(SharedString::from(count.to_string()))
@@ -888,7 +889,7 @@ impl ChatView {
             });
         Some(div().w_full().flex().flex_col().gap(px(8.0))
             .child(head)
-            .child(lines(theme, rows))
+            .child(overview::rows(rows))
             .into_any_element())
     }
 
@@ -1047,7 +1048,7 @@ impl ChatView {
                     div().w_full().px(px(S2)).text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(space.today.line.clone())),
                     || "assistant-space-today-line".to_string(),
                 )))
-                .child(lines(theme, today_rows));
+                .child(overview::rows(today_rows));
             sections.push(today.into_any_element());
         }
         if run_first {
@@ -1075,7 +1076,7 @@ impl ChatView {
                 .when(!pending, |column| column.child(self.nothing_words(crate::assistant_space::empty_words(PageTab::Tasks))))
                 .child(div().flex().flex_wrap().gap(px(S2))
                     .child(named(div().flex_none().child(assign), || "assistant-space-assign".to_string()))
-                    .child(named(div().flex_none().child(widgets::button("assistant-space-role", tr!("Name and role"), widgets::Kind::Secondary, theme)
+                    .child(named(div().flex_none().child(crate::controls::chip("assistant-space-role", tr!("Name and role"), theme)
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             cx.emit(ChatEvent::AssistantSpace(Act::Edit));
@@ -1092,7 +1093,7 @@ impl ChatView {
                 .flex_col()
                 .gap(px(8.0))
                 .child(self.memory_head(tr!("View all"), "assistant-space-memory-all", cx))
-                .child(lines(theme, memory_rows));
+                .child(overview::rows(memory_rows));
             sections.push(memory.into_any_element());
         }
 
@@ -1230,7 +1231,7 @@ impl ChatView {
             .min_h_0()
             .overflow_y_scroll()
             .when(history_visible, |body| body.track_scroll(&self.assistant_page.history_scroll))
-            .child(in_column(div().w_full().px(px(margin)).pt(px(20.0)).pb(px(28.0)).flex().flex_col().gap(px(28.0)).children(body)));
+            .child(in_column(div().w_full().px(px(margin)).pt(px(S4)).pb(px(S4 * 2.0)).flex().flex_col().gap(px(S3 * 2.0)).children(body)));
         // Keep the pane's existing focus handle reachable without its field. Search and
         // other child controls own their keys, including Return on a nonempty draft.
         let page = div().flex_1().min_h_0().flex().flex_col()

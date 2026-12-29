@@ -7,6 +7,59 @@ impl super::assistant_room::Panel<'_> {
     }
 }
 
+// A worker can report after the assistant has already ended its turn. The
+// assistant's prose has no receipt of its own. Keep it available for inspection.
+fn worker_wait(text: &str) -> bool {
+    let line = text.trim().lines().next().unwrap_or_default();
+    if line.len() > 320 || line.contains('?') { return false; }
+    // Match whole words across punctuation, Markdown and curly apostrophes.
+    let line = line.to_lowercase();
+    let words: Vec<_> = line.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
+    words.windows(3).any(|part| matches!(part,
+        ["waiting", "for", "worker"] | ["pending", "worker", "review"]
+        | ["жду" | "ожидаю", "ответа", "воркера" | "исполнителя"]))
+        || words.windows(4).any(|part| matches!(part, ["waiting", "for", "the" | "my", "worker"]))
+        || words.windows(5).any(|part| matches!(part,
+            ["worker", "hasn", "t", "answered", "yet"] | ["worker", "has", "not", "answered", "yet"]))
+}
+
+fn answered_wait(rows: &[Item], ix: usize) -> bool {
+    let Some(Item::Said(text)) = rows.get(ix) else { return false };
+    if !worker_wait(text) { return false; }
+    for item in &rows[ix + 1..] {
+        match item {
+            Item::User { queued: false, .. } | Item::Ask(_) | Item::Failure(_) => break,
+            Item::Said(words) if !worker_wait(words) => break,
+            Item::Report { state: crate::wire::AgentState::Done, task_key: Some(key), .. } => {
+                let Some((id, round)) = key.rsplit_once("-r") else { continue };
+                if crate::assistant_tasks::id::OperationId::parse(id).is_some() && round.parse::<u32>().is_ok()
+                    && (!text.contains("task-") || text.contains(id)) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+#[test]
+fn a_worker_wait_folds_only_after_a_result_in_this_turn() {
+    use crate::wire::AgentState;
+    let wait = Item::Said("The proofreading offer is pending worker review.\n\n- Excerpt".into());
+    let report = Item::Report { pane: 0, name: String::new(), state: AgentState::Done, said: "Answer".into(),
+        task_key: Some("task-0123456789abcdef0123456789abcdef-r1".into()) };
+    assert!(answered_wait(&[wait.clone(), report.clone()], 0));
+    assert!(worker_wait("The worker hasn’t answered yet; I’m checking again."));
+    assert!(worker_wait("The task was sent and the worker has not answered yet."));
+    assert!(!worker_wait("Are you waiting for the worker?"));
+    assert!(!answered_wait(&[wait.clone(), Item::User { text: String::new(), queued: false, files: vec![] }, report.clone()], 0));
+    assert!(!answered_wait(&[Item::Said("The worker has answered.".into()), report.clone()], 0));
+    assert!(!answered_wait(&[Item::Said("Waiting for worker task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into()), report.clone()], 0));
+    assert!(!answered_wait(&[wait], 0));
+}
+
 #[path = "empty_assistant.rs"]
 pub(super) mod empty_assistant;
 use crate::whole_letters::WholeLetters as _;
@@ -768,7 +821,27 @@ impl ChatView {
                 let item = terminal.read(cx).chat().and_then(|log| row_items.borrow_mut().item_of(log, entry.ix));
                 match item {
                     Some(item) => {
-                        let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, at, &seen, &view);
+                        let ix = entry.ix;
+                        let fold = !ends && matches!(&*item, Item::Said(_)) && terminal.read(cx).chat().is_some_and(|log| {
+                            *log.items.memo_for("answered-worker-wait", ix, |rows| answered_wait(rows, ix))
+                        });
+                        let content = if fold {
+                            let key = format!("worker-wait-{ix}");
+                            let open = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(true);
+                            let handle = view.clone();
+                            let toggle = crate::controls::chip(SharedString::from(key.clone()),
+                                if open { tr!("Show less") } else { tr!("Show more") }, theme)
+                                .on_click(move |_: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    handle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+                                });
+                            div().flex().flex_col().items_start()
+                                .children(open.then(|| row(&item, ix, theme, &mono, &view, window, cx)))
+                                .child(named(toggle, move || format!("worker-wait-{ix}"))).into_any_element()
+                        } else {
+                            row(&item, ix, theme, &mono, &view, window, cx)
+                        };
+                        let row = cursor::recorded(content, ix, at, &seen, &view);
                         let hung = turn_hold::under(live_line::hang(row, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view, hold_stacked);
                         let hung = work_block::under(hung, ends, work_rows.as_ref(), work_below, theme, &view);
                         let glided = glide::tail(hung, entry, at, &view, cx);

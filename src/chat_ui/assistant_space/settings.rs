@@ -35,8 +35,8 @@ impl Preferences {
     }
 }
 
-pub(super) fn grouped(theme: Theme, rows: Vec<AnyElement>) -> Div {
-    lines(theme, rows).bg(design::fill(&theme, Tone::Card)).shaped(Form::Card).p(px(2.0))
+pub(super) fn grouped(_theme: Theme, rows: Vec<AnyElement>) -> Div {
+    overview::rows(rows)
 }
 
 // Renaming updates the display name but keeps the same conversation and scroll.
@@ -188,13 +188,14 @@ impl ChatView {
                 cx.stop_propagation();
                 view.settings_layer(false, window, cx);
             }));
-        let head = div().w_full().flex().items_center().gap(px(S2)).py(px(S2))
+        let head = div().w_full().flex().items_center().gap(px(S2)).py(px(S3))
             .child(named(div().flex_none().child(back), || "assistant-space-back".to_string()))
             .child(div().flex_none().child(widgets::tile_painted(32.0,
                 widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) },
                 crate::workspace::assistant_identity::face(space.avatar, &space.name), None)))
-            .child(part_title(theme, tr!("Settings")))
-            .child(div().min_w_0().truncate().text_color(theme.text).child(SharedString::from(space.name.clone())));
+            .child(div().min_w_0().flex().flex_col()
+                .child(part_title(theme, tr!("Settings")))
+                .child(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(space.name.clone()))));
         let mut sections = Vec::new();
         let preferences = self.assistant_page.preferences.as_ref().filter(|prefs| prefs.id == space.assistant);
         // Reuse the Thread's approval picker, including its confirmation and agent-specific options.
@@ -339,8 +340,8 @@ impl ChatView {
         }
         let scroll = preferences.map(|prefs| prefs.scroll.clone()).unwrap_or_default();
         let body = div().id("assistant-space-settings-body").flex_1().min_h_0().overflow_y_scroll().track_scroll(&scroll)
-            .child(in_column(div().w_full().flex_none().px(px(margin)).py(px(S2))
-                .flex().flex_col().gap(px(S2 * 2.0)).children(sections)));
+            .child(in_column(div().w_full().flex_none().px(px(margin)).pt(px(S4)).pb(px(S4 * 2.0))
+                .flex().flex_col().gap(px(S3 * 2.0)).children(sections)));
         let page = div().id("assistant-settings-page").tab_group().flex_1().min_h_0().flex().flex_col().track_focus(&self.focus)
             .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
                 if !view.focus.contains_focused(window, cx) || event.keystroke.modifiers != Default::default() {
