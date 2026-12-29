@@ -50,6 +50,7 @@ pub mod source;
 pub mod store;
 pub(crate) mod topic_files;
 pub mod words;
+pub(crate) mod transfer;
 
 #[cfg(test)]
 mod book_tests;

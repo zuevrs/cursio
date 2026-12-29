@@ -44,6 +44,37 @@ pub(super) fn review_topics<'a>(owner: &crate::assistants::id::AssistantId,
 #[cfg(test)]
 mod personality_tests;
 use filter::Filter;
+use crate::assistant_memory::transfer;
+use gpui_kit::component::{Sizable as _, input::{Textarea, TextareaState}};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum MemoryTag { Pinned, Inherited, Suppressed }
+
+impl MemoryTag {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Pinned => "pinned",
+            Self::Inherited => "inherited",
+            Self::Suppressed => "suppressed",
+        }
+    }
+}
+
+fn memory_query(query: &str) -> (Option<MemoryTag>, &str) {
+    let (first, rest) = query.split_once(char::is_whitespace).unwrap_or((query, ""));
+    let Some(tag) = [MemoryTag::Pinned, MemoryTag::Inherited, MemoryTag::Suppressed].into_iter()
+        .find(|tag| tag.key() == first.trim_start_matches('#')) else { return (None, query) };
+    (Some(tag), rest.trim_start())
+}
+
+fn memory_match(tag: Option<MemoryTag>, pinned: bool, inherited: bool, suppressed: bool) -> bool {
+    match tag {
+        None => true,
+        Some(MemoryTag::Pinned) => pinned,
+        Some(MemoryTag::Inherited) => inherited,
+        Some(MemoryTag::Suppressed) => suppressed,
+    }
+}
 
 use super::assistant_notes_background::{Making, Unsent, Wake, Wakes, Whose, making_of, whose_of};
 use super::delegate::wake::{Engine, Look};
@@ -133,6 +164,13 @@ pub(super) struct Edit {
     pub(super) seen: u64,
     pub(super) field: Entity<Field>,
     file: Option<Rc<crate::assistant_memory::topic_files::Document>>,
+    multiline: Option<Entity<TextareaState>>,
+}
+
+impl Edit {
+    fn focus(&self, cx: &gpui_kit::App) -> FocusHandle {
+        self.multiline.as_ref().map_or_else(|| self.field.read(cx).focus.clone(), |area| gpui_kit::Focusable::focus_handle(area, cx))
+    }
 }
 
 /// The card while it is open.
@@ -140,6 +178,7 @@ pub(super) struct Card {
     review_settings: Option<super::assistant_review::Preferences>,
     topics: topic::Topics,
     search: Entity<Field>,
+    incoming: Option<Rc<Vec<String>>>,
     filter: Filter,
     removing: Option<(DecisionId, u64)>,
     recovery: Option<String>,
@@ -377,6 +416,9 @@ fn read_journal(path: &std::path::Path, at: &Anchor) -> Result<Vec<String>, Faul
     let doc: file::Doc = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     if doc.version > file::VERSION { return Err(Fault::Newer(doc.version.into())); }
     let Some(log) = doc.other.get("memory_journal") else { return Ok(Vec::new()) };
+    let current = doc.decisions.iter().filter_map(|row| serde_json::from_value::<Decision>(row.clone()).ok())
+        .filter(|one| &one.owner == at.assistant() && &one.project == at.project())
+        .map(|one| (one.id.clone(), one)).collect::<std::collections::BTreeMap<_, _>>();
     let now = crate::manager_notes::now();
     Ok(log.as_array().ok_or_else(invalid)?.iter().rev().take(512).filter_map(|row| {
         if row["assistant"].as_str()? != at.assistant().as_str() || row["project"].as_str()? != at.project().as_str() {
@@ -397,6 +439,13 @@ fn read_journal(path: &std::path::Path, at: &Anchor) -> Result<Vec<String>, Faul
             let topic = |key: &str| row[key].as_str().map_or_else(|| tr!("Ungrouped").to_owned(),
                 |name| crate::graphemes::head(name, 60).replace(char::is_control, " "));
             line.push_str(&format!(" · {} → {}", topic("from"), topic("to")));
+        }
+        if row["kind"] == "remove" || row["state"] == "retired" {
+            line = format!("#{} · {line}", MemoryTag::Suppressed.key());
+        } else if let Some(one) = current.get(&id) {
+            if super::assistant_review::pinned(one) { line = format!("#{} · {line}", MemoryTag::Pinned.key()); }
+            line.push_str(" · ");
+            line.push_str(&one.text);
         }
         Some(line)
     }).collect())
@@ -545,7 +594,7 @@ impl Workspace {
             agents.push(works);
         }
         let theme = self.theme;
-        let search = cx.new(|cx| Field::new(tr!("Search decisions"), theme, 13.0, window, cx));
+        let search = cx.new(|cx| Field::new(tr!("Search or filter by pinned, inherited, suppressed"), theme, 13.0, window, cx));
         let draft = cx.new(|cx| Field::new(tr!("Say it once, in a few words"), theme, 13.0, window, cx));
         let when = cx.new(|cx| Field::new(tr!("When, like weekdays 09:00 or every 2h"), theme, 13.0, window, cx));
         let what = cx.new(|cx| Field::new(tr!("What it should do each time"), theme, 13.0, window, cx));
@@ -603,6 +652,7 @@ impl Workspace {
             topics: topic::Topics::open(&id),
             id,
             search,
+            incoming: None,
             filter: Filter::All,
             removing: None,
             recovery: None,
@@ -751,7 +801,7 @@ impl Workspace {
         match read_journal(&file::place(), &at) {
             Ok(rows) => {
                 card.topics.panel = Some(topic::Panel::Journal(rows));
-                let focus = card.draft.read(cx).focus.clone();
+                let focus = card.search.read(cx).focus.clone();
                 window.focus(&focus, cx);
             }
             Err(fault) => card.fault = Some(fault_words(&fault)),
@@ -940,14 +990,19 @@ impl Workspace {
         let theme = self.theme;
         let field = cx.new(|cx| Field::new(tr!("What to keep"), theme, 13.0, window, cx));
         field.update(cx, |field, cx| field.preset(&text, window, cx));
-        let focus = field.read(cx).focus.clone();
+        let multiline = (card.topics.document.is_none() && text.contains('\n')).then(|| {
+            let area = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(2, 8).submit_on_enter(false));
+            area.update(cx, |input, cx| input.set_value(text, window, cx));
+            area
+        });
+        let focus = multiline.as_ref().map_or_else(|| field.read(cx).focus.clone(), |area| gpui_kit::Focusable::focus_handle(area, cx));
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.choosing = None;
             card.clearing = None;
             card.removing = None;
             let file = card.topics.document.as_ref()
                 .and_then(|_| card.topics.file.as_ref()?.as_ref().ok().cloned());
-            card.edit = Some(Edit { id, seen, field, file });
+            card.edit = Some(Edit { id, seen, field, file, multiline });
             card.fault = None;
         }
         window.focus(&focus, cx);
@@ -962,7 +1017,8 @@ impl Workspace {
             return;
         }
         let Some((id, seen, words)) =
-            self.assistants.notes.card.as_ref().and_then(|card| card.edit.as_ref()).map(|edit| (edit.id.clone(), edit.seen, edit.field.read(cx).text().to_string()))
+            self.assistants.notes.card.as_ref().and_then(|card| card.edit.as_ref()).map(|edit| (edit.id.clone(), edit.seen,
+                edit.multiline.as_ref().map_or_else(|| edit.field.read(cx).text().to_string(), |area| area.read(cx).value().to_string())))
         else {
             return;
         };
@@ -1000,10 +1056,11 @@ impl Workspace {
         let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         if card.topics.document.is_some() && let Some(edit) = &card.edit {
-            let focus = edit.field.read(cx).focus.clone();
+            let focus = edit.focus(cx);
             window.focus(&focus, cx);
             return;
         }
+        card.incoming = None;
         card.topics.stop_watch();
         card.topics.close();
         card.topics.document = None;
@@ -1020,7 +1077,7 @@ impl Workspace {
         card.choosing = None;
         card.clearing = None;
         let focus = match (view, card.edit.as_ref()) {
-            (View::Decisions, Some(edit)) => edit.field.read(cx).focus.clone(),
+            (View::Decisions, Some(edit)) => edit.focus(cx),
             (View::Decisions, None) if card.project().is_some() => card.draft.read(cx).focus.clone(),
             _ => card.focus.clone(),
         };
@@ -1045,7 +1102,7 @@ impl Workspace {
         let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         if let Some(edit) = &card.edit {
-            let focus = edit.field.read(cx).focus.clone();
+            let focus = edit.focus(cx);
             window.focus(&focus, cx);
             if card.at() == at {
                 return;
@@ -1054,6 +1111,7 @@ impl Workspace {
             cx.notify();
             return;
         }
+        card.incoming = None;
         let lines_were = card.whose_lines();
         let draft_was = card.project().cloned();
         if card.recovery.is_some() {
@@ -1160,6 +1218,11 @@ impl Workspace {
             "escape" => {
                 cx.stop_propagation();
                 if view == View::Decisions && let Some(card) = self.assistants.notes.card.as_mut() {
+                    if card.incoming.take().is_some() {
+                        window.focus(&card.focus, cx);
+                        cx.notify();
+                        return;
+                    }
                     if card.topics.panel.is_some() {
                         card.topics.close();
                         window.focus(&card.focus, cx);
@@ -1362,6 +1425,12 @@ impl Workspace {
             Way::NotYours => Some(tr!("Its Thread is not one of this assistant's, so nothing is opened").to_string()),
         });
         let text = match editing {
+            Some(edit @ Edit { multiline: Some(area), .. }) => {
+                let state = if edit.focus(cx).is_focused(window) { FieldState::Focused } else { FieldState::Rest };
+                let well = controls::field_well(&theme, state)
+                    .child(Textarea::new(area).xsmall().appearance(false).bordered(false).text_size(px(12.5)).line_height(px(18.0)));
+                probe::named(well, || "assistant-notes-edit-line".to_string()).into_any_element()
+            }
             Some(edit) => self.notes_well(&edit.field, "assistant-notes-edit-line", window, cx),
             None => self.notes_words(&one.text, format!("assistant-notes-text-{at}")),
         };
@@ -1466,7 +1535,7 @@ impl Workspace {
                 let keep = one.clone();
                 acts.push(self.notes_button(format!("assistant-notes-keep-{at}"), tr!("Keep"), widgets::Kind::Primary, cx, move |this, _, cx| this.notes_accept(&keep, cx)));
             }
-            if in_reach && card.recovery.is_none() && !one.text.contains('\n') {
+            if in_reach && card.recovery.is_none() && (card.topics.document.is_none() || !one.text.contains('\n')) {
                 let edit = id.clone();
                 acts.push(self.notes_button(format!("assistant-notes-edit-{at}"), tr!("Edit"), widgets::Kind::Quiet, cx, move |this, window, cx| this.notes_begin_edit(edit.clone(), window, cx)));
             }
@@ -1574,7 +1643,49 @@ impl Workspace {
         probe::named(controls::key_stop(boxed, &stop, id.clone(), &self.theme), move || id).into_any_element()
     }
 
-    /// The list of decisions: what the file says where it cannot be written, the Project chips where there are several, the rows or the words that say there are none, and the line to type a new one in.
+    /// Clipboard actions always name the Project that was on screen at the time of the press.
+    fn memory_transfer_actions(&self, card: &Card, project: &ProjectId, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let mut actions = Vec::new();
+        if card.book.of(&card.id, project).any(Decision::is_accepted) {
+            for (id, label, markdown) in [
+                ("assistant-memory-markdown", tr!("Copy Markdown"), true),
+                ("assistant-memory-json", tr!("Copy JSON"), false),
+            ] {
+                let (owner, target, revision) = (card.id.clone(), project.clone(), card.book.revision());
+                actions.push(self.notes_button(id.into(), label, widgets::Kind::Quiet, cx, move |this, _, cx| {
+                    let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                    if card.id != owner || card.project() != Some(&target) || card.view != View::Decisions { return }
+                    let book = this.assistants.notes.memory.inspect();
+                    let rows = book.of(&owner, &target).filter(|one| one.is_accepted()).map(|one| one.text.as_str()).collect::<Vec<_>>();
+                    if book.found().forbids_writing().is_none() && book.revision() == revision && anchor_of(&this.assistants.store.read(), &owner, Some(&target)).is_ok()
+                        && let Some(text) = transfer::encode(&rows, markdown) {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+                        this.say_here(tr_f!("Saved decisions copied: {count}", count = rows.len()), false, cx);
+                    } else {
+                        this.notes_reload();
+                        this.say_here(tr!("Can’t copy decisions. Review the list and try again.").to_string(), true, cx);
+                    }
+                }));
+            }
+        }
+        let (owner, target) = (card.id.clone(), project.clone());
+        actions.push(self.notes_button("assistant-memory-import".into(), tr!("Import from clipboard"), widgets::Kind::Secondary, cx,
+            move |this, window, cx| {
+                let Some(card) = this.assistants.notes.card.as_mut() else { return };
+                if card.id != owner || card.project() != Some(&target) || card.view != View::Decisions || card.edit.is_some() { return }
+                let raw = cx.read_from_clipboard().and_then(|clip| clip.text()).unwrap_or_default();
+                if let Some(rows) = transfer::decode(&raw) {
+                    card.incoming = Some(Rc::new(rows));
+                    card.fault = None;
+                    window.focus(&card.focus, cx);
+                } else {
+                    card.fault = Some(tr!("Copy a valid Markdown or JSON memory export first.").into());
+                }
+                cx.notify();
+            }));
+        div().flex().flex_wrap().gap(px(design::XS)).children(actions).into_any_element()
+    }
+
     fn notes_decisions_view(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let mut out: Vec<gpui_kit::AnyElement> = Vec::new();
@@ -1601,19 +1712,51 @@ impl Workspace {
             out.extend(self.tidy_preview(draft, *index));
             return out;
         }
+        let query = card.search.read(cx).text().trim().to_lowercase();
+        let (tag, term) = memory_query(&query);
         if let Some(topic::Panel::Journal(rows)) = &card.topics.panel {
+            out.push(self.notes_well(&card.search, "assistant-notes-search", window, cx));
             out.push(Self::notes_line(tr!("Change journal").into(), theme.text));
             out.push(Self::notes_line(tr!("Removed text isn’t kept. Enter the original decision below to restore it.").into(), theme.text_dim));
             if rows.is_empty() {
                 out.push(Self::notes_line(tr!("No recorded changes in this Project.").into(), theme.text_dim));
             }
-            out.extend(rows.iter().map(|line| Self::notes_line(line.clone(), theme.text)));
+            let matches = rows.iter().filter(|line| {
+                (tag.is_none() || memory_query(line).0 == tag) && line.to_lowercase().contains(term)
+            });
+            out.extend(matches.map(|line| Self::notes_line(line.clone(), theme.text)));
             return out;
         }
         let shown = card.shown();
-        let query = card.search.read(cx).text().trim().to_lowercase();
         let manage = card.project().is_some() && card.clearing.is_none() && card.edit.is_none() && card.recovery.is_none()
             && card.removing.is_none() && card.choosing.is_none();
+        if manage && card.topics.panel.is_none() && let Some(project) = card.project() {
+            if let Some(rows) = &card.incoming {
+                out.push(Self::notes_line(tr!("Review before saving as optional Project decisions").into(), theme.text));
+                for (i, text) in rows.iter().enumerate() {
+                    out.push(self.notes_words(text, format!("assistant-import-row-{i}")));
+                }
+                let pending = rows.clone();
+                let target = project.clone();
+                out.push(self.notes_button("assistant-import-save".into(), tr!("Save"), widgets::Kind::Primary, cx, move |this, _, cx| {
+                    let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                    if card.project() != Some(&target) || !card.incoming.as_ref().is_some_and(|rows| Rc::ptr_eq(rows, &pending)) { return }
+                    let result = this.notes_change(|book, now, snapshot, who, project| {
+                        transfer::merge(book, &anchor_of(snapshot, who, project)?, &pending, now)
+                    }, cx);
+                    if let Ok(count) = result {
+                        if let Some(card) = this.assistants.notes.card.as_mut() { card.incoming = None; }
+                        this.say_here(tr_f!("New decisions saved: {count}", count = count), false, cx);
+                    }
+                }));
+                out.push(self.notes_button("assistant-import-cancel".into(), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, _, cx| {
+                    if let Some(card) = this.assistants.notes.card.as_mut() { card.incoming = None; }
+                    cx.notify();
+                }));
+                return out;
+            }
+            out.push(self.memory_transfer_actions(card, project, cx));
+        }
         if manage && query.is_empty() && card.topics.panel.is_none() && let Some(project) = card.project() {
             self.answer_choices(&card.id, project, &card.book, &mut out, cx);
         }
@@ -1641,7 +1784,7 @@ impl Workspace {
                     .children(settings).into_any_element());
             }
             out.push(Self::notes_line(tr!("Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access.").to_string(), theme.text_dim));
-            if card.edit.is_none() && (!shown.is_empty() || !query.is_empty() || card.filter != Filter::All) {
+            if card.edit.is_none() && (card.project().is_some() || !shown.is_empty() || !query.is_empty() || card.filter != Filter::All) {
                 let search = self.notes_well(&card.search, "assistant-notes-search", window, cx);
                 let row = div().flex().w_full().gap(px(design::SM)).items_center().child(div().min_w_0().flex_1().child(search));
                 if card.topics.ready() && let Some(tools) = topics.take() {
@@ -1707,7 +1850,8 @@ impl Workspace {
                 return false;
             }
             card.edit.as_ref().is_some_and(|edit| edit.id == one.id)
-                || card.filter.matches_topic(one.state == State::Proposed, one.required, &query, &one.text, title,
+                || memory_match(tag, super::assistant_review::pinned(one), false, false)
+                    && card.filter.matches_topic(one.state == State::Proposed, one.required, term, &one.text, title,
                     card.project().and_then(|_| card.topics.index.group(&one.id)))
         }).collect();
         let mut rows = Vec::new();
@@ -1729,6 +1873,25 @@ impl Workspace {
             }
         } else {
             rows.extend(matches.into_iter().map(|(at, one)| self.notes_decision(card, at, one, window, cx)));
+        }
+        if card.filter == Filter::All && let Some(project) = card.project() {
+            if tag == Some(MemoryTag::Suppressed) {
+                for one in card.book.of(&card.id, project).filter(|one| one.state == State::Retired && one.text.to_lowercase().contains(term)) {
+                    rows.push(Self::notes_line(format!("{} · {}", tr!("Retired"), one.text), theme.text_dim));
+                }
+                rows.push(self.notes_button("assistant-suppressed-journal".into(), tr!("Change journal"), widgets::Kind::Quiet, cx,
+                    |this, window, cx| this.show_memory_journal(window, cx)));
+            }
+            if memory_match(tag, false, true, false)
+                && let Some(tie) = card.base.binding_of(&card.id, Part::Talks, project)
+                && tie.who.host.is_empty() && tie.conversation.is_some() {
+                let target = crate::assistant_memory::context::Use { assistant: &card.id, project, host: &tie.who.host,
+                    agent: &tie.who.agent, account: &tie.who.account, key: tie.id.as_str(), binding: Some(&tie.id) };
+                let index = crate::assistant_memory::capture::inherited(&card.book, &card.base, &target, &[]);
+                for text in index.inherited().iter().filter(|text| text.to_lowercase().contains(term)) {
+                    rows.push(Self::notes_line(format!("{} · {text}", tr!("Inherited")), theme.text_dim));
+                }
+            }
         }
         if rows.is_empty() && (!query.is_empty() || card.filter != Filter::All) {
             out.push(Self::notes_line(tr!("No matching decisions").to_string(), theme.text_dim));
@@ -1905,7 +2068,7 @@ impl Workspace {
             .when(card.view == View::History, |body| body.track_scroll(&card.history_scroll))
             .children(body);
         let scroll = probe::named(scroll, || "assistant-notes-body".to_string());
-        let pinned = if card.view == View::Decisions && card.edit.is_none() && card.clearing.is_none() {
+        let pinned = if card.view == View::Decisions && card.incoming.is_none() && card.edit.is_none() && card.clearing.is_none() {
             if card.topics.panel.is_some() {
                 Some(self.topic_tools(card, window, cx))
             } else if card.topics.document.is_some() {
@@ -1922,7 +2085,7 @@ impl Workspace {
         let kept = card.shown().len();
         if card.view == View::Decisions && card.topics.document.is_some() && card.topics.panel.is_none() && card.edit.is_none() {
             foot.push(self.topic_back(cx));
-        } else if card.view == View::Decisions && card.topics.panel.is_none() && card.removing.is_none() && card.recovery.is_none() && card.project().is_some() && kept > 0 && card.edit.is_none() && card.filter == Filter::All && card.search.read(cx).text().is_empty() {
+        } else if card.view == View::Decisions && card.incoming.is_none() && card.topics.panel.is_none() && card.removing.is_none() && card.recovery.is_none() && card.project().is_some() && kept > 0 && card.edit.is_none() && card.filter == Filter::All && card.search.read(cx).text().is_empty() {
             let words = if card.clearing.is_some() {
                 tr_n!(kept, "Remove {n} decision", "Remove {n} decisions")
             } else {
@@ -1991,7 +2154,18 @@ fn history_watch<'a>(target: &str, mut runs: impl Iterator<Item = &'a str>, mut 
 
 #[cfg(test)]
 mod history_links {
-    use super::history_watch;
+    use super::{history_watch, memory_match, memory_query, MemoryTag};
+
+    #[test]
+    fn memory_tags_narrow_the_keyword_without_matching_prefixes() {
+        let (tag, term) = memory_query("#pinned  build");
+        assert_eq!(term, "build");
+        assert!(memory_match(tag, true, false, false));
+        assert!(!memory_match(tag, false, true, true));
+        assert_eq!(memory_query("pinnedness"), (None, "pinnedness"));
+        assert_eq!(memory_query("suppressed"), (Some(MemoryTag::Suppressed), ""));
+        assert!(memory_match(memory_query("inherited").0, false, true, false));
+    }
 
     #[test]
     fn only_a_current_watch_with_a_run_in_this_project_can_expand() {

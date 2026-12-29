@@ -21,6 +21,7 @@ impl Template {
 #[derive(Clone)]
 enum Item {
     Sample(Template),
+    Role(&'static str),
     Custom(Words),
 }
 
@@ -28,6 +29,7 @@ impl Item {
     fn words(&self) -> Words {
         match self {
             Self::Sample(item) => Words { role: item.role().into(), ..Words::default() },
+            Self::Role(role) => Words { role: (*role).into(), ..Words::default() },
             Self::Custom(words) => words.clone(),
         }
     }
@@ -35,6 +37,7 @@ impl Item {
     fn line(&self) -> Option<String> {
         match self {
             Self::Sample(item) => Some(item.line()),
+            Self::Role(_) => self.words().encode(),
             Self::Custom(words) => words.encode(),
         }
     }
@@ -119,6 +122,14 @@ impl Workspace {
                         Template::Guide => tr!("Docs"),
                     };
                     rows.push((id, label, Step::Export(Item::Sample(item))));
+                }
+                for (id, label, role) in [
+                    ("assistant-share-debug", tr!("Debug"), tr!("Reproduce bugs and isolate their causes")),
+                    ("assistant-share-tests", tr!("Tests"), tr!("Design tests for edge cases and regressions")),
+                    ("assistant-share-performance", tr!("Performance"), tr!("Measure slow paths and verify improvements")),
+                    ("assistant-share-release", tr!("Release notes"), tr!("Summarize user-visible changes and migration steps")),
+                ] {
+                    rows.push((id, label, Step::Export(Item::Role(role))));
                 }
                 rows.push(("assistant-share-paste", tr!("Review template from clipboard"), Step::Paste));
                 preview.push(tr!("Name, role, instructions and public agent").to_string());

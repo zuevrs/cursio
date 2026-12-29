@@ -75,7 +75,7 @@ fn readable(book: &Book) -> bool {
     matches!(book.found(), Found::Read | Found::Nothing) && !book.has_unread_rows()
 }
 
-fn pinned(one: &Decision) -> bool {
+pub(super) fn pinned(one: &Decision) -> bool {
     one.other.get("pinned").is_some_and(|value| value.as_bool() != Some(false))
 }
 

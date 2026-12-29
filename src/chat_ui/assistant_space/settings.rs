@@ -227,7 +227,7 @@ impl ChatView {
                 ("assistant-space-avatar", assets::STAR, tr!("Change avatar"), Act::Avatar),
                 ("assistant-space-agent", assets::BOT, tr!("Agent and model"), Act::Agent),
                 ("assistant-space-persona", assets::PENCIL, tr!("Personality"), Act::Persona),
-                ("assistant-space-share", assets::COPY, tr!("Share role template"), Act::ShareRole),
+                ("assistant-space-share", assets::COPY, tr!("Role templates"), Act::ShareRole),
             ]),
             (tr!("Project and Automations"), Group::Other, vec![
                 ("assistant-space-computer", assets::DESKTOP, tr!("Computer"), Act::Computer),

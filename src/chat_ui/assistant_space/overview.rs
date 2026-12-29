@@ -107,7 +107,24 @@ pub(super) fn priorities<'a>(today: &'a [Task], tasks: &'a [Task], limit: usize)
     let feed = today.iter().enumerate().filter_map(|(index, item)| {
         (item.go != Go::Decisions || Some(index) == review).then_some(item)
     });
-    super::starter::highlights(feed, tasks, |item| item.stand.asks_you(), limit)
+    // Today may still carry the question that preceded the worker's report.
+    // Only the same operation and caller can supersede a pending row.
+    let mut finished = std::collections::BTreeMap::new();
+    for task in tasks {
+        if matches!(task.stand, Stand::Done | Stand::Failed | Stand::Stopped | Stand::Blocked)
+            && matches!(&task.go, Go::Task(key) if !key.is_empty() && key == &task.key) {
+            let at = finished.entry((&task.key, &task.caller)).or_insert(task.at);
+            *at = (*at).max(task.at);
+        }
+    }
+    let stale = |item: &Task| {
+        matches!(item.stand, Stand::Working | Stand::NeedsYou(_))
+            && matches!(&item.go, Go::Task(key) if key == &item.key)
+            && finished.get(&(&item.key, &item.caller)).is_some_and(|at| *at >= item.at)
+    };
+    let skipped = tasks.iter().filter(|item| stale(item)).count();
+    super::starter::highlights(feed.filter(|item| !stale(item)), tasks, |item| item.stand.asks_you(), limit.saturating_add(skipped))
+        .into_iter().filter(|item| !stale(item)).take(limit).collect()
 }
 
 /// The Tasks filter includes every kind of request, but memory has its own sheet.
@@ -263,6 +280,25 @@ mod tests {
         assert_eq!(recent(&chats, &[], "").iter().map(|row| row.0).collect::<Vec<_>>(), [3, 2]);
         chats[2].retired = false;
         assert_eq!(recent(&chats[..3], &[], "")[0].0, 2);
+    }
+
+    #[test]
+    fn waiting_line_collapses_only_for_its_completed_operation() {
+        let waiting = Task {
+            key: "job".into(), title: String::new(), stand: Stand::NeedsYou(crate::assistant_space::Need::Answer),
+            executor: String::new(), caller: Some("thread".into()), at: 2, go: Go::Task("job".into()),
+        };
+        let mut result = waiting.clone();
+        result.stand = Stand::Done;
+        result.at = 3;
+        let today = [waiting.clone()];
+        let tasks = [waiting.clone(), result.clone()];
+        assert_eq!(priorities(&today, &tasks, 2), [&result]);
+        result.at = 1;
+        assert_eq!(priorities(&today, &[result.clone()], 1), [&waiting]);
+        result.at = 3;
+        result.caller = Some("other".into());
+        assert_eq!(priorities(&today, &[result], 1), [&waiting]);
     }
 
     #[test]
