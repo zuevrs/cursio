@@ -203,8 +203,11 @@ impl Render for Sheet {
         let width = Self::width(window);
         let height = (f32::from(viewport.height) - 220.0).clamp(76.0, 340.0);
         let agent = &self.picker.agent;
-        let title = if self.display { tr_f!("Share a display with {agent}", agent = agent) }
-            else { tr_f!("Share a window with {agent}", agent = agent) };
+        let addressee = self.view.upgrade()
+            .map(|chat| chat.read(cx).share_addressee(agent, cx))
+            .unwrap_or_else(|| agent.clone());
+        let title = if self.display { tr_f!("Share a display with {agent}", agent = addressee) }
+            else { tr_f!("Share a window with {agent}", agent = addressee) };
         let title = div().flex_1().min_w_0().truncate().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.text).child(title);
         let cancel = round_button("chat-screen-cancel", assets::CLOSE, theme, 28.0)

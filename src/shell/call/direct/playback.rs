@@ -97,6 +97,12 @@ impl ReadingReply {
         Self { speaker, id, line, since: Instant::now(), phase: Playback::Waiting, accepted: false, on_cut: None }
     }
 
+    pub(super) fn replace_line(&mut self, line: String) {
+        if self.phase == Playback::Waiting && !line.trim().is_empty() {
+            self.line = line;
+        }
+    }
+
     fn step(&mut self, granted: &AtomicBool, cancelled: &AtomicBool, language: &str) -> Playback {
         use Playback::*;
         if !matches!(self.phase, Waiting | Accepted | Started) { return self.phase }

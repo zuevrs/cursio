@@ -116,7 +116,7 @@ impl Tasks {
                 self.local_reply = None;
             } else if preparing && let Some((reader, _)) = &mut turn.reading
                 && let Some(line) = self.local_reply.take().and_then(|inbox| inbox.try_recv().ok()) {
-                reader.line = Some(line);
+                reader.replace_line(line);
             }
             return;
         }
