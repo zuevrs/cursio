@@ -100,6 +100,8 @@ pub struct Cdp {
     next: AtomicU64,
     waiting: Waiting,
     listeners: Listeners,
+    /// Collected once on the reading thread, even with no view or several views.
+    diagnostics: Arc<Mutex<viewer::Diagnostics>>,
     gone: Arc<AtomicBool>,
 }
 
@@ -134,10 +136,12 @@ impl Cdp {
             next: AtomicU64::new(0),
             waiting: Arc::new(Mutex::new(HashMap::new())),
             listeners: Arc::new(Mutex::new(Vec::new())),
+            diagnostics: Arc::default(),
             gone: Arc::new(AtomicBool::new(false)),
         });
         let waiting = cdp.waiting.clone();
         let listeners = cdp.listeners.clone();
+        let diagnostics = cdp.diagnostics.clone();
         let gone = cdp.gone.clone();
         std::thread::spawn(move || {
             let mut from = from;
@@ -152,7 +156,7 @@ impl Cdp {
                     let Ok(value) = serde_json::from_slice::<Value>(&message) else {
                         continue;
                     };
-                    route(value, &waiting, &listeners);
+                    route(value, &waiting, &listeners, &diagnostics);
                 }
             }
             gone.store(true, Ordering::SeqCst);
@@ -240,7 +244,7 @@ impl Cdp {
 }
 
 /// What a message from the browser is for.
-fn route(value: Value, waiting: &Waiting, listeners: &Listeners) {
+fn route(mut value: Value, waiting: &Waiting, listeners: &Listeners, diagnostics: &Mutex<viewer::Diagnostics>) {
     if let Some(id) = value.get("id").and_then(Value::as_u64) {
         let answer = match value.get("error") {
             Some(error) => Err(error
@@ -260,9 +264,22 @@ fn route(value: Value, waiting: &Waiting, listeners: &Listeners) {
     };
     let event = Event {
         method: method.to_string(),
-        params: value.get("params").cloned().unwrap_or(Value::Null),
+        params: value.get_mut("params").map(Value::take).unwrap_or(Value::Null),
         session: value.get("sessionId").and_then(Value::as_str).map(str::to_string),
     };
+    // Network events can carry cookies, headers and bodies. Never copy them into the listeners' queues.
+    match event.method.as_str() {
+        "Network.requestWillBeSent" | "Network.responseReceived" | "Network.loadingFailed" | "Network.loadingFinished"
+        | "Log.entryAdded" | "Runtime.exceptionThrown" | "Runtime.consoleAPICalled" => {
+            lock(diagnostics).observe(&event);
+            return;
+        }
+        method if method.starts_with("Network.") => return,
+        "Page.frameNavigated" | "Page.navigatedWithinDocument" | "Target.detachedFromTarget" | "Target.targetDestroyed" => {
+            lock(diagnostics).observe(&event);
+        }
+        _ => {}
+    }
     // Those who stopped listening are forgotten.
     lock(listeners).retain(|(_, listener)| listener.send(event.clone()).is_ok());
 }
@@ -1718,6 +1735,8 @@ impl Host {
             .and_then(Value::as_str)
             .ok_or("the browser gave no session")?
             .to_string();
+        // Switching back attaches another session to the same target. Keep a single observer for its lifetime.
+        let observe = lock(&self.cdp.diagnostics).attach(target, &session);
         for (method, params) in [
             ("Page.enable", json!({})),
             ("Page.setLifecycleEventsEnabled", json!({"enabled": true})),
@@ -1726,7 +1745,15 @@ impl Host {
             ("Runtime.enable", json!({})),
             ("Log.enable", json!({})),
         ] {
-            self.cdp.call(Some(&session), method, params)?;
+            if let Err(error) = self.cdp.call(Some(&session), method, params) {
+                if observe {
+                    lock(&self.cdp.diagnostics).detach(&session);
+                }
+                return Err(error);
+            }
+        }
+        if observe {
+            let _ = self.cdp.call(Some(&session), "Network.enable", json!({"maxPostDataSize": 0}));
         }
         let _ = self.cdp.call(Some(&session), "Page.setInterceptFileChooserDialog", json!({"enabled": true}));
         Ok(Tab { target: target.to_string(), session })
@@ -2566,12 +2593,6 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
     let watcher = host.clone();
     std::thread::spawn(move || {
         for event in news {
-            if watcher.watching.load(Ordering::SeqCst) == 0
-                && let Some(err) = viewer::parse_console_error(&event)
-            {
-                lock(&watcher.log).record_error(err);
-                continue;
-            }
             if event.method == "Page.fileChooserOpened" {
                 // The person's own press behind it is answered by their window (`Host::chooser_opened`): nothing is dismissed or noted here.
                 if watcher.watching.load(Ordering::SeqCst) > 0

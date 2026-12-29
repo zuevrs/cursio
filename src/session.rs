@@ -843,7 +843,7 @@ pub enum Pace {
     Near,
     /// A computer across the network may be asleep, or on its way from one network to another. It is looked for with
     /// longer and longer pauses, for as long as the window shows it, and it is asked after when it has been quiet for
-    /// `quiet`: when it does not answer within `answer`, the connection is called dead and cut. Only what no waiting
+    /// `quiet`: two unanswered probes, `answer` apart, end the connection. Only what no waiting
     /// mends (`remote::needs_of`) stops the looking.
     Far { quiet: Duration, answer: Duration },
 }
@@ -918,14 +918,39 @@ impl Nudge {
 struct Pulse {
     heard: Instant,
     asked: Option<Instant>,
+    /// The first deadline passed. Keep the original question's time for the quiet chip.
+    missed: bool,
     /// When a typed key asked the server something (`ask_after_key`) that has had no word back since. It is only for the quiet chip:
-    /// the cut of a connection that is dead (`asked`, `Pace::Far`) does not look at it, so that a key never moves the 25 seconds.
+    /// the cut of a connection that is dead (`asked`, `Pace::Far`) does not look at it, so that a key never moves the deadline.
     probe: Option<Instant>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Beat {
+    Wait,
+    Ask,
+    Confirm,
+    Cut,
 }
 
 impl Pulse {
     fn now() -> Pulse {
-        Pulse { heard: Instant::now(), asked: None, probe: None }
+        Pulse { heard: Instant::now(), asked: None, missed: false, probe: None }
+    }
+
+    fn beat(&mut self, now: Instant, quiet: Duration, answer: Duration) -> Beat {
+        match self.asked {
+            None if now.saturating_duration_since(self.heard) >= quiet => {
+                self.asked = Some(now);
+                Beat::Ask
+            }
+            Some(at) if !self.missed && now.saturating_duration_since(at) >= answer => {
+                self.missed = true;
+                Beat::Confirm
+            }
+            Some(at) if self.missed && now.saturating_duration_since(at) >= answer.saturating_mul(2) => Beat::Cut,
+            _ => Beat::Wait,
+        }
     }
 }
 
@@ -1683,8 +1708,7 @@ impl Session {
 
     /// Whether the computer has not answered a question for a few seconds while the link is still up: a key that was typed asked it
     /// something and nothing has come back, or the heartbeat's question is late. It ends with the first word from the computer, and is
-    /// never true of a server on this Mac. It changes nothing by itself: the link is cut (and looked for again) only where it always
-    /// was, when the heartbeat's question has had no answer for `Pace::Far`'s `answer`.
+    /// never true of a server on this Mac. The heartbeat allows one late answer before cutting the link.
     pub fn is_quiet(&self) -> bool {
         self.shared.feel.quiet.load(Ordering::Acquire)
     }
@@ -2650,14 +2674,15 @@ fn heard(shared: &Shared) {
 }
 
 /// Asks the server the one question that every server has understood since the first (the list of its panes, which is no news when it
-/// is not asked for: `lists_wanted`), and takes the time its answer takes. Not again while an earlier one has no answer: that answer will do.
-fn ask_alive(shared: &Shared) {
+/// is not asked for: `lists_wanted`). Keys share one outstanding measurement. An earlier unanswered List must not
+/// suppress either heartbeat probe, even if other traffic has arrived since.
+fn ask_alive(shared: &Shared, heartbeat: bool) {
     {
         let mut trip = lock(&shared.feel.trip);
-        if trip.asked.is_some() {
+        if !heartbeat && trip.asked.is_some() {
             return;
         }
-        trip.asked = Some(Instant::now());
+        trip.asked.get_or_insert_with(Instant::now);
     }
     send_on(shared, wire::control(&Request::List), Fate::Drop);
 }
@@ -2677,7 +2702,7 @@ fn ask_after_key(shared: &Shared) {
         }
         pulse.probe = Some(now);
     }
-    ask_alive(shared);
+    ask_alive(shared, false);
 }
 
 /// The fewest bytes a second that a line must bring for the heartbeat to take it as alive when no frame has been whole for a while: a pane with a
@@ -2692,9 +2717,8 @@ fn brings_enough(brought: u64, took: Duration) -> bool {
 }
 
 /// Starts the thread that asks a far server whether it is there when it has been quiet for `quiet`, and cuts the
-/// connection when it does not answer within `answer`: a connection that the network broke without a word, or that a
-/// sleeping computer left behind, looks like a quiet one until something is asked of it. It also notices that the
-/// computer slept, and asks at once. A line that is bringing at least `LIVE_BYTES_A_SECOND` is heard from, though
+/// connection after two unanswered intervals. A sleep invalidates the old connection immediately.
+/// A line that is bringing at least `LIVE_BYTES_A_SECOND` is heard from, though
 /// the frame that it is bringing is not whole.
 fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Result<()> {
     let shared = shared.clone();
@@ -2713,14 +2737,13 @@ fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Re
             counted = received;
             (steady, wall) = (now_steady, now_wall);
             if woke {
-                // Whatever was asked before the sleep is not the question now: the server is asked after at once, and
-                // a window that is waiting to try again does not wait on.
-                *lock(&shared.pulse) =
-                    Pulse { heard: now_steady.checked_sub(quiet).unwrap_or(now_steady), asked: None, probe: None };
+                cut(&shared);
                 shared.nudge.ring();
                 // The Threads that were at work hear that the computer is back, once, whoever else says it (`returns`).
                 crate::returns::note(crate::returns::Signal::Woke);
-            } else if bringing {
+                continue;
+            }
+            if bringing {
                 heard(&shared);
             }
             if !matches!(*lock(&shared.link), Link::Up(_)) {
@@ -2730,25 +2753,16 @@ fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Re
             // A question that has had no answer for a few seconds is told to the window, whether a key asked it or the heartbeat did; the
             // cut below looks at the heartbeat's question alone and at its own time, as it always did.
             let unanswered_now = pulse.probe.or(pulse.asked).is_some_and(|at| at.elapsed() >= unanswered);
-            let beat = match pulse.asked {
-                None if pulse.heard.elapsed() >= quiet => {
-                    pulse.asked = Some(Instant::now());
-                    Some(true)
-                }
-                Some(at) if at.elapsed() >= answer => {
-                    pulse.asked = None;
-                    Some(false)
-                }
-                _ => None,
-            };
+            let beat = pulse.beat(now_steady, quiet, answer);
+            if beat == Beat::Cut {
+                // A reply or a new connection resets this pulse. Never cut its replacement on an old decision.
+                cut(&shared);
+                continue;
+            }
             drop(pulse);
             say_quiet(&shared, unanswered_now);
-            match beat {
-                // The list is the one question every server has understood since the first; a new kind of
-                // request would make an older server on the other side hang up.
-                Some(true) => ask_alive(&shared),
-                Some(false) => cut(&shared),
-                None => {}
+            if matches!(beat, Beat::Ask | Beat::Confirm) {
+                ask_alive(&shared, true);
             }
         }
     })?;
@@ -3907,7 +3921,7 @@ mod tests {
             Session::over((self.connect)().unwrap(), true, Some(reach)).unwrap()
         }
 
-        /// A session on a computer across the network, that asks after it when it has been quiet for `quiet` (and cuts it at `answer`: both
+        /// A session on a computer across the network, that asks after it when it has been quiet for `quiet` (and waits twice for `answer`: both
         /// are stretched by the slack, as the windows that wait them out are). The
         /// time that a server on this Mac would be looked for is short, to show that this one is not given up on.
         fn far_session(&self, quiet: Duration, answer: Duration) -> Session {
@@ -4470,6 +4484,43 @@ mod tests {
         assert!(holders(&taken) > 1, "a session that was taken was closed");
         taken.close();
         assert!(ended_within(&taken, 1, Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn one_missed_heartbeat_is_confirmed_and_a_second_silent_interval_cuts_the_link() {
+        let Pace::Far { quiet, answer } = Pace::FAR else { unreachable!() };
+        let mut pulse = Pulse::now();
+        let asked = pulse.heard + quiet;
+        assert_eq!(pulse.beat(asked, quiet, answer), Beat::Ask);
+        assert_eq!(pulse.beat(asked + answer, quiet, answer), Beat::Confirm);
+        assert_eq!(pulse.beat(asked + answer + answer / 2, quiet, answer), Beat::Wait);
+        assert_eq!(pulse.beat(asked + answer * 2, quiet, answer), Beat::Cut);
+    }
+
+    #[test]
+    fn traffic_after_a_missed_heartbeat_restores_the_same_session_but_eof_does_not_wait() {
+        let server = fake(7);
+        server.silent.store(true, Ordering::SeqCst);
+        let session = server.far_session(Duration::from_millis(500), Duration::from_secs(1));
+        let mut pane = sink(&session, 3);
+        let mut news = session.news();
+        let mut probes = 0;
+        while probes < 2 {
+            match server.heard.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).unwrap() {
+                Heard::Hello(0) => {}
+                Heard::Request(0, Request::List) => probes += 1,
+                other => panic!("unexpected traffic: {other:?}"),
+            }
+        }
+        assert!(lock(&session.shared.pulse).missed);
+        server.say(&Reply::Panes(Vec::new()));
+        assert_eq!(news_within(&mut news, 2), vec![News::Quiet(true), News::Quiet(false)]);
+        assert!(!lock(&session.shared.pulse).missed);
+        assert_eq!(session.condition(), Condition::Up);
+        server.hang_up();
+        assert_eq!(server.heard.recv_timeout(crate::testkit::slack_for(Duration::from_secs(1))).unwrap(), Heard::Hello(1));
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        assert_eq!(next(&mut pane), Some("reconnected"));
     }
 
     #[test]

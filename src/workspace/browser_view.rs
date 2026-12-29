@@ -448,7 +448,7 @@ pub(super) struct Browser {
     handing: pick_note::Handing,
     /// The cursor shape reported by the page under the pointer (`"default"`, `"pointer"`, `"text"`, ...).
     cursor: String,
-    /// The page's recent JS runtime exceptions and console errors (bounded to the last 20).
+    /// The agent page's recent request, console and runtime errors (bounded to the last 20).
     pub(super) errors: Vec<String>,
     deliver_tx: Option<futures::channel::mpsc::UnboundedSender<(Handed, String)>>,
     _deliver_task: Option<Task<()>>,
@@ -760,7 +760,7 @@ fn reach(start: bool, viewport: (u32, u32)) -> Reached {
     }
 }
 
-/// Formats the page's recent console errors and JS exceptions into a message suitable for an agent.
+/// Formats the agent page's recent request, console and runtime errors into a message suitable for an agent.
 #[inline(never)]
 pub(super) fn format_console_errors_for_agent(url: &str, title: &str, errors: &[String]) -> Option<String> {
     if errors.is_empty() {
@@ -770,8 +770,13 @@ pub(super) fn format_console_errors_for_agent(url: &str, title: &str, errors: &[
     let kept = &errors[start..];
     let count = kept.len();
     let noun = if count == 1 { "1 error" } else { &format!("{count} errors") };
-    // The address goes to an agent as every address of the browser does: without its sign-in, its tokens or the query of its route.
-    let url = browser::annotate::safe_url(url);
+    // Even the page title can be the full URL when a document fails to load.
+    let url = if kept.iter().any(|line| browser::viewer::is_request_error(line)) {
+        browser::viewer::diagnostic_url(url).unwrap_or_default()
+    } else {
+        browser::annotate::safe_url(url)
+    };
+    let title = browser::viewer::diagnostic_text(title);
     let place = match (title.trim().is_empty(), url.trim().is_empty()) {
         (false, false) => format!(" on \"{}\" ({})", title.trim(), url.trim()),
         (true, false) => format!(" on {}", url.trim()),
@@ -1161,7 +1166,11 @@ impl Workspace {
         // or another tab came to the front), and the pixels are the page before it. The console is the held page's, so it is told only when the two are one page.
         let frozen = self.frozen_page();
         let source = area::source(if frozen.is_some() { None } else { self.browser.shown_at.as_ref() }, &self.browser.at);
-        let errors = if frozen.is_none() && source.console { self.browser.errors.clone() } else { Vec::new() };
+        let errors = if frozen.is_none() && source.console {
+            self.browser.errors.iter().filter(|line| !browser::viewer::is_request_error(line)).cloned().collect()
+        } else {
+            Vec::new()
+        };
         let (url, title) = (source.url, source.title);
         // The window the picture is of, as the picture says it, and the width that was chosen for it where the picture is of that: what the page looked like to the person is what the agent reads the part against,
         // and a choice that the browser has not laid the page out at yet is not told with the size of a window that has another width.
@@ -1190,8 +1199,11 @@ impl Workspace {
         .detach();
     }
 
-    /// Adds the collected console errors and JS exceptions to the prompt of the active agent in the current tab (nothing is sent).
+    /// Adds the collected request, console and runtime errors to the prompt of the active agent in the current tab (nothing is sent).
     pub(super) fn browser_send_errors_to_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.native_person() {
+            return;
+        }
         let Some(formatted) = format_console_errors_for_agent(&self.browser.at.url, &self.browser.at.title, &self.browser.errors) else {
             return;
         };
@@ -1546,6 +1558,14 @@ impl Workspace {
         self.browser.conn = Conn::Live(live);
     }
 
+    /// Do not offer the previous page's errors while the new page's header is on its way.
+    fn browser_frame_at(&mut self, at: At, cx: &mut Context<Self>) {
+        if !self.native_person() && (self.browser.at.tab != at.tab || self.browser.at.url != at.url) {
+            self.browser.errors.clear();
+        }
+        self.browser_agent_at(at, cx);
+    }
+
     /// Something came from the browser.
     fn browser_event(&mut self, event: Event, cx: &mut Context<Self>) {
         if !matches!(self.browser.conn, Conn::Live(_)) {
@@ -1571,12 +1591,12 @@ impl Workspace {
                 } else {
                     cx.drop_image(picture.image, None);
                 }
-                self.browser_agent_at(from, cx);
+                self.browser_frame_at(from, cx);
                 self.browser_send(Cmd::ViewFrameAck { seq });
             }
             Event::Header(header) => match header {
                 Header::Tabs { tabs } => self.browser.tabs = tabs,
-                Header::State { tab, url, title, loading } => self.browser_agent_at(At { tab, url, title, loading }, cx),
+                Header::State { tab, url, title, loading } => self.browser_frame_at(At { tab, url, title, loading }, cx),
                 Header::Agent { busy, lines, ring, taken_over } => self.browser_agent_said(busy, lines, ring, taken_over, cx),
                 Header::Said { ok, text } => {
                     if !ok {
@@ -2036,6 +2056,7 @@ impl Workspace {
         }
         match address_meets(&self.browser.conn) {
             Meets::Send => {
+                self.browser.errors.clear();
                 self.browser.at.url = url.clone();
                 self.browser.at.loading = true;
                 if let Conn::Live(live) = &self.browser.conn {
@@ -3482,7 +3503,7 @@ impl Workspace {
             (None, false) if title.is_empty() => shown_address(&at.url),
             (None, false) => title.to_string(),
         };
-        let error_count = self.browser.errors.len();
+        let error_count = if self.native_person() { 0 } else { self.browser.errors.len() };
         let error_label = tr_n!(error_count, "{n} error", "{n} errors");
         div()
             .flex_none()
@@ -3857,6 +3878,18 @@ mod tests {
         assert_eq!(resolved, format!("http://127.0.0.1:{free_local}/dashboard?tab=1"));
         crate::forward::stop_machine("bview-devbox");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_requests_and_console_errors_share_the_prompt_without_the_page_sign_in_or_query() {
+        let page = "https://user:private@example.com/app?search=private#private";
+        let errors = ["HTTP 403 https://example.com/items".into(), "TypeError".into()];
+        let text = format_console_errors_for_agent(page, page, &errors).unwrap();
+        assert!(!text.contains("private") && !text.contains("user:"));
+        assert!(text.contains("https://example.com/app"));
+        for error in errors {
+            assert_eq!(text.matches(&error).count(), 1);
+        }
     }
 
     #[test]

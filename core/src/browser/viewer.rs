@@ -20,7 +20,7 @@ pub mod passkey;
 
 /// How many of the agent's last actions are told.
 const NOTES: usize = 3;
-/// How many of the page's last console errors and runtime exceptions are kept.
+/// How many recent console, runtime and request errors are kept per page.
 pub const MAX_ERRORS: usize = 20;
 /// Maximum number of characters kept from an inspected element's `outerHTML`.
 pub const MAX_INSPECT_HTML: usize = 1200;
@@ -44,9 +44,6 @@ pub struct AgentLog {
     clicks: u64,
     /// Counts every change, so that a watcher knows whether there is something new.
     pub seq: u64,
-    errors: VecDeque<String>,
-    /// Counts every new console error or runtime exception.
-    pub errors_seq: u64,
     /// Who holds control of the browser (the agent by default, or a view of the person).
     pub lease: Lease,
     /// Whose a file chooser is, and the ones that a window was offered and has not answered.
@@ -149,27 +146,6 @@ impl AgentLog {
         self.clicks += 1;
         self.ring = Some(Ring { x, y, n: self.clicks });
         self.seq += 1;
-    }
-
-    /// Records a console error or runtime exception from the page, keeping the last `MAX_ERRORS`.
-    pub fn record_error(&mut self, error: String) {
-        let error = error.trim().to_string();
-        if error.is_empty() {
-            return;
-        }
-        self.errors.push_back(error);
-        while self.errors.len() > MAX_ERRORS {
-            self.errors.pop_front();
-        }
-        self.errors_seq += 1;
-    }
-
-    pub fn errors(&self) -> Vec<String> {
-        self.errors.iter().cloned().collect()
-    }
-
-    pub fn errors_header(&self) -> Header {
-        Header::Errors { errors: self.errors() }
     }
 
     pub fn header(&self, now: Instant) -> Header {
@@ -603,6 +579,199 @@ pub fn format_inspected_element(value: &Value, x: f64, y: f64, page_url: &str) -
     Ok(out.trim_end().to_string())
 }
 
+const TRANSPORT_FAILURE: &str = "Request failed: ";
+const HTTP_FAILURE: &str = "HTTP ";
+
+/// The view protocol carries plain lines. Keep network details for the explicit errors action.
+pub fn is_request_error(line: &str) -> bool {
+    line.starts_with(TRANSPORT_FAILURE) || line.starts_with(HTTP_FAILURE)
+}
+
+/// Only the origin and path of an HTTP request are useful here. Remove the entire userinfo before
+/// shortening anything, even when the sign-in alone is longer than the line. Never include a data URL.
+pub fn diagnostic_url(raw: &str) -> Option<String> {
+    let base = raw.trim().split(['?', '#']).next()?;
+    let (scheme, address) = base.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+        return None;
+    }
+    let address = address.trim_start_matches('/');
+    let (authority, path) = address.split_at(address.find('/').unwrap_or(address.len()));
+    let host = authority.rsplit('@').next()?;
+    if host.is_empty() || base.contains('\\') || host.contains(char::is_whitespace) || path.contains("://") {
+        return None;
+    }
+    Some(cut(&format!("{scheme}://{host}{path}"), 260))
+}
+
+/// Console messages and the page title can quote the same address as the failed request.
+pub fn diagnostic_text(text: &str) -> String {
+    if !text.contains("://") {
+        return squash(text);
+    }
+    text.split_whitespace()
+        .filter_map(|word| {
+            let Some((prefix, _)) = word.split_once("://") else { return Some(squash(word)) };
+            let scheme = prefix.rsplit(|c: char| !c.is_ascii_alphabetic()).next()?;
+            diagnostic_url(&word[prefix.len() - scheme.len()..])
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A tab may have many CDP sessions over its lifetime. Only one observes its requests, even when
+/// several windows show the same page. Closing the target releases its history.
+#[derive(Default)]
+pub(super) struct Diagnostics {
+    tabs: HashMap<String, PageErrors>,
+}
+
+impl Diagnostics {
+    pub(super) fn attach(&mut self, target: &str, session: &str) -> bool {
+        if self.tabs.contains_key(target) {
+            return false;
+        }
+        self.tabs.insert(target.into(), PageErrors {
+            session: session.into(), frame: target.into(), ..PageErrors::default()
+        });
+        true
+    }
+
+    pub(super) fn detach(&mut self, session: &str) {
+        self.tabs.retain(|_, page| page.session != session);
+    }
+
+    pub(super) fn observe(&mut self, event: &Event) {
+        if event.method == "Target.targetDestroyed" {
+            if let Some(target) = event.params["targetId"].as_str() {
+                self.tabs.remove(target);
+            }
+            return;
+        }
+        if event.method == "Target.detachedFromTarget" {
+            if let Some(session) = event.params["sessionId"].as_str() {
+                self.detach(session);
+            }
+            return;
+        }
+        let Some(session) = event.session.as_deref() else { return };
+        if let Some(page) = self.tabs.values_mut().find(|page| page.session == session) {
+            page.observe(event);
+        }
+    }
+}
+
+const MAX_PENDING: usize = 256;
+
+#[derive(Default)]
+struct PageErrors {
+    session: String,
+    frame: String,
+    navigating: Option<String>,
+    /// Request id and stripped URL only. Taking the entry reports a failure at most once.
+    pending: VecDeque<(String, String)>,
+    errors: VecDeque<String>,
+    errors_seq: u64,
+}
+
+impl PageErrors {
+    fn clear(&mut self) {
+        self.navigating = None;
+        self.pending.clear();
+        self.errors.clear();
+        self.errors_seq += 1;
+    }
+
+    fn take_request(&mut self, id: &str) -> Option<String> {
+        let index = self.pending.iter().position(|(key, _)| key == id)?;
+        self.pending.remove(index).map(|(_, url)| url)
+    }
+
+    fn observe(&mut self, event: &Event) {
+        let p = &event.params;
+        match event.method.as_str() {
+            "Page.frameNavigated" => {
+                let frame = &p["frame"];
+                if frame.get("parentId").is_some() {
+                    return;
+                }
+                if let Some(id) = frame["id"].as_str() {
+                    self.frame = id.into();
+                }
+                // A main document can return a 500 before its frame commits.
+                if self.navigating.take().is_none_or(|loader| Some(loader.as_str()) != frame["loaderId"].as_str()) {
+                    self.clear();
+                }
+            }
+            "Page.navigatedWithinDocument" => {
+                if p["frameId"].as_str() == Some(self.frame.as_str()) {
+                    self.clear();
+                }
+            }
+            "Network.requestWillBeSent" => {
+                let Some(id) = p["requestId"].as_str() else { return };
+                if p["type"] == "Document" && p["frameId"].as_str() == Some(self.frame.as_str())
+                    && let Some(loader) = p["loaderId"].as_str()
+                    && self.navigating.as_deref() != Some(loader)
+                {
+                    self.clear();
+                    self.navigating = Some(loader.into());
+                }
+                // Redirects reuse the id. Never report the previous hop's URL.
+                self.take_request(id);
+                if let Some(url) = p["request"]["url"].as_str().and_then(diagnostic_url) {
+                    if self.pending.len() == MAX_PENDING {
+                        self.pending.pop_front();
+                    }
+                    self.pending.push_back((id.into(), url));
+                }
+            }
+            "Network.responseReceived" => {
+                if let Some(status @ 400..=599) = p["response"]["status"].as_u64()
+                    && let Some(id) = p["requestId"].as_str()
+                    && let Some(url) = self.take_request(id)
+                {
+                    self.record_error(format!("{HTTP_FAILURE}{status} {url}"));
+                }
+            }
+            "Network.loadingFailed" | "Network.loadingFinished" => {
+                if let Some(id) = p["requestId"].as_str()
+                    && let Some(url) = self.take_request(id)
+                    && event.method == "Network.loadingFailed" && p["canceled"] != true
+                {
+                    self.record_error(format!("{TRANSPORT_FAILURE}{url}"));
+                }
+            }
+            _ => {
+                if let Some(error) = parse_console_error(event) {
+                    self.record_error(error);
+                }
+            }
+        }
+    }
+
+    /// Records an error from the page, keeping the last `MAX_ERRORS`.
+    fn record_error(&mut self, error: String) {
+        let error = error.trim().to_string();
+        if error.is_empty() {
+            return;
+        }
+        self.errors.push_back(error);
+        while self.errors.len() > MAX_ERRORS {
+            self.errors.pop_front();
+        }
+        self.errors_seq += 1;
+    }
+
+    fn errors(&self) -> Vec<String> {
+        self.errors.iter().cloned().collect()
+    }
+
+    fn errors_header(&self) -> Header {
+        Header::Errors { errors: self.errors() }
+    }
+}
+
 /// Extracts a concise error line from a CDP `Runtime.exceptionThrown`, `Log.entryAdded`, or `Runtime.consoleAPICalled` event.
 pub fn parse_console_error(event: &Event) -> Option<String> {
     match event.method.as_str() {
@@ -612,12 +781,12 @@ pub fn parse_console_error(event: &Event) -> Option<String> {
                 .get("exception")
                 .and_then(|e| e.get("description"))
                 .and_then(Value::as_str)
-                .map(|d| squash(d.lines().next().unwrap_or(d)))
+                .map(|d| diagnostic_text(d.lines().next().unwrap_or(d)))
                 .filter(|d| !d.is_empty());
             let text = details
                 .get("text")
                 .and_then(Value::as_str)
-                .map(squash)
+                .map(diagnostic_text)
                 .filter(|t| !t.is_empty());
             let message = match (desc, text) {
                 (Some(d), Some(t)) if !d.starts_with(&t) && t != "Uncaught" => format!("{t}: {d}"),
@@ -628,8 +797,7 @@ pub fn parse_console_error(event: &Event) -> Option<String> {
             let url = details
                 .get("url")
                 .and_then(Value::as_str)
-                .map(squash)
-                .filter(|u| !u.is_empty());
+                .and_then(diagnostic_url);
             let line = details.get("lineNumber").and_then(Value::as_i64);
             let col = details.get("columnNumber").and_then(Value::as_i64);
             let formatted = match (url, line, col) {
@@ -643,18 +811,18 @@ pub fn parse_console_error(event: &Event) -> Option<String> {
         "Log.entryAdded" => {
             let entry = event.params.get("entry")?;
             let level = entry.get("level").and_then(Value::as_str)?;
-            if level != "error" {
+            // Chromium also logs failed requests. The structured Network event owns that error.
+            if level != "error" || entry["source"] == "network" || entry.get("networkRequestId").is_some() {
                 return None;
             }
-            let text = squash(entry.get("text").and_then(Value::as_str).unwrap_or(""));
+            let text = diagnostic_text(entry.get("text").and_then(Value::as_str).unwrap_or(""));
             if text.is_empty() {
                 return None;
             }
             let url = entry
                 .get("url")
                 .and_then(Value::as_str)
-                .map(squash)
-                .filter(|u| !u.is_empty());
+                .and_then(diagnostic_url);
             let line = entry.get("lineNumber").and_then(Value::as_i64);
             let formatted = match (url, line) {
                 (Some(u), Some(l)) if !text.contains(&u) => format!("{text} ({u}:{l})"),
@@ -675,7 +843,7 @@ pub fn parse_console_error(event: &Event) -> Option<String> {
                     arg.get("value")
                         .and_then(Value::as_str)
                         .or_else(|| arg.get("description").and_then(Value::as_str))
-                        .map(squash)
+                        .map(diagnostic_text)
                         .filter(|s| !s.is_empty())
                 })
                 .collect();
@@ -1465,7 +1633,7 @@ impl Host {
         let mut told_state: Option<(usize, String, String, bool)> = None;
         let mut told_tabs: Option<Vec<TabInfo>> = None;
         let mut told_agent = u64::MAX;
-        let mut told_errors = 0_u64;
+        let mut told_errors = None;
         let mut looked_at = Instant::now() - LOOK_EVERY;
         let mut look_now = true;
         let mut ended: Option<String> = None;
@@ -1642,12 +1810,7 @@ impl Host {
                             let _ = tell(out, &Header::Said { ok: false, text: "download was refused".to_string() });
                             Ok(())
                         }
-                        _ => {
-                            if let Some(err) = parse_console_error(&event) {
-                                lock(&self.log).record_error(err);
-                            }
-                            Ok(())
-                        }
+                        _ => Ok(()),
                     },
                     Wake::Event(event) => {
                         match event.method.as_str() {
@@ -1771,6 +1934,9 @@ impl Host {
                 }
                 let state = (now_at.tab, now_at.url.clone(), now_at.title.clone(), now_at.loading);
                 if told_state.as_ref() != Some(&state) {
+                    if told_state.as_ref().is_some_and(|old| old.0 != state.0 || old.1 != state.1) {
+                        told_errors = None;
+                    }
                     let header = Header::State { tab: state.0, url: state.1.clone(), title: state.2.clone(), loading: state.3 };
                     if tell(out, &header).is_err() {
                         ended = Some("the window went away".to_string());
@@ -1792,12 +1958,22 @@ impl Host {
                     ended = Some("the window went away".to_string());
                 }
             }
-            let (seen_errors, errors_header) = {
-                let log = lock(&self.log);
-                (log.errors_seq, (log.errors_seq != told_errors).then(|| log.errors_header()))
+            // The error header belongs to the state just sent. A different tab can have the same count.
+            let errors_header = {
+                let state = lock(&self.state);
+                let diagnostics = lock(&self.cdp.diagnostics);
+                state.tab.as_ref().filter(|tab| tab.session == session).and_then(|tab| {
+                    let page = diagnostics.tabs.get(&tab.target)?;
+                    let key = (session.clone(), page.errors_seq);
+                    if told_errors.as_ref() == Some(&key) {
+                        return None;
+                    }
+                    // An empty page clears the previous errors even if a personal tab is in front.
+                    told_errors = Some(key);
+                    Some(page.errors_header())
+                })
             };
             if let Some(header) = errors_header {
-                told_errors = seen_errors;
                 if tell(out, &header).is_err() {
                     ended = Some("the window went away".to_string());
                 }
@@ -2477,6 +2653,105 @@ mod tests {
         assert!(js.contains("r.left + ox") && js.contains("r.top + oy"), "inspect_js must offset iframe element bounds to the top-level viewport");
     }
 
+    fn cdp_event(session: &str, method: &str, params: Value) -> Event {
+        Event { session: Some(session.into()), method: method.into(), params }
+    }
+
+    #[test]
+    fn the_protocol_records_a_failure_once_without_queuing_request_data_for_views() {
+        let diagnostics = Mutex::new(Diagnostics::default());
+        lock(&diagnostics).attach("T", "S");
+        let waiting = Waiting::default();
+        let listeners = Listeners::default();
+        let (tx, rx) = mpsc::channel();
+        lock(&listeners).push((1, tx));
+        for (method, params) in [
+            ("Network.requestWillBeSent", json!({"request":{"url":"https://site.invalid/a?private","postData":"private"}})),
+            ("Network.requestWillBeSentExtraInfo", json!({"headers":{"Cookie":"private"}})),
+            ("Network.loadingFailed", json!({"errorText":"private"})),
+        ] {
+            let mut params = params;
+            params["requestId"] = json!("r");
+            route(json!({"sessionId":"S","method":method,"params":params}), &waiting, &listeners, &diagnostics);
+        }
+        assert!(rx.try_recv().is_err());
+        assert_eq!(lock(&diagnostics).tabs["T"].errors(), ["Request failed: https://site.invalid/a"]);
+    }
+
+    #[test]
+    fn request_errors_keep_only_the_public_address_and_report_each_request_once() {
+        let url = format!("https://user:{}@example.com:8443/path?q=private#more", "private".repeat(900));
+        let clean = "https://example.com:8443/path";
+        assert_eq!(diagnostic_url(&url).as_deref(), Some(clean));
+        assert_eq!(diagnostic_url("data:text/plain,private"), None);
+        let mut page = PageErrors::default();
+        for id in ["one", "two"] {
+            page.observe(&cdp_event("s", "Network.requestWillBeSent", json!({
+                "requestId":id, "request":{"url":url,"headers":{"Cookie":"private"},"postData":"private"}
+            })));
+            assert_eq!(page.pending.back().unwrap().1, clean);
+        }
+        let status = cdp_event("s", "Network.responseReceived", json!({
+            "requestId":"one","response":{"status":403,"url":url,"headers":{"x":"private"},"body":"private"}
+        }));
+        page.observe(&status);
+        page.observe(&status);
+        page.observe(&cdp_event("s", "Log.entryAdded", json!({
+            "entry":{"level":"error","source":"network","networkRequestId":"one","text":"private","url":url}
+        })));
+        for id in ["one", "two", "two"] {
+            page.observe(&cdp_event("s", "Network.loadingFailed", json!({"requestId":id,"errorText":"private"})));
+        }
+        assert_eq!(page.errors(), [format!("HTTP 403 {clean}"), format!("Request failed: {clean}")]);
+    }
+
+    #[test]
+    fn a_tab_keeps_its_own_errors_until_the_next_main_navigation_and_ignores_late_replies() {
+        let mut log = Diagnostics::default();
+        assert!(log.attach("T1", "S1"));
+        assert!(log.attach("T2", "S2"));
+        assert!(!log.attach("T1", "another"));
+        let start = |session| cdp_event(session, "Network.requestWillBeSent", json!({
+            "requestId":"r","request":{"url":"https://example.com/api"}
+        }));
+        let failed = |session| cdp_event(session, "Network.loadingFailed", json!({"requestId":"r"}));
+        log.observe(&start("S1"));
+        log.observe(&start("S2"));
+        log.observe(&failed("S2"));
+        log.observe(&cdp_event("S2", "Page.frameNavigated", json!({"frame":{"id":"child","parentId":"T2"}})));
+        assert!(log.tabs["T1"].errors.is_empty());
+        assert_eq!(log.tabs["T2"].errors.len(), 1);
+        log.observe(&cdp_event("S1", "Network.requestWillBeSent", json!({
+            "type":"Document","requestId":"doc","frameId":"T1","loaderId":"L","request":{"url":"https://example.com/next"}
+        })));
+        log.observe(&cdp_event("S1", "Network.responseReceived", json!({"requestId":"doc","response":{"status":500}})));
+        log.observe(&cdp_event("S1", "Page.frameNavigated", json!({"frame":{"id":"T1","loaderId":"L"}})));
+        log.observe(&failed("S1"));
+        assert_eq!(log.tabs["T1"].errors(), ["HTTP 500 https://example.com/next"]);
+        log.observe(&cdp_event("S1", "Page.navigatedWithinDocument", json!({"frameId":"T1"})));
+        assert!(log.tabs["T1"].errors.is_empty());
+        assert_eq!(log.tabs["T2"].errors.len(), 1);
+        log.observe(&cdp_event("S2", "Target.targetDestroyed", json!({"targetId":"T2"})));
+        assert!(!log.tabs.contains_key("T2"));
+    }
+
+    #[test]
+    fn pending_requests_are_bounded_and_successful_or_cancelled_requests_leave_no_error() {
+        let mut page = PageErrors::default();
+        for n in 0..=MAX_PENDING {
+            page.observe(&cdp_event("s", "Network.requestWillBeSent", json!({
+                "requestId":n.to_string(),"request":{"url":"https://example.com/api"}
+            })));
+        }
+        assert_eq!(page.pending.len(), MAX_PENDING);
+        page.observe(&cdp_event("s", "Network.loadingFailed", json!({"requestId":"0"})));
+        page.observe(&cdp_event("s", "Network.loadingFailed", json!({"requestId":"1","canceled":true})));
+        page.observe(&cdp_event("s", "Network.responseReceived", json!({"requestId":"2","response":{"status":200}})));
+        page.observe(&cdp_event("s", "Network.loadingFinished", json!({"requestId":"2"})));
+        assert_eq!(page.pending.len(), MAX_PENDING - 2);
+        assert!(page.errors.is_empty());
+    }
+
     #[test]
     fn console_errors_and_exceptions_are_parsed_and_bounded_to_twenty() {
         let exc = Event {
@@ -2528,7 +2803,7 @@ mod tests {
         };
         assert_eq!(parse_console_error(&log_warn), None);
 
-        let mut log = AgentLog::default();
+        let mut log = PageErrors::default();
         for idx in 1..=25 {
             log.record_error(format!("Error #{idx}"));
         }
@@ -2591,7 +2866,8 @@ mod tests {
         while Instant::now() < until && (got_inspected.is_none() || got_errors.is_none()) {
             match window.messages.recv_timeout(Duration::from_millis(100)).map(|m| m.header) {
                 Ok(Header::Inspected { summary, name, url, .. }) => got_inspected = Some((summary, name, url)),
-                Ok(Header::Errors { errors }) => got_errors = Some(errors),
+                // The initial state can now clear the last page's errors before this page reports its own.
+                Ok(Header::Errors { errors }) if !errors.is_empty() => got_errors = Some(errors),
                 _ => {}
             }
         }
