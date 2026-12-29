@@ -11896,13 +11896,10 @@ Back from snooze: {title}	Вернулся из отложенных: {title}
 “{title}”	“{title}”
 You asked for it by voice, so only this press hands it over.	Вы попросили голосом, поэтому передаст только это нажатие.
 Handing to {name}…	Передаём агенту {name}…
-Hand to {name}	Передать: {name}
 Less	Меньше
-What will it get?	Что он получит?
 The original Thread ended	Исходный Тред завершён
 The original Thread ended. Set up this rule in a new Thread	Исходный Тред завершён. Создайте это правило в новом Треде
 Don't hand over	Не передавать
-Hand this to {name}?	Передать это агенту {name}?
 {assistant} asks: “{title}”.	{assistant} просит: “{title}”.
 Task	Задача
 Passage · {from}	Отрывок · {from}
@@ -13510,28 +13507,18 @@ Skills left unchanged: {names}	Навыки без изменений: {names}
 Check skills in assistant settings	Проверьте навыки в настройках ассистента
 Only changes can request a run. A manual trial still asks for approval.	Запрос появится только при изменениях. Пробный запуск нужно подтвердить.
 Choose a repeating time and check the watch target and task.	Выберите периодичность и проверьте цель наблюдения и задачу.
-Read-only patrol · New items only	Обход без изменений · Только новые записи
-Watch Gate · Baseline {value} · {left} of {total} wakes left today	Условие запуска · Исходное значение {value} · Сегодня осталось {left} из {total}
-PR checks	Проверки PR
-Branch head	Вершина ветки
-File hash	Хеш файла
 URL	Адрес
-Read-only patrol	Обход без изменений
 Stop suggesting memories	Перестать предлагать записи в память
 Suggest memories from new messages	Предлагать записи в память из новых сообщений
 Inherited preferences: {count}	Унаследовано предпочтений: {count}
 Open PR	Открыть PR
-CI checks	Проверки CI
 Behind base	Ветка отстаёт
 Conflicts or review blocks	Конфликты или замечания
 Base unknown	База неизвестна
 Base current	Ветка актуальна
-Diff	Изменения
 Tests intact	Тесты сохранены
 No ignored failures	Нет пропущенных ошибок
-Checking pull request…	Проверяю PR…
 Action failed. Refresh and review the branch.	Действие не выполнено. Обновите данные и проверьте ветку.
-PR unavailable. Check GitHub access and the Worktree.	PR недоступен. Проверьте доступ к GitHub и Рабочее дерево.
 Check the branch, commits and local edits.	Проверьте ветку, коммиты и местные изменения.
 Update branch	Обновить ветку
 Merge PR #{number}	Влить PR №{number}
@@ -13565,28 +13552,23 @@ Action speed	Скорость действий
 Access for this app. Risky actions still require approval.	Доступ для этого приложения. Опасные действия всегда требуют подтверждения.
 Keep at least one assistant in the room	Оставьте в комнате хотя бы одного ассистента
 Wait for this assistant to finish replying	Дождитесь, пока ассистент закончит отвечать
-Local branch name	Имя локальной ветки
 Add standing rule	Добавить постоянное правило
 Limit the rule to one more use. Pending approvals will be withdrawn.	Оставить одно применение правила. Ожидающие разрешения будут отозваны.
-Path relative to this Project	Путь от папки Проекта
 Unchanged	Без изменений
 Probe failed	Проверка не удалась
 1 day	1 день
 Turn off the Watch Gate before choosing a check-in.	Отключите условие запуска перед выбором регулярной проверки.
 Show rules	Показать правила
-PR number in this Project	Номер PR в этом Проекте
 Watch Gate	Условие запуска
 Baseline recorded	Начальное состояние сохранено
 1 hour	1 час
 Probe now	Проверить сейчас
 1 minute	1 минута
 Check the watch target	Проверьте цель наблюдения
-Public HTTPS URL	Публичный HTTPS-адрес
 Saving also starts the approved handoff.	При сохранении также запустится одобренная задача.
 Approve a matching handoff in the Thread first. Leave its rule offer open.	Сначала одобрите подходящую задачу в Треде. Оставьте предложение сохранить правило открытым.
 Read-only command	Команда только для чтения
 
-Open peer Thread	Открыть Тред помощника
 Conflicting files	Файлы с конфликтами
 Inspect diff	Сравнить версии
 Keep Project version	Оставить версию Проекта
@@ -13702,3 +13684,34 @@ Codex receives audio. Control shares window actions and task status.	Codex по�
 No tasks yet	Задач пока нет
 No memories yet	Записей пока нет
 {passed}/{total} checks	Проверки {passed}/{total}
+
+# Handoff, merge proof and watches
+Shares brief	Передаёт задание
+Shares excerpts	Передаёт отрывки
+Shares files	Передаёт файлы
+Shares decisions	Передаёт решения
+Edits in Worktree	Правки в Рабочем дереве
+Approval pending	Ожидает одобрения
+{n} left	Осталось {n}
+Hand to {name}?	Передать агенту {name}?
+Decline	Отклонить
+{passed}/{total} checks	Проверки {passed}/{total}
+PR open	PR открыт
+Same head	Тот же коммит
+Required checks	Обязательные проверки
+Diff readable	Изменения доступны
+Checking PR…	Проверяем PR…
+PR unavailable	PR недоступен
+Resolve	Разрешить
+PR	PR
+PR number	Номер PR
+Branch name	Имя ветки
+Path in Project	Путь в Проекте
+https://…	https://…
+Patrol	Обход
+PR #{number} checks	Проверки PR №{number}
+Watching	Наблюдение
+No probes yet	Проверок ещё не было
+{left}/{total} wakes left	Осталось запусков {left}/{total}
+No model	Без модели
+Checked without a model. Wakes on change.	Проверяет без модели. Запускает агента при изменении.

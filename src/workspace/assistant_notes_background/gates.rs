@@ -11,11 +11,11 @@ pub(super) enum Kind { Pr, Branch, File, Url, Patrol }
 impl Kind {
     fn spec(self) -> (&'static str, &'static str, &'static str, &'static str) {
         match self {
-            Self::Pr => ("pr", "pr-checks", tr!("PR checks"), tr!("PR number in this Project")),
-            Self::Branch => ("branch", "branch-head", tr!("Branch head"), tr!("Local branch name")),
-            Self::File => ("file", "file-hash", tr!("File hash"), tr!("Path relative to this Project")),
-            Self::Url => ("url", "url", tr!("URL"), tr!("Public HTTPS URL")),
-            Self::Patrol => ("patrol", "patrol", tr!("Read-only patrol"), tr!("Read-only command")),
+            Self::Pr => ("pr", "pr-checks", tr!("PR"), tr!("PR number")),
+            Self::Branch => ("branch", "branch-head", tr!("Branch"), tr!("Branch name")),
+            Self::File => ("file", "file-hash", tr!("File"), tr!("Path in Project")),
+            Self::Url => ("url", "url", tr!("URL"), tr!("https://…")),
+            Self::Patrol => ("patrol", "patrol", tr!("Patrol"), tr!("Read-only command")),
         }
     }
 
@@ -41,27 +41,81 @@ pub(in crate::workspace) fn validate(schedule: &str, brief: &str) -> Result<(), 
     if matches!(spec, crate::schedule::Spec::Once { .. }) { Err(()) } else { Ok(()) }
 }
 
-pub(super) fn summary(rule: &Trigger, now: i64) -> Option<String> {
-    let (Some((kind, target)), _) = split(&rule.brief).ok()? else { return None };
-    let mut title = format!("{} · {}", kind.spec().2, target);
-    if let Some(last) = Observation::load(rule) {
-        let time = precise_time(&crate::zone::Zone::local(), last.at);
-        let state = if last.digest.is_none() { tr!("Probe failed") } else if last.changed { tr!("Changed") } else { tr!("Unchanged") };
-        let short = last.digest.as_deref().map(|value| crate::graphemes::head(value, 16)).unwrap_or("—");
-        title = format!("{title} · {time} · {state} · {short}");
+fn probe_time(at: i64) -> String {
+    let local = crate::zone::Zone::local().civil(at);
+    format!("{:02}:{:02}", local.hour, local.minute)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sample { Failed, Baseline, Changed, Unchanged }
+
+impl Sample {
+    fn observed(last: &Observation) -> Self {
+        if last.digest.is_none() { Self::Failed } else if last.changed { Self::Changed } else { Self::Unchanged }
     }
-    if kind == Kind::Patrol { return Some(format!("{title} · {}", tr!("Read-only patrol · New items only"))) }
-    let zone = crate::assistant_triggers::make::zone_of(rule.tz.as_deref()).ok()?;
-    let state = GateState::load(&Watch::file(rule)).ok()?;
-    let left = state.remaining(zone.local_of(now).div_euclid(86400));
-    let value = state.baseline();
-    let baseline = match value.as_deref() {
-        Some(_) if kind == Kind::Pr => tr!("Baseline recorded"),
-        Some(value) => crate::graphemes::head(value, 16),
-        None => "—",
+
+    fn preview(old: Option<&str>, new: Option<&str>) -> Self {
+        match (old, new) {
+            (_, None) => Self::Failed,
+            (None, _) => Self::Baseline,
+            (Some(a), Some(b)) if a == b => Self::Unchanged,
+            _ => Self::Changed,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Failed => tr!("Probe failed"),
+            Self::Baseline => tr!("Baseline recorded"),
+            Self::Changed => tr!("Changed"),
+            Self::Unchanged => tr!("Unchanged"),
+        }
+    }
+}
+
+fn summary_lines(rule: &Trigger, now: i64) -> Option<(String, String)> {
+    use crate::assistant_triggers::record::State;
+    let (Some((kind, target)), _) = split(&rule.brief).ok()? else { return None };
+    let title = if kind == Kind::Pr { tr_f!("PR #{number} checks", number = target) }
+        else {
+            let short = target.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
+            format!("{} · {}", kind.spec().2, widgets::tip_words(&short, 48))
+        };
+    let last = Observation::load(rule);
+    let budget = (kind != Kind::Patrol).then(|| {
+        let zone = crate::assistant_triggers::make::zone_of(rule.tz.as_deref()).ok()?;
+        let state = GateState::load(&Watch::file(rule)).ok()?;
+        Some(state.remaining(zone.local_of(now).div_euclid(crate::zone::DAY)))
+    }).flatten();
+    let state = match &rule.state {
+        State::Disabled => tr!("Off"),
+        State::Paused { .. } => tr!("Paused"),
+        State::Done { .. } => tr!("Done"),
+        State::Enabled { .. } if last.as_ref().is_some_and(|o| o.digest.is_none()) => tr!("Probe failed"),
+        State::Enabled { .. } if budget == Some(0) => tr!("Limit reached"),
+        State::Enabled { .. } if last.as_ref().is_some_and(|o| o.changed) => tr!("Changed"),
+        State::Enabled { .. } => tr!("Watching"),
     };
-    let status = tr_f!("Watch Gate · Baseline {value} · {left} of {total} wakes left today", value = baseline, left = left, total = DAILY_LIMIT);
-    Some(format!("{title} · {status}"))
+    let mut detail = Vec::new();
+    if let State::Paused { why, .. } = &rule.state {
+        detail.push(pause_words(*why));
+    } else if let Some(last) = &last {
+        let observed = Sample::observed(last).label();
+        if observed != state { detail.push(observed.to_owned()); }
+    } else {
+        detail.push(tr!("No probes yet").to_owned());
+    }
+    if let Some(last) = last { detail.push(probe_time(last.at)); }
+    if let Some(left) = budget && !matches!(rule.state, State::Paused { .. }) {
+        detail.push(tr_f!("{left}/{total} wakes left", left = left, total = DAILY_LIMIT));
+    }
+    Some((format!("{title} · {state}"), detail.join(" · ")))
+}
+
+// The surrounding Automation list takes one text element.
+pub(super) fn summary(rule: &Trigger, now: i64) -> Option<String> {
+    let (title, status) = summary_lines(rule, now)?;
+    Some(format!("{title}\n{status}"))
 }
 
 pub(super) struct Draft {
@@ -70,7 +124,7 @@ pub(super) struct Draft {
     target: Entity<Field>,
     _typing: gpui_kit::Subscription,
     busy: bool,
-    last: Option<(i64, Option<String>, &'static str)>,
+    last: Option<(i64, Option<String>, Sample)>,
 }
 
 impl Draft {
@@ -125,7 +179,7 @@ impl Workspace {
         // Scheduled patrols hash their history, whereas a manual probe samples the current items.
         if gate.kind == Kind::Patrol { return }
         if let Some(last) = Observation::load(rule) {
-            let state = if last.digest.is_none() { tr!("Probe failed") } else if last.changed { tr!("Changed") } else { tr!("Unchanged") };
+            let state = Sample::observed(&last);
             gate.last = Some((last.at, last.digest, state));
         }
     }
@@ -156,12 +210,7 @@ impl Workspace {
                 g.busy = false;
                 if g.watch(cx).as_ref() == Some(&watch) {
                     let old = g.last.take().and_then(|(_, digest, _)| digest);
-                    let status = match (&old, &sample) {
-                        (_, None) => tr!("Probe failed"),
-                        (None, _) => tr!("Baseline recorded"),
-                        (Some(a), Some(b)) if a == b => tr!("Unchanged"),
-                        _ => tr!("Changed"),
-                    };
+                    let status = Sample::preview(old.as_deref(), sample.as_deref());
                     g.last = Some((now, sample.or(old), status));
                 }
                 cx.notify();
@@ -169,34 +218,89 @@ impl Workspace {
         }).detach();
     }
 
+    /// A draft is not itself a running watch. Offer Pause only when it is
+    /// still identical to the enabled Automation selected in this Project.
+    fn selected_watch<'a>(&self, card: &'a Card, cx: &gpui_kit::App) -> Option<&'a Trigger> {
+        let rule = card.inspected_rule.as_ref()?;
+        if card.expanded_wake.as_ref() != Some(&rule.id) || !rule.is_enabled() || rule.assistant != card.id
+            || card.work_place().is_none_or(|(p, _)| p != &rule.project)
+            || card.when.read(cx).text().trim() != rule.when || self.gate_brief(card, cx).ok()? != rule.brief
+        {
+            return None;
+        }
+        card.wakes.iter().any(|wake| wake.status.id == rule.id && wake.status.revision == rule.revision
+            && acts_of(wake).contains(&Do::Pause)).then_some(rule)
+    }
+
     pub(super) fn gate_editor(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let draft = self.gate(card);
-        let mut row = div().flex().flex_wrap().gap(px(design::XS));
-        for kind in KINDS.into_iter().map(Some).chain([None]) {
+        let theme = self.theme;
+        let mut row = crate::controls::segmented(theme);
+        for kind in [None].into_iter().chain(KINDS.into_iter().map(Some)) {
             let (key, _, label, _) = kind.map(Kind::spec).unwrap_or(("off", "", tr!("Off"), ""));
             let selected = draft.map(|d| d.kind) == kind;
-            row = row.child(self.notes_button(format!("assistant-watch-{key}"), label,
-                if selected { widgets::Kind::Secondary } else { widgets::Kind::Quiet }, cx, move |this, window, cx| {
+            let name = format!("assistant-watch-{key}");
+            let segment = crate::controls::segment(SharedString::from(name.clone()), label, selected, theme)
+                .tab_index(0).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
                     if !selected { this.choose_gate(kind.map(|k| (k, if k == Kind::Patrol { "git status" } else { "" })), window, cx); }
                 }));
+            row = row.child(crate::probe::named(segment, move || name));
         }
-        let mut block = div().flex().flex_col().gap(px(design::XS)).child(Self::notes_line(tr!("Watch Gate").into(), self.theme.text_dim)).child(row);
+        let heading = div().flex().items_center().gap(px(design::SM))
+            .child(Self::notes_line(tr!("Watch Gate").into(), theme.text))
+            .child(div().id("assistant-watch-cost").text_size(px(12.0)).text_color(theme.text_dim)
+                .child(tr!("No model")).tooltip(widgets::tip(tr!("Checked without a model. Wakes on change."), None, None, theme)));
+        let group = "assistant-watch-editor";
+        let mut block = div().group(group).flex().flex_col().gap(px(design::XS)).child(heading)
+            .child(div().id("assistant-watch-kinds").w_full().min_w_0().overflow_x_scroll().child(row));
         if let Some(g) = draft {
-            block = block.child(Self::notes_line(g.kind.spec().3.into(), self.theme.text_dim))
-                .child(self.notes_well(&g.target, "assistant-watch-target", window, cx));
-            let mut status = div().flex().items_center().flex_wrap().gap(px(design::XS));
+            block = block.child(self.notes_well(&g.target, "assistant-watch-target", window, cx));
+            let mut status = div().flex().min_w_0().items_center().gap(px(design::XS));
             if g.busy {
-                status = status.child(Self::notes_line(tr!("Checking…").into(), self.theme.text_dim));
-            } else if g.watch(cx).is_some() {
-                status = status.child(self.notes_button("assistant-watch-probe".into(), tr!("Probe now"), widgets::Kind::Secondary, cx,
-                    |this, _, cx| this.probe_gate(cx)));
+                status = status.child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "assistant-watch-checking"))
+                    .child(Self::notes_line(tr!("Checking…").into(), theme.text_dim));
+            } else if g.watch(cx).is_none() {
+                status = status.child(Self::notes_line(tr!("Check the watch target").into(), theme.warn));
             } else {
-                status = status.child(Self::notes_line(tr!("Check the watch target").into(), self.theme.warn));
-            }
-            if let Some((at, digest, state)) = &g.last {
-                let time = precise_time(&crate::zone::Zone::local(), *at);
-                let short = digest.as_deref().map(|s| crate::graphemes::head(s, 16)).unwrap_or("—");
-                status = status.child(Self::notes_line(format!("{time} · {state} · {short}"), self.theme.text));
+                if let Some((at, digest, state)) = &g.last {
+                    let (dot, ink) = match state {
+                        Sample::Failed => (theme.danger, theme.warn),
+                        Sample::Changed => (theme.waiting, theme.accent),
+                        Sample::Baseline => (theme.done, theme.ok),
+                        Sample::Unchanged => (theme.done, theme.text_dim),
+                    };
+                    let mut label = div().id("assistant-watch-status").flex().items_center().gap(px(design::XS))
+                        .child(widgets::dot(dot, 6.0)).child(Self::notes_line(state.label().into(), ink))
+                        .child(Self::notes_line(probe_time(*at), theme.text_faint));
+                    if let Some(value) = digest && *state != Sample::Failed {
+                        label = label.tooltip(widgets::tip_of(crate::graphemes::head(value, 16).to_owned(), None, theme));
+                    }
+                    status = status.child(label);
+                } else {
+                    status = status.child(widgets::dot(theme.text_faint, 6.0)).child(Self::notes_line(tr!("No probes yet").into(), theme.text_dim));
+                }
+                let probe = self.notes_button("assistant-watch-probe".into(), tr!("Probe now"), widgets::Kind::Quiet, cx,
+                    |this, _, cx| this.probe_gate(cx));
+                let mut ways = div().id("assistant-watch-actions").flex_none().flex().items_center().opacity(0.0)
+                    .group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0)).child(probe);
+                if let Some(selected) = self.selected_watch(card, cx) {
+                    let rule = selected.clone();
+                    ways = ways.child(self.notes_button("assistant-watch-pause".into(), Do::Pause.words(), widgets::Kind::Quiet, cx,
+                        move |this, window, cx| {
+                            this.notes_reload();
+                            let current = this.assistants.notes.card.as_ref().and_then(|card| this.selected_watch(card, cx));
+                            if current != Some(&rule) || this.assistants.notes.wake.original(&rule.id).as_ref() != Some(&rule) {
+                                if let Some(card) = this.assistants.notes.card.as_mut() {
+                                    card.fault = Some(tr!("The rule or its permissions changed. Review it again.").to_string());
+                                }
+                                cx.notify();
+                                return;
+                            }
+                            this.notes_wake_do(rule.id.clone(), Do::Pause, window, cx);
+                        }));
+                }
+                status = status.child(ways);
             }
             block = block.child(status);
         }
@@ -207,6 +311,14 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_probes_distinguish_failure_first_sample_and_change() {
+        assert_eq!(Sample::preview(Some("a"), None), Sample::Failed);
+        assert_eq!(Sample::preview(None, Some("a")), Sample::Baseline);
+        assert_eq!(Sample::preview(Some("a"), Some("a")), Sample::Unchanged);
+        assert_eq!(Sample::preview(Some("a"), Some("b")), Sample::Changed);
+    }
 
     #[test]
     fn selector_round_trip_and_rejections() {

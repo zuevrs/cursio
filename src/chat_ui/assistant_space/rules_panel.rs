@@ -13,17 +13,57 @@ pub(crate) struct RuleRow {
     pub revoke: StandingRuleSummary,
 }
 
+fn source_label(class: &Class) -> String {
+    match class {
+        Class::Asked => tr!("On request").to_string(),
+        Class::Automation { automation } => {
+            let name = scrub::text(automation);
+            tr_f!("Automation {id}", id = crate::graphemes::head(&name, 64))
+        }
+    }
+}
+
+fn shares(material: Material) -> &'static str {
+    match material {
+        Material::Words => tr!("Shares brief"),
+        Material::Excerpts => tr!("Shares excerpts"),
+        Material::Files => tr!("Shares files"),
+        Material::Decisions => tr!("Shares decisions"),
+    }
+}
+
 pub(crate) fn rows(rules: &[StandingRuleSummary], now: u64) -> Vec<RuleRow> {
     rules.iter().filter(|r| r.expires > now).map(|r| {
-        let scope = r.authoring_scope();
+        let (class, actions, material) = r.scope();
+        let access = StandingRuleSummary::access_label(actions.list().contains(&Action::EditInWorktree));
+        let source = source_label(class);
+        let status = r.editor_status(now);
         RuleRow {
             key: format!("assistant-rule-{}", r.id()),
-            scope,
-            status: r.editor_status(now),
+            scope: format!("{} · {access} · {status}", r.agent),
+            status: format!("{source} · {}", shares(material)),
             action: tr!("Revoke").to_string(),
             revoke: r.clone(),
         }
     }).collect()
+}
+
+/// Leave the action's identity and confirmation with the owner of the list.
+pub(crate) fn compact_row(theme: crate::theme::Theme, key: String, title: String, detail: String,
+    pending: bool, actions: Vec<gpui_kit::AnyElement>) -> gpui_kit::AnyElement {
+    use crate::{design, scale::px, widgets};
+    use gpui_kit::{InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div};
+    let group = SharedString::from(key.clone());
+    let tip = widgets::tip_with(title.clone(), detail.clone(), theme);
+    let status = if pending { theme.waiting } else { theme.done };
+    let line = div().id(group.clone()).group(group.clone()).w_full().min_w_0().flex().items_center().gap(px(design::SM))
+        .tooltip(tip).child(widgets::dot(status, 6.0))
+        .child(div().flex_1().min_w_0().flex().flex_col()
+            .child(div().truncate().text_size(px(super::WORDS)).text_color(theme.text).child(title))
+            .child(crate::probe::named(div().truncate().text_size(px(super::THREAD_META)).text_color(theme.text_dim)
+                .child(detail), || format!("{key}-says"))))
+        .child(div().flex_none().flex().items_center().invisible().group_hover(group, |style| style.visible()).children(actions));
+    crate::probe::named(line, move || key).into_any_element()
 }
 
 // Both the settings list and the inline editor describe the exact same permission.
@@ -43,35 +83,19 @@ impl RulePresentation for StandingRuleSummary {
     }
 
     fn preset_scope(agent: &str, class: &Class, actions: crate::assistant_grants::scope::Actions, material: Material) -> String {
-        let source = match class {
-            Class::Asked => tr!("On request").to_string(),
-            Class::Automation { automation } => {
-                let name = scrub::text(automation);
-                tr_f!("Automation {id}", id = crate::graphemes::head(&name, 64)).to_string()
-            }
-        };
+        let source = source_label(class);
         let access = Self::access_label(actions.list().contains(&Action::EditInWorktree));
-        let content = match material {
-            Material::Words => tr!("Brief"),
-            Material::Excerpts => tr!("Brief and excerpts"),
-            Material::Files => tr!("Brief, excerpts and files"),
-            Material::Decisions => tr!("Brief, excerpts, files and decisions"),
-        };
-        format!("{agent} · {source} · {access} · {content}")
+        format!("{agent} · {access} · {source} · {}", shares(material))
     }
 
     fn access_label(edits: bool) -> &'static str {
-        if edits { tr!("Edit in a separate Worktree") } else { tr!("Read only") }
+        if edits { tr!("Edits in Worktree") } else { tr!("Read only") }
     }
 
     fn editor_status(&self, now: u64) -> String {
-        let left = self.remaining;
-        let uses = if left == 0 {
-            tr!("No uses left · approval pending").to_string()
-        } else {
-            tr_n!(left, "{n} use left", "{n} uses left").to_string()
-        };
-        let expiry = tr_f!("Expires in {time}", time = crate::elapsed::span(self.expires.saturating_sub(now))).to_string();
+        let expiry = crate::elapsed::span(self.expires.saturating_sub(now));
+        let uses = if self.remaining == 0 { tr!("Approval pending").to_owned() }
+            else { tr_f!("{n} left", n = self.remaining) };
         format!("{uses} · {expiry}")
     }
 

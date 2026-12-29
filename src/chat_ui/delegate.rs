@@ -1,13 +1,13 @@
 //! Work that the assistant of this Thread would hand to another agent, shown over the field before anything is started. The card is the one of a switch to another agent
 //! (`handoff_preview`) in its parts: who does the work and where, what it may do, and one row for each thing that goes along (the words of the task, each passage, each file), with the way to
-//! leave one out. Nothing goes until the person presses `Hand to ...`; `Later` puts the card away and the offer stays asked for, and `Don't hand over` takes it back.
+//! leave one out. Nothing goes until the person presses `Hand over`; `Later` puts the card away and the offer stays asked for, and `Decline` takes it back.
 //!
 //! The window tells the Thread what is offered (`Delegation`, a copy: it is made again from the records at each look) and hears what was pressed (`ChatEvent::Delegate`). The Thread holds nothing
 //! of the work itself, only which card is open and which were put away. A yes that was just given asks, on a card of its own and never together with the yes, whether the same kind of handoff
 //! may be made again without asking (`Keep`). What was put away with `Later` and the rules that stand are listed in the card of the agents (`delegate_tray`), each with its way back.
 
 use super::family_bar::word_button;
-use super::merge_proof_card::{Badge, MergeProofCard, ShipState};
+use super::merge_proof_card::{Badge, MergeProofCard, Origin, Receipt, ShipState};
 use crate::assistant_tasks::ship::Press;
 use crate::widgets;
 use super::foot_card::{FootCard, Sign, Way};
@@ -58,12 +58,65 @@ struct Peer {
     scope: String,
     phase: crate::assistant_tasks::phase::Phase,
     done: bool,
+    agent: String,
+    changed: u64,
+    step: Option<String>,
+    started: u64,
+}
+
+fn short_line(text: &str, words: usize) -> String {
+    let line = text.split_whitespace().take(words).collect::<Vec<_>>().join(" ");
+    crate::graphemes::head(&line, 160).to_owned()
+}
+
+impl Peer {
+    fn finished(&self) -> bool {
+        self.phase.is_ended() && self.done
+    }
+
+    fn stoppable(&self) -> bool {
+        use crate::assistant_tasks::phase::Phase;
+        matches!(self.phase, Phase::Running | Phase::NeedsAnswer)
+    }
+
+    fn status(&self) -> (Status, String) {
+        use crate::assistant_tasks::phase::Phase;
+        let step = self.step.as_deref().filter(|s| !s.is_empty());
+        match self.phase {
+            Phase::Running => (Status::Working, short_line(step.unwrap_or(tr!("Running")), 10)),
+            Phase::NeedsAnswer => (Status::Needs, tr!("Waiting for your answer").to_owned()),
+            Phase::Ended if self.done => (Status::Unseen, tr!("Done").to_owned()),
+            Phase::Ended | Phase::Interrupted => {
+                let state = if self.phase.is_ended() { tr!("Failed") } else { tr!("Interrupted") };
+                (Status::Failed, step.map_or_else(|| state.to_owned(), |step| format!("{state} · {}", short_line(step, 8))))
+            }
+            Phase::Uncertain => (Status::Needs, tr!("Status unavailable").to_owned()),
+            _ => (Status::Needs, tr!("Waiting").to_owned()),
+        }
+    }
 }
 
 impl Delegation {
     pub(crate) fn add_peer(&mut self, task: &crate::assistant_tasks::record::Operation, name: &str, scope: &str) {
         self.peers.push(Peer { op: task.id.to_string(), name: crate::report::redact(name), scope: scope.to_owned(),
-            phase: task.phase, done: task.outcome == Some(crate::assistant_tasks::phase::Outcome::Done) });
+            phase: task.phase, done: task.outcome == Some(crate::assistant_tasks::phase::Outcome::Done),
+            agent: task.executor.agent.clone(), changed: task.changed,
+            step: task.note.as_deref().map(|note| crate::report::redact(note)),
+            started: task.child.as_ref().map_or_else(|| task.start.as_ref().map_or(0, |start| start.at), |child| child.started),
+        });
+    }
+
+    fn roster(&self, hidden: &BTreeSet<String>) -> (Vec<&Peer>, Vec<&Peer>) {
+        let mut visible = self.peers.iter().filter(|peer| !hidden.contains(&peer.op)).collect::<Vec<_>>();
+        visible.sort_by_key(|peer| (peer.phase.is_ended(), std::cmp::Reverse(peer.changed)));
+        visible.into_iter().partition(|peer| !peer.finished())
+    }
+
+    /// Only the owner of the worker Thread can supply its live activity.
+    pub(crate) fn set_peer_step(&mut self, op: &str, step: &str) {
+        if let Some(peer) = self.peers.iter_mut().find(|peer| peer.op == op && peer.stoppable()) {
+            peer.step = Some(short_line(&crate::report::redact(step), 10));
+        }
     }
 
     pub(crate) fn has_peer(&self, op: &str) -> bool {
@@ -189,9 +242,9 @@ pub struct Rule {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
     OpenPeer { op: String },
-    /// `Hand to ...` on the preview of the task `op` whose digest is `digest`.
+    /// `Hand over` on the preview of the task `op` whose digest is `digest`.
     Approve { key: String, op: String, digest: String },
-    /// `Don't hand over`: the preview is said no to and the task is taken back.
+    /// `Decline`: the preview is said no to and the task is taken back.
     Decline { key: String, op: String },
     /// A part was left out (`out`) or put back: the window makes the preview again from what is chosen.
     Choose { key: String, piece: String, out: bool },
@@ -218,6 +271,9 @@ pub(super) struct State {
     source: Option<Source>,
     hidden_peers: BTreeSet<String>,
     peer_timer: bool,
+    show_done: bool,
+    stop_peer: Option<Rc<dyn Fn(&str, &mut Window, &mut App)>>,
+    review_open: Option<u64>,
     shipping: Option<Shipping>,
     conflicts: Option<Conflicts>,
     activation: Option<gpui_kit::Subscription>,
@@ -281,7 +337,7 @@ impl ChatView {
     /// The card over the field, or none where none stands (a question of the agent's has the place, or one of the kinds that come first in `over_order` does). The tray of a chip stands over it
     /// and not over its words, so the box of the card is measured: the Thread is drawn again where that box changed, and where the card is gone.
     pub(super) fn delegate_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let was_up = self.delegate.up.is_some();
+        let was_up = self.delegate.room.get() > 0.0;
         let view = cx.entity().downgrade();
         let Some(card) = self.delegate_card(asking, cx) else {
             self.delegate.room.set(0.0);
@@ -313,48 +369,104 @@ impl ChatView {
 
     /// How much room over the row the card of a hand-over has, as the last frame drew it: what a tray stands over, so that the helpers' card and this one are never one over the other.
     pub(super) fn delegate_room(&self, asking: bool) -> f32 {
-        if asking || self.delegate.up.is_none() { 0.0 } else { self.delegate.room.get() }
+        if asking { 0.0 } else { self.delegate.room.get() }
     }
 
-    fn peer_card(&mut self, peer: &Peer, cx: &mut Context<Self>) -> AnyElement {
-        use crate::assistant_tasks::phase::Phase;
+    /// The sender and the worker can belong to different assistants. Only
+    /// the workspace can resolve a peer operation to its current live pane.
+    pub(crate) fn set_peer_stop(&mut self, stop: impl Fn(&str, &mut Window, &mut App) + 'static) {
+        self.delegate.stop_peer = Some(Rc::new(stop));
+    }
+
+    fn peer_card(&self, at: usize, peer: &Peer, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let (label, ink) = match peer.phase {
-            Phase::Ended if peer.done => (tr!("Done"), theme.ok),
-            Phase::Ended | Phase::Interrupted => (tr!("Failed"), theme.warn),
-            Phase::Running => (tr!("Running"), theme.text),
-            _ => (tr!("Waiting"), theme.warn),
-        };
-        if !self.delegate.peer_timer && !peer.phase.is_ended() {
+        let (status, words) = peer.status();
+        // The original probes address the first visible worker. Each sibling
+        // has its own probe and keeps its operation identity when reordered.
+        let probe = |base: &str| if at == 0 { base.to_owned() } else { format!("{base}-{at}") };
+        let group = SharedString::from(format!("peer-{}", peer.op));
+        let id = |key: &str| SharedString::from(format!("{key}-{}", peer.op));
+        let face = crate::mark::auto_logo(&peer.agent).map_or(widgets::Face::Glyph(assets::BOT), widgets::Face::Logo);
+        let tile = crate::mark::tile_with(20.0, crate::mark::auto_rgb(&peer.agent), face, Some(status), theme,
+            |size| widgets::spinner(size.across(), theme.working(), id("peer-running")));
+        let op = peer.op.clone();
+        let open = widgets::button(id("peer-open"), tr!("Open"), widgets::Kind::Quiet, theme)
+            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                view.delegate_act(Act::OpenPeer { op: op.clone() }, cx);
+            }));
+        let mut ways = div().id(id("peer-ways")).flex_none().flex().items_center().opacity(0.0)
+            .group_hover(group.clone(), |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0))
+            .child(named(open, || probe("peer-open")));
+        if peer.stoppable() && let Some(stop) = self.delegate.stop_peer.clone() {
+            let op = peer.op.clone();
+            let started = peer.started;
+            let button = widgets::button(id("peer-stop"), tr!("Stop"), widgets::Kind::Quiet, theme)
+                .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    if view.delegation(cx).peers.iter().any(|p| p.op == op && p.started == started && p.stoppable()) {
+                        stop(&op, window, cx);
+                    }
+                }));
+            ways = ways.child(named(button, || probe("peer-stop")));
+        }
+        let op = peer.op.clone();
+        let dismiss = widgets::button(id("peer-dismiss"), tr!("Hide"), widgets::Kind::Quiet, theme)
+            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                view.delegate.hidden_peers.insert(op.clone());
+                cx.notify();
+            }));
+        let elapsed = (peer.started != 0).then(|| {
+            let now = if peer.phase.is_ended() { peer.changed } else { super::running_card::now_secs() };
+            div().flex_none().text_color(theme.text_faint).child(super::running_card::how_long(now, peer.started))
+        });
+        let title = if peer.scope.is_empty() { peer.name.clone() } else { format!("{} · {}", peer.name, peer.scope) };
+        let row = div().id(id("delegate-peer")).group(group).w_full().min_w_0().flex_none().flex().items_center()
+            .px(px(anatomy::PAD)).py(px(design::XS)).gap(px(anatomy::GAP)).text_size(px(THREAD_META)).text_color(theme.text)
+            .tooltip(widgets::tip_with(peer.name.clone(), peer.scope.clone(), theme))
+            .child(tile)
+            .child(div().flex_1().min_w_0().flex().flex_col()
+                .child(div().truncate().font_weight(crate::theme::medium()).child(short_line(&title, 10)))
+                .child(div().truncate().text_color(status.word_colour(theme)).child(words)))
+            .children(elapsed).child(ways.child(named(dismiss, || probe("peer-dismiss"))));
+        named(row, || probe("delegate-peer")).into_any_element()
+    }
+
+    fn peer_roster(&mut self, view: &Delegation, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (active, done) = view.roster(&self.delegate.hidden_peers);
+        if done.is_empty() { self.delegate.show_done = false; }
+        if active.is_empty() && done.is_empty() { return None }
+        if !self.delegate.peer_timer && active.iter().any(|peer| !peer.phase.is_ended()) {
             self.delegate.peer_timer = true;
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
+                cx.background_executor().timer(Duration::from_secs(2)).await;
                 this.update(cx, |view, cx| {
                     view.delegate.peer_timer = false;
                     cx.notify();
                 }).ok();
             }).detach();
         }
-        let op = peer.op.clone();
-        let open = widgets::button("peer-open", tr!("Open peer Thread"), widgets::Kind::Secondary, theme)
-            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                view.delegate_act(Act::OpenPeer { op: op.clone() }, cx);
-            }));
-        let op = peer.op.clone();
-        let dismiss = widgets::button("peer-dismiss", tr!("Dismiss"), widgets::Kind::Quiet, theme)
-            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                view.delegate.hidden_peers.insert(op.clone());
-                cx.notify();
-            }));
-        named(div().w_full().min_w_0().flex().flex_col().px(px(anatomy::PAD)).gap(px(anatomy::GAP))
-            .text_size(px(THREAD_META)).text_color(theme.text)
-            .child(div().flex().items_center().gap(px(anatomy::GAP))
-                .child(div().min_w_0().truncate().font_weight(crate::theme::medium()).child(peer.name.clone()))
-                .child(div().text_color(ink).child(label.to_string()))
-                .child(named(open, || "peer-open".into())).child(named(dismiss, || "peer-dismiss".into())))
-            .child(div().truncate().child(peer.scope.clone())), || "delegate-peer".into()).into_any_element()
+        let first_done = active.len();
+        let mut rows = div().id("delegate-roster").w_full().min_w_0().flex().flex_col().max_h(px(DETAIL_HEIGHT))
+            .overflow_y_scroll().children(active.into_iter().enumerate().map(|(at, peer)| self.peer_card(at, peer, cx)));
+        if !done.is_empty() {
+            let count = tr_f!("{n} done", n = done.len());
+            let arrow = if self.delegate.show_done { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT };
+            let toggle = div().id("peer-done").tab_index(0).cursor_pointer().flex_none().flex().items_center()
+                .px(px(anatomy::PAD)).gap(px(anatomy::GAP)).text_size(px(THREAD_META)).text_color(dim(self.theme))
+                .child(count).child(glyph(arrow, controls::ICON_SMALL, dim(self.theme)))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.delegate.show_done = !this.delegate.show_done;
+                    cx.notify();
+                }));
+            rows = rows.child(named(toggle, || "peer-done".into()));
+            if self.delegate.show_done {
+                rows = rows.children(done.into_iter().enumerate().map(|(at, peer)| self.peer_card(first_done + at, peer, cx)));
+            }
+        }
+        Some(rows.into_any_element())
     }
 
     fn delegate_card(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -376,9 +488,12 @@ impl ChatView {
             return Some(self.offer_card(offer, cx));
         }
         let Some(keep) = view.keep.as_ref().filter(|keep| !self.delegate.kept.contains(&keep.grant)) else {
-            if self.space_is_up() { return self.report_shipping(cx) }
-            let peer = view.peers.iter().find(|peer| !self.delegate.hidden_peers.contains(&peer.op))?;
-            return Some(self.peer_card(peer, cx));
+            let roster = self.peer_roster(&view, cx);
+            let proof = self.report_shipping(cx);
+            return match (roster, proof) {
+                (Some(roster), Some(proof)) => Some(div().w_full().min_w_0().flex().flex_col().child(roster).child(proof).into_any_element()),
+                (roster, proof) => roster.or(proof),
+            };
         };
         self.delegate.up = Some(Up::Keep(keep.grant.clone()));
         Some(self.keep_card(keep, cx))
@@ -460,7 +575,6 @@ impl ChatView {
         let theme = self.theme;
         let wide = self.delegate.wide.contains(&offer.key);
         let busy = self.delegate.busy.get(&offer.key) == Some(&offer.op);
-        // The one that does the work is named in the head and on the button; the assistant that asks is named in the words under it.
         let name = offer.agent.clone();
         let said = offer_words(offer);
         // Where it runs and with which model, in names only.
@@ -471,7 +585,7 @@ impl ChatView {
         let go = {
             let way = Way::new(
                 "chat-delegate-go",
-                if busy { tr_f!("Handing to {name}\u{2026}", name = name) } else { tr_f!("Hand to {name}", name = name) },
+                if busy { tr_f!("Handing to {name}\u{2026}", name = name) } else { tr!("Hand over").to_string() },
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_act(Act::Approve { key: key.clone(), op: op.clone(), digest: digest.clone() }, cx)),
             )
             .main();
@@ -481,7 +595,7 @@ impl ChatView {
             let key = offer.key.clone();
             Way::new(
                 "chat-delegate-details",
-                if wide { tr!("Less") } else { tr!("What will it get?") },
+                if wide { tr!("Less") } else { tr!("Details") },
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_toggle(&key, cx)),
             )
         };
@@ -497,17 +611,22 @@ impl ChatView {
                 }),
             )
         };
-        let no = {
-            let (key, op) = (offer.key.clone(), offer.op.clone());
-            Way::new("chat-delegate-no", tr!("Don't hand over"), cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_act(Act::Decline { key: key.clone(), op: op.clone() }, cx)))
-        };
-        let ways: Vec<Way> = if busy { vec![details, go] } else if wide { vec![no, details, go] } else { vec![later, details, go] };
-        let mut card = FootCard::new(theme, "chat-delegate", sign, tr_f!("Hand this to {name}?", name = name)).said(said.join(" ")).said_warns(warn);
+        let ways = if busy { vec![details, go] } else { vec![details, later, go] };
+        let mut card = FootCard::new(theme, "chat-delegate", sign, tr_f!("Hand to {name}?", name = name)).said(said.join(" ")).said_warns(warn);
         if !note.is_empty() {
             card = card.note(note);
         }
         if wide {
-            let rows = self.offer_rows(offer, theme, cx);
+            let mut rows = self.offer_rows(offer, theme, cx);
+            if !busy {
+                let (key, op) = (offer.key.clone(), offer.op.clone());
+                let decline = thread_card::action(("chat-delegate-no", 0), "chat-delegate-no", tr!("Decline"), theme.danger)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.delegate_act(Act::Decline { key: key.clone(), op: op.clone() }, cx);
+                    }));
+                rows.push(Row::new(("chat-delegate-decline", 0)).shown([named(decline, || "chat-delegate-no".into()).into_any_element()]));
+            }
             card = card.rows(rows);
         }
         card.ways(ways).width(self.foot_width()).element()
@@ -807,12 +926,13 @@ impl ChatView {
             parts.push(tray_head(tr!("May hand over without asking").to_string(), theme));
             let mut rows = Vec::new();
             for (at, rule) in view.rules.iter().enumerate() {
-                let row = agent_row::Row { name: rule.name.clone(), says: Some(rule.left.clone()), ..agent_row::Row::default() };
                 let (view, id) = (me.clone(), rule.id.clone());
-                let take_back = word_button("chat-delegate-take-back", at as u32, tr!("Take back"), legible(theme.danger, theme), theme, move |_, cx| {
+                let take_back = word_button("chat-delegate-take-back", at as u32, tr!("Revoke"), legible(theme.danger, theme), theme, move |_, cx| {
                     view.update(cx, |this, cx| this.delegate_act(Act::Revoke { rule: id.clone() }, cx)).ok();
                 });
-                rows.push(tray_row(&row, room, mark(assets::SHIELD), vec![take_back], ("chat-delegate-rule-line", at), format!("chat-delegate-rule-{at}"), theme));
+                let detail = rule.left.replace(tr!("May change files in a Worktree of its own"), tr!("Edits in Worktree"));
+                rows.push(super::assistant_space::rules_panel::compact_row(theme, format!("chat-delegate-rule-{at}"),
+                    rule.name.clone(), detail, false, vec![take_back]));
             }
             parts.push(tray_list(rows));
         }
@@ -1019,6 +1139,8 @@ struct Conflicts {
 }
 
 struct Shipping {
+    origin: Origin,
+    receipt: Option<Receipt>,
     failures: u8,
     watching: bool,
     checked: std::time::Instant,
@@ -1035,35 +1157,73 @@ impl ChatView {
         }
     }
 
+    fn shipping_origin(&self, cx: &App) -> Option<Origin> {
+        if let Some(page) = &self.evidence.proof {
+            if page.review.is_none() || !(page.allowed)(cx) { return None }
+            return Some(Origin::Inspector { key: page.key.clone(), stamp: page.stamp.clone()? });
+        }
+        let terminal = self.terminal.read(cx);
+        let log = terminal.chat()?;
+        if let Some(task) = &terminal.assistant_worker {
+            if log.working.is_some() { return None }
+            return Some(Origin::Worker { key: task.to_string(), session: terminal.session()?.to_owned() });
+        }
+        let target = self.assistant_page.target.as_ref()?;
+        let report = log.items.iter().rev().find_map(|item| match item {
+            Item::Report { task_key: Some(key), .. } => Some(key.clone()),
+            _ => None,
+        })?;
+        Some(Origin::Report { report, owner: target.assistant.clone(), project: target.project.clone(),
+            binding: target.binding.clone()? })
+    }
+
     fn ship_lookup(&mut self, ticket: u64, press: Option<Press>, cx: &mut Context<Self>) {
-        let Some(page) = self.evidence.proof.as_ref() else { return };
-        if !self.space_is_up() || self.evidence.request != ticket || !(page.allowed)(cx)
-            || self.delegate.shipping.as_ref().is_some_and(|job| job.ticket == ticket && job.busy) { return }
-        let Some(stamp) = page.stamp.clone() else { return };
-        let key = page.key.clone();
-        let prior = self.delegate.shipping.take().filter(|job| job.ticket == ticket && press.is_none());
+        let Some(origin) = self.shipping_origin(cx) else { return };
+        if self.evidence.request != ticket { return }
+        let same = self.delegate.shipping.as_ref().is_some_and(|job| job.ticket == ticket && job.origin == origin);
+        if same && self.delegate.shipping.as_ref().is_some_and(|job| job.busy) { return }
+        if press.is_some() && !same { return }
+        let mut prior = self.delegate.shipping.take().filter(|_| same);
+        let receipt = prior.as_mut().and_then(|job| job.receipt.take());
+        let shown = receipt.as_ref().map(|r| r.stamp.clone());
+        if !same { self.delegate.review_open = None; }
         let failures = prior.as_ref().map_or(0, |job| job.failures);
         let watching = prior.as_ref().is_some_and(|job| job.watching);
         self.delegate.due = false;
         self.delegate.generation = self.delegate.generation.wrapping_add(1);
         let generation = self.delegate.generation;
-        self.delegate.shipping = Some(Shipping { ticket, busy: true, state: prior.and_then(|job| job.state),
-            failed: false, failures, watching, checked: std::time::Instant::now() });
+        self.delegate.shipping = Some(Shipping { origin: origin.clone(), receipt, ticket, busy: true,
+            state: prior.and_then(|job| job.state), failed: false, failures, watching, checked: Instant::now() });
         cx.spawn(async move |this, cx| {
-            let (state, failed) = cx.background_executor().spawn(async move { ShipState::load(&key, &stamp, press) }).await;
+            let (receipt, state, failed) = cx.background_executor().spawn(async move {
+                let Some(receipt) = origin.receipt() else { return (None, None, false) };
+                if press.is_some() && shown.as_ref() != Some(&receipt.stamp) { return (Some(receipt), None, true) }
+                let (state, failed) = ShipState::load(&receipt.key, &receipt.stamp, press);
+                (Some(receipt), state, failed)
+            }).await;
             this.update(cx, |view, cx| {
-                if view.evidence.request != ticket { return }
+                if view.evidence.request != ticket || view.delegate.generation != generation { return }
+                let Some(job) = view.delegate.shipping.as_mut() else { return };
                 let watching = state.as_ref().map_or(watching, |s| s.watching);
                 let failures = if state.is_some() { 0 } else { failures.saturating_add(1) };
-                view.delegate.shipping = Some(Shipping { ticket, busy: false, state, failed, failures, watching,
-                    checked: std::time::Instant::now() });
-                if let Some(delay) = super::merge_proof_card::refresh_delay(watching, failures) {
+                job.busy = false;
+                job.receipt = receipt;
+                job.state = state;
+                job.failed = failed;
+                job.failures = failures;
+                job.watching = watching;
+                job.checked = Instant::now();
+                // The worker can go idle just before the task book records its result.
+                let finishing = matches!(job.origin, Origin::Worker { .. }) && job.receipt.is_none() && failures <= 3;
+                let delay = if finishing { Some(Duration::from_secs(2)) }
+                    else { super::merge_proof_card::refresh_delay(watching, failures) };
+                if let Some(delay) = delay {
                     cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(delay).await;
                         this.update(cx, |view, cx| {
                             if view.evidence.request == ticket && view.delegate.generation == generation {
                                 view.delegate.due = true;
-                                if view.delegate.active { cx.notify(); }
+                                if view.delegate.active || finishing { cx.notify(); }
                             }
                         }).ok();
                     }).detach();
@@ -1073,82 +1233,172 @@ impl ChatView {
         }).detach();
     }
 
-    /// The saved result owns both the operation identity and the review callback.
-    /// Use the same request counter to discard late GitHub reads on navigation.
-    fn report_shipping(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn checklist(&self, card: &MergeProofCard) -> AnyElement {
         use crate::assistant_tasks::merge_proof::BaseState;
-        let page = self.evidence.proof.as_ref()?;
-        if !self.space_is_up() || page.stamp.is_none() || !(page.allowed)(cx) { return None }
-        let (can_apply, review) = page.review.clone()?;
-        let title = page.title.clone();
-        let task_key = page.key.clone();
+        let theme = self.theme;
+        let (passed, total) = card.passed();
+        let gap = card.first_gap();
+        let ink = if gap.is_none() { theme.ok } else { theme.warn };
+        let count = tr_f!("{passed}/{total} checks", passed = passed, total = total);
+        let label = match gap {
+            Some(Badge::Base(BaseState::Behind)) => format!("{passed}/{total} · {}", tr!("Behind base")),
+            _ => count,
+        };
+        let rows: Vec<_> = card.badges.iter().map(|&(badge, passed)| {
+            let label = match badge {
+                Badge::Open => tr!("PR open"),
+                Badge::Head => tr!("Same head"),
+                Badge::Checks => tr!("Required checks"),
+                Badge::Base(BaseState::Behind) => tr!("Behind base"),
+                Badge::Base(BaseState::Blocked) => tr!("Conflicts or review blocks"),
+                Badge::Base(BaseState::Unknown) => tr!("Base unknown"),
+                Badge::Base(BaseState::Current) => tr!("Base current"),
+                Badge::Diff => tr!("Diff readable"),
+                Badge::Tests => tr!("Tests intact"),
+                Badge::Failures => tr!("No ignored failures"),
+            };
+            (format!("{} {label}", if passed { "✓" } else { "!" }), passed)
+        }).collect();
+        let tip = widgets::tip_rows_of(rows.iter().map(|(line, _)| (SharedString::from(line.clone()), None)).collect(), None, theme);
+        let live = self.card_theme.clone();
+        let button = widgets::chip("delegate-checklist-pill", label, true, theme).text_color(ink);
+        let pill = widgets::list_button("delegate-checklist", button, Anchor::BottomLeft, move |menu, _, _| {
+            let rows = rows.clone();
+            let live = live.clone();
+            menu.min_w(px(210.0)).item(controls::menu_item(move |_, _| {
+                let theme = live.get();
+                div().flex().flex_col().p(px(design::SM)).gap(px(design::XS)).text_size(px(THREAD_META))
+                    .children(rows.iter().map(|(line, passed)| div().text_color(if *passed { theme.ok } else { theme.warn }).child(line.clone())))
+            }))
+        }, tip);
+        named(pill, || "delegate-checklist".into()).into_any_element()
+    }
+
+    fn report_shipping(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Some(origin) = self.shipping_origin(cx) else {
+            self.delegate.shipping = None;
+            self.delegate.review_open = None;
+            return None;
+        };
         let ticket = self.evidence.request;
-        if self.delegate.shipping.as_ref().is_none_or(|job| job.ticket != ticket)
-            || self.delegate.active && self.delegate.due
+        if self.delegate.shipping.as_ref().is_none_or(|job| job.ticket != ticket || job.origin != origin)
+            || self.delegate.due && (self.delegate.active || self.delegate.activation.is_none())
         {
             self.ship_lookup(ticket, None, cx);
         }
         let job = self.delegate.shipping.as_ref()?;
         let theme = self.theme;
         let state = job.state.as_ref();
-        let card = MergeProofCard::present(&title, state.and_then(|s| s.offer.as_ref()),
+        let page = self.evidence.proof.as_ref();
+        let receipt = job.receipt.as_ref();
+        let title = page.map(|p| p.title.as_str()).or_else(|| receipt.map(|r| r.title.as_str()))?;
+        let card = MergeProofCard::present(&short_line(title, 10), state.and_then(|s| s.offer.as_ref()),
             state.and_then(|s| s.refusal), state.and_then(|s| s.checklist));
-        let mut row = div().w_full().min_w_0().flex().flex_wrap().items_center().gap(px(crate::design::SM))
-            .text_size(px(THREAD_META)).text_color(theme.text).child(card.title.clone());
-        for (badge, passed) in &card.badges {
-            let label = match badge {
-                Badge::Open => tr!("Open PR"),
-                Badge::Head => tr!("Branch head"),
-                Badge::Checks => tr!("CI checks"),
-                Badge::Base(BaseState::Behind) => tr!("Behind base"),
-                Badge::Base(BaseState::Blocked) => tr!("Conflicts or review blocks"),
-                Badge::Base(BaseState::Unknown) => tr!("Base unknown"),
-                Badge::Base(BaseState::Current) => tr!("Base current"),
-                Badge::Diff => tr!("Diff"),
-                Badge::Tests => tr!("Tests intact"),
-                Badge::Failures => tr!("No ignored failures"),
-            };
-            let ink = if *passed { theme.ok } else { theme.warn };
-            row = row.child(div().text_color(ink).child(format!("{} {label}", if *passed { "✓" } else { "!" })));
+        let conflict = self.delegate.conflicts.as_ref().filter(|c| c.ticket == ticket && page.is_some());
+        let mut chips = div().min_w_0().flex().items_center().gap(px(design::SM)).text_size(px(THREAD_META));
+        let status = if job.busy { Some(tr!("Checking PR…")) }
+            else if conflict.is_some() { Some(tr!("Conflicting files")) }
+            else if job.failed { Some(tr!("Action failed. Refresh and review the branch.")) }
+            else if state.is_none() { Some(tr!("PR unavailable")) }
+            else if card.refusal.is_some() && card.badges.is_empty() { Some(tr!("Check the branch, commits and local edits.")) }
+            else { None };
+        if let Some(label) = status {
+            chips = chips.child(div().min_w_0().truncate().text_color(if job.busy { dim(theme) } else { theme.warn }).child(label));
+        } else if !card.badges.is_empty() {
+            chips = chips.child(self.checklist(&card));
         }
-        let mut actions = div().flex().flex_wrap().items_center().gap(px(crate::design::XS));
-        if job.busy {
-            row = row.child(tr!("Checking pull request…").to_string());
-        } else {
-            if job.failed {
-                row = row.child(div().text_color(theme.warn).child(tr!("Action failed. Refresh and review the branch.").to_string()));
-            } else if state.is_none() {
-                row = row.child(tr!("PR unavailable. Check GitHub access and the Worktree.").to_string());
-            } else if card.refusal.is_some() && card.badges.is_empty() {
-                row = row.child(tr!("Check the branch, commits and local edits.").to_string());
-            }
-            if let Some(label) = card.prompt(tr!("Open PR"), tr!("Update branch"), |n| tr_f!("Merge PR #{number}", number = n))
-                && let Some(shown) = card.offer
-            {
-                let button = widgets::button("delegate-ship", label, widgets::Kind::Primary, theme)
-                    .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+        if let Some(r) = receipt && let Some(totals) = &r.totals {
+            let files = tr_n!(totals.files, "{n} file", "{n} files");
+            let summary = format!("+{} −{} · {files}", totals.added, totals.removed);
+            let mut diff = div().id("delegate-diff").min_w_0().truncate().text_color(dim(theme)).child(summary);
+            if page.is_some_and(|p| p.files) || matches!(origin, Origin::Report { .. }) {
+                let (key, stamp) = (r.key.clone(), r.stamp.clone());
+                let expected = origin.clone();
+                diff = diff.cursor_pointer().tooltip(widgets::tip(tr!("Task files"), None, None, theme))
+                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        if view.evidence.request != ticket || !view.evidence.proof.as_ref().is_some_and(|page| (page.allowed)(cx)) { return }
-                        let Some(state) = view.delegate.shipping.as_mut().and_then(|job| job.state.as_mut()) else { return };
-                        if let Some(press) = state.press(&shown, event) {
-                            view.ship_lookup(ticket, Some(press), cx);
-                            cx.notify();
-                        }
+                        if view.evidence.request != ticket || view.shipping_origin(cx).as_ref() != Some(&expected) { return }
+                        view.show_space(cx);
+                        let go = crate::assistant_space::Go::TaskFiles { key: key.clone(), stamp: stamp.clone() };
+                        cx.emit(ChatEvent::AssistantSpace(SpaceAct::Open(go)));
                     }));
-                actions = actions.child(named(button, || "delegate-ship".into()));
             }
-            let refresh = widgets::button("delegate-ship-refresh", tr!("Refresh"), widgets::Kind::Quiet, theme)
-                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+            chips = chips.child(diff);
+        }
+        let mut ways = Vec::new();
+        if !job.busy {
+            if page.is_some() {
+                let label = if self.delegate.review_open == Some(ticket) { tr!("Less") }
+                    else if conflict.is_some() { tr!("Resolve") } else { tr!("Details") };
+                ways.push(Way::new("delegate-review", label, cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    if view.evidence.request == ticket {
+                        view.delegate.review_open = (view.delegate.review_open != Some(ticket)).then_some(ticket);
+                        cx.notify();
+                    }
+                })));
+            }
+            ways.push(Way::icon("delegate-ship-refresh", assets::RELOAD, tr!("Refresh"),
+                cx.listener(move |view, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     view.ship_lookup(ticket, None, cx);
                     cx.notify();
-                }));
-            actions = actions.child(named(refresh, || "delegate-ship-refresh".into()));
+                })));
+            if conflict.is_none() && !job.failed
+                && let Some(label) = card.prompt(tr!("Open PR"), tr!("Update branch"), |n| tr_f!("Merge PR #{number}", number = n))
+                && let Some(shown) = card.offer.clone()
+            {
+                ways.push(Way::new("delegate-ship", label, cx.listener(move |view, event: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    if view.evidence.request != ticket || view.shipping_origin(cx).as_ref() != Some(&origin) { return }
+                    let Some(job) = view.delegate.shipping.as_mut().filter(|j| !j.busy && j.origin == origin) else { return };
+                    if let Some(press) = job.state.as_mut().and_then(|s| s.press(&shown, event)) {
+                        view.ship_lookup(ticket, Some(press), cx);
+                        cx.notify();
+                    }
+                })).main());
+            }
         }
-        let conflict = self.delegate.conflicts.as_ref().filter(|c| c.ticket == ticket);
+        let sign = if job.busy { Sign::Working } else if status.is_some() || card.first_gap().is_some() { Sign::Warn } else { Sign::Info };
+        let mut foot = FootCard::new(theme, "delegate-merge-proof", sign, card.title)
+            .one_line().chip(chips, 0).ways(ways).width(self.foot_width());
+        if self.delegate.review_open == Some(ticket) && let Some(page) = page && let Some((can_apply, review)) = page.review.clone() {
+            foot = foot.lines(self.shipping_review(ticket, &page.key, can_apply, review, conflict, cx));
+        }
+        let mut panel = div().w_full().min_w_0().child(foot.element());
+        if self.delegate.activation.is_none() {
+            let view = cx.entity().downgrade();
+            panel = panel.on_children_prepainted(move |_, window, cx| {
+                let view = view.clone();
+                window.defer(cx, move |window, cx| {
+                    view.update(cx, |view, cx| {
+                        if view.delegate.activation.is_some() { return }
+                        view.delegate.active = window.is_window_active();
+                        view.delegate.activation = Some(cx.observe_window_activation(window, |view, window, cx| {
+                            view.delegate.active = window.is_window_active();
+                            if view.delegate.active && let Some(job) = &view.delegate.shipping
+                                && view.evidence.request == job.ticket && !job.busy
+                                && (job.watching || job.state.as_ref().and_then(|s| s.checklist).is_some_and(|c| c.open))
+                            {
+                                view.delegate.due |= job.failures == 0 && job.checked.elapsed().as_secs() >= 5;
+                                cx.notify();
+                            }
+                        }));
+                    }).ok();
+                });
+            });
+        }
+        Some(panel.into_any_element())
+    }
+
+    fn shipping_review(&self, ticket: u64, task_key: &str, can_apply: bool, review: super::evidence::ReviewAction,
+        conflict: Option<&Conflicts>, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let mut actions = div().flex().flex_wrap().items_center().gap(px(design::XS));
+        let mut row = div().flex().flex_col().text_size(px(THREAD_META)).text_color(theme.text);
         let mut details = None;
         if let Some(c) = conflict {
-            let name = c.names.first()?;
+            let name = c.names.first().map_or("", String::as_str);
             row = row.child(div().text_color(theme.warn).child(format!("{} · {name}", tr!("Conflicting files"))));
             row = row.child(tr!("Keeping the Project version declines the remaining proposal.").to_string());
             if let Some(lines) = &c.diff {
@@ -1168,7 +1418,7 @@ impl ChatView {
                     details = Some(diff);
                 }
             }
-            let request = tr_f!("Rebase the Worktree for task {task} onto the current Project branch. Preserve local edits and report any remaining conflicts.", task = task_key.as_str());
+            let request = tr_f!("Rebase the Worktree for task {task} onto the current Project branch. Preserve local edits and report any remaining conflicts.", task = task_key);
             let rebase = widgets::button("conflict-rebase", tr!("Ask bot to rebase"), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -1199,30 +1449,32 @@ impl ChatView {
                 }));
             actions = actions.child(named(button, move || id.to_string()));
         }
-        let mut panel = div().w_full().flex().flex_col().gap(px(crate::design::XS)).child(row).children(details).child(actions);
-        if self.delegate.activation.is_none() {
-            let view = cx.entity().downgrade();
-            panel = panel.on_children_prepainted(move |_, window, cx| {
-                let view = view.clone();
-                window.defer(cx, move |window, cx| {
-                    view.update(cx, |view, cx| {
-                        if view.delegate.activation.is_some() { return }
-                        view.delegate.active = window.is_window_active();
-                        view.delegate.activation = Some(cx.observe_window_activation(window, |view, window, cx| {
-                            view.delegate.active = window.is_window_active();
-                            if view.delegate.active && let Some(job) = &view.delegate.shipping
-                                && view.evidence.request == job.ticket && !job.busy
-                                && (job.watching || job.state.as_ref().and_then(|s| s.checklist).is_some_and(|c| c.open))
-                            {
-                                view.delegate.due |= job.failures == 0 && job.checked.elapsed().as_secs() >= 5;
-                                cx.notify();
-                            }
-                        }));
-                    }).ok();
-                });
-            });
-        }
-        Some(named(panel,
-            || "delegate-merge-proof".into()).into_any_element())
+        div().w_full().flex().flex_col().gap(px(design::XS)).child(row).children(details).child(actions)
+    }
+}
+
+#[cfg(test)]
+mod roster_tests {
+    use super::*;
+    use crate::assistant_tasks::phase::Phase;
+
+    #[test]
+    fn hidden_workers_stay_out_and_failures_are_never_counted_as_successes() {
+        let peer = |op: &str, phase, done, changed| Peer {
+            op: op.into(), name: String::new(), scope: String::new(), agent: String::new(),
+            phase, done, started: 0, step: None, changed,
+        };
+        let view = Delegation {
+            peers: vec![
+                peer("done", Phase::Ended, true, 4), peer("working", Phase::Running, false, 1),
+                peer("failed", Phase::Ended, false, 7), peer("hidden", Phase::Running, false, 6),
+                peer("waiting", Phase::NeedsAnswer, false, 2), peer("recent", Phase::Ended, true, 5),
+            ],
+            ..Default::default()
+        };
+        let (active, done) = view.roster(&BTreeSet::from(["hidden".into()]));
+        assert_eq!(active.iter().map(|p| p.op.as_str()).collect::<Vec<_>>(), ["waiting", "working", "failed"]);
+        assert_eq!(done.iter().map(|p| p.op.as_str()).collect::<Vec<_>>(), ["recent", "done"]);
+        assert!(!active[2].stoppable());
     }
 }
