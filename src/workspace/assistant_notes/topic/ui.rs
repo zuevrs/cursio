@@ -65,13 +65,17 @@ impl Topics {
         !self.failed && self.panel.is_none() && self.document.is_none()
     }
 
+    pub(in super::super) fn has_feedback(&self) -> bool {
+        self.failed || self.undo.is_some() || self.problem.is_some()
+    }
+
     pub(in super::super) fn typing(&self, window: &Window, cx: &Context<Workspace>) -> bool {
         matches!(&self.panel, Some(Panel::Name(_, field, _)) if field.read(cx).focus.is_focused(window))
     }
 }
 
 impl Workspace {
-    fn topic_editor(&mut self, old: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in super::super) fn topic_editor(&mut self, old: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let theme = self.theme;
         let field = cx.new(|cx| Field::new(tr!("Topic name"), theme, 13.0, window, cx));
         let typing = cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
@@ -150,7 +154,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn review_tidy(&mut self, cx: &mut Context<Self>) {
+    pub(in super::super) fn review_tidy(&mut self, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         let Ok(at) = anchor_of(&card.base, &card.id, card.project()) else { return };
         let days = card.review_settings.as_ref().map_or(crate::assistant_memory::book::review::DEFAULT_DAYS,
@@ -228,17 +232,11 @@ impl Workspace {
         } else {
             match &card.topics.panel {
                 None => {
-                    line = line.child(self.notes_button("assistant-notes-tidy".into(), tr!("Review tidy-up"), Kind::Secondary, cx,
-                        |this, _, cx| this.review_tidy(cx)))
-                        .child(self.notes_button("assistant-notes-journal".into(), tr!("Change journal"), Kind::Secondary, cx,
-                            |this, window, cx| this.show_memory_journal(window, cx)));
                     if let Some(previous) = &card.topics.undo {
                         let restore = previous.clone();
                         line = line.child(self.notes_button("assistant-notes-topic-undo".into(), tr!("Undo"), Kind::Secondary, cx,
                             move |this, window, cx| this.commit_topic(Change::Restore(restore.clone()), window, cx)));
                     }
-                    line = line.child(self.notes_button("assistant-notes-topic-new".into(), tr!("New topic"), Kind::Secondary, cx,
-                        |this, window, cx| this.topic_editor(None, window, cx)));
                 }
                 Some(Panel::Name(_, field, _typing)) => {
                     line = line.child(div().flex_1().min_w_0().child(self.notes_well(field, "assistant-notes-topic-name", window, cx)))

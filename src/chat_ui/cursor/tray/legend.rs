@@ -1,4 +1,4 @@
-//! What the tray draws of the parts of the context: the header with its links, the bar of coloured pieces, the legend, the note that says why there is no legend, and the foot.
+//! What the tray draws of the parts of the context: the header and its percentage, the bar of coloured pieces, the legend, the note that says why there is no legend, and the foot.
 //!
 //! What is said is plain values (`Tray`, `Breakdown`), read in tests with no window; this is only their drawing. A piece of the bar and a row of the legend are one part seen twice: the pointer on
 //! either (`TrayUi::point`), or the keyboard on a row, lights both and lets the rest fall back, as Cursor's tray does. A piece that is a speck is reached by its row, which is a stop of the Tab key and is
@@ -177,31 +177,43 @@ pub(super) fn legend(parts: &Breakdown, colours: &[gpui_kit::Hsla], active: Opti
     div().w_full().flex().flex_col().children(rows)
 }
 
-/// A link of the tray: a word that is a button with nothing round it until it is pointed at, in the colour of the product's links. `ready` is whether a press is answered now, and `tip` the word
-/// that a press says to the agent (none for a link that only tells what goes on), said when it is pointed at and can be pressed.
-fn link(probe: &'static str, words: String, ready: bool, tip: &'static str, theme: Theme, press: impl Fn(&mut Window, &mut App) + 'static, doors: &Doors, close: bool) -> Div {
+/// Keep the library button's focus, disabled state and command tip. Its content has its own text size.
+fn link(probe: &'static str, words: &'static str, ready: bool, tip: &'static str, theme: Theme, press: impl Fn(&mut Window, &mut App) + 'static, doors: &Doors, close: bool) -> Div {
     let menu = doors.menu.clone();
-    let button = widgets::button(probe, words, widgets::Kind::Quiet, theme)
+    let label = div().text_size(px(12.0)).whitespace_nowrap().child(words)
+        .when(ready, |label| label.group_hover(probe, |style| style.text_color(theme.text)));
+    let button = widgets::button(probe, "", widgets::Kind::Quiet, theme)
+        .accessibility_label(words)
         .disabled(!ready)
         .when(ready && !tip.is_empty(), |this| this.tooltip(tip))
-        .h(px(24.0))
-        .px(px(6.0))
-        .text_size(px(13.0))
-        .text_color(legible_on(crate::widgets::action_ink(theme), pane(theme), theme))
+        .h(px(22.0))
+        .px(px(4.0))
+        .text_size(px(12.0))
+        .text_color(dim(theme))
+        .child(label)
         .on_click(move |_, window, cx| {
             if close {
                 menu.update(cx, |_, cx| cx.emit(DismissEvent)).ok();
             }
             press(window, cx);
         });
-    named(div().flex_none().child(button), move || probe.to_string())
+    named(div().group(probe).flex_none().child(button), move || probe.to_string())
 }
 
-/// The header: what the tray is, the way to the report, and the minus that folds it (or the plus that brings it back).
+/// The tray shares localised sentences with the report. Remove only the frame around the value.
+fn value_in<'a>(words: &'a str, pattern: &str, slot: &str) -> &'a str {
+    let Some((before, after)) = pattern.split_once(slot) else { return words };
+    words.strip_prefix(before).and_then(|value| value.strip_suffix(after)).unwrap_or(words)
+}
+
 pub(super) fn header(tray: &Tray, theme: Theme, ui: &TrayUi, doors: &Doors) -> Div {
-    let title = named(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(tray.title.clone())), || "chat-usage-title".to_string());
-    let view = doors.view.clone();
-    let report = link("chat-usage-report", tr!("View report").to_string(), true, "", theme, move |window, cx| drop(view.update(cx, |this, cx| this.open_context_report(None, window, cx))), doors, true);
+    let title = named(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(tr!("Context")), || "chat-usage-title".to_string());
+    let percent = tray.full.as_deref().map(|full| {
+        let value = value_in(full, tr!("{percent} full"), "{percent}");
+        let text = div().font_family(crate::os_fonts::default_mono()).font_features(digits()).text_size(px(12.0)).text_color(dim(theme))
+            .child(SharedString::from(value.to_owned()));
+        named(text, || "chat-usage-full".to_string())
+    });
     let (folded, fold_ui, menu) = (ui.folded(), ui.clone(), doors.menu.clone());
     let fold = named(
         crate::controls::icon_button("chat-usage-fold", if folded { assets::PLUS } else { assets::MINUS }, theme)
@@ -213,112 +225,138 @@ pub(super) fn header(tray: &Tray, theme: Theme, ui: &TrayUi, doors: &Doors) -> D
             }),
         || "chat-usage-fold".to_string(),
     );
-    div().w_full().flex().items_center().gap(px(6.0)).child(title).child(report).child(div().flex_1()).child(fold)
-}
-
-/// The line under the header: how full the window is at the left, and how many tokens of how many at the right.
-pub(super) fn figures(tray: &Tray, theme: Theme) -> Option<Div> {
-    if tray.full.is_none() && tray.count.is_none() {
-        return None;
+    let head = div().w_full().flex().items_center().gap(px(6.0)).child(title).child(div().flex_1()).children(percent).child(fold);
+    // The parent omits the entire foot when there are no secondary figures or compact command.
+    // Keep the count and report reachable even for an agent that supplied a single total.
+    if !folded && tray.rows.is_empty() && tray.cache.is_none() && doors.buttons.get().compact == Compact::No {
+        return div().w_full().flex().flex_col().gap(px(6.0)).child(head).child(foot(tray, Compact::No, theme, doors));
     }
-    let side = |words: &Option<String>, probe: &'static str| {
-        let text = div().font_features(digits()).text_size(px(13.0)).text_color(dim(theme)).child(SharedString::from(words.clone().unwrap_or_default()));
-        named(text, move || probe.to_string())
-    };
-    Some(div().w_full().flex().items_center().justify_between().gap(px(12.0)).child(side(&tray.full, "chat-usage-full")).child(side(&tray.count, "chat-usage-count")))
+    head
 }
 
-/// What the foot says: what is left of the window, where the agent compacts by itself and how far that is, what the session cost and what the last turn did to the cache, at the left; at the
-/// right the one action of the foot, which sums the context up.
+/// Counts without a bar stand on their own. Otherwise Used belongs with the figures below the bar.
+pub(super) fn figures(tray: &Tray, theme: Theme) -> Option<Div> {
+    if count_stands_alone(tray) { used_row(tray, theme) } else { None }
+}
+
+fn count_stands_alone(tray: &Tray) -> bool {
+    tray.filled.is_none() && tray.parts.is_none() && (!tray.rows.is_empty() || tray.cache.is_some())
+}
+
+fn metric(key: &'static str, label: &'static str, value: String, theme: Theme) -> Div {
+    let label = div().flex_none().text_color(theme.text_dim).child(label);
+    let value = div().flex_1().min_w_0().text_right().font_features(digits()).text_color(theme.text).child(SharedString::from(value));
+    let row = div().w_full().flex().items_start().gap(px(12.0)).text_size(px(12.0)).child(label).child(value);
+    named(row, move || key.to_string())
+}
+
+fn used_row(tray: &Tray, theme: Theme) -> Option<Div> {
+    let count = tray.count.as_deref()?;
+    let value = value_in(count, tr!("{approx}{used} tokens"), "{approx}{used}");
+    Some(metric("chat-usage-count", tr!("Used"), value.to_string(), theme))
+}
+
+fn last_turn(cache: &str) -> String {
+    let values = value_in(cache, tr!("Last turn: {said}"), "{said}");
+    values.split(", ").map(|part| {
+        let tokens = value_in(part, tr!("{tokens} not cached"), "{tokens}");
+        if tokens != part {
+            tr_f!("{tokens} uncached", tokens = tokens)
+        } else {
+            part.to_string()
+        }
+    }).collect::<Vec<_>>().join(" · ")
+}
+
 pub(super) fn foot(tray: &Tray, compact: Compact, theme: Theme, doors: &Doors) -> Div {
     let row = |probe: &str| tray.rows.iter().find(|row| row.probe == probe);
-    let mut left = div().flex_1().min_w_0().flex().flex_col().gap(px(2.0));
-    if let Some(row) = row("chat-usage-left") {
-        let said = div().font_features(digits()).text_size(px(13.0)).text_color(dim(theme)).child(SharedString::from(tr_f!("{count} left", count = row.value)));
-        left = left.child(named(said, || "chat-usage-left".to_string()));
+    let mut grid = div().w_full().flex().flex_col().gap(px(4.0));
+    if !count_stands_alone(tray) {
+        grid = grid.children(used_row(tray, theme));
     }
-    let point = row("chat-usage-compacts-at").and_then(|row| row.tokens);
-    if let Some(at) = point {
-        let words = match row("chat-usage-room").and_then(|row| row.tokens) {
-            Some(room) => tr_f!("Auto-compact at {at} \u{b7} {room} to go", at = chat::compact(at), room = chat::compact(room)),
-            None => tr_f!("Auto-compact at {at}", at = chat::compact(at)),
-        };
-        let said = div().font_features(digits()).text_size(px(11.5)).text_color(dim(theme)).child(SharedString::from(words));
-        let mut said = named(said, || "chat-usage-compacts-at".to_string());
-        if row("chat-usage-room").is_some() {
-            said = named(said, || "chat-usage-room".to_string());
+    if let Some(left) = row("chat-usage-left") {
+        // The shared Left key is a direction in Russian.
+        let label = if crate::i18n::english() { tr!("Left") } else { tr!("Remaining") };
+        grid = grid.child(metric(left.probe, label, left.value.clone(), theme));
+    }
+    if let Some(at) = row("chat-usage-compacts-at").and_then(|row| row.tokens) {
+        let point = metric("chat-usage-compacts-at", tr!("Auto-compact"), tr_f!("at {at}", at = chat::compact(at)), theme);
+        if let Some(room) = row("chat-usage-room") {
+            let tip = format!("{} · {}", room.name, room.value);
+            let detail = point.id(room.probe).tooltip(widgets::tip_of(tip, None, theme));
+            grid = grid.child(named(detail, || "chat-usage-room".to_string()));
+        } else {
+            grid = grid.child(point);
         }
-        left = left.child(said);
     }
     if let Some(cost) = row("chat-usage-cost") {
-        let said = div().font_features(digits()).text_size(px(11.5)).text_color(dim(theme)).child(SharedString::from(format!("{} {}", cost.name, cost.value)));
-        left = left.child(named(said, || "chat-usage-cost".to_string()));
+        grid = grid.child(metric(cost.probe, tr!("Cost"), cost.value.clone(), theme));
     }
     if let Some(cache) = &tray.cache {
-        left = left.child(named(div().font_features(digits()).text_size(px(11.5)).text_color(dim(theme)).child(SharedString::from(cache.clone())), || "chat-usage-turn".to_string()));
+        grid = grid.child(metric("chat-usage-turn", tr!("Last turn"), last_turn(cache), theme));
     }
-    let mut foot = div().w_full().flex().items_end().justify_between().gap(px(12.0)).child(left);
+    grid.child(actions(tray.gap, compact, theme, doors))
+}
+
+/// Asking for parts stays in the tray. Opening the report or sending the compact command leaves it.
+fn actions(gap: Option<Gap>, compact: Compact, theme: Theme, doors: &Doors) -> Div {
+    let Buttons { parts, look, .. } = doors.buttons.get();
+    let mut line = div().w_full().flex().items_center().mt(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim);
+    if let Parts::Row { wait } = parts && look != Look::Asking {
+        let view = doors.view.clone();
+        let label = if look == Look::Failed { Gap::Failed.ask().unwrap_or(tr!("Breakdown")) } else { tr!("Breakdown") };
+        let ask = link("chat-usage-parts", label, wait.is_none(), "/context", theme,
+            move |_, cx| drop(view.update(cx, |this, cx| this.press_context_parts(cx))), doors, false);
+        let ask = if gap.is_some_and(Gap::is_only_a_link) { named(ask, || "chat-usage-gap".to_string()) } else { ask };
+        line = line.child(ask).child("·");
+    }
+    let view = doors.view.clone();
+    let report = link("chat-usage-report", tr!("Report"), true, "", theme,
+        move |window, cx| drop(view.update(cx, |this, cx| this.open_context_report(None, window, cx))), doors, true);
+    line = line.child(report).child(div().flex_1());
     match compact {
-        Compact::No => {}
+        Compact::No => line,
         Compact::Row { wait, word } => {
             let view = doors.view.clone();
-            // The link says the name that the agent compacts by, and presses it: Hermes Agent has `/compress` and no `/compact`.
             let slash = if word == "compress" { "/compress" } else { "/compact" };
             let press = move |_: &mut Window, cx: &mut App| drop(view.update(cx, |this, cx| this.press_compact(word, cx)));
-            foot = foot.child(link("chat-usage-compact", tr!("Compact context\u{2026}").to_string(), wait.is_none(), slash, theme, press, doors, true));
+            line.child(link("chat-usage-compact", tr!("Compact…"), wait.is_none(), slash, theme, press, doors, true))
         }
-        Compact::Busy => {
-            foot = foot.child(link("chat-usage-compact", tr!("Compacting\u{2026}").to_string(), false, "", theme, |_, _| {}, doors, false));
-        }
+        Compact::Busy => line.child(link("chat-usage-compact", tr!("Compacting…"), false, "", theme, |_, _| {}, doors, false)),
     }
-    foot
 }
 
-/// The link that has the agent say what its context is made of, for the first time or once more: a press says `/context` to it as a person would type it (`ChatView::press_context_parts`), and the tray stays
-/// open, so that the line says it is asking and what comes back is drawn where the link was.
-fn ask_link(words: String, wait: Option<Blocker>, theme: Theme, doors: &Doors) -> Div {
-    let view = doors.view.clone();
-    link("chat-usage-parts", words, wait.is_none(), "/context", theme, move |_, cx| drop(view.update(cx, |this, cx| this.press_context_parts(cx))), doors, false)
-}
-
-/// What stands where the parts would: where a look can be asked for and has not been, the link that asks and nothing else (`Gap::is_only_a_link`); otherwise a line that says why there are none and, where a
-/// look can be asked for, the link that asks. The line as a whole is `chat-usage-gap` for a script, and its words, where it has them, `chat-usage-gap-words`.
-pub(super) fn gap_line(gap: Gap, door: Parts, theme: Theme, doors: &Doors) -> Div {
-    let ask = match (gap.ask(), door) {
-        (Some(ask), Parts::Row { wait }) => Some(ask_link(ask.to_string(), wait, theme, doors)),
-        _ => None,
-    };
-    let line = div().w_full().flex().items_center().gap(px(8.0));
-    let line = match ask {
-        // The link's own padding is taken back, so that the word stands where the words of the lines above it begin.
-        Some(ask) if gap.is_only_a_link() => line.child(ask.ml(px(-6.0))),
-        ask => {
-            let words = div().flex_1().min_w_0().text_size(px(12.5)).text_color(dim(theme)).child(SharedString::from(gap.words()));
-            line.justify_between().child(named(words, || "chat-usage-gap-words".to_string())).children(ask)
-        }
-    };
+/// A first request needs no explanation above the footer. Keep progress and errors visible.
+pub(super) fn gap_line(gap: Gap, _: Parts, theme: Theme, _: &Doors) -> Div {
+    if gap.is_only_a_link() {
+        return div().hidden();
+    }
+    let words = div().text_size(px(12.0)).text_color(dim(theme)).child(SharedString::from(gap.words()));
+    let line = div().w_full().child(named(words, || "chat-usage-gap-words".to_string()));
     named(line, || "chat-usage-gap".to_string())
 }
 
-/// Where the figures of the parts are from, under the legend, with the link that asks again where a look can be asked for. While the question is out it says so and has no link; a question that
-/// came to nothing says that, and the link is `Try again`: the parts above it are still the ones that were said.
-pub(super) fn caption_line(caption: &str, door: Parts, look: Look, theme: Theme, doors: &Doors) -> Div {
-    let (said, ask) = match look {
-        Look::Idle => (caption.to_string(), Some(tr!("Update"))),
-        Look::Asking => (Gap::Asking.words(), None),
-        Look::Failed => (Gap::Failed.words(), Gap::Failed.ask()),
+pub(super) fn caption_line(caption: &str, _: Parts, look: Look, theme: Theme, _: &Doors) -> Div {
+    let said = match look {
+        Look::Idle => caption.to_string(),
+        Look::Asking => Gap::Asking.words(),
+        Look::Failed => Gap::Failed.words(),
     };
-    let words = div().flex_1().min_w_0().text_size(px(11.5)).text_color(dim(theme)).child(SharedString::from(said));
-    let mut line = div().w_full().flex().items_center().justify_between().gap(px(8.0)).child(named(words, || "chat-usage-source".to_string()));
-    if let (Parts::Row { wait }, Some(ask)) = (door, ask) {
-        line = line.child(ask_link(ask.to_string(), wait, theme, doors));
-    }
-    line
+    let words = div().w_full().text_size(px(12.0)).text_color(dim(theme)).child(SharedString::from(said));
+    named(words, || "chat-usage-source".to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_value_keeps_estimates_and_unknowns_in_either_word_order() {
+        for (frame, words) in [("{n} units", "~2 / — units"), ("units {n}", "units ~2 / —")] {
+            assert_eq!(value_in(words, frame, "{n}"), "~2 / —");
+        }
+        assert_eq!(value_in("other", "units {n}", "{n}"), "other");
+    }
 
     #[test]
     fn the_arrows_go_one_row_along_the_legend_and_stop_at_its_ends() {

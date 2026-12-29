@@ -10219,6 +10219,13 @@ Fireworks are already going.	Фейерверк уже идёт.
 Try /fireworks, /fireworks auto off or /fireworks auto on.	Попробуйте /fireworks, /fireworks auto off или /fireworks auto on.
 Fireworks no longer go off by themselves. /fireworks still starts a show.	Фейерверк больше не запускается сам. Команда /fireworks по-прежнему его запускает.
 Fireworks go off by themselves when the agent says "merged" or a pull request is merged.	Фейерверк запускается сам, когда агент говорит «merged» или пулл-реквест влит.
+Remaining	Осталось
+Auto-compact	Автосжатие
+at {at}	при {at}
+Last turn	Последний ход
+{tokens} uncached	{tokens} без кэша
+Breakdown	Разбивка
+Compact…	Сжать…
 Context usage	Использование контекста
 {cost} so far	Пока потрачено {cost}
 Left in the window	Осталось в окне
@@ -10228,15 +10235,10 @@ about {count} tokens	около {count} токенов
 Not said by the agent yet	Агент пока не сообщил
 Compacting…	Сжатие…
 # The breakdown of the context in the tray of the ring and in its report
-View report	Открыть отчёт
 Show details	Показать подробности
 {percent} full	Заполнено на {percent}
 {approx}{used} / {size} tokens	{approx}{used} / {size} токенов
 {approx}{used} tokens	{approx}{used} токенов
-{count} left	осталось {count}
-Auto-compact at {at}	Автосжатие на {at}
-Auto-compact at {at} · {room} to go	Автосжатие на {at} · ещё {room}
-Compact context…	Сжать контекст…
 Get breakdown	Запросить состав
 Asking for the breakdown…	Запрашиваем состав контекста…
 The breakdown did not come.	Состав не пришёл.
@@ -12126,7 +12128,6 @@ Not run: what it runs as had changed	Не запущено: изменилось
 Nothing changed	Ничего не изменилось
 Nothing changed, so nothing was run	Ничего не изменилось, поэтому ничего не запускалось
 Nothing has run in the background yet	В фоне пока ничего не запускалось
-Nothing is kept yet. Say it once below, and it is told to this assistant's new work in this Project	Пока ничего не сохранено. Скажите это один раз ниже, и это будут сообщать новой работе этого ассистента в этом Проекте
 Nothing runs by itself until you have tried it once and turned it on	Сам он ничего не запускает, пока вы не попробовали его один раз и не включили
 Nothing runs by itself while it is paused	Пока он на паузе, сам он ничего не запускает
 Nothing wakes this assistant in the background yet	В фоне этого ассистента пока ничто не будит
@@ -12146,7 +12147,6 @@ Save decision	Сохранить решение
 Make required	Сделать обязательным
 Make optional	Сделать необязательным
 A task can carry up to {n} rules. Make another rule optional first.	В поручение можно включить до {n} правил. Сначала сделайте другое правило необязательным.
-Say it once, in a few words	Скажите один раз, в нескольких словах
 Say when it should wake and what it should do	Скажите, когда будить и что делать
 That decision is not there any more: it may have been removed	Этого решения больше нет: возможно, его убрали
 That one is not there any more: it may have been deleted	Этого больше нет: возможно, его удалили
@@ -12188,10 +12188,14 @@ Add background work in {project}. It is switched off until you turn it on	Доб
 Failed runs in a row: {n} of {most}. At {most} it pauses by itself	Неудачных запусков подряд: {n} из {most}. При {most} он сам встанет на паузу
 In {project} on this Computer, for this assistant alone	В Проекте {project} на этом Компьютере, только для этого помощника
 In its own folder on this Computer, for this assistant alone	В своей папке на этом Компьютере, только для этого помощника
+Own folder	Своя папка
+Search memory	Поиск в памяти
+Add a decision…	Добавить решение…
+No decisions yet	Решений пока нет
+New work follows what you add here	В новой работе будут учитываться добавленные здесь решения
 Its own folder	Своя папка
 Its own folder could not be made: {why}	Папку помощника не удалось создать: {why}
 {name}'s own folder could not be made: {why}	Папку помощника {name} не удалось создать: {why}
-Nothing is kept yet. Say it once below, and it is told to this assistant's new work in its own folder	Пока ничего не сохранено. Скажите это один раз ниже, и это будут сообщать новой работе этого ассистента в его собственной папке
 Background work is made from the assistant's own Thread in its own folder, and it has none here yet: talk with it once first, and it can be added	Фоновая работа создаётся из собственного Треда ассистента в его папке, а здесь его ещё нет: сначала поговорите с ним один раз, и её можно будет добавить
 Add background work in its own folder. It is switched off until you turn it on	Добавить фоновую работу в его собственной папке. Она выключена, пока вы её не включите
 It cannot run now: {why}	Сейчас он не может запуститься: {why}
@@ -13600,7 +13604,6 @@ Take Worktree version	Взять версию Рабочего дерева
 Ask bot to rebase	Попросить помощника сделать rebase
 Rebase the Worktree for task {task} onto the current Project branch. Preserve local edits and report any remaining conflicts.	Перенеси изменения Рабочего дерева задачи {task} на текущую ветку Проекта с помощью rebase. Сохрани локальные правки и сообщи об оставшихся конфликтах.
 Keeping the Project version declines the remaining proposal.	Если оставить версию Проекта, остальные предложенные изменения будут отклонены.
-Search or filter by pinned, inherited, suppressed	Поиск или фильтр по pinned, inherited, suppressed
 Review before saving as optional Project decisions	Проверьте записи перед сохранением как необязательных решений Проекта
 New decisions saved: {count}	Сохранено новых решений: {count}
 Saved decisions copied: {count}	Скопировано сохранённых решений: {count}

@@ -102,7 +102,7 @@ use crate::field::{Field, FieldEvent};
 use crate::keymap::modes;
 
 /// How wide the card is: kept inside the window by the room of its margins.
-const CARD_WIDTH: f32 = 440.0;
+const CARD_WIDTH: f32 = 640.0;
 
 /// The room that the card leaves at the sides and at the foot of the window.
 const INSET: f32 = 12.0;
@@ -148,13 +148,28 @@ pub(super) fn own_folder_words() -> String {
     tr!("Its own folder").to_string()
 }
 
-/// What the list says where nothing is kept yet in the place that is shown. The folder that Cursio made for the assistant alone is no Project that the person named: the head of the card says so,
-/// and so does this line.
+/// Even an empty list identifies the scope of a decision in the location chip.
 pub(super) fn nothing_kept_words(own_folder: bool) -> &'static str {
-    if own_folder {
-        tr!("Nothing is kept yet. Say it once below, and it is told to this assistant's new work in its own folder")
-    } else {
-        tr!("Nothing is kept yet. Say it once below, and it is told to this assistant's new work in this Project")
+    if own_folder { tr!("Own folder") } else { tr!("Project") }
+}
+
+#[derive(Clone, Copy)]
+enum NotesMenu { Actions, Places, Filters }
+
+#[derive(Clone, Copy)]
+enum NotesAction {
+    Import, Copy(bool), Personality, Tidy, Journal, Place(usize), Filter(Filter),
+}
+
+impl Filter {
+    fn item(self) -> (&'static str, &'static str) {
+        match self {
+            Self::All => ("assistant-notes-filter-all", tr!("All")),
+            Self::Proposed => ("assistant-notes-filter-proposed", tr!("Proposed")),
+            Self::Saved => ("assistant-notes-filter-saved", tr!("Saved")),
+            Self::Required => ("assistant-notes-filter-required", tr!("Required")),
+            Self::Optional => ("assistant-notes-filter-optional", tr!("Optional")),
+        }
     }
 }
 
@@ -221,6 +236,17 @@ pub(super) struct Card {
 }
 
 impl Card {
+    fn can_manage(&self) -> bool {
+        self.project().is_some() && self.clearing.is_none() && self.edit.is_none() && self.recovery.is_none()
+            && self.removing.is_none() && self.choosing.is_none()
+    }
+
+    fn has_actions(&self) -> bool {
+        self.view == View::Decisions && self.topics.document.is_none() && self.topics.panel.is_none()
+            && self.incoming.is_none() && self.clearing.is_none() && self.edit.is_none() && self.recovery.is_none()
+            && (self.can_manage() || self.base.get(&self.id).is_some_and(|owner| owner.is_active()))
+    }
+
     /// The decisions of this assistant that are in no Project that it is allowed in now.
     fn out_of_reach(&self) -> Vec<&Decision> {
         self.book.all().iter().filter(|one| one.owner == self.id && !self.places.iter().any(|place| place.project == one.project)).collect()
@@ -594,8 +620,8 @@ impl Workspace {
             agents.push(works);
         }
         let theme = self.theme;
-        let search = cx.new(|cx| Field::new(tr!("Search or filter by pinned, inherited, suppressed"), theme, 13.0, window, cx));
-        let draft = cx.new(|cx| Field::new(tr!("Say it once, in a few words"), theme, 13.0, window, cx));
+        let search = cx.new(|cx| Field::new(tr!("Search memory"), theme, 13.0, window, cx));
+        let draft = cx.new(|cx| Field::new(tr!("Add a decision…"), theme, 13.0, window, cx));
         let when = cx.new(|cx| Field::new(tr!("When, like weekdays 09:00 or every 2h"), theme, 13.0, window, cx));
         let what = cx.new(|cx| Field::new(tr!("What it should do each time"), theme, 13.0, window, cx));
         let typing = vec![
@@ -869,12 +895,9 @@ impl Workspace {
         // When the row leaves the list, keep keyboard navigation on the active filter.
         if result.is_ok() {
             let Some(card) = self.assistants.notes.card.as_ref() else { return };
-            let key = match card.filter {
-                Filter::Optional if required => "assistant-notes-filter-optional",
-                Filter::Required if !required => "assistant-notes-filter-required",
-                _ => return,
-            };
-            window.focus(&self.assistants.stop_of(key, cx), cx);
+            if matches!((card.filter, required), (Filter::Optional, true) | (Filter::Required, false)) {
+                window.focus(&self.assistants.stop_of(card.filter.item().0, cx), cx);
+            }
         }
     }
 
@@ -1643,36 +1666,100 @@ impl Workspace {
         probe::named(controls::key_stop(boxed, &stop, id.clone(), &self.theme), move || id).into_any_element()
     }
 
-    /// Clipboard actions always name the Project that was on screen at the time of the press.
-    fn memory_transfer_actions(&self, card: &Card, project: &ProjectId, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let mut actions = Vec::new();
-        if card.book.of(&card.id, project).any(Decision::is_accepted) {
-            for (id, label, markdown) in [
-                ("assistant-memory-markdown", tr!("Copy Markdown"), true),
-                ("assistant-memory-json", tr!("Copy JSON"), false),
-            ] {
-                let (owner, target, revision) = (card.id.clone(), project.clone(), card.book.revision());
-                actions.push(self.notes_button(id.into(), label, widgets::Kind::Quiet, cx, move |this, _, cx| {
+    /// The icon buttons keep the same keyboard stops as the actions they replace.
+    fn notes_icon(&self, key: &'static str, icon: &'static str, label: &'static str, cx: &mut Context<Self>) -> controls::IconButton {
+        let theme = self.theme;
+        let stop = self.assistants.stop_of(key, cx);
+        let button = controls::icon_button(key, icon, theme).on(Tone::Floating).tip(label, None)
+            .track_focus(&stop).tab_stop(true).key_context(controls::stop_context(key))
+            .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default());
+        probe::named(button, || key.into())
+    }
+
+    /// Each popup keeps the identity and revision the person saw when opening it.
+    fn notes_menu(&mut self, kind: NotesMenu, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        use NotesAction as Act;
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let (theme, owner, project, revision) = (self.theme, card.id.clone(), card.project().cloned(), card.book.revision());
+        let workspace = cx.entity().downgrade();
+        let mut items = Vec::new();
+        let mut add = |group, id: String, label: String, icon, action| {
+            let (workspace, owner, project) = (workspace.clone(), owner.clone(), project.clone());
+            let item = controls::menu_item(move |_, _| {
+                let look = controls::MenuLook { icon, ..Default::default() };
+                probe::named(controls::menu_line(label.clone(), look, true, theme), || id.clone())
+            }).on_click(move |_, window, cx| {
+                workspace.update(cx, |this, cx| {
+                    this.close_tab_menu(window, cx);
                     let Some(card) = this.assistants.notes.card.as_ref() else { return };
-                    if card.id != owner || card.project() != Some(&target) || card.view != View::Decisions { return }
-                    let book = this.assistants.notes.memory.inspect();
-                    let rows = book.of(&owner, &target).filter(|one| one.is_accepted()).map(|one| one.text.as_str()).collect::<Vec<_>>();
-                    if book.found().forbids_writing().is_none() && book.revision() == revision && anchor_of(&this.assistants.store.read(), &owner, Some(&target)).is_ok()
-                        && let Some(text) = transfer::encode(&rows, markdown) {
-                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-                        this.say_here(tr_f!("Saved decisions copied: {count}", count = rows.len()), false, cx);
-                    } else {
-                        this.notes_reload();
-                        this.say_here(tr!("Can’t copy decisions. Review the list and try again.").to_string(), true, cx);
-                    }
-                }));
+                    if card.id != owner || card.project() != project.as_ref() || card.view != View::Decisions { return }
+                    this.notes_action(action, revision, window, cx);
+                }).ok();
+            });
+            items.push((group, item));
+        };
+        let layer = match kind {
+            NotesMenu::Filters => {
+                for choice in [Filter::All, Filter::Proposed, Filter::Saved, Filter::Required, Filter::Optional] {
+                    let (key, label) = choice.item();
+                    let group = u8::from(matches!(choice, Filter::Required | Filter::Optional));
+                    add(group, key.into(), label.into(), (choice == card.filter).then_some(assets::CHECK), Act::Filter(choice));
+                }
+                "assistant-notes-filters"
             }
-        }
-        let (owner, target) = (card.id.clone(), project.clone());
-        actions.push(self.notes_button("assistant-memory-import".into(), tr!("Import from clipboard"), widgets::Kind::Secondary, cx,
-            move |this, window, cx| {
-                let Some(card) = this.assistants.notes.card.as_mut() else { return };
-                if card.id != owner || card.project() != Some(&target) || card.view != View::Decisions || card.edit.is_some() { return }
+            NotesMenu::Places => {
+                for i in 0..card.count() {
+                    let label = card.places.get(i).map(Place::chip).unwrap_or_else(|| tr!("Not allowed any more").into());
+                    add(0, format!("assistant-notes-place-{i}"), label, (i == card.at()).then_some(assets::CHECK), Act::Place(i));
+                }
+                "assistant-notes-places"
+            }
+            NotesMenu::Actions => {
+                if !card.has_actions() { return }
+                if card.can_manage() {
+                    add(0, "assistant-memory-import".into(), tr!("Import from clipboard").into(), Some(assets::PASTE), Act::Import);
+                }
+                if card.base.get(&owner).is_some_and(|one| one.is_active()) {
+                    add(0, "assistant-notes-personality".into(), tr!("Edit personality").into(), Some(assets::SPARKLES), Act::Personality);
+                }
+                if card.can_manage() && let Some(target) = &project {
+                    if card.topics.ready() {
+                        add(1, "assistant-notes-tidy".into(), tr!("Review tidy-up").into(), Some(assets::RELOAD), Act::Tidy);
+                        add(1, "assistant-notes-journal".into(), tr!("Change journal").into(), Some(assets::HISTORY), Act::Journal);
+                    }
+                    if card.book.of(&owner, target).any(Decision::is_accepted) {
+                        add(2, "assistant-memory-markdown".into(), tr!("Copy Markdown").into(), Some(assets::COPY), Act::Copy(true));
+                        add(2, "assistant-memory-json".into(), tr!("Copy JSON").into(), Some(assets::COPY), Act::Copy(false));
+                    }
+                }
+                "assistant-notes-actions"
+            }
+        };
+        let width = if matches!(kind, NotesMenu::Filters) { 160.0 } else { 220.0 };
+        let popup = controls::build_menu(window, cx, None, move |menu, _, _| controls::grouped(menu.min_w(px(width)), items));
+        self.show_tab_menu(layer, None, at, popup, window, cx);
+    }
+
+    fn notes_action(&mut self, action: NotesAction, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        match action {
+            NotesAction::Place(at) => self.notes_pick_place(at, window, cx),
+            NotesAction::Filter(choice) => {
+                card.topics.close_move();
+                card.filter = choice;
+                card.removing = None;
+                card.choosing = None;
+                window.focus(&self.assistants.stop_of(choice.item().0, cx), cx);
+                cx.notify();
+            }
+            _ if !card.has_actions() => return,
+            NotesAction::Personality => {
+                let profile = card.id.clone();
+                self.open_persona(profile, window, cx);
+            }
+            _ if !card.can_manage() => return,
+            NotesAction::Import => {
                 let raw = cx.read_from_clipboard().and_then(|clip| clip.text()).unwrap_or_default();
                 if let Some(rows) = transfer::decode(&raw) {
                     card.incoming = Some(Rc::new(rows));
@@ -1682,8 +1769,53 @@ impl Workspace {
                     card.fault = Some(tr!("Copy a valid Markdown or JSON memory export first.").into());
                 }
                 cx.notify();
-            }));
-        div().flex().flex_wrap().gap(px(design::XS)).children(actions).into_any_element()
+            }
+            NotesAction::Copy(markdown) => {
+                let Some(target) = card.project() else { return };
+                let book = self.assistants.notes.memory.inspect();
+                let rows = book.of(&card.id, target).filter(|one| one.is_accepted()).map(|one| one.text.as_str()).collect::<Vec<_>>();
+                if book.found().forbids_writing().is_none() && book.revision() == revision
+                    && anchor_of(&self.assistants.store.read(), &card.id, Some(target)).is_ok()
+                    && let Some(text) = transfer::encode(&rows, markdown) {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+                    let count = rows.len();
+                    self.say_here(tr_f!("Saved decisions copied: {count}", count = count), false, cx);
+                } else {
+                    self.notes_reload();
+                    self.say_here(tr!("Can’t copy decisions. Review the list and try again.").to_string(), true, cx);
+                }
+            }
+            NotesAction::Tidy => self.review_tidy(cx),
+            NotesAction::Journal => self.show_memory_journal(window, cx),
+        }
+    }
+
+    fn notes_location(&self, card: &Card, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (name, explanation) = match card.places.get(card.at()) {
+            Some(place) => {
+                let name = if place.home || place.name.is_empty() { nothing_kept_words(place.home) } else { &place.name };
+                let scope = if card.in_its_own_folder() {
+                    tr!("In its own folder on this Computer, for this assistant alone").to_string()
+                } else {
+                    tr_f!("In {project} on this Computer, for this assistant alone", project = name)
+                };
+                (format!("{name}{JOINT}{}", crate::this_computer::in_a_list()), scope)
+            }
+            None => (tr!("Not allowed any more").into(), tr!("Not allowed any more").into()),
+        };
+        let chip = controls::chip("assistant-notes-location", name, theme).on(Tone::Floating).icon(assets::FOLDER)
+            .tooltip(widgets::tip_of(explanation, Some(tr!("Only what you say yes to is told to its new work, and it never gives permission to do anything")), theme));
+        if card.count() <= 1 {
+            return div().flex().child(chip).into_any_element();
+        }
+        let key = "assistant-notes-location-picker";
+        let picker = div().id(key).max_w_full().child(chip.chevron()).on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            this.notes_menu(NotesMenu::Places, event.position(), window, cx);
+        }));
+        let stop = self.assistants.stop_of(key, cx);
+        div().flex().child(probe::named(controls::key_stop(picker, &stop, key, &theme), || key.into())).into_any_element()
     }
 
     fn notes_decisions_view(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
@@ -1697,16 +1829,6 @@ impl Workspace {
         }
         if let Found::SetAside(_) = card.book.found() {
             out.push(Self::notes_line(tr!("The file of the decisions could not be read and was kept beside itself: the list starts empty").to_string(), theme.warn));
-        }
-        if card.count() > 1 {
-            let mut chips: Vec<gpui_kit::AnyElement> = Vec::new();
-            for (at, place) in card.places.iter().enumerate() {
-                chips.push(self.notes_place_chip(card, at, place.chip(), cx));
-            }
-            if !card.out_of_reach().is_empty() {
-                chips.push(self.notes_place_chip(card, card.places.len(), tr!("Not allowed any more").to_string(), cx));
-            }
-            out.push(div().flex().flex_wrap().gap(px(design::XS)).children(chips).into_any_element());
         }
         if let Some(topic::Panel::Tidy(draft, index)) = &card.topics.panel {
             out.extend(self.tidy_preview(draft, *index));
@@ -1728,8 +1850,7 @@ impl Workspace {
             return out;
         }
         let shown = card.shown();
-        let manage = card.project().is_some() && card.clearing.is_none() && card.edit.is_none() && card.recovery.is_none()
-            && card.removing.is_none() && card.choosing.is_none();
+        let manage = card.can_manage();
         if manage && card.topics.panel.is_none() && let Some(project) = card.project() {
             if let Some(rows) = &card.incoming {
                 out.push(Self::notes_line(tr!("Review before saving as optional Project decisions").into(), theme.text));
@@ -1755,7 +1876,6 @@ impl Workspace {
                 }));
                 return out;
             }
-            out.push(self.memory_transfer_actions(card, project, cx));
         }
         if manage && query.is_empty() && card.topics.panel.is_none() && let Some(project) = card.project() {
             self.answer_choices(&card.id, project, &card.book, &mut out, cx);
@@ -1768,55 +1888,31 @@ impl Workspace {
                 out.push(Self::notes_line(tr_f!("Stale proposals in Proposed: {n}", n = count), theme.warn));
             }
         }
-        let mut topics = (manage && card.topics.panel.is_none()).then(|| self.topic_tools(card, window, cx));
-        if card.clearing.is_none() {
-            if let Some(owner) = card.base.get(&card.id).filter(|owner| owner.is_active()) {
-                let profile = card.id.clone();
-                let settings = (card.edit.is_none() && card.recovery.is_none()).then(|| self.notes_button("assistant-notes-personality".into(), tr!("Edit personality"), widgets::Kind::Secondary, cx, move |this, window, cx| {
-                    if this.assistants.notes.card.as_ref().is_some_and(|card| {
-                        card.id == profile && card.view == View::Decisions && card.edit.is_none() && card.recovery.is_none() && card.clearing.is_none()
-                    }) {
-                        this.open_persona(profile.clone(), window, cx);
-                    }
+        if card.clearing.is_none() && card.edit.is_none()
+            && (card.project().is_some() || !shown.is_empty() || !query.is_empty() || card.filter != Filter::All) {
+            let search = self.notes_well(&card.search, "assistant-notes-search", window, cx);
+            let mut row = div().flex().w_full().gap(px(design::SM)).items_center().child(div().min_w_0().flex_1().child(search));
+            if manage && card.topics.ready() {
+                let add = self.notes_icon("assistant-notes-topic-new", assets::PLUS, tr!("New topic"), cx)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.topic_editor(None, window, cx);
+                    }));
+                row = row.child(add);
+            }
+            let key = "assistant-notes-filter";
+            let (active, label) = card.filter.item();
+            let stop = self.assistants.stop_of(active, cx);
+            let picker = controls::select_chip(key, label, false, &theme)
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.notes_menu(NotesMenu::Filters, event.position(), window, cx);
                 }));
-                out.push(div().flex().flex_wrap().items_center().gap(px(design::SM))
-                    .child(anatomy::sub(theme.text_dim).flex_1().min_w_0().truncate().child(SharedString::from(owner.role.clone())))
-                    .children(settings).into_any_element());
-            }
-            out.push(Self::notes_line(tr!("Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access.").to_string(), theme.text_dim));
-            if card.edit.is_none() && (card.project().is_some() || !shown.is_empty() || !query.is_empty() || card.filter != Filter::All) {
-                let search = self.notes_well(&card.search, "assistant-notes-search", window, cx);
-                let row = div().flex().w_full().gap(px(design::SM)).items_center().child(div().min_w_0().flex_1().child(search));
-                if card.topics.ready() && let Some(tools) = topics.take() {
-                    out.push(tools);
-                }
-                out.push(row.into_any_element());
-                let mut filters = Vec::new();
-                for (choice, key, label) in [
-                    (Filter::All, "assistant-notes-filter-all", tr!("All")),
-                    (Filter::Proposed, "assistant-notes-filter-proposed", tr!("Proposed")),
-                    (Filter::Saved, "assistant-notes-filter-saved", tr!("Saved")),
-                    (Filter::Required, "assistant-notes-filter-required", tr!("Required")),
-                    (Filter::Optional, "assistant-notes-filter-optional", tr!("Optional")),
-                ] {
-                    let stop = self.assistants.stop_of(key, cx);
-                    let segment = controls::segment(key, label, card.filter == choice, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            if let Some(card) = this.assistants.notes.card.as_mut() {
-                                card.topics.close_move();
-                                card.filter = choice;
-                                card.removing = None;
-                                card.choosing = None;
-                                let focus = this.assistants.stop_of(key, cx);
-                                window.focus(&focus, cx);
-                            }
-                            cx.notify();
-                        }));
-                    filters.push(probe::named(controls::key_stop(segment, &stop, key, &theme), move || key.to_string()));
-                }
-                out.push(div().flex().flex_wrap().gap(px(design::XS)).children(filters).into_any_element());
-            }
+            let picker = probe::named(controls::key_stop(picker, &stop, active, &theme), || key.into());
+            out.push(row.child(picker).into_any_element());
+        }
+        if manage && card.topics.panel.is_none() && card.topics.has_feedback() {
+            out.push(self.topic_tools(card, window, cx));
         }
         if let Some(words) = &card.recovery {
             out.push(Self::notes_line(tr!("Your unsaved edit").to_string(), theme.warn));
@@ -1837,9 +1933,11 @@ impl Workspace {
         if card.count() == 0 {
             out.push(Self::notes_line(tr!("It is allowed in no Project yet, so nothing can be kept for it: allow one in its settings first").to_string(), theme.text_dim));
         } else if shown.is_empty() && query.is_empty() && card.filter == Filter::All {
-            out.push(Self::notes_line(nothing_kept_words(card.in_its_own_folder()).to_string(), theme.text_dim));
+            out.push(div().flex().flex_col().items_center().gap(px(design::XS)).py(px(design::LG))
+                .child(glyph(assets::BOOK, controls::ICON, theme.text_dim))
+                .child(anatomy::head(&theme, tr!("No decisions yet"), []))
+                .child(anatomy::sub(theme.text_dim).child(tr!("New work follows what you add here"))).into_any_element());
         }
-        out.extend(topics);
         // Keep the original probe indices and revision checks even when the list is filtered.
         let mut matches: Vec<_> = shown.iter().enumerate().filter(|(_, one)| {
             let title = one.source.as_ref().filter(|source| !query.is_empty() && !source.title.chars().any(char::is_control)
@@ -1907,7 +2005,7 @@ impl Workspace {
     fn notes_new_decision(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         card.project()?;
         let well = self.notes_well(&card.draft, "assistant-notes-draft", window, cx);
-        let save = self.notes_button("assistant-notes-save".to_string(), tr!("Save decision"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_save_draft(window, cx));
+        let save = self.notes_button("assistant-notes-save".to_string(), tr!("Save"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_save_draft(window, cx));
         Some(div().flex().flex_none().items_center().gap(px(design::SM)).child(div().flex_1().min_w_0().child(well)).child(save).into_any_element())
     }
 
@@ -2030,26 +2128,42 @@ impl Workspace {
         // A refusal belongs with the controls, even when the last decision is several screens away.
         let fault = card.fault.as_ref().map(|words| div().flex_none().child(Self::notes_line(words.clone(), theme.danger)));
 
-        // The head is a name and one line. Where the decisions are kept and who has them come first: that they are the Project's and this assistant's alone is not left to be guessed. What is told
-        // of them, and that none of it gives a permission, is said where the line is rested on, and is the line itself where there is no Project to name.
-        let promise = tr!("Only what you say yes to is told to its new work, and it never gives permission to do anything");
-        let (about_text, tip): (String, Option<String>) = match (card.view, card.places.get(card.at())) {
-            // The folder that Cursio made for the assistant alone is no Project that the person named, so it is not named by its folder.
-            (View::Decisions, Some(_)) if card.in_its_own_folder() => (tr!("In its own folder on this Computer, for this assistant alone").to_string(), Some(promise.to_string())),
-            (View::Decisions, Some(place)) => (tr_f!("In {project} on this Computer, for this assistant alone", project = place.name), Some(promise.to_string())),
-            (View::Decisions, None) => (promise.to_string(), None),
-            (View::Background, _) if card.wakes.is_empty() => (tr!("What wakes it without you. Nothing runs by itself until you have tried it and turned it on").to_string(), None),
-            (View::Background, _) => (tr!("Try once opens a preview in the original Thread. Approve the trial there, then turn on the trigger separately.").to_string(), None),
-            (View::History, _) => (tr!("What it did in the background: one row for each run, and for each event that was left").to_string(), None),
+        let explanation = match card.view {
+            View::Decisions => tr!("Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access."),
+            View::Background if card.wakes.is_empty() => tr!("What wakes it without you. Nothing runs by itself until you have tried it and turned it on"),
+            View::Background => tr!("Try once opens a preview in the original Thread. Approve the trial there, then turn on the trigger separately."),
+            View::History => tr!("What it did in the background: one row for each run, and for each event that was left"),
         };
-        let about = anatomy::sub(theme.text_dim);
-        let about = if tip.is_some() { about.truncate() } else { about };
-        let about = about.id("assistant-notes-about").child(SharedString::from(about_text.clone()));
-        let about = match tip {
-            Some(tip) => about.tooltip(widgets::tip_of(format!("{about_text}\n{tip}"), None, theme)),
-            None => about.tooltip(widgets::tip_of(about_text, None, theme)),
-        };
-        let head = anatomy::head(&theme, card.name.clone(), []).child(probe::named(about, || "assistant-notes-about".to_string()));
+        let about = div().id("assistant-notes-about").flex_none().flex().items_center()
+            .child(glyph(assets::INFORMATION_CIRCLE, controls::ICON_SMALL, theme.text_dim))
+            .tooltip(widgets::tip_of(explanation.into(), None, theme));
+        let face = super::assistant_identity::face(super::assistant_identity::avatar(card.id.as_str()).unwrap_or_default(), &card.name);
+        let avatar = widgets::tile_painted(controls::ICON_BUTTON, widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) }, face, None)
+            .shaped(design::Form::Round);
+        let role = card.base.get(&card.id).map(|one| one.role.clone()).unwrap_or_default();
+        let name = anatomy::head(&theme, card.name.clone(), []).min_w_0().max_w(px((wide - 475.0).max(44.0))).id("assistant-notes-name")
+            .tooltip(widgets::tip_with(card.name.clone(), role, theme));
+        let more = card.has_actions().then(|| {
+            self.notes_icon("assistant-notes-more", assets::MORE, tr!("More"), cx).opens_list(false)
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.notes_menu(NotesMenu::Actions, event.position(), window, cx);
+                }))
+        });
+        let close = self.notes_icon("assistant-notes-close", assets::CLOSE, tr!("Close"), cx)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.leave_assistant_notes(window, cx);
+            }));
+        let head = div().flex().items_center().gap(px(design::SM))
+            .child(avatar).child(name)
+            .child(anatomy::sub(theme.text_dim).flex_none().child(tr!("Memory")))
+            .child(probe::named(about, || "assistant-notes-about".into()))
+            .child(div().flex_1())
+            .child(div().id("assistant-notes-view-strip").flex().min_w_0().overflow_x_scroll().child(views))
+            .children(more)
+            .child(close);
+        let location = (card.view == View::Decisions && card.count() > 0).then(|| self.notes_location(card, cx));
         // The list is what scrolls. The head, the line of a new decision and the foot keep their places, and the list gives way to them: the cap is a little under what is left, and the frame is
         // bounded by the window as well, so that the card is inside it however the lines of the head wrap.
         let scroll = div()
@@ -2080,7 +2194,6 @@ impl Workspace {
             None
         };
 
-        let close = self.notes_button("assistant-notes-close".to_string(), tr!("Close"), widgets::Kind::Quiet, cx, |this, window, cx| this.leave_assistant_notes(window, cx));
         let mut foot: Vec<gpui_kit::AnyElement> = Vec::new();
         let kept = card.shown().len();
         if card.view == View::Decisions && card.topics.document.is_some() && card.topics.panel.is_none() && card.edit.is_none() {
@@ -2102,9 +2215,7 @@ impl Workspace {
                 }));
             }
         }
-        if card.clearing.is_none() {
-            foot.push(close);
-        }
+        let foot = (!foot.is_empty()).then(|| anatomy::foot(foot).flex_wrap().flex_none());
 
         let frame = anatomy::sheet_frame(&theme)
             .absolute()
@@ -2119,11 +2230,11 @@ impl Workspace {
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(head.flex_none())
-            .child(div().id("assistant-notes-view-strip").flex().flex_none().min_w_0().overflow_x_scroll().child(views))
+            .children(location)
             .child(scroll)
             .children(fault)
-            .children(pinned)
-            .child(anatomy::foot(foot).flex_wrap().flex_none());
+            .children(foot)
+            .children(pinned);
         Some(
             div()
                 .id("assistant-notes-layer")
