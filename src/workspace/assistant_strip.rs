@@ -20,7 +20,7 @@ const HEAD: f32 = 28.0;
 /// The air under the last row, between the assistants and the tabs.
 const AFTER: f32 = 6.0;
 /// How large the picture of an assistant is in its row.
-const TILE: f32 = 20.0;
+const TILE: f32 = 22.0;
 /// The size of the name, which is the size of the name of a tab.
 const NAME: f32 = 13.0;
 /// A shared slot for the waiting dot and the running ring.
@@ -52,6 +52,48 @@ mod priority;
 
 fn can_begin(pulse: Pulse) -> bool {
     !matches!(pulse, Pulse::Working | Pulse::Waiting)
+}
+
+/// Keep the same colour across renames and use the saved picture when one was chosen.
+/// Fit the colour to white before drawing the initial, including on light tints.
+fn bot_avatar(id: &str, name: &str) -> gpui_kit::Div {
+    let tint = gpui_kit::rgb(mark::auto_rgb(id)).into();
+    let fill = crate::theme::readable(tint, gpui_kit::white(), 4.5);
+    let ink = widgets::on_tint(fill);
+    let circle = div().relative().flex_none().size(px(TILE)).shaped(Form::Round)
+        .flex().items_center().justify_center().bg(fill);
+    if let Some(icon) = super::assistant_identity::avatar(id) {
+        circle.child(glyph(icon, controls::in_tile(TILE), ink))
+    } else {
+        let initial = crate::graphemes::head(name.trim_start(), 1).to_uppercase();
+        circle.text_size(px(NAME)).font_weight(crate::theme::medium()).text_color(ink)
+            .child(crate::graphemes::head(&initial, 1).to_owned())
+    }
+}
+
+/// Leave a point of the row showing between the status and the bot colour.
+fn bot_ring(pulse: Pulse, stem: &str, theme: &Theme) -> Option<gpui_kit::AnyElement> {
+    if pulse == Pulse::Quiet { return None }
+    let colour = rail_ui::tone(look_of(pulse), theme);
+    let width = 1.5;
+    let outset = width + 1.0;
+    let side = TILE + 2.0 * outset;
+    let frame = div().absolute().top(px(-outset)).left(px(-outset)).size(px(side)).shaped(Form::Round);
+    if pulse != Pulse::Working {
+        return Some(frame.border(px(width)).border_color(colour).into_any_element());
+    }
+    // The thin-ring asset includes an inset on each side.
+    let arc = widgets::thin_ring(35.0, side + 2.0, colour).absolute().top(px(-1.0)).left(px(-1.0));
+    let arc = if widgets::moves() {
+        use widgets::Motion;
+        let turn = Animation::new(Motion::PULSE).repeat().with_max_fps(Motion::paced(Motion::PULSE_FPS));
+        arc.with_animation(SharedString::from(format!("{stem}-working")), turn, |arc, delta| {
+            arc.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(delta)))
+        }).into_any_element()
+    } else {
+        arc.into_any_element()
+    };
+    Some(frame.child(arc).into_any_element())
 }
 
 impl Workspace {
@@ -138,6 +180,8 @@ impl Workspace {
         }
         let strip = div()
             .id("side-assistant-tree")
+            .shaped(Form::Control)
+            .bg(self.theme.chip.opacity(0.04))
             .h(px(branches.drawn.get()))
             .overflow_y_scroll()
             .flex_none()
@@ -204,6 +248,13 @@ impl Workspace {
 
     fn assistant_head(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let search = controls::small_button("side-assistants-search", assets::SEARCH, theme)
+            .on(Tone::Ground)
+            .tip_said(tr!("Search bots"), None)
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.open_assistant_search(event.position(), window, cx);
+            }));
         let plus = controls::small_button("side-assistants-add", assets::PLUS, theme)
             .on(Tone::Ground)
             .tip_said(tr!("Create"), None)
@@ -214,7 +265,7 @@ impl Workspace {
                 let owner = cx.weak_entity();
                 let popup = controls::build_menu(window, cx, Some(210.0), move |mut menu, _, _| {
                     for (key, title, icon) in [
-                        ("side-assistants-new", tr!("New assistant"), assets::BOT),
+                        ("side-assistants-new", tr!("New bot"), assets::BOT),
                         ("side-new-room", tr!("New room"), assets::CHAT),
                     ] {
                         let owner = owner.clone();
@@ -244,8 +295,10 @@ impl Workspace {
             .items_center()
             .justify_between()
             .px(px(design::SM))
-            .child(div().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim).font_weight(crate::theme::medium()).child(tr!("Assistants")))
-            .child(probe::named(plus, || "side-assistants-add".to_string()))
+            .child(div().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim).font_weight(crate::theme::medium()).child(tr!("Bots")))
+            .child(div().flex_none().flex().items_center().gap(px(design::SM))
+                .child(probe::named(search, || "side-assistants-search".to_string()))
+                .child(probe::named(plus, || "side-assistants-add".to_string())))
             .into_any_element()
     }
 
@@ -287,7 +340,8 @@ impl Workspace {
         let id = line.id.clone();
         let key_id = line.id.clone();
         let (menu_id, revision) = (line.id.clone(), line.revision);
-        // The menu replaces the status on hover. Shift-F10 and a secondary press also open it.
+        // Keep the status visible when the agent and settings replace the age.
+        let end_width = MORE + controls::ICON_SMALL + design::SM;
         let more = {
             let (more_id, button) = (line.id.clone(), SharedString::from(format!("{stem}-more")));
             let button = controls::small_button(button, assets::SETTINGS, theme)
@@ -297,26 +351,37 @@ impl Workspace {
                     cx.stop_propagation();
                     this.open_assistant_menu(more_id.clone(), revision, event.position(), window, cx);
                 }));
-            let held = div()
+            let slug = probe::slug(&title, || "assistant".to_string());
+            div()
                 .flex_none()
-                .w(px(MORE))
+                .w(px(end_width))
                 .h(px(ROW))
                 .absolute().right_0().top_0().opacity(0.0)
                 .group_hover(stem.clone(), |style| style.opacity(1.0))
                 .flex()
                 .items_center()
                 .justify_end()
-                .child(button);
-            let slug = probe::slug(&title, || "assistant".to_string());
-            probe::named(held, move || format!("assistant-more-{slug}"))
+                .gap(px(design::SM))
+                .child(glyph(mark::auto_logo(&line.agent).unwrap_or(assets::BOT), controls::ICON_SMALL, theme.text_faint))
+                .child(probe::named(button, move || format!("assistant-more-{slug}")))
         };
-        let picture = widgets::tile_painted(
-            TILE,
-            widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) },
-            super::assistant_identity::face(super::assistant_identity::avatar(line.id.as_str()).unwrap_or_default(), &line.name),
-            None,
-        ).child(crate::welcome_ui::agent_tile(theme, &line.agent, MARK, None)
-            .absolute().right(px(-design::XS)).bottom(px(-design::XS)));
+        let pulse = branch.pulse(line.pulse);
+        let avatar_id = line.id.clone();
+        let avatar_key = format!("{stem}-avatar");
+        let picture = bot_avatar(line.id.as_str(), &line.name)
+            .id(SharedString::from(avatar_key.clone()))
+            .role(gpui_kit::Role::Button)
+            .aria_label(tr!("Change avatar"))
+            .tooltip(widgets::tip_with(tr!("Change avatar").to_owned(), line.name.clone(), theme))
+            .children(bot_ring(pulse, &stem, &theme))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.pick_avatar(avatar_id.clone(), revision, window, cx);
+            }));
+        let avatar_handle = self.assistants.stop_of(&avatar_key, cx);
+        let picture = controls::key_stop(picture, &avatar_handle, avatar_key.clone(), &theme);
+        let picture = probe::named(picture, move || avatar_key);
+        let picture = if current { probe::named(picture, || "assistant-menu-avatar".into()) } else { picture };
         // Where two share one name, what tells them apart is the last thing a narrow row gives up: the name is cut at its end and whose it is stays whole.
         let name = match group {
             Some(number) => format!("{} · {}", line.name, group_menu::label(number)),
@@ -332,20 +397,12 @@ impl Workspace {
             .child(div().min_w_0().truncate().child(SharedString::from(name)))
             .children(whose.map(|whose| div().flex_none().whitespace_nowrap().child(SharedString::from(format!(" \u{b7} {whose}")))));
         let meta = if let Some(blocked) = &line.repair {
-            div().text_size(px(WORDS)).text_color(theme.warn).child(next_words(blocked.next)).into_any_element()
-        } else if branch.waiting || line.pulse == Pulse::Waiting {
-            self.assistant_mark(Pulse::Waiting, &stem)
-        } else if line.pulse == Pulse::Working || has_workers {
-            self.assistant_mark(Pulse::Working, &stem)
-        } else if line.pulse == Pulse::Failed {
-            self.assistant_mark(Pulse::Failed, &stem)
-        } else if let Some(age) = branch.age {
-            div().text_size(px(WORDS)).text_color(theme.text_faint).child(crate::elapsed::short(age)).into_any_element()
+            Some(div().text_size(px(WORDS)).text_color(theme.warn).child(next_words(blocked.next)))
         } else {
-            self.assistant_mark(line.pulse, &stem)
+            branch.age.map(|age| div().text_size(px(WORDS)).text_color(theme.text_faint).child(crate::elapsed::short(age)))
         };
-        let end = div().relative().flex_none().min_w(px(MORE)).h(px(ROW)).flex().items_center().justify_end()
-            .child(div().group_hover(stem.clone(), |style| style.opacity(0.0)).child(meta))
+        let end = div().relative().flex_none().min_w(px(end_width)).h(px(ROW)).flex().items_center().justify_end()
+            .children(meta.map(|meta| meta.group_hover(stem.clone(), |style| style.opacity(0.0))))
             .child(more);
         let row = div()
             .id(SharedString::from(stem.clone()))
@@ -444,148 +501,62 @@ impl Workspace {
             || !self.tie_of_pane(pane, &self.assistants.store.read(), cx)
                 .is_some_and(|tie| &tie.assistant == id && tie.binding.is_some())
         {
-            self.say_here(tr!("Wait until the assistant is idle and try again.").to_string(), true, cx);
+            self.say_here(tr!("Wait until the bot is idle and try again.").to_string(), true, cx);
             return;
         }
         self.assistant_add_chat(pane, id, window, cx);
     }
 
-    /// The menu of a row: change it, make another like it, or put it away. `revision` is what it was when the row was drawn: a change from somewhere else meanwhile is refused and said.
+    /// Keep the same actions for every bot. Recheck the focused Thread when sharing
+    /// and the revision drawn in the row when putting a bot away.
     pub(super) fn open_assistant_menu(&mut self, id: AssistantId, revision: u64, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let (theme, this) = (self.theme, cx.entity().downgrade());
-        let search = this.clone();
-        let pending = self.work_choices(&id);
-        let slug = self.assistant_lines(cx).iter().find(|line| line.id == id).map(branch_slug).unwrap_or_default();
-        let (organize, source) = (this.clone(), id.clone());
-        let current = self.strip_thread(&id, cx);
-        let popup = crate::controls::build_menu(window, cx, Some(240.0), move |menu, _, _| {
-            let (notes, notes_id) = (this.clone(), id.clone());
-            let (edit, like, put) = (this.clone(), this.clone(), this.clone());
-            let (edit_id, like_id, put_id) = (id.clone(), id.clone(), id.clone());
-            let (identity, identity_id) = (this.clone(), id.clone());
-            let menu = menu.min_w(px(180.0)).item(controls::menu_item(move |_, _| {
-                let look = controls::MenuLook { icon: Some(assets::SEARCH), ..Default::default() };
-                probe::named(controls::menu_line(tr!("Search assistants"), look, true, theme), || "side-assistants-search".to_string())
-            }).on_click(move |_, window, cx| {
-                search.update(cx, |this, cx| {
-                    this.close_tab_menu(window, cx);
-                    this.open_assistant_search(at, window, cx);
-                }).ok();
-            }));
-            let mut menu = menu;
-            for (key, title, project, target) in pending {
-                let (owner, assistant) = (this.clone(), id.clone());
-                let name = format!("assistant-{slug}-{key}");
+        #[derive(Clone, Copy)]
+        enum Pick { Open, Edit, Memory, Duplicate, Share, Group, Archive }
+        let theme = self.theme;
+        let owner = cx.weak_entity();
+        let popup = controls::build_menu(window, cx, None, move |menu, _, _| {
+            let mut menu = menu.min_w(px(200.0)).scrollable(false);
+            for (pick, key, title, icon) in [
+                (Pick::Open, "assistant-menu-new-thread", tr!("Open Thread"), assets::CHAT),
+                (Pick::Edit, "assistant-menu-edit", tr!("Edit…"), assets::PENCIL),
+                (Pick::Memory, "assistant-menu-decisions", tr!("Memory"), assets::BOOK),
+                (Pick::Duplicate, "assistant-menu-like", tr!("Duplicate…"), assets::COPY),
+                (Pick::Share, "assistant-menu-share", tr!("Share template…"), assets::LINK),
+                (Pick::Group, "assistant-menu-group", tr!("Move to group…"), assets::FOLDER),
+                (Pick::Archive, "assistant-menu-put-away", tr!("Put away"), assets::ARCHIVE),
+            ] {
+                if matches!(pick, Pick::Duplicate | Pick::Archive) {
+                    menu = menu.separator();
+                }
+                let (owner, id) = (owner.clone(), id.clone());
                 menu = menu.item(controls::menu_item(move |_, _| {
-                    probe::named(controls::menu_line(title.clone(), Default::default(), true, theme), || name.clone())
+                    let look = controls::MenuLook { icon: Some(icon), ..Default::default() };
+                    probe::named(controls::menu_line(title, look, true, theme).h(px(26.0)), || key.to_owned())
                 }).on_click(move |_, window, cx| {
                     owner.update(cx, |this, cx| {
                         this.close_tab_menu(window, cx);
-                        this.visit_work(&assistant, &project, &target, window, cx);
-                    }).ok();
-                }));
-            }
-            let menu = if let Some(pane) = current {
-                let source_for_share = id.clone();
-                let share = this.clone();
-                let menu = menu.item(controls::menu_item(move |_, _| {
-                    probe::named(controls::menu_line(tr!("Share template…"), Default::default(), true, theme), || "assistant-menu-share".to_string())
-                }).on_click(move |_, window, cx| {
-                    share.update(cx, |this, cx| {
-                        this.close_tab_menu(window, cx);
-                        if this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == source_for_share) {
-                            this.assistant_share(pane, window, cx);
+                        match pick {
+                            Pick::Open => this.sidebar_conversation(&id, at, window, cx),
+                            Pick::Edit => this.open_assistant_sheet(Some(id.clone()), window, cx),
+                            Pick::Memory => this.open_assistant_notes(id.clone(), super::assistant_notes::View::Decisions, window, cx),
+                            Pick::Duplicate => this.open_assistant_sheet_like(id.clone(), window, cx),
+                            Pick::Share => {
+                                // Sharing is bound to the focused personal bot. Never export another row's template.
+                                if let Some(pane) = this.strip_thread(&id, cx)
+                                    && this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == id)
+                                {
+                                    this.assistant_share(pane, window, cx);
+                                } else {
+                                    this.say_here(tr!("Open an idle personal bot to share a template").to_owned(), true, cx);
+                                }
+                            }
+                            Pick::Group => this.group_from_row(&id, at, window, cx),
+                            Pick::Archive => this.archive_assistant(&id, revision, cx),
                         }
                     }).ok();
                 }));
-                let (owner, assistant) = (this.clone(), id.clone());
-                menu.item(controls::menu_item(move |_, _| {
-                    let look = controls::MenuLook { icon: Some(assets::CHAT), ..Default::default() };
-                    probe::named(controls::menu_line(tr!("Open Thread"), look, true, theme), || "assistant-menu-new-thread".to_string())
-                }).on_click(move |_, window, cx| {
-                    owner.update(cx, |this, cx| {
-                        this.close_tab_menu(window, cx);
-                        this.sidebar_conversation(&assistant, at, window, cx);
-                    }).ok();
-                }))
-            } else {
-                menu
-            };
+            }
             menu
-                .item(controls::menu_item(move |_, _| {
-                    let look = controls::MenuLook { icon: Some(assets::BOT), ..Default::default() };
-                    probe::named(controls::menu_line(tr!("Change avatar"), look, true, theme), || "assistant-menu-avatar".to_string())
-                }).on_click(move |_, window, cx| {
-                    identity.update(cx, |this, cx| {
-                        this.close_tab_menu(window, cx);
-                        this.pick_avatar(identity_id.clone(), revision, window, cx);
-                    }).ok();
-                }))
-                .item(
-                    crate::controls::menu_item(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(assets::PENCIL), ..Default::default() };
-                        probe::named(controls::menu_line(tr!("Edit\u{2026}"), look, true, theme), || "assistant-menu-edit".to_string())
-                    })
-                    .on_click(move |_, window, cx| {
-                        edit.update(cx, |this, cx| {
-                            this.close_tab_menu(window, cx);
-                            this.open_assistant_sheet(Some(edit_id.clone()), window, cx);
-                        })
-                        .ok();
-                    }),
-                )
-                .item(
-                    crate::controls::menu_item(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(assets::BOOK), ..Default::default() };
-                        probe::named(controls::menu_line(tr!("Decisions"), look, true, theme), || "assistant-menu-decisions".to_string())
-                    })
-                    .on_click(move |_, window, cx| {
-                        notes.update(cx, |this, cx| {
-                            this.close_tab_menu(window, cx);
-                            this.open_assistant_notes(notes_id.clone(), super::assistant_notes::View::Decisions, window, cx);
-                        })
-                        .ok();
-                    }),
-                )
-                .item(
-                    crate::controls::menu_item(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(assets::PLUS), ..Default::default() };
-                        probe::named(controls::menu_line(tr!("Make another like it\u{2026}"), look, true, theme), || "assistant-menu-like".to_string())
-                    })
-                    .on_click(move |_, window, cx| {
-                        like.update(cx, |this, cx| {
-                            this.close_tab_menu(window, cx);
-                            this.open_assistant_sheet_like(like_id.clone(), window, cx);
-                        })
-                        .ok();
-                    }),
-                )
-                .item(
-                    controls::menu_item(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(assets::FOLDER), ..Default::default() };
-                        probe::named(controls::menu_line(tr!("Move to group\u{2026}"), look, true, theme), || "assistant-menu-group".to_string())
-                    })
-                    .on_click(move |_, window, cx| {
-                        organize.update(cx, |this, cx| {
-                            this.close_tab_menu(window, cx);
-                            this.group_from_row(&source, at, window, cx);
-                        })
-                        .ok();
-                    }),
-                )
-                .item(
-                    crate::controls::menu_item(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(assets::ARCHIVE), ..Default::default() };
-                        probe::named(controls::menu_line(tr!("Put away"), look, true, theme), || "assistant-menu-put-away".to_string())
-                    })
-                    .on_click(move |_, window, cx| {
-                        put.update(cx, |this, cx| {
-                            this.close_tab_menu(window, cx);
-                            this.archive_assistant(&put_id, revision, cx);
-                        })
-                        .ok();
-                    }),
-                )
         });
         self.show_tab_menu("assistant-menu", None, at, popup, window, cx);
     }
@@ -642,6 +613,16 @@ pub(super) struct Branch {
 }
 
 impl Branch {
+    fn pulse(&self, own: Pulse) -> Pulse {
+        if self.waiting || own == Pulse::Waiting {
+            Pulse::Waiting
+        } else if own == Pulse::Working || self.active > 0 {
+            Pulse::Working
+        } else {
+            own
+        }
+    }
+
     pub fn activity(&mut self, age: Option<u64>) {
         self.age = self.age.into_iter().chain(age).min();
     }
@@ -668,7 +649,7 @@ impl Branch {
 impl Workspace {
     fn save_disclosure(&mut self, cx: &mut Context<Self>) {
         if self.assistants.branches.save().is_err() {
-            self.say_here_error(tr!("Assistant list changes could not be saved").to_string(), cx);
+            self.say_here_error(tr!("The bot list did not save").to_string(), cx);
         }
     }
 
@@ -912,7 +893,7 @@ impl Workspace {
             self.space_conversation(pane, id, cx);
             self.focus_pane(pane, window, cx);
         } else {
-            self.notice_error(tr!("Search assistants again"), cx);
+            self.notice_error(tr!("Search bots again"), cx);
         }
     }
 
@@ -1201,6 +1182,17 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_can_request_attention_while_the_bot_is_busy() {
+        let mut branch = Branch::default();
+        assert_eq!(branch.pulse(Pulse::Failed), Pulse::Failed);
+        branch.active = 1;
+        assert_eq!(branch.pulse(Pulse::Quiet), Pulse::Working);
+        assert_eq!(branch.pulse(Pulse::Waiting), Pulse::Waiting);
+        branch.waiting = true;
+        assert_eq!(branch.pulse(Pulse::Working), Pulse::Waiting);
+    }
+
+    #[test]
     fn a_new_conversation_cannot_interrupt_work_or_a_question() {
         assert!(!can_begin(Pulse::Working));
         assert!(!can_begin(Pulse::Waiting));
@@ -1236,6 +1228,7 @@ struct Destination {
     revision: u64,
     thread: Option<crate::assistants::binding::Binding>,
     pending: Option<(ProjectId, PaneId)>,
+    work: Option<(String, ProjectId, work::Target)>,
     home: bool,
     archived: bool,
     title: String,
@@ -1259,7 +1252,7 @@ impl Workspace {
                     let context = format!("{} · {}", line.name, place);
                     threads.push(Destination {
                         assistant: line.id.clone(), revision: one.revision, thread: None,
-                        pending: Some((project, pane)), home: false, archived: false,
+                        pending: Some((project, pane)), work: None, home: false, archived: false,
                         index: search::index(&[&line.name, &line.role, &item.title, &context]),
                         title: item.title, context,
                     });
@@ -1275,7 +1268,7 @@ impl Workspace {
                 let list = if archived { &mut folded } else { &mut threads };
                 list.push(Destination {
                     archived,
-                    assistant: line.id.clone(), revision: one.revision, thread: Some(binding.clone()), pending: None, home: false,
+                    assistant: line.id.clone(), revision: one.revision, thread: Some(binding.clone()), pending: None, work: None, home: false,
                     index: search::index(&[&line.name, &line.role, &item.title, &context]),
                     title: item.title, context,
                 });
@@ -1289,7 +1282,7 @@ impl Workspace {
             let context = [&line.place, &line.role, &line.agent].into_iter().map(String::as_str)
                 .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
             results.push(Destination {
-                assistant: line.id.clone(), revision: one.revision, thread: None, pending: None, home, archived: false,
+                assistant: line.id.clone(), revision: one.revision, thread: None, pending: None, work: None, home, archived: false,
                 index: search::index(&[&title, &context]), title, context,
             });
             if let Some(list) = self.assistants.branches.lists.borrow().get(line.id.as_str()) {
@@ -1300,6 +1293,16 @@ impl Workspace {
                     });
                     list.display_rank(binding.id.as_str(), pinned)
                 }));
+            }
+            // Pending work stays searchable without growing the row menu.
+            let slug = branch_slug(&line);
+            for (key, title, project, target) in self.work_choices(&line.id) {
+                let context = format!("{} · {}", line.name, crate::activity::state_word(look_of(Pulse::Waiting).state()));
+                results.push(Destination {
+                    assistant: line.id.clone(), revision: one.revision, thread: None, pending: None,
+                    work: Some((format!("assistant-{slug}-{key}"), project, target)), home: false, archived: false,
+                    index: search::index(&[&title, &context]), title, context,
+                });
             }
             results.extend(threads);
         }
@@ -1320,8 +1323,11 @@ impl Workspace {
                 crate::assistants::reopen::eligible(&snapshot, &row.assistant, binding)
             })
         {
-            self.notice_error(tr!("Search assistants again"), cx);
+            self.notice_error(tr!("Search bots again"), cx);
             return;
+        }
+        if let Some((_, project, target)) = &row.work {
+            return self.visit_work(&row.assistant, project, target, window, cx);
         }
         if let Some((project, pane)) = &row.pending {
             return self.visit_pending(&row.assistant, project, *pane, window, cx);
@@ -1340,7 +1346,7 @@ impl Workspace {
         let results = Rc::new(self.assistant_destinations(cx));
         let (theme, this) = (self.theme, cx.entity().downgrade());
         // The field is made here, so that the window can hold it while the menu is up: a script's `type` is given to it (`Workspace::type_text`).
-        let field = cx.new(|cx| Field::new(tr!("Search assistants"), theme, 12.5, window, cx));
+        let field = cx.new(|cx| Field::new(tr!("Search bots"), theme, 12.5, window, cx));
         let held = field.clone();
         let popup = crate::controls::build_menu(window, cx, Some(424.0), move |menu, window, cx| {
             let menu = menu.min_w(px(320.0));
@@ -1431,6 +1437,7 @@ fn assistant_results(
         let owner = owner.clone();
         let rows = results.clone();
         let actions = owner.clone();
+        let work_key = row.work.as_ref().map(|(key, ..)| key.clone());
         let target = row.target();
         menu = menu.item(controls::menu_item(move |_, _| {
             let labels = div().flex_1().min_w_0().flex().flex_col()
@@ -1452,6 +1459,7 @@ fn assistant_results(
                     });
                 item.child(probe::named(button, move || more.clone()))
             } else { item };
+            let item = if let Some(key) = &work_key { probe::named(item, || key.clone()) } else { item };
             probe::named(item, || name.clone())
         }).on_click(move |_, window, cx| {
             owner.update(cx, |this, cx| {

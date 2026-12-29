@@ -51,7 +51,7 @@ impl Workspace {
                 if this.checked_mark(&target, cx).is_some() {
                     this.thread_menu(target.clone(), at, window, cx);
                 } else {
-                    this.notice_error(tr!("Search assistants again"), cx);
+                    this.notice_error(tr!("Search bots again"), cx);
                 }
             }).ok();
         }))
@@ -115,7 +115,7 @@ impl Workspace {
                     owner.update(cx, |this, cx| {
                         this.close_tab_menu(window, cx);
                         let Some(key) = this.checked_mark(&target, cx).filter(|key| this.thread_pinned(key) == pinned) else {
-                            return this.notice_error(tr!("Search assistants again"), cx);
+                            return this.notice_error(tr!("Search bots again"), cx);
                         };
                         this.toggle_session_pin(&key, cx);
                         cx.notify();
@@ -134,11 +134,11 @@ impl Workspace {
                     owner.update(cx, |this, cx| {
                         this.close_tab_menu(window, cx);
                         let Some(key) = this.checked_mark(&target, cx) else {
-                            return this.notice_error(tr!("Search assistants again"), cx);
+                            return this.notice_error(tr!("Search bots again"), cx);
                         };
                         if rename {
                             let Some(ticket) = target.state() else {
-                                return this.notice_error(tr!("Search assistants again"), cx);
+                                return this.notice_error(tr!("Search bots again"), cx);
                             };
                             let state = search::edit_state(&ticket, this.session_given(&key).as_deref());
                             let ask = crate::palette::Ask {
@@ -171,7 +171,7 @@ impl Workspace {
             self.edit_thread_marks(&key, Some(text), false, cx);
             cx.notify();
         } else {
-            self.notice_error(tr!("Search assistants again"), cx);
+            self.notice_error(tr!("Search bots again"), cx);
         }
         true
     }

@@ -68,7 +68,6 @@ pub(super) fn label(number: u64) -> String {
     })
 }
 
-#[derive(Clone, Copy)]
 enum Action {
     Move(Target),
     Rename(u64),
@@ -77,6 +76,7 @@ enum Action {
     Dissolve(u64),
     Undo,
     Cancel,
+    Pick { id: String, name: String },
 }
 
 #[derive(Clone)]
@@ -102,7 +102,7 @@ impl Workspace {
         let mut next = before.clone();
         if &now != active || !before.visible(active).contains(&n) || !next.toggle(n) || save(before, next, active).is_err() {
             LOCAL.with(|local| local.replace(load().ok()));
-            self.say_here_error(tr!("Assistant groups did not save").to_string(), cx);
+            self.say_here_error(tr!("Bot groups did not save").to_string(), cx);
         }
         cx.notify();
     }
@@ -118,7 +118,29 @@ impl Workspace {
         let lines = self.assistant_lines(cx);
         let destinations = before.visible(active);
         let mut choices = Vec::new();
-        let mut add = |title: String, key: String, action| choices.push((title, key, false, Ok(action)));
+        if branch.is_none() {
+            for line in lines {
+                let id = line.id.as_str();
+                let title = if line.twin {
+                    format!(
+                        "{} · {}",
+                        line.name,
+                        super::super::assistants::whose_words(line.reach, &line.place)
+                    )
+                } else {
+                    line.name.clone()
+                };
+                let slug = probe::slug(&title, || "assistant".to_string());
+                let words = match before.group(id) {
+                    Some(group) => format!("{title} · {}", label(group)),
+                    None => title,
+                };
+                let action = Action::Pick { id: id.to_owned(), name: line.name };
+                choices.push((words, format!("pick-{slug}"), picked.contains(id), action));
+            }
+        }
+        let members = choices.len();
+        let mut add = |title: String, key: String, action| choices.push((title, key, false, action));
         let common = picked
             .first()
             .and_then(|id| before.group(id))
@@ -172,10 +194,11 @@ impl Workspace {
                 }
             }
         } else if !picked.is_empty() {
+            let title = tr_n!(picked.len(), "New group from {n} bot", "New group from {n} bots");
+            add(title, "new".into(), Action::Move(Target::New));
             if undo(before, active).is_some() {
                 add(tr!("Undo").to_string(), "undo".into(), Action::Undo);
             }
-            add(tr!("New group").to_string(), "new".into(), Action::Move(Target::New));
             if let Some(n) = common {
                 add(
                     format!("{} · {}", tr!("New subgroup"), label(n)),
@@ -225,56 +248,58 @@ impl Workspace {
                 }
             }
         }
-        add(tr!("Cancel").to_string(), "cancel".into(), Action::Cancel);
-        let actions = choices.len();
-        if branch.is_none() {
-            for line in lines {
-                let id = line.id.as_str();
-                let title = if line.twin {
-                    format!(
-                        "{} · {}",
-                        line.name,
-                        super::super::assistants::whose_words(line.reach, &line.place)
-                    )
-                } else {
-                    line.name
-                };
-                let slug = probe::slug(&title, || "assistant".to_string());
-                let words = match before.group(id) {
-                    Some(group) => format!("{title} · {}", label(group)),
-                    None => title,
-                };
-                choices.push((words, format!("pick-{slug}"), picked.contains(id), Err(id.to_string())));
-            }
-        }
         let position = *at;
         let theme = self.theme;
         let owner = cx.entity().downgrade();
         let selection = std::rc::Rc::new(selection);
-        let popup = controls::build_menu(window, cx, Some(360.0), move |mut menu, _, _| {
-            menu = menu.min_w(px(220.0));
+        let popup = controls::build_menu(window, cx, Some(360.0), move |mut menu, _, cx| {
+            let focus = menu.focus_handle(cx);
+            menu = menu.min_w(px(220.0)).label(tr!("Group bots"));
             for (index, (words, key, checked, action)) in choices.into_iter().enumerate() {
-                if index == actions && actions > 0 {
+                if members > 0 && (index == members || index == members + 1) {
                     menu = menu.separator();
                 }
                 let this = owner.clone();
                 let state = std::rc::Rc::clone(&selection);
+                let focus = focus.clone();
+                let face = match &action {
+                    Action::Pick { id, name } => Some((id.clone(), name.clone())),
+                    _ => None,
+                };
+                let icon = match &action {
+                    Action::Move(Target::New) => assets::PLUS,
+                    Action::Move(Target::Child(_)) => assets::FOLDER_PLUS,
+                    Action::Rename(_) => assets::PENCIL,
+                    Action::Undo => assets::UNDO,
+                    Action::Browse(None) => assets::CHEVRON_LEFT,
+                    Action::Move(Target::Up) | Action::Branch(_, _) => assets::CHEVRON_UP,
+                    _ => assets::FOLDER,
+                };
                 menu = menu.item(
                     controls::menu_item(move |_, _| {
-                        let look = controls::MenuLook {
-                            icon: Some(if checked { assets::CHECK } else { assets::BLANK }),
-                            ..Default::default()
+                        let row = if let Some((id, name)) = &face {
+                            let trailing = if checked { assets::CHECK } else { assets::BLANK };
+                            div().w_full().h(px(controls::MENU_ROW)).flex().items_center().gap(px(design::SM))
+                                .child(bot_avatar(id, name))
+                                .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(words.clone()))
+                                .child(glyph(trailing, controls::ICON, theme.text_dim))
+                        } else {
+                            let look = controls::MenuLook { icon: Some(icon), ..Default::default() };
+                            controls::menu_line(words.clone(), look, true, theme)
                         };
-                        probe::named(controls::menu_line(words.clone(), look, true, theme), || {
-                            format!("assistant-group-{key}")
-                        })
+                        probe::named(row, || format!("assistant-group-{key}"))
                     })
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| {
+                            // Escape and click-away dismiss the native popup. A queued
+                            // Return must not change a group or close a replacement menu.
+                            let action = if this.sidebar.menu.is_some() && this.sidebar.menu_focus.as_ref() == Some(&focus) {
+                                &action
+                            } else {
+                                &Action::Cancel
+                            };
+                            if matches!(action, Action::Cancel) { return }
                             this.close_tab_menu(window, cx);
-                            if matches!(action, Ok(Action::Cancel)) {
-                                return;
-                            }
                             let active = this
                                 .assistant_lines(cx)
                                 .iter()
@@ -286,26 +311,26 @@ impl Workspace {
                             }
                             let mut next = (*state).clone();
                             let mut groups = next.before.clone();
-                            let changed = match &action {
-                                Err(id) => {
+                            let changed = match action {
+                                Action::Pick { id, .. } => {
                                     if !next.picked.remove(id) {
                                         next.picked.insert(id.clone());
                                     }
                                     this.assistant_groups(next, window, cx);
                                     return;
                                 }
-                                Ok(Action::Browse(branch)) => {
+                                Action::Browse(branch) => {
                                     next.branch = *branch;
                                     this.assistant_groups(next, window, cx);
                                     return;
                                 }
-                                Ok(Action::Rename(_) | Action::Move(Target::New | Target::Child(_))) => {
-                                    let group = if let Ok(Action::Rename(n)) = &action {
+                                Action::Rename(_) | Action::Move(Target::New | Target::Child(_)) => {
+                                    let group = if let Action::Rename(n) = action {
                                         Some(*n)
                                     } else {
                                         None
                                     };
-                                    let parent = if let Ok(Action::Move(Target::Child(n))) = &action {
+                                    let parent = if let Action::Move(Target::Child(n)) = action {
                                         Some(*n)
                                     } else {
                                         None
@@ -322,22 +347,22 @@ impl Workspace {
                                     }
                                     return;
                                 }
-                                Ok(Action::Move(target)) => groups.apply(&next.picked, &active, *target),
-                                Ok(Action::Branch(n, to)) => groups.move_branch(*n, *to, &active, tr!("Group")),
-                                Ok(Action::Dissolve(n)) => groups.dissolve(*n, &active, tr!("Group")),
-                                Ok(Action::Undo) => {
+                                Action::Move(target) => groups.apply(&next.picked, &active, *target),
+                                Action::Branch(n, to) => groups.move_branch(*n, *to, &active, tr!("Group")),
+                                Action::Dissolve(n) => groups.dissolve(*n, &active, tr!("Group")),
+                                Action::Undo => {
                                     let Some(old) = undo(&next.before, &active) else { return };
                                     groups = old;
                                     true
                                 }
-                                Ok(Action::Cancel) => return,
+                                Action::Cancel => return,
                             };
                             if !changed {
                                 this.say_here_error(tr!("Group name already exists").to_string(), cx);
                                 this.assistant_groups(next, window, cx);
                             } else if save(&next.before, groups, &active).is_err() {
                                 this.refresh_groups(&next, window, cx);
-                            } else if matches!(action, Ok(Action::Undo)) {
+                            } else if matches!(action, Action::Undo) {
                                 UNDO.with(|slot| slot.replace(None));
                             }
                             cx.notify();
@@ -353,7 +378,7 @@ impl Workspace {
 
     fn refresh_groups(&mut self, state: &Selection, window: &mut Window, cx: &mut Context<Self>) {
         LOCAL.with(|local| local.replace(load().ok()));
-        self.say_here_error(tr!("Assistant groups did not save").to_string(), cx);
+        self.say_here_error(tr!("Bot groups did not save").to_string(), cx);
         let active: BTreeSet<_> = self
             .assistant_lines(cx)
             .iter()
@@ -465,7 +490,7 @@ impl Workspace {
         };
         if change().is_none() {
             LOCAL.with(|local| local.replace(load().ok()));
-            self.say_here_error(tr!("Assistant groups did not save").to_string(), cx);
+            self.say_here_error(tr!("Bot groups did not save").to_string(), cx);
         }
         cx.notify();
         true

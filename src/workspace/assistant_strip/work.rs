@@ -127,8 +127,7 @@ impl Workspace {
         entries
     }
 
-    /// Decisions and proposed work still have a direct action in the assistant
-    /// menu. They are not running workers and do not expand the sidebar.
+    /// Decisions and proposed work are search destinations, not running workers.
     pub(super) fn work_choices(&self, id: &AssistantId) -> Vec<(String, String, ProjectId, Target)> {
         let snapshot = self.assistants_seen().snapshot;
         let Some(one) = snapshot.get(id) else { return Vec::new() };
@@ -221,7 +220,7 @@ impl Workspace {
             }
         }
         self.assistants.pages.borrow_mut().clear();
-        self.say_here(tr!("Assistant unavailable. Try again.").to_owned(), true, cx);
+        self.say_here(tr!("Bot unavailable. Try again.").to_owned(), true, cx);
     }
 }
 

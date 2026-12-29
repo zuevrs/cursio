@@ -1855,8 +1855,8 @@ impl Command {
             Command::BoardBringBack => tr_const!("Bring back"),
             Command::RestartAgent => tr_const!("Restart agent"),
             Command::ConnectionHelp => tr_const!("Connection help"),
-            Command::NewAssistant => tr_const!("New assistant"),
-            Command::TalkToAssistant => tr_const!("Talk to assistant\u{2026}"),
+            Command::NewAssistant => tr_const!("New bot"),
+            Command::TalkToAssistant => tr_const!("Talk to bot\u{2026}"),
             Command::QuoteTerminal => tr_const!("Quote selection in Thread"),
             Command::ExplainShortcut => tr_const!("Explain a shortcut"),
             Command::ShowWhileAway => tr_const!("Show what happened while away"),
@@ -2908,8 +2908,8 @@ impl Command {
             Command::BoardBringBack => tr_const!("bring back helper helpers worker workers closed over ended finished failed restart start again resume manager board card"),
             Command::RestartAgent => tr_const!("restart reload refresh reconnect begin start again agent thread session server servers mcp tools skills plugins sign in login lost disconnected"),
             Command::ConnectionHelp => tr_const!("connection help connect disconnected offline stuck stalled hang not working slow no answer timeout agent sign in login network proxy install missing ask diagnose"),
-            Command::NewAssistant => tr_const!("assistant assistants new create make add helper specialist role personal project agent thread ask"),
-            Command::TalkToAssistant => tr_const!("assistant assistants talk ask open helper specialist thread chat agent personal project"),
+            Command::NewAssistant => tr_const!("bot bots assistant assistants new create make add helper specialist role personal project agent thread ask"),
+            Command::TalkToAssistant => tr_const!("bot bots assistant assistants talk ask open helper specialist thread chat agent personal project"),
             Command::QuoteTerminal => tr_const!("quote selected selection text terminal output excerpt command lines add attach chip thread agent prompt ask"),
             Command::ExplainShortcut => tr_const!("explain shortcut shortcuts key keys keyboard binding bound chord press what does this do conflict precedence fallback"),
             Command::ShowWhileAway => tr_const!("while away missed absence absent back returned review catch up activity news threads agents asks questions waiting finished failed unread rail card"),
@@ -3918,7 +3918,7 @@ impl Entry {
             choice: Choice::Assistant(id.to_string()),
             title: name.to_string(),
             detail: Some(detail),
-            keywords: found_by(tr_const!("assistant helper specialist talk ask open thread chat agent")),
+            keywords: found_by(tr_const!("bot assistant helper specialist talk ask open thread chat agent")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -4840,7 +4840,7 @@ impl Palette {
 
     /// A palette of the assistants in use, to open the Thread of one (`Talk to assistant...`). `nothing` is what is said when there are none.
     pub fn assistants(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, tr!("Talk to an assistant"), None, Some(nothing), theme, window, cx)
+        Self::build(entries, tr!("Talk to a bot"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the computers that a Thread can be started on, to pick one (`New Thread on computer...`, b3539). `nothing` is what is said when there are none, and why.

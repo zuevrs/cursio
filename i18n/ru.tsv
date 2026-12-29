@@ -2067,8 +2067,10 @@ Told by the agent when asked	Агент сообщает по запросу
 Group	Группа
 Rename group…	Переименовать группу…
 Move to group…	Переместить в группу…
-Assistant groups did not save	Не удалось сохранить группы помощников
+Bot groups did not save	Не удалось сохранить группы ботов
 New group	Новая группа
+Group bots	Группировка ботов
+New group from {n} bot	Новая группа из {n} бота	Новая группа из {n} ботов	Новая группа из {n} ботов
 Rename…	Переименовать…
 Ungroup all	Разгруппировать все
 Move to {name}	Переместить в {name}
@@ -11591,7 +11593,7 @@ The agent's own choice	Выбор самого агента
 Choose the agent it talks with	Выберите агента, с которым он говорит
 {name} is changed	{name} изменён
 Starts from the role and agents of {name}. Nothing else comes along: no Threads, Projects, access or memory	Начинается с роли и агентов ассистента {name}. Больше ничего не переносится: ни Тредов, ни Проектов, ни доступа, ни памяти
-Make another like it…	Создать такого же…
+Duplicate…	Дублировать…
 The role is proposed from the {n} message you picked. Change it as you like: nothing is made until you press Create	Роль предложена по {n} выбранному сообщению. Измените её как хотите: ничего не создаётся, пока вы не нажмёте «Создать»	Роль предложена по {n} выбранным сообщениям. Измените её как хотите: ничего не создаётся, пока вы не нажмёте «Создать»	Роль предложена по {n} выбранным сообщениям. Измените её как хотите: ничего не создаётся, пока вы не нажмёте «Создать»
 Found here. Its sign-in is checked when its Thread starts	Найден здесь. Вход проверится при запуске его Треда
 One Project	Один Проект
@@ -11604,15 +11606,16 @@ Agent that does its work	Агент, который выполняет его р
 Model that does its work	Модель, которая выполняет его работу
 Not in its list	Нет в его списке
 New assistant	Новый ассистент
+New bot	Новый бот
 Rules for new Threads (optional)	Правила для новых Тредов (необязательно)
 Put away	Убрать
 New assistant…	Новый ассистент…
-Talk to assistant…	Поговорить с ассистентом…
-Talk to an assistant	Поговорить с ассистентом
+Talk to bot…	Поговорить с ботом…
+Talk to a bot	Поговорить с ботом
 talk	поговорить
-assistant assistants new create make add helper specialist role personal project agent thread ask	ассистент ассистенты помощник новый создать добавить специалист роль личный проект агент тред спросить
-assistant assistants talk ask open helper specialist thread chat agent personal project	ассистент ассистенты помощник поговорить спросить открыть специалист тред чат агент личный проект
-assistant helper specialist talk ask open thread chat agent	ассистент помощник специалист поговорить спросить открыть тред чат агент
+bot bots assistant assistants new create make add helper specialist role personal project agent thread ask	бот боты ассистент ассистенты помощник новый создать добавить специалист роль личный проект агент тред спросить
+bot bots assistant assistants talk ask open helper specialist thread chat agent personal project	бот боты ассистент ассистенты помощник поговорить спросить открыть специалист тред чат агент личный проект
+bot assistant helper specialist talk ask open thread chat agent	бот ассистент помощник специалист поговорить спросить открыть тред чат агент
 Was put away	Убран
 
 # Assistants named with @ in a Thread: what would be handed over, shown on a card before anything is
@@ -12544,7 +12547,7 @@ Checked again. {words}	Проверено ещё раз. {words}
 Show a window	Показать окно
 
 # src/assistant_space.rs, src/chat_ui/assistant_space.rs, src/workspace/assistant_space.rs, src/workspace/assistant_strip.rs (the page of an assistant and its place at the side)
-Assistants	Ассистенты
+Bots	Боты
 Overview	Обзор
 View all	Смотреть все
 This one	Текущий
@@ -12633,6 +12636,7 @@ Write a message	Написать сообщение
 Draft a task	Подготовить задачу
 Work on this task and report the result here.	Выполни эту задачу и сообщи результат здесь.
 Wait until the assistant is idle and try again.	Дождитесь, пока ассистент освободится, и повторите попытку.
+Wait until the bot is idle and try again.	Дождитесь, пока бот освободится, и повторите попытку.
 Agent replied in this Thread	Агент ответил в этом Треде
 Examples	Примеры
 Clear example	Убрать пример
@@ -12767,6 +12771,7 @@ Select the original Project and talk to the assistant there first.	Выбери�
 Service default	По умолчанию в сервисе
 Set up and open	Настроить и открыть
 Share template…	Поделиться шаблоном…
+Open an idle personal bot to share a template	Чтобы поделиться шаблоном, откройте свободного личного бота
 Shield	Щит
 Some messages are unavailable	Некоторые сообщения недоступны
 Star	Звезда
@@ -12839,7 +12844,7 @@ Results {n}	Результаты {n}
 
 Agent account	Аккаунт агента
 Allowed folder	Разрешённая папка
-Assistant list changes could not be saved	Не удалось сохранить изменения списка ассистентов
+The bot list did not save	Не удалось сохранить список ботов
 Folder unavailable	Папка недоступна
 Last review {when} · To review {count}	Последняя проверка {when} · К просмотру {count}
 No review yet	Проверок ещё не было
@@ -12868,8 +12873,8 @@ Summarize changes in this Project over the last four hours. Read only local comm
 Finish your draft or clear both fields before choosing a check-in.	Завершите черновик или очистите оба поля перед выбором проверки.
 Project check-in every 4 hours	Проверять Проект каждые 4 часа
 Review the check-in for {place}. Add saves it without turning it on. Try once opens a request in the original Thread. Approve it there, review the result, then choose Turn on.	Проверьте задачу для «{place}». Кнопка «Добавить» сохранит её выключенной. Для пробного запуска нажмите «Попробовать один раз» и подтвердите запрос в исходном Треде. Проверьте результат и нажмите «Да, включить».
-Search assistants	Поиск ассистентов
-Search assistants again	Повторите поиск ассистентов
+Search bots	Поиск ботов
+Search bots again	Повторите поиск ботов
 Reported MCP servers	Заявленные серверы MCP
 Other Threads	Другие Треды
 Latest completed task	Последняя завершённая задача
@@ -12991,6 +12996,7 @@ The Thread or its settings changed. Choose the agent again.	Тред или ег
 Offline · Open Thread	Нет связи · Открыть Тред
 Failed · Review in Thread	Ошибка · Подробнее в Треде
 Assistant unavailable. Try again.	Ассистент недоступен. Повторите попытку.
+Bot unavailable. Try again.	Бот недоступен. Повторите попытку.
 Agent unavailable	Агент недоступен
 Compare with the open assistant	Сравнение с открытым ассистентом
 Different	Отличается

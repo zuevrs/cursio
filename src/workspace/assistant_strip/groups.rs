@@ -505,7 +505,7 @@ impl super::Workspace {
                     let (name, face) = match person {
                         Some(one) => (one.name.as_str(), assistant_identity::face(assistant_identity::avatar(one.id.as_str()).unwrap_or_default(), &one.name)),
                         None if i >= count => (tr!("You"), assistant_identity::face("", tr!("You"))),
-                        None => (tr!("Assistant"), widgets::Face::Glyph(assets::BOT)),
+                        None => (tr!("Bot"), widgets::Face::Glyph(assets::BOT)),
                     };
                     widgets::disc(size, crate::mark::auto_rgb(name), face, None, theme)
                         .absolute().left(px(step * i as f32)).top_0()
