@@ -13622,10 +13622,7 @@ Microphone unavailable	Микрофон недоступен
 Voice unavailable	Голосовая связь недоступна
 Shared window unavailable	Общее окно недоступно
 Account changed	Аккаунт изменился
-Open Settings	Открыть настройки
 Call settings	Настройки звонка
-Back to call	Вернуться к звонку
-Mic	Микрофон
 Call · {minutes} min	Звонок · {minutes} мин
 App windows	Окна
 Displays	Экраны
@@ -13768,3 +13765,9 @@ Deletes content · this step only	Удаление данных · только 
 Changes permissions · this step only	Изменение прав доступа · только этот шаг
 Makes a payment · this step only	Платёж · только этот шаг
 Only this step in the shared window	Только этот шаг в открытом для агента окне
+Codex Live	Codex Live
+Local Voice	Локальный голос
+Voice engine	Голосовой движок
+Show captions	Показывать субтитры
+Sound settings…	Настройки звука…
+End call	Завершить звонок

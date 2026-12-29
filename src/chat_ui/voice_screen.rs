@@ -1,8 +1,7 @@
-//! The live voice stage and the dock above the Thread. A shared window keeps
-//! its own permission controls and takes priority while a decision is pending.
+//! Voice captions and the independent controls for a shared window.
 //! Only the controller may change access or confirm that an action succeeded.
 
-mod call_stage;
+mod whisper;
 mod recovery;
 
 use super::screen_card::{asking_card, scope_words};
@@ -173,6 +172,13 @@ impl ChatView {
         }
     }
 
+    pub(super) fn call_work(&self, cx: &App) -> Option<crate::chat::filed_rows::RowId> {
+        let log = self.terminal.read(cx).chat()?;
+        let from = self.call_rows_from(log)?;
+        let at = (*log.items.memo_for("voice-work", from, |rows| layout::work(rows, from)))?;
+        log.items.id_of(at)
+    }
+
     /// Keep a screen decision reachable even while reading. Other decisions need the Thread.
     pub(super) fn voice_middle_state(&self, cx: &Context<Self>) -> Option<share::Voice> {
         let voice = self.voice_state(cx)?;
@@ -190,33 +196,41 @@ impl ChatView {
         let reading = self.call_transcript_open() || self.find.is_open() || self.link_ask.is_some() || self.call_work(cx).is_some()
             || self.terminal.read(cx).chat().is_none_or(|log| log.asked().is_some());
         match self.call.as_ref().map(|model| &model.what) {
-            Some(What::Call { snapshot }) => call_stage::takes_middle(
-                snapshot.phase, snapshot.ask_waits, reading || self.call_shown.contains(&snapshot.call.0),
-            ),
+            Some(What::Call { snapshot }) => {
+                use crate::voice::turns::Phase;
+                !reading && !snapshot.ask_waits && !self.call_shown.contains(&snapshot.call.0)
+                    && !matches!(snapshot.phase, Phase::Ended(_) | Phase::Paused(_) | Phase::Editing)
+            }
             _ => !reading,
         }
     }
 
     /// The head of the screen and, where a conversation is tied to the Thread, its middle: none where the screen is not up (and then what it held is let go of).
     pub(super) fn voice_screen(&mut self, margin: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<(AnyElement, Option<AnyElement>)> {
-        let dock = self.call_dock(margin, cx);
         let owner = self.share_owner(cx);
-        let Some(voice) = self.voice_state(cx) else {
-            if !share::with(|ui| ui.live().is_some()) {
-                forget_named("voice-");
-            }
-            return dock.map(|head| (head, None));
-        };
-        // A standalone Thread has no surrounding pane to host its pill. Never
-        // reserve another row inside an ordinary pane, including while paused.
+        let voice = self.voice_state(cx);
+        if voice.is_none() && !share::with(|ui| ui.live().is_some()) {
+            forget_named("voice-");
+        }
+        if voice.is_none() && !self.in_conversation() { return None }
+        // A standalone Thread has no pane header. Give it the same controls
+        // in one row, without ever mounting a second header in a workspace.
         let standalone = window.root::<gpui_kit::base::Root>().flatten()
             .is_some_and(|root| root.read(cx).view().entity_id() == cx.entity_id());
         let head = if standalone {
-            forget_named("voice-");
-            let pill = self.share_pill(&voice, 160.0, CHIP, true, cx);
-            Some(div().flex_none().flex().flex_col().items_end().px(px(margin)).child(pill).children(dock).into_any_element())
-        } else { dock };
-        if !self.show_call_picture(&voice, cx) {
+            let width = (self.foot_width() - 2.0 * S2).max(0.0);
+            let share = if let Some(voice) = &voice {
+                forget_named("voice-");
+                Some(self.share_pill(voice, (width - 84.0).clamp(28.0, 160.0), CHIP, true, cx))
+            } else if self.header_media(cx).1.is_some() {
+                Some(self.media_button(false, 28.0, 28.0, window, cx))
+            } else { None };
+            let room = width - if voice.is_some() { 160.0 } else if share.is_some() { 28.0 } else { 0.0 };
+            let call = self.in_conversation().then(|| self.media_button(true, room.clamp(84.0, 224.0), 28.0, window, cx));
+            Some(div().flex_none().flex().justify_end().items_center().gap(px(S1)).px(px(margin)).children(call).children(share).into_any_element())
+        } else { None };
+        let Some(voice) = voice else { return head.map(|head| (head, None)) };
+        if self.call_transcript_open() || !self.show_call_picture(&voice, cx) {
             return head.map(|head| (head, None));
         }
         let middle = self.voice_middle(margin, &voice, &owner, window, cx);
@@ -294,6 +308,7 @@ impl ChatView {
         };
         let pill = widgets::list_button("voice-access-list", button, Anchor::TopRight, list, tip);
         let pill = named(pill, || "voice-access".to_string());
+        let pill = if self.screen_call().is_some() { named(pill, || "call-screen".into()) } else { pill };
         let head = if standalone {
             let target = self.voice_chip("voice-target-button", glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_dim), theme.text, cx);
             let list = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {

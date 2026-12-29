@@ -1,15 +1,5 @@
-//! The gear of the strip of a spoken conversation: one small menu, opened over the strip, for what a call lets be changed while it goes, and nothing else.
-//!
-//! It is the one place of the call for how it listens (hold to talk or hands-free, and the language of the next words), how it reads (the voice and the speed of the next reply, and a sentence to hear
-//! them by), and the way to where the system lets the microphone and the recognizer be allowed. The strip stays what it was: the gear is a quiet button beside End, and the menu is open only while a person
-//! looks at it, so the field under the strip is never made taller and nothing is explained on the screen for good.
-//!
-//! The voices are a list with a field to search it in, as the models are (`model_search::with_field_asking`), and a voice that is picked is heard once where the call is quiet. The way that the call is
-//! talked to is chosen here and nowhere else: the strip has no second switch for it. The words say when each choice takes hold (`Row::When`): a choice never changes what is being said, heard or read, it is the next words' or the next reply's. The choices are the Settings' own, written
-//! where the Settings write them (`shell/call/gear.rs`), so that the Settings show the same afterwards. The menu is the small menu of the Thread (`small_menu.rs`): a pick or Escape puts it away
-//! and the keyboard goes back to where it was, which is in the field where a person was typing, so the call is as it was and the unsent draft is as it was.
-//!
-//! Nothing here decides anything: a row asks the window (`ChatEvent::Call`), as every way of the strip does. What the menu is made of is a plain list (`plan`) that a test reads.
+//! The live badge opens a compact menu for either engine. Local speech
+//! options retain their existing ownership checks in the microphone submenu.
 
 use super::*;
 use super::foot_card::Way;
@@ -22,12 +12,12 @@ use gpui_kit::component::menu::PopupMenuItem;
 /// The name that a script knows the menu by; each of its rows is `{MENU}-{name}`.
 const MENU: &str = "chat-call-gear";
 /// How wide the menu is at least, in points.
-const MENU_LEAST: f32 = 236.0;
+const MENU_LEAST: f32 = 232.0;
 /// How wide a list that a row opens is at least, and how tall it may be before it scrolls: the voices of a Mac are many.
 const LIST_LEAST: f32 = 200.0;
 const LIST_MOST: f32 = 320.0;
-/// How far the menu stands from where the gear was pressed, in points.
-const GAP: f32 = 12.0;
+mod compact;
+pub(super) use compact::{captions_enabled, engine};
 
 /// A row that is pressed: it asks the window for `event` and puts the menu away.
 #[derive(Clone, Debug, PartialEq)]
@@ -379,28 +369,9 @@ impl ChatView {
         let open = self.small_menu.as_ref().is_some_and(|menu| menu.is(MENU));
         let way = Way::icon("call-settings", assets::SETTINGS, tr!("Call settings · language, voice, speed and preview"), move |event: &ClickEvent, window, cx| {
             let at = event.position();
-            view.update(cx, |this, cx| this.call_gear_open(at, window, cx)).ok();
+            view.update(cx, |this, cx| this.call_gear_open(at, false, window, cx)).ok();
         });
         Some(way.stop(self.stop_handle("call-settings", cx)).opens_list(open))
-    }
-
-    /// The menu opens at the gear, over the strip where the strip stands in the lower half of the window and under it where it stands in the upper (an empty Thread), as the menus of the field do. The
-    /// keyboard is where it was before the press and comes back there when the menu goes (`open_popup_with`).
-    pub(super) fn call_gear_open(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(gear), Some(What::Call { snapshot })) = (self.call_gear.as_ref(), self.call.as_ref().map(|model| &model.what)) else { return };
-        let owner = Opened::new(snapshot, gear);
-        let mut rows = plan(snapshot, gear);
-        if let Some(current) = self.call_input {
-            let config = config_of_the_thread();
-            rows.insert(2, input::row(current, config.voice.cloud_input.as_ref(), input::can_switch(snapshot)));
-        }
-        let high = f32::from(window.viewport_size().height);
-        let (corner, at) = if f32::from(at.y) > high / 2.0 {
-            (gpui_kit::Anchor::BottomRight, gpui_kit::point(at.x + px(GAP), at.y - px(GAP)))
-        } else {
-            (gpui_kit::Anchor::TopRight, gpui_kit::point(at.x + px(GAP), at.y + px(GAP)))
-        };
-        self.open_popup_with(MENU, at, corner, move |menu, view, theme, window, cx| fill(owner, menu, rows, view, theme, window, cx), window, cx);
     }
 
     /// What the strip was last given to draw its gear from, for a test of the window that gives it.

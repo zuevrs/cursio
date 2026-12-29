@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "macos")]
 mod direct;
+mod header;
+pub(super) use header::actions as header_actions;
 
 use super::dictation_bar;
 use super::foot_card::{FootCard, Sign, Way};
@@ -119,6 +121,14 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
             live = snapshot.listening && !snapshot.muted;
             if live { levels.clone_from(&snapshot.levels); }
             ways.extend(microphone(snapshot));
+            if let Some(kept) = &snapshot.kept {
+                note = kept.text.clone();
+                let available = snapshot.kept_ways;
+                if available.resend { ways.push(action("call-resend", tr!("Send again"), CallPanelEvent::Resend)); }
+                if available.queue { ways.push(action("call-queue", tr!("Queue"), CallPanelEvent::Queue)); }
+                if available.steer { ways.push(action("call-steer", tr!("Steer"), CallPanelEvent::Steer)); }
+                ways.push(action("call-discard", tr!("Discard"), CallPanelEvent::Discard));
+            }
             match snapshot.phase {
                 Phase::Ended(_) => { end = CallPanelEvent::Close; tr!("Ended") }
                 Phase::Paused(why) => {
@@ -128,7 +138,11 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
                     } else if why == Pause::Permission {
                         ways.push(action("call-open-access", tr!("Open settings"), CallPanelEvent::OpenAccess));
                     }
-                    call_panel::stage_word(snapshot)
+                    match why {
+                        Pause::Device => tr!("Microphone unavailable"),
+                        Pause::Permission => tr!("No microphone access"),
+                        _ => call_panel::stage_word(snapshot),
+                    }
                 }
                 _ if snapshot.muted => tr!("Muted"),
                 Phase::Speaking => tr!("Speaking"),
@@ -182,7 +196,13 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
                     if *stage == crate::codex_bridge::subscription::Stage::Ended { tr!("Ended") } else {
                         warn = true;
                         ways.push(action("call-retry", tr!("Try again"), CallPanelEvent::Retry));
-                        tr!("Unavailable")
+                        use crate::codex_bridge::subscription::Stage;
+                        match stage {
+                            Stage::DeviceUnavailable => tr!("Microphone unavailable"),
+                            Stage::WindowLost => tr!("Shared window unavailable"),
+                            Stage::AccountChanged => tr!("Account changed"),
+                            _ => tr!("Voice unavailable"),
+                        }
                     }
                 }
             }
@@ -296,7 +316,7 @@ fn can_offer_download(model: &Model) -> bool {
 
 /// A direct call has a separate number space. Its connection and live
 /// frames must share the same starting row, including during microphone updates.
-fn identity(model: Option<&Model>) -> Option<(bool, u64)> {
+pub(super) fn identity(model: Option<&Model>) -> Option<(bool, u64)> {
     match &model?.what {
         What::Call { snapshot } => Some((false, snapshot.call.0)),
         #[cfg(target_os = "macos")]
@@ -334,29 +354,6 @@ pub(super) fn captions<'a>(s: Option<&'a Snapshot>, transcript: Option<(&'a str,
 }
 
 impl ChatView {
-    /// Consent always stays in its original card with the exact choices that
-    /// the controller offered. A download must remain cancellable as well.
-    pub(super) fn has_voice_stage(&self, cx: &Context<Self>) -> bool {
-        let Some(model) = &self.call else { return false };
-        if super::voice_orb::replaces_inline(cx.entity_id().as_u64(), cx)
-            || (can_offer_download(model) && cx.try_global::<CallDownload>().is_some_and(|state| state.missing)) {
-            return false;
-        }
-        match &model.what {
-            What::Intro { lack, .. } => lack.as_ref().is_none_or(|lack| lack.fix != Fix::Consent),
-            What::Call { snapshot } => match snapshot.phase {
-                Phase::Paused(why) => matches!(why, Pause::Permission | Pause::Device),
-                Phase::Ended(_) | Phase::Editing => false,
-                _ => true,
-            },
-            #[cfg(target_os = "macos")]
-            What::Direct { stage, .. } => {
-                use crate::codex_bridge::subscription::Stage;
-                !matches!(stage, Stage::Offer | Stage::Ended)
-            }
-        }
-    }
-
     /// Borrow just the last exchange, even during long calls. A typed message
     /// or a late row from another call cannot become this call's caption.
     pub(super) fn last_exchange<'a>(&self, log: &'a chat::ChatLog, call: u64) -> Option<(&'a str, Option<&'a str>)> {
@@ -370,21 +367,6 @@ impl ChatView {
             }
         }
         None
-    }
-
-    /// A settings trip leaves a single explicit retry. Opening a pane never
-    /// grants access or resumes the microphone by itself.
-    pub(super) fn stage_actions(&self, model: &Model) -> Vec<Pressing> {
-        let mut ways = plan(model, self.foot_width()).ways;
-        if let Some(fix) = recovery_kind(Some(model)) {
-            let retry = self.call_details || fix == Fix::Words;
-            ways.retain(|way| match way.event.as_ref() {
-                Some(CallPanelEvent::Retry | CallPanelEvent::Resume) => retry,
-                Some(CallPanelEvent::OpenAccess | CallPanelEvent::OpenOwnSettings | CallPanelEvent::Choose(_)) => !retry,
-                _ => true,
-            });
-        }
-        ways
     }
 
     fn download_model(&mut self, cx: &mut Context<Self>) {
@@ -484,8 +466,9 @@ impl ChatView {
         // What is said into a conversation stands after the last row that the Thread has as it begins, and the text of the conversation begins at the first of what it said itself (`call_text_row`):
         // the rows are not enough, for the agent may tell the words of a conversation before it after this one began.
         if begins {
-            // Include spoken rows in the first list update. Waiting for the
-            // dock to draw would briefly fold the first message out of view.
+            // Spoken rows belong in the Thread from the first frame, even
+            // when the call starts in an empty Thread.
+            self.call_transcript = true;
             if let Some(call) = self.live_call() && !self.call_shown.contains(&call) {
                 self.call_shown.push(call);
             }
@@ -512,10 +495,10 @@ impl ChatView {
         self.call_transcript && self.call.is_some()
     }
 
-    /// Returning to a docked call keeps the transcript and any open search.
+    /// Returning to a call preserves the draft and any open search.
     pub(super) fn focus_call_controls(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.has_voice_stage(cx) && let Some(model) = &self.call
-            && let Some(action) = self.stage_actions(model).first()
+        if self.in_conversation() && let Some(model) = &self.call
+            && let Some(action) = header::actions(model).first()
         {
             window.focus(&self.stop_handle(action.probe, cx), cx);
         } else {
@@ -560,10 +543,14 @@ impl ChatView {
         self.call.is_some()
     }
 
-    /// Whether the strip stands where the row of the empty Thread (the folder and where it runs) stands: the strip is its one owner while it is up, as the dictation's is
-    /// (`dictation_over_the_row`).
+    /// Only a decision at the foot needs the empty Thread's row.
     pub(super) fn call_over_the_row(&self) -> bool {
-        self.call.is_some()
+        self.call.is_some() && (!self.in_conversation() || self.call_needs_card())
+    }
+
+    fn call_needs_card(&self) -> bool {
+        matches!(self.call.as_ref().map(|model| &model.what), Some(What::Call { snapshot })
+            if matches!(snapshot.phase, Phase::Paused(why) if why != Pause::Person) || snapshot.kept.is_some())
     }
 
     /// What the Thread was last given to show of the conversation, for a test of the window that pushes it.
@@ -603,10 +590,16 @@ impl ChatView {
         for name in [
             "chat-call",
             "chat-call-title",
+            "chat-call-recovery",
             "chat-call-note",
             "chat-call-body",
             "chat-call-chart",
             "chat-call-dock",
+            "chat-call-stage",
+            "chat-call-strip",
+            "chat-call-status",
+            "chat-call-wave",
+            "chat-call-previous",
             "call-restore",
             "call-main",
             "call-mic",
@@ -651,9 +644,11 @@ impl ChatView {
         }
         crate::probe::forget_named("chat-screen-hud");
         let Some(model) = self.call.as_ref() else { return self.screen_hud_card(cx) };
-        if self.has_voice_stage(cx) {
-            // A card at the foot would take the composer's place during a
-            // screen preview. Its HUD lives with the dock instead.
+        let active = self.in_conversation();
+        let download = self.model_way(model, cx);
+        // Keep consent, interrupted calls and downloads actionable without
+        // duplicating the live microphone, settings and end controls.
+        if active && download.is_none() && !self.call_needs_card() {
             return None;
         }
         if super::voice_orb::replaces_inline(cx.entity().entity_id().as_u64(), cx) {
@@ -669,6 +664,18 @@ impl ChatView {
         } else { None };
         let sharing = hud.is_some();
         if let Some(hud) = hud { strip.include_screen(hud); }
+        if let What::Intro { lack: Some(lack), .. } = &model.what && lack.fix != Fix::Consent {
+            let retry = self.call_details || lack.fix == Fix::Words;
+            strip.ways.retain(|way| match way.event {
+                Some(CallPanelEvent::Retry) => retry,
+                Some(CallPanelEvent::OpenAccess | CallPanelEvent::OpenOwnSettings) => !retry,
+                _ => true,
+            });
+        }
+        if active {
+            strip.ways.retain(|way| !matches!(way.probe, "call-main" | "call-direct-mic" | "call-end" | "call-direct-end"));
+            strip.levels.clear();
+        }
         let Plan { sign, title, note, ways, levels, live, .. } = strip;
         let view = cx.entity().downgrade();
         let thread_call = |model: &Model| match &model.what {
@@ -676,61 +683,48 @@ impl ChatView {
             _ => None,
         };
         let shown = thread_call(model);
+        let fix = recovery_kind(Some(model));
+        let kept = |model: &Model| match &model.what {
+            What::Call { snapshot } => snapshot.kept.clone().map(|phrase| (phrase, snapshot.kept_ways)),
+            _ => None,
+        };
+        let phrase = kept(model);
         // An offer may change while a pointer is down. Its consent belongs to
         // the displayed call and choices, never to the next offer in this pane.
         #[cfg(target_os = "macos")]
         let displayed = direct_stamp(model);
         let tell = |event: CallPanelEvent| {
             let view = view.clone();
+            let phrase = phrase.clone();
             move |window: &mut Window, cx: &mut App| {
                 view.update(cx, |this, cx| {
                     if shown != this.call.as_ref().and_then(thread_call) { return }
+                    if matches!(event, CallPanelEvent::Resend | CallPanelEvent::Queue | CallPanelEvent::Steer | CallPanelEvent::Discard)
+                        && this.call.as_ref().and_then(kept) != phrase { return }
                     #[cfg(target_os = "macos")]
                     if !accepts_press(displayed, this.call.as_ref().and_then(direct_stamp), &event) {
                         return;
+                    }
+                    if matches!(event, CallPanelEvent::Retry | CallPanelEvent::OpenAccess | CallPanelEvent::OpenOwnSettings) {
+                        if recovery_kind(this.call.as_ref()) != fix { return }
+                        this.call_details = event != CallPanelEvent::Retry;
+                        cx.notify();
                     }
                     this.call_pressed(event.clone(), window, cx);
                 }).ok();
             }
         };
-        let mut ways: Vec<Way> = ways.into_iter().map(|pressing| {
-                let mic = pressing.probe == "call-main";
-                let way = match pressing.event {
-                    Some(event) if matches!(pressing.probe, "call-end" | "call-direct-end" | "call-not-now") => {
-                        let stop = self.stop_handle(pressing.probe, cx);
-                        let icon = if pressing.danger { assets::CALL_END } else { assets::CLOSE };
-                        let say = tell(event);
-                        Way::icon(pressing.probe, icon, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx)).stop(stop)
-                    }
-                    #[cfg(target_os = "macos")]
-                    Some(event @ CallPanelEvent::DirectMute { muted, .. }) => {
-                        let stop = self.stop_handle(pressing.probe, cx);
-                        let say = tell(event);
-                        Way::icon(pressing.probe, assets::MIC, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx)).stop(stop).lit(muted)
-                    }
-                    // The microphone that talks is held, as the button was: the key goes down on the press and up on the release, once each, by the pointer or by Space and Return.
-                    None if mic => {
-                        let stop = self.stop_handle(pressing.probe, cx);
-                        Way::held_icon(pressing.probe, assets::MIC, pressing.label, self.call_held.clone(), tell(CallPanelEvent::TalkDown), tell(CallPanelEvent::TalkUp)).stop(stop)
-                    }
-                    Some(event) if mic => {
-                        let (stop, lit) = (self.stop_handle(pressing.probe, cx), event == CallPanelEvent::StopListening);
-                        let say = tell(event);
-                        Way::icon(pressing.probe, assets::MIC, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx)).stop(stop).lit(lit)
-                    }
-                    // The button that talks: the key goes down on the press and up on the release, once each, by the pointer or by Space and Return.
-                    None => Way::held(pressing.probe, pressing.label, self.call_held.clone(), tell(CallPanelEvent::TalkDown), tell(CallPanelEvent::TalkUp)),
-                    Some(event) => {
-                        let say = tell(event);
-                        Way::new(pressing.probe, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx))
-                    }
-                };
-                match (pressing.main, pressing.danger) {
-                    (true, _) => way.main(),
-                    (_, true) => way.danger(),
-                    _ => way,
-                }
-            }).collect();
+        let mut ways: Vec<Way> = ways.into_iter().filter_map(|pressing| {
+            let say = tell(pressing.event?);
+            let stop = self.stop_handle(pressing.probe, cx);
+            let press = move |_: &ClickEvent, window: &mut Window, cx: &mut App| say(window, cx);
+            let way = if matches!(pressing.probe, "call-end" | "call-direct-end" | "call-not-now") {
+                Way::icon(pressing.probe, assets::CLOSE, pressing.label, press)
+            } else {
+                Way::new(pressing.probe, pressing.label, press)
+            }.stop(stop);
+            Some(if pressing.main { way.main() } else { way })
+        }).collect();
         // The end snapshot can precede the persisted call note. Toggle the
         // original rows using the same stable anchor as the saved summary.
         if matches!(&model.what, What::Call { snapshot } if matches!(snapshot.phase, Phase::Ended(_)))
@@ -748,7 +742,8 @@ impl ChatView {
             }));
         }
         let at = ways.len().saturating_sub(1);
-        ways.splice(at..at, self.model_way(model, cx).into_iter().chain(self.call_screen_way(cx)).chain(self.call_gear_way(cx)));
+        let gear = if active { None } else { self.call_gear_way(cx) };
+        ways.splice(at..at, download.into_iter().chain(gear));
         let on = width >= 340.0 && !levels.is_empty();
         let chart = on.then(|| {
             let bars = meter(&levels, BARS, live, theme);
@@ -756,7 +751,7 @@ impl ChatView {
         });
         // What stands before the head's sentence takes room that the shape of the head does not count: the card is told it is narrower by so much.
         let chart_room = if on { BARS as f32 * dictation_bar::BAR_WIDTH + (BARS - 1) as f32 * dictation_bar::BAR_GAP + thread_card::GAP } else { 0.0 };
-        let mut card = FootCard::new(theme, "chat-call", sign, title).ways(ways).width((width - chart_room).max(0.0));
+        let mut card = FootCard::new(theme, if active { "chat-call-recovery" } else { "chat-call" }, sign, title).ways(ways).width((width - chart_room).max(0.0));
         if !note.is_empty() {
             card = card.note(note).note_named("chat-call-note");
         }
@@ -765,115 +760,6 @@ impl ChatView {
         }
         if sharing { card = card.also_named("chat-screen-hud"); }
         Some(card.one_line())
-    }
-}
-
-impl ChatView {
-    fn call_button(&self, probe: &'static str, icon: &'static str, label: &'static str, tip: &'static str,
-        compact: bool, danger: bool, cx: &App) -> gpui_kit::Stateful<Div> {
-        let theme = self.theme;
-        let ink = if danger { theme.danger } else { theme.text };
-        let face = div().id(probe).flex_none().flex().items_center().justify_center().gap(px(S1))
-            .h(px(crate::controls::ICON_BUTTON)).px(px(S2)).rounded_full().cursor_pointer()
-            .text_size(px(THREAD_META)).text_color(ink)
-            .hover(move |style| style.bg(design::hover(&theme, Tone::Raised)))
-            .active(move |style| style.bg(design::pressed(&theme, Tone::Raised)))
-            .child(glyph(icon, crate::controls::ICON_SMALL, ink))
-            .when(!compact, |button| button.child(label))
-            .tooltip(widgets::tip(tip, None, None, theme));
-        crate::controls::key_stop(face, &self.stop_handle(probe, cx), probe, &theme)
-    }
-
-    fn share_button(&self, compact: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::screen::attended_ui as share;
-        let call = self.screen_call()?;
-        if !self.local || !share::connected() { return None }
-        let agent = self.share_agent(cx)?;
-        let owner = self.share_owner(cx);
-        let session = self.share_generation(cx);
-        let state = |ui: &share::Ui, owner: &str| (ui.control_stamp().0, screen_share::stand(ui, owner), matches!(ui.step(), share::Step::Preview(_)));
-        let stamp = share::with(|ui| state(ui, &owner));
-        let press = call_screen::press_of(stamp.1, stamp.2);
-        let label = if press.lit { press.tip } else { tr!("Share window") };
-        let button = self.call_button("call-screen", assets::DESKTOP, label, label, compact, false, cx)
-            .when(press.lit, |button| button.bg(self.theme.pill_active))
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                if !this.local || !share::connected() || this.screen_call() != Some(call) || this.share_owner(cx) != owner
-                    || this.share_generation(cx) != session || this.share_agent(cx).as_ref() != Some(&agent)
-                    || share::with(|ui| state(ui, &owner)) != stamp { return }
-                match &press.takes_back {
-                    Some(intent) => this.press_share(*intent, window, cx),
-                    None => this.call_screen_open(agent.clone(), stamp.1, event.position(), window, cx),
-                }
-            }));
-        Some(named(button, || "call-screen".into()).into_any_element())
-    }
-
-    fn stage_press(&self, model: &Model, action: Pressing, compact: bool, cx: &mut Context<Self>) -> AnyElement {
-        let id = action.probe;
-        let shown = identity(Some(model));
-        let fix = recovery_kind(Some(model));
-        let (icon, label) = match &action.event {
-            Some(CallPanelEvent::End) => (assets::CALL_END, tr!("End")),
-            Some(CallPanelEvent::Close | CallPanelEvent::NotNow) => (assets::CLOSE, tr!("Close")),
-            Some(CallPanelEvent::Resume | CallPanelEvent::Retry) => (assets::RELOAD, tr!("Retry")),
-            Some(CallPanelEvent::OpenAccess | CallPanelEvent::OpenOwnSettings | CallPanelEvent::Choose(_)) =>
-                (assets::SETTINGS, tr!("Open Settings")),
-            None => (assets::MIC, tr!("Hold to talk")),
-            _ => (assets::MIC, tr!("Mic")),
-        };
-        let button = self.call_button(id, icon, label, action.label, compact, action.danger, cx);
-        let button = if let Some(event) = action.event {
-            button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                let Some(current) = &this.call else { return };
-                if identity(Some(current)) != shown || recovery_kind(Some(current)) != fix
-                    || !this.stage_actions(current).iter().any(|way| way.probe == id && way.event.as_ref() == Some(&event)) { return }
-                this.call_details = matches!(event, CallPanelEvent::OpenAccess | CallPanelEvent::OpenOwnSettings | CallPanelEvent::Choose(_));
-                this.call_pressed(event.clone(), window, cx);
-                cx.notify();
-            }))
-        } else {
-            // A hold can cross frames, including a change from stage to dock.
-            let hold = move |this: &mut ChatView, down: bool, window: &mut Window, cx: &mut Context<ChatView>| {
-                if shown != identity(this.call.as_ref()) || !holds_to_talk(this.call.as_ref()) || this.call_held.replace(down) == down { return }
-                this.call_pressed(if down { CallPanelEvent::TalkDown } else { CallPanelEvent::TalkUp }, window, cx);
-            };
-            button.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| hold(this, true, window, cx)))
-                .on_mouse_up(MouseButton::Left, cx.listener(move |this, _, window, cx| hold(this, false, window, cx)))
-                .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, _, window, cx| hold(this, false, window, cx)))
-                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                    if !event.is_held && matches!(event.keystroke.key.as_str(), "space" | "enter") {
-                        hold(this, true, window, cx);
-                        cx.stop_propagation();
-                    }
-                }))
-                .on_key_up(cx.listener(move |this, event: &gpui_kit::KeyUpEvent, window, cx| {
-                    if matches!(event.keystroke.key.as_str(), "space" | "enter") {
-                        hold(this, false, window, cx);
-                        cx.stop_propagation();
-                    }
-                }))
-        };
-        let button = button.when(id == "call-main" && icon == assets::MIC, |button| named(button, || "call-mic".into()));
-        named(button, || id.into()).into_any_element()
-    }
-
-    pub(super) fn call_capsule(&self, model: &Model, dock: bool, cx: &mut Context<Self>) -> AnyElement {
-        let compact = dock || self.foot_width() < 360.0;
-        let mut actions = self.stage_actions(model);
-        let end = actions.pop();
-        let mut capsule = div().flex_none().flex().items_center().gap(px(S1)).rounded_full().p(px(S1))
-            .bg(self.theme.chip).text_color(self.theme.text);
-        for action in actions {
-            capsule = capsule.child(self.stage_press(model, action, compact, cx));
-        }
-        if self.in_conversation() && recovery_kind(Some(model)).is_none() {
-            capsule = capsule.children(self.share_button(compact, cx));
-        }
-        if let Some(end) = end {
-            capsule = capsule.child(self.stage_press(model, end, compact, cx));
-        }
-        named(capsule, || "chat-call-strip".into()).into_any_element()
     }
 }
 

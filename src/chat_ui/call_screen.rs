@@ -1,13 +1,10 @@
-//! The screen as a way of the strip of a spoken conversation: the picture of a monitor beside the microphone, which does what the screen button of the field's bar does (`screen_share.rs`).
-//!
-//! What is shown to the agent, and who may do what in it, is the screen control's and its cards' (`screen_card.rs`, `screen_choose.rs`): this only stands where a person who talks has a hand on it,
-//! and holds none of it. Where nothing is shown it opens the list of what to show; where this Thread shows something it is lit and a press takes the share back (a question that is asked is cancelled, a
-//! share that goes on is stopped). Nothing is chosen, given or allowed here: a row of the list only asks, and the card that says who gets what is where the person says yes.
+//! Screen sharing uses the monitor in the pane header. A share started
+//! during a call still belongs to that call until the controller releases it.
 
-use super::foot_card::{FootCard, Sign, Way};
+use super::foot_card::{FootCard, Sign};
 use crate::screen::attended_ui::hud::Badge;
 use super::screen_choose;
-use super::screen_share::{Stand, stand};
+use super::screen_share::Stand;
 use super::*;
 use crate::call_panel::What;
 use crate::screen::attended_ui as share;
@@ -174,31 +171,6 @@ impl ChatView {
             share::send(request);
         }
         super::screen_share::changed(cx);
-    }
-
-    /// The screen as a way of the strip, a picture beside the microphone, while a conversation goes on: where the bar has its button (a Thread of this computer, a controller that holds the lease on the
-    /// desktop, an agent that is known by name) and nowhere else. It is a stop of the Tab key like the gear beside it.
-    pub(super) fn call_screen_way(&self, cx: &mut Context<Self>) -> Option<Way> {
-        self.screen_call()?;
-        if !self.local || !share::connected() {
-            return None;
-        }
-        let agent = self.share_agent(cx)?;
-        let owner = self.share_owner(cx);
-        let (how, asking) = share::with(|ui| (stand(ui, &owner), matches!(ui.step(), share::Step::Preview(_))));
-        let Press { tip, lit, takes_back } = press_of(how, asking);
-        let view = cx.entity().downgrade();
-        let open = self.small_menu.as_ref().is_some_and(|menu| menu.is(MENU));
-        let way = Way::icon("call-screen", assets::DESKTOP, tip, move |event: &ClickEvent, window, cx| {
-            let at = event.position();
-            view.update(cx, |this, cx| match takes_back {
-                Some(intent) => this.press_share(intent, window, cx),
-                None => this.call_screen_open(agent.clone(), how, at, window, cx),
-            })
-            .ok();
-        });
-        let way = way.stop(self.stop_handle("call-screen", cx)).lit(lit);
-        Some(if takes_back.is_none() { way.opens_list(open) } else { way })
     }
 
     /// The list of what to show opens at the way, over the strip where the strip stands in the lower half of the window and under it where it stands in the upper, as the gear's menu does. The keyboard is

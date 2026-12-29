@@ -335,14 +335,14 @@ struct HeaderMedia {
 
 impl gpui_kit::RenderOnce for HeaderMedia {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // A transcript can redraw without its Workspace. Invalidate the header
-        // once per displayed second or call transition, never on every sound level.
+        // The Thread can redraw independently of the pane. Observe only
+        // changes visible in the timer, meter and controls.
         if self.call {
             let key = ("thread-call-clock", self.view.entity_id().as_u64());
             window.use_keyed_state(key, cx, |_, cx: &mut Context<Subscription>| {
-                let mut shown = self.view.read(cx).header_clock();
+                let mut shown = self.view.read(cx).call_header_state();
                 cx.observe(&self.view, move |_, view, cx| {
-                    let current = view.read(cx).header_clock();
+                    let current = view.read(cx).call_header_state();
                     if current != shown {
                         shown = current;
                         cx.notify();
@@ -355,10 +355,6 @@ impl gpui_kit::RenderOnce for HeaderMedia {
 }
 
 impl ChatView {
-    fn header_clock(&self) -> Option<(Option<u64>, u64, bool)> {
-        self.call.as_ref().map(|model| (self.screen_call(), model.elapsed.unwrap_or_default().as_secs(), model.is_paused()))
-    }
-
     /// Each available control reports whether it has a live session to identify.
     pub(crate) fn header_media(&self, cx: &Context<Self>) -> (Option<bool>, Option<bool>) {
         let call = self.in_conversation();
@@ -378,7 +374,7 @@ impl ChatView {
             && (!self.focus.is_focused(window) || self.composer.read(cx).selected_range().is_empty())
     }
 
-    fn media_button(&self, call: bool, width: f32, side: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn media_button(&self, call: bool, width: f32, side: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::screen::attended_ui as share;
         let theme = self.theme;
         let (id, icon, shortcut) = if call {
@@ -392,6 +388,9 @@ impl ChatView {
             return pill;
         }
         let active = if call { self.in_conversation() } else { self.has_live_share(cx) };
+        if call && active && let Some(model) = &self.call {
+            return self.call_capsule(model, width, side, cx);
+        }
         let pending = !call && !active && share::with(|ui| ui.is_of(&self.share_owner(cx))
             && matches!(ui.step(), share::Step::Preview(_) | share::Step::Starting(_)));
         let tip = match (call, active) {
@@ -411,12 +410,7 @@ impl ChatView {
             .when(call || !active || width <= side, |el| el.tooltip(widgets::tip(tip, None, Some(shortcut.to_owned()), theme)));
         if active && width > side {
             face = face.px(px(S2)).text_size(px(THREAD_META)).text_color(theme.text);
-            if call {
-                let (_, elapsed, paused) = self.header_clock().unwrap_or_default();
-                face = face.child(widgets::dot(if paused { theme.waiting } else { theme.done }, 6.0))
-                    .child(format!("{:02}:{:02}", elapsed / 60, elapsed % 60))
-                    .child(glyph(icon, crate::controls::ICON_SMALL, theme.text_dim));
-            } else if let Some(voice) = self.voice_state(cx) {
+            if let Some(voice) = self.voice_state(cx) {
                 let name = voice.scope.as_ref().map(|scope| match scope {
                     share::Scope::Window { app, title, .. } => screen_choose::target::label(if app.trim().is_empty() { title } else { app }),
                     share::Scope::Display { name, .. } => screen_choose::target::label(name),
@@ -453,6 +447,7 @@ impl ChatView {
             div().flex_none().on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation()).child(control).into_any_element()
         } else {
             let session = self.share_generation(cx);
+            let call = self.screen_call();
             let generation = share::with(|ui| ui.control_stamp().0);
             let anchor = self.placing.share_anchor.clone();
             let measure = gpui_kit::canvas(move |bounds, _, _| {
@@ -462,15 +457,16 @@ impl ChatView {
                 anchor.set(Some(gpui_kit::point(gpui_kit::px(right), gpui_kit::px(bottom + S1))));
             }, |_, _, _, _| {}).absolute().inset_0();
             let button = button.child(measure).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                if this.share_generation(cx) == session && share::with(|ui| ui.control_stamp().0 == generation)
+                if this.screen_call() == call && this.share_generation(cx) == session && share::with(|ui| ui.control_stamp().0 == generation)
                     && let Some(at) = this.placing.share_anchor.get() {
                     this.header_share(at, window, cx);
                 }
             }));
             let button = named(named(button, move || id.to_string()), || "chat-more-screen".to_string());
-            button.when(active, |pill| {
-                named(named(named(pill, || "voice-access".into()), || "voice-target".into()), || "voice-head".into())
-            }).into_any_element()
+            button.when(call.is_some(), |button| named(button, || "call-screen".into()))
+                .when(active, |pill| {
+                    named(named(named(pill, || "voice-access".into()), || "voice-target".into()), || "voice-head".into())
+                }).into_any_element()
         }
     }
 
@@ -828,7 +824,6 @@ impl ChatView {
         // How the Thread is coming up in this frame, read once: the room, the list, the field and the animation behind the room all follow this one value (`Start::of`).
         let start = self.states.read(cx).start(cx);
         let (covered, hides) = (start.covers, start.hides_the_list());
-        self.follow_voice_layout(start.plain_fresh, cx);
         let docked = self.call_transcript_open();
         let shared = self.voice_middle_state(cx);
         // A shared-window decision normally lives under its picture. Keep the
@@ -838,8 +833,7 @@ impl ChatView {
             Some(screen_card::asking_card(self.theme, voice.asking.clone()?, &voice.agent, cx).width(self.foot_width()))
         });
         let blocked = covered && !start.plain_fresh;
-        let call_stage = self.call_stage(cx);
-        let voiced = (!docked && shared.is_some()) || call_stage.is_some();
+        let voiced = !docked && shared.is_some();
         let space = if blocked || voiced || self.call_is_on() || sharing.is_some() || self.voice_state(cx).is_some() || self.ask_now(cx).is_some() {
             None
         } else {
@@ -1877,8 +1871,6 @@ impl ChatView {
         // words over the field in the flow: under the field it would move the field up when it comes (`cache_hint_window` holds that it takes no room from the field). It gives way to the offer to
         // compact and to the spent budget, which say the same and more. (The one thing of the sort that is not moved off the field: `zone.md`.)
         let cache = self.cache_strip(asking.is_some(), cx).filter(|_| !matches!(stands, Some((over_order::Over::Compact | over_order::Over::Budget, _)))).map(clear);
-        // A handoff needs a decision even when the call takes the place of the field.
-        let handoff = matches!(stands, Some((over_order::Over::Delegate, _)));
         let stands = stands.map(|(_, strip)| strip);
         // The banner of a queued message or the goal that the field is changing (`edit_session.rs`): what the person started, nearest the card.
         let changing = self.edit_banner(asking.is_some(), cx).map(clear);
@@ -1907,11 +1899,11 @@ impl ChatView {
         // What stands over the field takes its room from the list over it and none from the field. Where the field stands in the middle of the pane (an empty Thread) there is no list over it
         // that could give the room, and a card in the flow would move the field by half its height: the cards hang over the field's top edge instead, out of the flow, so that the field
         // stays where it is whether a card stands or not.
-        let call_only = voiced && calling.is_some() && asking.is_none() && !blocked;
-        let (stands, cache) = if call_only { (stands.filter(|_| handoff), None) } else { (stands, cache) };
         let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(cache).chain(changing).chain(handing).chain(later).chain(calling).chain(sharing).chain(hearing).collect();
-        let (in_flow, hung) = if middle && !call_only { (Vec::new(), over_the_field) } else { (over_the_field, Vec::new()) };
+        let (in_flow, hung) = if middle { (Vec::new(), over_the_field) } else { (over_the_field, Vec::new()) };
         let hung = (!hung.is_empty()).then(|| div().absolute().left(px(0.0)).w_full().bottom(relative(1.0)).flex().flex_col().children(hung).into_any_element());
+        // A permission decision or an open picker must stay unobstructed.
+        let whisper = self.whisper(window, cx).filter(|_| in_flow.is_empty() && hung.is_none() && self.offering.is_none());
         let composer = in_column(
             div()
                 .flex()
@@ -1921,7 +1913,7 @@ impl ChatView {
                 // list of offers, which is as wide as the card and ends 8 points over the top of what is highest over it. The glide of the field
                 // (`newroom::slide`) takes the place of the field from this box. The card that a chip has open is before the field in the tree, so that its stops of
                 // the Tab key stay before the field's, as the row's were; the strip is after it.
-                .when(!call_only, |column| column.child(
+                .child(
                     self.card_known(
                         div()
                             .w_full()
@@ -1929,14 +1921,15 @@ impl ChatView {
                             .relative()
                             .flex()
                             .flex_col()
+                            .children(whisper)
                             .children(offers)
                             .children(hung)
                             .child(div().w_full().min_w_0().relative().flex().flex_col().children(over.card).child(field).children(over.line))
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
-                ))
+                )
                 // Under the card, with no card of its own, only where it has something to say: the computer of a Thread whose link is not up, and the line of the subscription.
-                .when(!call_only, |column| column.children(footer)),
+                .children(footer),
         )
         // How tall the composer is, for the window to put a note over it (`field_room`).
         .on_children_prepainted(self.foot_listener(middle, lift))
@@ -2050,7 +2043,6 @@ impl ChatView {
             Some((head, middle)) => (Some(head), middle),
             None => (None, None),
         };
-        let voice_middle = voice_middle.filter(|_| !docked).or(call_stage);
         let head = voice_head.or_else(|| {
             if spaced || voiced || assistant_start == empty_assistant::Placement::ByField {
                 None
@@ -2065,7 +2057,6 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .children(backdrop)
-                .when(call_only, |root| root.track_focus(&self.focus))
                 // words-allow: A key context of the keymap (a permission waits for Tab), never read as words; the bindings name it
                 .key_context(selection::key_context(if self.ask.permit { "Chat Permit" } else { "Chat" }, self.bar_is_up()))
                 // A press anywhere on the Thread that nothing inside took gives the keyboard to the field and tells the window which pane it is (`press_focus`).

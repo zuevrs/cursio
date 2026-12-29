@@ -114,3 +114,25 @@ fn a_window_offer_requires_an_explicit_choice() {
     assert!(offers(&scoped, Event::DirectWindow));
     assert!(!offers(&scoped, Event::DirectWithHistory));
 }
+
+#[test]
+fn the_header_mic_disarms_hands_free_and_never_ends_the_turn() {
+    let press = |snapshot| {
+        let model = model(What::Call { snapshot: Box::new(snapshot) });
+        let mut controls = header_actions(&model);
+        assert_eq!(controls.pop().unwrap().event, Some(Event::End));
+        assert_eq!(controls.len(), 1);
+        controls.pop().unwrap().event
+    };
+    assert_eq!(press(snapshot(Phase::Listening)), Some(Event::StopListening));
+    let mut muted = snapshot(Phase::Idle);
+    muted.armed = false;
+    assert_eq!(press(muted), Some(Event::Listen));
+    for phase in [Phase::Sending, Phase::Waiting, Phase::Speaking] {
+        assert_eq!(press(snapshot(phase)), Some(Event::Pause));
+    }
+    assert_eq!(press(snapshot(Phase::Paused(Pause::Person))), Some(Event::Resume));
+    let mut hold = snapshot(Phase::Idle);
+    hold.mode = Mode::PushToTalk;
+    assert_eq!(press(hold), None);
+}

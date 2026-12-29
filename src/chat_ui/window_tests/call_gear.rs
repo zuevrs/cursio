@@ -1,8 +1,5 @@
-//! The gear of the strip of a spoken conversation (`call_gear.rs`) in a window of GPUI's test context: it stands in the strip beside End while a conversation that has begun goes on and nowhere else, it
-//! makes neither the strip nor the field taller, a press (or Enter on it) opens its menu over the Thread, a row that acts asks the window for what it says and puts the menu away, Escape puts it away
-//! and asks nothing, and in both the unsent draft, its caret and the keyboard are where they were. A list of the menu is gone into by the arrow that points at it and a choice in it is made with the keys
-//! alone, and the list of the voices has a field that has the keyboard once the list is gone into and finds the voices by the words that are typed there. The conversation is the window's
-//! (`shell/call.rs`, with its own tests): here the Thread is given its model by hand, and no microphone is opened, nothing is said aloud and no agent runs.
+//! Exercise the live badge, its compact menu and the microphone submenu.
+//! Simulated calls use the Thread's real focus, keyboard and draft paths.
 
 use super::composer_axis::drawn_in;
 use super::menus_and_slash::drawn_again;
@@ -158,10 +155,10 @@ fn the_gear_stands_in_the_strip_while_a_conversation_that_has_begun_goes_on_and_
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello]);
     let rest = drawn(cx, handle);
     assert!(!rest.contains_key("call-settings") && !rest.contains_key("chat-call"), "no conversation, no strip, no gear");
-    // The conversation is given and the gear is not: no button that has nothing to open.
+    // The compact menu offers captions even before local speech options arrive.
     show(cx, handle, &view, Some(model(snapshot(Phase::Idle))), None);
     let bare = drawn(cx, handle);
-    assert!(bare.contains_key("call-end") && !bare.contains_key("call-settings"), "a strip with nothing to open has no gear");
+    assert!(bare.contains_key("call-end") && bare.contains_key("call-settings"));
     show(cx, handle, &view, Some(model(snapshot(Phase::Idle))), Some(gear(true)));
     let open = drawn(cx, handle);
     let (strip, button) = (at(&open, "chat-call"), at(&open, "call-settings"));
@@ -219,6 +216,7 @@ fn a_row_that_acts_asks_the_window_once_and_puts_the_menu_away_with_the_draft_th
         with_a_draft(cx, handle, &view);
         let before = field(cx, handle, &view);
         open_the_gear(cx, handle);
+        if row != "chat-call-gear-sound" { microphone_menu(cx, handle); }
         assert!(menu_is_open(cx, &view), "{row}: the menu is open");
         cx.update_window(handle, |_, window, cx| click_on(window, cx, row)).unwrap();
         assert_eq!(*asked.borrow(), [event], "{row}: the window is asked what the row says, once");
@@ -234,6 +232,7 @@ fn a_row_that_cannot_be_pressed_asks_nothing_and_the_menu_is_still_put_away_by_e
     with_a_draft(cx, handle, &view);
     let before = field(cx, handle, &view);
     open_the_gear(cx, handle);
+    microphone_menu(cx, handle);
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-call-gear-hear")).unwrap();
     assert!(asked.borrow().is_empty(), "the voice is not heard over words in the making: {:?}", asked.borrow());
     press(cx, handle, "escape");
@@ -249,6 +248,19 @@ fn arrow_into(drawn: &Boxes, row: &str) -> &'static str {
     if row.0 < menu.0 { "left" } else { "right" }
 }
 
+/// Enter the speech controls behind the microphone. The first selectable
+/// row there is Mode, already selected by the arrow into the submenu.
+fn microphone_menu(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    for _ in 0..4 {
+        let drawn = press(cx, handle, "down");
+        if drawn.contains_key("chat-call-gear-access") {
+            press(cx, handle, arrow_into(&drawn, "chat-call-gear-access"));
+            return;
+        }
+    }
+    panic!("the microphone submenu did not open");
+}
+
 /// The first speed of the list of the speeds, chosen with the keys alone in a window of `width` points (the window of the other tests where none is said): the keyboard goes down the lines of the menu to the
 /// speed, goes into its list by the arrow that points at it, and Enter takes the first of its rows; the window is asked for it once, the menu goes, and the draft, the caret and the keyboard are where they were.
 fn a_speed_by_the_keys(cx: &mut TestAppContext, width: Option<f32>) {
@@ -259,9 +271,8 @@ fn a_speed_by_the_keys(cx: &mut TestAppContext, width: Option<f32>) {
     with_a_draft(cx, handle, &view);
     let before = field(cx, handle, &view);
     open_the_gear(cx, handle);
-    // The lines that can be chosen, from the top: the way of listening, the language, the voice and the speed. The list of the speeds opens beside its line, and the first of its rows is lit by the key
-    // that enters it.
-    for _ in 0..3 {
+    microphone_menu(cx, handle);
+    for _ in 0..2 {
         press(cx, handle, "down");
     }
     let lit = press(cx, handle, "down");
@@ -300,9 +311,8 @@ fn into_the_voices(cx: &mut TestAppContext) -> (Opened, (String, Position, bool)
     with_a_draft(cx, handle, &view);
     let before = field(cx, handle, &view);
     open_the_gear(cx, handle);
-    for _ in 0..2 {
-        press(cx, handle, "down");
-    }
+    microphone_menu(cx, handle);
+    press(cx, handle, "down");
     let lit = press(cx, handle, "down");
     assert!(lit.contains_key("chat-model-search"), "the voices are drawn beside their line with a field to search them: {:?}", lit.keys().collect::<Vec<_>>());
     assert!(!search_has_the_keyboard(cx, handle, &view), "the keyboard stays on the menu while the line of the voices is only lit");
@@ -383,9 +393,8 @@ fn the_keyboard_reaches_the_gear_opens_it_with_enter_and_is_on_the_gear_again_af
     // A row pressed by a key puts the keyboard back on the gear as well.
     press(cx, handle, "enter");
     assert!(menu_is_open(cx, &view));
-    for _ in 0..5 {
-        press(cx, handle, "down");
-    }
+    // Up wraps to Sound settings at the end of the compact menu.
+    press(cx, handle, "up");
     press(cx, handle, "enter");
     assert_eq!(asked.borrow().len(), 1, "one row was pressed: {:?}", asked.borrow());
     assert!(!menu_is_open(cx, &view));
@@ -407,32 +416,27 @@ fn the_menu_is_made_of_what_the_call_is_when_it_opens(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_transcript_of_the_conversation_stands_between_the_gear_and_the_end_and_a_press_on_it_opens_it_under_the_head_and_asks_nothing_and_leaves_the_draft_the_caret_and_the_keyboard_where_they_were(
-    cx: &mut TestAppContext,
-) {
-    let (_guard, handle, _terminal, view, asked) = with_the_gear(cx, Phase::Idle, true);
+fn captions_toggle_without_touching_the_microphone_or_the_draft(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view, asked) = with_the_gear(cx, Phase::Listening, false);
     with_a_draft(cx, handle, &view);
     let before = field(cx, handle, &view);
-    let open = drawn(cx, handle);
-    for name in ["call-main", "call-settings", "call-text", "call-end"] {
-        assert!(open.contains_key(name), "{name} is drawn: {:?}", open.keys().collect::<Vec<_>>());
+    let speak = |cx: &mut TestAppContext, words: &str| {
+        let mut call = snapshot(Phase::Listening);
+        call.listening = true;
+        call.words = words.into();
+        show(cx, handle, &view, Some(model(call)), Some(gear(false)));
+        drawn(cx, handle)
+    };
+    assert!(speak(cx, "first").contains_key("chat-call-lines"));
+    for (on, words) in [(false, "second"), (true, "third")] {
+        open_the_gear(cx, handle);
+        cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-call-gear-captions")).unwrap();
+        let now = speak(cx, words);
+        assert_eq!(now.contains_key("chat-call-lines"), on);
+        assert!(now.contains_key("chat-field") && now.contains_key("call-mic"));
+        assert!(asked.borrow().is_empty());
+        assert_eq!(field(cx, handle, &view), before);
     }
-    assert!(!open.contains_key("call-pause") && !open.contains_key("chat-call-empty"), "the strip is one row at rest, with the four pictures and no transcript");
-    let (gear, text, end) = (at(&open, "call-settings"), at(&open, "call-text"), at(&open, "call-end"));
-    assert!(gear.0 < text.0 && text.0 < end.0, "the transcript stands between the gear and the end: {gear:?} {text:?} {end:?}");
-    // MENDED TO THE NEW FACT: the picture of lines took the Thread to the call's first row; it opens the transcript under the head now (one quiet line where nothing has been said), and a second press
-    // shuts it. The press asks the window nothing and the draft, the caret and the keyboard stay, as they did.
-    cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-text")).unwrap();
-    assert!(asked.borrow().is_empty(), "the transcript opens in the strip and asks the window nothing: {:?}", asked.borrow());
-    assert_eq!(field(cx, handle, &view), before, "the draft, the caret and the keyboard are where they were");
-    let transcript = drawn(cx, handle);
-    assert!(transcript.contains_key("chat-call-empty"), "the transcript is open and says that nothing was said");
-    assert!(transcript.contains_key("chat-field"), "the composer is available with the transcript open");
-    cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-text")).unwrap();
-    let closed = drawn(cx, handle);
-    assert!(!closed.contains_key("chat-call-empty"), "a second press shuts it");
-    assert!(!closed.contains_key("chat-field"), "the composer is hidden again");
-    assert_eq!(field(cx, handle, &view), before, "and the field is still as it was");
     show(cx, handle, &view, None, None);
-    assert!(!drawn(cx, handle).contains_key("call-text"), "no conversation, no transcript of it");
+    assert!(!drawn(cx, handle).contains_key("chat-call-lines"));
 }

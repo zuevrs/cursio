@@ -1,7 +1,5 @@
-//! The strip of a spoken conversation (`call_strip.rs`) in a window of GPUI's test context: it stands over the Thread's field while the conversation is tied to the Thread, in a Thread with rows
-//! and in an empty one, it holds every way the stage has, each of them is reached by the pointer and by the keyboard and asks the window for what it says, the button that talks is held (by the
-//! pointer, and by Space and Return) and is let go of once, and what was typed in the field is the strip's to leave alone. No microphone is opened and no agent runs: the conversation is the
-//! window's (`shell/call.rs`, with its own tests) and here the Thread is given its model by hand.
+//! Exercise the live header and the Thread with synthetic call snapshots.
+//! No microphone is opened and no agent runs.
 
 use super::composer_axis::{drawn_in, his_thread};
 use super::menus_and_slash::{names_with, slash_window};
@@ -81,19 +79,19 @@ fn thread_with_rows(cx: &mut TestAppContext, who: &str) -> (WindowGuard, AnyWind
 }
 
 #[gpui_kit::test]
-fn the_strip_stands_between_the_rows_and_the_field_as_wide_as_the_card_and_goes_with_the_conversation(cx: &mut TestAppContext) {
+fn the_live_controls_leave_the_thread_and_composer_available(cx: &mut TestAppContext) {
     for who in ["Claude Code", "Codex", "omp"] {
         let (_guard, handle, _terminal, view) = thread_with_rows(cx, who);
         let rest = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
         assert!(!rest.contains_key("chat-call"), "{who}: no strip while nobody talks: {:?}", strip_names(&rest));
         show(cx, handle, &view, Some(model(who, snapshot(Phase::Idle))));
         let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
-        for name in ["chat-call", "call-main", "call-end", "call-text"] {
+        for name in ["chat-call", "call-main", "call-mic", "call-end", "call-settings"] {
             assert!(open.contains_key(name), "{who}: {name} is drawn: {:?}", strip_names(&open));
         }
         // MENDED TO THE NEW FACT: the strip has no switch of hands-free of its own, the gear's list of modes is the one place for it.
         assert!(!open.contains_key("call-hands-free"), "{who}: the way of talking is chosen in the gear: {:?}", strip_names(&open));
-        assert!(!open.contains_key("chat-field") && !open.contains_key("chat-screen"), "{who}: the composer is hidden during the call");
+        assert!(open.contains_key("chat-field"), "{who}: a call keeps the composer available");
         assert!(view.read_with(cx, |view, _| view.call_is_on()), "{who}: the Thread knows it is in a conversation");
         show(cx, handle, &view, None);
         let gone = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
@@ -103,15 +101,15 @@ fn the_strip_stands_between_the_rows_and_the_field_as_wide_as_the_card_and_goes_
 }
 
 #[gpui_kit::test]
-fn over_an_empty_threads_field_the_strip_hangs_from_its_edge_and_nothing_of_the_row_shows_through(cx: &mut TestAppContext) {
+fn an_empty_thread_keeps_its_composer_through_a_call(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = slash_window(cx, his_thread());
     let rest = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
     assert!(rest.contains_key("chat-field"));
     show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
     let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
     assert!(open.contains_key("chat-call"), "the strip stands: {:?}", strip_names(&open));
-    assert!(!open.contains_key("chat-field") && !open.contains_key("chat-screen"), "the composer is hidden during the call");
-    // The folder and the model are not drawn over the strip: the row that holds them is not shown while the strip is up, and they come back with the field as it was.
+    // An empty Thread now has the same live controls and field as one with messages.
+    assert!(open.contains_key("chat-field") && open.contains_key("call-mic"));
     show(cx, handle, &view, None);
     let back = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
     assert!(!back.contains_key("chat-call"));
@@ -146,16 +144,15 @@ fn a_press_for_codex_voice_does_not_send_the_draft_or_start_the_thread_call(cx: 
     for (stage, button, expected) in [
         (Stage::Offer, "call-codex", CallPanelEvent::Direct),
         (Stage::Offer, "call-codex-window", CallPanelEvent::DirectWindow),
-        (Stage::Offer, "call-codex-task", CallPanelEvent::DirectTask),
-        (Stage::Offer, "call-codex-history", CallPanelEvent::DirectWithHistory),
+        // A scoped offer only permits the explicit audio and window choices.
         (Stage::Connecting, "call-direct-end", CallPanelEvent::End),
         (Stage::Listening, "call-direct-end", CallPanelEvent::End),
-        (Stage::Failed, "call-local", CallPanelEvent::Begin),
-        (Stage::Ended, "call-not-now", CallPanelEvent::Close),
-        (Stage::Offer, "call-local", CallPanelEvent::Begin),
+        (Stage::Listening, "call-mic", CallPanelEvent::DirectMute { call: 9, muted: true }),
+        (Stage::Failed, "call-retry", CallPanelEvent::Retry),
+        (Stage::Ended, "call-direct-end", CallPanelEvent::Close),
     ] {
         let mut shown = model("Codex", snapshot(Phase::Idle));
-        shown.what = What::Direct { scoped: false, mic: Default::default(), call: 9, stage, history: button == "call-codex-history", window: button == "call-codex-window" };
+        shown.what = What::Direct { scoped: true, mic: Default::default(), call: 9, stage, history: false, window: button == "call-codex-window" };
         show(cx, handle, &view, Some(shown));
         cx.update_window(handle, |_, window, cx| {
             drawn_in(window, cx, 860.0);
@@ -163,11 +160,7 @@ fn a_press_for_codex_voice_does_not_send_the_draft_or_start_the_thread_call(cx: 
         }).unwrap();
         cx.run_until_parked();
         let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 860.0)).unwrap();
-        if stage == Stage::Listening {
-            assert!(!open.contains_key("chat-field") && !open.contains_key("chat-screen"), "{stage:?}: the composer is hidden");
-        } else if stage == Stage::Ended {
-            assert!(open.contains_key("chat-field"), "the composer returns after the call");
-        }
+        assert!(open.contains_key("chat-field"), "{stage:?}: direct audio keeps the field available");
         assert_eq!(*asked.borrow(), [expected], "{stage:?}");
         asked.borrow_mut().clear();
         assert_eq!(view.read_with(cx, |view, cx| view.draft(cx)), draft, "{stage:?}");
@@ -298,15 +291,9 @@ fn the_transcript_holds_what_this_conversation_said_and_was_answered_and_not_the
     the_thread_is_told(cx, handle, &terminal, &view, &a_turn_for("said in the second conversation"));
     let said = view.read_with(cx, |view, cx| view.call_exchanges(cx));
     assert_eq!(said, [Exchange { said: "said in the second conversation".into(), reply: Some("Heard.".into()) }]);
-    // One row at rest; a press on the picture of lines opens the transcript, and the way into the Thread stands beside it.
-    let shut = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
-    assert!(!shut.contains_key("chat-call-lines") && !shut.contains_key("call-text-show"), "{:?}", names_with(&shut, "chat-call"));
-    cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-text")).unwrap();
-    let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
-    for name in ["chat-call-lines", "chat-call-you", "chat-call-reply", "call-text-show"] {
-        assert!(open.contains_key(name), "{name} is drawn with the transcript: {:?}", names_with(&open, "chat-call"));
-    }
-    // The next conversation begins as one row again.
+    // The transcript is now the Thread itself, including on the first spoken turn.
+    let first = text_row(cx, &view).expect("a spoken row");
+    assert!(view.read_with(cx, |view, cx| view.call_words_shown(first, cx)));
     show(cx, handle, &view, None);
     show(cx, handle, &view, Some(model("Claude Code", Snapshot { call: Call(3), ..snapshot(Phase::Idle) })));
     let next = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
@@ -395,11 +382,7 @@ fn what_was_typed_in_the_field_is_left_alone_by_the_strip_and_by_its_end(cx: &mu
         })
         .unwrap();
         let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
-        if matches!(phase, Phase::Paused(_)) {
-            assert!(open.contains_key("chat-field"), "{phase:?}: the composer remains available for recovery");
-        } else {
-            assert!(!open.contains_key("chat-field"), "{phase:?}: the composer is hidden");
-        }
+        assert!(open.contains_key("chat-field"), "{phase:?}: speech never takes the field");
         assert_eq!(view.read_with(cx, |view, cx| view.draft(cx)), draft, "{phase:?}: the strip does not take the typed words");
     }
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-end")).unwrap();
@@ -434,11 +417,7 @@ fn a_narrow_window_still_has_every_way_of_the_strip_inside_it_and_the_head_does_
         for width in [900.0, 560.0, 420.0, 360.0, 300.0] {
             let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width)).unwrap();
             let strip = at(&open, "chat-call");
-            if matches!(stage, Phase::Paused(_)) {
-                assert!(open.contains_key("chat-field"));
-            } else {
-                assert!(!open.contains_key("chat-field") && !open.contains_key("chat-screen"));
-            }
+            assert!(open.contains_key("chat-field"));
             for probe in &wanted {
                 assert!(open.contains_key(*probe), "{who} at {width}: {probe} is drawn: {:?}", strip_names(&open));
                 let way = at(&open, probe);
@@ -458,11 +437,12 @@ fn the_places_that_kept_words_may_go_are_drawn_inside_the_strip_at_every_width_a
     shown.notice = Some(Notice::NotSent(Refusal::Busy));
     shown.kept_ways = KeptWays { resend: false, queue: true, steer: true };
     show(cx, handle, &view, Some(model("Codex", shown)));
-    let wanted = ["call-discard", "call-queue", "call-steer", "call-main", "call-end"];
+    let wanted = ["call-discard", "call-queue", "call-steer"];
     for width in [900.0, 560.0, 420.0, 360.0, 300.0] {
         let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width)).unwrap();
-        let strip = at(&open, "chat-call");
-        assert!(!open.contains_key("chat-field") && !open.contains_key("chat-screen"));
+        // Recovery stays with the phrase, while the call controls live in the header.
+        let strip = at(&open, "chat-call-recovery");
+        assert!(open.contains_key("chat-field") && open.contains_key("call-main") && open.contains_key("call-end"));
         for probe in wanted {
             assert!(open.contains_key(probe), "at {width}: {probe} is drawn: {:?}", strip_names(&open));
             let way = at(&open, probe);
