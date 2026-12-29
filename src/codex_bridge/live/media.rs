@@ -63,6 +63,39 @@ impl Delivery {
     }
 }
 
+/// Use the low end of recent device peaks instead of requiring digital silence.
+/// Feed only the scheduling gate. WebRTC and the input meter keep the raw signal.
+#[derive(Default)]
+pub(crate) struct RoomTone {
+    since: Option<Instant>,
+    last: Option<Instant>,
+    low: Option<u64>,
+    threshold: u64,
+}
+
+impl RoomTone {
+    pub(crate) fn active(&mut self, now: Instant, peak: u64, reading: bool) -> bool {
+        if self.last.replace(now).is_some_and(|last| now.duration_since(last) > Duration::from_millis(240)) {
+            self.since = None;
+            self.low = None;
+        }
+        // Never learn the reader's own output or an interruption as room tone.
+        if reading {
+            self.since = None;
+            self.low = None;
+        } else {
+            let low = self.low.get_or_insert(peak);
+            *low = (*low).min(peak);
+            if now.duration_since(*self.since.get_or_insert(now)) >= Duration::from_millis(1600) {
+                self.threshold = low.saturating_mul(3).min(1024);
+                self.since = None;
+                self.low = None;
+            }
+        }
+        peak > self.threshold.max(80)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Playback {
     inspected: Option<Instant>,
@@ -123,6 +156,25 @@ impl Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steady_device_noise_releases_the_reader_but_speech_still_interrupts() {
+        let start = Instant::now();
+        let mut room = RoomTone::default();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert!(room.active(start, 180, false));
+        assert!(room.active(at(900), 180, false));
+        for n in 1..=16 { room.active(at(900 + n * 100), 180 + n, false); }
+        assert!(!room.active(at(2600), 240, false));
+        let mut reader = Playback::default();
+        for n in 0..=4 { reader.sample(at(2600+n*100), 0, 0, false); }
+        for ms in [3100, 3200] {
+            assert!(room.active(at(ms), 900, true));
+            assert_eq!(reader.sample(at(ms), 0, 900, true), ms == 3200);
+        }
+        assert!(!reader.grant(true));
+        for n in 1..=20 { assert!(room.active(at(3200 + n * 100), 900, true)); }
+    }
 
     #[test]
     fn only_a_new_speaker_peak_confirms_the_interrupted_reply() {

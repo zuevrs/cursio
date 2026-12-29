@@ -859,6 +859,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     let mut dispatch = assignment::Dispatch::default();
     // Dropping a failed window grant must never uncover a second executor.
     if press.is_none() { dispatch.thread = tasks.cloned(); }
+    let mut room = super::live::media::RoomTone::default();
     let mut playback = super::live::media::Playback::default();
     let mut next: Option<sequence::Next> = None;
     let mut dialogue = dialogue::Dialogue::default();
@@ -1013,7 +1014,10 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         let manual = input.requested.load(Ordering::Acquire);
         // Mute suppresses microphone interruptions, not incoming audio.
         current(stop)?;
-        if playback.sample(Instant::now(), speaker, if manual { 0 } else { mic }, dispatch.muted.load(Ordering::Acquire) && dispatch.reading) {
+        let now = Instant::now();
+        let reading = dispatch.muted.load(Ordering::Acquire) && dispatch.reading;
+        let active = !manual && room.active(now, mic, reading);
+        if playback.sample(now, speaker, if active { mic } else { 0 }, reading) {
             input.barge_in.store(true, Ordering::Release);
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
@@ -1022,7 +1026,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         let hold = if !dispatch.busy() { Some("idle") }
             else if !drained || waiting || !interrupt.outstanding.is_empty() { Some("transport") }
             else if !playback.grant(true) { Some("playback") }
-            else if !manual && mic > 80 { Some("microphone") }
+            else if active { Some("microphone") }
             else if !connection::still_drained(&server.output, &mut pending)? { Some("incoming") }
             else { None };
         if probe.is_some() && receipt_wait != hold {
