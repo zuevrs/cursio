@@ -54,4 +54,21 @@ pub(crate) struct ShipState {
     pub checklist: Option<Checklist>,
     pub refusal: Option<ShipRefusal>,
     pub(crate) pending: bool,
+    pub(crate) watching: bool,
+}
+
+/// An unavailable read can back off only after an open pull was observed.
+pub(super) fn refresh_delay(watching: bool, failures: u8) -> Option<std::time::Duration> {
+    (watching && failures < 4).then(|| std::time::Duration::from_secs(30 << failures))
+}
+
+#[cfg(test)]
+mod refresh_tests {
+    use super::*;
+    #[test]
+    fn idle_and_closed_pulls_stop_and_transient_errors_back_off() {
+        assert_eq!(refresh_delay(false, 0), None);
+        let delays = (0..=4).map(|n| refresh_delay(true, n).map(|d| d.as_secs())).collect::<Vec<_>>();
+        assert_eq!(delays, [Some(30), Some(60), Some(120), Some(240), None]);
+    }
 }

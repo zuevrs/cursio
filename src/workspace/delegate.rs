@@ -575,6 +575,7 @@ pub(super) struct Delegate {
     pub(super) stores: Stores,
     run: String,
     extras: HashMap<String, Extra>,
+    peer_requests: Vec<(Caller, OperationId, String)>,
     seen: RefCell<Seen>,
     pub(super) task_revision: std::cell::Cell<u64>,
     /// A yes that was given by a person just now and could become a rule, by the Thread of the assistant.
@@ -623,6 +624,7 @@ impl Delegate {
             stores: Stores::here(people),
             run: crate::assistant_tasks::id::run_token(),
             extras: HashMap::new(),
+            peer_requests: Vec::new(),
             seen: RefCell::default(),
             task_revision: std::cell::Cell::new(0),
             keeps: Vec::new(),
@@ -887,6 +889,19 @@ impl Workspace {
         let grants = self.delegate.stores.grants.read();
         let tasks = self.delegate.stores.tasks.read();
         let mut made: HashMap<PaneId, Delegation> = HashMap::new();
+        for (sender, id, scope) in self.delegate.peer_requests.iter().rev() {
+            let Some(parent) = self.delegate_parent_from(sender, &people, cx) else { continue };
+            let Some(mut task) = tasks.get(id) else { continue };
+            for _ in 0..32 {
+                let Some(next) = task.replaced_by.as_ref().and_then(|id| tasks.get(id)) else { break };
+                if next.caller != task.caller || next.owner != task.owner || next.project != task.project { break }
+                task = next;
+            }
+            let Some(peer) = people.get(&task.owner).filter(|one| one.is_active()) else { continue };
+            if task.replaced_by.is_some() || !super::assistant_space::source_is_current(&people, &task.owner, &task.project, &task.caller)
+                || !self.tie_of_pane(parent, &people, cx).is_some_and(|tie| tie.project == task.project) { continue }
+            made.entry(parent).or_default().add_peer(task, &peer.name, scope);
+        }
         for grant in grants.grants() {
             if self.delegate.keeps.iter().any(|(_, id, _)| id == &grant.id) { continue }
             if !matches!(grant.state, GrantState::Offered | GrantState::Given) || self.delegate.beginning.contains(&grant.operation.to_string()) {
@@ -1125,7 +1140,18 @@ impl Workspace {
             None => self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).cwd.clone()).ok_or_else(|| tr!("This Thread has no folder, so there is no Project to hand work over in").to_string())?,
         };
         let base = proposal.press.clone().unwrap_or_else(|| format!("hand-{}", crate::assistant_tasks::id::run_token()));
-        let review = self.reissue_review(pane, &owner, &caller, &base, cx)?;
+        let (base, review) = match self.reissue_review(pane, &owner, &caller, &base, cx) {
+            Ok(review) => (base, review),
+            Err(why) => {
+                let book = self.delegate.stores.tasks.read();
+                let Some(old) = book.by_press(&base).filter(|old| old.owner == owner && old.caller == caller) else { return Err(why) };
+                let Some((gate, next)) = retry_press(&old.id, old.phase, old.outcome, &base) else { return Err(why) };
+                // The recovery gate verifies the missing worker, delivery, original binding and access.
+                // A repeated request can only reopen its own replacement preview.
+                if !matches!(self.reissue_review(pane, &owner, &caller, &gate, cx), Ok(true)) { return Err(why) }
+                (next, true)
+            }
+        };
         let mut items = Vec::new();
         for (at, (source, text)) in proposal.passages.iter().enumerate() {
             items.push(Piece { id: format!("p{at}"), kind: DelegateKind::Passage, label: source.clone(), text: text.clone(), out: false });
@@ -1220,12 +1246,25 @@ impl Workspace {
             DelegateAct::Topic { op, .. } => here.offers.iter().any(|offer| &offer.op == op),
             DelegateAct::Choose { key, .. } | DelegateAct::Note { key, .. } => here.offers.iter().any(|offer| &offer.key == key),
             DelegateAct::Keep { grant } | DelegateAct::SkipKeep { grant } => here.keep.as_ref().is_some_and(|keep| &keep.grant == grant),
+            DelegateAct::OpenPeer { op } => here.has_peer(op),
             DelegateAct::Revoke { rule } => here.rules.iter().any(|one| &one.id == rule),
         };
         if !current {
             return;
         }
         match act {
+            DelegateAct::OpenPeer { op } => {
+                let book = self.delegate.stores.tasks.read();
+                if let Some(task) = OperationId::parse(&op).and_then(|id| book.get(&id))
+                    && let Some(binding) = &task.caller.binding
+                {
+                    if let Some(to) = self.delegate_parent_of(&task.caller, cx) {
+                        self.task_jump(to, window, cx);
+                    } else {
+                        self.open_bound_thread(&task.owner, &task.project, binding.as_str(), window, cx);
+                    }
+                }
+            }
             DelegateAct::Approve { op, digest, .. } => self.delegate_approve(pane, &op, &digest, window, cx),
             DelegateAct::Decline { op, .. } => self.delegate_decline(&op, cx),
             DelegateAct::Choose { key, piece, out } => self.delegate_choose(&key, &piece, out, cx),
@@ -2683,6 +2722,7 @@ impl Workspace {
                 if check.authorize(&scope, &recipient, &stores.people.inspect())? != peer.root {
                     return Err(denied.into())
                 }
+                let brief = crate::report::redact(&peer.brief);
                 let proposal = Proposal {
                     title: tr_f!("from {from}", from = peer.sender),
                     statement: peer.brief, passages: Vec::new(), files: Vec::new(),
@@ -2693,6 +2733,15 @@ impl Workspace {
                     Proposed::Asked { op } => (op, "awaiting_user"),
                     Proposed::Begun { op } => (op, "submitted"),
                 };
+                if let Some(id) = OperationId::parse(&task) {
+                    let requests = &mut self.delegate.peer_requests;
+                    requests.retain(|(_, prior, _)| prior != &id);
+                    requests.push((caller.clone(), id, crate::graphemes::head(&brief, 240).to_owned()));
+                    if requests.len() > 64 { requests.remove(0); }
+                    if let Some(chat) = self.panes.get(&envelope.pane).and_then(|p| p.chat.as_ref()) {
+                        chat.update(cx, |_, cx| cx.notify());
+                    }
+                }
                 serde_json::json!({"peer":scope.assistant,"task":task,"state":state})
             } else if matches!(envelope.action, Action::Stop { .. }) {
                 std::thread::scope(|scope| {
@@ -2754,4 +2803,35 @@ impl Workspace {
         }).collect();
         route_for_path(path, &candidates).cloned()
     }
+}
+
+fn retry_press(id: &OperationId, phase: Phase, outcome: Option<crate::assistant_tasks::phase::Outcome>, press: &str) -> Option<(String, String)> {
+    use crate::assistant_tasks::phase::Outcome;
+    if !matches!((phase, outcome),
+        (Phase::Interrupted, None) | (Phase::Ended, Some(Outcome::Failed | Outcome::Stopped))) { return None }
+    let gate = format!("reissue-{id}");
+    // Preserve the full peer ancestry and the key length limit across retries.
+    let next = if let Some(key) = press.strip_prefix("peer:") {
+        let (chain, _) = key.split_once(':')?;
+        format!("peer:{chain}:{}", &crate::sha256::hex(gate.as_bytes())[..32])
+    } else { gate.clone() };
+    Some((gate, next))
+}
+
+#[cfg(test)]
+#[test]
+fn restart_retry_addresses_one_fresh_proposal_only_for_a_dead_task() {
+    use crate::assistant_tasks::phase::Outcome;
+    let id = OperationId::fresh(|_| false).unwrap();
+    let retry = |phase, outcome| retry_press(&id, phase, outcome, "request");
+    let next = retry(Phase::Ended, Some(Outcome::Failed)).unwrap();
+    assert_ne!(next.1, "request");
+    let peer = retry_press(&id, Phase::Ended, Some(Outcome::Failed), "peer:origin:original").unwrap();
+    assert_eq!(peer.0, next.0);
+    assert!(peer.1.starts_with("peer:origin:"));
+    assert_ne!(peer.1, "peer:origin:original");
+    assert_eq!(retry(Phase::Interrupted, None), Some(next));
+    assert_eq!(retry(Phase::Uncertain, None), None);
+    assert_eq!(retry(Phase::Running, None), None);
+    assert_eq!(retry(Phase::Ended, Some(Outcome::Done)), None);
 }

@@ -54,6 +54,7 @@ struct Snapshot {
     ahead: usize,
     dirty: bool,
     proof: Option<MergeProof>,
+    watching: bool,
 }
 
 struct Tool<'a>(&'a Path, &'static str);
@@ -121,6 +122,7 @@ impl Snapshot {
         let task = TaskHead { operation_id: op.id.clone(), revision: op.changed, head_sha: seen.anchor.revision.clone(),
             branch: place.branch.clone(), base, repository: repo.clone() };
         let ahead = git.args(&["rev-list", "--count", &format!("{}..{}", place.commit, task.head_sha)])?.parse().ok()?;
+        let mut watching = false;
         let proof = match crate::gitops::pr_for_branch(&root).ok()? {
             None => {
                 // Check the explicit repository too. gh may default to an upstream fork.
@@ -130,6 +132,10 @@ impl Snapshot {
             }
             Some(pr) => {
                 if !pr.url.eq_ignore_ascii_case(&format!("https://{repo}/pull/{}", pr.number)) { return None }
+                watching = pr.state == crate::gitops::PrState::Open
+                    && (pr.mergeable == crate::gitops::Mergeable::Unknown
+                        || matches!(pr.checks.summary, crate::gitops::Summary::Pending(_) | crate::gitops::Summary::Unknown)
+                        || pr.checks.items.iter().any(|check| check.state == crate::gitops::CheckState::Pending));
                 let detail = api(&root, &repo, &format!("pulls/{}", pr.number))?;
                 let head = format!("github.com/{}", detail["head"]["repo"]["full_name"].as_str()?.to_ascii_lowercase());
                 if detail["head"]["sha"].as_str()? != pr.head_sha || detail["base"]["ref"].as_str()? != task.base { return None }
@@ -155,7 +161,7 @@ impl Snapshot {
             || !git.args(&["status", "--porcelain=v1", "--untracked-files=normal"])?.is_empty()
             || repository(&git.args(&["remote", "get-url", "--push", "--all", "origin"])?)? != push
             || !super::super::assistant_space::source_is_current(&people.read(), &op.owner, &op.project, &op.caller) { return None }
-        Some(Self { root, task, branch, default, upstream, push, ahead, dirty: !seen.anchor.dirty.is_clean(), proof })
+        Some(Self { root, task, branch, default, upstream, push, ahead, dirty: !seen.anchor.dirty.is_clean(), proof, watching })
     }
 
     fn execute(&self, press: Press) -> Option<()> {
@@ -191,6 +197,7 @@ impl ShipState {
             state.finish();
         }
         let Some(snapshot) = Snapshot::read(key, stamp) else { return (None, failed) };
+        state.watching = snapshot.watching;
         state.refresh(&snapshot.checkout(), snapshot.proof.as_ref());
         (Some(state), failed)
     }

@@ -13725,3 +13725,12 @@ Public HTTPS URL	Публичный HTTPS-адрес
 Saving also starts the approved handoff.	При сохранении также запустится одобренная задача.
 Approve a matching handoff in the Thread first. Leave its rule offer open.	Сначала одобрите подходящую задачу в Треде. Оставьте предложение сохранить правило открытым.
 Read-only command	Команда только для чтения
+
+Open peer Thread	Открыть Тред помощника
+Conflicting files	Файлы с конфликтами
+Inspect diff	Сравнить версии
+Keep Project version	Оставить версию Проекта
+Take Worktree version	Взять версию Рабочего дерева
+Ask bot to rebase	Попросить помощника сделать rebase
+Rebase the Worktree for task {task} onto the current Project branch. Preserve local edits and report any remaining conflicts.	Перенеси изменения Рабочего дерева задачи {task} на текущую ветку Проекта с помощью rebase. Сохрани локальные правки и сообщи об оставшихся конфликтах.
+Keeping the Project version declines the remaining proposal.	Если оставить версию Проекта, остальные предложенные изменения будут отклонены.

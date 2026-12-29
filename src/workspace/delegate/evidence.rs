@@ -476,6 +476,98 @@ pub(super) fn destination<'a>(task: &'a Operation, proof: &Proof, result: &Asses
     })
 }
 
+#[derive(Clone, PartialEq)]
+struct Conflict {
+    name: String,
+    project: PathBuf,
+    before: String,
+    after: String,
+    head: String,
+}
+
+// Only ordinary text files can be replaced. A link, a staged edit, a missing
+// file or a changed checkout still needs manual review.
+fn plain(root: &Path, name: &str) -> Option<(PathBuf, String)> {
+    let mut path = crate::os_fs::canonicalize(root).ok()?;
+    for part in Path::new(name).components() {
+        let std::path::Component::Normal(part) = part else { return None };
+        path.push(part);
+        let meta = path.symlink_metadata().ok()?;
+        if meta.is_symlink() || meta.is_dir() && path.join(".git").symlink_metadata().is_ok() { return None }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 0x400 != 0 { return None }
+        }
+    }
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > 1024 * 1024 || meta.permissions().readonly() { return None }
+    let text = std::fs::read_to_string(&path).ok()?;
+    (!text.contains('\0')).then_some((path, text))
+}
+
+impl Destination<'_> {
+    fn conflict(&self, name: &str) -> Option<Conflict> {
+        self.target().conflict_preview(name)?;
+        let git = crate::disk::git()?;
+        let read = |args: &[&str]| {
+            let ran = crate::gitops::run(&git, self.project, args, &[], None, Duration::from_secs(5)).ok()?;
+            (ran.ok() && !ran.cut).then(|| ran.out())
+        };
+        let head = crate::gitops::head_oid(self.project).ok()?;
+        let index = read(&["--no-optional-locks", "--literal-pathspecs", "ls-files", "-v", "--stage", "-z", "--", name])?;
+        if !index.starts_with("H 100") || !index.ends_with(&format!(" 0\t{name}\0")) || index.matches('\0').count() != 1 { return None }
+        read(&["--no-optional-locks", "--literal-pathspecs", "diff", "--cached", "--quiet", "--no-ext-diff", &head, "--", name])?;
+        let (project, before) = plain(self.project, name)?;
+        let (_, after) = plain(self.worker, name)?;
+        (before != after).then(|| Conflict { name: name.into(), project, before, after, head })
+    }
+}
+
+impl Conflict {
+    fn diff(&self) -> Vec<String> {
+        let old = self.before.split_inclusive('\n').collect::<Vec<_>>();
+        let new = self.after.split_inclusive('\n').collect::<Vec<_>>();
+        let start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+        let end = old[start..].iter().rev().zip(new[start..].iter().rev()).take_while(|(a, b)| a == b).count();
+        let mut lines = vec![format!("{} · {}", self.name, start + 1)];
+        for (sign, rows) in [("-", &old[start..old.len()-end]), ("+", &new[start..new.len()-end])] {
+            for line in rows.iter().take(12) {
+                lines.push(format!("{sign} {}", crate::graphemes::head(&crate::report::redact(line.trim_end_matches(['\r', '\n'])), 180)));
+            }
+            if rows.len() > 12 { lines.push("…".into()); }
+        }
+        lines
+    }
+
+    fn take(&self, stores: &Stores, task: &Operation) -> bool {
+        let Some(proof) = Proof::read(task) else { return false };
+        if proof.reviewed(task) != Some(true) || proof.returned(task) { return false }
+        let current = || {
+            if !permitted_for(&stores.people, task, true) || stores.tasks.read().get(&task.id) != Some(task) { return false }
+            let facts = Told { folder: task.tree, ..Told::default() };
+            let result = assess(task, stores.tasks.now(), &stores.people, &ProjectTree(task), &facts);
+            reviewable(task, &proof, &result, review_paths(task, &result).len())
+                && destination(task, &proof, &result).and_then(|d| d.conflict(&self.name)).as_ref() == Some(self)
+        };
+        if !current() { return false }
+        let Ok(meta) = self.project.symlink_metadata() else { return false };
+        #[cfg(unix)]
+        let mode = {
+            use std::os::unix::fs::PermissionsExt;
+            crate::atomic_file::Mode::Exact(meta.permissions().mode() & 0o777)
+        };
+        #[cfg(windows)]
+        let mode = crate::atomic_file::Mode::Usual;
+        // A single resolution never records the entire proposal as applied.
+        crate::atomic_file::write_checked(&self.project, self.after.as_bytes(), mode, |path| {
+            if path == self.project && current() && path.symlink_metadata()?.permissions() == meta.permissions()
+                && std::fs::read(path)? == self.before.as_bytes() { Ok(()) }
+            else { Err(std::io::ErrorKind::InvalidData.into()) }
+        }).is_ok()
+    }
+}
+
 pub(super) fn decide(stores: &Stores, task: &Operation, decision: Option<bool>, expected: Option<&str>) -> bool {
     if !permitted_for(&stores.people, task, true) || stores.tasks.read().get(&task.id) != Some(task) {
         return false;
@@ -591,13 +683,13 @@ impl Workspace {
                 let report = task.report.as_ref()?;
                 let (_, said) = row_words(report.kind, &report.text, report.cut);
                 let Some(proof) = Proof::read(&task) else {
-                    return Some((vec![saved_checks(Tally::default(), false), tr!("Changes unverified").to_string(), said], false, None, false));
+                    return Some((vec![saved_checks(Tally::default(), false), tr!("Changes unverified").to_string(), said], false, None, false, None));
                 };
                 // A read-only task never had a private checkout to revalidate.
                 // Its recorded checks are historical and confer no review actions.
                 if receipt::shared(&task) {
                     let lines = vec![saved_checks(proof.checks, false), receipt::changes(&task, &proof, false), said];
-                    return Some((lines, false, None, false));
+                    return Some((lines, false, None, false, None));
                 }
                 let facts = Told { folder: task.tree, ..Told::default() };
                 let result = assess(&task, stores.tasks.now(), &stores.people, &ProjectTree(&task), &facts);
@@ -659,6 +751,7 @@ impl Workspace {
                     lines.push(if can_review { decision } else { format!("{} · {decision}", tr!("Earlier result")) });
                 }
                 let mut patch = None;
+                let mut conflict = None;
                 if proof.returned(&task) {
                     let applied = tr!("Applied to Project");
                     lines.push(if same { applied.to_string() } else { format!("{} · {applied}", tr!("Earlier result")) });
@@ -678,6 +771,16 @@ impl Workspace {
                             patch = Some(plan.fingerprint);
                         }
                         Err(Some(path)) => {
+                            if let Some(batch) = batch.as_ref() {
+                                let mut names = vec![path.to_string()];
+                                for name in batch.paths.iter().filter(|name| name.as_str() != path) {
+                                    let single = return_edits::Target { paths: std::slice::from_ref(name), ..batch.target() };
+                                    if matches!(single.review(), Err(Some(_))) { names.push(name.clone()); }
+                                }
+                                lines.push(tr!("Conflicting files").to_string());
+                                lines.extend(names.iter().map(|name| crate::report::redact(name)));
+                                conflict = Some((names, batch.conflict(path)));
+                            }
                             let preview = target.as_ref().and_then(|target| target.conflict_preview(path));
                             let path = crate::report::redact(path);
                             lines.push(tr_f!("Check {path} in both folders for local or staged edits, links and file permissions, then refresh.", path = path));
@@ -695,7 +798,7 @@ impl Workspace {
                 } else if can_review {
                     lines.push(tr!("Decline to discard the proposal. Files stay in the Worktree.").to_string());
                 }
-                Some((lines, can_review, patch, same && !proof.partial && !proof.paths.is_empty()))
+                Some((lines, can_review, patch, same && !proof.partial && !proof.paths.is_empty(), conflict))
             }).await;
             let _ = this.update(cx, |this, cx| {
                 let here = this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane)
@@ -704,8 +807,8 @@ impl Workspace {
                 let tasks = this.delegate.stores.tasks.read();
                 let valid = here && identity(&original).is_some() && tasks.get(&original.id).is_some_and(|now| now == &original
                     && permitted_for(&this.delegate.stores.people, now, true));
-                let (lines, can_review, patch, files) = details.filter(|_| valid)
-                    .unwrap_or_else(|| (vec![tr!("That task is not there any more").to_string()], false, None, false));
+                let (lines, can_review, patch, files, conflict) = details.filter(|_| valid)
+                    .unwrap_or_else(|| (vec![tr!("That task is not there any more").to_string()], false, None, false, None));
                 let key = original.id.as_str().to_string();
                 let stamp = valid.then(|| identity(&original)).flatten();
                 let title = if valid { crate::report::redact(&original.title) } else { String::new() };
@@ -722,12 +825,14 @@ impl Workspace {
                     })
                 });
                 let can_apply = patch.is_some();
+                let take = conflict.as_ref().and_then(|(_, file)| file.clone());
                 let review = can_review.then(|| {
                     let allowed = allowed.clone();
                     std::rc::Rc::new(move |approve: Option<bool>, cx: &mut gpui_kit::App| {
                         if !allowed(cx) {
                             return;
                         }
+                        let resolution = take.clone();
                         let Some(handle) = review_window.upgrade() else { return };
                         handle.update(cx, |view, cx| {
                             if !view.tabs.get(view.active).is_some_and(|tab| tab.focused == pane) {
@@ -741,6 +846,7 @@ impl Workspace {
                                 let saved = cx.background_executor().spawn(async move {
                                     match approve {
                                         Some(value) => record_review(&stores, &task, value),
+                                        None if resolution.is_some() => resolution.is_some_and(|file| file.take(&stores, &task)),
                                         None => decide(&stores, &task, None, expected.as_deref()),
                                     }
                                 }).await;
@@ -754,7 +860,7 @@ impl Workspace {
                                         } else {
                                             view.say_here(tr!("Review could not be saved. Refresh the result and try again.").to_string(), true, cx);
                                         }
-                                        return;
+                                        if approve.is_some() { return }
                                     }
                                     let task = view.delegate.stores.tasks.read().get(&receipt.id).cloned();
                                     if let Some(task) = task.filter(|now| identity(now) == identity(&receipt))
@@ -768,7 +874,12 @@ impl Workspace {
                         });
                     }) as std::rc::Rc<dyn Fn(Option<bool>, &mut gpui_kit::App)>
                 });
-                chat.update(cx, |chat, cx| chat.finish_proof(ticket, key, stamp, title, lines, files, allowed, review.map(|act| (can_apply, act)), cx));
+                chat.update(cx, |chat, cx| {
+                    chat.finish_proof(ticket, key, stamp, title, lines, files, allowed, review.map(|act| (can_apply, act)), cx);
+                    if let Some((names, file)) = conflict {
+                        chat.show_conflicts(ticket, names, file.map(|file| file.diff()));
+                    }
+                });
             });
         }).detach();
     }
