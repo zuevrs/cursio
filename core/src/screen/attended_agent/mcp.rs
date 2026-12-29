@@ -5,7 +5,7 @@
 //! of the core. Nothing in this file registers the tool: the tool table of the MCP server does that where the core is connected, so that no tool of this kind exists
 //! before there is something to answer it.
 
-use crate::screen::attended_visual::frame_gate::{FrameGate, LumaFrame};
+use crate::screen::attended_visual::frame_gate::{FrameGate, LumaFrame, ScreenDelta};
 use crate::screen::attended_visual::{mcp_route, review, session::VisualSession};
 use super::request::Refused;
 use super::{Attended, adapter, images, reply};
@@ -352,7 +352,47 @@ pub fn press_named(host: &Host, title: &str, go_on: &dyn Fn() -> bool) -> Value 
 // The relay retains a visual anchor only after writing the MCP result. Compare the
 // vetted, masked picture here, before serialization. The desktop has one active lease.
 // Scope its single comparison slot to the binding as well as the host and raster.
-static PICTURE: std::sync::Mutex<Option<FrameGate>> = std::sync::Mutex::new(None);
+struct Picture {
+    host: Host,
+    ticket: u64,
+    hash: String,
+    gate: FrameGate,
+    delivered: bool,
+}
+
+static PICTURE: std::sync::Mutex<Option<Picture>> = std::sync::Mutex::new(None);
+
+/// Delivery invalidates image suppression, but needs the previous luma grid
+/// for one comparison. Pause, stop and opt-out still discard everything.
+pub fn picture_delivered() {
+    if let Some(slot) = PICTURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
+        slot.delivered = true;
+    }
+}
+
+/// Bind a comparison to both the exact reviewed PNG and the authenticated
+/// relay binding. A successful dispatch alone says nothing about the pixels.
+pub(in crate::screen) struct Baseline {
+    ticket: u64,
+    host: Host,
+    frame: std::sync::Arc<LumaFrame>,
+}
+
+impl Baseline {
+    pub(in crate::screen) fn delta(&self, after: &str) -> Option<ScreenDelta> {
+        let slot = PICTURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let picture = slot.as_ref().filter(|p| p.host == self.host && p.ticket == self.ticket && p.hash == after)?;
+        // Even identical PNGs need two observations.
+        if std::sync::Arc::ptr_eq(&self.frame, picture.gate.latest()?) { return None }
+        Some(FrameGate::compare(&self.frame, picture.gate.latest()?).into())
+    }
+}
+
+pub(in crate::screen) fn baseline(hash: &str) -> Option<Baseline> {
+    let slot = PICTURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let p = slot.as_ref().filter(|p| p.hash == hash)?;
+    Some(Baseline { ticket: p.ticket, host: p.host.clone(), frame: p.gate.latest()?.clone() })
+}
 
 pub fn forget_picture() {
     *PICTURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -365,16 +405,29 @@ fn picture_result(host: &Host, ticket: u64, arguments: &Value, mut answer: Value
         let png = crate::term_images::decode_base64(image["data"].as_str()?.as_bytes())?;
         let (w, h, rgba) = crate::screen::attended_visual::pixels(&png)?;
         let context = (&host.thread, &host.lease, &host.window, &host.generation, ticket);
-        LumaFrame::new(context, w, h, &rgba)
+        Some((LumaFrame::new(context, w, h, &rgba)?, crate::sha256::hex(&png)))
     })();
     let mut slot = PICTURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(frame) = frame {
-        let since = arguments["since_observation_id"].as_str();
-        let (id, skip) = slot.get_or_insert_with(FrameGate::default).observe(frame, since);
+    if let Some((frame, hash)) = frame {
+        if slot.as_ref().is_some_and(|p| p.host != *host || p.ticket != ticket) { *slot = None }
+        let picture = slot.get_or_insert_with(|| Picture {
+            host: host.clone(), ticket, hash: String::new(), gate: FrameGate::default(), delivered: false,
+        });
+        let verify = std::mem::take(&mut picture.delivered);
+        let since = if verify { None } else { arguments["since_observation_id"].as_str() };
+        let (id, skip) = picture.gate.observe(frame, since);
+        let id = id.to_owned();
+        picture.hash = hash;
         if skip {
             answer = json!({"ok":true, "unchanged":true, "observation_id":id});
         } else {
             answer["observation_id"] = json!(id);
+            if verify && let Some(delta) = picture.gate.delta() {
+                answer["screen_delta"] = json!(delta);
+                if delta == ScreenDelta::NoChange {
+                    answer["next"] = json!("inspect_target_before_retry");
+                }
+            }
             // The delivery callback needs the verified tree reference to bind this PNG.
             answer["tree"] = json!({"frame":arguments["frame"]});
         }

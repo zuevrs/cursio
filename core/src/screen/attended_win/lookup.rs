@@ -161,14 +161,13 @@ fn describe(number: usize, depth: usize, element: &Element, geometry: &Geometry,
     if !element.automation_id.is_empty() {
         out.insert("id".into(), json!(said(&element.automation_id)));
     }
-    if let Some(rect) = element.rect {
+    if let Some(rect) = element.rect.filter(|r| !r.is_empty()) {
         out.insert("at".into(), json!(geometry.points(rect)));
     }
+    out.insert("enabled".into(), json!(element.enabled));
+    out.insert("focused".into(), json!(element.focused && !element.password));
     if !element.enabled {
         out.insert("disabled".into(), json!(true));
-    }
-    if element.focused && !element.password {
-        out.insert("focused".into(), json!(true));
     }
     if element.offscreen {
         out.insert("offscreen".into(), json!(true));

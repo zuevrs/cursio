@@ -139,6 +139,22 @@ fn the_check_is_made_for_every_operation_that_looks_or_acts() {
 }
 
 #[test]
+fn an_unresponsive_or_protected_tree_needs_a_fresh_look_after_resume() {
+    for (error, cause) in [(TreeError::Timeout, "window_timeout"), (TreeError::Password, "password")] {
+        let mut rig = Rig::new();
+        let (generation, frame) = rig.open();
+        rig.fake().trees.insert(WINDOW, Err(error));
+        let answer = rig.show(&generation, &frame, 2, "invoke");
+        assert_eq!(code(&answer), cause);
+        assert_eq!(state_of(&rig), Some(State::Paused(cause)));
+        rig.fake().trees.insert(WINDOW, Ok(notes_tree()));
+        assert!(is_ok(&rig.call(&resume_of(&generation))));
+        assert!(!is_ok(&rig.act(&generation, &frame, 2, "invoke")));
+        assert!(rig.fake().done.is_empty());
+    }
+}
+
+#[test]
 fn a_tree_that_windows_will_not_give_ends_the_lease_and_one_that_failed_does_not() {
     // At the first look nothing is made.
     for error in [TreeError::Denied, TreeError::Gone, TreeError::Failed("no".into())] {

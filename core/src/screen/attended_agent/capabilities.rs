@@ -49,22 +49,26 @@ pub struct Capabilities {
     pub door: &'static str,
 }
 
+#[path = "grounding.rs"]
+mod grounding;
+
 impl super::Attended {
     /// Called only on a checked picture. Release the thread lock before Vision
     /// runs. The caller rechecks the recipient and mask before handing it over.
     pub(super) fn enrich_ocr(&self, request: &super::Request, id: &str, ticket: u64, image: &Value, out: &mut Value) {
         if image["mime"] != "image/png" { return; }
-        {
+        let nodes = {
             let threads = self.threads();
             let Some(held) = threads.get(&request.thread).filter(|t| t.ticket == ticket && t.caps.ocr) else { return };
             let Ok(frames) = held.frames_for(request) else { return };
             let Ok(frame) = frames.of(id, request.window.as_deref(), request.generation.as_deref()) else { return };
-            if frame.scope != super::Scope::Window || frame.superseded || frame.nodes.iter().any(|n| n.protected) { return; }
-            // An empty container hierarchy gives the agent no usable labels.
-            if frame.nodes.iter().filter(|n| !n.name.trim().is_empty() || n.label.is_some()).take(4).count() == 4 { return; }
-        }
+            if frame.scope != super::Scope::Window || frame.superseded || !grounding::needs_ocr(&frame.nodes) { return; }
+            frame.nodes.clone()
+        };
         let Some(data) = image["data"].as_str() else { return };
         if let Some(hits) = crate::screen::attended_host::station::Station::ocr_hits(data) {
+            let lines: Vec<_> = hits.as_array().into_iter().flatten().filter_map(grounding::line).collect();
+            out["evidence"]["grounding"] = json!(grounding::merge(&nodes, &lines));
             out["evidence"]["ocr_hits"] = hits;
         }
     }

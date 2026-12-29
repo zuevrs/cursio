@@ -365,7 +365,12 @@ impl<G: Gate> Door<G> {
             (_, word) => word,
         };
         if code == "perform_failed" { return no("unconfirmed", reason) }
-        no(word, reason)
+        let mut reply = no(word, reason);
+        if matches!(code, "minimized" | "not_foreground" | "password" | "window_timeout") {
+            reply["evidence"]["cause"] = json!(code);
+            reply["evidence"]["next"] = json!("pause_and_inspect");
+        }
+        reply
     }
 
     /// The adapter speaks of another window or another generation than the one that was lent: the lease ends here and now.
@@ -930,7 +935,7 @@ fn word_of(code: &str) -> &'static str {
         "lease_other_thread" | "lease_other_window" | "lease_other_display" | "scope_mismatch" | "mode_mismatch" => "context_mismatch",
         "view_only" => "view_only",
         "paused" => "paused",
-        "halted" => "interrupted",
+        "halted" | "window_timeout" => "interrupted",
         "revoked" => "revoked",
         // The window is not the one that was lent, or is not there: the host ends its lease on this word.
         "window_gone" | "process_gone" | "process_replaced" | "window_reused" | "not_top_level" | "display_gone" => "window_gone",

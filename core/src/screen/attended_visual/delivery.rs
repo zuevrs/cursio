@@ -1,11 +1,35 @@
 use super::plan::*;
+use super::frame_gate::ScreenDelta;
+use super::guards::Deadline;
 use super::review::{Token, VisualReview, now_ms};
+
+// Wait steps can last three seconds. Leave time to check the window on both sides.
+const STEP_MS: u64 = 5000;
+
+pub fn remaining_ms() -> u64 { Deadline::remaining() }
+
+impl SurfaceError {
+    /// A timeout can follow partial input. Recovery never repeats the operation.
+    pub fn recovery(self) -> &'static str {
+        use SurfaceError::*;
+        match self {
+            DeadlineExceeded | DriverUnavailable => "wait_for_response_then_inspect",
+            WindowGone => "restore_or_reselect_window",
+            NotForeground => "bring_window_to_front_then_inspect",
+            PasswordFieldActive => "pause_for_person",
+            TakeoverDetected | TakeoverAfterDispatch => "wait_for_resume",
+            _ => "request_fresh_frame_and_review",
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct BatchResult {
     pub completed_steps: usize,
     pub outcome: Result<(), SurfaceError>,
     pub successor: Option<SurfaceAnchor>,
+    pub screen_delta: Option<ScreenDelta>,
+    pub recovery: Option<&'static str>,
 }
 
 type Capture<'a> = dyn FnMut() -> Result<LiveSurface, SurfaceError> + 'a;
@@ -14,13 +38,13 @@ type Outcome = Result<(), SurfaceError>;
 
 /// Keep the balancing events with the backend that created them. Cleanup continues
 /// through failed releases and retries only outstanding ups when the guard drops.
-pub(super) struct Held<T> {
-    pub(super) ups: Vec<T>,
+pub(in crate::screen) struct Held<T> {
+    pub(in crate::screen) ups: Vec<T>,
     release: fn(&T) -> Outcome,
 }
 
 impl<T> Held<T> {
-    pub(super) fn new(release: fn(&T) -> Outcome) -> Self {
+    pub(in crate::screen) fn new(release: fn(&T) -> Outcome) -> Self {
         Self { ups: Vec::with_capacity(5), release }
     }
 
@@ -78,57 +102,72 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
             return self.execute_batch(review, token, anchor, batch, None).outcome;
         }
         review.consume_approved(token, anchor, &action, now_ms())?;
-        self.step(review, anchor, action, None)
+        self.step(review, anchor, action)
     }
 
     /// The token covers the ordered, normalized steps and their time budget together.
     pub fn execute_batch(&mut self, review: &mut VisualReview, token: Token, anchor: &SurfaceAnchor,
                          batch: ActionBatch, capture: Option<&mut Capture<'_>>) -> BatchResult {
-        let deadline = now_ms().saturating_add(batch.deadline_ms);
+        let _budget = Deadline::enter(review.deadline_ms().min(now_ms().saturating_add(batch.deadline_ms)));
         let mut completed_steps = 0;
         let mut successor = None;
+        let mut screen_delta = None;
         let outcome = (|| {
             let approved = VisualAction::Batch(batch);
             review.consume_approved(token, anchor, &approved, now_ms())?;
             let VisualAction::Batch(batch) = approved else { unreachable!() };
+            let before = crate::screen::attended_agent::mcp::baseline(&anchor.frame_sha256);
             for action in batch.actions {
-                self.step(review, anchor, action, Some(deadline))?;
+                self.step(review, anchor, action)?;
                 completed_steps += 1;
-                check_time(review, Some(deadline))?;
+                check_time(review)?;
             }
             if let Some(capture) = capture {
-                if self.driver.takeover() { return Err(SurfaceError::TakeoverAfterDispatch); }
-                let live = capture()?;
-                check_time(review, Some(deadline))?;
-                if self.driver.takeover() { return Err(SurfaceError::TakeoverAfterDispatch); }
+                let takeover = self.driver.takeover();
+                check_time(review)?;
+                if takeover { return Err(SurfaceError::TakeoverAfterDispatch); }
+                let captured = capture();
+                check_time(review)?;
+                let live = captured?;
+                let takeover = self.driver.takeover();
+                check_time(review)?;
+                if takeover { return Err(SurfaceError::TakeoverAfterDispatch); }
                 // A successor may have different pixels, never a different window or lease.
                 let mut expected = anchor.clone();
                 expected.frame_sha256 = live.current.as_ref().ok_or(SurfaceError::WindowGone)?.frame_sha256.clone();
                 validate_anchor(&expected, &live)?;
+                screen_delta = before.and_then(|frame| frame.delta(&expected.frame_sha256));
                 successor = live.current;
             }
             Ok(())
         })();
-        BatchResult { completed_steps, outcome, successor }
+        let recovery = outcome.err().map(SurfaceError::recovery);
+        BatchResult { completed_steps, outcome, successor, screen_delta, recovery }
     }
 
-    fn step(&mut self, review: &VisualReview, anchor: &SurfaceAnchor, action: VisualAction, deadline: Option<u64>) -> Outcome {
-        check_time(review, deadline)?;
-        let live = self.driver.observe()?;
-        validate_anchor(anchor, &live)?;
+    fn step(&mut self, review: &VisualReview, anchor: &SurfaceAnchor, action: VisualAction) -> Outcome {
+        let _step = Deadline::enter(review.deadline_ms().min(now_ms().saturating_add(STEP_MS)));
+        check_time(review)?;
+        let live = self.driver.observe();
+        check_time(review)?;
+        validate_anchor(anchor, &live?)?;
         let (at, end) = action.points(anchor)?;
-        check_time(review, deadline)?;
-        if self.driver.takeover() { return Err(SurfaceError::TakeoverDetected); }
+        check_time(review)?;
+        let takeover = self.driver.takeover();
+        check_time(review)?;
+        if takeover { return Err(SurfaceError::TakeoverDetected); }
         let result = match action {
             VisualAction::Batch(_) => return Err(SurfaceError::InvalidBatch),
             VisualAction::Wait { ms } => {
                 let until = now_ms() + u64::from(ms);
                 loop {
-                    check_time(review, deadline)?;
-                    if self.driver.takeover() { return Err(SurfaceError::TakeoverDetected); }
+                    check_time(review)?;
+                    let takeover = self.driver.takeover();
+                    check_time(review)?;
+                    if takeover { return Err(SurfaceError::TakeoverDetected); }
                     let remaining = until.saturating_sub(now_ms());
                     if remaining == 0 { break; }
-                    std::thread::sleep(std::time::Duration::from_millis(remaining.min(10)));
+                    std::thread::sleep(std::time::Duration::from_millis(remaining.min(10).min(remaining_ms())));
                 }
                 Ok(())
             }
@@ -139,15 +178,17 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
             VisualAction::Drag { .. } => self.driver.drag(at, end.ok_or(SurfaceError::InvalidPoint)?),
             VisualAction::Scroll { delta_y, .. } => self.driver.scroll(at, delta_y),
         };
-        if self.driver.takeover() { return Err(SurfaceError::TakeoverAfterDispatch); }
+        let takeover = self.driver.takeover();
+        check_time(review)?;
+        if takeover { return Err(SurfaceError::TakeoverAfterDispatch); }
         result
     }
 }
 
-fn check_time(review: &VisualReview, deadline: Option<u64>) -> Outcome {
+fn check_time(review: &VisualReview) -> Outcome {
     let now = now_ms();
     if review.is_expired(now) { return Err(SurfaceError::ReviewExpired); }
-    if deadline.is_some_and(|end| now >= end) { return Err(SurfaceError::DeadlineExceeded); }
+    if remaining_ms() == 0 { return Err(SurfaceError::DeadlineExceeded); }
     Ok(())
 }
 
@@ -229,6 +270,8 @@ mod batch_tests {
             let token = review.token();
             let result = executor.execute_batch(&mut review, token, &anchor(), clicks(), Some(&mut || panic!()));
             assert_eq!(result.outcome, Err(error));
+            assert_eq!(result.recovery, Some(error.recovery()));
+            assert!(result.screen_delta.is_none());
             assert_eq!((result.completed_steps, executor.driver.clicks, executor.driver.observations), (1, 1, 2));
             assert!(result.successor.is_none());
             assert_eq!(executor.execute_batch(&mut review, token, &anchor(), clicks(), None).outcome, Err(ReviewClosed));
@@ -256,6 +299,19 @@ mod batch_tests {
                 assert!(result.successor.is_none());
             }
         }
+    }
+
+    #[test]
+    fn single_actions_inherit_an_outer_deadline_and_spend_the_token() {
+        let _expired = Deadline::enter(0);
+        let mut executor = VisualExecutor::new(Driver::default());
+        let action = clicks().actions.remove(0);
+        let mut review = VisualReview::prepare(anchor(), action.clone(), "click").unwrap();
+        let token = review.token();
+        review.approve(token, now_ms()).unwrap();
+        assert_eq!(executor.execute(&mut review, token, &anchor(), action.clone()), Err(DeadlineExceeded));
+        assert_eq!(executor.execute(&mut review, token, &anchor(), action), Err(ReviewClosed));
+        assert_eq!(executor.driver.observations, 0);
     }
 
     #[test]

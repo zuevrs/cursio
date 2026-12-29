@@ -27,6 +27,10 @@ pub fn surface_driver<'a>(
     WinSurfaceDriver::new(hwnd, pid, origin, sample, interrupted)
 }
 
+#[cfg(any(test, windows))]
+#[path = "budget.rs"]
+pub(super) mod budget;
+
 use super::backend::Backend;
 use super::door::{Boundary, Door, Gate};
 use super::offer::choices;
@@ -201,6 +205,10 @@ impl<G: Gate> Platform for Looks<G> {
     }
 
     fn standing(&self) -> Standing {
+        // The native driver asks before every character and drag segment.
+        if crate::screen::attended_visual::delivery::remaining_ms() == 0 {
+            return Standing::Paused(crate::screen::attended::PausedBy::Focus);
+        }
         #[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
         if let Some(signal) = ACTIVE.locked().as_ref().and_then(|active| active.watch.standing()) {
             return signal;
@@ -250,6 +258,9 @@ struct Active {
 
 #[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
 static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
+
+#[cfg(all(windows, feature = "windows-automation", test_support, not(test)))]
+pub fn interrupted() -> bool { true }
 
 #[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
 pub fn interrupted() -> bool {
@@ -308,7 +319,7 @@ fn picture(request: &Value) -> Option<Value> {
     };
     valid()?;
     let (identity, class, previous) = {
-        let adapter = ADAPTER.locked();
+        let adapter = ADAPTER.try_lock().ok()?;
         let binding = adapter.bindings.get(lease)?;
         binding.usable().ok()?;
         let Place::Window { identity, class } = &binding.place else { return None };
@@ -320,7 +331,7 @@ fn picture(request: &Value) -> Option<Value> {
     let bytes = request["image"]["max_bytes"].as_u64()?.min(4 * 1024 * 1024) as usize;
     let (width, height, png) = system::capture_window_png(&identity, &class, &previous, side, bytes)?;
     valid()?;
-    let adapter = ADAPTER.locked();
+    let adapter = ADAPTER.try_lock().ok()?;
     let binding = adapter.bindings.get(lease)?;
     binding.usable().ok()?;
     if binding.frame.as_ref()?.token != frame || interrupted() { return None }

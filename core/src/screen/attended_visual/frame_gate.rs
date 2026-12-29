@@ -1,6 +1,7 @@
 //! A lossy comparison for progress and image delivery only. Approval still binds the exact PNG.
 use super::plan::SurfaceAnchor;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
 const WIDTH: usize = 256;
 const HEIGHT: usize = 160;
@@ -70,10 +71,28 @@ pub enum FrameDiff {
     },
 }
 
+/// No comparison is reported when either observation is missing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenDelta {
+    Changed,
+    NoChange,
+}
+
+impl From<FrameDiff> for ScreenDelta {
+    fn from(diff: FrameDiff) -> Self {
+        match diff {
+            FrameDiff::MeaningfulChange { .. } => Self::Changed,
+            FrameDiff::Unchanged | FrameDiff::CursorFlickerOnly => Self::NoChange,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct FrameGate {
-    latest: Option<LumaFrame>,
+    latest: Option<Arc<LumaFrame>>,
     observation_id: String,
+    delta: Option<ScreenDelta>,
 }
 
 impl FrameGate {
@@ -102,15 +121,18 @@ impl FrameGate {
         }
     }
 
+    pub(in crate::screen) fn latest(&self) -> Option<&Arc<LumaFrame>> { self.latest.as_ref() }
+
+    pub fn delta(&self) -> Option<ScreenDelta> { self.delta }
+
     /// Keep a stable progress key through blinks. A missing or stale client ID always gets pixels.
     pub fn observe(&mut self, next: LumaFrame, since: Option<&str>) -> (&str, bool) {
-        let changed = self.latest.as_ref().is_none_or(|prev| {
-            matches!(Self::compare(prev, &next), FrameDiff::MeaningfulChange { .. })
-        });
+        self.delta = self.latest.as_ref().map(|prev| Self::compare(prev, &next).into());
+        let changed = self.delta != Some(ScreenDelta::NoChange);
         if changed {
             self.observation_id = format!("{:032x}", token((next.metadata, &next.grid)));
         }
-        self.latest = Some(next);
+        self.latest = Some(Arc::new(next));
         (&self.observation_id, !changed && since == Some(self.observation_id.as_str()))
     }
 }
@@ -170,6 +192,16 @@ mod tests {
         assert!(!skip);
         assert_ne!(next, id);
         assert!(!gate.observe(patch(50, 20), Some(&id)).1);
+    }
+
+    #[test]
+    fn only_a_second_observation_can_verify_delivery() {
+        let mut gate = FrameGate::default();
+        for (frame, expected) in [(patch(0, 0), None), (patch(2, 10), Some(ScreenDelta::NoChange)),
+            (patch(2, 10), Some(ScreenDelta::NoChange)), (patch(42, 16), Some(ScreenDelta::Changed))] {
+            gate.observe(frame, None);
+            assert_eq!(gate.delta(), expected);
+        }
     }
 
     #[test]

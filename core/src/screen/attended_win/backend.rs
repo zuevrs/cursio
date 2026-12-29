@@ -232,6 +232,8 @@ pub(super) struct Snapshot {
 /// Why a tree was not read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum TreeError {
+    Timeout,
+    Password,
     Gone,
     Denied,
     Failed(String),
@@ -254,6 +256,8 @@ pub(super) enum Do {
 /// Why a call on an element did not happen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum DoError {
+    Timeout,
+    Password,
     /// The window is gone.
     Gone,
     /// The element is no longer where it was, or is no longer what it was.
@@ -299,6 +303,24 @@ pub(super) struct Found {
     pub name: String,
     pub id: String,
     pub rect: Rect,
+}
+
+/// A chord consists of downs and their reverse-order ups. A short
+/// submission can stop in either half. Return only the missing releases.
+pub(super) fn missing_ups<T>(chord: &[T], sent: usize) -> &[T] {
+    let count = sent.min(chord.len().saturating_sub(sent));
+    &chord[chord.len() - count..]
+}
+
+#[cfg(test)]
+#[test]
+fn a_partial_chord_never_releases_an_unsent_key() {
+    let chord = ["ctrl", "a", "a up", "ctrl up"];
+    assert_eq!(missing_ups(&chord, 0), &[] as &[&str]);
+    assert_eq!(missing_ups(&chord, 1), ["ctrl up"]);
+    assert_eq!(missing_ups(&chord, 2), ["a up", "ctrl up"]);
+    assert_eq!(missing_ups(&chord, 3), ["ctrl up"]);
+    assert!(missing_ups(&chord, 4).is_empty());
 }
 
 /// Foreground can be handed back only from the host, to the very same visible frame.
@@ -424,7 +446,7 @@ pub(super) trait Backend {
 
     /// Keep the resolved provider object through the final tree, lease and
     /// deadline checks. Never fall back to keyboard or pointer input.
-    fn checked(&mut self, _hwnd: Hwnd, _target: &Found, _what: &Do, _until: u64, _current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), DoError>
+    fn checked(&mut self, _hwnd: Hwnd, _target: &Found, _what: &Do, _until: u64, _current: impl FnOnce(&Self, &Snapshot) -> bool + Send + 'static) -> Result<(), DoError>
     where Self: Sized {
         Err(DoError::Denied)
     }

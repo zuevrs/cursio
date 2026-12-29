@@ -1,5 +1,6 @@
 //! Physical desktop queries and dispatch through the window's UI Automation provider.
 
+use super::platform::budget;
 use super::backend::{Backend, Hwnd, Monitor, Process, ProcessFacts, Rect, WindowFacts};
 #[cfg(all(windows, feature = "windows-automation"))]
 use super::backend::{Snapshot, TreeError};
@@ -189,7 +190,9 @@ impl Backend for System {
     }
 
     fn hand_back(&self, target: &WindowFacts, until: u64) {
-        hand_back(target, until);
+        let until = until.min(budget::deadline(500));
+        let target = target.clone();
+        let _ = budget::run(until, move || hand_back(&target, until));
     }
 
     fn foreground(&self) -> Option<Hwnd> {
@@ -217,12 +220,18 @@ impl Backend for System {
         if self.window(hwnd).is_none_or(|facts| facts.thread != thread) {
             return Err(TreeError::Gone);
         }
-        super::automation::read(hwnd, pid, depth, count)
+        let until = budget::deadline(1500);
+        budget::run(until, move || super::automation::read(hwnd, pid, depth, count, until))
+            .unwrap_or(Err(TreeError::Timeout))
     }
 
     #[cfg(all(windows, feature = "windows-automation"))]
-    fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &super::backend::Do, until: u64, current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), super::backend::DoError> {
-        super::automation::dispatch(hwnd, target, what, until, |snapshot| current(self, snapshot))
+    fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &super::backend::Do, until: u64, current: impl FnOnce(&Self, &Snapshot) -> bool + Send + 'static) -> Result<(), super::backend::DoError> {
+        let until = until.min(budget::deadline(2000));
+        let (target, what) = (target.clone(), what.clone());
+        budget::run(until, move || {
+            super::automation::dispatch(hwnd, &target, &what, until, |snapshot| current(&System, snapshot))
+        }).unwrap_or(Err(super::backend::DoError::Timeout))
     }
 }
 
@@ -269,8 +278,12 @@ fn window_facts(hwnd: Hwnd) -> Option<WindowFacts> {
     let root = Hwnd::try_from(unsafe { GetAncestor(window, GA_ROOT) }).unwrap_or(0);
     // SAFETY: each call writes at most the room that `text_of` tells it of, in the buffer that `text_of` made.
     let class = text_of(|text, most| unsafe { GetClassNameW(window, text, most) });
-    // SAFETY: as for the class.
-    let title = text_of(|text, most| unsafe { GetWindowTextW(window, text, most) });
+    // A foreign caption comes from USER's cache. Asking our own process
+    // would synchronously enter its window procedure. Never request that title.
+    let title = if pid == std::process::id() { String::new() } else {
+        // SAFETY: the foreign caption is bounded by the supplied buffer.
+        text_of(|text, most| unsafe { GetWindowTextW(window, text, most) })
+    };
     // SAFETY: plain calls that are given a number and no memory of ours.
     let (visible, minimized, enabled, dpi) = unsafe { (IsWindowVisible(window) != 0, IsIconic(window) != 0, IsWindowEnabled(window) != 0, GetDpiForWindow(window)) };
     Some(WindowFacts {
@@ -344,6 +357,15 @@ fn process_facts(pid: u32) -> Process {
 pub(super) fn capture_window_png(
     identity: &super::identity::Identity, class: &str, frame: &super::lookup::Frame, side: u32, limit: usize,
 ) -> Option<(u32, u32, Vec<u8>)> {
+    let (identity, class, frame) = (identity.clone(), class.to_owned(), frame.clone());
+    let until = budget::deadline(3500);
+    budget::run(until, move || capture(&identity, &class, &frame, side, limit, until))?
+}
+
+#[cfg(all(windows, feature = "windows-automation"))]
+fn capture(
+    identity: &super::identity::Identity, class: &str, frame: &super::lookup::Frame, side: u32, limit: usize, until: u64,
+) -> Option<(u32, u32, Vec<u8>)> {
     use crate::screen::tree::{MOST_TREE_DEPTH, MOST_TREE_ELEMENTS};
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::UI::HiDpi::*;
@@ -381,13 +403,13 @@ pub(super) fn capture_window_png(
     let parts = frame.geometry.visible(rect)?.parts;
     if parts.iter().map(Rect::area).sum::<i64>() != rect.area() { return None }
     let verify = || {
-        if super::platform::interrupted() || super::automation::password_present(identity.hwnd)? { return None }
+        if System.now() >= until || super::platform::interrupted() || super::automation::password_present(identity.hwnd)? { return None }
         let tree = System.owned_tree(identity.hwnd, identity.pid, identity.thread, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS).ok()?;
         let (live, geometry) = super::ops::vouched(&System, identity, Some(class), true).ok()?;
         if live.window.capture_blocked || geometry != frame.geometry || live.window.title != frame.title
             || super::lookup::list(&live, &geometry, &tree, identity).1 != frame.listed { return None }
         super::presence::uncovered(&System, identity, &parts).ok()?;
-        (!super::platform::interrupted()).then_some(())
+        (System.now() < until && !super::platform::interrupted()).then_some(())
     };
 
     // SAFETY: the top-down 32-bit DIB has exactly four bytes per pixel.
@@ -435,7 +457,7 @@ pub(super) fn capture_window_png(
     }
     let mut rgb = Vec::with_capacity(width * height * 3);
     for y in 0..height {
-        if super::platform::interrupted() { return None }
+        if System.now() >= until || super::platform::interrupted() { return None }
         for x in 0..width {
             let at = ((y * h / height) * w + x * w / width) * 4;
             rgb.extend_from_slice(&[pixels[at + 2], pixels[at + 1], pixels[at]]);

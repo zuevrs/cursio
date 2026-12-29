@@ -44,11 +44,20 @@ pub(super) enum Trouble {
 }
 
 /// What a request that names a lease has to have right before anything is looked at.
+#[derive(Clone)]
 struct Known {
     identity: Identity,
     class: String,
     frame: Frame,
     mode: Option<Mode>,
+}
+
+fn window_timeout() -> Refusal {
+    Refusal::new("window_timeout", "Wait for the window to respond and check what changed before resuming")
+}
+
+fn password() -> Refusal {
+    Refusal::new("password", "Finish the protected entry yourself and resume in a different field")
 }
 
 fn view_only() -> Refusal {
@@ -103,6 +112,8 @@ impl<B: Backend> Adapter<B> {
     /// The tree of the window, read anew.
     fn read(&mut self, identity: &Identity) -> Result<Snapshot, Trouble> {
         self.backend.owned_tree(identity.hwnd, identity.pid, identity.thread, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS).map_err(|error| match error {
+            TreeError::Timeout => Trouble::Hold(window_timeout()),
+            TreeError::Password => Trouble::Hold(password()),
             TreeError::Gone => Trouble::End(Refusal::new("window_gone", "that window is gone")),
             TreeError::Denied => Trouble::End(Refusal::new("inaccessible", "Windows does not let Cursio look inside that window")),
             TreeError::Failed(why) => Trouble::Plain(Refusal::new("tree_failed", format!("the window could not be read: {}", said(&why)))),
@@ -441,27 +452,30 @@ impl<B: Backend> Adapter<B> {
         // The provider may block again while resolving the pattern.
         let halts = self.halts;
         let until = self.until;
-        let mut expired = false;
-        let done = self.backend.checked(known.identity.hwnd, &found, &work.action.to_do(), until, |backend, snapshot| {
+        let (expected, target) = (known.clone(), found.clone());
+        let approved = move |backend: &B, snapshot: &Snapshot| {
+            let (known, found) = (expected, target);
             let Ok((live, geometry)) = vouched(backend, &known.identity, Some(&known.class), true) else { return false };
             let current = live.window.title == known.frame.title && geometry == known.frame.geometry
                 && lookup::current(&known.frame, snapshot, &known.identity, &found)
                 && geometry.visible(found.rect).is_some_and(|seen| presence::uncovered(backend, &known.identity, &seen.parts).is_ok());
             let now = backend.now();
             let start = super::backend::approval_start(shown.shown_at, now, until);
-            expired = !super::backend::within_approval(start, now, PENDING_FOR_MS, until, false);
-            current && !expired && !halts.waiting()
-        });
+            current && super::backend::within_approval(start, now, PENDING_FOR_MS, until, halts.waiting())
+        };
+        let done = self.backend.checked(known.identity.hwnd, &found, &work.action.to_do(), until, approved);
         if done == Err(DoError::Changed) {
             self.unhalted()?;
-            if expired {
+            let now = self.backend.now();
+            let start = super::backend::approval_start(shown.shown_at, now, until);
+            if !super::backend::within_approval(start, now, PENDING_FOR_MS, until, false) {
                 return Err(Refusal::new("expired", "the approval expired before the call"));
             }
             self.confirm(&known, lease, None)?;
         }
         // A failed COM call may already have changed the window. Spend the observation
         // and bind the mode even when the provider could not confirm the outcome.
-        if done.is_ok() || matches!(done, Err(DoError::Failed(_))) {
+        if done.is_ok() || matches!(done, Err(DoError::Failed(_) | DoError::Timeout)) {
             if let Some(binding) = self.bindings.get_mut(lease) {
                 binding.mode = Some(mode);
                 binding.frame = None;
@@ -470,6 +484,8 @@ impl<B: Backend> Adapter<B> {
                 self.remember(&work.who.thread, &known.identity);
             }
             self.unhalted()?;
+        }
+        if done.is_ok() || matches!(done, Err(DoError::Failed(_))) {
             // A provider can return into a different foreground or a reused
             // HWND. Compare with the original lease before reporting success.
             let live = self.vouch(&known.identity, Some(&known.class), true);
@@ -481,6 +497,8 @@ impl<B: Backend> Adapter<B> {
         }
         match done {
             Ok(()) => {}
+            Err(DoError::Timeout) => return Err(self.settle(lease, Trouble::Hold(window_timeout()))),
+            Err(DoError::Password) => return Err(self.settle(lease, Trouble::Hold(password()))),
             Err(DoError::Gone) => return Err(self.settle(lease, Trouble::End(Refusal::new("window_gone", "that window went away before the call")))),
             Err(DoError::Changed) => return Err(Refusal::new("element_changed", "that element is no longer what it was")),
             Err(DoError::Denied) => return Err(Refusal::new("denied", "that program did not let the call through")),

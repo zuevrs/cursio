@@ -167,7 +167,9 @@ mod native {
                     }
                 }
             }).ok()?;
-            Some(Self { thread: receive.recv().ok()?, state, pump })
+            let remaining = crate::screen::attended_visual::delivery::remaining_ms().min(1000);
+            let thread = receive.recv_timeout(std::time::Duration::from_millis(remaining)).ok()?;
+            Some(Self { thread, state, pump })
         }
 
         pub(in super::super) fn standing(&self) -> Option<Standing> {

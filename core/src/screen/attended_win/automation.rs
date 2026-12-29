@@ -3,6 +3,7 @@
 
 use super::backend::{Ancestor, Backend, Do, DoError, Element, Found, Hwnd, Patterns, Rect, Snapshot, TreeError, Vertical};
 use super::system::System;
+use super::platform::budget;
 use crate::screen::tree::{MOST_TREE_DEPTH, MOST_TREE_ELEMENTS};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
@@ -12,6 +13,65 @@ use windows::Win32::System::Ole::{
 #[allow(non_upper_case_globals)]
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetWindowThreadProcessId};
+
+/// The outer worker deadline also covers activation and release of the COM proxy.
+fn client(owner: HWND, until: u64) -> Result<IUIAutomation2, TreeError> {
+    message(owner, windows::Win32::UI::WindowsAndMessaging::WM_NULL, until)?;
+    // SAFETY: this worker owns the apartment and uses only the approved root.
+    unsafe {
+        let client: IUIAutomation2 = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
+            .map_err(|_| TreeError::Denied)?;
+        let ms = until.saturating_sub(System.now()).min(250) as u32;
+        if ms == 0 { return Err(TreeError::Timeout) }
+        client.SetConnectionTimeout(ms).map_err(|_| TreeError::Denied)?;
+        client.SetTransactionTimeout(ms).map_err(|_| TreeError::Denied)?;
+        Ok(client)
+    }
+}
+
+/// Only scalar, read-only messages are permitted. No caller buffer is lent
+/// to a target that might still be processing the message after timeout.
+fn message(hwnd: HWND, msg: u32, until: u64) -> Result<usize, TreeError> {
+    use windows::Win32::{Foundation::{LPARAM, WPARAM}, UI::WindowsAndMessaging::*};
+    let mut result = 0;
+    let ms = until.saturating_sub(System.now()).min(80) as u32;
+    if ms == 0 { return Err(TreeError::Timeout) }
+    // SAFETY: WM_NULL and EM_GETPASSWORDCHAR take no pointer arguments.
+    let ok = unsafe { SendMessageTimeoutW(hwnd, msg, WPARAM(0), LPARAM(0),
+        SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, ms, Some(&mut result)) };
+    if ok.0 == 0 || System.now() >= until { Err(TreeError::Timeout) } else { Ok(result) }
+}
+
+/// UIA can miss a native edit whose masking was changed at runtime.
+fn protected(node: &IUIAutomationElement, owner: HWND, until: u64) -> Result<bool, TreeError> {
+    use windows::Win32::UI::WindowsAndMessaging::{ES_PASSWORD, GetClassNameW, GetWindowLongW, GWL_STYLE};
+    const EM_GETPASSWORDCHAR: u32 = 0x00d2;
+    if System.now() >= until { return Err(TreeError::Timeout) }
+    // SAFETY: read only the protection flags and the class of an owned HWND.
+    unsafe {
+        if node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool() { return Ok(true) }
+        let hwnd = node.CurrentNativeWindowHandle().map_err(|_| TreeError::Denied)?;
+        if hwnd.0.is_null() {
+            if node.CurrentControlType().map_err(|_| TreeError::Denied)? != UIA_EditControlTypeId { return Ok(false) }
+            let class = node.CurrentClassName().map_err(|_| TreeError::Denied)?.to_string().to_lowercase();
+            return Ok(class.contains("password") || class.contains("masked") || class.contains("secure"));
+        }
+        let (mut owner_pid, mut pid) = (0, 0);
+        if GetAncestor(hwnd, GA_ROOT) != owner || GetWindowThreadProcessId(owner, Some(&mut owner_pid)) == 0
+            || GetWindowThreadProcessId(hwnd, Some(&mut pid)) == 0 || pid != owner_pid || pid == std::process::id() {
+            return Err(TreeError::Denied);
+        }
+        let mut name = [0; 256];
+        let len = GetClassNameW(hwnd, &mut name);
+        if len <= 0 { return Err(TreeError::Denied) }
+        let class = String::from_utf16_lossy(&name[..len as usize]).to_ascii_lowercase();
+        if class.contains("password") || class.contains("maskededit") { return Ok(true) }
+        if class != "edit" && !class.starts_with("richedit") && !class.starts_with("windowsforms10.edit.") { return Ok(false) }
+        let style = GetWindowLongW(hwnd, GWL_STYLE);
+        if style == 0 { return Err(TreeError::Denied) }
+        Ok(style & ES_PASSWORD != 0 || message(hwnd, EM_GETPASSWORDCHAR, until)? != 0)
+    }
+}
 
 fn position(pattern: &IUIAutomationScrollPattern) -> Option<Vertical> {
     // SAFETY: read the selected apartment-local pattern without changing focus.
@@ -122,29 +182,21 @@ impl Walk {
     #[allow(non_upper_case_globals)]
     fn visit(&mut self, node: &IUIAutomationElement, depth: usize, root: bool) -> Result<Option<Element>, TreeError> {
         self.left = self.left.checked_sub(1).ok_or(TreeError::Denied)?;
-        if super::platform::interrupted() || System.now() >= self.until {
-            return Err(TreeError::Denied);
-        }
+        if System.now() >= self.until { return Err(TreeError::Timeout) }
+        if super::platform::interrupted() { return Err(TreeError::Denied) }
         let Some(native) = self.owned_handle(node, root) else {
             return Ok(None);
         };
         // SAFETY: all property reads use the same live proxy. UIA reports physical edges.
         unsafe {
-            let password = node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool();
-            if password {
-                // A hidden focused field must not look like the absence of a
-                // keyboard owner during an action or its confirmation.
-                if self.until != u64::MAX || self.wanted.is_some() {
-                    if node.CurrentHasKeyboardFocus().map_or(true, |v| v.as_bool()) {
-                        return Err(TreeError::Denied);
-                    }
-                }
+            if protected(node, self.owner, self.until)? {
+                if node.CurrentHasKeyboardFocus().map_or(true, |v| v.as_bool()) { return Err(TreeError::Password) }
                 return Ok(None);
             }
             let runtime_id = runtime(node).ok_or(TreeError::Denied)?;
             let rect = node.CurrentBoundingRectangle().ok().and_then(|r| {
                 Some(Rect::new(r.left, r.top, r.right.checked_sub(r.left)?, r.bottom.checked_sub(r.top)?))
-            });
+            }).filter(|r| !r.is_empty());
             let role = match node.CurrentControlType().map_err(|_| TreeError::Denied)? {
                 UIA_ButtonControlTypeId => "Button",
                 UIA_EditControlTypeId => "Edit",
@@ -158,6 +210,35 @@ impl Walk {
                 UIA_ListControlTypeId => "List",
                 UIA_PaneControlTypeId => "Pane",
                 UIA_DocumentControlTypeId => "Document",
+                UIA_CalendarControlTypeId => "Calendar",
+                UIA_ComboBoxControlTypeId => "ComboBox",
+                UIA_ImageControlTypeId => "Image",
+                UIA_MenuControlTypeId => "Menu",
+                UIA_MenuBarControlTypeId => "MenuBar",
+                UIA_ProgressBarControlTypeId => "ProgressBar",
+                UIA_ScrollBarControlTypeId => "ScrollBar",
+                UIA_SliderControlTypeId => "Slider",
+                UIA_SpinnerControlTypeId => "Spinner",
+                UIA_StatusBarControlTypeId => "StatusBar",
+                UIA_TabControlTypeId => "Tab",
+                UIA_TabItemControlTypeId => "TabItem",
+                UIA_ToolBarControlTypeId => "ToolBar",
+                UIA_ToolTipControlTypeId => "ToolTip",
+                UIA_TreeControlTypeId => "Tree",
+                UIA_TreeItemControlTypeId => "TreeItem",
+                UIA_CustomControlTypeId => "Custom",
+                UIA_GroupControlTypeId => "Group",
+                UIA_ThumbControlTypeId => "Thumb",
+                UIA_DataGridControlTypeId => "DataGrid",
+                UIA_DataItemControlTypeId => "DataItem",
+                UIA_SplitButtonControlTypeId => "SplitButton",
+                UIA_HeaderControlTypeId => "Header",
+                UIA_HeaderItemControlTypeId => "HeaderItem",
+                UIA_TableControlTypeId => "Table",
+                UIA_TitleBarControlTypeId => "TitleBar",
+                UIA_SeparatorControlTypeId => "Separator",
+                UIA_SemanticZoomControlTypeId => "SemanticZoom",
+                UIA_AppBarControlTypeId => "AppBar",
                 _ => "Control",
             };
             // ValuePattern also exists on non-edit controls. Never turn a
@@ -187,7 +268,7 @@ impl Walk {
             }
             if enabled && !offscreen && role == "Edit" && let Ok(value) = node.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
                 patterns.read_only = value.CurrentIsReadOnly().map_or(true, |v| v.as_bool());
-                if !patterns.read_only && !node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool()
+                if !patterns.read_only && !protected(node, self.owner, self.until)?
                     && let Ok(previous) = value.CurrentValue()
                     && previous.len() <= super::wire::MOST_SET * 2
                     && let Ok(text) = String::try_from(&previous) {
@@ -195,14 +276,16 @@ impl Walk {
                     edit_before = Some(text);
                 }
             }
-            if node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool() {
-                return Err(TreeError::Denied);
+            if protected(node, self.owner, self.until)? { return Err(TreeError::Password) }
+            let mut name = String::try_from(node.CurrentName().map_err(|_| TreeError::Denied)?).map_err(|_| TreeError::Denied)?;
+            let automation_id = String::try_from(node.CurrentAutomationId().map_err(|_| TreeError::Denied)?).map_err(|_| TreeError::Denied)?;
+            if name.trim().is_empty() && !crate::screen::attended_agent::scoped::looks_secret(&automation_id)
+                && !crate::screen::attended_agent::scoped::says_secret(&automation_id) {
+                name = automation_id.clone();
             }
             let mut item = Element {
                 native, runtime_id, role: role.into(), pid: self.pid, window: self.owner.0 as u64,
-                name: String::try_from(node.CurrentName().map_err(|_| TreeError::Denied)?).map_err(|_| TreeError::Denied)?,
-                automation_id: String::try_from(node.CurrentAutomationId().map_err(|_| TreeError::Denied)?).map_err(|_| TreeError::Denied)?,
-                enabled, offscreen,
+                name, automation_id, enabled, offscreen,
                 focused: node.CurrentHasKeyboardFocus().map_err(|_| TreeError::Denied)?.as_bool(),
                 focusable: node.CurrentIsKeyboardFocusable().is_ok_and(|v| v.as_bool()),
                 rect,
@@ -212,9 +295,7 @@ impl Walk {
             };
             // UIA property calls can re-enter the provider. A control that
             // changed protection during this read invalidates the whole frame.
-            if node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool() {
-                return Err(TreeError::Denied);
-            }
+            if protected(node, self.owner, self.until)? { return Err(TreeError::Password) }
             if self.wanted.as_ref() == Some(&item.runtime_id) && self.selected.replace(node.clone()).is_some() {
                 return Err(TreeError::Denied);
             }
@@ -248,7 +329,7 @@ fn walk(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize, until: u64, want
     let owner = HWND(usize::try_from(hwnd).map_err(|_| TreeError::Gone)? as *mut _);
     // SAFETY: COM is initialized by the caller, and the sole root is the approved HWND.
     unsafe {
-        let client: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(|_| TreeError::Denied)?;
+        let client = client(owner, until)?;
         let approved = System.window(hwnd).ok_or(TreeError::Gone)?;
         if approved.pid != facts.pid || approved.thread != facts.thread || approved.root != hwnd {
             return Err(TreeError::Gone);
@@ -264,9 +345,9 @@ fn walk(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize, until: u64, want
     }
 }
 
-pub(super) fn read(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize) -> Result<Snapshot, TreeError> {
+pub(super) fn read(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize, until: u64) -> Result<Snapshot, TreeError> {
     let _apartment = apartment()?;
-    walk(hwnd, owner_pid, depth, count, u64::MAX, None).map(|(tree, _)| tree)
+    walk(hwnd, owner_pid, depth, count, until, None).map(|(tree, _)| tree)
 }
 
 pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, current: impl FnOnce(&Snapshot) -> bool) -> Result<(), DoError> {
@@ -274,12 +355,17 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
         return Err(DoError::Denied);
     }
     let _apartment = apartment().map_err(|_| DoError::Denied)?;
-    let (snapshot, mut walk) = walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, until, Some(&target.runtime_id)).map_err(|_| DoError::Changed)?;
+    let (snapshot, mut walk) = walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, until, Some(&target.runtime_id))
+        .map_err(|error| match error {
+            TreeError::Timeout => DoError::Timeout,
+            TreeError::Password => DoError::Password,
+            _ => DoError::Changed,
+        })?;
     if !super::outcome::clear_focus(&snapshot) {
         return Err(DoError::Changed);
     }
     let node = walk.selected.take().ok_or(DoError::Changed)?;
-    let proxy = Proxy(&node, hwnd);
+    let proxy = Proxy(&node, hwnd, until);
     super::outcome::verified(|| {
         super::receiver::send(&proxy, what, |write, scroll| {
             walk.wanted = None;
@@ -305,7 +391,7 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
                 if let Some((value, _)) = write {
                     if item.role != "Edit" || !item.patterns.value || item.patterns.read_only
                         || value.CurrentIsReadOnly().map_or(true, |v| v.as_bool())
-                        || node.CurrentIsPassword().map_or(true, |v| v.as_bool()) {
+                        || protected(&node, walk.owner, until) != Ok(false) {
                         return false;
                     }
                     let Ok(before) = value.CurrentValue() else { return false };
@@ -317,8 +403,8 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
                 walk.owned_handle(&node, target.ancestors.is_empty()) == Some(target.native)
                     && runtime(&node).as_ref() == Some(&target.runtime_id)
                     && node.CurrentHasKeyboardFocus().is_ok_and(|value| value.as_bool() == target.focused)
-                    && node.CurrentIsPassword().is_ok_and(|v| !v.as_bool())
-                    && current(&snapshot) && !super::platform::interrupted()
+                    && current(&snapshot) && protected(&node, walk.owner, until) == Ok(false)
+                    && !super::platform::interrupted() && System.foreground() == Some(hwnd) && System.now() < until
             }
         })
     }, || {
@@ -335,7 +421,7 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
 }
 
 /// A borrowed proxy cannot outlive the apartment of the tree that selected it.
-struct Proxy<'a>(&'a IUIAutomationElement, Hwnd);
+struct Proxy<'a>(&'a IUIAutomationElement, Hwnd, u64);
 
 fn unconfirmed(_: windows::core::Error) -> DoError {
     DoError::Failed("Windows could not confirm the action".into())
@@ -392,7 +478,7 @@ impl super::receiver::Receiver for Proxy<'_> {
                     if !check() { return Err(DoError::Changed) }
                     option.Select().map_err(unconfirmed)
                 }
-                Do::Key(key) => keyboard(self.1, key, check),
+                Do::Key(key) => keyboard(self.1, key, self.2, check),
                 _ => Err(DoError::Denied),
             }
         }
@@ -410,7 +496,7 @@ impl super::receiver::Receiver for Proxy<'_> {
 }
 
 /// Map Command to Control on Windows. The Windows logo key is never injected.
-fn keyboard(hwnd: Hwnd, key: &str, check: impl FnOnce() -> bool) -> Result<(), DoError> {
+fn keyboard(hwnd: Hwnd, key: &str, until: u64, check: impl FnOnce() -> bool) -> Result<(), DoError> {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     if !crate::screen::attended_guard::canonical_key(key) { return Err(DoError::Denied) }
     let control = key.contains('+');
@@ -432,14 +518,22 @@ fn keyboard(hwnd: Hwnd, key: &str, check: impl FnOnce() -> bool) -> Result<(), D
     batch.push(event(code, flags | KEYEVENTF_KEYUP));
     if control { batch.push(event(VK_CONTROL, KEYEVENTF_KEYUP)); }
     if !check() || super::platform::interrupted() || !System.input_desktop_is_default() { return Err(DoError::Changed) }
+    fn release(up: &INPUT) -> Result<(), crate::screen::attended_visual::plan::SurfaceError> {
+        // SAFETY: only one of our accepted key downs can register this release.
+        if unsafe { SendInput(std::slice::from_ref(up), size_of::<INPUT>() as i32) } == 1 { Ok(()) }
+        else { Err(crate::screen::attended_visual::plan::SurfaceError::DriverUnavailable) }
+    }
+    let mut held = crate::screen::attended_visual::delivery::Held::new(release);
     // SAFETY: the batch contains one balanced chord and no mouse input.
     unsafe {
         if [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].iter().any(|vk| GetAsyncKeyState(vk.0.into()) < 0)
             || System.foreground() != Some(hwnd) { return Err(DoError::Changed) }
         let size = std::mem::size_of::<INPUT>() as i32;
+        if System.now() >= until { return Err(DoError::Timeout) }
         let sent = SendInput(&batch, size) as usize;
         if sent != batch.len() {
-            if sent > 0 { SendInput(&batch[sent.max(batch.len() / 2)..], size); }
+            // Held pops releases in reverse order.
+            held.ups.extend(super::backend::missing_ups(&batch, sent).iter().rev().copied());
             return Err(DoError::Failed("incomplete key delivery".into()))
         }
     }
@@ -449,18 +543,23 @@ fn keyboard(hwnd: Hwnd, key: &str, check: impl FnOnce() -> bool) -> Result<(), D
 /// A screenshot can include controls omitted from the outline. Ask the raw
 /// subtree only for its protection flags and refuse incomplete observations.
 pub(super) fn password_present(hwnd: Hwnd) -> Option<bool> {
+    let until = budget::deadline(1000);
+    budget::run(until, move || inspect_passwords(hwnd, until))?
+}
+
+fn inspect_passwords(hwnd: Hwnd, until: u64) -> Option<bool> {
     let _apartment = apartment().ok()?;
     let owner = HWND(usize::try_from(hwnd).ok()? as *mut _);
     // SAFETY: all proxies are local to this apartment and dropped before it.
     unsafe {
-        let client: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let client = client(owner, until).ok()?;
         let root = client.ElementFromHandle(owner).ok()?;
         let controls = root.FindAll(TreeScope_Subtree, &client.CreateTrueCondition().ok()?).ok()?;
         let count = controls.Length().ok()?;
         if count <= 0 || count as usize > MOST_TREE_ELEMENTS { return None }
         for index in 0..count {
             if super::platform::interrupted() { return None }
-            if controls.GetElement(index).ok()?.CurrentIsPassword().ok()?.as_bool() { return Some(true) }
+            if protected(&controls.GetElement(index).ok()?, owner, until).ok()? { return Some(true) }
         }
         Some(false)
     }

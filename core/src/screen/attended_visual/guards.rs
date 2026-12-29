@@ -1,5 +1,27 @@
 //! Count deliveries, never proposals, denied reviews or repeated reads of a frame.
 use super::plan::{NormPoint, VisualAction};
+use super::review::now_ms;
+use std::cell::Cell;
+
+thread_local! {
+    static END: Cell<u64> = const { Cell::new(u64::MAX) };
+}
+
+/// Driver callbacks can re-enter host code. A nested request cannot extend
+/// its parent's time, even while obtaining the successor image.
+pub(super) struct Deadline(u64);
+
+impl Deadline {
+    pub fn enter(end: u64) -> Self {
+        Self(END.replace(end.min(END.get())))
+    }
+
+    pub fn remaining() -> u64 { END.get().saturating_sub(now_ms()) }
+}
+
+impl Drop for Deadline {
+    fn drop(&mut self) { END.set(self.0); }
+}
 use std::hash::{BuildHasher, RandomState};
 
 #[derive(Default)]
@@ -19,7 +41,7 @@ impl ProgressGuard {
         if self.previous.as_deref() != Some(digest) {
             self.unchanged = 0;
         } else if self.awaiting {
-            self.unchanged += 1;
+            self.unchanged = self.unchanged.saturating_add(1);
         }
         self.awaiting = false;
         self.unchanged >= 3
@@ -71,6 +93,17 @@ impl RepeatGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_driver_callbacks_cannot_extend_a_deadline() {
+        let _attempt = Deadline::enter(now_ms() + 5000);
+        {
+            let _expired = Deadline::enter(0);
+            let _nested = Deadline::enter(u64::MAX);
+            assert_eq!(Deadline::remaining(), 0);
+        }
+        assert!((1..=5000).contains(&Deadline::remaining()));
+    }
 
     #[test]
     fn only_a_fresh_observation_after_delivery_counts() {

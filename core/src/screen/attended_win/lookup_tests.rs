@@ -18,6 +18,22 @@ fn by(selector: Value, action: Value) -> impl Fn(&str, &str, &str) -> Value {
 }
 
 #[test]
+fn a_timeout_or_new_password_field_pauses_and_spends_the_review() {
+    for (error, expected) in [(DoError::Timeout, "window_timeout"), (DoError::Password, "password")] {
+        let mut rig = Rig::new();
+        let (generation, frame) = rig.open();
+        assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+        rig.fake().failing = Some(error);
+        let answer = rig.act(&generation, &frame, 2, "invoke");
+        assert_eq!(code(&answer), expected);
+        assert_eq!(answer["evidence"]["lease"], "paused");
+        assert_eq!(code(&rig.act(&generation, &frame, 2, "invoke")), "paused");
+        assert!(rig.fake().done.is_empty());
+        assert!(rig.fake().lit.is_none());
+    }
+}
+
+#[test]
 fn the_tree_lists_what_the_window_owns_and_leaves_out_what_it_hosts() {
     let mut rig = Rig::new();
     // An element of the same program that belongs to another window is not this window's either.
