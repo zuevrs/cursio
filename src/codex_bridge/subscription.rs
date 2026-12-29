@@ -60,8 +60,10 @@ struct Capture {
 }
 
 impl Capture {
-    fn apply<E>(&self, manual: bool, current: &mut bool, host: impl FnOnce(bool) -> std::result::Result<(), E>) -> std::result::Result<(), E> {
-        let gate = manual;
+    fn apply<E>(&self, manual: bool, reader: bool, current: &mut bool, host: impl FnOnce(bool) -> std::result::Result<(), E>) -> std::result::Result<(), E> {
+        // Only a person's mute cancels active work in the shell. The temporary
+        // echo gate belongs to the audio host, not to the person's switch.
+        let gate = manual || reader;
         if *current != gate {
             host(gate)?;
             *current = gate;
@@ -1051,7 +1053,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         }
         // Wait for the host to acknowledge the gate before starting local speech.
         let grant = playback.grant(dispatch.reading);
-        input.apply(playback.gate_input(manual, dispatch.reading, dispatch.holding_window()), &mut muted, |gate| {
+        input.apply(manual, playback.gate_input(false, dispatch.reading, dispatch.holding_window()), &mut muted, |gate| {
             host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":gate,"speakerSuppressed":suppressed}}),"audioControlsApplied", stop)?;
             Ok::<(), &'static str>(())
         })?;

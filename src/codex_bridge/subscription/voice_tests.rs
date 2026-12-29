@@ -77,7 +77,11 @@ fn connected_calls_accept_tool_activity_without_muting_the_microphone() {
     }
     let input = Capture::default();
     let mut muted = false;
-    input.apply(false, &mut muted, |_| Err(())).unwrap();
-    input.apply(true, &mut muted, |gate| { assert!(gate); Ok::<_, ()>(()) }).unwrap();
+    input.apply(false, false, &mut muted, |_| Err(())).unwrap();
+    input.apply(false, true, &mut muted, |gate| { assert!(gate); Ok::<_, ()>(()) }).unwrap();
+    assert!(muted && !input.applied.load(std::sync::atomic::Ordering::Acquire));
+    input.apply(false, false, &mut muted, |gate| { assert!(!gate); Ok::<_, ()>(()) }).unwrap();
+    assert!(!muted);
+    input.apply(true, false, &mut muted, |gate| { assert!(gate); Ok::<_, ()>(()) }).unwrap();
     assert!(muted);
 }
