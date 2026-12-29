@@ -42,7 +42,7 @@ pub fn command(rest: &[String]) -> i32 {
         }
     };
     match verb {
-        "follow" | "stop" | "workspace" | "remember" | "offer_create" => extra::command(verb, &words, target.as_ref()),
+        "follow" | "stop" | "workspace" | "remember" | "offer_create" | "roster" | "ask_peer" => extra::command(verb, &words, target.as_ref()),
         "hand" => hand(&words, target.as_ref()),
         "status" => status(&words, target.as_ref()),
         "active" | "queued" | "memory" => inspect(verb, &words, target.as_ref()),
@@ -51,7 +51,7 @@ pub fn command(rest: &[String]) -> i32 {
             0
         }
         other => {
-            eprintln!("cursio assistant: {other}? (hand, status, active, queued, memory, follow, stop, workspace, remember or offer_create)");
+            eprintln!("cursio assistant: {other}? (hand, status, active, queued, memory, follow, stop, workspace, remember, offer_create, roster or ask_peer)");
             2
         }
     }

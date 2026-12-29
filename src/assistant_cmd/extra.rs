@@ -3,7 +3,7 @@ use super::{Target, tool_press};
 use crate::assistant_hand::Scope;
 use crate::assistant_memory::{scope::Anchor, store::Memory};
 use crate::assistant_tasks::{dispatch::{Dispatcher, Here}, id::OperationId, record::Caller, steer::{Actor, FollowUp, Followed, Stopped}};
-use crate::assistants::{id::ProjectId, snapshot::Snapshot};
+use crate::assistants::{id::{AssistantId, ProjectId}, record::Assistant, snapshot::Snapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -17,7 +17,7 @@ pub(crate) struct Offer {
     pub instructions: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Action {
     Follow { task: OperationId, press: String, message: String },
@@ -25,6 +25,8 @@ pub(crate) enum Action {
     Workspace {},
     Remember { text: String },
     OfferCreate(Offer),
+    Roster {},
+    AskPeer { peer: Option<String>, path: Option<String>, brief: String, press: String },
 }
 
 impl Action {
@@ -35,6 +37,8 @@ impl Action {
             Self::Workspace {} => "workspace",
             Self::Remember { .. } => "remember",
             Self::OfferCreate(_) => "offer_create",
+            Self::Roster {} => "roster",
+            Self::AskPeer { .. } => "ask_peer",
         }
     }
 
@@ -59,7 +63,16 @@ impl Action {
                 crate::assistants::names::clean(&offer.name).map_err(|e| e.to_string())?;
                 body(&offer.instructions)
             }
-            Self::Stop { .. } | Self::Workspace {} => Ok(()),
+            Self::AskPeer { peer, path, brief, press } => {
+                match (peer, path) {
+                    (Some(name), None) if !name.trim().is_empty() && name.len() <= 256 => {}
+                    (None, Some(file)) if !file.trim().is_empty() && file.len() <= 4096 => {}
+                    _ => return Err("supply one peer or Project path".into()),
+                }
+                crate::assistant_tasks::line(press, "press", false).map_err(|e| e.to_string())?;
+                body(brief)
+            }
+            Self::Roster {} | Self::Stop { .. } | Self::Workspace {} => Ok(()),
         }
     }
 }
@@ -73,6 +86,62 @@ pub(crate) struct Envelope {
 }
 
 const DENIED: &str = "assistant unavailable in this Thread";
+
+pub(crate) struct PeerRequest {
+    pub sender: String,
+    pub target: Target,
+    pub thread: String,
+    pub agent: String,
+    pub root: PathBuf,
+    pub key: String,
+    pub brief: String,
+}
+
+fn peers<'a>(people: &'a Snapshot, live: &Scope, root: &Path) -> Vec<&'a Assistant> {
+    people.active().filter(|one| one.id != live.assistant && one.host.is_empty()
+        && one.allowed.iter().any(|a| a.project == live.project)
+        && one.check_use("", root).is_ok_and(|at| at.project == live.project)
+        && crate::assistant_availability::check(one.id.as_str()).is_ok()).collect()
+}
+
+/// Discovery must neither create skill homes nor open their documents.
+fn skill_count(store: &crate::assistants::store::Store, one: &Assistant) -> Option<usize> {
+    let dir = store.home_of(&one.id, &one.name).join("skills");
+    if !dir.try_exists().ok()? { return Some(0) }
+    let base = dir.ancestors().nth(4)?;
+    let root = crate::os_fs::canonical(base).ok()?.join(dir.strip_prefix(base).ok()?);
+    if crate::os_fs::canonical(&dir).ok()? != root { return None }
+    let mut count = 0;
+    for entry in std::fs::read_dir(root).ok()? {
+        let entry = entry.ok()?;
+        if !entry.file_type().ok()?.is_dir() { continue }
+        let file = entry.path().join("SKILL.md");
+        if file.symlink_metadata().is_ok_and(|meta| meta.is_file()) && crate::os_fs::canonical(&file).ok()? == file {
+            count += 1;
+        }
+    }
+    Some(count)
+}
+
+/// Store the ancestry in the dispatcher's durable retry key. The model supplies
+/// only the retry nonce. Three 96-bit fingerprints leave room for preview revisions.
+fn peer_key(parent: Option<&str>, from: &AssistantId, to: &AssistantId, nonce: &str) -> Result<String, String> {
+    let fingerprint = |id: &AssistantId| crate::sha256::hex(id.as_str().as_bytes())[..24].to_owned();
+    let mut ancestors = match parent {
+        None => Vec::new(),
+        Some(key) => {
+            let (chain, _) = key.strip_prefix("peer:").and_then(|s| s.split_once(':')).ok_or(DENIED)?;
+            let ids = chain.split('.').map(str::to_owned).collect::<Vec<_>>();
+            if ids.iter().any(|s| s.len() != 24 || !s.bytes().all(|b| b.is_ascii_hexdigit())) { return Err(DENIED.into()) }
+            ids
+        }
+    };
+    if ancestors.len() >= 3 { return Err("peer delegation limit reached".into()) }
+    ancestors.push(fingerprint(from));
+    if ancestors.contains(&fingerprint(to)) { return Err("peer delegation cycle".into()) }
+    let digest = crate::sha256::hex(format!("{to}:{nonce}").as_bytes());
+    Ok(format!("peer:{}:{}", ancestors.join("."), &digest[..32]))
+}
 
 impl Envelope {
     fn check(&self, live: &Scope, people: &Snapshot) -> Result<PathBuf, String> {
@@ -96,15 +165,42 @@ impl Envelope {
         Ok(cleared.root)
     }
 
-    /// Resolve scope and caller from this envelope's pane immediately before dispatch.
-    pub(crate) fn handle(&self, live: &Scope, caller: &Caller, dispatcher: &Dispatcher<'_>, here: &Here<'_>,
-        memory: &Memory, present: impl FnOnce(&Target, &ProjectId, &Offer) -> Result<Value, String>) -> Result<Value, String> {
-        let people = dispatcher.people.inspect();
-        self.check(live, &people)?;
+    pub(crate) fn authorize(&self, live: &Scope, caller: &Caller, people: &Snapshot) -> Result<PathBuf, String> {
+        let root = self.check(live, people)?;
         if !self.target.matches(live.assistant.as_str(), caller) || !caller.host.is_empty()
             || !people.sole_holder_of(&caller.thread).is_some_and(|(a, b)| a.id == live.assistant && b.id == self.target.binding && b.who.agent == caller.agent) {
             return Err(DENIED.into());
         }
+        Ok(root)
+    }
+
+    pub(crate) fn ask_peer(&self, live: &Scope, caller: &Caller, dispatcher: &Dispatcher<'_>) -> Result<PeerRequest, String> {
+        let Action::AskPeer { peer, path, brief, press } = &self.action else { return Err(DENIED.into()) };
+        let people = dispatcher.people.inspect();
+        let root = self.authorize(live, caller, &people)?;
+        let eligible = peers(&people, live, &root);
+        let one = crate::assistants::routing::peer(&eligible, peer.as_deref(), path.as_deref()).ok_or(DENIED)?;
+        let binding = people.binding_of(&one.id, crate::assistants::agent::Part::Talks, &live.project).ok_or(DENIED)?;
+        let thread = binding.conversation.clone().ok_or(DENIED)?;
+        let tasks = dispatcher.tasks.read();
+        if tasks.found().forbids_writing().is_some() || !tasks.unread().is_empty() { return Err(DENIED.into()) }
+        let mut incoming = tasks.all().iter().filter(|op| op.owner == live.assistant && op.project == live.project
+            && !op.is_settled() && op.replaced_by.is_none() && op.press.starts_with("peer:"));
+        let parent = incoming.next().map(|op| op.press.as_str());
+        if incoming.next().is_some() { return Err("ambiguous peer chain".into()) }
+        let key = peer_key(parent, &live.assistant, &one.id, &tool_press(&self.target, press)?)?;
+        Ok(PeerRequest {
+            sender: crate::report::redact(&people.get(&live.assistant).ok_or(DENIED)?.name),
+            target: Target { assistant: one.id.clone(), binding: binding.id.clone() },
+            thread, agent: binding.who.agent.clone(), root, key, brief: brief.clone(),
+        })
+    }
+
+    /// Resolve scope and caller from this envelope's pane immediately before dispatch.
+    pub(crate) fn handle(&self, live: &Scope, caller: &Caller, dispatcher: &Dispatcher<'_>, here: &Here<'_>,
+        memory: &Memory, present: impl FnOnce(&Target, &ProjectId, &Offer) -> Result<Value, String>) -> Result<Value, String> {
+        let people = dispatcher.people.inspect();
+        let root = self.authorize(live, caller, &people)?;
         let by = Actor::Parent(caller);
         match &self.action {
             Action::Follow { task, .. } | Action::Stop { task } => {
@@ -130,6 +226,17 @@ impl Envelope {
                 let id = memory.change(|book, now| book.put_forward(&at, text, None, now)).map_err(|e| e.to_string())?;
                 Ok(json!({"proposal":id,"state":"awaiting_user"}))
             }
+            Action::Roster {} => {
+                let tasks = dispatcher.tasks.read();
+                let rows = peers(&people, live, &root).into_iter().map(|one| {
+                    let active = tasks.all().iter().any(|op| op.owner == one.id && op.project == live.project && op.is_active());
+                    json!({"id":one.id, "name":crate::report::redact(&one.name),
+                        "role":crate::graphemes::head(&crate::report::redact(&one.role), 120),
+                        "state":if active { "active" } else { "idle" }, "skills_count":skill_count(dispatcher.people, one)})
+                }).collect::<Vec<_>>();
+                Ok(json!({"assistants":rows}))
+            }
+            Action::AskPeer { .. } => Err(DENIED.into()),
             Action::OfferCreate(offer) => present(&self.target, &live.project, offer),
             // Git runs in the CLI so the window never blocks on a large index.
             Action::Workspace {} => Err(DENIED.into()),
@@ -205,4 +312,43 @@ fn workspace(root: &Path) -> Result<Value, String> {
     Ok(json!({"branch":branch.trim_start_matches("## "), "status":crate::graphemes::head(files, 4096),
         "truncated":files.len() > crate::graphemes::head(files, 4096).len(),
         "staged":diff(true)?.trim(), "unstaged":diff(false)?.trim()}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistants::{fixtures, routing};
+
+    #[test]
+    fn roster_and_selection_share_the_same_project_boundary() {
+        let root = crate::os_fs::canonical(crate::testkit::scratch::fresh_project("peer-roster")).unwrap();
+        let folder = root.to_str().unwrap();
+        let mut people = fixtures::empty();
+        let caller = people.create(fixtures::of_project("Caller", folder), 1).unwrap();
+        let peer = people.create(fixtures::of_project("Reader", folder), 2).unwrap();
+        let other = people.create(fixtures::of_project("Other", root.parent().unwrap().to_str().unwrap()), 3).unwrap();
+        let old = people.create(fixtures::of_project("Retired", folder), 4).unwrap();
+        people.archive(&old, people.get(&old).unwrap().revision, 5).unwrap();
+        let live = Scope { assistant: caller, project: ProjectId::of("", &root), binding: None, offered: vec![] };
+        let rows = peers(&people, &live, &root);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(routing::peer(&rows, Some("reader"), None).unwrap().id, peer);
+        assert_eq!(routing::peer(&rows, None, Some("src/main.rs")).unwrap().id, peer);
+        assert!(routing::peer(&rows, Some(other.as_str()), None).is_none());
+        assert!(routing::peer(&rows, None, Some("../other")).is_none());
+    }
+
+    #[test]
+    fn peer_chain_survives_preview_changes_and_rejects_cycles_and_fourth_hop() {
+        let [a,b,c,d,e] = [1,2,3,4,5].map(|n| AssistantId::parse(&format!("asst-{n:032x}")).unwrap());
+        assert!(peer_key(None, &a, &a, "one").is_err());
+        let ab = peer_key(None, &a, &b, "one").unwrap();
+        let bc = peer_key(Some(&format!("{ab}~2")), &b, &c, "two").unwrap();
+        assert!(peer_key(Some(&bc), &c, &a, "three").is_err());
+        assert!(peer_key(Some(&bc), &c, &b, "three").is_err());
+        let cd = peer_key(Some(&bc), &c, &d, "three").unwrap();
+        assert!(crate::assistant_tasks::line(&format!("{cd}~1"), "press", false).is_ok());
+        assert!(peer_key(Some(&cd), &d, &e, "four").is_err());
+        assert!(serde_json::from_value::<Action>(json!({"ask_peer":{"brief":"read","press":"x","peer":"a","chain":[]}})).is_err());
+    }
 }

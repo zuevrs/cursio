@@ -57,6 +57,29 @@ pub(crate) fn route_for_path<'a>(raw: &str, candidates: &[Candidate<'a>]) -> Opt
     }).max().map(|(_, Reverse(owner))| owner)
 }
 
+/// Never resolve an ambiguous name or fall back from an invalid explicit target.
+pub(crate) fn peer<'a>(eligible: &[&'a super::record::Assistant], name: Option<&str>, path: Option<&str>)
+    -> Option<&'a super::record::Assistant>
+{
+    if let (Some(raw), None) = (name, path) {
+        if let Some(id) = AssistantId::parse(raw) {
+            return eligible.iter().copied().find(|one| one.id == id)
+        }
+        let key = super::names::typed_key(raw);
+        let mut found = eligible.iter().copied().filter(|one| super::names::key(&one.name) == key);
+        let one = found.next()?;
+        return found.next().is_none().then_some(one)
+    }
+    if name.is_some() { return None }
+    let patterns: Vec<_> = eligible.iter().map(|one| one.other.get("paths")
+        .map(|v| serde_json::from_value::<Vec<String>>(v.clone()).unwrap_or_else(|_| vec![String::new()]))).collect();
+    let candidates: Vec<_> = eligible.iter().zip(&patterns).map(|(one, paths)| Candidate {
+        owner: &one.id, paths: paths.as_deref(),
+    }).collect();
+    let id = route_for_path(path?, &candidates)?;
+    eligible.iter().copied().find(|one| &one.id == id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

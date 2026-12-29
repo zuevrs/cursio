@@ -5,9 +5,9 @@ use crate::assistant_hand::{Passage, Request, Scope, Target};
 
 mod extra_tools;
 
-pub(crate) const NAMES: [&str; 7] = [
+pub(crate) const NAMES: [&str; 9] = [
     "assistant_hand", "assistant_status", extra_tools::NAMES[0], extra_tools::NAMES[1],
-    extra_tools::NAMES[2], extra_tools::NAMES[3], extra_tools::NAMES[4],
+    extra_tools::NAMES[2], extra_tools::NAMES[3], extra_tools::NAMES[4], extra_tools::NAMES[5], extra_tools::NAMES[6],
 ];
 
 mod catalog;

@@ -12,6 +12,7 @@ pub enum PatrolPolicy {
     Branches,
     RecentCommits,
     TrackedFiles,
+    PrReactions(u32),
 }
 
 impl PatrolPolicy {
@@ -22,7 +23,11 @@ impl PatrolPolicy {
             "git branch" | "git branch --list" => Some(Self::Branches),
             "git log --oneline" => Some(Self::RecentCommits),
             "git ls-files" => Some(Self::TrackedFiles),
-            _ => None,
+            _ => {
+                let digits = line.strip_prefix("pr-reactions ")?;
+                let number = digits.parse::<u32>().ok()?;
+                (number > 0 && number <= i32::MAX as u32 && number.to_string() == digits).then_some(Self::PrReactions(number))
+            }
         }
     }
 
@@ -34,6 +39,7 @@ impl PatrolPolicy {
             Self::Branches => &["branch", "--list", "--format=%(refname:short)"],
             Self::RecentCommits => &["log", "-30", "--no-show-signature", "--format=%H %s"],
             Self::TrackedFiles => &["ls-files"],
+            Self::PrReactions(_) => return None,
         };
         cmd.args(args);
         let text = String::from_utf8(gate_probes::run(cmd)?).ok()?;
@@ -43,8 +49,84 @@ impl PatrolPolicy {
     /// The enclosing trigger provides the next scheduled time. A retry may
     /// postpone it. Replaying a handled moment never runs the command twice.
     pub fn poll(self, file: &Path, project: &Path, roots: &[PathBuf], due: i64, now: i64) -> io::Result<Vec<String>> {
+        if let Self::PrReactions(number) = self {
+            let probe = Github { project, roots };
+            return Ok(match reactions(file, due, now, number, &probe)? {
+                gate::GateDecision::WakeDelta { new, .. } => new.lines().map(str::to_owned).collect(),
+                _ => Vec::new(),
+            })
+        }
         SeenLedger::step(file, due, now, || self.read(project, roots))
     }
+}
+
+trait PrProbe {
+    fn fetch(&self, number: u32) -> Option<serde_json::Value>;
+}
+
+struct Github<'a> {
+    project: &'a Path,
+    roots: &'a [PathBuf],
+}
+
+impl PrProbe for Github<'_> {
+    #[cfg(not(test))]
+    fn fetch(&self, number: u32) -> Option<serde_json::Value> {
+        // One bounded request. Never retrieve review bodies, check logs or author names.
+        let query = "query($owner:String!,$repo:String!,$number:Int!) {
+            repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
+                number state headRefOid mergeStateStatus mergeable
+                commits(last:1) { nodes { commit { oid statusCheckRollup { state } } } }
+                reviewThreads(last:100) { nodes { isResolved isOutdated } }
+            } }
+        }";
+        let mut cmd = gate_probes::project_command("gh", self.project, self.roots)?;
+        cmd.args(["api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}",
+            "-F", &format!("number={number}"), "-f", &format!("query={query}")]);
+        let result: serde_json::Value = serde_json::from_slice(&gate_probes::run(cmd)?).ok()?;
+        if result.get("errors").is_some() { return None }
+        result.pointer("/data/repository/pullRequest").cloned()
+    }
+
+    #[cfg(test)]
+    fn fetch(&self, _: u32) -> Option<serde_json::Value> {
+        let _ = (self.project, self.roots);
+        None
+    }
+}
+
+fn reaction_items(number: u32, pr: &serde_json::Value) -> Option<Vec<String>> {
+    if pr["number"].as_u64()? != u64::from(number) { return None }
+    match pr["state"].as_str()? {
+        "CLOSED" | "MERGED" => return Some(Vec::new()),
+        "OPEN" => {}
+        _ => return None,
+    }
+    let head = pr["headRefOid"].as_str()?;
+    if !matches!(head.len(), 40 | 64) || !head.bytes().all(|b| b.is_ascii_hexdigit()) { return None }
+    let commit = pr.pointer("/commits/nodes/0/commit")?;
+    if commit["oid"].as_str()? != head { return None }
+    let mut items = Vec::new();
+    let mut add = |kind: &str| items.push(format!("PR #{number} at {head}: {kind}"));
+    if matches!(commit["statusCheckRollup"]["state"].as_str(), Some("FAILURE" | "ERROR")) {
+        add("CI failed");
+    }
+    if pr["mergeable"] == "CONFLICTING" || matches!(pr["mergeStateStatus"].as_str(), Some("BEHIND" | "DIRTY")) {
+        add("check base and merge conflicts");
+    }
+    if pr.pointer("/reviewThreads/nodes")?.as_array()?.iter().any(|row| row["isResolved"] == false && row["isOutdated"] == false) {
+        add("unresolved review");
+    }
+    Some(items)
+}
+
+/// Each canonical line is one (PR, full head, kind) key. Commit all simultaneous
+/// reactions together before waking the scheduled Thread.
+fn reactions(file: &Path, due: i64, now: i64, number: u32, probe: &dyn PrProbe) -> io::Result<gate::GateDecision> {
+    let fresh = SeenLedger::step(file, due, now, || reaction_items(number, &probe.fetch(number)?))?;
+    Ok(if fresh.is_empty() { gate::GateDecision::Unchanged } else {
+        gate::GateDecision::WakeDelta { old: String::new(), new: fresh.join("\n") }
+    })
 }
 
 #[derive(Default, Debug, Serialize, Deserialize)]
@@ -105,15 +187,45 @@ mod tests {
 
     #[test]
     fn only_complete_reads_are_accepted() {
-        for text in ["git status", "git branch --list", "git log --oneline", "git ls-files"] {
+        for text in ["git status", "git branch --list", "git log --oneline", "git ls-files", "pr-reactions 42"] {
             assert!(PatrolPolicy::parse(text).is_some());
             for token in [";", "&&", "||", "|", ">", "<", "`", "$(", "\n", "\r", "&", "\0"] {
                 assert!(PatrolPolicy::parse(&format!("{text}{token}id")).is_none());
             }
         }
-        for text in ["git checkout a", "git clean -f", "git reset", "git branch -D a", "git log --output=x",
+        for text in ["pr-reactions 0", "pr-reactions -1", "pr-reactions 1 --help", "git checkout a", "git clean -f", "git reset", "git branch -D a", "git log --output=x",
             "git -c x=y status", "sh -c 'git status'", "rm x", "touch x", "git ls-files ../../x"] {
             assert!(PatrolPolicy::parse(text).is_none());
+        }
+    }
+
+    #[test]
+    fn pr_reactions_are_independent_durable_and_scoped_to_the_head() {
+        use gate::GateDecision::{Unchanged, WakeDelta};
+        use serde_json::json;
+        struct Fake(serde_json::Value);
+        impl PrProbe for Fake {
+            fn fetch(&self, _: u32) -> Option<serde_json::Value> { Some(self.0.clone()) }
+        }
+        let file = crate::testkit::scratch::fresh("pr-reactions").join("seen");
+        let sample = |number, head: &str, ci: &str, merge: &str, resolved, outdated| Fake(json!({
+            "number":number,"state":"OPEN","headRefOid":head,"mergeStateStatus":merge,
+            "commits":{"nodes":[{"commit":{"oid":head,"statusCheckRollup":{"state":ci}}}]},
+            "reviewThreads":{"nodes":[{"isResolved":resolved,"isOutdated":outdated}]}
+        }));
+        let a = "a".repeat(40);
+        let b = "b".repeat(40);
+        let tick = |due, number, probe: &Fake| reactions(&file, due, due, number, probe).unwrap();
+        assert_eq!(tick(1, 7, &sample(7, &a, "SUCCESS", "CLEAN", false, true)), Unchanged);
+        let failure = sample(7, &a, "FAILURE", "BEHIND", true, false);
+        assert!(matches!(tick(2, 7, &failure), WakeDelta { new, .. } if new.lines().count() == 2));
+        assert_eq!(tick(3, 7, &failure), Unchanged);
+        let review = sample(7, &a, "FAILURE", "DIRTY", false, false);
+        assert!(matches!(tick(4, 7, &review), WakeDelta { new, .. } if new.lines().count() == 1));
+        assert_eq!(tick(5, 7, &review), Unchanged);
+        for (due, number) in [(6, 7), (7, 8)] {
+            let next = sample(number, &b, "ERROR", "DIRTY", false, false);
+            assert!(matches!(tick(due, number, &next), WakeDelta { new, .. } if new.lines().count() == 3));
         }
     }
 

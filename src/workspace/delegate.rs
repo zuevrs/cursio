@@ -2668,7 +2668,33 @@ impl Workspace {
             let place = self.delegate_where(&owner);
             let cover = crate::assistant_grants::authority::Covering { grants: &stores.grants, people: &stores.people };
             let memory = Memory::here();
-            let mut answer = if matches!(envelope.action, Action::Stop { .. }) {
+            let mut answer = if matches!(envelope.action, Action::AskPeer { .. }) {
+                let door = Dispatcher::new(&stores.tasks, &stores.people, &Idle, &Idle, &run).granting(&cover);
+                let peer = envelope.ask_peer(&live, &caller, &door)?;
+                let pane = self.delegate_pane_of(&peer.thread, &peer.agent, cx).ok_or(denied)?;
+                let scope = self.hand_scope(pane, cx).ok_or(denied)?;
+                let (_, recipient) = self.delegate_caller(pane, cx)?;
+                if scope.project != live.project || !scope.offered.iter().any(|name| name == "assistant_hand") {
+                    return Err(denied.into())
+                }
+                // Validate both ends of the handoff. Only the peer's own bound
+                // Thread can host its approval card and receive the result.
+                let check = Envelope { pane, target: peer.target, action: envelope.action.clone() };
+                if check.authorize(&scope, &recipient, &stores.people.inspect())? != peer.root {
+                    return Err(denied.into())
+                }
+                let proposal = Proposal {
+                    title: tr_f!("from {from}", from = peer.sender),
+                    statement: peer.brief, passages: Vec::new(), files: Vec::new(),
+                    access: Access::Read, folder: Some(peer.root), press: Some(peer.key),
+                    spoken: self.asked_by_voice(envelope.pane, cx) || self.asked_by_voice(pane, cx),
+                };
+                let (task, state) = match self.delegate_propose(pane, proposal, window, cx)? {
+                    Proposed::Asked { op } => (op, "awaiting_user"),
+                    Proposed::Begun { op } => (op, "submitted"),
+                };
+                serde_json::json!({"peer":scope.assistant,"task":task,"state":state})
+            } else if matches!(envelope.action, Action::Stop { .. }) {
                 std::thread::scope(|scope| {
                     let (send, receive) = std::sync::mpsc::channel();
                     let args = (&stores, &run, &cover, &envelope, &live, &caller, &place, &memory);
