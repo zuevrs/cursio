@@ -189,9 +189,30 @@ fn the_polls_of_a_project_start_no_program_that_its_own_git_config_names() {
 
 // ---- what the source says ---------------------------------------------------------------------------------------------
 
-/// The text of `src/` that is not a test: every `.rs` file of it without what is behind `#[cfg(test)]` (a module that is declared in
+/// The workspace source that is not a test: every `.rs` file of it without what is behind `#[cfg(test)]` (a module that is declared in
 /// another file is a file of its own, and a test file is left out by its name).
 pub(super) fn sources() -> Vec<(String, String)> {
+    let root = crate::testkit::tree::root();
+    let mut dirs = vec![root.join("src"), root.join("core").join("src")];
+    if let Ok(crates) = std::fs::read_dir(root.join("crates")) {
+        dirs.extend(crates.flatten().map(|member| member.path().join("src")));
+    }
+    dirs.sort();
+    let mut all = Vec::new();
+    for dir in dirs {
+        if dir.is_dir() {
+            // Keep the original names for the app. Resolve test declarations inside each crate before combining files.
+            let prefix = dir.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            for (name, text) in crate_sources(&dir) {
+                let name = if prefix == "src" { name } else { format!("{prefix}/{name}") };
+                all.push((name, text));
+            }
+        }
+    }
+    all
+}
+
+fn crate_sources(base: &Path) -> Vec<(String, String)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         let mut paths: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
@@ -204,12 +225,11 @@ pub(super) fn sources() -> Vec<(String, String)> {
             }
         }
     }
-    let base = crate::testkit::tree::root().join("src");
     let mut files = Vec::new();
-    walk(&base, &mut files);
+    walk(base, &mut files);
     let mut found = Vec::new();
     for path in files {
-        let rel = path.strip_prefix(&base).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = path.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
         let name = rel.rsplit('/').next().unwrap_or(&rel);
         let is_test = rel.starts_with("testkit/")
             || rel.starts_with("outbound_tests")
@@ -237,12 +257,12 @@ pub(super) fn sources() -> Vec<(String, String)> {
 }
 
 /// Whether the file `rel` is a module that its parent declares behind `#[cfg(test)]` (`mod NAME;`), and so is all of it tests or the
-/// stand-ins of tests (`look_rules.rs`, `agent_sheet/test_home.rs`). The parent of `a/b.rs` is `a.rs` or `a/mod.rs`; of `x.rs` it is `main.rs`.
+/// stand-ins of tests (`look_rules.rs`, `agent_sheet/test_home.rs`). The parent of `a/b.rs` is `a.rs` or `a/mod.rs`; of `x.rs` it is `main.rs` or `lib.rs`.
 fn declared_for_tests_only(rel: &str, texts: &std::collections::HashMap<String, String>) -> bool {
     let (dir, file) = rel.rsplit_once('/').unwrap_or(("", rel));
     let name = file.trim_end_matches(".rs");
     let parents: Vec<String> = if dir.is_empty() {
-        vec!["main.rs".to_string()]
+        vec!["main.rs".to_string(), "lib.rs".to_string()]
     } else {
         vec![format!("{dir}.rs"), format!("{dir}/mod.rs")]
     };

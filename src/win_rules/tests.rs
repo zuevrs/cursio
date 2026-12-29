@@ -724,10 +724,24 @@ fn rust_files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// Every file of the program under `root/src`: not a test (`words_test::is_test_file`), not held whole by a gate.
+fn workspace_files(root: &Path) -> Vec<std::path::PathBuf> {
+    let mut dirs = vec![root.join("src"), root.join("core").join("src")];
+    if let Ok(crates) = std::fs::read_dir(root.join("crates")) {
+        dirs.extend(crates.flatten().map(|member| member.path().join("src")));
+    }
+    dirs.sort();
+    let mut files = Vec::new();
+    for dir in dirs {
+        if dir.is_dir() {
+            rust_files(&dir, &mut files);
+        }
+    }
+    files
+}
+
+/// Every file of the workspace program: not a test (`words_test::is_test_file`), not held whole by a gate.
 fn program_sources(root: &Path) -> Vec<Source> {
-    let mut paths = Vec::new();
-    rust_files(&root.join("src"), &mut paths);
+    let paths = workspace_files(root);
     let files: Vec<(String, String)> = paths
         .iter()
         .filter_map(|path| {
@@ -877,7 +891,9 @@ fn every_row_names_one_file_once_in_order_and_says_in_words_what_the_places_do()
     for table in TABLES {
         let mut last = "";
         for (file, count, why) in table.rows {
-            assert!(file.starts_with("src/") && file.ends_with(".rs"), "{}: `{file}` is not a file of src", table.what);
+            let source = file.starts_with("src/") || file.starts_with("core/src/")
+                || file.strip_prefix("crates/").and_then(|p| p.split_once('/')).is_some_and(|(member, rest)| !member.is_empty() && rest.starts_with("src/"));
+            assert!(source && file.ends_with(".rs"), "{}: `{file}` is not a workspace source file", table.what);
             assert!(*file > last, "{}: `{file}` is out of order or twice (the rows are sorted by file, each file once)", table.what);
             assert!(*count >= 1, "{}: the row of {file} says 0; a file with no place has no row", table.what);
             assert!(why.split_whitespace().count() >= 2, "{}: the row of {file} says why in {why:?}, which is not words", table.what);
@@ -938,10 +954,9 @@ fn ignores_in(text: &str) -> Vec<(usize, String)> {
         .collect()
 }
 
-/// Every ignored test of the files under `root/src`: the file, the line and the reason.
+/// Every ignored test of the workspace sources: the file, the line and the reason.
 fn ignores_of(root: &Path) -> Vec<(String, usize, String)> {
-    let mut paths = Vec::new();
-    rust_files(&root.join("src"), &mut paths);
+    let paths = workspace_files(root);
     let mut found = Vec::new();
     for path in paths {
         let Ok(text) = fs::read_to_string(&path) else { continue };
@@ -1119,10 +1134,14 @@ fn a_file_that_is_a_test_or_that_a_gate_holds_out_whole_is_not_read() {
     write("src/real/tests/a.rs", line);
     write("src/real/window_tests/b.rs", line);
     write("src/real/shown.rs", line);
+    write("core/src/lib.rs", "#[cfg(test)]\nmod kit;\n");
+    write("core/src/kit.rs", line);
+    write("crates/example/src/lib.rs", line);
+    write("crates/example/build.rs", line);
     let mut names: Vec<String> = program_sources(&tmp).into_iter().map(|source| source.name).collect();
     let _ = fs::remove_dir_all(&tmp);
     names.sort();
-    assert_eq!(names, ["src/main.rs", "src/other.rs", "src/real.rs", "src/real/shown.rs"]);
+    assert_eq!(names, ["core/src/lib.rs", "crates/example/src/lib.rs", "src/main.rs", "src/other.rs", "src/real.rs", "src/real/shown.rs"]);
 }
 
 #[test]
@@ -1191,8 +1210,7 @@ fn a_lower_count_passes_and_says_to_lower_the_row_and_an_empty_file_to_take_it_o
 
 #[test]
 fn every_file_of_the_program_is_read_to_its_end_in_code_with_its_braces_balanced() {
-    let mut files = Vec::new();
-    rust_files(&root().join("src"), &mut files);
+    let files = workspace_files(root());
     let mut wrong = Vec::new();
     for file in &files {
         let Ok(text) = fs::read_to_string(file) else { continue };

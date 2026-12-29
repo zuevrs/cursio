@@ -492,7 +492,10 @@ fn the_dependencies_come_from_crates_io_alone_with_checksums_and_no_wildcard() {
     let packages = lock.matches("[[package]]").count();
     let checksums = lock.lines().filter(|line| line.starts_with("checksum = ")).count();
     assert!(packages > 700, "Cargo.lock was not read: {packages} packages");
-    assert_eq!(checksums, packages - 1, "every crate but cursio itself has a checksum in the lock");
+    let local_packages = lock.split("[[package]]").skip(1)
+        .filter(|entry| !entry.lines().any(|line| line.starts_with("source = ")))
+        .count();
+    assert_eq!(checksums, packages - local_packages, "every non-local crate has a checksum in the lock");
     let sources: BTreeSet<&str> = lock.lines().filter_map(|line| line.strip_prefix("source = ")).collect();
     assert_eq!(sources, BTreeSet::from([r#""registry+https://github.com/rust-lang/crates.io-index""#]), "the lock names a source other than crates.io");
 

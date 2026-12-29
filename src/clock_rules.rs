@@ -402,11 +402,18 @@ fn declared_modules(path: &str, text: &str, sources: &BTreeMap<String, String>) 
     found
 }
 
-/// The files that only a test build has: every `#[cfg(test)] mod x;` and what it declares in turn, found from `src/main.rs`.
+/// The files that only a test build has: every `#[cfg(test)] mod x;` and what it declares in turn, found from each crate root.
 fn test_only_files(sources: &BTreeMap<String, String>) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     let mut seen = BTreeSet::new();
-    let mut stack = vec![("src/main.rs".to_string(), false)];
+    let mut stack = Vec::new();
+    for path in sources.keys() {
+        if path == "src/main.rs" || path == "core/src/lib.rs"
+            || path.strip_prefix("crates/").and_then(|p| p.split_once('/')).is_some_and(|(_, rest)| rest == "src/lib.rs")
+        {
+            stack.push((path.clone(), false));
+        }
+    }
     while let Some((path, under_test)) = stack.pop() {
         if !seen.insert((path.clone(), under_test)) {
             continue;
@@ -980,12 +987,16 @@ fn only_test_code_is_read_and_a_field_that_only_a_test_has_does_not_start_it() {
         ("src/program.rs", "#[cfg(test)]\nmod tests;\n"),
         ("src/program/tests.rs", ""),
         ("src/odd_name.rs", ""),
+        ("core/src/lib.rs", "#[cfg(test)]\nmod helper;"),
+        ("core/src/helper.rs", ""),
+        ("crates/sample/src/lib.rs", "#[cfg(test)]\nmod helper;"),
+        ("crates/sample/src/helper.rs", ""),
     ]
     .into_iter()
     .map(|(path, text)| (path.to_string(), text.to_string()))
     .collect();
     let found = test_only_files(&sources);
-    for path in ["src/kit_for_all.rs", "src/kit_for_all/inside.rs", "src/program/tests.rs", "src/odd_name.rs"] {
+    for path in ["core/src/helper.rs", "crates/sample/src/helper.rs", "src/kit_for_all.rs", "src/kit_for_all/inside.rs", "src/program/tests.rs", "src/odd_name.rs"] {
         assert!(found.contains(path), "{path} is test-only: {found:?}");
     }
     assert!(!found.contains("src/program.rs"), "a module that has its tests in a file of its own is no test file");

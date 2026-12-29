@@ -27,7 +27,7 @@ const THE_LAPTOP: &str = concat!("the lap", "top");
 
 /// Where a stranger reads: the folders of the product and its documents, and the README.
 fn strangers_read(path: &str) -> bool {
-    path == "README.md" || ["src/", "docs/", "release/", ".github/"].iter().any(|folder| path.starts_with(folder))
+    path == "README.md" || ["src/", "core/", "crates/", "testkit/", "docs/", "release/", ".github/"].iter().any(|folder| path.starts_with(folder))
 }
 
 /// The folders that hold recordings of what real agents wrote, byte for byte (a scrub of a recording takes out a person's paths and secrets and nothing else). The name that an agent gives the file of

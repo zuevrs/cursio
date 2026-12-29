@@ -2,14 +2,14 @@
 //!
 //! An item that only tests call belongs behind `#[cfg(test)]`; an item that only one build shape calls belongs behind
 //! `#[cfg(feature = "gui")]` or `#[cfg(target_os = "...")]`; an item that nothing calls is deleted. Every remaining
-//! `allow(dead_code)` in `src/` must have a `// dead-allow: <reason>` comment line directly above it in the source file
-//! explaining why it stays, and the total count across `src/` is capped at `DEAD_CODE_CAP`. The budget only goes down.
+//! `allow(dead_code)` in workspace sources must have a `// dead-allow: <reason>` comment line directly above it in the source file
+//! explaining why it stays, and the total count across workspace sources is capped at `DEAD_CODE_CAP`. The budget only goes down.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Total `allow(dead_code)` attributes allowed across `src/`. The budget only goes down.
+/// Total `allow(dead_code)` attributes allowed across workspace sources. The budget only goes down.
 const DEAD_CODE_CAP: usize = 1;
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -91,7 +91,7 @@ fn check_counts(counts: &BTreeMap<String, usize>, mut errors: Vec<String>) -> Ve
         // The file and its count, so that whoever is over the cap sees where the allows are without searching for them.
         let each: Vec<String> = counts.iter().map(|(file, count)| format!("{file}: {count}")).collect();
         errors.push(format!(
-            "found {total} `allow(dead_code)` line(s) across src/ ({}), allowed at most {DEAD_CODE_CAP} — delete dead items or gate with `#[cfg(test)]` / `#[cfg(feature = \"gui\")]`",
+            "found {total} `allow(dead_code)` line(s) across workspace sources ({}), allowed at most {DEAD_CODE_CAP} — delete dead items or gate with `#[cfg(test)]` / `#[cfg(feature = \"gui\")]`",
             each.join(", ")
         ));
     }
@@ -102,7 +102,17 @@ fn check_counts(counts: &BTreeMap<String, usize>, mut errors: Vec<String>) -> Ve
 fn no_new_dead_code_allows() {
     let root = crate::testkit::tree::root();
     let mut files = Vec::new();
-    walk(&root.join("src"), &mut files);
+    let mut dirs = vec![root.join("src"), root.join("core").join("src")];
+    if let Ok(crates) = std::fs::read_dir(root.join("crates")) {
+        dirs.extend(crates.flatten().map(|member| member.path().join("src")));
+    }
+    dirs.sort();
+    dirs.push(root.join("testkit").join("src"));
+    for dir in dirs {
+        if dir.is_dir() {
+            walk(&dir, &mut files);
+        }
+    }
 
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut errors: Vec<String> = Vec::new();

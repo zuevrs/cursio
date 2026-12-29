@@ -20,7 +20,6 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
 
 /// The most lines across the program that may name `.accent`. Written after taking the accent off state words,
 /// ticks, Working marks, progress and chips; each commit after it only lowers or keeps the cap (75 to 74 when the new welcome took the
@@ -66,19 +65,6 @@ fn names_the_accent(line: &str) -> bool {
         return false;
     }
     line.match_indices(".accent").any(|(at, _)| !line[at + ".accent".len()..].starts_with(|next: char| next.is_alphanumeric() || next == '_'))
-}
-
-fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut entries: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            sources(&path, found);
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
-            found.push(path);
-        }
-    }
 }
 
 fn accent_marker_reason(line: &str) -> Option<&str> {
@@ -150,19 +136,12 @@ fn check_file_lines(file: &str, lines: &[&str], wrong: &mut Vec<String>) -> usiz
 
 #[test]
 fn the_accent_is_for_what_you_can_press_and_its_budget_only_goes_down() {
-    let root = crate::testkit::tree::root();
-    let mut files = Vec::new();
-    sources(&root.join("src"), &mut files);
     let mut wrong = Vec::new();
     let mut total = 0usize;
-    for file in files {
-        let name = file.strip_prefix(root).unwrap_or(&file).to_string_lossy().replace('\\', "/");
-        if !counted(&name) {
-            continue;
+    for &(name, text) in crate::testkit::sources::by_path() {
+        if counted(name) {
+            total += check_file_lines(name, &program_lines(text), &mut wrong);
         }
-        let Ok(text) = fs::read_to_string(&file) else { continue };
-        let lines = program_lines(&text);
-        total += check_file_lines(&name, &lines, &mut wrong);
     }
     if total > ACCENT_CAP {
         wrong.push(format!(

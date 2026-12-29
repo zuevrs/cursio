@@ -19,20 +19,16 @@
 use super::*;
 use std::collections::BTreeSet;
 
-// What takes a row of (e) out, each as the sentence of the cut.
-const REHOME: &str = "the test needs the window: it moves to the window's own tests, with the helpers it reads";
-const CLI: &str = "the test is of the command line: it moves to the root's own tests, or names what `cli_hooks` holds";
-
 /// What the tests of the engine still say about the window or the root: the file, the kind, how many places, and what takes it out. The table only gets shorter.
 const ALLOWED_TESTS: &[(&str, Kind, usize, &str)] = &[
-    ("src/browser/native/windows/chords.rs",   Kind::Window,    3, REHOME),
-    ("src/cli_hooks.rs",                       Kind::Root,      2, CLI),
-    ("src/cmdblocks/long_tests.rs",            Kind::Window,    1, REHOME),
-    ("src/host.rs",                            Kind::Window,    1, REHOME),
-    ("src/import/keys_cli.rs",                 Kind::Window,    1, REHOME),
-    ("src/import/keys_tests.rs",               Kind::Window,    2, REHOME),
-    ("src/marks.rs",                           Kind::Window,    1, REHOME),
-    ("src/plugin_check/shipped_tests.rs",      Kind::Window,    1, REHOME),
+    ("src/browser/native/windows/chords.rs",   Kind::Window,    3, "move the chord tests with their layout fixtures and POSITIONS lookups to the window keymap tests"),
+    ("src/cli_hooks.rs",                       Kind::Root,      2, "register usage_of and the far_verb predicate with cli_hooks::register in root tests, then drop both test fallbacks"),
+    ("src/cmdblocks/long_tests.rs",            Kind::Window,    1, "move the folded block find_all assertion and terminal setup to search tests, keeping selection and copy checks here"),
+    ("src/host.rs",                            Kind::Window,    1, "set host_gui::hooks via host::set in window tests and keep only strict checks in the engine test fallback"),
+    ("src/import/keys_cli.rs",                 Kind::Window,    1, "install keys_apply::remarks via set_remarks in window tests and use None for unregistered engine tests"),
+    ("src/import/keys_tests.rs",               Kind::Window,    2, "move with_the_keymap to keymap tests and expose the import cases and command IDs through testkit"),
+    ("src/marks.rs",                           Kind::Window,    1, "move the prompt link_at assertion and shell fixture to links tests, keeping prompt positions here"),
+    ("src/plugin_check/shipped_tests.rs",      Kind::Window,    1, "check shipped shader IDs against program in shader_scenes tests using testkit plugin folders, keeping layer checks here"),
 ];
 
 /// What only a test builds in a module of the engine and a test that is not the engine's still names: the item as a path from the module of the engine, how many
