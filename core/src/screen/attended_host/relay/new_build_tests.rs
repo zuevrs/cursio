@@ -866,3 +866,20 @@ fn returning_before_the_hold_runs_does_not_restore_the_frame() {
     assert_eq!(fx.screen.pressed().len(), before.len() + 1);
     assert_eq!(fx.screen.arms.locked().len(), arms);
 }
+
+#[test]
+fn view_only_names_the_resolved_step_and_control_does_not_send_it() {
+    let fx = fixture();
+    fx.thread(THREAD);
+    fx.station.select(Some(THREAD));
+    fx.go(THREAD, window_of(7));
+    let tree = fx.look(IN_THREAD);
+    let (reply, failed) = fx.presses(IN_THREAD, &tree["frame"], "Export");
+    assert!(failed && code(&reply) == "view_only");
+    let ask = fx.question().unwrap();
+    assert_eq!(ask.kind, ui::AskKind::Work);
+    assert_eq!((ask.target.action.as_str(), ask.target.label.as_str()), ("press", "Export"));
+    fx.answers(true);
+    assert!(fx.screen.pressed().is_empty());
+    assert!(fx.screen.arms.locked().last().unwrap().1);
+}

@@ -1,5 +1,5 @@
 use super::plan::*;
-use super::frame_gate::ScreenDelta;
+use super::frame_gate::{FrameGate, ScreenDelta};
 use super::guards::Deadline;
 use super::review::{Token, VisualReview, now_ms};
 
@@ -69,6 +69,8 @@ impl<T> Drop for Held<T> {
 /// The host samples current lease and window facts on demand. An unavailable backend refuses delivery.
 pub trait SurfaceDriver {
     fn observe(&mut self) -> Result<LiveSurface, SurfaceError>;
+    /// Refresh the native tree ticket as well as the pixels after input.
+    fn observe_after_step(&mut self) -> Result<LiveSurface, SurfaceError> { self.observe() }
     fn type_text(&mut self, _: &str) -> Outcome { Err(SurfaceError::DriverUnavailable) }
     fn press_key(&mut self, _: &str, _: &[String]) -> Outcome { Err(SurfaceError::DriverUnavailable) }
     fn takeover(&mut self) -> bool;
@@ -113,7 +115,8 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
             return self.execute_batch(review, token, anchor, batch, None).outcome;
         }
         review.consume_approved(token, anchor, &action, now_ms())?;
-        self.step(review, anchor, action)
+        let mut completed = 0;
+        self.step(review, anchor, action, &mut completed)
     }
 
     /// The token covers the ordered, normalized steps and their time budget together.
@@ -140,8 +143,7 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
             };
             let before = crate::screen::attended_agent::mcp::baseline(&anchor.frame_sha256);
             for action in steps {
-                self.step(review, anchor, action)?;
-                completed_steps += 1;
+                self.step(review, anchor, action, &mut completed_steps)?;
                 check_time(review)?;
             }
             if let Some(capture) = capture {
@@ -155,9 +157,7 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
                 check_time(review)?;
                 if takeover { return Err(SurfaceError::TakeoverAfterDispatch); }
                 // A successor may have different pixels, never a different window or lease.
-                let mut expected = anchor.clone();
-                expected.frame_sha256 = live.current.as_ref().ok_or(SurfaceError::WindowGone)?.frame_sha256.clone();
-                validate_anchor(&expected, &live)?;
+                let expected = FrameGate::after_step(anchor, &live)?;
                 screen_delta = before.and_then(|frame| frame.delta(&expected.frame_sha256));
                 successor = live.current;
             }
@@ -167,13 +167,22 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
         BatchResult { completed_steps, outcome, successor, screen_delta, recovery }
     }
 
-    fn step(&mut self, review: &VisualReview, anchor: &SurfaceAnchor, action: VisualAction) -> Outcome {
+    fn step(&mut self, review: &VisualReview, anchor: &SurfaceAnchor, action: VisualAction, completed: &mut usize) -> Outcome {
         let _step = Deadline::enter(review.deadline_ms().min(now_ms().saturating_add(STEP_MS)));
         check_time(review)?;
-        let live = self.driver.observe();
+        // The post-step capture is also the next step's preflight. There is
+        // no gap for a second, unverified frame between the two.
+        let first = *completed == 0;
+        let sample = if first { self.driver.observe() } else { self.driver.observe_after_step() };
         check_time(review)?;
-        validate_anchor(anchor, &live?)?;
-        let (at, end) = action.points(anchor)?;
+        let live = sample?;
+        let expected = if first {
+            validate_anchor(anchor, &live)?;
+            anchor.clone()
+        } else {
+            FrameGate::after_step(anchor, &live)?
+        };
+        let (at, end) = action.points(&expected)?;
         check_time(review)?;
         let takeover = self.driver.takeover();
         check_time(review)?;
@@ -201,6 +210,9 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
             VisualAction::Drag { .. } => self.driver.drag(at, end.ok_or(SurfaceError::InvalidPoint)?),
             VisualAction::Scroll { delta_y, .. } => self.driver.scroll(at, delta_y),
         };
+        // A driver acknowledgement remains true if the deadline expires
+        // during the final takeover check. An interrupted write is unknown.
+        if result.is_ok() { *completed += 1; }
         let takeover = self.driver.takeover();
         check_time(review)?;
         if takeover { return Err(SurfaceError::TakeoverAfterDispatch); }
@@ -251,12 +263,17 @@ mod batch_tests {
         observations: usize,
         clicks: usize,
         interrupt: Option<SurfaceError>,
+        changed: bool,
+        late: bool,
     }
 
     impl SurfaceDriver for Driver {
         fn observe(&mut self) -> Result<LiveSurface, SurfaceError> {
             self.observations += 1;
             let mut sample = live();
+            if self.changed && self.clicks > 0 {
+                sample.current.as_mut().unwrap().frame_sha256 = format!("{:064x}", self.clicks);
+            }
             if self.observations == 2 {
                 match self.interrupt {
                     Some(TakeoverDetected) => sample.takeover = true,
@@ -269,7 +286,11 @@ mod batch_tests {
             Ok(sample)
         }
         fn takeover(&mut self) -> bool { false }
-        fn click(&mut self, _: Point) -> Outcome { self.clicks += 1; Ok(()) }
+        fn click(&mut self, _: Point) -> Outcome {
+            self.clicks += 1;
+            if self.late { std::thread::sleep(std::time::Duration::from_millis(130)); }
+            Ok(())
+        }
         fn double_click(&mut self, _: Point) -> Outcome { unreachable!() }
         fn drag(&mut self, _: Point, _: Point) -> Outcome { unreachable!() }
         fn scroll(&mut self, _: Point, _: i32) -> Outcome { unreachable!() }
@@ -283,6 +304,29 @@ mod batch_tests {
         let mut review = VisualReview::prepare(anchor(), VisualAction::Batch(batch.clone()), &batch.summary()).unwrap();
         review.approve(review.token(), now_ms()).unwrap();
         review
+    }
+
+    #[test]
+    fn post_click_pixels_can_change_but_a_takeover_still_stops_the_batch() {
+        for interrupt in [None, Some(TakeoverDetected), Some(NotForeground), Some(PasswordFieldActive), Some(BoundsMoved)] {
+            let mut executor = VisualExecutor::new(Driver { changed: true, interrupt, ..Driver::default() });
+            let mut review = approved(&clicks());
+            let token = review.token();
+            let result = executor.execute_batch(&mut review, token, &anchor(), clicks(), None);
+            assert_eq!(result.outcome.err(), interrupt);
+            assert_eq!(result.completed_steps, if interrupt.is_some() { 1 } else { 3 });
+        }
+    }
+
+    #[test]
+    fn late_acknowledgement_counts_the_step_without_dispatching_the_next() {
+        let mut executor = VisualExecutor::new(Driver { late: true, ..Driver::default() });
+        let mut batch = clicks();
+        batch.deadline_ms = 100;
+        let mut review = approved(&batch);
+        let token = review.token();
+        let result = executor.execute_batch(&mut review, token, &anchor(), batch, None);
+        assert_eq!((result.outcome, result.completed_steps, executor.driver.clicks), (Err(DeadlineExceeded), 1, 1));
     }
 
     #[test]

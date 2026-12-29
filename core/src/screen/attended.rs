@@ -289,6 +289,7 @@ pub use control::{Controller, DOUBLE_ESC_MS, Grant, Heard, Mic, Signal};
 pub use ears::{Ears, Hearing, Told, thread_name};
 pub use lease::{Ended, Pause};
 pub use link::{Door, Mac, Picked};
+pub(in crate::screen) use link::parse_outline;
 pub use live::{AgentPort, Consent, Live, PausedBy, Peek, Platform, Standing, live};
 pub use route::{Came, Event, Rect, Target};
 pub use state::{Asking, Doing, Lent, State};

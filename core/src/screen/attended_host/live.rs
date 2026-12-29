@@ -5,6 +5,8 @@ use crate::screen::attended_visual::{
     ReviewSnapshot, delivery::{SurfaceDriver, VisualExecutor}, plan::{LiveSurface, SurfaceError, SurfaceRect},
 };
 use SurfaceError::*;
+#[path = "readback.rs"]
+mod readback;
 
 #[cfg(all(windows, feature = "windows-automation"))]
 use crate::screen::attended_win::platform;
@@ -64,7 +66,7 @@ pub(super) fn protection(_: u32) -> (bool, bool) { (true, true) }
 
 impl Station {
     /// Read only the PNG already cleared for delivery. Never recapture the
-    /// window or retain the recognized words in the session or its trace.
+    /// window or write recognized words to the trace.
     pub(in crate::screen) fn ocr_hits(encoded: &str) -> Option<Value> {
         use crate::screen::{attended_agent::scoped, ocr};
         let png = crate::term_images::decode_base64(encoded.as_bytes())?;
@@ -136,16 +138,12 @@ impl Station {
 
     pub fn approve_visual_token(&self, token: Token) -> Result<String, String> {
         let (owner, lease, _) = self.current_visual().ok_or("Window unavailable")?;
-        let waiting = self.with_session(&owner, &lease, |s| {
-            let review = s.visual.review(now_ms()).filter(|r| r.token() == token).ok_or("Review closed")?;
-            if !review.action().returns_picture() { return Ok(false) }
+        self.with_session(&owner, &lease, |s| {
+            s.visual.review(now_ms()).filter(|r| r.token() == token).ok_or("Review closed")?;
             let (_, send) = s.waiting.as_ref().filter(|(waiting, _)| *waiting == token).ok_or("Review closed")?;
-            send.send(()).map_err(|_| "Review closed")?;
-            Ok::<_, &str>(true)
+            send.send(()).map_err(|_| "Review closed")
         }).ok_or("Window unavailable")??;
-        if waiting { return Ok("Approved".into()) }
-        let reply = self.execute_visual(token, false);
-        if reply["isError"] == false { Ok("Action sent".into()) } else { Err(reply["content"][0]["text"].to_string()) }
+        Ok("Approved".into())
     }
 
     pub(super) fn execute_visual(&self, token: Token, automatic: bool) -> Value {
@@ -210,6 +208,14 @@ impl Station {
             };
             self.dispatch_visual(&mut attempt, anchor, &current, &mut capture, &mut completed)
         })();
+        let timed_out = matches!(result, Err(DeadlineExceeded | ReviewExpired));
+        let readback = if timed_out {
+            current().zip(anchor.as_ref()).and_then(|(grant, anchor)| {
+                let (w, h) = crate::term_images::image_dimensions(attempt.png()?)?;
+                let state = readback::inspect(self.platform.clone(), grant, anchor, w.max(h), attempt.png()?.to_vec());
+                current().map(|_| state)
+            })
+        } else { None };
         let flags = self.trace_flags(&owner, &lease);
         let finished = self.with_session(&owner, &lease, |s| {
             if s.dispatching != Some(token) { return false; }
@@ -231,7 +237,10 @@ impl Station {
         }
         self.refresh_overlay();
         if let Err(error) = result {
-            if completed > 0 { mcp::forget_picture(); }
+            if completed > 0 || timed_out { mcp::forget_picture(); }
+            if timed_out {
+                return readback::timeout_reply(completed, error, readback.filter(|_| finished == Some(true)));
+            }
             return stopped(completed, &format!("{error:?}"));
         }
         if finished != Some(true) { return stopped(completed, "window_unavailable") }
@@ -313,22 +322,28 @@ impl Station {
         let original = attempt.png().ok_or(FrameStale)?.to_vec();
         let (width, height) = crate::term_images::image_dimensions(&original).ok_or(InvalidFrame)?;
         let side = width.max(height);
-        let facts = || {
+        let baseline = std::cell::RefCell::new((current().ok_or(TakeoverDetected)?.frame.ok_or(FrameStale)?,
+            anchor.frame_sha256.clone(), original));
+        let facts = |advance: bool| {
             let grant = current().ok_or(TakeoverDetected)?;
             if grant.generation != anchor.generation { return Err(GenerationMismatch); }
-            let reply = self.platform.call(&json!({"v":1,"op":"preview","thread":grant.thread,"lease":grant.id,
-                "window":grant.window,"generation":grant.generation,"frame":grant.frame,
-                "image":{"max_side":side,"max_bytes":1048576}}));
-            if reply["ok"] != true { return Err(FrameStale); }
-            let encoded = reply.pointer("/evidence/image/data").and_then(Value::as_str).ok_or(FrameStale)?;
-            let png = crate::term_images::decode_base64(encoded.as_bytes()).ok_or(InvalidFrame)?;
-            // Capture metadata can change while every pixel stays the same.
-            if png != original {
-                use crate::screen::attended_visual::pixels;
-                if pixels(&png).ok_or(InvalidFrame)? != pixels(&original).ok_or(InvalidFrame)? { return Err(FrameStale); }
+            let mut last = baseline.borrow_mut();
+            if advance {
+                let tree = readback::tree(self.platform.as_ref(), &grant)?;
+                let frame = tree["evidence"]["frame"].as_str().ok_or(FrameStale)?.to_owned();
+                current().ok_or(TakeoverDetected)?;
+                let png = readback::picture(self.platform.as_ref(), &grant, &frame, side)?;
+                *last = (frame, crate::sha256::hex(&png), png);
+            } else {
+                let png = readback::picture(self.platform.as_ref(), &grant, &last.0, side)?;
+                // PNG metadata may change independently of the approved pixels.
+                if png != last.2 {
+                    use crate::screen::attended_visual::pixels;
+                    if pixels(&png).ok_or(InvalidFrame)? != pixels(&last.2).ok_or(InvalidFrame)? { return Err(FrameStale); }
+                }
             }
             current().ok_or(TakeoverDetected)?;
-            Ok(SurfaceFacts { generation: grant.generation, frame_sha256: anchor.frame_sha256.clone(), visual_opt_in: true,
+            Ok(SurfaceFacts { generation: grant.generation, frame_sha256: last.1.clone(), visual_opt_in: true,
                 has_password_field: protection(id).0, calm_ms: start.elapsed().as_millis() as u64 })
         };
         let interrupted = || current().is_none();
@@ -345,33 +360,31 @@ impl Station {
         let side = width.max(height);
         let interrupted = || current().is_none() || self.platform.standing() != Standing::Running;
         let start = std::time::Instant::now();
-        let mut sample = || {
+        let mut sample = |advance: bool| {
             let grant = current().ok_or(TakeoverDetected)?;
             let (handle, process, at, display_id, scale_factor, password) = platform::visual_target(id).ok_or(WindowGone)?;
             if (handle, process, at) != (hwnd, pid, origin) { return Err(WindowMismatch); }
             let place = self.platform.window_place(id).ok_or(WindowGone)?;
             let bounds = SurfaceRect { x: place.x, y: place.y, width: place.w, height: place.h };
             let bounds = crate::screen::attended_visual::win_driver::window_points(bounds, scale_factor);
+            let mut now = SurfaceAnchor { bounds, display_id, scale_factor, generation: grant.generation.clone(), ..anchor.clone() };
             if start.elapsed().as_millis() >= 300 {
-                // A tree preview would replace the approved frame. Recapture against its existing ticket instead.
-                let reply = self.platform.call(&json!({"v":1,"op":"preview","scope":"window","thread":grant.thread,
-                    "lease":grant.id,"window":grant.window,"generation":grant.generation,"frame":grant.frame,
-                    "image":{"max_side":side,"max_bytes":1048576}}));
-                if reply["ok"] != true || reply["evidence"]["frame"].as_str() != grant.frame.as_deref() {
-                    return Err(FrameStale);
-                }
-                let encoded = reply.pointer("/evidence/image/data").and_then(Value::as_str).ok_or(FrameStale)?;
-                let png = crate::term_images::decode_base64(encoded.as_bytes()).ok_or(InvalidFrame)?;
-                if crate::sha256::hex(&png) != anchor.frame_sha256 { return Err(FrameStale); }
+                let frame = if advance {
+                    readback::tree(self.platform.as_ref(), &grant)?["evidence"]["frame"].as_str().ok_or(FrameStale)?.to_owned()
+                } else {
+                    grant.frame.clone().ok_or(FrameStale)?
+                };
+                current().ok_or(TakeoverDetected)?;
+                let png = readback::picture(self.platform.as_ref(), &grant, &frame, side)?;
+                now.frame_sha256 = crate::sha256::hex(&png);
             }
-            let now = SurfaceAnchor { bounds, display_id, scale_factor, generation: grant.generation, ..anchor.clone() };
             Ok(LiveSurface { current: Some(now), is_cursio_window: pid == std::process::id(),
                 secure_input: secure_desktop(), has_password_field: password, visual_opt_in: true,
                 foreground: self.platform.lent_app_in_front() == Some(true), takeover: interrupted(),
                 calm_ms: start.elapsed().as_millis() as u64 })
         };
         while start.elapsed().as_millis() < 300 {
-            let now = sample()?;
+            let now = sample(false)?;
             if now.takeover || !now.foreground || now.current.as_ref() != Some(anchor) { return Err(NotCalm); }
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
@@ -397,20 +410,17 @@ pub(super) fn stopped(completed: usize, reason: &str) -> Value {
     json!({"content":[{"type":"text","text":text.to_string()}],"isError":true})
 }
 
-fn run(attempt: &mut VisualSession, mut driver: impl SurfaceDriver,
+fn run(attempt: &mut VisualSession, driver: impl SurfaceDriver,
        capture: &mut dyn FnMut() -> Result<LiveSurface, SurfaceError>, completed: &mut usize) -> Result<(), SurfaceError> {
-    if attempt.review(now_ms()).is_some_and(|r| r.action().returns_picture()) {
-        let (mut review, action) = attempt.take_approved_plan()?;
-        let token = review.token();
-        let anchor = attempt.anchor().ok_or(FrameStale)?;
-        let result = VisualExecutor::new(driver).execute_observed(&mut review, token, anchor, action, Some(capture));
-        *completed = result.completed_steps;
-        result.outcome?;
-        result.successor.ok_or(FrameStale)?;
-        return Ok(());
-    }
-    let first = driver.observe()?;
-    attempt.dispatch_approved(&mut VisualExecutor::new(driver), &first, now_ms())
+    let (mut review, action) = attempt.take_approved_plan()?;
+    let token = review.token();
+    let anchor = attempt.anchor().ok_or(FrameStale)?;
+    let verify = action.returns_picture();
+    let result = VisualExecutor::new(driver).execute_observed(&mut review, token, anchor, action, verify.then_some(capture));
+    *completed = result.completed_steps;
+    result.outcome?;
+    if verify { result.successor.ok_or(FrameStale)?; }
+    Ok(())
 }
 
 impl Live {

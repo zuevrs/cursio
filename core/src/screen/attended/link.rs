@@ -20,6 +20,7 @@ mod outline;
 mod tests;
 
 pub use agent::Door;
+pub(in crate::screen) use outline::parse as parse_outline;
 pub use mac::{Mac, Picked};
 
 /// A show returns a native handle even when the caller used a name. Only

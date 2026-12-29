@@ -214,7 +214,7 @@ mod native {
         pid: u32,
         origin: Pixel,
         layout: VirtualDesktop,
-        sample: &'a mut dyn FnMut() -> Result<LiveSurface, SurfaceError>,
+        sample: &'a mut dyn FnMut(bool) -> Result<LiveSurface, SurfaceError>,
         interrupted: &'a dyn Fn() -> bool,
         anchor: Option<SurfaceAnchor>,
     }
@@ -223,7 +223,7 @@ mod native {
         /// Bind one lease. The interruption latch includes physical left clicks during a synthetic hold,
         /// pointer motion, and lease revocation. Keep it armed through the executor's final check.
         pub fn new(hwnd: HWND, pid: u32, origin: Pixel,
-            sample: &'a mut dyn FnMut() -> Result<LiveSurface, SurfaceError>, interrupted: &'a dyn Fn() -> bool) -> Self {
+            sample: &'a mut dyn FnMut(bool) -> Result<LiveSurface, SurfaceError>, interrupted: &'a dyn Fn() -> bool) -> Self {
             Self { hwnd, pid, origin, layout: desktop(), sample, interrupted, anchor: None }
         }
 
@@ -302,7 +302,14 @@ mod native {
     impl SurfaceDriver for WinSurfaceDriver<'_> {
         fn observe(&mut self) -> Result<LiveSurface, SurfaceError> {
             self.anchor = None;
-            let live = (self.sample)()?;
+            let live = (self.sample)(false)?;
+            self.anchor = live.current.clone();
+            Ok(live)
+        }
+
+        fn observe_after_step(&mut self) -> Result<LiveSurface, SurfaceError> {
+            self.anchor = None;
+            let live = (self.sample)(true)?;
             self.anchor = live.current.clone();
             Ok(live)
         }

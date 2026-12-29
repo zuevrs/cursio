@@ -23,6 +23,14 @@ pub(super) fn successor_frame(reply: &Value) -> Option<crate::screen::attended_u
     seen::frame_of(reply)
 }
 
+/// A local OCR pass has no remote picture recipient. Return the offer
+/// immediately, even when recognition failed or the lease was revoked.
+pub(super) fn local_picture(live: &attended::Live, owner: &str, frame: &str) -> Value {
+    let (reply, ids) = offered::watching(|| live.call(owner, &json!({"op":"preview","frame":frame,"image":{"max_bytes":1048576}})));
+    offered::refuse(live.controller(), owner, &ids);
+    reply
+}
+
 pub use offered::Noting;
 
 pub use identity::{Facts, Kin, Kind, Seat, Seats, seat_among, sender_of};

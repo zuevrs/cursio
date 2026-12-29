@@ -19,6 +19,19 @@ use std::cell::Cell;
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 
+/// Use only on the outbound message after local commands and recipient
+/// checks. Keep the draft and any unsent recovery text exactly as dictated.
+pub(crate) fn shared_turn(owner: &str, mut outbound: String) -> String {
+    if !outbound.trim().is_empty() && !outbound.trim_start().starts_with('/')
+        && let Some(context) = crate::screen::attended_host::station::active_share_prompt_context(owner)
+    {
+        crate::screen::attended_host::station::prepare_share_turn(owner);
+        outbound.push_str("\n\n");
+        outbound.push_str(&context);
+    }
+    outbound
+}
+
 /// Only the synchronous start of a strip press can bind a dictation seat.
 /// Its receipt lives on that seat through recognition, even after the mic goes dark.
 #[derive(Default)]
@@ -220,6 +233,7 @@ impl Shell {
             return;
         }
         if input.talk.get() == Some(self.voice.talks()) && input.valid() && press.opened() {
+            crate::screen::attended_host::station::prepare_share_turn(press.thread());
             self.strip_talk = Some(Going { press: press.clone(), talk: self.voice.talks(), call: false });
         } else {
             // A press that ended or lost its Thread while the microphone opened owns no words.

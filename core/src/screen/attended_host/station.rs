@@ -20,6 +20,9 @@
 
 #[path = "live.rs"]
 mod visual_live;
+mod context;
+pub use context::{active_share_prompt_context, prepare_share_turn};
+pub(super) use context::prime_window;
 use super::bridge::{Bridge, Face, Runner, Talks};
 use super::policy::{GuardPolicy, Sight};
 use crate::screen::{Program, attended, attended_agent::mcp, attended_trace::{TraceEventKind, TraceRecorder, TraceState}};
@@ -66,6 +69,8 @@ struct Session {
     waiting: Option<(Token, mpsc::Sender<()>)>,
     frame: Option<String>,
     can_act: bool,
+    snapshot: Option<context::Snapshot>,
+    preview_gate: Arc<Mutex<()>>,
 }
 
 impl Session {
@@ -74,6 +79,7 @@ impl Session {
     }
 
     fn invalidate(&mut self) {
+        self.snapshot = None;
         self.waiting = None;
         self.visual.invalidate_frame();
         self.frame = None;
@@ -110,7 +116,7 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
                 }
                 held.locked().replace(Session {
                     window, waiting: None, dispatching: None, frame: None, can_act: facts.authority == attended::Authority::Do,
-                    lease: facts.id,
+                    lease: facts.id, snapshot: None, preview_gate: Arc::default(),
                     place: None,
                     visual: VisualSession::new(facts.scope, window, facts.generation),
                     trace: TraceRecorder::default(),
@@ -145,6 +151,7 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
                         session.visual.on_pause_or_stop();
                         TraceEventKind::Pause
                     };
+                    session.snapshot = None;
                     session.waiting = None;
                     session.dispatching = None;
                     session.frame = None;
@@ -169,7 +176,11 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
                 let Some(session) = sessions.as_mut() else { return };
                 match event {
                     Event::Looked { .. } => {
+                        // A picture of the same tree also emits Looked. The
+                        // snapshot is checked against the controller frame.
+                        let snapshot = session.snapshot.take();
                         session.invalidate();
+                        session.snapshot = snapshot;
                         session.record(TraceEventKind::Preview, "succeeded", flags);
                     }
                     Event::Pointed { .. } => session.record(TraceEventKind::Show, "succeeded", flags),
@@ -515,10 +526,15 @@ impl Station {
     pub fn visual_call(&self, sender: &str, lease: &str, arguments: &Value) -> Value {
         let flags = self.trace_flags(sender, lease);
         let mut decision = None;
+        let mut request_access = None;
         let answer = self.with_session(sender, lease, |session| {
             let proposing = arguments["op"] == "propose";
             let options = host::options(lease).map(|v| v.0).unwrap_or_default();
-            if proposing && (!session.can_act || session.dispatching.is_some() || options.preview()) { return closed() }
+            if proposing && (session.dispatching.is_some() || options.preview()) { return closed() }
+            if proposing && !session.can_act {
+                request_access = session.visual.requested_step(arguments, now_ms());
+                return visual_live::stopped(0, "view_only_wait_for_control_then_preview_again");
+            }
             if proposing && options.mode == host::ExecutionMode::StepConfirm
                 && arguments["actions"].as_array().is_some_and(|steps| steps.len() > 1)
             {
@@ -535,7 +551,9 @@ impl Station {
                     let auto = host::automatic(lease, !routine_visual(&action));
                     if auto {
                         decision = Some((token, None));
-                    } else if action.returns_picture() {
+                    } else {
+                        // Single inputs also need the actual completion count
+                        // and readback on the originating MCP connection.
                         let (send, receive) = mpsc::channel();
                         decision = Some((token, Some((receive, review.deadline_ms()))));
                         session.waiting = Some((token, send));
@@ -544,6 +562,12 @@ impl Station {
             }
             reply
         });
+        if let Some(step) = request_access {
+            let bridge = self.task.locked().as_ref().filter(|t| t.thread == sender).map(|t| t.bridge.clone());
+            if let Some(bridge) = bridge && self.with_session(sender, lease, |s| !s.can_act) == Some(true) {
+                bridge.describe_work(sender, &step, "");
+            }
+        }
         if answer.is_some() && arguments["op"] != "status" { self.refresh_overlay(); }
         let Some((token, wait)) = decision else { return answer.unwrap_or_else(closed) };
         let automatic = wait.is_none();
@@ -569,11 +593,17 @@ impl Station {
         Self::measured(arguments, || match live {
             Some((live, bridge)) => {
                 let count = arguments["buttons"].as_array().map_or(1, Vec::len);
+                if arguments == &json!({"op":"preview"}) {
+                    return self.preview_window(&live, sender, arguments);
+                }
                 if arguments["op"] == "act" {
+                    let lease = live.controller().lease_of(sender);
                     let run = || live.call(sender, arguments);
                     #[cfg(target_os = "macos")]
                     let run = || super::mac::batch(run);
-                    bridge.with_steps(sender, count, run)
+                    let reply = bridge.with_steps(sender, count, run);
+                    if let Some(lease) = lease { self.access_reply(&live, &bridge, sender, &lease, &reply); }
+                    reply
                 } else {
                     live.call(sender, arguments)
                 }

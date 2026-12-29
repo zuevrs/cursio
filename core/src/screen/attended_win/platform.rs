@@ -22,7 +22,7 @@ use crate::screen::attended_visual::{plan::{LiveSurface, SurfaceError}, win_driv
 #[cfg(all(windows, feature = "windows-automation"))]
 pub fn surface_driver<'a>(
     hwnd: windows::Win32::Foundation::HWND, pid: u32, origin: (i32, i32),
-    sample: &'a mut dyn FnMut() -> Result<LiveSurface, SurfaceError>, interrupted: &'a dyn Fn() -> bool,
+    sample: &'a mut dyn FnMut(bool) -> Result<LiveSurface, SurfaceError>, interrupted: &'a dyn Fn() -> bool,
 ) -> WinSurfaceDriver<'a> {
     WinSurfaceDriver::new(hwnd, pid, origin, sample, interrupted)
 }

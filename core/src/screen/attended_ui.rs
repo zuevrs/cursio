@@ -1248,6 +1248,19 @@ impl Ui {
         true
     }
 
+    /// Describe only the outstanding request for access. Its yes remains
+    /// separate from any approval to send the step, especially a risky one.
+    pub(in crate::screen) fn describe_work(&mut self, action: &str, label: &str) {
+        if self.live().and_then(|live| live.asking.as_ref()).is_none_or(|ask|
+            ask.kind != AskKind::Work || !ask.target.action.is_empty()) { return }
+        self.with_live(|live| {
+            if let Some(ask) = &mut live.asking {
+                ask.target.action = action.to_owned();
+                ask.target.label = label.to_owned();
+            }
+        });
+    }
+
     /// Whether `owner` holds a share of one window, being asked about, starting or going on: something that the agent may be given the right to work.
     pub fn shows_window(&self, owner: &str) -> bool {
         self.is_of(owner)

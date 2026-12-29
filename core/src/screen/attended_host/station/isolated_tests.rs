@@ -150,3 +150,14 @@ fn a_station_that_a_test_makes_is_the_one_of_its_own_thread_alone() {
     let elsewhere = std::thread::spawn(waits).join().expect("the other thread ends");
     assert_eq!(elsewhere, (false, Some(mark)), "a thread that made none reads none: the app's station is not made in a test, so nothing is waited for there");
 }
+
+#[test]
+fn the_grant_primes_only_its_owner_and_stop_forgets_the_preview() {
+    let app = lent();
+    let context = active_share_prompt_context(THREAD).expect("the owner has an active window");
+    assert!(context.contains("Notes") && context.contains("Save"));
+    assert!(active_share_prompt_context("other-thread").is_none());
+    assert!(app.acts_made().is_empty());
+    app.stop();
+    assert!(active_share_prompt_context(THREAD).is_none());
+}

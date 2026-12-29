@@ -3,7 +3,7 @@
 use crate::screen::attended_visual::{mac_driver::{MacSurfaceDriver, SurfaceFacts}, plan::{SurfaceAnchor, SurfaceError}};
 
 pub fn surface_driver<'a>(
-    anchor: &'a SurfaceAnchor, owner: Program, facts: &'a dyn Fn() -> Result<SurfaceFacts, SurfaceError>,
+    anchor: &'a SurfaceAnchor, owner: Program, facts: &'a dyn Fn(bool) -> Result<SurfaceFacts, SurfaceError>,
 ) -> MacSurfaceDriver<'a> {
     MacSurfaceDriver::new(anchor, owner, facts)
 }

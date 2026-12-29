@@ -1020,7 +1020,7 @@ impl Live {
         };
         let window = (facts.scope == Scope::Window).then_some(facts.window.as_str());
         if let Some(list) = arguments.get("buttons") {
-            if facts.scope != Scope::Window || facts.authority != Authority::Do || facts.paused {
+            if facts.scope != Scope::Window || facts.paused {
                 return refused(Code::Denied, "this window is not ready for control");
             }
             let Some(items) = list.as_array().filter(|items| (2..=8).contains(&items.len())
@@ -1032,6 +1032,12 @@ impl Live {
                 .collect::<Option<Vec<_>>>() else {
                 return refused(Code::BadRequest, "expected short button titles");
             };
+            if facts.authority != Authority::Do {
+                // A list cannot acquire authority. Resolve only its first
+                // requested button under the original read-only lease so the
+                // same access question names a real, enabled control.
+                return self.agent.call(thread, &facts.id, window, &facts.generation, &json!({"op":"act","button":labels[0]}));
+            }
             let _batch = Steps::begin(thread, labels.len());
             return self.controller.press_list(thread, &facts.id, &labels, |step| {
                 readback(thread, || self.agent.call(thread, &facts.id, window, &facts.generation, step))

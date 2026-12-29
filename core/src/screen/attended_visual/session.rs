@@ -110,6 +110,31 @@ impl VisualSession {
         self.review.as_ref().filter(|review| !review.is_expired(now_ms))
     }
 
+    /// Validate a Point-mode request on a disposable session. It cannot
+    /// leave an executable review, even if the user later grants control.
+    pub(in crate::screen) fn requested_step(&self, args: &serde_json::Value, now: u64) -> Option<String> {
+        use VisualAction::*;
+        if !self.is_opted_in() || args["op"] != "propose" || self.review(now).is_some() { return None }
+        let mut check = Self::new(self.scope, self.window_id, self.generation.clone());
+        check.set_opt_in(true);
+        check.bind(self.anchor.clone()?, None).ok()?;
+        let _ = super::mcp_route::route_visual_call(&mut check, args, now);
+        let action = check.review(now)?.action();
+        let first = match &action { Batch(batch) => batch.actions.first()?, single => single };
+        let point = |p: &super::plan::NormPoint| format!("{:.1}% × {:.1}%", p.u * 100., p.v * 100.);
+        Some(match first {
+            Click { at } => format!("click {}", point(at)),
+            DoubleClick { at } => format!("double-click {}", point(at)),
+            Hover { at } => format!("hover {}", point(at)),
+            Scroll { at, delta_y } => format!("scroll {delta_y} ({})", point(at)),
+            Drag { from, to } => format!("drag {} → {}", point(from), point(to)),
+            TypeText { .. } => tr!("Insert text").to_string(),
+            Key { key, modifiers } => modifiers.iter().chain(std::iter::once(key)).cloned().collect::<Vec<_>>().join("+"),
+            Wait { ms } => format!("{ms} ms"),
+            Batch(_) => return None,
+        })
+    }
+
     pub(super) fn propose(&mut self, proposal: Proposal, summary: &str, now_ms: u64) -> Result<(), SurfaceError> {
         if !self.is_opted_in() { return Err(OptInRequired); }
         if self.review(now_ms).is_some() { return Err(ReviewMismatch); }
@@ -171,7 +196,6 @@ impl VisualSession {
         if review.is_expired(now) { return Err(ReviewExpired); }
         if review.pending(now) { return Err(ApprovalRequired); }
         let action = review.payload().clone();
-        if !action.returns_picture() { return Err(ReviewMismatch); }
         Ok((review, action))
     }
 
@@ -222,6 +246,16 @@ pub(super) mod tests {
         session.set_opt_in(true);
         session.set_verified_anchor(anchor()).unwrap();
         session
+    }
+
+    #[test]
+    fn point_proposal_never_leaves_a_dispatchable_review() {
+        let session = ready();
+        let mut input = json!({"op":"propose","frame_sha256":anchor().frame_sha256,"action":{"kind":"type_text","text":"private"}});
+        assert!(!session.requested_step(&input, now_ms()).unwrap().contains("private"));
+        assert!(session.review(now_ms()).is_none());
+        input["frame_sha256"] = json!("cd".repeat(32));
+        assert!(session.requested_step(&input, now_ms()).is_none());
     }
 
     fn live() -> LiveSurface {

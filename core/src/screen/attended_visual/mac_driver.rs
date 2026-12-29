@@ -116,9 +116,9 @@ mod native {
     }
 
     pub struct MacSurfaceDriver<'a> {
-        anchor: &'a SurfaceAnchor,
+        anchor: SurfaceAnchor,
         owner: Program,
-        facts: &'a dyn Fn() -> Result<SurfaceFacts, SurfaceError>,
+        facts: &'a dyn Fn(bool) -> Result<SurfaceFacts, SurfaceError>,
         interrupted: &'a dyn Fn() -> bool,
     }
 
@@ -194,8 +194,8 @@ mod native {
     }
 
     impl<'a> MacSurfaceDriver<'a> {
-        pub fn new(anchor: &'a SurfaceAnchor, owner: Program, facts: &'a dyn Fn() -> Result<SurfaceFacts, SurfaceError>) -> Self {
-            Self { anchor, owner, facts, interrupted: &|| false }
+        pub fn new(anchor: &'a SurfaceAnchor, owner: Program, facts: &'a dyn Fn(bool) -> Result<SurfaceFacts, SurfaceError>) -> Self {
+            Self { anchor: anchor.clone(), owner, facts, interrupted: &|| false }
         }
 
         pub(in crate::screen) fn with_interruption(mut self, interrupted: &'a dyn Fn() -> bool) -> Self {
@@ -241,7 +241,7 @@ mod native {
                 thread::sleep(Duration::from_millis(8));
             }
             let live = self.observe()?;
-            validate_anchor(self.anchor, &live)?;
+            validate_anchor(&self.anchor, &live)?;
             self.hit(at)?;
             Ok(source)
         }
@@ -273,10 +273,17 @@ mod native {
 
     impl SurfaceDriver for MacSurfaceDriver<'_> {
         fn observe(&mut self) -> Result<LiveSurface, SurfaceError> {
-            Ok(sample_live_surface(self.anchor.window_id, self.owner, (self.facts)()?))
+            Ok(sample_live_surface(self.anchor.window_id, self.owner, (self.facts)(false)?))
         }
 
-        fn takeover(&mut self) -> bool { taken() }
+        fn observe_after_step(&mut self) -> Result<LiveSurface, SurfaceError> {
+            let live = sample_live_surface(self.anchor.window_id, self.owner, (self.facts)(true)?);
+            // The final hit check after pointer motion uses this same hash.
+            self.anchor = super::super::frame_gate::FrameGate::after_step(&self.anchor, &live)?;
+            Ok(live)
+        }
+
+        fn takeover(&mut self) -> bool { taken() || (self.interrupted)() }
 
         fn type_text(&mut self, text: &str) -> Outcome {
             check_text(text)?;

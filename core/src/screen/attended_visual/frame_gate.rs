@@ -1,5 +1,5 @@
 //! A lossy comparison for progress and image delivery only. Approval still binds the exact PNG.
-use super::plan::SurfaceAnchor;
+use super::plan::{LiveSurface, SurfaceAnchor, SurfaceError, validate_anchor};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
@@ -96,6 +96,15 @@ pub struct FrameGate {
 }
 
 impl FrameGate {
+    /// Only a completed step may advance the pixel baseline. Keep the original
+    /// geometry throughout the batch so small movements cannot accumulate.
+    pub(super) fn after_step(anchor: &SurfaceAnchor, sample: &LiveSurface) -> Result<SurfaceAnchor, SurfaceError> {
+        let mut next = anchor.clone();
+        next.frame_sha256.clone_from(&sample.current.as_ref().ok_or(SurfaceError::WindowGone)?.frame_sha256);
+        validate_anchor(&next, sample)?;
+        Ok(next)
+    }
+
     pub fn compare(prev: &LumaFrame, next: &LumaFrame) -> FrameDiff {
         if prev.metadata != next.metadata {
             return FrameDiff::MeaningfulChange { dirty_cells: CELLS, changed_ratio: 1.0, dirty_box: (0, 0, WIDTH, HEIGHT) };

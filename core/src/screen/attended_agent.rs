@@ -28,6 +28,7 @@
 //!   and where it was seen, the element that was worked as it is now and what came and went. It is never answered with a bare yes.
 
 mod after;
+pub(super) mod context;
 mod progress;
 pub mod capabilities;
 pub mod visual;
@@ -449,7 +450,20 @@ impl Attended {
             return reply::refusal(&unbound());
         }
         let raw = self.ask_frame(request, ticket, to_core(request, Some(&node)));
-        let said = reply::action(&raw, request);
+        let mut said = reply::action(&raw, request);
+        if let Some(action) = action && !node.protected && said["evidence"]["code"] == "view_only" {
+            // Derive the proposed step from the resolved control. Never echo
+            // an explanation, typed value or a selector supplied by the agent.
+            let verb = match action.kind {
+                Kind::SetValue => "type".to_owned(),
+                Kind::PressKey => action.value.clone().unwrap_or_default(),
+                Kind::Scroll => format!("scroll_{}", action.value.as_deref().unwrap_or_default()),
+                _ => action.kind.word().to_owned(),
+            };
+            let name = context::label(if node.name.is_empty() { &node.role } else { &node.name });
+            said["evidence"]["proposed"] = json!({"action":verb,"label":name});
+            said["reason"] = json!("View only. No input was sent. Wait for control approval and preview again before proposing this step.");
+        }
         if let Some(action) = action
             && (said["ok"] == true || said.pointer("/evidence/sent") == Some(&Value::Bool(true)))
         {

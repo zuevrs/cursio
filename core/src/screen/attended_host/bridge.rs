@@ -613,7 +613,24 @@ impl Bridge {
         self.face.with(&mut |strip| shown = strip.is_of(owner) && strip.live().is_some_and(|live| live.paused.is_some()));
         if shown && self.live.controller().state(owner).lent.is_some_and(|lent| lent.held.is_none()) {
             self.live.hold(owner);
+        } else if !shown && !self.screen.load(Ordering::SeqCst) {
+            // Lent is published before the platform is armed. Start only
+            // after a successful arm and the last check for a concurrent stop.
+            super::station::prime_window(&self.live, owner);
         }
+    }
+
+    pub(super) fn describe_work(&self, owner: &str, action: &str, label: &str) {
+        let mut asks = self.asks.locked();
+        self.face.with(&mut |strip| {
+            if !strip.is_of(owner) || !strip.live().is_some_and(|l| l.reach == ui::Reach::Look
+                && l.paused.is_none() && !l.scope.is_display()) { return }
+            if !asks.work_asked {
+                asks.work_asked = true;
+                strip.needs(ui::Needs { authority: true, approval: false });
+            }
+            strip.describe_work(action, label);
+        });
     }
 
     fn answer(&self, number: u64, allow: bool) {
