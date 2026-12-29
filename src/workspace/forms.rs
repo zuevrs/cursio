@@ -321,9 +321,7 @@ impl Workspace {
                 }
                 ChatEvent::NewChat => {
                     // A Thread of an assistant that begins a conversation anew is tied to the new one, and not to the one it could not go back to.
-                    if this.may_begin_after_loss(id, cx) {
-                        this.new_chat_here(id, window, cx)
-                    }
+                    this.new_chat_here(id, window, cx);
                 }
                 // A conversation whose program ended is started again in this pane's place, going back to its session (see `chat_states::ended`).
                 ChatEvent::ResumeThread(session) => this.resume_ended_thread(id, session.clone(), window, cx),
@@ -1209,7 +1207,14 @@ impl Workspace {
     /// to its session. The session it could not go back to is let go of, and kept by the agent as it was. Where the Thread kept rows with words of the person's in them, the new one
     /// begins from a brief of them (`new_thread_with_brief`).
     fn new_chat_here(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(stale) = self.may_begin_after_loss(id, cx) else { return };
         self.new_thread_with_brief(id, window, cx);
+        // A refused start leaves the source in place. Its other views must stay too.
+        if !self.panes.contains_key(&id) {
+            for other in stale {
+                self.close_pane_by_id(other, window, cx);
+            }
+        }
     }
 
     /// A Thread begun again in the place of the one in the pane `id` (`Try again`, `Resume Thread`, `Continue in a copy`): what waited in the strip

@@ -150,6 +150,11 @@ impl Workspace {
                 self.start_rename(ix, window, cx);
             } else {
                 self.select_tab_at(ix, window, cx);
+                // A row names the Thread even when its tab was already in front.
+                // Close only the overlay on the selected pane. The Room keeps its live draft.
+                if ix == self.active && self.focused_room(cx).is_some() {
+                    self.room_action(crate::chat_ui::assistant_room::Action::Close, window, cx);
+                }
             }
         }
     }

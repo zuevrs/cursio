@@ -710,22 +710,59 @@ impl Workspace {
             && self.tie_of_pane(id, &self.assistants.store.read(), cx).is_some()
     }
 
-    /// Starting over is a separate choice. A refused write must leave the
-    /// original tie and pane intact instead of opening a plain vendor tab.
-    pub(super) fn may_begin_after_loss(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
+    /// Reopening a Bot after a failed restore can leave another failed view of
+    /// the very same binding. Capture its identity before start_over retires it.
+    fn failed_restore_views(&self, id: PaneId, session: &str, cx: &gpui_kit::App) -> Vec<PaneId> {
+        let snapshot = self.assistants.store.read();
+        let Some(owner) = self.tie_of_pane(id, &snapshot, cx).filter(|tie| tie.binding.is_some()) else { return Vec::new() };
+        let failed = |pane: PaneId| self.panes.get(&pane).is_some_and(|pane| {
+            let terminal = pane.terminal.read(cx);
+            terminal.session() == Some(session) && terminal.chat().is_some_and(|log| {
+                if !crate::thread_states::did_not_open(log) { return false }
+                let (reason, _) = crate::thread_states::failure_of(log);
+                reason == crate::acp::ASSISTANT_RESUME_UNAVAILABLE || crate::thread_states::says_session_gone(&reason)
+            })
+        });
+        if !failed(id) { return Vec::new() }
+        let scope = format!("{}:{}", owner.assistant.as_str(), owner.project.as_str());
+        self.tabs.iter().filter_map(|tab| {
+            let other = tab.focused;
+            if other == id || !failed(other) || tab.pinned || self.is_locked(tab)
+                || self.float.panes(tab).len() != 1 || self.tie_of_pane(other, &snapshot, cx).as_ref() != Some(&owner)
+            {
+                return None;
+            }
+            // Never discard a draft, pending message, or a previous conversation with rows.
+            let pane = self.panes.get(&other)?;
+            let terminal = pane.terminal.read(cx);
+            let log = terminal.chat()?;
+            if terminal.draft_scope().is_some_and(|prior| prior != scope.as_str())
+                || !crate::thread_states::said_nothing(log) || !terminal.carried_sessions().is_empty()
+                || terminal.resume_refusal().is_some() || !terminal.pending_words.is_empty()
+                || pane.chat.as_ref().is_some_and(|chat| !chat.read(cx).can_restore_assistant_draft(cx))
+            {
+                return None;
+            }
+            Some(other)
+        }).collect()
+    }
+
+    /// None refuses the restart. Only a successful replacement can retire stale views.
+    pub(super) fn may_begin_after_loss(&mut self, id: PaneId, cx: &mut Context<Self>) -> Option<Vec<PaneId>> {
         if self.assistant_waits_for_tie(id) {
-            return self.unbound_launch(id, cx);
+            return self.unbound_launch(id, cx).then(Vec::new);
         }
         match self.thread_return(id, None, cx) {
-            ThreadReturn::Ordinary => return true,
-            ThreadReturn::Assistant { .. } => {
+            ThreadReturn::Ordinary => return Some(Vec::new()),
+            ThreadReturn::Assistant { session, .. } => {
+                let stale = self.failed_restore_views(id, &session, cx);
                 self.assistant_thread_left(id, cx);
-                return self.assistant_waits_for_tie(id);
+                return self.assistant_waits_for_tie(id).then_some(stale);
             }
             ThreadReturn::Refuse => {}
         }
         self.say_here(tr!("Check the assistant's agent and Project, then try again.").to_string(), true, cx);
-        false
+        None
     }
 
     pub(super) fn resume_assistant_here(&mut self, id: PaneId, asked: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -1874,6 +1911,35 @@ mod computer_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn failed_views_are_scoped_to_the_binding_and_keep_unsent_work(cx: &mut gpui_kit::TestAppContext) {
+        use crate::chat::Event;
+        use crate::testkit::assistants::of_project;
+        use crate::workspace::assistants_tests::{project_folder, scene, tie, with};
+
+        let (opened, store) = scene(cx, "failed-bot-views", &[(77261, "one"), (77262, "two"), (77263, "three")]);
+        let (_guard, handle, ws, _clock) = opened;
+        let folder = project_folder("failed-bot-views");
+        let owner = store.create(of_project("Jun", &folder.to_string_lossy())).unwrap();
+        tie(&store, &owner, &folder, "claude", "old-thread");
+        with(cx, handle, &ws, |ws, window, cx| {
+            for (id, session) in [(77261, "old-thread"), (77262, "old-thread"), (77263, "other-thread")] {
+                ws.panes[&id].terminal.update(cx, |terminal, cx| {
+                    terminal.cwd = Some(folder.clone());
+                    terminal.hears(&[Event::Reset, Event::Hello {
+                        who: "Claude Code".into(), cwd: folder.to_string_lossy().into_owned(), ready: false, session: Some(session.into()),
+                    }, Event::Note { text: crate::acp::ASSISTANT_RESUME_UNAVAILABLE.into(), bad: true }, Event::Over], cx);
+                });
+                ws.chat_changed(id, window, cx);
+            }
+            assert_eq!(ws.failed_restore_views(77261, "old-thread", cx), [77262]);
+            let chat = ws.panes[&77262].chat.clone().unwrap();
+            chat.update(cx, |chat, cx| chat.add_text("keep this draft", window, cx));
+            assert!(ws.failed_restore_views(77261, "old-thread", cx).is_empty());
+        });
+    }
 
     fn saved_agent(
         product: Option<Product>,
