@@ -1,5 +1,5 @@
-//! A read-only browser. No selection is installed in the window's general
-//! Files panel, which can follow a different Thread or widen to a repository.
+//! The assistant's read-only Files dock. Its selection never enters the general
+//! tree, which can follow a different Thread or widen to a repository.
 use super::*;
 use super::assistants::Of;
 use crate::assistant_tasks::evidence::{Facts, Reach, WorktreeId, assess, saved::{ProjectTree, Proof, identity}};
@@ -7,6 +7,8 @@ use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::record::Operation;
 use std::path::{Path, PathBuf};
 use crate::assistants::project_files as path;
+mod panel;
+pub(super) use panel::Panel;
 mod rows;
 mod reference;
 
@@ -43,6 +45,7 @@ enum Page {
     Changes(usize),
     Result(usize, OperationId, String, Option<String>, usize),
     Locations,
+    Choose,
     Select(usize),
     OpenAt(usize, Box<Page>),
     Project,
@@ -60,6 +63,14 @@ impl Page {
 }
 
 struct Row(String, String, Option<Page>);
+
+fn recovery_rows() -> Vec<Row> {
+    vec![
+        Row(tr!("Check the assistant’s folder and Project access, then reopen Files.").into(), "unavailable".into(), None),
+        Row(tr!("Manage projects…").into(), "project".into(), Some(Page::Project)),
+        Row(tr!("Retry").into(), "retry".into(), Some(Page::Retry)),
+    ]
+}
 
 fn belongs(task: &Operation, scope: &Scope) -> bool {
     let tie = &scope.tie;
@@ -181,72 +192,25 @@ impl Workspace {
     }
 
     fn files_recover(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        let rows = vec![
-            Row(tr!("Check the assistant’s folder and Project access, then reopen Files.").into(), "unavailable".into(), None),
-            Row(tr!("Manage projects…").into(), "project".into(), Some(Page::Project)),
-            Row(tr!("Retry").into(), "retry".into(), Some(Page::Retry)),
-        ];
-        self.files_menu_rows(pane, None, rows, window, cx);
-    }
-
-    fn files_locations(&mut self, pane: PaneId, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
-        let people = self.assistants.store.read();
-        let Some(one) = people.get(&scope.tie.assistant).filter(|_| people.revision() == scope.revision) else {
-            return self.files_recover(pane, window, cx);
-        };
-        let rows = rows::locations(one.allowed.iter().map(|grant| {
-            if crate::assistants::store::is_home(&grant.root) {
-                return (crate::assistants::store::owner_of_home(&grant.root).as_ref() == Some(&one.id))
-                    .then(|| tr!("Personal files").to_owned());
-            }
-            path::location(Path::new(&grant.root)).then(|| crate::graphemes::middle(&grant.root, 52))
-        }));
-        self.files_menu_rows(pane, Some(scope), rows, window, cx);
+        let rows = recovery_rows();
+        self.files_panel_rows(pane, None, rows, None, window, cx);
     }
 
     fn files_lost(&mut self, pane: PaneId, held: &Scope, retry: Page, window: &mut Window, cx: &mut Context<Self>) {
         let rows = vec![
             Row(tr!("This file or folder is no longer available.").into(), "missing".into(), None),
             Row(tr!("Retry").into(), "retry".into(), Some(Page::Restore(Box::new(retry)))),
-            Row(tr!("Switch folder…").into(), "locations".into(), Some(Page::Locations)),
             Row(tr!("Manage projects…").into(), "project".into(), Some(Page::Project)),
         ];
-        self.files_menu_rows(pane, Some(held.clone()), rows, window, cx);
-    }
-
-    // Keep the capability in the window, never in the editable answer or palette history.
-    fn files_find(&mut self, pane: PaneId, scope: Scope, folder: Folder, window: &mut Window, cx: &mut Context<Self>) {
-        let ask = crate::palette::Ask {
-            what: "assistant-files-find", state: String::new(),
-            hint: tr!("File name or relative path in this folder").into(), preset: folder.query.clone(),
-        };
-        let theme = self.theme;
-        let palette = cx.new(|cx| Palette::asking(ask, theme, window, cx));
-        self.show_palette(palette.clone(), window, cx);
-        self.palette_events = Some(cx.subscribe_in(&palette, window, move |this, card, event: &PaletteEvent, window, cx| {
-            if this.palette.as_ref() != Some(&card) { return }
-            let next = match event {
-                PaletteEvent::Dismiss | PaletteEvent::Back => folder.clone(),
-                PaletteEvent::Answer { text, .. } => Folder {
-                    query: text.trim().to_owned(), extension: String::new(), offset: 0, ..folder.clone()
-                },
-                _ => return,
-            };
-            this.close_palette(window, cx);
-            if this.tabs.get(this.active).is_none_or(|tab| tab.focused != pane) { return }
-            if this.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) {
-                return this.files_lost(pane, &scope, Page::Browse(next), window, cx);
-            }
-            this.files_load(pane, scope.clone(), Page::Browse(next), window, cx);
-        }));
+        self.files_panel_rows(pane, Some(held.clone()), rows, None, window, cx);
     }
 
     fn files_load(&mut self, pane: PaneId, scope: Scope, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         let stores = self.delegate.stores.clone();
         let held = scope.clone();
-        let loading = self.files_menu_rows(pane, Some(scope.clone()), vec![
+        let loading = self.files_panel_rows(pane, Some(scope.clone()), vec![
             Row(tr!("Reading files…").into(), "loading".into(), None),
-        ], window, cx);
+        ], Some(page.clone()), window, cx);
         cx.spawn_in(window, async move |this, cx| {
             // Reading the task journal can block. Pin the exact receipt
             // before loading, even if the file disappears during the read.
@@ -304,15 +268,7 @@ impl Workspace {
                     other => (other, None),
                 };
                 match page {
-                    Page::Browse(folder) => {
-                        let mut rows = rows::browse(&held.folder, folder)?;
-                        let kind = if held.folder.personal_folder() { tr!("Personal files") } else { tr!("Project files") };
-                        rows.insert(0, Row(format!("{kind} · {}", tr!("Switch folder…")), "locations".into(), Some(Page::Locations)));
-                        if held.selected == held.current && held.root == held.folder.path() {
-                            rows.insert(2, Row(tr!("Changes").into(), "changes".into(), Some(Page::Changes(0))));
-                        }
-                        Some(rows)
-                    }
+                    Page::Browse(folder) => rows::browse(&held.folder, folder),
                     Page::Filter(folder) => rows::filters(&held.folder, folder),
                     Page::File(folder, name, start) => {
                         let back = Page::Browse(folder.clone());
@@ -374,15 +330,13 @@ impl Workspace {
                         let root = &people.get(&held.tie.assistant)?.allowed.get(index)?.root;
                         Some(rows::confirm_switch(index, *file, root))
                     }
-                    Page::Draft(..) | Page::Handoff(_) | Page::Linked(..) | Page::Find(_) | Page::Task(..) | Page::Restore(_) | Page::Retry | Page::Project | Page::Locations | Page::Select(_) => None,
+                    Page::Draft(..) | Page::Handoff(_) | Page::Linked(..) | Page::Find(_) | Page::Task(..) | Page::Restore(_) | Page::Retry | Page::Project | Page::Locations | Page::Choose | Page::Select(_) => None,
                 }
             }).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.sidebar.menu.is_none() || loading.upgrade().is_none_or(|menu| this.sidebar.menu_focus.as_ref() != Some(&menu.focus_handle(cx))) {
+                // A later click, a closed panel or a different Thread retires this read.
+                if loading.upgrade().is_none() || this.tabs.get(this.active).is_none_or(|tab| tab.focused != pane) {
                     return;
-                }
-                if this.tabs.get(this.active).is_none_or(|tab| tab.focused != pane) {
-                    return this.close_tab_menu(window, cx);
                 }
                 if this.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) {
                     // Never restore a numeric grant index after a revision change.
@@ -411,7 +365,7 @@ impl Workspace {
                         {
                             this.space_conversation(pane, &scope.tie.assistant, cx);
                             chat.update(cx, |chat, cx| chat.add_text(words, window, cx));
-                            this.close_tab_menu(window, cx);
+                            this.toggle_files(window, cx);
                             this.focus_current(window, cx);
                             return;
                         }
@@ -421,134 +375,114 @@ impl Workspace {
                     }
                 }
                 if let Page::Result(_, id, key, _, _) = retry.origin() {
-                    rows.insert(1, Row(tr!("Task").into(), "open-task".into(), Some(Page::Task(id.clone(), key.clone()))));
+                    rows.insert(rows.len().min(1), Row(tr!("Task").into(), "open-task".into(), Some(Page::Task(id.clone(), key.clone()))));
                 }
-                this.files_menu_rows(pane, Some(scope), rows, window, cx);
+                this.files_panel_rows(pane, Some(scope), rows, Some(retry), window, cx);
             });
         }).detach();
     }
 
-    fn files_menu_rows(&mut self, pane: PaneId, scope: Option<Scope>, rows: Vec<Row>, window: &mut Window, cx: &mut Context<Self>)
-        -> gpui_kit::WeakEntity<gpui_kit::component::menu::PopupMenu>
-    {
-        let (theme, owner) = (self.theme, cx.entity().downgrade());
-        let assistant = scope.as_ref().map(|held| held.tie.assistant.clone()).or_else(|| self.files_settings_owner(pane, cx));
-        let menu = controls::build_menu(window, cx, None, move |mut menu, _, menu_cx| {
-            menu = menu.min_w(px(302.0)).max_w(px(480.0));
-            for Row(label, key, action) in rows {
-                let enabled = action.is_some();
-                let item = controls::menu_item(move |_, _| {
-                    let row = controls::menu_line(label.clone(), controls::MenuLook::default(), enabled, theme).max_w(px(460.0));
-                    probe::named(row, || format!("assistant-files-{key}"))
-                });
-                let Some(action) = action else {
-                    menu = menu.item(item.disabled(true));
-                    continue;
+    fn files_action(&mut self, action: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = self.files.card.assistant.as_mut() else { return };
+        let (pane, scope, assistant) = (panel.pane, panel.scope.clone(), panel.owner.clone());
+        if self.tabs.get(self.active).is_none_or(|tab| tab.focused != pane) { return }
+        let picking = panel.locations.take().is_some();
+        if picking { window.focus(&self.card_stop_handle("assistant-files-locations", cx), cx); }
+        cx.notify();
+        match &action {
+            Page::Locations => {
+                if picking { return }
+                let Some(held) = &scope else { return };
+                let Some(current) = self.files_for_assistant(pane, None, cx)
+                    .filter(|now| now.tie == held.tie && now.thread == held.thread) else {
+                    return self.files_recover(pane, window, cx);
                 };
-                let (owner, scope, assistant) = (owner.clone(), scope.clone(), assistant.clone());
-                let focus = menu.focus_handle(menu_cx);
-                menu = menu.item(item.on_click(move |_, window, cx| {
-                    owner.update(cx, |this, cx| {
-                        if this.sidebar.menu_focus.as_ref() != Some(&focus) { return }
-                        this.close_tab_menu(window, cx);
-                        if this.tabs.get(this.active).is_none_or(|tab| tab.focused != pane) { return }
-                        match &action {
-                            Page::Locations => {
-                                let Some(held) = &scope else { return };
-                                let Some(current) = this.files_for_assistant(pane, None, cx)
-                                    .filter(|now| now.tie == held.tie && now.thread == held.thread) else {
-                                    return this.files_recover(pane, window, cx);
-                                };
-                                this.files_locations(pane, current, window, cx);
-                            }
-                            Page::Restore(retry) => {
-                                // A removed grant can shift every index. Retry only the
-                                // original grant in the same Thread, even after a reorder.
-                                let Some(held) = &scope else { return };
-                                let people = this.assistants.store.read();
-                                let index = people.get(&held.tie.assistant)
-                                    .and_then(|one| one.allowed.iter().position(|grant| grant == &held.grant));
-                                let next = index.and_then(|at| this.files_for_assistant(pane, Some(at), cx))
-                                    .filter(|next| next.tie == held.tie && next.thread == held.thread
-                                        && next.grant == held.grant && next.folder == held.folder);
-                                if let Some(next) = next {
-                                    let page = retry.as_ref().clone();
-                                    match page {
-                                        Page::Find(folder) => this.files_find(pane, next, folder, window, cx),
-                                        _ => this.files_load(pane, next, page, window, cx),
-                                    }
-                                } else {
-                                    this.files_lost(pane, held, retry.as_ref().clone(), window, cx);
-                                }
-                            }
-                            Page::Retry => {
-                                if assistant.is_some() && this.files_settings_owner(pane, cx) == assistant {
-                                    this.assistant_files(pane, window, cx);
-                                } else {
-                                    this.say_here_error(tr!("Open the assistant’s Thread again").to_string(), cx);
-                                }
-                            }
-                            Page::Project => {
-                                if let Some(id) = assistant.as_ref().filter(|id| this.files_settings_owner(pane, cx).as_ref() == Some(*id)) {
-                                    this.open_assistant_preferences(id.clone(), false, window, cx);
-                                } else {
-                                    this.say_here(tr!("Check the assistant’s folder and Project access, then reopen Files.").to_string(), true, cx);
-                                }
-                            }
-                            _ => {
-                                let Some(scope) = scope.clone() else { return };
-                                if this.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) {
-                                    // A location index can point to another grant after a reorder.
-                                    let retry = match &action {
-                                        Page::Select(_) | Page::OpenAt(..) | Page::Task(..) => Page::Browse(Folder::default()),
-                                        _ => action.clone(),
-                                    };
-                                    return this.files_lost(pane, &scope, retry, window, cx);
-                                }
-                                match &action {
-                                    Page::Find(folder) => this.files_find(pane, scope, folder.clone(), window, cx),
-                                    Page::Task(id, key) => {
-                                        let book = this.delegate.stores.tasks.read();
-                                        let people = this.assistants.store.read();
-                                        let valid = book.get(id).is_some_and(|task| {
-                                            belongs(task, &scope) && identity(task).as_ref() == Some(key)
-                                                && caller_matches(task, &people, &scope.tie)
-                                                && this.delegate.stores.people.still(task).is_ok()
-                                        });
-                                        if valid {
-                                            this.space_open_task(pane, &scope.tie, id.as_str(), window, cx);
-                                        } else {
-                                            this.files_load(pane, scope, Page::Changes(0), window, cx);
-                                        }
-                                    }
-                                    Page::Select(index) | Page::OpenAt(index, _) => {
-                                        let Some(next) = this.files_for_assistant(pane, Some(*index), cx)
-                                            .filter(|next| next.tie == scope.tie && next.thread == scope.thread && next.revision == scope.revision) else {
-                                            let rows = match &action {
-                                                Page::OpenAt(..) => rows::unavailable(action.clone()),
-                                                _ => rows::missing_location(*index),
-                                            };
-                                            this.files_menu_rows(pane, Some(scope), rows, window, cx);
-                                            return;
-                                        };
-                                        let page = match &action {
-                                            Page::OpenAt(_, file) => file.as_ref().clone(),
-                                            _ => Page::Browse(Folder::default()),
-                                        };
-                                        this.files_load(pane, next, page, window, cx);
-                                    }
-                                    _ => this.files_load(pane, scope, action.clone(), window, cx),
-                                }
-                            }
-                        }
-                    }).ok();
-                }));
+                if current.revision != held.revision {
+                    return self.files_load(pane, current, Page::Browse(Folder::default()), window, cx);
+                }
+                self.files_locations(pane, held, window, cx);
             }
-            menu
-        });
-        let weak = menu.downgrade();
-        self.show_tab_menu("assistant-files-menu", None, window.mouse_position(), menu, window, cx);
-        weak
+            Page::Restore(retry) => {
+                // A removed grant can shift every index. Retry only the
+                // original grant in the same Thread, even after a reorder.
+                let Some(held) = &scope else { return };
+                let people = self.assistants.store.read();
+                let index = people.get(&held.tie.assistant)
+                    .and_then(|one| one.allowed.iter().position(|grant| grant == &held.grant));
+                let next = index.and_then(|at| self.files_for_assistant(pane, Some(at), cx))
+                    .filter(|next| next.tie == held.tie && next.thread == held.thread
+                        && next.grant == held.grant && next.folder == held.folder);
+                if let Some(next) = next {
+                    let page = retry.as_ref().clone();
+                    match page {
+                        Page::Find(folder) => self.files_load(pane, next, Page::Browse(folder), window, cx),
+                        _ => self.files_load(pane, next, page, window, cx),
+                    }
+                } else {
+                    self.files_lost(pane, held, retry.as_ref().clone(), window, cx);
+                }
+            }
+            Page::Retry => {
+                if assistant.is_some() && self.files_settings_owner(pane, cx) == assistant {
+                    self.assistant_files(pane, window, cx);
+                } else {
+                    self.say_here_error(tr!("Open the assistant’s Thread again").to_string(), cx);
+                }
+            }
+            Page::Project => {
+                if let Some(id) = assistant.as_ref().filter(|id| self.files_settings_owner(pane, cx).as_ref() == Some(*id)) {
+                    self.open_assistant_preferences(id.clone(), false, window, cx);
+                } else {
+                    self.say_here(tr!("Check the assistant’s folder and Project access, then reopen Files.").to_string(), true, cx);
+                }
+            }
+            _ => {
+                let Some(scope) = scope.clone() else { return };
+                if self.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) {
+                    // A location index can point to another grant after a reorder.
+                    let retry = match &action {
+                        Page::Select(_) | Page::OpenAt(..) | Page::Task(..) | Page::Choose => Page::Browse(Folder::default()),
+                        _ => action.clone(),
+                    };
+                    return self.files_lost(pane, &scope, retry, window, cx);
+                }
+                match &action {
+                    Page::Find(folder) => self.files_find(folder.clone(), window, cx),
+                    Page::Choose => self.files_choose(pane, scope, window, cx),
+                    Page::Task(id, key) => {
+                        let book = self.delegate.stores.tasks.read();
+                        let people = self.assistants.store.read();
+                        let valid = book.get(id).is_some_and(|task| {
+                            belongs(task, &scope) && identity(task).as_ref() == Some(key)
+                                && caller_matches(task, &people, &scope.tie)
+                                && self.delegate.stores.people.still(task).is_ok()
+                        });
+                        if valid {
+                            self.space_open_task(pane, &scope.tie, id.as_str(), window, cx);
+                        } else {
+                            self.files_load(pane, scope, Page::Changes(0), window, cx);
+                        }
+                    }
+                    Page::Select(index) | Page::OpenAt(index, _) => {
+                        let Some(next) = self.files_for_assistant(pane, Some(*index), cx)
+                            .filter(|next| next.tie == scope.tie && next.thread == scope.thread && next.revision == scope.revision) else {
+                            let rows = match &action {
+                                Page::OpenAt(..) => rows::unavailable(action.clone()),
+                                _ => rows::missing_location(*index),
+                            };
+                            self.files_panel_rows(pane, Some(scope), rows, None, window, cx);
+                            return;
+                        };
+                        let page = match &action {
+                            Page::OpenAt(_, file) => file.as_ref().clone(),
+                            _ => Page::Browse(Folder::default()),
+                        };
+                        self.files_load(pane, next, page, window, cx);
+                    }
+                    _ => self.files_load(pane, scope, action.clone(), window, cx),
+                }
+            }
+        }
     }
 }
 

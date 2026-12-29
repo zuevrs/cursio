@@ -137,14 +137,15 @@ impl Voyage {
 /// The card, drawn where its voyage has it (`Voyage::frame`). It makes no box of its own: the layout sees the card as if it were put in the tree itself, so the card is
 /// laid out exactly as it is when nothing glides. It leaves its place for the card after it (`leave`).
 pub(super) struct Travelling {
-    voyage: Rc<RefCell<Voyage>>,
+    voyage: Option<Rc<RefCell<Voyage>>>,
+    top: f32,
     window: u64,
     child: Option<AnyElement>,
 }
 
 impl Travelling {
-    pub(super) fn new(voyage: Rc<RefCell<Voyage>>, window: u64, child: impl IntoElement) -> Self {
-        Travelling { voyage, window, child: Some(child.into_any_element()) }
+    pub(super) fn new(voyage: Option<Rc<RefCell<Voyage>>>, window: u64, top: f32, child: impl IntoElement) -> Self {
+        Travelling { voyage, window, top, child: Some(child.into_any_element()) }
     }
 }
 
@@ -191,12 +192,22 @@ impl Element for Travelling {
     ) -> bool {
         let here = [f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height)];
         let at = now();
-        let frame = self.voyage.borrow_mut().frame(here, at);
-        leave(self.window, frame.drawn, at);
+        let size = window.viewport_size();
+        let fit = |rect| bounded_tip(rect, (f32::from(size.width), f32::from(size.height)), self.top, lens(TIP_MARGIN));
+        let Some(target) = fit(here) else { return false };
+        let Some(voyage) = &self.voyage else {
+            let offset = point(raw(target[0] - here[0]), raw(target[1] - here[1]));
+            window.with_element_offset(offset, |window| child.prepaint(window, cx));
+            return true;
+        };
+        let frame = voyage.borrow_mut().frame(target, at);
         if frame.moving && !step_mode() {
             window.request_animation_frame();
         }
-        let offset = gpui_kit::point(raw(frame.drawn[0] - here[0]), raw(frame.drawn[1] - here[1]));
+        // A resize can leave the first, hidden frame wider than the new window.
+        let Some(drawn) = fit(frame.drawn) else { return false };
+        leave(self.window, drawn, at);
+        let offset = gpui_kit::point(raw(drawn[0] - here[0]), raw(drawn[1] - here[1]));
         window.with_element_offset(offset, |window| child.prepaint(window, cx));
         frame.shown
     }

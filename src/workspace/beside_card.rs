@@ -21,7 +21,7 @@ pub(super) const HIDE: Duration = Duration::from_millis(500);
 /// The gap between the list's edge and the card, in design points.
 pub(super) const GAP: f32 = crate::design::XS;
 /// The room kept between the card and the edge of the window, in design points.
-const MARGIN: f32 = crate::design::SM;
+const MARGIN: f32 = widgets::TIP_MARGIN;
 
 /// What makes the card of a row when it is asked for, as `facts_card` gives it.
 pub(super) type Build = Rc<dyn Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView>;
@@ -304,8 +304,15 @@ impl Workspace {
         let (view, at) = (shown.view.clone(), shown.at);
         let (edge, whole) = (px(list), window.viewport_size().width);
         let (left, placement) = if self.list_at_right() { (whole - edge, Placement::Left) } else { (gpui_kit::px(0.0), Placement::Right) };
-        let trigger = gpui_kit::Bounds::new(point(left, at.origin.y), gpui_kit::size(edge, at.size.height));
-        let card = div().id("beside-card").on_hover(cx.listener(|this, now: &bool, window, cx| this.beside_card_pointed(*now, window, cx))).child(view);
+        // The positioner may shift a tall card up from the foot. Bound its height by the same
+        // protected band as its origin, so the shift can never put it in the header.
+        let top = gpui_kit::px(widgets::header_bottom(window)) + px(MARGIN);
+        let height = window.viewport_size().height - top - px(MARGIN);
+        let width = whole - edge - px(GAP + MARGIN);
+        if height <= px(0.0) || width <= px(0.0) { return None }
+        let trigger = gpui_kit::Bounds::new(point(left, at.origin.y.max(top)), gpui_kit::size(edge, at.size.height));
+        let card = div().id("beside-card").max_h(height).max_w(width).overflow_scroll()
+            .on_hover(cx.listener(|this, now: &bool, window, cx| this.beside_card_pointed(*now, window, cx))).child(view);
         let positioned = Positioner::side(trigger).placement(placement).align(Align::Start).offset(px(GAP)).margin(px(MARGIN)).occlude().child(card);
         Some(gpui_kit::deferred(positioned).with_priority(crate::layers::Layer::Card.level()).into_any_element())
     }

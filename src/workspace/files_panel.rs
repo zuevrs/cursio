@@ -281,7 +281,9 @@ impl Workspace {
         let avail = window_width - self.list_edges(window_width).list();
         let margins = self.margins(window_width);
         let room = (avail - margins.across()).max(0.0);
-        let wanted = self.files.open.then(|| wanted_width(self.files.width, room));
+        let wanted = self.files.open.then(|| {
+            if self.files.card.assistant.is_some() { 260.0 } else { wanted_width(self.files.width, room) }
+        });
         fit_docks_for(avail, margins, wanted, self.panes_least(window_width, avail, margins))
     }
 
@@ -463,6 +465,10 @@ impl Workspace {
     /// `Cmd+E` and `Alt+Cmd+C` open it on); one that is open is put away from whichever tab it shows.
     pub fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.files.open {
+            if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused)
+                && self.space_tie(pane, cx).is_some() {
+                return self.assistant_files(pane, window, cx);
+            }
             self.card_open(card::View::Files, window, cx);
             return;
         }
@@ -510,6 +516,10 @@ impl Workspace {
     pub(super) fn follow_files(&mut self, cx: &mut Context<Self>) {
         // The width and the page of the panel are the Tab in front's: before anything is laid out by them (`panel_memory`).
         self.follow_panel_memory();
+        if self.follow_assistant_files(cx) {
+            self.earlier_follow(cx);
+            return;
+        }
         // The Threads are told which files are open, for the list of an `@` (`open_files.rs`).
         self.follow_open_files(cx);
         self.follow_files_tree(cx);
@@ -1377,6 +1387,7 @@ impl Workspace {
     /// Puts the keyboard where a file is looked for by a few letters of its
     /// name, with the files shown for it.
     pub fn find_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find_assistant_file(window, cx) { return }
         // What a machine over there has is looked through there: until the link is up there is nothing to look through, and the key says so.
         if self.machine.is_some() && self.far.is_none() {
             self.say_plain_here(crate::reasons::Reason::FindFileNotConnected.at(crate::reasons::Spot::Notice).to_string(), cx);
@@ -1555,6 +1566,10 @@ impl Workspace {
     /// Opens the Files panel if it is shut and puts the keyboard on the tree's selected row (or the first row), or in the
     /// search box when a file search is active.
     pub fn focus_files_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.assistant.is_some() {
+            window.focus(&self.card_stop_handle("assistant-files-folder", cx), cx);
+            return;
+        }
         self.card_open(card::View::Files, window, cx);
         self.follow_files(cx);
         if !self.files_query(cx).is_empty() {

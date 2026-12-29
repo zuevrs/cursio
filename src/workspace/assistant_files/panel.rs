@@ -1,0 +1,364 @@
+//! A scoped, read-only view inside the Files dock. The chooser is a child of the
+//! dock so scrolling, window resizing and a change of side cannot move it outside.
+use super::*;
+use crate::assistants::id::AssistantId;
+use crate::design::{self, Form, Lit, Shaped, Surface as _, Tone};
+use gpui_kit::AnyElement;
+
+pub(in crate::workspace) struct Panel {
+    pub(super) pane: PaneId,
+    pub(super) owner: Option<AssistantId>,
+    pub(super) scope: Option<Scope>,
+    pub(super) locations: Option<Picker>,
+    page: Option<Page>,
+    rows: Vec<Row>,
+    search: Option<Entity<Field>>,
+    // The panel alone holds a strong reference. A late read must never reopen a closed page.
+    live: Rc<()>,
+}
+
+pub(super) struct Picker {
+    rows: Vec<(Row, String)>,
+    cursor: usize,
+    scroll: ScrollHandle,
+}
+
+impl Panel {
+    fn browsing(&self) -> Option<&Folder> {
+        match self.page.as_ref()?.origin() {
+            Page::Browse(folder) => Some(folder),
+            _ => None,
+        }
+    }
+}
+
+fn picker_room(width: f32, height: f32, top: f32) -> (f32, f32) {
+    ((width - 2.0 * design::SM).clamp(0.0, 200.0), (height - top - design::SM).max(0.0))
+}
+
+impl Workspace {
+    pub(super) fn files_panel_rows(&mut self, pane: PaneId, scope: Option<Scope>, rows: Vec<Row>, page: Option<Page>,
+        window: &mut Window, cx: &mut Context<Self>) -> std::rc::Weak<()>
+    {
+        let owner = scope.as_ref().map(|held| held.tie.assistant.clone()).or_else(|| self.files_settings_owner(pane, cx));
+        let live = Rc::new(());
+        let request = Rc::downgrade(&live);
+        let first = self.files.card.assistant.is_none();
+        self.files.card.assistant = Some(Panel { pane, owner, scope, rows, page, live, locations: None, search: None });
+        if first {
+            if self.zen_on() { self.leave_zen(window, cx); }
+            self.board_gives_way(window, cx);
+            self.files.open = true;
+            self.files_menu = None;
+            self.close_panel_menu();
+            self.say_if_no_room(window, cx);
+            self.touch(cx);
+        }
+        cx.notify();
+        request
+    }
+
+    pub(in crate::workspace) fn follow_assistant_files(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(panel) = &self.files.card.assistant else { return false };
+        if !self.files.open || self.tabs.get(self.active).is_none_or(|tab| tab.focused != panel.pane) {
+            self.files.card.assistant = None;
+            return false;
+        }
+        // Never leave a preview from a revoked grant on screen. Every action additionally
+        // checks the live store and the directory identity before starting a read.
+        if let Some(scope) = &panel.scope {
+            let people = self.assistants_seen().snapshot;
+            if people.revision() != scope.revision || self.tie_of_pane(panel.pane, &people, cx).as_ref() != Some(&scope.tie) {
+                let panel = self.files.card.assistant.as_mut().unwrap();
+                panel.live = Rc::new(());
+                panel.scope = None;
+                panel.locations = None;
+                panel.page = None;
+                panel.search = None;
+                panel.rows = recovery_rows();
+            }
+        }
+        true
+    }
+
+    pub(in crate::workspace) fn find_assistant_file(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(panel) = &self.files.card.assistant else { return false };
+        let folder = panel.browsing().cloned().unwrap_or_default();
+        self.files_action(Page::Find(folder), window, cx);
+        true
+    }
+
+    pub(super) fn files_find(&mut self, folder: Folder, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = self.files.card.assistant.as_mut() else { return };
+        let field = cx.new(|cx| Field::new(tr!("File name or relative path in this folder"), self.theme, 12.5, window, cx));
+        field.update(cx, |field, cx| {
+            field.preset(&folder.query, window, cx);
+            window.focus(&field.focus, cx);
+            field.select_all(window, cx);
+        });
+        panel.search = Some(field);
+        cx.notify();
+    }
+
+    fn folder_name(&self, root: &Path) -> String {
+        if crate::assistants::store::is_home(&root.to_string_lossy()) {
+            tr!("Personal files").into()
+        } else {
+            self.config.project_label(root)
+        }
+    }
+
+    pub(super) fn files_locations(&mut self, pane: PaneId, scope: &Scope, window: &mut Window, cx: &mut Context<Self>) {
+        let people = self.assistants.store.read();
+        let Some(one) = people.get(&scope.tie.assistant).filter(|_| people.revision() == scope.revision) else {
+            return self.files_recover(pane, window, cx);
+        };
+        let labels = one.allowed.iter().map(|grant| {
+            let root = Path::new(&grant.root);
+            if crate::assistants::store::is_home(&grant.root) {
+                return (crate::assistants::store::owner_of_home(&grant.root).as_ref() == Some(&one.id))
+                    .then(|| tr!("Personal files").to_owned());
+            }
+            path::location(root).then(|| self.config.project_label(root))
+        });
+        let home = crate::procinfo::home();
+        let mut rows: Vec<_> = rows::locations(labels).into_iter().map(|row| {
+            let place = match &row.2 {
+                Some(Page::Select(index)) => {
+                    let path = if *index == scope.selected { scope.folder.path() } else { Path::new(&one.allowed[*index].root) };
+                    assistant_allow::place_of(path, home.as_deref(), 29)
+                }
+                _ => String::new(),
+            };
+            (row, place)
+        }).collect();
+        rows.sort_by_key(|(row, _)| match &row.2 {
+            Some(Page::Select(index)) => usize::from(!crate::assistants::store::is_home(&one.allowed[*index].root)),
+            _ => 2,
+        });
+        let cursor = rows.iter().position(|(row, _)| matches!(row.2, Some(Page::Select(i)) if i == scope.selected)).unwrap_or(0);
+        let scroll = ScrollHandle::new();
+        scroll.scroll_to_item(cursor);
+        if let Some(panel) = self.files.card.assistant.as_mut() {
+            panel.locations = Some(Picker { rows, cursor, scroll });
+            window.focus(&self.card_stop_handle("assistant-files-picker", cx), cx);
+        }
+    }
+
+    // A native pick can select an existing grant. A new folder still needs the ordinary access confirmation.
+    pub(super) fn files_choose(&mut self, pane: PaneId, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = &self.files.card.assistant else { return };
+        let live = Rc::downgrade(&panel.live);
+        let at = window.mouse_position();
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(folder) = paths.into_iter().next() else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                if live.upgrade().is_none() || this.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) { return }
+                let people = this.assistants.store.read();
+                let Some(one) = people.get(&scope.tie.assistant).filter(|_| people.revision() == scope.revision) else { return };
+                if let Some(index) = one.allowed.iter().position(|grant| Path::new(&grant.root) == folder) {
+                    this.files_action(Page::Select(index), window, cx);
+                } else if this.add_access_project(one.id.clone(), pane, one.revision, at, window, cx) {
+                    this.assistant_allow_take_folder(&one.id, folder, window, cx);
+                } else {
+                    this.open_assistant_preferences(one.id.clone(), false, window, cx);
+                }
+            });
+        }).detach();
+    }
+
+    fn files_picker_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(picker) = self.files.card.assistant.as_mut().and_then(|panel| panel.locations.as_mut()) else { return };
+        let action = match key {
+            "escape" | "tab" => Page::Locations,
+            "enter" | "space" => {
+                let Some(action) = picker.rows[picker.cursor].0.2.clone() else { return };
+                action
+            }
+            _ => {
+                picker.cursor = controls::walk(key, picker.cursor, picker.rows.len(), false)
+                    .unwrap_or_else(|| controls::step(picker.cursor, key, picker.rows.len(), controls::PAGE));
+                picker.scroll.scroll_to_item(picker.cursor);
+                cx.notify();
+                return;
+            }
+        };
+        self.files_action(action, window, cx);
+    }
+
+    fn files_picker(&self, picker: &Picker, selected: usize, rect: Rect, top: f32, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let (width, height) = picker_room(rect.w, rect.h, top);
+        let rows: Vec<_> = picker.rows.iter().enumerate().map(|(i, (Row(label, key, action), place))| {
+            let checked = matches!(action, Some(Page::Select(index)) if *index == selected);
+            let choose = matches!(action, Some(Page::Choose));
+            let action = action.clone();
+            let text = div().flex_1().min_w_0().flex().flex_col()
+                .child(div().truncate().child(SharedString::from(label.clone())))
+                .when(!place.is_empty(), |row| row.child(div().text_size(px(11.0)).text_color(theme.text_faint)
+                    .truncate().child(SharedString::from(place.clone()))));
+            let row = div().id(("assistant-location", i)).flex_none().flex().items_center()
+                .px(px(design::SM)).py(px(design::HALF)).gap(px(design::XS))
+                .text_size(px(12.0)).text_color(if choose { theme.text_dim } else { theme.text })
+                .cursor_pointer().lit(&theme, Lit::Menu)
+                .when(i == picker.cursor, |row| row.selected_tone(&theme, Tone::Floating))
+                .child(text).when(checked, |row| row.child(glyph(assets::CHECK, 13.0, theme.accent)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    if let Some(action) = action.clone() { this.files_action(action, window, cx); }
+                    cx.stop_propagation();
+                }));
+            div().flex_none()
+                .when(choose, |line| line.child(div().my(px(design::XS)).h(px(1.0)).bg(design::line(&theme, Tone::Floating))))
+                .child(probe::named(row, || format!("assistant-files-{key}")))
+        }).collect();
+        let picker = div().id("assistant-files-picker").absolute().right(px(design::SM)).top(px(top))
+            .w(px(width)).max_h(px(height)).occlude().elevated(&theme, design::POP.list())
+            .track_focus(&self.card_stop_handle("assistant-files-picker", cx))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                this.files_picker_key(&event.keystroke.key, window, cx);
+                cx.stop_propagation();
+            }))
+            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                if this.files.card.assistant.as_ref().is_some_and(|panel| panel.locations.is_some()) {
+                    this.files_action(Page::Locations, window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(div().id("assistant-files-choices").max_h(px((height - 2.0 * design::XS).max(0.0)))
+                .flex().flex_col().overflow_y_scroll().track_scroll(&picker.scroll).children(rows));
+        probe::named(picker, || "assistant-files-menu".into()).into_any_element()
+    }
+
+    fn files_control(&self, key: &str, action: Page, element: impl IntoElement, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let name = format!("assistant-files-{key}");
+        let click = action.clone();
+        let live = self.files.card.assistant.as_ref().map(|panel| Rc::downgrade(&panel.live));
+        let press = live.clone();
+        let button = div().id(SharedString::from(name.clone())).cursor_pointer().min_w_0().child(element)
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                if press.as_ref().and_then(std::rc::Weak::upgrade).is_some() {
+                    this.files_action(click.clone(), window, cx);
+                }
+                cx.stop_propagation();
+            }));
+        let button = probe::named(button, || name.clone());
+        self.card_stop(&name, button, Form::Chip.corner(), window, cx, move |this, window, cx| {
+            if live.as_ref().and_then(std::rc::Weak::upgrade).is_some() {
+                this.files_action(action.clone(), window, cx);
+            }
+        }).min_w_0().into_any_element()
+    }
+
+    fn files_tools(&self, panel: &Panel, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let mut tools = div().flex_none().flex().items_center().mx(px(design::SM)).gap(px(design::XS));
+        if let Some(field) = &panel.search {
+            let field = field.clone();
+            let folder = panel.browsing().cloned().unwrap_or_default();
+            let well = files_view::search_well(&theme, field.read(cx).focus.is_focused(window))
+                .flex_1().min_w_0().child(glyph(assets::SEARCH, controls::ICON_SMALL, theme.text_faint))
+                .child(div().flex_1().min_w_0().child(field.clone()))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                    let key = event.keystroke.key.as_str();
+                    if !matches!(key, "enter" | "escape") { return }
+                    if let Some(panel) = this.files.card.assistant.as_mut() { panel.search = None; }
+                    window.focus(&this.card_stop_handle("assistant-files-folder", cx), cx);
+                    if key == "enter" {
+                        let query = field.read(cx).text().trim().to_owned();
+                        this.files_action(Page::Browse(Folder { query, extension: String::new(), offset: 0, ..folder.clone() }), window, cx);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }));
+            return tools.child(probe::named(well, || "assistant-files-find".into())).into_any_element();
+        }
+        let mut tool = |key: &'static str, icon, tip, action| {
+            let button = controls::small_button(format!("assistant-files-tool-{key}"), icon, theme).tip(tip, None);
+            self.files_control(key, action, button, window, cx)
+        };
+        if let Some(folder) = panel.browsing() {
+            let label = if !folder.query.is_empty() { folder.query.clone() }
+                else if !folder.extension.is_empty() { format!("*.{}", folder.extension) }
+                else { folder.relative.display().to_string() };
+            tools = tools.child(div().flex_1().min_w_0().truncate().text_size(px(11.0)).text_color(theme.text_dim).child(SharedString::from(label)))
+                .child(tool("find", assets::SEARCH, tr!("Find a file"), Page::Find(folder.clone())))
+                .child(tool("filter", assets::FILTER, tr!("Filter"), Page::Filter(folder.clone())));
+        }
+        if let Some(page) = &panel.page {
+            tools = tools.justify_end().child(tool("refresh", assets::RELOAD, tr!("Refresh"), page.clone()));
+        }
+        tools.into_any_element()
+    }
+
+    pub(in crate::workspace) fn assistant_files_view(&self, panel: &Panel, rect: Rect, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let changes = matches!(panel.page.as_ref().map(Page::origin), Some(Page::Changes(_) | Page::Result(..)));
+        let head = files_view::DOCK_HEAD;
+        // A window can lay its own controls over this corner. Keep a full row for them when needed.
+        let inset = if self.files_under_the_group(rect) > 0.0 || self.corner_of_files().is_some() { head } else { 0.0 };
+        let mut header = div().flex_none().flex().items_center().mt(px(inset)).h(px(head)).px(px(design::HALF)).gap(px(design::XS));
+        for (key, title, active, action) in [
+            ("folder", tr!("Files"), !changes, Page::Browse(Folder::default())),
+            ("changes", tr!("Changes"), changes, Page::Changes(0)),
+        ] {
+            let word = card::head_word(SharedString::from(format!("files-tab-{key}")), title, active, theme)
+                .px(px(design::HALF));
+            header = header.child(self.files_control(key, action, word, window, cx));
+        }
+        if let Some(scope) = &panel.scope {
+            let label = self.folder_name(Path::new(&scope.grant.root));
+            let pill = div().id("files-folder-pill").h(px(26.0)).min_w_0().flex().items_center()
+                .gap(px(design::XS)).px(px(design::HALF)).shaped(Form::Chip).lit_shaped(&theme, Lit::Chip)
+                .when(panel.locations.is_some(), |pill| pill.selected_tone(&theme, Tone::Panel))
+                .text_size(px(12.0)).text_color(theme.text_dim)
+                .child(div().min_w_0().truncate().child(SharedString::from(label)))
+                .child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_dim));
+            header = header.child(div().flex_1().min_w_0().flex().justify_end()
+                .child(self.files_control("locations", Page::Locations, pill, window, cx)));
+        }
+        let tools = self.files_tools(panel, window, cx);
+        let mut list = div().id("assistant-file-list").flex_1().min_h_0().overflow_y_scroll().px(px(design::HALF));
+        for Row(label, key, action) in &panel.rows {
+            let text = div().min_w_0().text_size(px(12.0)).line_height(px(18.0)).text_color(theme.text)
+                .child(SharedString::from(label.clone()));
+            if let Some(action) = action {
+                let icon = if key.starts_with("dir-") { Some(assets::FOLDER) }
+                    else if key.starts_with("file-") || key.starts_with("result-") { Some(assets::FILE) }
+                    else if key == "back" { Some(assets::CHEVRON_LEFT) } else { None };
+                let row = div().id(SharedString::from(format!("files-entry-{key}"))).flex().items_center()
+                    .gap(px(design::HALF)).px(px(design::SM)).py(px(design::XS)).lit(&theme, Lit::Row)
+                    .children(icon.map(|icon| glyph(icon, 13.0, theme.text_faint)))
+                    .child(text.truncate()).tooltip(widgets::tip_of(label.clone(), None, theme));
+                list = list.child(self.files_control(key, action.clone(), row, window, cx));
+            } else {
+                let note = text.px(px(design::SM)).py(px(design::XS)).text_color(theme.text_dim);
+                list = list.child(probe::named(note, || format!("assistant-files-{key}")));
+            }
+        }
+        let mut dock = self.dock_card("files", rect).child(header).child(tools).child(list);
+        if let (Some(picker), Some(scope)) = (&panel.locations, &panel.scope) {
+            dock = dock.child(self.files_picker(picker, scope.selected, rect, inset + head, cx));
+        }
+        probe::named(dock, || "assistant-files-panel".into()).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_choices_stay_inside_the_dock_below_its_header() {
+        for width in [95.0, 180.0, 260.0, 500.0] {
+            for height in [42.0, 180.0, 600.0] {
+                let (w, h) = picker_room(width, height, 36.0);
+                assert!(w >= 0.0 && w + 2.0 * design::SM <= width);
+                assert!(h >= 0.0 && h + 36.0 <= height);
+            }
+        }
+    }
+}

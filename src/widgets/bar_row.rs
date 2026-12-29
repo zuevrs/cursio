@@ -32,7 +32,15 @@ impl BarRow {
 
     /// Where the card stands for an element drawn from `left` to `right`: on the row's line, centred on the element where it fits and against its near edge where a card as wide as the widest would not.
     fn spot(self, left: f32, right: f32, window_width: f32, wide: f32) -> Spot {
-        Spot { side: if self.below { TipSide::Below } else { TipSide::Above }, line: self.line, along: along_width(left, right, window_width, wide) }
+        // The menu line can still be inside the header's band. A tooltip clears the entire band.
+        let (side, line) = if self.top == 0.0 {
+            (TipSide::Below, self.bottom + lens(TIP_BESIDE))
+        } else if self.below {
+            (TipSide::Below, self.line)
+        } else {
+            (TipSide::Above, self.line)
+        };
+        Spot { side, line, along: along_width(left, right, window_width, wide) }
     }
 }
 
@@ -69,6 +77,14 @@ pub fn has_bar_rows(window: WindowId) -> bool {
     ROWS.with(|all| all.borrow().contains_key(&window))
 }
 
+/// The full top band also protects cards whose anchors are in the sidebar outside the band.
+pub(crate) fn header_bottom(window: &Window) -> f32 {
+    let id = window.window_handle().window_id();
+    ROWS.with(|all| all.borrow().get(&id)
+        .and_then(|rows| rows.iter().find(|row| row.top == 0.0))
+        .map_or(0.0, |row| row.bottom))
+}
+
 /// The place of the card of an element drawn at `on` (left, top, width, height, in real points) in `window` of `size`, when the element stands in one of the window's rows.
 pub(super) fn spot_in_row(window: &Window, on: (f32, f32, f32, f32), size: (f32, f32), wide: f32) -> Option<Spot> {
     let id = window.window_handle().window_id();
@@ -97,7 +113,9 @@ mod tests {
         let above = BarRow { top: 700.0, bottom: 742.0, from: 0.0, to: 1280.0, below: false, line: 662.0 };
         for x in [10.0, 300.0, 600.0, 1200.0] {
             let spot = below.spot(x, x + 24.0, 1280.0, 240.0);
-            assert_eq!((spot.side, spot.line), (TipSide::Below, 44.0), "a button at {x} along the top");
+            assert_eq!((spot.side, spot.line), (TipSide::Below, below.bottom + lens(TIP_BESIDE)), "a button at {x} along the top");
+            let flipped = BarRow { below: false, ..below };
+            assert_eq!(flipped.spot(x, x + 24.0, 1280.0, 240.0), spot, "a top header cannot open upward");
             let spot = above.spot(x, x + 24.0, 1280.0, 240.0);
             assert_eq!((spot.side, spot.line), (TipSide::Above, 662.0), "a button at {x} at the foot");
         }

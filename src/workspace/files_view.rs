@@ -364,6 +364,9 @@ impl Workspace {
     /// away where the bar's Files button is not over the head (`head_row::dock_close_drawn`): no name of the project (the bar, the pane's head and the panel at the left say it), no branch and no second count.
     pub(super) fn render_files(&self, rect: Rect, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        if let Some(panel) = &self.files.card.assistant {
+            return self.assistant_files_view(panel, rect, window, cx);
+        }
         // While the folder of the pane in front has not answered the panel has no tree to show: the one it holds is the folder's before it, and its files are not this folder's (`files_waiting_for`).
         let waiting_for = self.files_waiting_for();
         let tree = self.files.tree.as_ref().filter(|_| waiting_for.is_none());
@@ -914,6 +917,7 @@ impl Workspace {
         let layer = div().absolute().top_0().left_0().size_full();
         let layer = if at.left() { layer } else { layer.tab_group().tab_index(1) };
         let layer = layer.child(self.render_files(rect, window, cx));
+        if self.files.card.assistant.is_some() { return (vec![layer.into_any_element()], false) }
         if let Some(crossing) = self.crossing_now() {
             let (from, to) = (crossing.from, rect.x);
             let glide = widgets::eased(true, layer, ("files-crossing", crossing.serial), widgets::MOTION, move |layer: gpui_kit::Div, done| {

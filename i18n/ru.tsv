@@ -12980,7 +12980,6 @@ Reconnect the Project folder and retry	Подключите папку прое�
 Open Settings from the assistant’s sidebar menu	Откройте настройки в меню ассистента на боковой панели
 Manage projects…	Управление проектами…
 Personal files	Личные файлы
-Project files	Файлы проекта
 Switch folder…	Сменить папку…
 Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access.	Личность общая для всех Проектов. В этом Проекте действуют только сохранённые решения. Память не даёт прав доступа.
 Could not verify the active build on {host}. Check Settings, Computers before reconnecting. Roll back if needed.	Не удалось проверить активную сборку на {host}. Перед повторным подключением проверьте компьютер в настройках. При необходимости откатите обновление.

@@ -956,10 +956,8 @@ pub const TIP_DELAY_CUT: Duration = Duration::from_millis(350);
 /// The room round a tooltip that was not given where its element is: it sits this far from the pointer, down and to the right of it,
 /// or up and to the left where the window's edge is near (GPUI flips it there), and never under it.
 pub const TIP_GAP: f32 = 12.0;
-/// How far a tooltip that stands beside its element (`Anchor`) is from it: 8 points, which is the `margin-top` of the hover card of
-/// Cursor (measured in Cursor 2.6.13; Cursio's was 12, and the smaller of the two is taken so that the card reads as the control's
-/// own). The pointer is in the middle of the element, so a card that is set from the pointer keeps `TIP_GAP`.
-pub const TIP_BESIDE: f32 = 8.0;
+/// The gap from the edge of the anchor or the bottom of its header.
+pub const TIP_BESIDE: f32 = 6.0;
 /// What a card is: a frame of step 1 (`design::POP`) with the corner of what is small, a `Chip`: Cursor's hover card has 4 (measured in Cursor 2.6.13), and the smallest corner of the
 /// family is 6, the nearest to it. Its room is the step's.
 const TIP_STEP: design::Elevation = design::POP.small();
@@ -1209,9 +1207,28 @@ impl Render for Tip {
             Some(picture) => card.child(picture()),
             None => card,
         };
+        let viewport = window.viewport_size();
+        let pointer = window.mouse_position();
+        let (x, y) = (f32::from(pointer.x), f32::from(pointer.y));
+        let on = self.beside.map_or((x, y, 0.0, 0.0), |beside| beside.rect());
+        let size = (f32::from(viewport.width), f32::from(viewport.height));
+        let row = bar_row::spot_in_row(window, on, size, lens(most));
+        let header = header_bottom(window);
+        let top = if row.is_some_and(|spot| spot.side == TipSide::Below && on.1 < header) {
+            header + lens(TIP_BESIDE)
+        } else {
+            header + lens(TIP_MARGIN)
+        };
+        let room = size.1 - top - lens(TIP_MARGIN);
+        if room < lens(2.0 * TIP_PAD_Y + 17.0) || most <= TIP_AROUND {
+            return div().into_any_element();
+        }
+        let card = card.max_h(raw(room)).overflow_hidden();
+        let window_id = window.window_handle().window_id().as_u64();
         if !moves() {
             self.comes_into_sight(window);
-            return tip_stand(card, self.beside, window, most, wide).into_any_element();
+            let card = tip_travel::Travelling::new(None, window_id, top, card);
+            return tip_stand(card, self.beside, window, most, wide, row).into_any_element();
         }
         let elapsed = now().saturating_duration_since(self.started);
         if elapsed < self.held {
@@ -1224,7 +1241,6 @@ impl Render for Tip {
         }
         self.comes_into_sight(window);
         // A card that follows another goes from where that one was (and is as big as it was) to its own place and size: it is the same card (`tip_travel`).
-        let window_id = window.window_handle().window_id().as_u64();
         let (travelling, size) = {
             let mut voyage = self.voyage.borrow_mut();
             voyage.begin(self.follows, window_id, now());
@@ -1234,7 +1250,8 @@ impl Render for Tip {
             Some((wide, high)) => card.w(raw(wide)).h(raw(high)).overflow_hidden(),
             None => card,
         };
-        let placed = tip_stand(tip_travel::Travelling::new(self.voyage.clone(), window_id, card), self.beside, window, most, wide);
+        let card = tip_travel::Travelling::new(Some(self.voyage.clone()), window_id, top, card);
+        let placed = tip_stand(card, self.beside, window, most, wide, row);
         let in_elapsed = elapsed.saturating_sub(self.held);
         let in_secs = crate::design::motion::TIP_IN.time.as_secs_f32();
         let done = if in_secs <= 0.0 {
@@ -1270,6 +1287,10 @@ pub fn tip_box_rows(theme: Theme, rows: &[TipRow], hint: Option<SharedString>, w
 /// The box of `tip_box_rows` with dim lines (`dim`) between its first row and the others: a headline, its small print, and then what else the control says. Each dim line is
 /// `tooltip-dim-{n}`; the rows keep their `tooltip-row-{n}`, counted without the dim lines, so a script that reads the rows after the first reads the same ones with or without them.
 pub fn tip_box_stack(theme: Theme, rows: &[TipRow], dim: &[SharedString], hint: Option<SharedString>, wraps: bool, most: f32) -> Div {
+    let most = most.min(TIP_WIDTH);
+    // The title and its detail share one budget, including shortcuts and stacked hints.
+    let count = rows.len() + dim.len() + usize::from(hint.is_some());
+    let lines = if count > 1 { 1 } else { TIP_LINES };
     let row_at = |row: usize, words: &SharedString, key: &Option<SharedString>| {
         crate::probe::named(
             div()
@@ -1280,7 +1301,7 @@ pub fn tip_box_stack(theme: Theme, rows: &[TipRow], dim: &[SharedString], hint: 
                 .justify_between()
                 .gap(px(10.0))
                 .child(
-                    tip_line(wraps)
+                    tip_line(wraps, lines)
                         .text_size(px(12.0))
                         .line_height(px(17.0))
                         .font_weight(crate::theme::medium())
@@ -1297,7 +1318,7 @@ pub fn tip_box_stack(theme: Theme, rows: &[TipRow], dim: &[SharedString], hint: 
             move || format!("tooltip-row-{row}"),
         )
     };
-    let small = |words: SharedString| tip_line(wraps).text_size(px(TIP_HINT_SIZE)).line_height(px(TIP_HINT_LINE)).text_color(tip_hint(theme)).child(words);
+    let small = |words: SharedString| tip_line(wraps, lines).text_size(px(TIP_HINT_SIZE)).line_height(px(TIP_HINT_LINE)).text_color(tip_hint(theme)).child(words);
     let mut card = crate::probe::named(div(), || "tooltip".to_string())
         .flex()
         .flex_col()
@@ -1305,23 +1326,29 @@ pub fn tip_box_stack(theme: Theme, rows: &[TipRow], dim: &[SharedString], hint: 
         .max_w(px(most))
         .when(wraps, |this| this.w(px(most)))
         .elevated(&theme, TIP_STEP);
-    for (row, (words, key)) in rows.iter().enumerate() {
-        card = card.child(row_at(row, words, key));
-        if row == 0 {
-            for (at, words) in dim.iter().enumerate() {
-                card = card.child(crate::probe::named(small(words.clone()), move || format!("tooltip-dim-{at}")));
-            }
-        }
+    if let Some((words, key)) = rows.first() {
+        card = card.child(row_at(0, words, key));
     }
-    card.children(hint.map(small))
+    let last = |text: &SharedString| if count > TIP_LINES {
+        SharedString::from(format!("{text}…"))
+    } else {
+        text.clone()
+    };
+    if let Some(words) = dim.first() {
+        card.child(crate::probe::named(small(last(words)), || "tooltip-dim-0".into()))
+    } else if let Some((words, key)) = rows.get(1) {
+        card.child(row_at(1, &last(words), key))
+    } else {
+        card.children(hint.map(small))
+    }
 }
 
 /// One line of what a tooltip says, as the layout is to take it. Where it wraps it is cut at the last of `TIP_LINES` and may
 /// shrink to nothing (`min_w_0`); that is only safe in a box that has its width. A tooltip that fits on one line has no width
 /// given, the layout asks what the least width of it is, and a line that may shrink and may wrap is then laid out at
 /// width nought, a word to a line, `TIP_LINES` lines high: the box under a short tip. Such a line is kept on one line instead.
-fn tip_line(wraps: bool) -> Div {
-    if wraps { div().min_w_0().line_clamp(TIP_LINES).text_ellipsis() } else { div().whitespace_nowrap() }
+fn tip_line(wraps: bool, lines: usize) -> Div {
+    if wraps { div().min_w_0().line_clamp(lines).text_ellipsis() } else { div().whitespace_nowrap() }
 }
 
 /// The tooltip of a title that was cut short to fit: all of it, sooner than the rest (`TIP_DELAY_CUT`).
@@ -2225,6 +2252,7 @@ pub(crate) use press_watch::watch as watch_presses;
 // The row of the bar (or of the first head) and where the tip of what stands in it begins: on the panes' side of the row, never at the button's side (`src/widgets/bar_row.rs`).
 mod bar_row;
 pub use bar_row::{BarRow, forget_bar_rows, note_bar_rows};
+pub(crate) use bar_row::header_bottom;
 #[cfg(test)]
 pub use bar_row::has_bar_rows;
 
@@ -2272,16 +2300,14 @@ pub fn thin_ring(percent: f64, size: f32, color: gpui_kit::Hsla) -> gpui_kit::Sv
 
 /// The widest a tooltip is, in points: what it says wraps there, and a word that is longer than the line (a path, an
 /// address) is broken where the line ends.
-const TIP_WIDTH: f32 = 320.0;
+const TIP_WIDTH: f32 = 280.0;
 /// How many lines of what a tooltip says show; an ellipsis ends the last. The whole of it is in what was pointed at.
-const TIP_LINES: usize = 6;
+const TIP_LINES: usize = 2;
 /// How many characters of what is said are laid out at all: a row can say a great deal and a tooltip is a glance.
 const TIP_CHARS: usize = 420;
 /// How near the edge of the window a tooltip may come.
-const TIP_MARGIN: f32 = 8.0;
-/// How much room a card beside an element needs above and below the element's middle to be centred on it: more than half of the tallest card there is (a card of six lines is about 116
-/// points, the update mark's rows about the same), so a centred card never runs out of the window. An element whose middle is nearer the window's foot or top than this has the card line up
-/// with its own edge instead (his shot01, A899a).
+pub(crate) const TIP_MARGIN: f32 = 8.0;
+/// Near either end of a panel, line a card up with its row before the final measured clamp.
 const TIP_ROOM: f32 = 120.0;
 /// What a tooltip takes round its words: the padding on both sides.
 const TIP_AROUND: f32 = 2.0 * TIP_PAD_X;
@@ -2347,7 +2373,16 @@ fn tip_said(label: &str, hint: Option<&str>, cut: bool, shown: Option<&str>) -> 
 /// How wide a tooltip is at most in a window `window` points wide: the width it wraps at, and never so wide that it
 /// runs off the window.
 pub fn tip_most(window: f32) -> f32 {
-    TIP_WIDTH.min(window - 2.0 * TIP_MARGIN).max(120.0)
+    (window - 2.0 * TIP_MARGIN).clamp(0.0, TIP_WIDTH)
+}
+
+/// Clamp the measured box in window points, including frames in flight between two anchors.
+/// If even its padding cannot fit, a tooltip must wait for more room.
+fn bounded_tip([x, y, w, h]: [f32; 4], (width, height): (f32, f32), top: f32, margin: f32) -> Option<[f32; 4]> {
+    let top = top.max(margin);
+    let (right, bottom) = (width - margin - w, height - margin - h);
+    if right < margin || bottom < top { return None }
+    Some([x.clamp(margin, right), y.clamp(top, bottom), w, h])
 }
 
 /// Whether what a tooltip says is wider than it may be: the label (with the room of its key cap) or the hint, each set on
@@ -2500,6 +2535,13 @@ struct Beside {
     prefer: Option<TipSide>,
 }
 
+impl Beside {
+    fn rect(self) -> (f32, f32, f32, f32) {
+        let on = self.on;
+        (f32::from(on.origin.x), f32::from(on.origin.y), f32::from(on.size.width), f32::from(on.size.height))
+    }
+}
+
 /// What an element tells its tooltip of itself: where it was drawn the last time, and the words it shows. GPUI builds a tooltip
 /// without saying what it is for and sets it a point from the pointer, which is on the element: over its neighbours in a list, or
 /// under the card where the element is small. An element that wants its tooltip to stand beside it draws a `mark` (it takes no
@@ -2602,23 +2644,27 @@ pub trait TipBeside: InteractiveElement + ParentElement + Sized {
 impl TipBeside for Stateful<Div> {}
 
 /// The card where its tooltip puts it: beside the element it is for where that is known, and a point from the pointer where it is not.
-fn tip_stand(card: impl IntoElement, beside: Option<Beside>, window: &Window, most: f32, wide: f32) -> Div {
-    match beside {
-        Some(beside) => tip_beside(card, beside, window, most, wide),
+fn tip_stand(card: impl IntoElement, beside: Option<Beside>, window: &Window, most: f32, wide: f32, row: Option<Spot>) -> Div {
+    match (beside, row) {
+        (Some(beside), row) => tip_beside(card, beside, window, most, wide, row),
+        (None, Some(row)) => {
+            let at = window.mouse_position();
+            tip_placed(card, row, (f32::from(at.x) + 1.0, f32::from(at.y) + 1.0))
+        }
         // GPUI puts what it is given a point from the pointer and flips it at the window's edge: the gap is part of what it is
         // given, so the card is TIP_GAP from the pointer on whichever side it falls.
-        None => div().p(px(TIP_GAP)).child(card),
+        (None, None) => div().p(px(TIP_GAP)).child(card),
     }
 }
 
 /// The card standing where `tip_spot` puts it for the element it is for.
-fn tip_beside(card: impl IntoElement, beside: Beside, window: &Window, most: f32, wide: f32) -> Div {
-    let (on, real) = (beside.on, window.viewport_size());
-    let (on, real) = ((f32::from(on.origin.x), f32::from(on.origin.y), f32::from(on.size.width), f32::from(on.size.height)), (f32::from(real.width), f32::from(real.height)));
+fn tip_beside(card: impl IntoElement, beside: Beside, window: &Window, most: f32, wide: f32, row: Option<Spot>) -> Div {
+    let size = window.viewport_size();
+    let (on, real) = (beside.rect(), (f32::from(size.width), f32::from(size.height)));
     // A side that the element asked for is its card's where the card fits there; where it does not the card stands where it does for every other element.
     let asked = beside.prefer.and_then(|side| tip_spot_at(side, on, real, lens(TIP_BESIDE), lens(wide), lens(TIP_TOP)));
     // An element in the bar's row (or in the head that is the top row) has its card on the side of the panes, clear of the row's holders, wherever in the window it stands (`bar_row.rs`).
-    let spot = bar_row::spot_in_row(window, on, real, lens(most)).or(asked).unwrap_or_else(|| tip_spot(on, real, lens(TIP_BESIDE), lens(most), lens(TIP_TOP)));
+    let spot = row.or(asked).unwrap_or_else(|| tip_spot(on, real, lens(TIP_BESIDE), lens(most), lens(TIP_TOP)));
     tip_placed(card, spot, (f32::from(beside.corner.x), f32::from(beside.corner.y)))
 }
 
@@ -3250,12 +3296,24 @@ mod tests {
     }
 
     #[test]
-    fn a_tooltip_is_320_wide_at_most_and_never_wider_than_the_window() {
-        assert_eq!(tip_most(1280.0), 320.0);
-        assert_eq!(tip_most(336.0), 320.0);
-        assert_eq!(tip_most(300.0), 284.0);
-        assert_eq!(tip_most(100.0), 120.0);
-        assert_eq!((TIP_LINES, TIP_CHARS), (6, 420));
+    fn a_tooltip_leaves_both_margins_even_in_a_narrow_window() {
+        assert_eq!(tip_most(1280.0), 280.0);
+        assert_eq!(tip_most(296.0), 280.0);
+        assert_eq!(tip_most(100.0), 84.0);
+        assert_eq!(tip_most(10.0), 0.0);
+        assert_eq!(TIP_LINES, 2);
+    }
+
+    #[test]
+    fn measured_tips_clear_the_header_and_every_window_edge() {
+        for x in [-300.0, 0.0, 200.0, 900.0] {
+            for y in [-100.0, 12.0, 150.0, 600.0] {
+                let [left, top, w, h] = bounded_tip([x, y, 280.0, 46.0], (640.0, 400.0), 52.0, 8.0).unwrap();
+                assert!(left >= 8.0 && left + w <= 632.0);
+                assert!(top >= 52.0 && top + h <= 392.0);
+            }
+        }
+        assert!(bounded_tip([0.0, 0.0, 80.0, 46.0], (100.0, 100.0), 52.0, 8.0).is_none());
     }
 
     #[test]
@@ -3485,7 +3543,7 @@ mod tests {
             card_beside_saying(cx, on, label, None)
         }
 
-        /// The same for a card that has a line `hint` under its label, which wraps at the card's width up to six lines.
+        /// The same for a card that has a line `hint` under its label, which wraps at the card's width up to two lines.
         fn card_beside_saying(cx: &mut TestAppContext, on: (f32, f32, f32, f32), label: &str, hint: Option<&str>) -> ((f32, f32, f32, f32), (f32, f32)) {
             let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             cx.update(gpui_kit::init);
@@ -3531,7 +3589,7 @@ mod tests {
         }
 
         #[gpui_kit::test]
-        fn a_tooltip_for_an_element_stands_8_points_from_it_on_the_side_that_has_room(cx: &mut TestAppContext) {
+        fn a_tooltip_stands_clear_of_its_anchor_on_the_side_that_has_room(cx: &mut TestAppContext) {
             // Below an element of the bar at the top, centred on it.
             let ((x, y, w, _), (width, _)) = card_beside(cx, (400.0, 8.0, 24.0, 24.0), "Split right");
             assert!(is(y, 8.0 + 24.0 + TIP_BESIDE), "the top of the card is {y}");
@@ -3554,12 +3612,12 @@ mod tests {
         /// window and its last rows were cut. Beside an element near the foot of a panel the card is as high as it is, and its foot is the element's.
         #[gpui_kit::test]
         fn a_tooltip_beside_an_element_at_the_foot_of_a_panel_stays_inside_the_window(cx: &mut TestAppContext) {
-            // A tall card: a label of one line and under it a line of words that wraps to its six lines.
+            // A long hint shares the two-line budget with its title.
             let words = "word ".repeat(60);
             let (_, (_, height)) = card_beside_saying(cx, (20.0, 300.0, 24.0, 24.0), "Update", Some(&words));
             // 20 points from the foot of the window.
             let ((x, y, _, h), _) = card_beside_saying(cx, (20.0, height - 44.0, 24.0, 24.0), "Update", Some(&words));
-            assert!(h > 60.0, "the card is a tall one: {h}");
+            assert!(h > ONE, "the hint is present: {h}");
             assert!(y + h <= height + 0.5, "the foot of the card, {}, is inside the window, which is {height} high", y + h);
             assert!(is(y + h, height - 20.0), "and it is the foot of the element: {}", y + h);
             assert!(is(x, 20.0 + 24.0 + TIP_BESIDE), "it is still beside the element: {x}");
@@ -3605,21 +3663,20 @@ mod tests {
         #[gpui_kit::test]
         fn a_tooltip_for_an_element_at_the_edge_of_the_window_stays_in_it(cx: &mut TestAppContext) {
             let ((x, _, _, _), (width, _)) = card_beside(cx, (4.0, 8.0, 24.0, 24.0), "Split right");
-            assert!(is(x, 4.0), "the left of the card is {x}: it lines up with the element, not the middle of it");
+            assert!(is(x, TIP_MARGIN), "the card keeps its margin even when the element does not: {x}");
             let ((x, _, w, _), _) = card_beside(cx, (width - 28.0, 8.0, 24.0, 24.0), "Split right");
-            assert!(is(x + w, width - 4.0), "the right of the card is {}", x + w);
+            assert!(is(x + w, width - TIP_MARGIN), "the right of the card is {}", x + w);
             assert!(x + w <= width, "it does not run out of the window");
         }
 
         #[gpui_kit::test]
-        fn a_tooltip_with_more_to_say_than_a_line_holds_wraps_at_its_width_and_is_cut_at_six_lines(cx: &mut TestAppContext) {
-            // build168 s8: the room over and under is 6 (it was 7) and a line of the hint is 14 (it was 16), so the two cards are 114 and 116 high, not 116 and 130.
+        fn a_long_title_and_a_title_with_a_long_hint_share_the_same_line_budget(cx: &mut TestAppContext) {
             let (width, high) = size_of(cx, &"word ".repeat(60), None, None);
-            assert!(is(width, 320.0), "{width}");
-            assert!(is(high, 6.0 + 6.0 * 17.0 + 6.0), "{high}");
+            assert!(is(width, TIP_WIDTH), "{width}");
+            assert!(is(high, 2.0 * TIP_PAD_Y + TIP_LINES as f32 * 17.0), "{high}");
             let (width, high) = size_of(cx, "Fork from here", Some(&"another word ".repeat(30)), None);
-            assert!(is(width, 320.0), "{width}");
-            assert!(is(high, 6.0 + 17.0 + 3.0 + 6.0 * 14.0 + 6.0), "{high}");
+            assert!(is(width, TIP_WIDTH), "{width}");
+            assert!(is(high, ONE + TIP_ROW_GAP + TIP_HINT_LINE), "{high}");
         }
 
         #[gpui_kit::test]

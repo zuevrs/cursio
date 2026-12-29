@@ -94,8 +94,14 @@ fn the_tip_of_a_button_of_the_bar_stands_on_the_side_of_the_panes_and_clear_of_t
         let capsule = box_of(cx, handle, "bar-capsule-window");
         pointer_rests_on(cx, handle, "files");
         let tip = box_of(cx, handle, "tooltip");
-        let gap = clear(tip, capsule, under);
-        assert!((gap - OPENS_CLEAR).abs() <= WITHIN, "{at:?}: the tip stands {gap} clear of the capsule: it stood beside its button at the foot, in the bar's row, over the buttons next to it: {tip:?} {capsule:?}");
+        // A top tooltip clears the whole header. The foot still opens above its capsule.
+        if under {
+            let bottom = cx.update_window(handle, |_, window, _| crate::widgets::header_bottom(window)).expect("the window is open");
+            assert!(bottom > 0.0 && (tip[1] - bottom - crate::scale::lens(6.0)).abs() <= WITHIN, "header ends at {bottom}, tip at {tip:?}");
+        } else {
+            let gap = clear(tip, capsule, false);
+            assert!((gap - OPENS_CLEAR).abs() <= WITHIN, "tip {tip:?} should clear the foot capsule {capsule:?} by {OPENS_CLEAR}");
+        }
     }
 }
 

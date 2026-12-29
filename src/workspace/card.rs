@@ -199,6 +199,7 @@ impl View {
 /// What the panels know beyond the files: the views, and what the sessions and the changes are made of.
 #[derive(Default)]
 pub(super) struct Card {
+    pub(super) assistant: Option<super::assistant_files::Panel>,
     /// What the panel at the right shows: the files or the changes.
     pub(super) view: View,
     /// The sessions of the project that are over, as they were last read.
@@ -508,6 +509,7 @@ impl Card {
 
     /// Nothing is looked at.
     pub(super) fn put_away(&mut self) {
+        self.assistant = None;
         self.put_pile_away();
         self.drop_preview();
     }
@@ -1494,6 +1496,7 @@ impl Workspace {
     /// right. Whichever it is, the other is left as it was, open or shut: this is how the palette, the
     /// keys, a notification or a review comment reach a view, and none of them has a reason to put the other one away.
     pub(super) fn card_open(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        if view != View::Sessions { self.files.card.assistant = None; }
         // Zen mode keeps the panels away, so a panel that is asked for ends it first and what was asked for is seen (`zen.rs`).
         if self.zen_on() {
             self.leave_zen(window, cx);

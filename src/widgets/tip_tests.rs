@@ -64,8 +64,6 @@ fn the_run_of_tooltips_is_warm_while_one_is_up_and_for_the_warm_window_after_the
 /// What the card is made of, as the findings of the pictures of 2026-10-19 said: the smaller of what it was and what Cursor's is.
 #[test]
 fn the_card_is_made_of_the_smaller_of_cursios_numbers_and_cursors() {
-    // The gap to its element: Cursor 8, Cursio 12 -> 8, and a card that is set from the pointer keeps the 12 that clears the element.
-    assert_eq!((TIP_BESIDE, TIP_GAP), (8.0, 12.0));
     // It fades in over Cursor's 100 ms, which is `Dur::FAST`, and is there at once where nothing moves (`render`).
     assert_eq!(crate::design::motion::TIP_IN.time, Dur::FAST);
     assert_eq!((crate::design::motion::TIP_IN.curve.at(0.0), crate::design::motion::TIP_IN.curve.at(1.0)), (0.0, 1.0));
@@ -211,56 +209,16 @@ mod drawn {
         assert!(is(card[3], 2.0 * TIP_PAD_Y + 2.0 * 17.0 + TIP_ROW_GAP), "{}", card[3]);
     }
 
-    /// The layouts of a card, one case to a line: its rows (words, keys), the line under them, whether it is the card of a title that was
-    /// cut short (which wraps, and is cut at its sixth line), how high it is, and whether it is as wide as the widest there is (a row
-    /// that wraps; `None` where either is right).
+    /// Long titles and multiple actions now share a two-line budget, including their keys.
     #[gpui_kit::test]
-    fn a_card_has_one_row_as_it_always_had_and_as_many_as_its_control_has_things_to_do(cx: &mut TestAppContext) {
-        // 120 words are more than six lines of the widest card, and more than the 420 characters that are laid out at all.
-        let long = "word ".repeat(120);
-        // The same words with a line break for each space: a tooltip has no line of its own for a `\n` (`tip_words` makes every blank one space), so it is the same card (fix159 t2).
-        let broken = "word\n".repeat(120);
-        fn row<'a>(words: &'a str, key: Option<&'a str>) -> (&'a str, Option<&'a str>) {
-            (words, key)
-        }
-        // A case: its name, its rows (words and key), the line under them, whether the title was cut, the height the card has, and whether it is as wide as the widest card (none: not asked).
-        type Case<'a> = (&'a str, Vec<(&'a str, Option<&'a str>)>, Option<&'a str>, bool, f32, Option<bool>);
-        // The room above and below the rows is `TIP_PAD_Y`, 6 (build168 s8: it was 7), and a line under them is 14 high (it was 16, in 11.5).
-        let (one, two, three) = (29.0, 49.0, 6.0 + 3.0 * 17.0 + 2.0 * 3.0 + 6.0);
-        let six_lines = 6.0 * 17.0;
-        let cases: Vec<Case> = vec![
-            ("one row, no key", vec![row("Close the tab", None)], None, false, one, Some(false)),
-            ("one row with a key", vec![row("Split right", Some("\u{2318}D"))], None, false, one, Some(false)),
-            ("one row, a key and a line under it", vec![row("New tab", Some("\u{2318}T"))], Some("Right click: closed tabs"), false, one + 3.0 + 14.0, Some(false)),
-            ("two rows", vec![row("Send", Some("\u{21a9}")), row("New line", Some("\u{21e7}\u{21a9}"))], None, false, two, Some(false)),
-            ("two rows, the second with no key", vec![row("Send", Some("\u{21a9}")), row("New line", None)], None, false, two, Some(false)),
-            ("three rows", vec![row("One", Some("A")), row("Two", Some("B")), row("Three", Some("C"))], None, false, three, Some(false)),
-            ("three rows and a line under them", vec![row("One", Some("A")), row("Two", Some("B")), row("Three", Some("C"))], Some("A line"), false, three + 3.0 + 14.0, Some(false)),
-            // What names a control is cut to a line of its own (`TIP_LINE_CHARS`), also in a row after the first.
-            ("a long second row is cut to a line", vec![row("Send", Some("\u{21a9}")), row(&long, Some("\u{21a9}"))], None, false, two, None),
-            // build168 s8: a card has 4 points less inside its padding (296, it was 300), and the cut line of 40 characters with TWO caps beside it no longer fits in it: it takes a second line.
-            ("a long second row with two caps wraps once", vec![row("Send", Some("\u{21a9}")), row(&long, Some("\u{21e7}\u{21a9}"))], None, false, two + 17.0, None),
-            // A title that was cut short says all of what it has, wraps at the widest card and is cut at the last of its lines; its keys stay.
-            ("a cut title", vec![row(&long, None)], None, true, 6.0 + six_lines + 6.0, Some(true)),
-            ("a cut title with a key", vec![row(&long, Some("\u{2318}D"))], None, true, 6.0 + six_lines + 6.0, Some(true)),
-            ("a cut title that is a line for each word", vec![row(&broken, None)], None, true, 6.0 + six_lines + 6.0, Some(true)),
-            ("a cut title and a row after it", vec![row(&long, Some("\u{2318}D")), row("New line", Some("\u{21e7}\u{21a9}"))], None, true, 6.0 + six_lines + 3.0 + 17.0 + 6.0, Some(true)),
-        ];
-        for (what, rows, hint, cut, high, wide) in cases {
-            let boxes = drawn_boxes(cx, tip_of_rows(&rows, hint, cut));
-            let card = boxes["tooltip"];
-            assert!(is(card[3], high), "{what}: the card is {} high, not {high}: {boxes:?}", card[3]);
-            if let Some(wide) = wide {
-                assert_eq!(is(card[2], 320.0), wide, "{what}: the card is {} wide", card[2]);
-            }
-            for (n, (_, key)) in rows.iter().enumerate() {
-                assert!(boxes.contains_key(&format!("tooltip-row-{n}")), "{what}: row {n} is drawn");
-                if key.is_some() {
-                    let keys = boxes[&format!("tooltip-keys-{n}")];
-                    assert!(is(keys[0] + keys[2], card[0] + card[2] - TIP_PAD_X), "{what}: the keys of row {n} are at the right edge");
-                }
-            }
-        }
+    fn a_long_action_keeps_the_next_shortcut_and_caps_the_stack(cx: &mut TestAppContext) {
+        let long = "word\n".repeat(120);
+        let rows = [(long.as_str(), Some("D")), ("New line", Some("B")), ("Other", None)];
+        let boxes = drawn_boxes(cx, tip_of_rows(&rows, Some("A hint"), true));
+        assert!(boxes.contains_key("tooltip-keys-0") && boxes.contains_key("tooltip-keys-1"));
+        assert!(!boxes.contains_key("tooltip-row-2"));
+        assert!(is(boxes["tooltip"][2], TIP_WIDTH));
+        assert!(is(boxes["tooltip"][3], 2.0 * TIP_PAD_Y + 2.0 * 17.0 + TIP_ROW_GAP));
     }
 
     /// A tooltip is built when GPUI says so, drawn once it has waited, and let go when the pointer leaves: this is a run of three, the
