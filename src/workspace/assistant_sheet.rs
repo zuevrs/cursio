@@ -752,7 +752,7 @@ impl Workspace {
         // The head of the list of models: it is made with the sheet and shown only while a list is open.
         let search = cx.new(|cx| Field::new(tr!("Search models"), theme, 12.5, window, cx));
         let editor = name.entity_id();
-        let mut typing = vec![cx.subscribe_in(&rules, window, |this: &mut Self, area, event: &InputEvent, window, cx| {
+        let mut typing = vec![cx.subscribe_in(&rules, window, move |this: &mut Self, area, event: &InputEvent, window, cx| {
             if this.assistants.sheet.as_ref().is_none_or(|sheet| sheet.name.entity_id() != editor) { return; }
             match event {
                 InputEvent::Change => {
