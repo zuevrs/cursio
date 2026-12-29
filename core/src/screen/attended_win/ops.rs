@@ -587,7 +587,8 @@ impl<B: Backend> Adapter<B> {
 
 fn reviewed(found: &Found, geometry: &Geometry, work: &Work) -> Value {
     let mut element = lookup::evidence_of(found, geometry);
-    if matches!(work.action, Action::Scroll(_)) && let super::wire::Selector::Ref(number) = &work.selector {
+    if matches!(work.action, Action::Scroll(_) | Action::Expand | Action::Collapse)
+        && let super::wire::Selector::Ref(number) = &work.selector {
         element["ref"] = json!(number);
     }
     element

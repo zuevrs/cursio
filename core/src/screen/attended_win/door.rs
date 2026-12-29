@@ -245,6 +245,18 @@ struct Elem {
     actions: Vec<String>,
 }
 
+impl Elem {
+    /// Point and press must agree even when a dropdown also implements Invoke.
+    fn press(&self) -> Option<&'static str> {
+        let offers = |kind: &str| self.actions.iter().any(|action| action == kind);
+        match self.role.as_str() {
+            "CheckBox" if offers("toggle") => Some("toggle"),
+            "RadioButton" if offers("select") => Some("select"),
+            _ => ["expand", "collapse", "invoke"].into_iter().find(|kind| offers(kind)),
+        }
+    }
+}
+
 /// The tree that was told last, and the frame that the adapter gave it.
 struct Seen {
     frame: String,
@@ -472,7 +484,9 @@ impl<G: Gate> Door<G> {
             return no("secret_field", "that field is typed by the person");
         }
         // What is shown is what the element can be asked to do, the plainest first; a field that is only written to has nothing to show.
-        let Some(action) = ["invoke", "toggle", "select", "expand", "collapse", "focus"].into_iter().find(|kind| elem.actions.iter().any(|have| have == kind)) else {
+        let Some(action) = elem.press().or_else(|| {
+            ["toggle", "select", "focus"].into_iter().find(|kind| elem.actions.iter().any(|have| have == kind))
+        }) else {
             return no("failed", "that element has nothing to point at");
         };
         let reply = self.gate.call(&Self::request(&armed, "show", json!({ "frame": frame, "selector": { "ref": elem.number }, "action": { "kind": action } })));
@@ -501,7 +515,8 @@ impl<G: Gate> Door<G> {
             return no("view_only", "the window was lent to be looked at, and not to be worked");
         }
         let (word, action) = match request.get("action").and_then(Value::as_str) {
-            Some("press") => ("press", json!({ "kind": "invoke" })),
+            Some("press") => ("press", Value::Null),
+            Some(kind @ ("expand" | "collapse")) => (kind, json!({ "kind": kind })),
             Some("key") => match request.get("key").and_then(Value::as_str) {
                 Some(key) if crate::screen::attended_guard::canonical_key(key) => ("key", json!({"kind":"key","key":key})),
                 _ => return no("bad_request", "unsupported key"),
@@ -532,10 +547,13 @@ impl<G: Gate> Door<G> {
         if elem.secure {
             return no("secret_field", "that field is typed by the person");
         }
-        let action = match (word, elem.role.as_str()) {
-            ("press", "CheckBox") if elem.actions.iter().any(|a| a == "toggle") => json!({"kind":"toggle"}),
-            ("press", "RadioButton") if elem.actions.iter().any(|a| a == "select") => json!({"kind":"select"}),
-            _ => action,
+        let action = if word == "press" {
+            let Some(kind) = elem.press() else {
+                return no("failed", "that element did not offer this action in the last look");
+            };
+            json!({ "kind": kind })
+        } else {
+            action
         };
         if word != "press" {
             if request.keys().any(|key| !(word == "scroll" && key == "lines") && !(word == "key" && key == "key") && !matches!(key.as_str(),
@@ -574,6 +592,7 @@ impl<G: Gate> Door<G> {
         let confirmed = |reply: &Value| {
             let facts = &reply["evidence"];
             (word != "key" || facts["action"] == action) && Self::confirms(&armed, reply) && facts["frame"] == frame && facts["action"]["kind"] == action["kind"]
+                && (!matches!(action["kind"].as_str(), Some("expand" | "collapse")) || facts["element"]["ref"] == elem.number)
                 && (word != "scroll" || (facts["action"] == action && facts["element"]["ref"] == elem.number
                     && elem.viewport.as_ref() == facts["element"].get("at")))
                 && facts["element"]["role"] == elem.role && facts["element"]["name"] == elem.name
@@ -1036,6 +1055,9 @@ fn outline_of(tree: &Value) -> Option<Outline> {
         }
         let actions: Option<Vec<String>> = item.get("actions").and_then(Value::as_array).map(|actions| actions.iter().filter_map(|action| action.as_str().map(str::to_string)).collect());
         let actions = actions.unwrap_or_default();
+        if actions.iter().any(|a| a == "expand") && actions.iter().any(|a| a == "collapse") {
+            return None;
+        }
         let viewport = if enabled && !secure && actions.iter().any(|word| word == "scroll") {
             line.push_str(" scroll");
             item.get("at").cloned()
@@ -1050,4 +1072,43 @@ fn outline_of(tree: &Value) -> Option<Outline> {
         lines.push(format!("... ({left_out} more elements left out)"));
     }
     Some(Outline { text: lines.join("\n"), elements, app: app_of(&said(window, "app")), title: said(window, "title") })
+}
+
+#[cfg(test)]
+mod expansion_tests {
+    use super::*;
+    use super::super::backend::{Do, Expansion};
+    use super::super::fake_tests::{LEASE, Rig, THREAD, WINDOW, by_ref, preview_of, work};
+
+    struct Provider(Mutex<Rig>);
+
+    impl Gate for Provider {
+        fn call(&self, request: &Value) -> Value { self.0.locked().call(request) }
+        fn name(&self, window: u32) -> Option<Named> { self.0.locked().adapter.named(window) }
+        fn now(&self) -> u64 { self.0.locked().fake().now }
+    }
+
+    #[test]
+    fn a_press_uses_the_single_previewed_transition_even_when_invoke_is_available() {
+        let door = Door::new(Provider(Mutex::new(Rig::new())));
+        let picked = door.pick(WINDOW as u32).unwrap();
+        door.arm(THREAD, LEASE, &picked, true, 60).unwrap();
+        for state in [Expansion::Collapsed, Expansion::Expanded] {
+            {
+                let mut rig = door.gate.0.locked();
+                let item = rig.fake().element_mut(2);
+                item.role = "ComboBox".into();
+                item.patterns.expand = true;
+                item.patterns.expansion = Some(state);
+            }
+            let preview = door.call(&preview_of(LEASE));
+            let (generation, frame) = Rig::tokens(&preview);
+            let request = work("act", &generation, &frame, by_ref(2), json!("press"));
+            let reply = door.call(&request);
+            assert!(is_ok(&reply), "{reply}");
+            assert_eq!(reply["evidence"]["acted"]["action"], "press");
+            assert!(!is_ok(&door.call(&request)));
+        }
+        assert_eq!(door.gate.0.locked().fake().done, [(WINDOW, vec![42, 2], Do::Expand), (WINDOW, vec![42, 2], Do::Collapse)]);
+    }
 }

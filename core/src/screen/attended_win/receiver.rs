@@ -34,7 +34,7 @@ pub(super) fn send<R: Receiver>(
             }
             receiver.scroll(pattern, *lines)
         }
-        Do::Key(_) | Do::Toggle | Do::Select => receiver.targeted(what, || check(None, None)),
+        Do::Key(_) | Do::Toggle | Do::Select | Do::Expand | Do::Collapse => receiver.targeted(what, || check(None, None)),
         Do::Invoke => {
             let button = receiver.button()?;
             if !check(None, None) {
@@ -100,6 +100,13 @@ mod tests {
             Err(DoError::Failed("ambiguous result".into()))
         }
 
+        fn targeted(&self, what: &Do, check: impl FnOnce() -> bool) -> Result<(), DoError> {
+            if !matches!(what, Do::Expand | Do::Collapse) { return Err(DoError::Denied) }
+            if !check() { return Err(DoError::Changed) }
+            self.sent.borrow_mut().push(what.clone());
+            Ok(())
+        }
+
         fn focus(&self) -> Result<(), DoError> {
             self.sent.borrow_mut().push(Do::Focus);
             Ok(())
@@ -108,6 +115,18 @@ mod tests {
         fn replace(&self, text: String) -> Result<(), DoError> {
             self.sent.borrow_mut().push(Do::SetValue(text));
             Ok(())
+        }
+    }
+
+    #[test]
+    fn expansion_checks_before_dispatch_and_never_resends_on_lost_confirmation() {
+        for action in [Do::Expand, Do::Collapse] {
+            let node = Provider::default();
+            assert_eq!(send(&node, &action, |_, _| false), Err(DoError::Changed));
+            assert!(node.sent.borrow().is_empty());
+            let result = super::super::outcome::verified(|| send(&node, &action, |_, _| true), || false);
+            assert!(matches!(result, Err(DoError::Failed(_))));
+            assert_eq!(*node.sent.borrow(), [action]);
         }
     }
 

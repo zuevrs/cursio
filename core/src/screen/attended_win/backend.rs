@@ -154,11 +154,41 @@ pub(super) struct Patterns {
     pub vertical: Option<Vertical>,
     pub invoke: bool,
     pub toggle: bool,
+    /// Having the pattern alone is insufficient. The provider may fail the state read.
     pub expand: bool,
+    pub expansion: Option<Expansion>,
     pub select: bool,
     /// The value pattern, and whether it is read only.
     pub value: bool,
     pub read_only: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Expansion {
+    Collapsed,
+    PartiallyExpanded,
+    Expanded,
+    LeafNode,
+}
+
+impl Expansion {
+    pub(super) fn confirms(self, action: &Do) -> bool {
+        matches!((self, action), (Self::Expanded, Do::Expand) | (Self::Collapsed, Do::Collapse))
+    }
+
+    pub(super) fn next(self) -> Option<Do> {
+        match self {
+            Self::Collapsed | Self::PartiallyExpanded => Some(Do::Expand),
+            Self::Expanded => Some(Do::Collapse),
+            Self::LeafNode => None,
+        }
+    }
+}
+
+impl Patterns {
+    pub(super) fn expansion(self) -> Option<Expansion> {
+        self.expansion.filter(|_| self.expand)
+    }
 }
 
 /// Keep the exact finite UIA reading private to the observation.
@@ -292,6 +322,7 @@ impl From<&Element> for Ancestor {
 
 #[derive(Clone, Debug)]
 pub(super) struct Found {
+    pub expansion: Option<Expansion>,
     pub vertical: Option<Vertical>,
     pub native: Hwnd,
     pub ancestors: Vec<Ancestor>,
@@ -352,7 +383,8 @@ impl Found {
     }
 
     pub(super) fn still_matches(&self, item: &Element) -> bool {
-        self.same_control(item) && item.patterns.vertical == self.vertical && item.edit_before == self.edit_before && item.focused == self.focused
+        self.same_control(item) && item.patterns.expansion() == self.expansion && item.patterns.vertical == self.vertical
+            && item.edit_before == self.edit_before && item.focused == self.focused
     }
 }
 
@@ -489,7 +521,7 @@ mod coverage {
 
     #[test]
     fn provider_replacement_and_motion_in_physical_pixels_reject_the_same_name() {
-        let target = Found { vertical: None, native: 0, ancestors: Vec::new(), focused: false, edit_before: None, owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
+        let target = Found { expansion: None, vertical: None, native: 0, ancestors: Vec::new(), focused: false, edit_before: None, owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
         let mut item = Element {
             pid: target.owner_pid, runtime_id: target.runtime_id.clone(), role: target.role.clone(), name: target.name.clone(),
             automation_id: target.id.clone(), rect: Some(target.rect), enabled: true, ..Default::default()

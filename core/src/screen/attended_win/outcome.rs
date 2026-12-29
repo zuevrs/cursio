@@ -1,5 +1,5 @@
 //! Observe only after dispatch. No action, approval or selector is available to the poller.
-use super::backend::{Ancestor, Do, Element, Found, Snapshot};
+use super::backend::{Ancestor, Do, Element, Expansion, Found, Snapshot};
 
 fn controls(roots: &[Element]) -> Vec<&Element> {
     let mut items = Vec::new();
@@ -59,6 +59,13 @@ fn confirms(prior: &[&Element], after: &Snapshot, target: &Found, action: &Do, w
     let owner = focused.next();
     if focused.next().is_some() {
         return None;
+    }
+    if matches!(action, Do::Expand | Do::Collapse) {
+        if target.expansion.and_then(Expansion::next).as_ref() != Some(action) {
+            return None;
+        }
+        let state = item.patterns.expansion()?;
+        return (state != Expansion::LeafNode).then_some(state.confirms(action));
     }
     if matches!(action, Do::Toggle | Do::Select) {
         let old = target.edit_before.as_deref()?;
@@ -130,6 +137,7 @@ pub(super) fn settled(
     if prior.iter().any(|node| node.cut != 0) || selected.next().is_some() || original.window == 0 || !target.still_matches(original) {
         return false;
     }
+    let needs_stable_tree = matches!(action, Do::Invoke | Do::Scroll(_) | Do::Key(_) | Do::Toggle | Do::Select | Do::Expand | Do::Collapse);
     let mut previous = None;
     for attempt in 0..8 {
         if !active() {
@@ -145,7 +153,7 @@ pub(super) fn settled(
         if !active() {
             return false;
         }
-        if matches!(action, Do::Invoke | Do::Scroll(_) | Do::Key(_) | Do::Toggle | Do::Select) && !same_root(before, &tree, target, original.window) {
+        if needs_stable_tree && !same_root(before, &tree, target, original.window) {
             return false;
         }
         let Some(ready) = confirms(&prior, &tree, target, action, original.window) else { return false };
@@ -154,7 +162,7 @@ pub(super) fn settled(
             // read. A changing status label elsewhere need not settle too.
             // Invoke and scrolling may replace the contents. Require two
             // stable trees in addition to the scroll position check.
-            if previous.is_some() && (!matches!(action, Do::Invoke | Do::Scroll(_) | Do::Key(_) | Do::Toggle | Do::Select) || previous.as_ref() == Some(&tree)) {
+            if previous.is_some() && (!needs_stable_tree || previous.as_ref() == Some(&tree)) {
                 return active();
             }
             previous = Some(tree);
@@ -182,7 +190,7 @@ mod tests {
 
     fn bind(item: &Element) -> Found {
         Found {
-            vertical: item.patterns.vertical, native: item.native, ancestors: vec![], owner_pid: item.pid, runtime_id: item.runtime_id.clone(),
+            expansion: item.patterns.expansion(), vertical: item.patterns.vertical, native: item.native, ancestors: vec![], owner_pid: item.pid, runtime_id: item.runtime_id.clone(),
             role: item.role.clone(), name: item.name.clone(), id: item.automation_id.clone(),
             rect: item.rect.unwrap(), focused: item.focused, edit_before: item.edit_before.clone(),
         }
@@ -191,6 +199,53 @@ mod tests {
     fn observe(before: &Snapshot, target: &Found, action: Do, states: &[Snapshot]) -> bool {
         let mut reads = states.iter();
         settled(before, target, &action, || true, || reads.next().cloned(), || {})
+    }
+
+    #[test]
+    fn expansion_requires_the_requested_endpoint_on_the_original_branch_before_timeout() {
+        use Expansion::{Collapsed, Expanded, LeafNode, PartiallyExpanded};
+        let mut root = field();
+        root.role = "Window".into();
+        root.runtime_id = vec![40, 73];
+        let mut item = field();
+        item.role = "TreeItem".into();
+        item.edit_before = None;
+        item.patterns = Patterns { expand: true, ..Default::default() };
+        root.children.push(item);
+        let tree = |state| {
+            let mut root = root.clone();
+            root.children[0].patterns.expansion = state;
+            Snapshot { roots: vec![root] }
+        };
+        for (start, action, end) in [(Collapsed, Do::Expand, Expanded), (PartiallyExpanded, Do::Expand, Expanded), (Expanded, Do::Collapse, Collapsed)] {
+            let before = tree(Some(start));
+            let mut target = bind(&before.roots[0].children[0]);
+            target.ancestors.push(Ancestor::from(&before.roots[0]));
+            let after = tree(Some(end));
+            let run = |states: &[Snapshot]| observe(&before, &target, action.clone(), states);
+            assert!(run(&[before.clone(), after.clone(), after.clone()]));
+            assert!(!run(&[after.clone()]));
+            assert!(!settled(&before, &target, &action, || true, || Some(before.clone()), || {}));
+            let partial = tree(Some(PartiallyExpanded));
+            assert!(!run(&[partial.clone(), partial]));
+            for replace in [
+                (|root: &mut Element| root.children[0].patterns.expansion = None) as fn(&mut Element),
+                |root| root.children[0].patterns.expansion = Some(LeafNode),
+                |root| root.children[0].runtime_id.push(1),
+                |root| root.children[0].native += 1,
+                |root| root.runtime_id.push(1),
+            ] {
+                let mut changed = after.clone();
+                replace(&mut changed.roots[0]);
+                assert!(!run(&[changed, after.clone(), after.clone()]));
+            }
+            let reads = Cell::new(0);
+            assert!(!settled(&before, &target, &action, || reads.get() < 2, || {
+                reads.set(reads.get() + 1);
+                Some(after.clone())
+            }, || {}));
+            assert_eq!(reads.get(), 2);
+        }
     }
 
     #[test]

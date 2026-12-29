@@ -8,7 +8,7 @@
 //! `stop` and `pause` are the exception, and the other way round: they are read loosely, because a request that ends the work must end it even when it is malformed.
 //! One that does not name a lease ends them all.
 
-use super::backend::Do;
+use super::backend::{Do, Expansion};
 use crate::screen::one_line;
 use crate::screen::tree::{MOST_ELEMENT_TEXT, MOST_TREE_ELEMENTS};
 use serde_json::{Map, Value};
@@ -95,6 +95,14 @@ pub(super) enum Action {
 }
 
 impl Action {
+    pub(super) fn transition(state: Option<Expansion>) -> Option<Self> {
+        match state?.next()? {
+            Do::Expand => Some(Self::Expand),
+            Do::Collapse => Some(Self::Collapse),
+            _ => None,
+        }
+    }
+
     pub(super) fn word(&self) -> &'static str {
         match self {
             Action::Invoke => "invoke",

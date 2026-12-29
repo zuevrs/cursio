@@ -8,7 +8,7 @@
 //! is what it can pick, and what is deeper or past the count is not pickable. An element is found again by its runtime id in a tree read anew, and a number is only
 //! believed while the element still has the role and the name that it was listed with.
 
-use super::backend::{Ancestor, Element, Rect, Snapshot};
+use super::backend::{Ancestor, Element, Expansion, Rect, Snapshot};
 use super::geometry::Geometry;
 use super::identity::{Identity, Live};
 use super::wire::{Action, Refusal, Selector, tidy};
@@ -29,6 +29,7 @@ pub(super) struct Listed {
     pub depth: usize,
     pub focused: bool,
     vertical: Option<super::backend::Vertical>,
+    expansion: Option<Expansion>,
     // Keep the full edit value private. A shortened outline cannot detect a changed suffix.
     value: Option<String>,
     pub actions: Vec<&'static str>,
@@ -134,8 +135,8 @@ fn actions_of(element: &Element) -> Vec<&'static str> {
     if patterns.toggle {
         actions.push("toggle");
     }
-    if patterns.expand {
-        actions.extend(["expand", "collapse"]);
+    if let Some(transition) = Action::transition(patterns.expansion()) {
+        actions.push(transition.word());
     }
     if patterns.select {
         actions.push("select");
@@ -176,6 +177,18 @@ fn describe(number: usize, depth: usize, element: &Element, geometry: &Geometry,
         out.insert("secure".into(), json!(true));
     } else if let Some(value) = element.value.as_deref().filter(|value| !value.is_empty()) {
         out.insert("value".into(), json!(said(value)));
+    } else if let Some(state) = element.patterns.expansion() {
+        // The host relay carries values through the outline, but keeps the
+        // offered action list private to the displayed frame.
+        let value = match state {
+            Expansion::Collapsed => Some("collapsed"),
+            Expansion::PartiallyExpanded => Some("partially expanded"),
+            Expansion::Expanded => Some("expanded"),
+            Expansion::LeafNode => None,
+        };
+        if let Some(value) = value {
+            out.insert("value".into(), json!(value));
+        }
     }
     out.insert("actions".into(), json!(actions));
     Value::Object(out)
@@ -189,6 +202,7 @@ fn observed(item: &Flat<'_>) -> Listed {
         depth: item.depth,
         focused: element.focused,
         vertical: element.patterns.vertical,
+        expansion: element.patterns.expansion(),
         value: if (element.patterns.value || element.patterns.toggle || element.patterns.select) && !element.password { element.edit_before.clone().or_else(|| element.value.clone()) } else { None },
         runtime_id: element.runtime_id.clone(),
         role: element.role.clone(),
@@ -335,6 +349,7 @@ pub(super) fn resolve<'a>(selector: &Selector, frame: &'a Frame, snapshot: &Snap
         focused: element.focused,
         edit_before: entry.value.clone(),
         vertical: entry.vertical,
+        expansion: entry.expansion,
         owner_pid: identity.pid,
         runtime_id: element.runtime_id.clone(),
         role: element.role.clone(),
@@ -370,7 +385,12 @@ pub(super) fn ready(snapshot: &Snapshot, identity: &Identity, found: &Found, act
     let can = match action {
         Action::Invoke => patterns.invoke,
         Action::Toggle => patterns.toggle,
-        Action::Expand | Action::Collapse => patterns.expand,
+        Action::Expand | Action::Collapse => {
+            if patterns.expansion() != found.expansion {
+                return Err(Refusal::new("element_changed", "look again before using this element"));
+            }
+            Action::transition(found.expansion).as_ref() == Some(action)
+        }
         Action::Select => patterns.select,
         Action::Scroll(lines) => patterns.vertical.is_some_and(|position| position.allows(*lines)),
         Action::Key(_) => element.focused && element.role == "Edit",
@@ -391,4 +411,68 @@ pub(super) fn evidence_of(found: &Found, geometry: &Geometry) -> Value {
         "id": said(&found.id),
         "at": geometry.points(found.rect),
     })
+}
+
+#[cfg(test)]
+mod expansion_tests {
+    use super::*;
+    use super::super::backend::{Do, DoError, Patterns};
+    use super::super::fake_tests::{LEASE, Rig, WINDOW, code, is_ok, preview_of};
+
+    fn branch(rig: &mut Rig, state: Option<Expansion>) {
+        let item = rig.fake().element_mut(2);
+        item.role = "TreeItem".into();
+        item.focusable = false;
+        item.patterns = Patterns { expand: true, expansion: state, ..Default::default() };
+    }
+
+    #[test]
+    fn preview_and_approval_offer_only_the_current_transition() {
+        let mut rig = Rig::new();
+        for (state, offered, refused) in [
+            (None, None, "expand"),
+            (Some(Expansion::LeafNode), None, "collapse"),
+            (Some(Expansion::Collapsed), Some("expand"), "collapse"),
+            (Some(Expansion::Expanded), Some("collapse"), "expand"),
+            (Some(Expansion::PartiallyExpanded), Some("expand"), "collapse"),
+        ] {
+            branch(&mut rig, state);
+            let preview = rig.call(&preview_of(LEASE));
+            let (generation, frame) = Rig::tokens(&preview);
+            let actions = &preview["tree"]["elements"][1]["actions"];
+            assert_eq!(*actions, json!(offered.into_iter().collect::<Vec<_>>()));
+            assert_eq!(code(&rig.show(&generation, &frame, 2, refused)), "no_pattern");
+            if let Some(action) = offered {
+                assert!(is_ok(&rig.show(&generation, &frame, 2, action)));
+                let done = rig.act(&generation, &frame, 2, action);
+                assert!(is_ok(&done), "{done}");
+                assert_eq!(done["evidence"]["element"]["ref"], 2);
+                assert!(!is_ok(&rig.act(&generation, &frame, 2, action)));
+            }
+        }
+        assert_eq!(rig.fake().done, [
+            (WINDOW, vec![42, 2], Do::Expand), (WINDOW, vec![42, 2], Do::Collapse), (WINDOW, vec![42, 2], Do::Expand),
+        ]);
+    }
+
+    #[test]
+    fn changed_expansion_even_with_the_same_offer_or_an_expired_call_spends_approval() {
+        for timeout in [false, true] {
+            let mut rig = Rig::new();
+            branch(&mut rig, Some(Expansion::Collapsed));
+            let (generation, frame) = rig.open();
+            assert!(is_ok(&rig.show(&generation, &frame, 2, "expand")));
+            if timeout {
+                rig.fake().failing = Some(DoError::Timeout);
+            } else {
+                rig.fake().before_perform = Some(Box::new(|world| {
+                    world.element_mut(2).patterns.expansion = Some(Expansion::PartiallyExpanded);
+                }));
+            }
+            let result = rig.act(&generation, &frame, 2, "expand");
+            assert_eq!(code(&result), if timeout { "window_timeout" } else { "element_changed" });
+            assert!(!is_ok(&rig.act(&generation, &frame, 2, "expand")));
+            assert!(rig.fake().done.is_empty());
+        }
+    }
 }

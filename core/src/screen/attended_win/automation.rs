@@ -1,7 +1,7 @@
 //! Resolve patterns inside one HWND. COM interfaces live only in the calling apartment.
 //! No fallback to a global focus, cursor, or input queue.
 
-use super::backend::{Ancestor, Backend, Do, DoError, Element, Found, Hwnd, Patterns, Rect, Snapshot, TreeError, Vertical};
+use super::backend::{Ancestor, Backend, Do, DoError, Element, Expansion, Found, Hwnd, Patterns, Rect, Snapshot, TreeError, Vertical};
 use super::system::System;
 use super::platform::budget;
 use crate::screen::tree::{MOST_TREE_DEPTH, MOST_TREE_ELEMENTS};
@@ -80,6 +80,18 @@ fn position(pattern: &IUIAutomationScrollPattern) -> Option<Vertical> {
             return None;
         }
         Vertical::read(pattern.CurrentVerticalScrollPercent().ok()?)
+    }
+}
+
+#[allow(non_upper_case_globals)]
+fn expansion_state(pattern: &IUIAutomationExpandCollapsePattern) -> Option<Expansion> {
+    // SAFETY: this pattern stays on the worker that resolved its element.
+    match unsafe { pattern.CurrentExpandCollapseState() }.ok()? {
+        ExpandCollapseState_Collapsed => Some(Expansion::Collapsed),
+        ExpandCollapseState_Expanded => Some(Expansion::Expanded),
+        ExpandCollapseState_PartiallyExpanded => Some(Expansion::PartiallyExpanded),
+        ExpandCollapseState_LeafNode => Some(Expansion::LeafNode),
+        _ => None,
     }
 }
 
@@ -253,6 +265,11 @@ impl Walk {
                 && let Ok(scroll) = node.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId) {
                 patterns.vertical = position(&scroll);
             }
+            if enabled && !offscreen && System.now() < self.until
+                && let Ok(pattern) = node.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) {
+                patterns.expand = true;
+                patterns.expansion = expansion_state(&pattern);
+            }
             let mut edit_before = None;
             if enabled && !offscreen && role == "CheckBox"
                 && let Ok(pattern) = node.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
@@ -351,7 +368,7 @@ pub(super) fn read(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize, until
 }
 
 pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, current: impl FnOnce(&Snapshot) -> bool) -> Result<(), DoError> {
-    if !matches!(what, Do::Invoke | Do::Key(_) | Do::Toggle | Do::Select | Do::Focus | Do::SetValue(_) | Do::Scroll(-1 | 1)) {
+    if !matches!(what, Do::Invoke | Do::Key(_) | Do::Toggle | Do::Select | Do::Expand | Do::Collapse | Do::Focus | Do::SetValue(_) | Do::Scroll(-1 | 1)) {
         return Err(DoError::Denied);
     }
     let _apartment = apartment().map_err(|_| DoError::Denied)?;
@@ -365,7 +382,17 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
         return Err(DoError::Changed);
     }
     let node = walk.selected.take().ok_or(DoError::Changed)?;
-    let proxy = Proxy(&node, hwnd, until);
+    let expansion = if matches!(what, Do::Expand | Do::Collapse) {
+        if target.expansion.and_then(Expansion::next).as_ref() != Some(what) {
+            return Err(DoError::Changed);
+        }
+        // SAFETY: keep this exact pattern through dispatch and final readback.
+        Some(unsafe { node.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) }
+            .map_err(|_| DoError::Changed)?)
+    } else {
+        None
+    };
+    let proxy = Proxy { node: &node, hwnd, until, expansion: expansion.as_ref() };
     super::outcome::verified(|| {
         super::receiver::send(&proxy, what, |write, scroll| {
             walk.wanted = None;
@@ -404,6 +431,7 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
                     && runtime(&node).as_ref() == Some(&target.runtime_id)
                     && node.CurrentHasKeyboardFocus().is_ok_and(|value| value.as_bool() == target.focused)
                     && current(&snapshot) && protected(&node, walk.owner, until) == Ok(false)
+                    && expansion.as_ref().is_none_or(|pattern| expansion_state(pattern) == target.expansion)
                     && !super::platform::interrupted() && System.foreground() == Some(hwnd) && System.now() < until
             }
         })
@@ -411,17 +439,35 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
         // Keep the original apartment and the addressed proxy alive. Poll only
         // observations, never resolve the selector again to send another call.
         let deadline = until.min(System.now().saturating_add(400));
-        let active = || !super::platform::interrupted() && System.now() < deadline
-            && System.input_desktop_is_default() && System.foreground() == Some(hwnd);
-        super::outcome::settled(&snapshot, target, what, active, || {
-            self::walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, deadline, None)
-                .ok().map(|(tree, _)| tree)
-        }, || std::thread::sleep(std::time::Duration::from_millis(16)))
+        let active = || System.now() < deadline && System.input_desktop_is_default() && System.foreground() == Some(hwnd)
+            && !super::platform::interrupted() && System.now() < deadline;
+        let mut original_confirmed = expansion.is_none();
+        let settled = super::outcome::settled(&snapshot, target, what, active, || {
+            let (tree, mut fresh) = self::walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, deadline, None).ok()?;
+            if let Some(pattern) = &expansion {
+                // A fresh tree alone could describe a replacement. Check the
+                // original proxy and its retained pattern on each observation.
+                if !fresh.attached(&node, target) || fresh.owned_handle(&node, target.ancestors.is_empty()) != Some(target.native)
+                    || runtime(&node).as_ref() != Some(&target.runtime_id) || !active() {
+                    return None;
+                }
+                let state = expansion_state(pattern)?;
+                if state == Expansion::LeafNode { return None }
+                original_confirmed = state.confirms(what);
+            }
+            Some(tree)
+        }, || std::thread::sleep(std::time::Duration::from_millis(16)));
+        settled && original_confirmed
     })
 }
 
 /// A borrowed proxy cannot outlive the apartment of the tree that selected it.
-struct Proxy<'a>(&'a IUIAutomationElement, Hwnd, u64);
+struct Proxy<'a> {
+    node: &'a IUIAutomationElement,
+    hwnd: Hwnd,
+    until: u64,
+    expansion: Option<&'a IUIAutomationExpandCollapsePattern>,
+}
 
 fn unconfirmed(_: windows::core::Error) -> DoError {
     DoError::Failed("Windows could not confirm the action".into())
@@ -433,7 +479,7 @@ impl super::receiver::Receiver for Proxy<'_> {
 
     fn viewport(&self) -> Result<Self::Scroll, DoError> {
         // SAFETY: use only the proxy retained for this runtime ID.
-        unsafe { self.0.GetCurrentPatternAs(UIA_ScrollPatternId) }.map_err(|_| DoError::Denied)
+        unsafe { self.node.GetCurrentPatternAs(UIA_ScrollPatternId) }.map_err(|_| DoError::Denied)
     }
 
     fn scroll(&self, pattern: Self::Scroll, lines: i32) -> Result<(), DoError> {
@@ -450,12 +496,12 @@ impl super::receiver::Receiver for Proxy<'_> {
 
     fn button(&self) -> Result<Self::Invoke, DoError> {
         // SAFETY: the pattern is taken from the selected element in this apartment.
-        unsafe { self.0.GetCurrentPatternAs(UIA_InvokePatternId) }.map_err(|_| DoError::Denied)
+        unsafe { self.node.GetCurrentPatternAs(UIA_InvokePatternId) }.map_err(|_| DoError::Denied)
     }
 
     fn edit(&self, text: &str) -> Result<Self::Edit, DoError> {
         // SAFETY: hold the pattern and the entire replacement through the final check.
-        let value = unsafe { self.0.GetCurrentPatternAs(UIA_ValuePatternId) }.map_err(|_| DoError::Denied)?;
+        let value = unsafe { self.node.GetCurrentPatternAs(UIA_ValuePatternId) }.map_err(|_| DoError::Denied)?;
         Ok((value, windows::core::BSTR::from(text)))
     }
 
@@ -468,17 +514,23 @@ impl super::receiver::Receiver for Proxy<'_> {
         // Resolve the pattern before rechecking the receiver and its grant.
         unsafe {
             match what {
+                Do::Expand | Do::Collapse => {
+                    let pattern = self.expansion.ok_or(DoError::Denied)?;
+                    if !check() { return Err(DoError::Changed) }
+                    let result = if matches!(what, Do::Expand) { pattern.Expand() } else { pattern.Collapse() };
+                    result.map_err(unconfirmed)
+                }
                 Do::Toggle => {
-                    let toggle = self.0.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId).map_err(|_| DoError::Denied)?;
+                    let toggle = self.node.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId).map_err(|_| DoError::Denied)?;
                     if !check() { return Err(DoError::Changed) }
                     toggle.Toggle().map_err(unconfirmed)
                 }
                 Do::Select => {
-                    let option = self.0.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId).map_err(|_| DoError::Denied)?;
+                    let option = self.node.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId).map_err(|_| DoError::Denied)?;
                     if !check() { return Err(DoError::Changed) }
                     option.Select().map_err(unconfirmed)
                 }
-                Do::Key(key) => keyboard(self.1, key, self.2, check),
+                Do::Key(key) => keyboard(self.hwnd, key, self.until, check),
                 _ => Err(DoError::Denied),
             }
         }
@@ -486,7 +538,7 @@ impl super::receiver::Receiver for Proxy<'_> {
 
     fn focus(&self) -> Result<(), DoError> {
         // SAFETY: SetFocus is addressed only to this validated element.
-        unsafe { self.0.SetFocus() }.map_err(unconfirmed)
+        unsafe { self.node.SetFocus() }.map_err(unconfirmed)
     }
 
     fn replace(&self, (pattern, text): Self::Edit) -> Result<(), DoError> {
