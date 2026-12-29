@@ -481,8 +481,14 @@ impl ChatView {
         }
     }
 
-    /// The lines of the list of a row: each file, as it is told in the list.
+    /// The list tests inspect a draft without opening its popover.
+    #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn attach_entries(&self, strip: Strip, cx: &App) -> Vec<Entry> {
+        self.list_entries(strip, cx, cards::loaded_info)
+    }
+
+    /// The lines of the list of a row: each file, as it is told in the list.
+    fn list_entries(&self, strip: Strip, cx: &App, info: impl Fn(&str) -> Option<Arc<cards::KeptInfo>>) -> Vec<Entry> {
         let every = self.attach_paths(strip, cx);
         let all: Vec<&str> = every.iter().map(String::as_str).collect();
         // What the window calls a pasted file counts the ones before it, so it is told over all of them and not over the ones that have a line.
@@ -499,7 +505,7 @@ impl ChatView {
                     // A card of a file that is not there is called by what it was where its name is a number (`draft_missing`).
                     Some(file) if self.is_missing(&file.path) => context::kind_of_file(&file.path, &context_dir()).map(|kind| kind.title().to_string()),
                     // A quote that came back from the disk has no pill: it is called by what its chip says of it, and not by the name of its file.
-                    Some(file) => file.pill.as_ref().map(|pill| pill.label.clone()).or_else(|| view_excerpt::is_excerpt(&file.path).then(|| view_excerpt::sent_words(&file.path)).flatten().map(|words| words.label)),
+                    Some(file) => file.pill.as_ref().map(|pill| pill.label.clone()).or_else(|| view_excerpt::is_excerpt(&file.path).then(|| info(&file.path)?.excerpt_label()).flatten()),
                     None => context::kind_of_file(all[place], &context_dir()).map(|kind| kind.title().to_string()),
                 })
             })
@@ -515,7 +521,7 @@ impl ChatView {
                 let gone = drafted(file).is_some_and(|held| self.is_missing(&held.path));
                 let (size, lines) = match drafted(file) {
                     Some(held) => (Some(held.size), held.lines),
-                    None => cards::kept_weight(path),
+                    None => info(path).map_or((None, None), |info| info.weight),
                 };
                 let mention = drafted(file).is_some_and(|held| held.pill.is_some());
                 Entry {
@@ -664,7 +670,7 @@ impl ChatView {
             (true, _) => tr!("Look at the picture").to_string(),
             (false, true) => tr!("Show the text in the field again").to_string(),
             // What the chip says of it: where the words were taken from, and what a press does.
-            _ if quote => view_excerpt::sent_words(&entry.path).map_or_else(|| entry.path.clone(), |words| words.tip),
+            _ if quote => cards::kept_info(&entry.path, view, cx).and_then(|info| info.excerpt_tip(&entry.path)).unwrap_or_else(|| entry.path.clone()),
             _ => entry.path.clone(),
         };
         let icon = if entry.picture { assets::FILE_IMAGE } else { crate::files_list::icon_of(&entry.path, false, false) };
@@ -790,10 +796,10 @@ impl ChatView {
             open.seen.set(true);
         }
         let gone = open.seen.get() && !open.focus.contains_focused(window, cx);
-        let entries = if gone { Vec::new() } else { self.attach_entries(strip, cx) };
+        let view = cx.weak_entity();
+        let entries = if gone { Vec::new() } else { self.list_entries(strip, cx, |path| cards::kept_info(path, &view, cx)) };
         let chip = self.attach.chips.borrow().get(&strip).copied();
         let Some(chip) = chip.filter(|_| !entries.is_empty()) else {
-            let view = cx.weak_entity();
             window.defer(cx, move |window, cx| {
                 view.update(cx, |this, cx| {
                     this.close_attach_list(window, cx);
@@ -803,7 +809,6 @@ impl ChatView {
             return None;
         };
         let theme = self.theme;
-        let view = cx.weak_entity();
         let count = entries.len();
         let prefix = strip.list_prefix();
         let rows: Vec<AnyElement> = entries.into_iter().map(|entry| self.attach_list_row(strip, entry, &view, cx)).collect();

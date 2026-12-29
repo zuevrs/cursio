@@ -3645,59 +3645,14 @@ pub(super) fn file_chip(card: Attachment, id: (&'static str, usize)) -> gpui_kit
 /// thumbnail with no words (`media_row::look_of` tells which, and `media_row::thumbnail` draws it): it is never given here. `called` is
 /// what a text that was pasted is named by its place among the files of the message (`paste_chip::names`); another file is not named by it.
 pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
-    // What a mention read for a message that was sent is still a pill of its kind, under the message, and not a file with a made-up name.
     if let Some(kind) = context::kind_of_file(path, &context_dir()) {
-        let mut pill = context::Pill { kind, label: kind.title().to_string(), tip: None };
-        // An earlier Thread that was sent is still called by its name, which its block's first line says.
-        if kind == context::Kind::Thread
-            && let Some((label, tip)) = super::thread_refs::sent_words(path)
-        {
-            pill = context::Pill { kind, label, tip };
-        }
-        // An element that was picked on a page and was sent is still called by its number, and says its element when it is rested on.
-        if kind == context::Kind::Annotation
-            && let Some((label, tip)) = super::annotation_chip::sent_words(path)
-        {
-            pill = context::Pill { kind, label, tip };
-        }
-        // A passage that was quoted from an earlier Thread and was sent is still called by its first words, and says whose they are and of which Thread when it is rested on.
-        if kind == context::Kind::Quote
-            && let Some(words) = super::thread_refs::quote::sent_words(path)
-        {
-            pill = context::Pill { kind, label: words.label, tip: Some(words.tip) };
-        }
-        // A passage of the Thread that was cited and was sent is still called by its first words, and says them with the comment when it is rested on.
-        if kind == context::Kind::Citation
-            && let Some(words) = super::thread_refs::cite::sent_words(path)
-        {
-            pill = context::Pill { kind, label: words.label, tip: Some(words.tip) };
-        }
-        // Words that were selected in a Terminal and were sent are still called by their command, and say where they were taken from and their first lines when it is rested on.
-        if kind == context::Kind::Excerpt
-            && let Some(words) = super::view_excerpt::sent_words(path)
-        {
-            pill = context::Pill { kind, label: words.label, tip: Some(words.tip) };
-        }
-        // The comments of a review that was sent are still ONE chip, `Review`, and say each comment (its file, its line and its words) when it is rested on.
-        if kind == context::Kind::Review
-            && let Some((tip, _)) = super::review_chip::sent_words(path)
-        {
-            pill = context::Pill { kind, label: kind.title().to_string(), tip: Some(tip) };
-        }
-        // A window that a key took the picture of and that was sent is still called by its app and its title, and says them when it is rested on.
-        if kind == context::Kind::Window
-            && let Some((label, tip)) = super::window_chip::sent_words(path)
-        {
-            pill = context::Pill { kind, label, tip: Some(tip) };
-        }
-        // A text that was pasted says its first lines when it is rested on (a path of the temporary folder says nothing to a person), and
-        // under its name its lines and its size.
-        if kind == context::Kind::Paste {
-            let tip = paste_chip::preview(path).unwrap_or_else(|| context_tip(&pill, path));
-            return paste_chip::paste_card(called.unwrap_or(kind.title()), tip, size, lines, id, theme);
-        }
-        return context_card(&pill, path, size, lines, id, theme);
+        let words = CardWords::read(path, kind);
+        return words.card(kind, path, called, (size, lines), id, theme);
     }
+    plain_file_card(path, (size, lines), id, theme)
+}
+
+fn plain_file_card(path: &str, (size, lines): Weight, id: (&'static str, usize), theme: Theme) -> Attachment {
     let name = media_row::name_on_chip(path, None);
     let extension = Path::new(path).extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let media = AttachmentMedia::new().child(glyph(crate::files_list::icon_of(path, false, false), crate::controls::ICON, theme.text_dim));
@@ -3708,6 +3663,16 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
 /// What an `@` mention read for the message (the changes, the terminal, a folder, a page, a symbol), as a card like a file's: the
 /// picture of its kind, its name, and what it weighs. It is the file that was written for it that goes along.
 pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+    let under = match pill.kind {
+        context::Kind::Review => super::review_chip::sent_words(path).map(|(_, under)| under),
+        context::Kind::Quote => super::thread_refs::quote::sent_words(path).map(|words| words.under),
+        context::Kind::Citation => super::thread_refs::cite::sent_words(path).map(|words| words.under),
+        _ => None,
+    };
+    draw_context_card(pill, path, (size, lines), under, id, theme)
+}
+
+fn draw_context_card(pill: &context::Pill, path: &str, (size, lines): Weight, under: Option<String>, id: (&'static str, usize), theme: Theme) -> Attachment {
     // The lines and the size of an earlier Thread's block mean nothing to a person (the block is made, not written): the card says its name and
     // what it is, and the badge that would take room from the name is not there.
     // The same for an element that was picked on a page: its words are a record that the program made, and the card says its name.
@@ -3722,9 +3687,7 @@ pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, 
     // A review is called `Review`, and what stands under its name is how many comments it holds and in how many files (`review_chip::under`).
     let under = match pill.kind {
         context::Kind::Annotation => String::new(),
-        context::Kind::Review => super::review_chip::sent_words(path).map(|(_, under)| under).unwrap_or_default(),
-        context::Kind::Quote => super::thread_refs::quote::sent_words(path).map(|words| words.under).unwrap_or_default(),
-        context::Kind::Citation => super::thread_refs::cite::sent_words(path).map(|words| words.under).unwrap_or_default(),
+        context::Kind::Review | context::Kind::Quote | context::Kind::Citation => under.unwrap_or_default(),
         // Words from a Terminal say that they are, and that their lines are no longer in it once a press has found that.
         context::Kind::Excerpt => super::view_excerpt::under(path, pill),
         _ => kind_under(pill),
@@ -3787,7 +3750,7 @@ pub(super) fn attachment_card(name: String, tip: String, media: AttachmentMedia,
 
 /// What a file weighs in the message that it goes along with, as the badge beside its name says it: its lines, when they were counted
 /// (`140 lines`), else its size (`12 KB`); nothing when neither is known (a file of the project that was sent a while ago is not looked
-/// at again; what the window kept for a message is, once: see `kept_weight`).
+/// at again; what the window kept for a message is, once: see `kept_info`).
 pub(super) fn weight_words(size: Option<u64>, lines: Option<usize>) -> Option<String> {
     match (lines, size) {
         (Some(lines), _) => Some(tr_n!(lines, "{shown} line", "{shown} lines", shown = crate::diff::thousands(lines))),
@@ -3806,62 +3769,399 @@ pub(super) fn about_words(kind: &str, size: Option<u64>, lines: Option<usize>) -
     }
 }
 
-/// What a file that the window kept weighs: its size, and its lines where they could be counted.
-type KeptWeight = (u64, Option<usize>);
+type Weight = (Option<u64>, Option<usize>);
+
+/// The readers for special cards can also open files. Bring their text back with the weight so that a cold
+/// tooltip or description cannot put that work back in the frame. The key binding and Terminal state stay live.
+#[derive(Default)]
+struct CardWords {
+    label: Option<String>,
+    tip: Option<String>,
+    under: Option<String>,
+    excerpt_run: bool,
+}
+
+impl CardWords {
+    fn read(path: &str, kind: context::Kind) -> Self {
+        use super::context::Kind;
+        let mut words = Self::default();
+        match kind {
+            Kind::Thread | Kind::Annotation => {
+                let read = if kind == Kind::Thread { super::thread_refs::sent_words(path) } else { super::annotation_chip::sent_words(path) };
+                if let Some((label, tip)) = read {
+                    words.label = Some(label);
+                    words.tip = tip;
+                }
+            }
+            Kind::Quote => {
+                if let Some(read) = super::thread_refs::quote::sent_words(path) {
+                    (words.label, words.tip, words.under) = (Some(read.label), Some(read.tip), Some(read.under));
+                }
+            }
+            Kind::Citation => {
+                if let Some(read) = super::thread_refs::cite::sent_words(path) {
+                    (words.label, words.tip, words.under) = (Some(read.label), Some(read.tip), Some(read.under));
+                }
+            }
+            Kind::Excerpt => {
+                if let Some(read) = super::view_excerpt::sent_words(path) {
+                    words.label = Some(read.label);
+                    words.tip = Some(read.tip);
+                    words.excerpt_run = crate::excerpt::record_of(path).is_some_and(|record| record.run.is_some());
+                }
+            }
+            Kind::Review => {
+                if let Some((tip, under)) = super::review_chip::sent_words(path) {
+                    (words.tip, words.under) = (Some(tip), Some(under));
+                }
+            }
+            Kind::Window => {
+                if let Some((label, tip)) = super::window_chip::sent_words(path) {
+                    (words.label, words.tip) = (Some(label), Some(tip));
+                }
+            }
+            Kind::Paste => words.tip = paste_chip::preview(path),
+            _ => {}
+        }
+        words
+    }
+
+    fn excerpt_tip(&self, path: &str) -> Option<String> {
+        let tip = self.tip.as_ref()?;
+        let last = if crate::excerpt::is_lost(path) {
+            tr!(crate::excerpt::NOT_IN_THE_TERMINAL).to_string()
+        } else if self.excerpt_run {
+            match crate::keymap::live::hint("go-back") {
+                Some(chord) => tr_f!("Press to show it in the Terminal \u{b7} {chord} comes back", chord = chord),
+                None => tr!("Press to show it in the Terminal").to_string(),
+            }
+        } else {
+            return Some(tip.clone());
+        };
+        let (head, _) = tip.rsplit_once("\n\n")?;
+        Some(format!("{head}\n\n{last}"))
+    }
+
+    fn card(&self, kind: context::Kind, path: &str, called: Option<&str>, weight: Weight, id: (&'static str, usize), theme: Theme) -> Attachment {
+        let label = self.label.clone().unwrap_or_else(|| kind.title().to_string());
+        let mut pill = context::Pill { kind, label, tip: self.tip.clone() };
+        match kind {
+            context::Kind::Paste => return paste_chip::paste_card(called.unwrap_or(kind.title()), context_tip(&pill, path), weight.0, weight.1, id, theme),
+            context::Kind::Excerpt => pill.tip = self.excerpt_tip(path),
+            context::Kind::Quote if id.0 == "user-file" => {
+                if let Some(tip) = &mut pill.tip {
+                    let way = match crate::keymap::live::hint("go-back") {
+                        Some(chord) => tr_f!("Press to show where it was said \u{b7} {chord} comes back", chord = chord),
+                        None => tr!("Press to show where it was said").to_string(),
+                    };
+                    tip.push_str("\n\n");
+                    tip.push_str(&way);
+                }
+            }
+            _ => {}
+        }
+        draw_context_card(&pill, path, weight, self.under.clone(), id, theme)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct KeptInfo {
+    pub(super) weight: Weight,
+    words: CardWords,
+}
+
+impl KeptInfo {
+    pub(super) fn excerpt_label(&self) -> Option<String> {
+        self.words.label.clone()
+    }
+
+    pub(super) fn excerpt_tip(&self, path: &str) -> Option<String> {
+        self.words.excerpt_tip(path)
+    }
+
+    fn bytes(&self, path: &str) -> usize {
+        let text = [&self.words.label, &self.words.tip, &self.words.under];
+        path.len() + std::mem::size_of::<Self>() + text.into_iter().flatten().map(String::capacity).sum::<usize>()
+    }
+
+    fn read(path: &str, kind: context::Kind) -> Self {
+        let weight = read_weight(Path::new(path)).map_or((None, None), |(size, lines)| (Some(size), lines));
+        Self { weight, words: CardWords::read(path, kind) }
+    }
+}
+
+const MOST_KEPT_WEIGHTS: usize = 256;
+const KEPT_BYTES: usize = 1 << 20;
+const KEPT_READS: usize = 4;
+
+type Readers = HashSet<WeakEntity<ChatView>>;
+
+struct CachedInfo {
+    info: Arc<KeptInfo>,
+    used: u64,
+}
+
+#[derive(Default)]
+struct KeptCache {
+    ready: HashMap<Arc<str>, CachedInfo>,
+    clock: u64,
+    bytes: usize,
+    reading: HashMap<Arc<str>, Readers>,
+    retry: Readers,
+}
+
+impl KeptCache {
+    // A hit is one lookup. Find the least recently used entry only when a new one needs its room.
+    fn get(&mut self, path: &str) -> Option<Arc<KeptInfo>> {
+        let cached = self.ready.get_mut(path)?;
+        self.clock += 1;
+        cached.used = self.clock;
+        Some(cached.info.clone())
+    }
+
+    // Bound the retained payload (including paths and preview allocations) and the number of table slots
+    // separately. An unreadable attachment still has a cache entry, so it cannot keep waking the view.
+    fn insert(&mut self, path: Arc<str>, mut info: KeptInfo) {
+        if info.bytes(&path) > KEPT_BYTES {
+            info.words = CardWords::default();
+        }
+        let bytes = info.bytes(&path);
+        if bytes > KEPT_BYTES {
+            return;
+        }
+        if let Some(previous) = self.ready.remove(&path) {
+            self.bytes -= previous.info.bytes(&path);
+        }
+        while self.ready.len() >= MOST_KEPT_WEIGHTS || self.bytes + bytes > KEPT_BYTES {
+            let Some((old, _)) = self.ready.iter().min_by_key(|(_, entry)| entry.used) else { break };
+            let old = old.clone();
+            if let Some(removed) = self.ready.remove(&old) {
+                self.bytes -= removed.info.bytes(&old);
+            }
+        }
+        self.bytes += bytes;
+        self.clock += 1;
+        self.ready.insert(path, CachedInfo { info: Arc::new(info), used: self.clock });
+    }
+
+    // Only keep paths for running jobs. At capacity, wake the view when a slot opens and let the next
+    // frame ask for what is still visible. Fast scrolling cannot leave a queue of obsolete reads.
+    fn request(&mut self, path: &str, view: &WeakEntity<ChatView>) -> Option<Arc<str>> {
+        if let Some(waiting) = self.reading.get_mut(path) {
+            waiting.insert(view.clone());
+            return None;
+        }
+        if self.reading.len() >= KEPT_READS {
+            self.retry.insert(view.clone());
+            return None;
+        }
+        let path: Arc<str> = path.into();
+        self.reading.insert(path.clone(), HashSet::from([view.clone()]));
+        Some(path)
+    }
+
+    fn finish(&mut self, path: Arc<str>, info: KeptInfo) -> Readers {
+        let mut views = self.reading.remove(&path).unwrap_or_default();
+        views.extend(self.retry.drain());
+        // A paste may have supplied its exact count while the file was being read.
+        if !self.ready.contains_key(&path) {
+            self.insert(path, info);
+        }
+        views
+    }
+}
 
 std::thread_local! {
-    /// What the files that the window kept for a message weigh, by path (`kept_weight`): a list builds its rows again at every frame, so a
-    /// file is read on the first frame that draws its chip and never after. A file that could not be read is remembered as none. The
-    /// name of such a file is made of what it holds (`keep_file`), so what it weighed once is what it weighs.
-    static KEPT_WEIGHTS: RefCell<HashMap<String, Option<KeptWeight>>> = RefCell::new(HashMap::new());
+    static KEPT: RefCell<KeptCache> = RefCell::new(KeptCache::default());
 }
 
-/// How many weights are remembered: one past it, they are read again as the chips that need them are drawn.
-const MOST_KEPT_WEIGHTS: usize = 256;
-
-/// What the chip of a message that was SENT weighs, `(size, lines)`, as it did in the field (the same count, `lines_in`): of a file that
-/// the window kept for the message (a mention, a picked element: `context::kind_of_file`), read once. A file of the project is not
-/// looked at, and neither is one that cannot be read: those say nothing of their weight, as before.
-pub(super) fn kept_weight(path: &str) -> (Option<u64>, Option<usize>) {
-    if context::kind_of_file(path, &context_dir()).is_none() {
-        return (None, None);
+pub(super) fn kept_info(path: &str, view: &WeakEntity<ChatView>, cx: &App) -> Option<Arc<KeptInfo>> {
+    let kind = context::kind_of_file(path, &context_dir())?;
+    if path.len() > KEPT_BYTES - std::mem::size_of::<KeptInfo>() {
+        return None;
     }
-    let weight = KEPT_WEIGHTS.with(|seen| {
-        let mut seen = seen.borrow_mut();
-        if let Some(known) = seen.get(path) {
-            return *known;
+    KEPT.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(info) = cache.get(path) {
+            return Some(info);
         }
-        let read = read_weight(Path::new(path));
-        if seen.len() >= MOST_KEPT_WEIGHTS {
-            seen.clear();
-        }
-        seen.insert(path.to_string(), read);
-        read
-    });
-    weight.map_or((None, None), |(size, lines)| (Some(size), lines))
+        let path = cache.request(path, view)?;
+        cx.spawn(async move |cx| {
+            let file = path.clone();
+            let info = cx.background_executor().spawn(async move { KeptInfo::read(&file, kind) }).await;
+            let views = KEPT.with(|cache| cache.borrow_mut().finish(path, info));
+            for view in views {
+                view.update(cx, |_, cx| cx.notify()).ok();
+            }
+        }).detach();
+        None
+    })
 }
 
-/// What a file that the window has just made weighs, said by the one who made it (a pasted text: it has the words in hand, and its lines
-/// are counted however long it is), so that its chip in the message says the same without the file being read again, which for a text of
-/// 20 MB is a read that a frame would wait for.
+pub(super) fn kept_card(path: &str, called: Option<&str>, id: (&'static str, usize), theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Attachment {
+    let Some(kind) = context::kind_of_file(path, &context_dir()) else {
+        return plain_file_card(path, (None, None), id, theme);
+    };
+    match kept_info(path, view, cx) {
+        Some(info) => info.words.card(kind, path, called, info.weight, id, theme),
+        None => CardWords::default().card(kind, path, called, (None, None), id, theme),
+    }
+}
+
+/// A paste supplies both its preview and its count before the next frame, even above the disk threshold.
 pub(super) fn note_weight(path: &str, size: u64, lines: Option<usize>) {
-    KEPT_WEIGHTS.with(|seen| {
-        let mut seen = seen.borrow_mut();
-        if seen.len() >= MOST_KEPT_WEIGHTS {
-            seen.clear();
-        }
-        seen.insert(path.to_string(), Some((size, lines)));
-    });
+    // The sole caller, paste_chip::keep, has just put the preview in its cache.
+    let words = CardWords { tip: paste_chip::preview(path), ..Default::default() };
+    KEPT.with(|cache| cache.borrow_mut().insert(path.into(), KeptInfo { weight: (Some(size), lines), words }));
 }
 
-/// The size of the file at `path` and, for a text that is not too long to count (`COUNT_LINES_UP_TO`), its lines; none when it cannot be read.
-fn read_weight(path: &Path) -> Option<KeptWeight> {
+/// Drive a completed lookup without a window for the file and paste tests.
+#[cfg(test)]
+pub(super) fn loaded_info(path: &str) -> Option<Arc<KeptInfo>> {
+    let kind = context::kind_of_file(path, &context_dir())?;
+    KEPT.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if !cache.ready.contains_key(path) {
+            cache.insert(path.into(), KeptInfo::read(path, kind));
+        }
+        cache.get(path)
+    })
+}
+
+#[cfg(test)]
+pub(super) fn kept_weight(path: &str) -> Weight {
+    loaded_info(path).map_or((None, None), |info| info.weight)
+}
+
+/// Count only small files, including one exactly at the limit. Bound the read even if the file grows after stat.
+fn read_weight(path: &Path) -> Option<(u64, Option<usize>)> {
+    use std::io::Read as _;
     let size = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?.len();
     if size > COUNT_LINES_UP_TO {
         return Some((size, None));
     }
-    let bytes = std::fs::read(path).ok()?;
+    let mut bytes = Vec::with_capacity(size as usize);
+    let file = std::fs::File::open(path).ok()?;
+    file.take(COUNT_LINES_UP_TO + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > COUNT_LINES_UP_TO {
+        return Some((std::fs::metadata(path).ok()?.len(), None));
+    }
     Some((bytes.len() as u64, lines_in(&bytes)))
+}
+
+#[cfg(test)]
+mod kept_tests {
+    use super::*;
+
+    #[test]
+    fn only_four_distinct_files_can_be_in_flight_and_a_busy_view_can_retry() {
+        let view = WeakEntity::new_invalid();
+        let mut cache = KeptCache::default();
+        for at in 0..KEPT_READS {
+            let path = at.to_string();
+            assert!(cache.request(&path, &view).is_some());
+            assert!(cache.request(&path, &view).is_none());
+        }
+        let other = WeakEntity::new_invalid();
+        assert!(cache.request("0", &other).is_none());
+        assert!(cache.request("later", &view).is_none());
+        assert_eq!(cache.reading.len(), KEPT_READS);
+        assert_eq!(cache.reading["0"].len(), 2);
+        assert!(cache.retry.contains(&view));
+        assert_eq!(cache.finish("0".into(), KeptInfo::default()), HashSet::from([view.clone(), other]));
+        assert!(cache.retry.is_empty());
+        assert!(cache.request("later", &view).is_some());
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn a_cold_frame_does_no_read_and_the_next_frame_sees_the_answer(cx: &mut gpui_kit::TestAppContext) {
+        let view = WeakEntity::new_invalid();
+        let file = crate::testkit::scratch::Scratch::at(context_dir().join(format!("diff-cold-{}.diff", std::process::id())));
+        let path = file.to_str().unwrap();
+        std::fs::create_dir_all(context_dir()).unwrap();
+        cx.update(|cx| {
+            assert!(kept_info(path, &view, cx).is_none());
+            assert!(kept_info(path, &view, cx).is_none());
+            KEPT.with(|cache| {
+                let cache = cache.borrow();
+                assert!(cache.reading.contains_key(path));
+                assert!(!cache.ready.contains_key(path));
+            });
+            // The file did not exist in the frame. Only a deferred reader can see these bytes.
+            std::fs::write(path, b"a\nb").unwrap();
+        });
+        cx.run_until_parked();
+        std::fs::remove_file(path).unwrap();
+        cx.update(|cx| assert_eq!(kept_info(path, &view, cx).unwrap().weight, (Some(3), Some(2))));
+    }
+
+    #[test]
+    fn inserting_past_the_limit_keeps_the_other_entries_and_replacing_one_does_not_evict_another() {
+        let mut cache = KeptCache::default();
+        for at in 0..=MOST_KEPT_WEIGHTS {
+            cache.insert(at.to_string().into(), KeptInfo::default());
+        }
+        assert_eq!(cache.ready.len(), MOST_KEPT_WEIGHTS);
+        assert!(!cache.ready.contains_key("0"));
+        for at in 1..=MOST_KEPT_WEIGHTS {
+            assert!(cache.ready.contains_key(at.to_string().as_str()));
+        }
+        let bytes = cache.bytes;
+        cache.insert("1".into(), KeptInfo::default());
+        assert_eq!((cache.ready.len(), cache.bytes), (MOST_KEPT_WEIGHTS, bytes));
+    }
+
+    #[test]
+    fn scrolling_back_and_forth_only_reloads_the_part_that_did_not_fit() {
+        let mut cache = KeptCache::default();
+        let beyond = 64;
+        let paths: Vec<_> = (0..MOST_KEPT_WEIGHTS + beyond).map(|at| at.to_string()).collect();
+        for path in &paths {
+            cache.insert(path.as_str().into(), KeptInfo::default());
+        }
+        for reverse in [true, false] {
+            let mut missed = 0;
+            for at in 0..paths.len() {
+                let path = &paths[if reverse { paths.len() - 1 - at } else { at }];
+                if cache.get(path).is_none() {
+                    missed += 1;
+                    cache.insert(path.as_str().into(), KeptInfo::default());
+                }
+            }
+            assert_eq!(missed, beyond);
+        }
+    }
+
+    #[test]
+    fn preview_storage_is_bounded_and_late_reads_cannot_replace_the_count_from_a_paste() {
+        let mut cache = KeptCache::default();
+        for path in ["one", "two", "three"] {
+            let words = CardWords { tip: Some("a".repeat(KEPT_BYTES / 2)), ..Default::default() };
+            cache.insert(path.into(), KeptInfo { weight: (Some(19), Some(2)), words });
+            assert!(cache.bytes <= KEPT_BYTES);
+            assert_eq!(cache.ready.len(), 1);
+        }
+        cache.finish("three".into(), KeptInfo::default());
+        assert_eq!(cache.ready["three"].info.weight, (Some(19), Some(2)));
+        assert_eq!(cache.bytes, cache.ready["three"].info.bytes("three"));
+    }
+
+    #[test]
+    fn the_line_limit_includes_the_last_byte_and_counts_only_text() {
+        let file = crate::testkit::scratch::Scratch::new("kept-weight");
+        let mut bytes = vec![b'x'; COUNT_LINES_UP_TO as usize];
+        bytes[1] = b'\n';
+        std::fs::write(file.path(), &bytes).unwrap();
+        assert_eq!(read_weight(file.path()), Some((COUNT_LINES_UP_TO, Some(2))));
+        bytes.push(b'\n');
+        std::fs::write(file.path(), &bytes).unwrap();
+        assert_eq!(read_weight(file.path()), Some((COUNT_LINES_UP_TO + 1, None)));
+        std::fs::write(file.path(), b"x\0\n").unwrap();
+        assert_eq!(read_weight(file.path()), Some((3, None)));
+        std::fs::write(file.path(), b"").unwrap();
+        assert_eq!(read_weight(file.path()), Some((0, Some(0))));
+    }
 }
 
 mod suggest_path;

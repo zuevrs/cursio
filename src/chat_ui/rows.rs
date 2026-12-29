@@ -1509,13 +1509,11 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         div().w_full().child(named(named(card, move || format!("msg-row-{ix}")), move || format!("msg-box-{ix}")))
     });
     // The files that are cards are above the words, at the same edge. What the window kept for the message (a mention, a picked element)
-    // weighs what it did in the field: read once (`kept_weight`), and not at each frame, which builds this row again.
+    // weighs what it did in the field: the first frame asks for it and the answer wakes the Thread.
     let card_plan = attach_row::plan(&vec![attach_row::card_width(false); stand.cards.len()], cards_room);
     let cards = stand.cards.iter().take(card_plan.shown).enumerate().map(|(place, &at)| {
         let name = format!("user-file-{}", ix * 100 + at);
-        let (size, lines) = kept_weight(&files[at]);
-        let card = view_passages::sent_card(&files[at], ("user-file", ix * 100 + at), theme)
-            .unwrap_or_else(|| file_card(&files[at], pastes[at].as_deref(), size, lines, ("user-file", ix * 100 + at), theme))
+        let card = kept_card(&files[at], pastes[at].as_deref(), ("user-file", ix * 100 + at), theme, view, cx)
             .when_some(card_plan.squeeze.filter(|_| place == 0), |card, width| card.w(px(width)));
         // A quote of an earlier Thread shows that Thread at the passage when it is pressed (or taken by Tab and pressed by Return).
         let chip = view_passages::quote_door(file_chip(card, ("user-file-chip", ix * 100 + at)), &files[at], ix * 100 + at, view, cx, theme);
@@ -1661,8 +1659,7 @@ pub(super) fn edit_row(
     };
     let chip = |at: usize, squeeze: Option<f32>| -> AnyElement {
         let (on, show, pasted) = (view.clone(), view.clone(), pastes[at].is_some());
-        let (size, lines) = kept_weight(&files[at]);
-        let chip = file_card(&files[at], pastes[at].as_deref(), size, lines, ("msg-edit-file", ix * 100 + at), theme).on_remove(move |_: &ClickEvent, _, cx| {
+        let chip = kept_card(&files[at], pastes[at].as_deref(), ("msg-edit-file", ix * 100 + at), theme, view, cx).on_remove(move |_: &ClickEvent, _, cx| {
             // The x lies over the corner of the press of a pasted text (below), and is not that press too.
             if pasted {
                 cx.stop_propagation();
