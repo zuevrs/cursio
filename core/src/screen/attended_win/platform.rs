@@ -295,7 +295,7 @@ pub fn visual_target(ticket: u32) -> Option<(windows::Win32::Foundation::HWND, u
             class.clone()
         };
         let (_, geometry) = ops::vouched(&System, &identity, Some(&class), true).ok()?;
-        let password = automation::password_present(identity.hwnd)?;
+        let password = automation::password_present(identity.hwnd, identity.pid)?;
         if ops::vouched(&System, &identity, Some(&class), true).ok()?.1 != geometry { return None }
         valid()?;
         let hwnd = windows::Win32::Foundation::HWND(usize::try_from(identity.hwnd).ok()? as *mut _);
@@ -339,4 +339,101 @@ fn picture(request: &Value) -> Option<Value> {
         "state":"running","window":request["window"],"generation":request["generation"],"frame":frame,
         "masked":true,"image":{"mime":"image/png","width":width,"height":height,"data":crate::mcp::base64(&png)}
     }}))
+}
+
+/// A picker never calls pick or arm. Re-read the original ticket on both
+/// sides of the synchronous native call, including after a revoke or expiry.
+#[cfg(any(test, all(windows, feature = "windows-automation", not(test_support))))]
+impl<G: Gate> Looks<G> {
+    fn preview_identity(&self, ticket: u32, pid: u32, now: u64, open: &std::sync::atomic::AtomicBool) -> Option<super::Identity> {
+        if !open.load(Ordering::Acquire) { return None }
+        let table = self.table.locked();
+        let entry = table.iter().find(|entry| entry.ticket == ticket)?;
+        let identity = super::Identity::parse(&entry.token).ok()?;
+        (now.checked_sub(entry.at)? < TICKET_MS && identity.pid == pid && identity.hwnd == u64::from(entry.hwnd)
+            && identity.thread != 0 && identity.started != 0)
+            .then_some(identity)
+    }
+}
+
+#[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
+pub fn thumbnail(ticket: u32, pid: i32, open: Arc<std::sync::atomic::AtomicBool>) -> Option<Vec<u8>> {
+    use super::{automation, ops, system::System};
+    let pid = u32::try_from(pid).ok()?;
+    let identity = the_shipped().preview_identity(ticket, pid, System.now(), &open)?;
+    let until = budget::deadline(750);
+    budget::preview(pid, until, move || {
+        let current = || System.now() < until
+            && the_shipped().preview_identity(ticket, pid, System.now(), &open).as_ref() == Some(&identity);
+        if !current() { return None }
+        let (live, geometry) = ops::vouched(&System, &identity, None, false).ok()?;
+        let same_window = || ops::vouched(&System, &identity, Some(&live.window.class), false)
+            .is_ok_and(|(now, place)| now.window.title == live.window.title && place == geometry);
+        let valid = || {
+            current() && same_window()
+                && automation::inspect_passwords(identity.hwnd, pid, until, || !open.load(Ordering::Acquire)) == Some(false)
+                && same_window() && current()
+        };
+        let png = crate::screen::attended_visual::win_driver::thumbnail(identity.hwnd, valid)?;
+        current().then_some(png)
+    })?
+}
+
+/// A one-use return address for a strip that borrowed the keyboard from
+/// the shared window. The picker ticket itself may expire during a long lease.
+#[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
+pub struct FocusReturn {
+    ticket: u32,
+    lease: String,
+    generation: String,
+    identity: super::Identity,
+}
+
+#[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
+impl FocusReturn {
+    pub fn from_foreground(ticket: u32) -> Option<Self> {
+        let active = ACTIVE.locked();
+        let held = active.as_ref().filter(|a| a.ticket == ticket && super::door::program_ms() < a.until)?;
+        let identity = super::Identity::parse(&held.window).ok()?;
+        if super::system::System.foreground() != Some(identity.hwnd) { return None }
+        Some(Self { ticket, lease: held.lease.clone(), generation: held.generation.clone(), identity })
+    }
+
+    pub fn restore(self, strip: u64) {
+        use super::system::System;
+        let current = || ACTIVE.locked().as_ref().is_some_and(|a| {
+            a.ticket == self.ticket && a.lease == self.lease && a.generation == self.generation
+                && a.window == self.identity.token() && System.now() < a.until
+        });
+        if System.foreground() != Some(strip) || !current() { return }
+        let Ok((live, _)) = super::ops::vouched(&System, &self.identity, None, false) else { return };
+        super::system::hand_back_if(&live.window, budget::deadline(250), |front| front == strip && current());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn thumbnails_reject_closed_expired_replaced_or_revoked_tickets() {
+    use super::fake_tests::{Fake, WINDOW};
+    use std::sync::atomic::AtomicBool;
+    let mut fake = Fake::new();
+    let looks = Looks::new(Boundary);
+    let offer = looks.offer(&fake, 1);
+    let ticket = offer.windows[0].id;
+    let open = AtomicBool::new(true);
+    let now = fake.now();
+    let read = || looks.preview_identity(ticket, 2000, now, &open);
+    let before = read().unwrap();
+    assert_eq!(before.hwnd, WINDOW);
+    assert!(looks.preview_identity(ticket, 2001, now, &open).is_none());
+    assert!(looks.preview_identity(ticket, 2000, now + TICKET_MS, &open).is_none());
+    assert!(super::ops::vouched(&fake, &before, None, false).is_ok());
+    fake.program_mut(before.pid).started += 1;
+    assert!(super::ops::vouched(&fake, &before, None, false).is_err());
+    // Simulate closing the picker during PrintWindow, before publishing.
+    open.store(false, Ordering::Release);
+    assert!(read().is_none());
+    let reopened = AtomicBool::new(true);
+    looks.tear_up();
+    assert!(looks.preview_identity(ticket, 2000, now, &reopened).is_none());
 }

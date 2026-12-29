@@ -361,7 +361,8 @@ fn open_private<V: Render>(
             window.remove_window();
             return Err(std::io::ErrorKind::Unsupported.into());
         };
-        if !native.set_sharing(true) || (through && !native.click_through(true)) || (voice && !native.float_without_focus()) {
+        if !native.set_sharing(true) || (through && !native.click_through(true))
+            || (!through && !native.float_without_focus()) || (!through && !voice && !win32::install_strip(native.hwnd)) {
             window.remove_window();
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
@@ -407,6 +408,17 @@ pub struct Native {
 }
 
 impl Native {
+    #[cfg(all(windows, not(test)))]
+    pub(crate) fn focus_strip(&self) -> bool { win32::focus_strip(self.hwnd) }
+
+    #[cfg(all(windows, not(test)))]
+    pub(crate) fn accepts_strip_key(&self) -> bool { win32::accepts_strip_key(self.hwnd) }
+
+    #[cfg(all(windows, not(test)))]
+    pub(crate) fn return_keyboard(&self, target: crate::screen::attended_win::platform::FocusReturn) {
+        target.restore(self.hwnd.0 as u64);
+    }
+
     #[cfg(windows)]
     fn float_without_focus(&self) -> bool {
         use windows::Win32::UI::WindowsAndMessaging::{

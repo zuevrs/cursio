@@ -1,6 +1,6 @@
 //! Windows.Media.Ocr on one approved, in-memory PNG. All WinRT interfaces
 //! stay in the worker's multithreaded apartment, including during cancellation.
-use super::{MAX_MS, TextHit, local::{self, Lines, MAX_LINE_BYTES, MAX_LINES}};
+use super::{OcrStatus, PackageIdentity, WindowsCapability, MAX_MS, TextHit, local::{self, Lines, MAX_LINE_BYTES, MAX_LINES}};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::{OnceLock, atomic::AtomicBool};
@@ -10,15 +10,26 @@ const UNAVAILABLE: &str = "Windows OCR unavailable";
 const FAILED: &str = "Windows OCR failed";
 const TIMEOUT: &str = "OCR timed out";
 
-pub(super) fn available() -> bool {
-    // Probe again on a new binding, since installed language packs can change.
+pub(super) fn probe() -> WindowsCapability {
     static PROBING: AtomicBool = AtomicBool::new(false);
     let deadline = Instant::now() + Duration::from_millis(MAX_MS);
-    local::run(&PROBING, deadline, || {
-        let apartment = Apartment::open()?;
-        let _engine = apartment.engine()?;
-        Ok(())
-    }).is_ok()
+    let mut length = 0;
+    // SAFETY: ask only for the required size. Never allocate or read the name.
+    let package = PackageIdentity::from_query(unsafe { GetCurrentPackageFullName(&mut length, null_mut()) });
+    let result = local::run(&PROBING, deadline, || {
+        let mut count = None;
+        let status = match Apartment::open().and_then(|apartment| apartment.engine(Some(&mut count)).map(drop)) {
+            Ok(_) => OcrStatus::Ready,
+            Err(status) => status,
+        };
+        Ok((status, count))
+    });
+    let (status, language_count) = result.unwrap_or_else(|error| (match error.as_str() {
+        "OCR busy" => OcrStatus::Busy,
+        TIMEOUT => OcrStatus::Timeout,
+        _ => OcrStatus::WorkerUnavailable,
+    }, None));
+    WindowsCapability { package, status, language_count }
 }
 
 pub(super) fn recognize(png: &[u8], timeout_ms: u64) -> Result<Vec<TextHit>, String> {
@@ -29,8 +40,8 @@ pub(super) fn recognize(png: &[u8], timeout_ms: u64) -> Result<Vec<TextHit>, Str
     }).ok_or("Invalid PNG")?;
     let png = png.to_vec();
     local::run(&BUSY, deadline, move || {
-        let apartment = Apartment::open()?;
-        let engine = apartment.engine()?;
+        let apartment = Apartment::open().map_err(|_| UNAVAILABLE)?;
+        let engine = apartment.engine(None).map_err(|_| UNAVAILABLE)?;
         let bitmap = apartment.decode(&png, deadline)?;
         let mut width = 0;
         let mut height = 0;
@@ -68,6 +79,7 @@ impl Guid {
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
+    fn GetCurrentPackageFullName(length: *mut u32, name: *mut u16) -> u32;
     fn LoadLibraryExW(name: *const u16, file: Raw, flags: u32) -> Raw;
     fn GetProcAddress(module: Raw, name: *const u8) -> Raw;
 }
@@ -131,33 +143,45 @@ impl Drop for Apartment {
 }
 
 impl Apartment {
-    fn open() -> Result<Self, String> {
+    fn open() -> Result<Self, OcrStatus> {
         static API: OnceLock<Option<Api>> = OnceLock::new();
-        let api = API.get_or_init(Api::load).as_ref().ok_or(UNAVAILABLE)?;
+        let api = API.get_or_init(Api::load).as_ref().ok_or(OcrStatus::WinRtUnavailable)?;
         // SAFETY: a fresh worker thread, RO_INIT_MULTITHREADED.
-        check(unsafe { (api.initialize)(1) })?;
+        let hr = unsafe { (api.initialize)(1) };
+        if hr < 0 { return Err(OcrStatus::ComInit(hr)) }
         Ok(Self(api))
     }
 
-    unsafe fn factory<T>(&self, class: &str, iid: Guid) -> Result<Com<T>, String> {
+    unsafe fn factory<T>(&self, class: &str, iid: Guid) -> Result<Com<T>, OcrStatus> {
         let name: Vec<u16> = class.encode_utf16().chain([0]).collect();
         let mut header = StringHeader::default();
         let mut string = null_mut();
         // SAFETY: the name and header outlive this borrowed HSTRING. The caller
         // supplies the IID for exactly the requested factory vtable.
         unsafe {
-            check((self.0.reference)(name.as_ptr(), (name.len() - 1) as u32, &mut header, &mut string))?;
-            Com::get(|out: Out<T>| (self.0.factory)(string, &iid, out.cast()))
+            let hr = (self.0.reference)(name.as_ptr(), (name.len() - 1) as u32, &mut header, &mut string);
+            if hr < 0 { return Err(OcrStatus::Factory(hr)) }
+            let mut out = null_mut();
+            let hr = (self.0.factory)(string, &iid, &mut out);
+            if hr < 0 || out.is_null() { return Err(OcrStatus::Factory(hr)) }
+            Ok(Com(out.cast()))
         }
     }
 
-    fn engine(&self) -> Result<Com<Engine>, String> {
+    fn engine(&self, mut count: Option<&mut Option<u32>>) -> Result<Com<Engine>, OcrStatus> {
         const STATICS: Guid = Guid::new(0x5bffa85a_3384_3540_9940_699120d428a8);
         // SAFETY: IOcrEngineStatics::TryCreateFromUserProfileLanguages can
         // succeed with a null result if no installed recognizer matches.
         unsafe {
             let factory = self.factory::<EngineStatics>("Windows.Media.Ocr.OcrEngine", STATICS)?;
-            Com::get(|out| (factory.table().from_profile)(factory.raw(), out))
+            if let Some(total) = count.as_deref_mut() {
+                *total = Com::get(|out| (factory.table().languages)(factory.raw(), out)).and_then(|v| v.len()).ok();
+            }
+            let mut engine = null_mut();
+            let hr = (factory.table().from_profile)(factory.raw(), &mut engine);
+            let status = OcrStatus::engine(hr, !engine.is_null(), count.and_then(|total| *total));
+            if status != OcrStatus::Ready { return Err(status) }
+            Ok(Com(engine))
         }
     }
 
@@ -172,7 +196,7 @@ impl Apartment {
         unsafe {
             let memory = Com::owned(SHCreateMemStream(png.as_ptr(), png.len() as u32))?;
             let stream = Com::get(|out| CreateRandomAccessStreamOverStream(memory.raw(), 0, &STREAM, out))?;
-            let factory = self.factory::<DecoderStatics>("Windows.Graphics.Imaging.BitmapDecoder", STATICS)?;
+            let factory = self.factory::<DecoderStatics>("Windows.Graphics.Imaging.BitmapDecoder", STATICS).map_err(|_| FAILED)?;
             let mut id = Guid::new(0);
             check((factory.table().png_id)(factory.raw(), &mut id))?;
             let open = Com::get(|out| (factory.table().create)(factory.raw(), id, stream.raw(), out))?;
@@ -333,7 +357,10 @@ struct Bitmap {
     height: unsafe extern "system" fn(Raw, *mut i32) -> Hr,
 }
 #[repr(C)]
-struct EngineStatics { base: Inspectable, language_methods: [usize; 4], from_profile: Getter<Engine> }
+struct EngineStatics {
+    base: Inspectable, max_dimension: usize, languages: Getter<View<Unknown>>,
+    language_methods: [usize; 2], from_profile: Getter<Engine>,
+}
 #[repr(C)]
 struct Engine { base: Inspectable, recognize: unsafe extern "system" fn(Raw, Raw, Out<Operation<OcrResult>>) -> Hr }
 #[repr(C)]

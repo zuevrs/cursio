@@ -11,6 +11,8 @@ use crate::screen::{Program, attended_ui as share};
 use gpui_kit::{DismissEvent, Image, ObjectFit, StyledImage as _, img};
 pub(super) use target::Picker;
 
+// PopupMenu contributes 26 points of horizontal insets around the custom row.
+const PICKER_WIDTH: f32 = 440.0;
 const COLUMNS: usize = 2;
 const GAP: f32 = 10.0;
 
@@ -85,6 +87,8 @@ struct Sheet {
     live: bool,
     scroll: gpui_kit::ScrollHandle,
     _keys: Subscription,
+    #[cfg(all(windows, not(test)))]
+    previews_open: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Sheet {
@@ -93,6 +97,8 @@ impl Sheet {
     }
 
     fn close(&self, cx: &mut App) {
+        #[cfg(all(windows, not(test)))]
+        self.previews_open.store(false, std::sync::atomic::Ordering::Release);
         self.menu.update(cx, |_, cx| cx.emit(DismissEvent)).ok();
     }
 
@@ -114,7 +120,7 @@ impl Sheet {
     }
 
     fn width(window: &Window) -> f32 {
-        (f32::from(crate::scale::viewport(window).width) - 72.0).clamp(210.0, 408.0)
+        (f32::from(crate::scale::viewport(window).width) - 72.0).clamp(210.0, PICKER_WIDTH - 26.0)
     }
 
     fn keys(window: &Window, menu: WeakEntity<PopupMenu>, cx: &mut Context<Self>) -> Subscription {
@@ -328,8 +334,14 @@ pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker,
             view: view.clone(), menu: popup, picker, theme, windows, displays, display, selected, access,
             scroll: gpui_kit::ScrollHandle::new(), _keys: keys,
             unlisted: here.unlisted, live: current.is_some(),
+            #[cfg(all(windows, not(test)))]
+            previews_open: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         };
         sheet.scroll.scroll_to_item(selected / COLUMNS);
+        #[cfg(all(windows, not(test)))]
+        if !sheet.windows.is_empty() && !crate::flavour::scripted() {
+            windows_previews::start(&sheet, window, cx);
+        }
         #[cfg(all(target_os = "macos", not(test)))]
         if here.permit == Permit::Given && !sheet.windows.is_empty() {
             previews::start(window, cx);
@@ -338,7 +350,7 @@ pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker,
     });
     // The children own activation. Do not light the entire sheet as one menu row.
     let row = crate::controls::menu_item(move |_, _| sheet.clone()).disabled(true);
-    menu.max_w(px(440.0)).item(row)
+    menu.max_w(px(PICKER_WIDTH)).item(row)
 }
 
 fn taken(name: &'static str) -> PopupMenuItem {
@@ -468,6 +480,73 @@ mod previews {
                     }).is_err() { return }
                 }
                 cx.background_executor().timer(Duration::from_secs(2).saturating_sub(started.elapsed()).max(Duration::from_millis(100))).await;
+            }
+        }).detach();
+    }
+}
+
+#[cfg(all(windows, not(test)))]
+mod windows_previews {
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    fn visible(sheet: &Sheet, index: usize, window: &Window, cx: &App) -> Option<(u32, i32)> {
+        if !sheet.previews_open.load(Ordering::Acquire) || sheet.display || !window.is_visible()
+            || sheet.menu.upgrade().is_none() { return None }
+        let row = sheet.scroll.bounds_for_item(index / COLUMNS)?;
+        let area = sheet.scroll.bounds();
+        let offset = sheet.scroll.offset().y;
+        if row.bottom() + offset <= area.top() || row.top() + offset >= area.bottom() { return None }
+        let tile = sheet.windows.get(index)?;
+        let share::Scope::Window { id, .. } = tile.scope else { return None };
+        let generation = share::with(|ui| ui.control_stamp().0);
+        let current = sheet.view.read_with(cx, |chat, cx| {
+            sheet.picker.current(chat.share_agent(cx).as_deref(), chat.share_generation(cx), chat.screen_call(), generation)
+        }).ok()?;
+        current.then_some((id, tile.program?.pid))
+    }
+
+    pub(super) fn start(sheet: &Sheet, window: &Window, cx: &mut Context<Sheet>) {
+        let Some(menu) = sheet.menu.upgrade() else { return };
+        cx.subscribe(&menu, |sheet, _, _: &DismissEvent, _| {
+            sheet.previews_open.store(false, Ordering::Release);
+        }).detach();
+        cx.on_release(|sheet, _| sheet.previews_open.store(false, Ordering::Release)).detach();
+        cx.on_release_in(window, |sheet, window, cx| {
+            for image in sheet.windows.iter().filter_map(|tile| tile.preview.as_ref()) {
+                crate::picture_cache::let_go_of_this(image, window, cx);
+            }
+        }).detach();
+        let open = sheet.previews_open.clone();
+        let mut last = vec![None::<Instant>; sheet.windows.len()];
+        cx.spawn_in(window, async move |sheet, cx| {
+            // One outstanding capture. New rows get priority over refreshes.
+            while open.load(Ordering::Acquire) {
+                let Ok(next) = sheet.update_in(cx, |sheet, window, cx| {
+                    last.iter().enumerate()
+                        .filter(|(_, stamp)| stamp.is_none_or(|at| at.elapsed() >= Duration::from_secs(2)))
+                        .filter_map(|(i, stamp)| Some((*stamp, i, visible(sheet, i, window, cx)?)))
+                        .min_by_key(|(stamp, ..)| *stamp)
+                }) else { break };
+                if let Some((_, index, (ticket, pid))) = next {
+                    last[index] = Some(Instant::now());
+                    let live = open.clone();
+                    let preview = cx.background_executor().spawn(async move {
+                        let bytes = crate::screen::attended_win::platform::thumbnail(ticket, pid, live)?;
+                        Some(Arc::new(Image::from_bytes(gpui_kit::ImageFormat::Png, bytes)))
+                    }).await;
+                    if !open.load(Ordering::Acquire) { break }
+                    if sheet.update_in(cx, |sheet, window, cx| {
+                        if visible(sheet, index, window, cx) != Some((ticket, pid)) { return }
+                        let tile = &mut sheet.windows[index];
+                        if tile.preview.is_none() && preview.is_none() { return }
+                        if let Some(old) = std::mem::replace(&mut tile.preview, preview) {
+                            window.defer(cx, move |window, cx| crate::picture_cache::let_go_of_this(&old, window, cx));
+                        }
+                        cx.notify();
+                    }).is_err() { break }
+                }
+                cx.background_executor().timer(Duration::from_millis(100)).await;
             }
         }).detach();
     }

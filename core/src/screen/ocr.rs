@@ -16,9 +16,64 @@ pub struct TextHit {
     pub confidence: f32,
 }
 
+/// Package identity is independent evidence. An unpackaged process may
+/// still be able to create a recognizer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageIdentity { Present, Missing, Unknown(u32) }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OcrStatus {
+    Ready, WinRtUnavailable, ComInit(i32), Factory(i32), NoLanguage,
+    NoProfileLanguage, Engine(i32), Busy, Timeout, WorkerUnavailable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowsCapability {
+    pub package: PackageIdentity,
+    pub status: OcrStatus,
+    pub language_count: Option<u32>,
+}
+
+impl WindowsCapability {
+    pub fn available(self) -> bool { self.status == OcrStatus::Ready }
+}
+
+#[cfg(any(test, all(windows, feature = "windows-automation")))]
+impl PackageIdentity {
+    fn from_query(code: u32) -> Self {
+        match code {
+            122 => Self::Present, // ERROR_INSUFFICIENT_BUFFER on the length query
+            15700 => Self::Missing, // APPMODEL_ERROR_NO_PACKAGE
+            other => Self::Unknown(other),
+        }
+    }
+}
+
+#[cfg(any(test, all(windows, feature = "windows-automation")))]
+impl OcrStatus {
+    fn engine(hr: i32, created: bool, languages: Option<u32>) -> Self {
+        if hr < 0 { Self::Engine(hr) }
+        else if created { Self::Ready }
+        else if languages.is_some_and(|count| count > 0) { Self::NoProfileLanguage }
+        else { Self::NoLanguage }
+    }
+}
+
+#[cfg(all(windows, feature = "windows-automation"))]
+pub fn windows_capability() -> WindowsCapability { windows::probe() }
+
 pub(super) fn available() -> bool {
     #[cfg(all(windows, feature = "windows-automation"))]
-    { windows::available() }
+    {
+        let probe = windows_capability();
+        // Keep the capability bit used by the host. Report a change once,
+        // without any package names, languages, window titles or OCR text.
+        static LAST: std::sync::Mutex<Option<WindowsCapability>> = std::sync::Mutex::new(None);
+        if let Ok(mut last) = LAST.lock() && last.replace(probe) != Some(probe) && !probe.available() {
+            eprintln!("cursio: Windows OCR {probe:?}, using UI Automation and permitted visual access only");
+        }
+        probe.available()
+    }
     #[cfg(not(all(windows, feature = "windows-automation")))]
     { cfg!(target_os = "macos") }
 }
@@ -138,6 +193,23 @@ pub fn find_label<'a>(hits: &'a [TextHit], query: &str) -> Vec<&'a TextHit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_identity_does_not_decide_whether_ocr_works() {
+        let probe = WindowsCapability {
+            package: PackageIdentity::from_query(15700), status: OcrStatus::engine(0, true, Some(1)), language_count: Some(1),
+        };
+        assert_eq!(probe.package, PackageIdentity::Missing);
+        assert!(probe.available());
+        assert_eq!(PackageIdentity::from_query(122), PackageIdentity::Present);
+        assert_eq!(PackageIdentity::from_query(5), PackageIdentity::Unknown(5));
+        assert_eq!(OcrStatus::engine(0, false, Some(0)), OcrStatus::NoLanguage);
+        assert_eq!(OcrStatus::engine(0, false, Some(2)), OcrStatus::NoProfileLanguage);
+        assert_eq!(OcrStatus::engine(-42, false, None), OcrStatus::Engine(-42));
+        for status in [OcrStatus::ComInit(-42), OcrStatus::Factory(-42), OcrStatus::Timeout, OcrStatus::Busy] {
+            assert!(!WindowsCapability { status, ..probe }.available());
+        }
+    }
 
     fn line(text: &str) -> TextHit {
         TextHit { text: text.into(), x: 0., y: 0., width: 1., height: 1., confidence: 1. }

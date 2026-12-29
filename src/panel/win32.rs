@@ -9,6 +9,12 @@ fn click_style(style: u32, enabled: bool) -> u32 {
     if enabled { style | mask } else { style & !mask }
 }
 
+/// Enter and Escape belong to the IME until Windows has finished composing.
+/// An inactive field can retain GPUI focus after switching applications.
+fn accepts_key(foreground: bool, focused: bool, composing: bool) -> bool {
+    foreground && focused && !composing
+}
+
 /// Physical desktop pixels. Keep negative monitor origins and leave room for the far edges.
 fn panel_rect(x: f64, y: f64, w: f64, h: f64) -> Option<(i32, i32, i32, i32)> {
     if ![x, y, w, h].into_iter().all(f64::is_finite) || w <= 0.0 || h <= 0.0 {
@@ -20,7 +26,7 @@ fn panel_rect(x: f64, y: f64, w: f64, h: f64) -> Option<(i32, i32, i32, i32)> {
 }
 
 #[cfg(windows)]
-pub(super) use native::{move_panel, set_capture_excluded, set_click_through};
+pub(super) use native::{install_strip, focus_strip, accepts_strip_key, move_panel, set_capture_excluded, set_click_through};
 
 #[cfg(windows)]
 mod native {
@@ -30,6 +36,58 @@ mod native {
         GetWindowDisplayAffinity, GetWindowLongPtrW, GWL_EXSTYLE, SetWindowDisplayAffinity,
         SetWindowLongPtrW, SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
     };
+
+    use windows::Win32::{
+        Foundation::{LPARAM, LRESULT, WPARAM},
+        UI::{
+            Input::KeyboardAndMouse::{GetFocus, SetFocus},
+            Shell::{DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass},
+            WindowsAndMessaging::{GetForegroundWindow, MA_NOACTIVATE, SetForegroundWindow,
+                WM_IME_STARTCOMPOSITION, WM_IME_ENDCOMPOSITION, WM_KILLFOCUS, WM_MOUSEACTIVATE, WM_NCDESTROY},
+        },
+    };
+
+    // The subclass data is a single composition flag, never a pointer into GPUI.
+    unsafe extern "system" fn strip(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM, id: usize, _: usize) -> LRESULT {
+        // SAFETY: this callback only touches its own live window and forwards
+        // all IME messages to GPUI for marked text and commit processing.
+        unsafe {
+            match message {
+                WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+                WM_IME_STARTCOMPOSITION | WM_IME_ENDCOMPOSITION | WM_KILLFOCUS => {
+                    let _ = SetWindowSubclass(hwnd, Some(strip), id, usize::from(message == WM_IME_STARTCOMPOSITION));
+                }
+                WM_NCDESTROY => { let _ = RemoveWindowSubclass(hwnd, Some(strip), id); }
+                _ => {}
+            }
+            DefSubclassProc(hwnd, message, w, l)
+        }
+    }
+
+    pub(crate) fn install_strip(hwnd: HWND) -> bool {
+        // SAFETY: the hidden strip is owned by this UI thread.
+        unsafe { SetWindowSubclass(hwnd, Some(strip), 1, 0).as_bool() }
+    }
+
+    pub(crate) fn focus_strip(hwnd: HWND) -> bool {
+        // SAFETY: called only by an explicit press inside this strip's field.
+        // SetFocus returns the previous focus, which may legitimately be null.
+        unsafe {
+            if GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() { return false }
+            if GetForegroundWindow() != hwnd { return false }
+            let _ = SetFocus(Some(hwnd));
+            GetForegroundWindow() == hwnd && GetFocus() == hwnd
+        }
+    }
+
+    pub(crate) fn accepts_strip_key(hwnd: HWND) -> bool {
+        let mut composing = 0;
+        // SAFETY: the subclass only stores a scalar. A missing hook fails closed.
+        unsafe {
+            GetWindowSubclass(hwnd, Some(strip), 1, Some(&mut composing)).as_bool()
+                && super::accepts_key(GetForegroundWindow() == hwnd, GetFocus() == hwnd, composing != 0)
+        }
+    }
 
     /// The caller must keep the panel hidden on failure, including when the system
     /// accepted a request but reports a different effective affinity.
@@ -78,6 +136,15 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strip_keys_require_native_focus_and_a_finished_composition() {
+        assert!(!accepts_key(false, false, false));
+        assert!(!accepts_key(true, false, false));
+        assert!(!accepts_key(true, true, true));
+        assert!(accepts_key(true, true, false));
+        assert!(!accepts_key(false, true, false));
+    }
 
     #[test]
     fn click_through_preserves_other_style_bits_and_is_idempotent() {

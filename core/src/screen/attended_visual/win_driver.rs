@@ -515,3 +515,85 @@ mod tests {
         assert!(drag_points(a, a, 3).all(|p| p == a));
     }
 }
+
+/// A picker image has no desktop source DC. Print only into our private
+/// top-down DIB, and discard it if the ticket or physical bounds changed.
+#[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
+pub(in crate::screen) fn thumbnail(hwnd: u64, current: impl Fn() -> bool) -> Option<Vec<u8>> {
+    use windows::Win32::{
+        Foundation::{HWND, RECT},
+        Graphics::Gdi::*,
+        UI::{HiDpi::*, WindowsAndMessaging::GetWindowRect},
+    };
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn PrintWindow(hwnd: HWND, dc: HDC, flags: u32) -> i32;
+    }
+    const PW_RENDERFULLCONTENT: u32 = 2;
+
+    #[derive(Default)]
+    struct Dib {
+        dpi: DPI_AWARENESS_CONTEXT,
+        dc: HDC,
+        bitmap: HBITMAP,
+        previous: HGDIOBJ,
+    }
+    impl Drop for Dib {
+        fn drop(&mut self) {
+            // SAFETY: deselect before deleting, including after any early return.
+            unsafe {
+                if !self.previous.is_invalid() { SelectObject(self.dc, self.previous); }
+                if !self.dc.is_invalid() { let _ = DeleteDC(self.dc); }
+                if !self.bitmap.is_invalid() { let _ = DeleteObject(HGDIOBJ(self.bitmap.0)); }
+                if !self.dpi.0.is_null() { SetThreadDpiAwarenessContext(self.dpi); }
+            }
+        }
+    }
+
+    let hwnd = HWND(usize::try_from(hwnd).ok()? as *mut _);
+    if hwnd.0.is_null() { return None }
+    let mut bounds = RECT::default();
+    // SAFETY: the owned bitmap is selected into a worker-local memory DC.
+    // Width, stride and height are bounded before accessing the DIB.
+    unsafe {
+        let mut dib = Dib { dpi: SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2), ..Default::default() };
+        if dib.dpi.0.is_null() { return None }
+        GetWindowRect(hwnd, &mut bounds).ok()?;
+        let w = bounds.right.checked_sub(bounds.left)?;
+        let h = bounds.bottom.checked_sub(bounds.top)?;
+        if w <= 0 || h <= 0 || i64::from(w) * i64::from(h) > 32 * 1024 * 1024 { return None }
+        dib.dc = CreateCompatibleDC(None);
+        if dib.dc.is_invalid() { return None }
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h,
+            biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        dib.bitmap = CreateDIBSection(Some(dib.dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        if bits.is_null() { return None }
+        dib.previous = SelectObject(dib.dc, HGDIOBJ(dib.bitmap.0));
+        if dib.previous.is_invalid() { return None }
+        let (w, h) = (w as usize, h as usize);
+        bits.cast::<u8>().write_bytes(0, w * h * 4);
+        if !current() || PrintWindow(hwnd, dib.dc, PW_RENDERFULLCONTENT) == 0 || !GdiFlush().as_bool() || !current() {
+            return None;
+        }
+        let mut after = RECT::default();
+        GetWindowRect(hwnd, &mut after).ok()?;
+        if after != bounds { return None }
+        let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), w * h * 4);
+        let scale = (336.0 / w as f64).min(210.0 / h as f64).min(1.0);
+        let width = ((w as f64 * scale).round() as usize).max(1);
+        let height = ((h as f64 * scale).round() as usize).max(1);
+        let mut rgb = Vec::with_capacity(width * height * 3);
+        for y in 0..height {
+            for x in 0..width {
+                let at = ((y * h / height) * w + x * w / width) * 4;
+                rgb.extend_from_slice(&[pixels[at + 2], pixels[at + 1], pixels[at]]);
+            }
+        }
+        if rgb.iter().all(|&byte| byte == 0) { return None }
+        crate::term_images::encode_uncompressed_png(width as u32, height as u32, 2, &rgb)
+    }
+}

@@ -8,6 +8,8 @@ pub(super) struct Draft {
     generation: u64,
     field: Entity<Field>,
     pub(super) refused: bool,
+    #[cfg(all(windows, not(test)))]
+    give_back: Option<crate::screen::attended_win::platform::FocusReturn>,
 }
 
 impl Strip {
@@ -19,21 +21,51 @@ impl Strip {
         let draft = self.draft.get_or_insert_with(|| {
             let placeholder = tr_f!("Tell {agent} what to do…", agent = agent);
             let field = cx.new(|cx| Field::new(placeholder, theme, 12.5, window, cx));
-            Draft { generation, field, refused: false }
+            Draft {
+                generation, field, refused: false,
+                #[cfg(all(windows, not(test)))]
+                give_back: None,
+            }
         });
         let focus = draft.field.read(cx).focus.clone();
         let line = div().id("screen-strip-input").flex_1().min_w_0().h_full().flex().items_center()
-            .px(px(6.0)).overflow_hidden().cursor_text()
+            .px(px(6.0)).overflow_hidden().cursor_text();
+        #[cfg(all(windows, not(test)))]
+        let line = line.capture_any_mouse_down(cx.listener(move |strip, event: &gpui_kit::MouseDownEvent, window, cx| {
+            if event.button != gpui_kit::MouseButton::Left || crate::flavour::scripted() { return }
+            let Some(draft) = strip.draft.as_mut().filter(|draft| draft.generation == generation) else { return };
+            let Some(native) = Native::of(window) else { return };
+            if !share::with(|ui| ui.control_stamp().0 == generation) { return }
+            if !native.accepts_strip_key() { draft.give_back = None; }
+            let target = share::with(|ui| {
+                let share::Scope::Window { id, .. } = ui.live()?.scope else { return None };
+                crate::screen::attended_win::platform::FocusReturn::from_foreground(id)
+            });
+            if native.focus_strip() {
+                if target.is_some() { draft.give_back = target; }
+                let field = draft.field.read(cx).focus.clone();
+                window.focus(&field, cx);
+            } else {
+                window.blur(cx);
+                window.prevent_default();
+                cx.stop_propagation();
+            }
+        }));
+        let line = line
             .on_click(move |_, window, cx| {
                 // Only an explicit press in the field asks for the keyboard.
                 #[cfg(target_os = "macos")]
                 if let Some(panel) = crate::macos::native(window) {
                     panel.makeKeyWindow();
                 }
+                #[cfg(all(windows, not(test)))]
+                if !crate::flavour::scripted() && !Native::of(window).is_some_and(|native| native.accepts_strip_key()) { return }
                 window.focus(&focus, cx);
             })
             .on_key_down(cx.listener(move |strip, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.modifiers.modified() { return }
+                #[cfg(all(windows, not(test)))]
+                if !crate::flavour::scripted() && !Native::of(window).is_some_and(|native| native.accepts_strip_key()) { return }
                 match event.keystroke.key.as_str() {
                     "enter" => {
                         cx.stop_propagation();
@@ -43,6 +75,8 @@ impl Strip {
                     "escape" => {
                         cx.stop_propagation();
                         window.blur(cx);
+                        #[cfg(all(windows, not(test)))]
+                        if let Some(draft) = strip.draft.as_mut() { draft.restore(window); }
                     }
                     _ => {}
                 }
@@ -62,7 +96,23 @@ impl Strip {
         draft.refused = !sent;
         if sent {
             draft.field.update(cx, |field, cx| field.clear(window, cx));
+            #[cfg(all(windows, not(test)))]
+            {
+                window.blur(cx);
+                draft.restore(window);
+            }
         }
         cx.notify();
+    }
+}
+
+#[cfg(all(windows, not(test)))]
+impl Draft {
+    fn restore(&mut self, window: &Window) {
+        if let Some(target) = self.give_back.take()
+            && share::with(|ui| ui.control_stamp().0 == self.generation)
+            && let Some(native) = Native::of(window) {
+            native.return_keyboard(target);
+        }
     }
 }

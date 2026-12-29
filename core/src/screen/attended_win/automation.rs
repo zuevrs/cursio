@@ -148,7 +148,26 @@ fn runtime(node: &IUIAutomationElement) -> Option<Vec<i32>> {
     }
 }
 
+/// Only the element reached by this navigation step. Do not fetch a subtree,
+/// text values, names of unverified controls, or any actionable patterns.
+fn properties(client: &IUIAutomation2) -> Result<IUIAutomationCacheRequest, TreeError> {
+    // SAFETY: the request belongs to this walk and its COM apartment.
+    unsafe {
+        let cache = client.CreateCacheRequest().map_err(|_| TreeError::Denied)?;
+        cache.SetTreeScope(TreeScope_Element).map_err(|_| TreeError::Denied)?;
+        for property in [
+            UIA_ProcessIdPropertyId, UIA_NativeWindowHandlePropertyId, UIA_ControlTypePropertyId,
+            UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId,
+            UIA_HasKeyboardFocusPropertyId, UIA_IsKeyboardFocusablePropertyId, UIA_AutomationIdPropertyId,
+        ] {
+            cache.AddProperty(property).map_err(|_| TreeError::Denied)?;
+        }
+        Ok(cache)
+    }
+}
+
 struct Walk {
+    cache: IUIAutomationCacheRequest,
     owner: HWND,
     pid: u32,
     walker: IUIAutomationTreeWalker,
@@ -159,13 +178,12 @@ struct Walk {
 }
 
 impl Walk {
-    fn owned_handle(&self, node: &IUIAutomationElement, root: bool) -> Option<Hwnd> {
+    fn owned_handle(&self, node: &IUIAutomationElement, root: bool, cached: bool) -> Option<Hwnd> {
         // SAFETY: live UIA proxy and a stack PID output. Never follow a foreign native child.
         unsafe {
-            if node.CurrentProcessId().ok().and_then(|id| u32::try_from(id).ok()) != Some(self.pid) {
-                return None;
-            }
-            let handle = node.CurrentNativeWindowHandle().ok()?;
+            let pid = if cached { node.CachedProcessId() } else { node.CurrentProcessId() }.ok()?;
+            if u32::try_from(pid).ok()? != self.pid { return None }
+            let handle = if cached { node.CachedNativeWindowHandle() } else { node.CurrentNativeWindowHandle() }.ok()?;
             if handle.0.is_null() {
                 return (!root).then_some(0);
             }
@@ -180,7 +198,7 @@ impl Walk {
         let mut current = node.clone();
         for expected in target.ancestors.iter().rev() {
             // SAFETY: this walker and every parent remain in the dispatch apartment.
-            let Ok(parent) = (unsafe { self.walker.GetParentElement(&current) }) else { return false };
+            let Ok(parent) = (unsafe { self.walker.GetParentElementBuildCache(&current, &self.cache) }) else { return false };
             self.left = 1;
             let Ok(Some(item)) = self.visit(&parent, 0, false) else { return false };
             if Ancestor::from(&item) != *expected {
@@ -188,7 +206,7 @@ impl Walk {
             }
             current = parent;
         }
-        self.owned_handle(&current, true) == Some(self.owner.0 as u64)
+        self.owned_handle(&current, true, false) == Some(self.owner.0 as u64)
     }
 
     #[allow(non_upper_case_globals)]
@@ -196,7 +214,7 @@ impl Walk {
         self.left = self.left.checked_sub(1).ok_or(TreeError::Denied)?;
         if System.now() >= self.until { return Err(TreeError::Timeout) }
         if super::platform::interrupted() { return Err(TreeError::Denied) }
-        let Some(native) = self.owned_handle(node, root) else {
+        let Some(native) = self.owned_handle(node, root, true) else {
             return Ok(None);
         };
         // SAFETY: all property reads use the same live proxy. UIA reports physical edges.
@@ -206,10 +224,10 @@ impl Walk {
                 return Ok(None);
             }
             let runtime_id = runtime(node).ok_or(TreeError::Denied)?;
-            let rect = node.CurrentBoundingRectangle().ok().and_then(|r| {
+            let rect = node.CachedBoundingRectangle().ok().and_then(|r| {
                 Some(Rect::new(r.left, r.top, r.right.checked_sub(r.left)?, r.bottom.checked_sub(r.top)?))
             }).filter(|r| !r.is_empty());
-            let role = match node.CurrentControlType().map_err(|_| TreeError::Denied)? {
+            let role = match node.CachedControlType().map_err(|_| TreeError::Denied)? {
                 UIA_ButtonControlTypeId => "Button",
                 UIA_EditControlTypeId => "Edit",
                 UIA_MenuItemControlTypeId => "MenuItem",
@@ -259,8 +277,8 @@ impl Walk {
                 invoke: node.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).is_ok(),
                 ..Default::default()
             };
-            let enabled = node.CurrentIsEnabled().is_ok_and(|v| v.as_bool());
-            let offscreen = node.CurrentIsOffscreen().map_or(true, |v| v.as_bool());
+            let enabled = node.CachedIsEnabled().is_ok_and(|v| v.as_bool());
+            let offscreen = node.CachedIsOffscreen().map_or(true, |v| v.as_bool());
             if enabled && !offscreen
                 && let Ok(scroll) = node.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId) {
                 patterns.vertical = position(&scroll);
@@ -295,7 +313,7 @@ impl Walk {
             }
             if protected(node, self.owner, self.until)? { return Err(TreeError::Password) }
             let mut name = String::try_from(node.CurrentName().map_err(|_| TreeError::Denied)?).map_err(|_| TreeError::Denied)?;
-            let automation_id = String::try_from(node.CurrentAutomationId().map_err(|_| TreeError::Denied)?).map_err(|_| TreeError::Denied)?;
+            let automation_id = String::try_from(node.CachedAutomationId().map_err(|_| TreeError::Denied)?).map_err(|_| TreeError::Denied)?;
             if name.trim().is_empty() && !crate::screen::attended_agent::scoped::looks_secret(&automation_id)
                 && !crate::screen::attended_agent::scoped::says_secret(&automation_id) {
                 name = automation_id.clone();
@@ -303,8 +321,8 @@ impl Walk {
             let mut item = Element {
                 native, runtime_id, role: role.into(), pid: self.pid, window: self.owner.0 as u64,
                 name, automation_id, enabled, offscreen,
-                focused: node.CurrentHasKeyboardFocus().map_err(|_| TreeError::Denied)?.as_bool(),
-                focusable: node.CurrentIsKeyboardFocusable().is_ok_and(|v| v.as_bool()),
+                focused: node.CachedHasKeyboardFocus().map_err(|_| TreeError::Denied)?.as_bool(),
+                focusable: node.CachedIsKeyboardFocusable().is_ok_and(|v| v.as_bool()),
                 rect,
                 value: if patterns.toggle || patterns.select { edit_before.clone() } else { None },
                 patterns, edit_before,
@@ -317,7 +335,8 @@ impl Walk {
                 return Err(TreeError::Denied);
             }
             if depth > 0 && self.left > 0 {
-                let mut child = self.walker.GetFirstChildElement(node);
+                if System.now() >= self.until { return Err(TreeError::Timeout) }
+                let mut child = self.walker.GetFirstChildElementBuildCache(node, &self.cache);
                 while let Ok(next) = child {
                     if self.left == 0 {
                         item.cut = 1;
@@ -326,7 +345,8 @@ impl Walk {
                     if let Some(owned) = self.visit(&next, depth - 1, false)? {
                         item.children.push(owned);
                     }
-                    child = self.walker.GetNextSiblingElement(&next);
+                    if System.now() >= self.until { return Err(TreeError::Timeout) }
+                    child = self.walker.GetNextSiblingElementBuildCache(&next, &self.cache);
                 }
             }
             Ok(Some(item))
@@ -351,9 +371,10 @@ fn walk(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize, until: u64, want
         if approved.pid != facts.pid || approved.thread != facts.thread || approved.root != hwnd {
             return Err(TreeError::Gone);
         }
-        let root = client.ElementFromHandle(owner).map_err(|_| TreeError::Denied)?;
+        let cache = properties(&client)?;
+        let root = client.ElementFromHandleBuildCache(owner, &cache).map_err(|_| TreeError::Denied)?;
         let mut walk = Walk {
-            owner, pid: facts.pid, walker: client.ControlViewWalker().map_err(|_| TreeError::Denied)?,
+            owner, cache, pid: facts.pid, walker: client.ControlViewWalker().map_err(|_| TreeError::Denied)?,
             left: count, until, wanted: wanted.map(Vec::from), selected: None,
         };
         let root = walk.visit(&root, depth.saturating_sub(1), true)?.ok_or(TreeError::Denied)?;
@@ -382,25 +403,32 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
         return Err(DoError::Changed);
     }
     let node = walk.selected.take().ok_or(DoError::Changed)?;
-    let expansion = if matches!(what, Do::Expand | Do::Collapse) {
+    let confirm_expansion = matches!(what, Do::Expand | Do::Collapse);
+    let expansion = if confirm_expansion {
         if target.expansion.and_then(Expansion::next).as_ref() != Some(what) {
             return Err(DoError::Changed);
         }
-        // SAFETY: keep this exact pattern through dispatch and final readback.
+        // SAFETY: keep this exact pattern through the last check and dispatch.
         Some(unsafe { node.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) }
             .map_err(|_| DoError::Changed)?)
     } else {
         None
     };
-    let proxy = Proxy { node: &node, hwnd, until, expansion: expansion.as_ref() };
     super::outcome::verified(|| {
+        let expansion = expansion;
+        let proxy = Proxy { node: &node, hwnd, until, expansion: expansion.as_ref() };
         super::receiver::send(&proxy, what, |write, scroll| {
             walk.wanted = None;
             if !walk.attached(&node, target) {
                 return false;
             }
             walk.left = 1;
-            let Ok(Some(item)) = walk.visit(&node, 0, false) else { return false };
+            // Pattern resolution can re-enter the provider. Refresh even this
+            // single node before comparing it with the approved frame.
+            if System.now() >= until || super::platform::interrupted() { return false }
+            // SAFETY: the original element and request are still apartment-local.
+            let Ok(fresh) = (unsafe { node.BuildUpdatedCache(&walk.cache) }) else { return false };
+            let Ok(Some(item)) = walk.visit(&fresh, 0, false) else { return false };
             if !target.still_matches(&item) || (matches!(what, Do::Invoke) && !item.patterns.invoke)
                 || (matches!(what, Do::Key(_)) && (!item.focused || item.role != "Edit"))
                 || (matches!(what, Do::Focus) && !item.focusable) {
@@ -427,7 +455,7 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
                         return false;
                     }
                 }
-                walk.owned_handle(&node, target.ancestors.is_empty()) == Some(target.native)
+                walk.owned_handle(&node, target.ancestors.is_empty(), false) == Some(target.native)
                     && runtime(&node).as_ref() == Some(&target.runtime_id)
                     && node.CurrentHasKeyboardFocus().is_ok_and(|value| value.as_bool() == target.focused)
                     && current(&snapshot) && protected(&node, walk.owner, until) == Ok(false)
@@ -441,17 +469,19 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, until: u64, curren
         let deadline = until.min(System.now().saturating_add(400));
         let active = || System.now() < deadline && System.input_desktop_is_default() && System.foreground() == Some(hwnd)
             && !super::platform::interrupted() && System.now() < deadline;
-        let mut original_confirmed = expansion.is_none();
+        let mut original_confirmed = !confirm_expansion;
         let settled = super::outcome::settled(&snapshot, target, what, active, || {
             let (tree, mut fresh) = self::walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, deadline, None).ok()?;
-            if let Some(pattern) = &expansion {
-                // A fresh tree alone could describe a replacement. Check the
-                // original proxy and its retained pattern on each observation.
-                if !fresh.attached(&node, target) || fresh.owned_handle(&node, target.ancestors.is_empty()) != Some(target.native)
+            if confirm_expansion {
+                // Keep the original element as an identity witness, but
+                // acquire a new readback pattern for each observation.
+                // SAFETY: this proxy still belongs to the dispatch apartment.
+                let pattern = unsafe { node.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) }.ok()?;
+                if !fresh.attached(&node, target) || fresh.owned_handle(&node, target.ancestors.is_empty(), false) != Some(target.native)
                     || runtime(&node).as_ref() != Some(&target.runtime_id) || !active() {
                     return None;
                 }
-                let state = expansion_state(pattern)?;
+                let state = expansion_state(&pattern)?;
                 if state == Expansion::LeafNode { return None }
                 original_confirmed = state.confirms(what);
             }
@@ -594,23 +624,28 @@ fn keyboard(hwnd: Hwnd, key: &str, until: u64, check: impl FnOnce() -> bool) -> 
 
 /// A screenshot can include controls omitted from the outline. Ask the raw
 /// subtree only for its protection flags and refuse incomplete observations.
-pub(super) fn password_present(hwnd: Hwnd) -> Option<bool> {
+pub(super) fn password_present(hwnd: Hwnd, pid: u32) -> Option<bool> {
     let until = budget::deadline(1000);
-    budget::run(until, move || inspect_passwords(hwnd, until))?
+    budget::run(pid, until, move || inspect_passwords(hwnd, pid, until, super::platform::interrupted))?
 }
 
-fn inspect_passwords(hwnd: Hwnd, until: u64) -> Option<bool> {
+pub(super) fn inspect_passwords(hwnd: Hwnd, pid: u32, until: u64, cancelled: impl Fn() -> bool) -> Option<bool> {
+    if cancelled() || System.now() >= until { return None }
     let _apartment = apartment().ok()?;
     let owner = HWND(usize::try_from(hwnd).ok()? as *mut _);
     // SAFETY: all proxies are local to this apartment and dropped before it.
     unsafe {
         let client = client(owner, until).ok()?;
+        let mut actual = 0;
+        if GetWindowThreadProcessId(owner, Some(&mut actual)) == 0 || actual != pid || cancelled() { return None }
         let root = client.ElementFromHandle(owner).ok()?;
+        if root.CurrentProcessId().ok()? != i32::try_from(pid).ok()? || root.CurrentNativeWindowHandle().ok()? != owner
+            || System.now() >= until || cancelled() { return None }
         let controls = root.FindAll(TreeScope_Subtree, &client.CreateTrueCondition().ok()?).ok()?;
         let count = controls.Length().ok()?;
         if count <= 0 || count as usize > MOST_TREE_ELEMENTS { return None }
         for index in 0..count {
-            if super::platform::interrupted() { return None }
+            if cancelled() || System.now() >= until { return None }
             if protected(&controls.GetElement(index).ok()?, owner, until).ok()? { return Some(true) }
         }
         Some(false)

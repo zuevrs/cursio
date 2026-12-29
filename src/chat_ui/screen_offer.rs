@@ -146,8 +146,8 @@ pub(super) fn here() -> Here {
 }
 
 /// A PC lists the windows that window control could lend (`screen::attended_win::offered`): those that a look would be made of, and each with a ticket for its number, so that no other
-/// window can be chosen. It has no capture of windows (`window_capture` is not built for it) and no macOS to say no, so nothing is asked of a system's permission and nothing is refused; what
-/// it cannot list is said as anywhere, with the words of why, and what it can show besides is the screens that its controller names.
+/// window can be chosen. Only the open picker can request local thumbnails by ticket.
+/// The macOS recording permission is never inferred from successful enumeration.
 #[cfg(all(windows, not(test)))]
 pub(super) fn here() -> Here {
     let offer = crate::screen::attended_win::offered(MOST_OFFERED);

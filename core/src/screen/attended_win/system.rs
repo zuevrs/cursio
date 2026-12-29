@@ -107,12 +107,16 @@ unsafe extern "system" {
 
 /// Only give away our own foreground. A third program in front means the person has moved on.
 /// Windows can refuse activation. Every action still has to observe the approved HWND in front.
-pub(super) fn hand_back(target: &WindowFacts, until: u64) {
+fn hand_back(target: &WindowFacts, until: u64) {
+    hand_back_if(target, until, |_| true);
+}
+
+pub(super) fn hand_back_if(target: &WindowFacts, until: u64, current: impl FnOnce(Hwnd) -> bool) {
     let Some(front) = System.foreground() else { return };
     let Some(previous) = System.window(front) else { return };
     let Some(now) = System.window(target.hwnd) else { return };
     if !super::backend::may_return(System.own_pid(), &previous, target, &now)
-        || !System.input_desktop_is_default() || System.foreground() != Some(front) || System.now() >= until || super::HALTS.waiting() {
+        || !System.input_desktop_is_default() || !current(front) || System.foreground() != Some(front) || System.now() >= until || super::HALTS.waiting() {
         return;
     }
     // SAFETY: this is the same verified top-level HWND. No thread attachment, forced activation or simulated input.
@@ -192,7 +196,7 @@ impl Backend for System {
     fn hand_back(&self, target: &WindowFacts, until: u64) {
         let until = until.min(budget::deadline(500));
         let target = target.clone();
-        let _ = budget::run(until, move || hand_back(&target, until));
+        let _ = budget::run(target.pid, until, move || hand_back(&target, until));
     }
 
     fn foreground(&self) -> Option<Hwnd> {
@@ -221,7 +225,7 @@ impl Backend for System {
             return Err(TreeError::Gone);
         }
         let until = budget::deadline(1500);
-        budget::run(until, move || super::automation::read(hwnd, pid, depth, count, until))
+        budget::run(pid, until, move || super::automation::read(hwnd, pid, depth, count, until))
             .unwrap_or(Err(TreeError::Timeout))
     }
 
@@ -229,7 +233,7 @@ impl Backend for System {
     fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &super::backend::Do, until: u64, current: impl FnOnce(&Self, &Snapshot) -> bool + Send + 'static) -> Result<(), super::backend::DoError> {
         let until = until.min(budget::deadline(2000));
         let (target, what) = (target.clone(), what.clone());
-        budget::run(until, move || {
+        budget::run(target.owner_pid, until, move || {
             super::automation::dispatch(hwnd, &target, &what, until, |snapshot| current(&System, snapshot))
         }).unwrap_or(Err(super::backend::DoError::Timeout))
     }
@@ -359,7 +363,7 @@ pub(super) fn capture_window_png(
 ) -> Option<(u32, u32, Vec<u8>)> {
     let (identity, class, frame) = (identity.clone(), class.to_owned(), frame.clone());
     let until = budget::deadline(3500);
-    budget::run(until, move || capture(&identity, &class, &frame, side, limit, until))?
+    budget::run(identity.pid, until, move || capture(&identity, &class, &frame, side, limit, until))?
 }
 
 #[cfg(all(windows, feature = "windows-automation"))]
@@ -403,8 +407,13 @@ fn capture(
     let parts = frame.geometry.visible(rect)?.parts;
     if parts.iter().map(Rect::area).sum::<i64>() != rect.area() { return None }
     let verify = || {
-        if System.now() >= until || super::platform::interrupted() || super::automation::password_present(identity.hwnd)? { return None }
-        let tree = System.owned_tree(identity.hwnd, identity.pid, identity.thread, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS).ok()?;
+        if System.now() >= until || super::automation::inspect_passwords(
+            identity.hwnd, identity.pid, until.min(budget::deadline(1000)), super::platform::interrupted,
+        )? { return None }
+        // This worker already owns the provider slot. Nested probes share its deadline.
+        super::identity::verify(&System, identity, Some(class)).ok()?;
+        let tree = super::automation::read(identity.hwnd, identity.pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS,
+            until.min(budget::deadline(1500))).ok()?;
         let (live, geometry) = super::ops::vouched(&System, identity, Some(class), true).ok()?;
         if live.window.capture_blocked || geometry != frame.geometry || live.window.title != frame.title
             || super::lookup::list(&live, &geometry, &tree, identity).1 != frame.listed { return None }
