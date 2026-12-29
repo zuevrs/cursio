@@ -12,12 +12,9 @@
 //!   not sent, hands-free or by the key (`goes_on`, `held`).
 //! - Nothing that a callback says counts unless it names what is open now. Captures, speeches and turns are numbered for the conversation
 //!   (`ids`), so that what comes late, after a retry, a switch or the end, is let go of and counted (`ignored`).
-//! - The microphone is open only after the person asked for it (a key held, or hands-free switched on) and never while a reply is said, while the
-//!   conversation is paused, or while the window is not in front.
+//! - A live call stays bound to its Thread across focus changes. Playback watches require a supported route.
 //! - A message that may or may not have gone is never sent again by itself.
-//! - Words that were said while the agent is at work are kept and never lost: they are never joined to the turn, and never made to wait behind
-//!   it, by themselves. Where the session of the Thread says that it takes a message there, the person is offered the place, and one press of
-//!   theirs hands the words over there, once (`Input::Queue`, `Input::Steer`).
+//! - Live follow-ups steer the active turn. A host without steering must interrupt before sending.
 //! - A message that the person puts together (`Input::Edit`) by typing, pasting and speaking is theirs to send: while it is under their hands nothing goes by itself, neither at the end of a
 //!   pause, nor at the end of a talk, nor with the last words that come late (`editing`).
 
@@ -48,6 +45,21 @@ use goes_on::{Sounding, is_mic_gone};
 mod held;
 use held::joined;
 mod pressing;
+
+fn filler(word: &str) -> bool {
+    matches!(word, "uh" | "um" | "hmm" | "mhm" | "oh" | "ээ" | "эм" | "мм" | "хм" | "ага")
+}
+
+fn filler_only(text: &str) -> bool {
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).all(filler)
+}
+
+pub(super) fn stop_word(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let mut words = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && !filler(w));
+    let stop = |word| matches!(word, "stop" | "cancel" | "wait" | "стоп" | "отмена" | "хватит" | "подожди");
+    words.next().is_some_and(stop) && words.all(stop)
+}
 
 /// What the conversation is told.
 #[derive(Clone, Debug)]
@@ -170,6 +182,7 @@ pub enum Effect {
     /// A person spoke over the voice: the microphone of this watch becomes the talk `id`, and the recognizer is given the sound from `preroll` before now so that the first words are
     /// not lost. The voice was silenced in the same step. Where it cannot be done the port says so with `Input::OpenFailed` for `id`.
     Adopt { watch: CaptureId, id: CaptureId, preroll: Duration },
+    /// Consume standalone stop controls before dispatch (Submission::is_stop_agent).
     /// Hand these words to the Thread by `delivery`, which is a place beside the turn that is at work (`Delivery::Queue`, `Delivery::Steer`); tell the outcome with `Input::Sent`.
     /// `tracked`: the reply to it is waited for from now on, as for `Submit`; where a message of the conversation is waited for already, it is not, and the words are only handed over.
     HandOver { turn: TurnId, text: String, delivery: Delivery, tracked: bool },
@@ -379,7 +392,7 @@ pub struct Machine {
     sound: Sound,
     /// The last route that the system named, which a reading that names none leaves as it was: what shut cutting in is held to it.
     named: Route,
-    /// Why cutting in was shut for what remains of this route, when what the watch met shut it.
+    /// A failed watch is retried on the next reply or route change.
     shut: Option<Limit>,
     /// The microphone, open for its level alone while a reply is said.
     watch: Option<Watch>,
@@ -551,7 +564,7 @@ impl Machine {
             return fx;
         }
         if matches!(&input, Input::Interrupt | Input::Pause | Input::Cancel | Input::Edit | Input::End
-            | Input::Mute(true) | Input::Focus(false) | Input::HandsFree(false) | Input::MicTaken(true)) {
+            | Input::Mute(true) | Input::HandsFree(false) | Input::MicTaken(true)) {
             self.cancel_answer();
         }
         match input {
@@ -607,7 +620,7 @@ impl Machine {
                 if self.accepts_audio(capture) {
                     self.cancel_answer();
                     if interrupt && self.conversation.enabled {
-                        self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
+                        self.stop_agent("stop".into(), &mut fx);
                     }
                 }
                 self.overheard(capture, now, &mut fx);
@@ -951,7 +964,7 @@ impl Machine {
 
     /// Begins a talk, when it may begin: the Thread could take what is said, nothing else has the microphone, the window is in front.
     fn open(&mut self, held: bool, now: Instant, fx: &mut Vec<Effect>) {
-        if self.muted || !self.focus {
+        if self.muted || !(self.focus || self.live_call()) {
             return;
         }
         if self.mic_taken {
@@ -1055,6 +1068,14 @@ impl Machine {
                     self.audio.capture = self.conversation.completed.take()
                         .filter(|(id, _)| *id == cap.id && cap.before == text);
                 }
+                if self.mode == Mode::HandsFree && (filler_only(&text) || stop_word(&text)) {
+                    self.cut_talk = None;
+                    self.adopted = None;
+                    if stop_word(&text) {
+                        self.stop_agent(text, fx);
+                    }
+                    return self.rest(now, Duration::ZERO);
+                }
                 let cut = self.cut_talk == Some(cap.id);
                 self.cut_talk_ended(cap.id, &text, now);
                 let local = self.is_conversation() && !cap.lent_moved && !cap.crossed_handoff && !cap.heard_without_tool;
@@ -1103,11 +1124,6 @@ impl Machine {
                     self.armed = false;
                     return self.rest(now, Duration::ZERO);
                 }
-                if self.conversation.enabled && self.held.is_some() {
-                    self.keep_a_phrase(text, Refusal::Busy, now);
-                    self.armed = false;
-                    return self.rest(now, Duration::ZERO);
-                }
                 let window = if cap.lent_moved { None } else { cap.lent_from.clone() };
                 self.commit_heard(text, cap.heard_without_tool, cap.heard_under, window, now, fx)
             }
@@ -1138,6 +1154,21 @@ impl Machine {
     pub(super) fn playback_copy(&self, id: CaptureId, text: &str, now: Instant) -> bool {
         self.is_the_replys_own(text, now) || self.is_a_sentence_heard_back(text, now)
             || (self.cut_talk == Some(id) && self.spoken.as_ref().is_some_and(|s| echo::fragment(text, &s.text)))
+    }
+
+    fn stop_agent(&mut self, text: String, fx: &mut Vec<Effect>) {
+        self.cancel_answer();
+        self.cancel_press();
+        self.held = None;
+        self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
+        if self.look.as_ref().is_some_and(|look| look.binding.as_ref() == Some(&self.binding)
+            && (look.facts.working || self.sent.is_some()))
+        {
+            self.turns += 1;
+            fx.push(Effect::HandOver {
+                turn: TurnId::new(self.call, self.turns), text, delivery: Delivery::Steer, tracked: false,
+            });
+        }
     }
 
     fn heard(&mut self, id: CaptureId, heard: Heard, now: Instant, fx: &mut Vec<Effect>) {
@@ -1216,6 +1247,11 @@ impl Machine {
             if self.phase == Phase::Pending {
                 return self.finished(now, fx);
             }
+        }
+        // A complete stop overrides echo and the continuation timer. A partial "stop"
+        // can still become "stop the test server", which belongs to the Thread.
+        if self.mode == Mode::HandsFree && self.edit.is_none() && cap.last.as_deref().is_some_and(|s| stop_word(s) || filler_only(s)) {
+            return self.finished(now, fx);
         }
         // A final and a settled partial share an endpoint. Only a
         // natural final may qualify without a stream of microphone levels.
@@ -1400,9 +1436,14 @@ impl Machine {
         }
     }
 
+    fn live_call(&self) -> bool {
+        self.conversation.enabled && self.mode == Mode::HandsFree && self.armed
+    }
+
     fn focused(&mut self, active: bool, now: Instant, fx: &mut Vec<Effect>) {
         self.focus = active;
-        if active {
+        // A live call follows its bound Thread across app switches. Keep actual focus for screen actions.
+        if active || self.live_call() {
             return;
         }
         // Nothing is listened to behind the person's back: the microphone is let go of, and hands-free stops until it is resumed. What was being said is kept as text to write over where the call
@@ -1583,8 +1624,10 @@ impl Machine {
                 if self.give_back(turn, &why, now) {
                     return;
                 }
+                if why != Refusal::Busy || !self.live_call() {
+                    self.armed = false;
+                }
                 self.keep(text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now);
-                self.armed = false;
                 if self.phase == Phase::Sending {
                     self.rest(now, Duration::ZERO);
                 }
@@ -1811,6 +1854,7 @@ impl Machine {
 
     /// `say`, for the end of a reply whose first phrase was said before: the strip shows `shown`, the whole of the reply, and not only what is said now.
     fn say_shown(&mut self, text: String, shown: Option<String>, kind: Saying, press_result: bool, now: Instant, fx: &mut Vec<Effect>) {
+        self.shut = None;
         self.speeches += 1;
         let id = SpeechId::new(self.call, self.speeches);
         let t = &self.cfg.timing;
@@ -2092,7 +2136,12 @@ impl Machine {
             return;
         }
         let inside = heard_under.is_some() && heard_under == look.facts.lent_under;
-        let ready = verdict(&look.facts, &text).and_then(|_| if heard_without_tool && !inside { Err(Refusal::NotReady) } else { Ok(()) });
+        let delivery = if self.live_call() {
+            super::thread::live_delivery(&look.facts, &text)
+        } else {
+            verdict(&look.facts, &text).map(|_| Delivery::Turn)
+        };
+        let ready = delivery.and_then(|way| if heard_without_tool && !inside { Err(Refusal::NotReady) } else { Ok(way) });
         if let Err(why) = ready {
             let armed = self.armed;
             let wait = heard_under
@@ -2103,6 +2152,17 @@ impl Machine {
             self.armed = false;
             self.rest(now, Duration::ZERO);
             return;
+        }
+        if ready == Ok(Delivery::Steer) && self.side.is_none() {
+            // Keep the tap on the original turn for native steering. Interrupt-and-send
+            // replaces it with a new tracked turn, so late replies cannot take the floor.
+            if !look.facts.at_work.steers && self.sent.take().is_some() {
+                fx.push(Effect::Disarm);
+            }
+            self.held = None;
+            self.conversation.interrupted = None;
+            self.rest(now, Duration::ZERO);
+            return self.hand_over(text, Delivery::Steer, now, fx);
         }
         // A message of this conversation is still waited for, or words that went beside the turn have not been answered for: nothing else goes as a turn of its own beside it, and the words wait
         // for the person.
@@ -2156,7 +2216,11 @@ impl Machine {
                 return;
             }
         };
-        // A reply is waited for from one message at a time: the earlier one's, where there is one.
+        self.hand_over(kept.text, way, now, fx);
+    }
+
+    fn hand_over(&mut self, text: String, way: Delivery, now: Instant, fx: &mut Vec<Effect>) {
+        // Keep tracking an earlier message until its turn finishes.
         let tracked = self.sent.is_none();
         if way == Delivery::Turn && !tracked {
             return;
@@ -2165,7 +2229,6 @@ impl Machine {
         self.clear_sticky_notice();
         self.turns += 1;
         let id = TurnId::new(self.call, self.turns);
-        let text = kept.text;
         if tracked {
             self.sent = Some(Sent { progress: Default::default(), id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None, press: None });
             self.held = None;
@@ -2366,13 +2429,14 @@ impl Machine {
     fn can_listen(&self) -> bool {
         self.armed
             && !self.sampling()
-            && self.focus
+            && (self.focus || self.live_call())
             && !self.muted
             && !self.mic_taken
             // Words that wait for the person are theirs to settle before anything is listened over them; words that were only partly heard when a microphone went are kept to be written over, and
             // what is said next takes their place, so that a call that is resumed listens again (`commit`).
             && self.kept.as_ref().is_none_or(|kept| kept.why == KeptWhy::Partial)
-            && self.look.as_ref().is_some_and(|look| look.binding.as_ref() == Some(&self.binding) && verdict(&look.facts, "words").is_ok())
+            && self.look.as_ref().is_some_and(|look| look.binding.as_ref() == Some(&self.binding) && !self.ask_waits
+                && listen_verdict(&look.facts).is_ok())
     }
 
     /// Where the conversation stands when nothing is going on. Hands-free listens again after `wait`, if it is on.

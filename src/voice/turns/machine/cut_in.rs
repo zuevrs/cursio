@@ -1,21 +1,5 @@
-//! Cutting a reply short by speaking over it, as the order of a conversation holds it.
-//!
-//! What it holds to, in every state:
-//!
-//! - The microphone is open for a person while a reply is said only when all of this is so at once: the person asked for it, hands-free is on, the sound path as the system says it now
-//!   keeps the voice out and that way was tried on real equipment (`barge::decide`), a talk could be begun at this moment (`can_listen`: this Thread is in front and the one the
-//!   conversation was begun for, it is not muted, nothing else has the microphone, the Thread takes words and no question of the agent waits on the screen), and a reply is being said.
-//!   Where any of it stops being so, the microphone is shut in the very step that tells it. It is never opened for any other reason, and never while the conversation is paused.
-//! - A watch supplies levels. With simultaneous local recognition it may also signal independent speech.
-//!   The microphone port holds the partial until adoption, so the watch cannot send a prompt or a command.
-//! - What is told apart from the voice is a person who begins to speak: a stretch of level well above the room that lasts and swings as speech does (`onset`). A watch that cannot be opened,
-//!   that is lost, that gives no level, or whose room is so loud that nobody could be told from the voice (it leaks) shuts cutting in for the rest of the call or until the route
-//!   changes (a reading that names no route is no change), and the voice goes on being said. The key and the button always cut the voice short, whatever happens to a watch.
-//! - A person who is told apart cuts the voice short in the very step that tells it, and the microphone of the watch becomes their talk (`Effect::Adopt`), with the sound from just before
-//!   the first word. The voice is silenced and nothing else is: the agent's task is not touched, nothing is approved and nothing is sent. What they say goes the way of every talk that
-//!   hands-free listens to: the phrase waits out its grace period and can be cancelled, and it is refused where the Thread cannot take words (a question of the agent on the screen)
-//!   and where it is the reply's own words. What the voice or the watch says late, by the number of what is no longer, is let go of and counted.
-//! - A cut that no words follow was made for something that is no person: cutting in is shut for the route, and the voice that was cut is not said again.
+//! Watch only while a reply plays. A failed watch stays closed for that reply,
+//! then the next playback gets a fresh measurement on the current route.
 
 use super::super::barge::{CutIn, Limit, Platform, Processing, Route, Sound, Way, decide};
 use super::super::onset::{Onset, Sight};
@@ -40,7 +24,7 @@ impl Machine {
     // A built-in call uses processing on the watch and on the talk adopted from it.
     // The ordinary microphone must still hear a first phrase from another application.
     pub(crate) fn process_regular_input(&self) -> bool {
-        self.wants_sound() && self.mode == Mode::HandsFree && self.cfg.proven != super::super::barge::BUILT_IN_CALL
+        self.wants_sound() && self.mode == Mode::HandsFree && self.cfg.platform != Platform::Mac
     }
 
     /// The watch that is open now, if one is.
@@ -95,13 +79,13 @@ impl Machine {
     }
 
     fn can_measure_processing(&self) -> bool {
-        self.cfg.platform == Platform::Mac && self.cfg.interrupt_by_voice && self.mode == Mode::HandsFree
+        self.cfg.platform.has_a_path() && self.cfg.interrupt_by_voice && self.mode == Mode::HandsFree
             && self.sound.watch && self.sound.route == Route::Speakers
             // Off can describe the ordinary recognizer we just cancelled. Only the
             // new watch can establish whether its own echo control is running.
             && (self.sound.processing == Processing::Unknown || (self.watch.is_none()
-                && self.cfg.proven == super::super::barge::BUILT_IN_CALL && self.sound.processing == Processing::Off))
-            && self.shut.is_none() && self.cfg.proven.contains(&(Platform::Mac, Way::Cancelled))
+                && self.cfg.platform == Platform::Mac && self.sound.processing == Processing::Off))
+            && self.shut.is_none() && self.cfg.proven.contains(&(self.cfg.platform, Way::Cancelled))
     }
 
     pub(super) fn sync_watch(&mut self, now: Instant, fx: &mut Vec<Effect>) {
@@ -227,7 +211,7 @@ impl Machine {
         }
     }
 
-    /// The talk that a cut began has said its last words: if they are the reply's own, what was told for a person was the voice in the microphone, and cutting in is shut for the route.
+    /// The talk that a cut began has said its last words: if they are the reply's own, what was told for a person was the voice in the microphone, and cutting in is shut until the next reply.
     pub(super) fn cut_talk_ended(&mut self, id: CaptureId, text: &str, now: Instant) {
         if self.cut_talk != Some(id) {
             return;
@@ -257,12 +241,12 @@ impl Machine {
         }
     }
 
-    /// The microphone could not be opened for the watch, or went away. Cutting in is shut until the route changes; the voice goes on.
+    /// The microphone could not be opened for the watch, or went away. Cutting in is shut until the next reply or route change; the voice goes on.
     pub(super) fn watch_lost(&mut self, why: String, fx: &mut Vec<Effect>) {
         self.shut_cut_in(Limit::Mic(why), fx);
     }
 
-    /// The watch is shut and cutting in stays shut, with its reason, until the route changes.
+    /// The watch is shut and cutting in stays shut, with its reason, until the next reply or route change.
     fn shut_cut_in(&mut self, limit: Limit, fx: &mut Vec<Effect>) {
         if let Some(watch) = self.watch.take() {
             fx.push(Effect::Unwatch(watch.id));

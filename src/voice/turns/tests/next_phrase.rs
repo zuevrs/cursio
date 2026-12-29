@@ -11,7 +11,7 @@ use std::time::Duration;
 
 /// A hands-free conversation that listens, and the recognizer that it opened.
 pub(super) fn listening() -> (Bench, CaptureId) {
-    let mut b = Bench::new(hands_free_config());
+    let mut b = Bench::new(long_grace_config());
     b.at(0, Input::Listen);
     let id = b.id();
     (b, id)

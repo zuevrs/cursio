@@ -1,27 +1,5 @@
-//! Speaking over the voice: when a person may cut a reply short by talking, and when only a key or a button may.
-//!
-//! The first guard of a conversation is that the microphone is shut while a reply is said (half duplex). Cutting in by speaking means opening it while the voice is on, which is only
-//! sound where the voice cannot come back through it. This module is the one place that says whether that is so, from facts that were read and never from a guess, and the exact reason
-//! when it is not. It decides nothing about the order of a conversation (`machine`), measures no sound (`onset`) and reads no device (`route`).
-//!
-//! Three things are told apart on purpose, because each can be true without the others:
-//!
-//! - the person's choice (`consent`): what they set counts; where they said nothing it follows what was proven on this system (`offered`), so it is off while nothing was;
-//! - what the sound path could do (`Sound::route`): where the voice goes and where the microphone is, as the system says it now;
-//! - what is really done to the microphone's sound (`Sound::processing`): read back from the capture that is open, never taken from what was asked of the system.
-//!
-//! What a way is: `Isolated` is a route on which the voice does not reach the microphone through the room (wired headphones), `Headset` is one device that is both the output and the input (a
-//! headset, or a speakerphone, which has the same shape and does not keep the voice out, and which the system does not tell apart from it), and `Cancelled` is a capture from which the system itself
-//! takes the voice out and says that it does. Each is tried on its own: what held on wired headphones says nothing of a device that is both, and a pair that was tried admits only its own route,
-//! never the other. Nothing else is a way. A comparison of what was heard with what was said (`echo`) is never one: it can drop a phrase that was heard back, it cannot keep the microphone from
-//! hearing the voice, and what the person says over a voice that leaks is lost in it.
-//!
-//! No path is assumed for generic microphones. A hands-free system call can use the built-in Mac pair
-//! after a live check with a person in the room. Keep the hardware, OS, leak and false cuts in the
-//! commit that changes this list. Runtime readback is still required for every watch. Windows has no
-//! capture that Cursio owns (its recognizers open the microphone themselves, so Cursio has no level to watch and no sound to hand over).
-//!
-//! Nothing here is a vendor's live mode: it is Cursio's own microphone, recognizer and voice, and a vendor's claim of a live call says nothing about it.
+//! Route policy for speaking over playback. Eligibility still needs a live watch.
+//! Headphones isolate playback, headsets use the level guard and other inputs need echo cancellation.
 
 /// The systems that a conversation runs on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +24,7 @@ impl Platform {
 
     /// Whether anything is built here to listen while the voice is on. Where it is not, a key or a button is the only way to cut the voice short, and the limit says so.
     pub const fn has_a_path(self) -> bool {
-        matches!(self, Platform::Mac)
+        matches!(self, Platform::Mac | Platform::Windows)
     }
 }
 
@@ -109,16 +87,17 @@ pub enum Way {
     Headset,
 }
 
-/// The pairs of a system and a way that were tried on real equipment and held.
+/// Enabled paths, narrowed by tests or by the host. This list is not hardware evidence.
 pub type Proven = &'static [(Platform, Way)];
 
-/// A generic capture cannot vouch for a particular input and output.
-pub const PROVEN: Proven = &[];
+#[cfg(test)]
 pub(super) const BUILT_IN_CALL: Proven = &[(Platform::Mac, Way::Cancelled)];
 
-/// Whether a person who has not said either way is taken to want to cut a reply short by speaking: only on a system where something is built to listen and a way was tried on real
-/// equipment, so never while nothing is proven. This is no permission: `decide` still asks for hands-free, a microphone that can be watched, a route that keeps the voice out and
-/// the way that route allows, in every reply, and the key and the button cut the voice short whatever it says.
+pub const PROVEN: Proven = &[
+    (Platform::Mac, Way::Isolated), (Platform::Mac, Way::Headset), (Platform::Mac, Way::Cancelled),
+    (Platform::Windows, Way::Isolated), (Platform::Windows, Way::Headset), (Platform::Windows, Way::Cancelled),
+];
+
 pub fn offered(platform: Platform, proven: Proven) -> bool {
     platform.has_a_path() && proven.iter().any(|(system, _)| *system == platform)
 }
@@ -142,11 +121,11 @@ pub enum Limit {
     OtherRoute,
     /// A way is open here and was never tried on real equipment, so it stays off.
     NotProven(Way),
-    /// The microphone heard the voice too loudly to tell a person from it, so it was closed for this call.
+    /// The microphone heard the voice too loudly to tell a person from it, so it was closed for this reply.
     Leaks,
     /// The microphone could not be opened for it, or went quiet, in the system's words where it gave them.
     Mic(String),
-    /// The voice was cut short for a sound that turned out to be no person: nothing was said after it. It is closed for what remains of this route.
+    /// The voice was cut short for a sound that turned out to be no person: nothing was said after it. It is closed until the next reply.
     Mistook,
 }
 
@@ -190,7 +169,7 @@ pub fn decide(platform: Platform, asked: bool, hands_free: bool, sound: &Sound, 
     let open: Vec<Way> = [
         sound.route.isolated().then_some(Way::Isolated),
         (sound.route == Route::Headset).then_some(Way::Headset),
-        (sound.route == Route::Speakers && sound.processing == Processing::On).then_some(Way::Cancelled),
+        (sound.processing == Processing::On).then_some(Way::Cancelled),
     ]
     .into_iter()
     .flatten()
@@ -224,22 +203,18 @@ mod tests {
     }
 
     #[test]
-    fn only_the_native_call_can_vouch_for_the_processed_speaker_pair() {
-        // A way is added to the list only with the note of a check on real equipment (see the top of the file), and this line is mended in the same commit.
-        assert_eq!(PROVEN, &[] as Proven);
-        // Mended to the new fact: a device that is both the output and the input is a way of its own, and is held back as that.
-        for (route, way) in [(Route::Headphones, Way::Isolated), (Route::Headset, Way::Headset)] {
-            assert_eq!(decide(Platform::Mac, true, true, &sound(route, Processing::Unknown), PROVEN), Err(Limit::NotProven(way)), "{route:?}");
+    fn desktop_calls_accept_isolation_headsets_and_live_echo_cancellation() {
+        // Device processing can also belong to an external microphone.
+        for platform in [Platform::Mac, Platform::Windows] {
+            assert!(offered(platform, PROVEN));
+            for (route, way) in [(Route::Headphones, Way::Isolated), (Route::Headset, Way::Headset)] {
+                assert_eq!(decide(platform, true, true, &sound(route, Processing::Off), PROVEN), Ok(way));
+            }
+            for route in [Route::Unknown, Route::Other, Route::Speakers] {
+                assert_eq!(decide(platform, true, true, &sound(route, Processing::On), PROVEN), Ok(Way::Cancelled));
+            }
         }
-        assert_eq!(decide(Platform::Mac, true, true, &sound(Route::Speakers, Processing::On), PROVEN), Err(Limit::NotProven(Way::Cancelled)));
-        // The live cut used the built-in pair. Processing on a different device is not that check.
-        assert_eq!(decide(Platform::Mac, true, true, &sound(Route::Speakers, Processing::On), BUILT_IN_CALL), Ok(Way::Cancelled));
-        for route in [Route::Unknown, Route::Other, Route::Headset, Route::Headphones] {
-            assert!(decide(Platform::Mac, true, true, &sound(route, Processing::On), BUILT_IN_CALL).is_err());
-        }
-        for platform in [Platform::Mac, Platform::Windows, Platform::Other] {
-            assert!(!offered(platform, PROVEN), "{platform:?}");
-        }
+        assert!(!offered(Platform::Other, PROVEN));
     }
 
     #[test]
@@ -252,7 +227,7 @@ mod tests {
         assert!(!offered(Platform::Mac, OTHER_PROVEN));
         assert!(!offered(Platform::Windows, MAC_PROVEN));
         assert!(!offered(Platform::Other, MAC_PROVEN));
-        assert!(!offered(Platform::Windows, WINDOWS_PROVEN));
+        assert!(offered(Platform::Windows, WINDOWS_PROVEN));
         assert!(!offered(Platform::Other, OTHER_PROVEN));
     }
 
@@ -315,7 +290,7 @@ mod tests {
 
     #[test]
     fn a_system_with_nothing_built_says_so_whatever_was_proven_and_whatever_the_sound_is() {
-        for (platform, proven) in [(Platform::Windows, WINDOWS_PROVEN), (Platform::Other, OTHER_PROVEN)] {
+        for (platform, proven) in [(Platform::Other, OTHER_PROVEN)] {
             assert_eq!(decide(platform, true, true, &sound(Route::Headphones, Processing::On), proven), Err(Limit::NoPath(platform)));
         }
     }

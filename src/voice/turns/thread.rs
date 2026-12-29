@@ -2,11 +2,31 @@
 //!
 //! The window's own path (the one a typed message takes) has the last word: it checks again with what it knows and may refuse for reasons that
 //! are not here. This is the check that does not wait for it, so that words that cannot go are kept for the person at once and are never put to the
-//! composer. A message of a conversation never queues and never steers a turn that is at work by itself, and never answers a question of the agent:
-//! the plain way (`verdict`) refuses a Thread that is at work. Only words that were kept for that one reason, and only when the person asks for it
-//! (`Delivery`), wait behind the turn or go into it, and only where the session of the Thread says it takes them there (`offered`, `verdict_by`).
+//! composer. Live calls may steer a running turn after checking all other send restrictions.
 
 use super::state::{AtWork, Delivery, Facts, Refusal};
+
+/// Validate an interrupting utterance without treating the running turn itself as a refusal.
+pub(super) fn live_delivery(facts: &Facts, text: &str) -> Result<Delivery, Refusal> {
+    if !facts.working {
+        return verdict(facts, text).map(|_| Delivery::Turn);
+    }
+    verdict(&Facts { working: false, ..facts.clone() }, text)?;
+    Ok(Delivery::Steer)
+}
+
+impl super::driver::Submission {
+    /// Consume this control in the host without sending a prompt or awaiting a reply.
+    pub fn is_stop_agent(&self) -> bool {
+        self.delivery == Delivery::Steer && super::machine::stop_word(&self.text)
+    }
+
+    /// Check the bound Thread again before dispatch. Without native steering, interrupt
+    /// and send the same message as a new turn once the agent is idle.
+    pub fn should_interrupt_agent(&self, facts: &Facts) -> bool {
+        self.delivery == Delivery::Steer && facts.working && (self.is_stop_agent() || !facts.at_work.steers)
+    }
+}
 
 /// Whether words may be handed to a Thread that is as `facts` say.
 pub fn verdict(facts: &Facts, text: &str) -> Result<(), Refusal> {
@@ -97,6 +117,15 @@ pub fn is_command_like(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_follow_ups_steer_without_bypassing_other_thread_checks() {
+        let busy = Facts { working: true, ..Facts::open() };
+        assert_eq!(live_delivery(&busy, "check the logs"), Ok(Delivery::Steer));
+        assert_eq!(live_delivery(&busy, "/clear"), Err(Refusal::Command));
+        assert_eq!(live_delivery(&Facts { ask_waits: true, ..busy.clone() }, "yes"), Err(Refusal::AskWaits));
+        assert_eq!(live_delivery(&Facts { budget_stops: true, ..busy }, "continue"), Err(Refusal::Budget));
+    }
 
     #[test]
     fn an_open_thread_takes_plain_words() {

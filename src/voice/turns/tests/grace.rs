@@ -12,6 +12,50 @@ fn left(b: &Bench, ms: u64) -> Option<Duration> {
     b.snap(ms).grace_left
 }
 
+// Live speech now reaches the endpoint after 550 ms. An early final has
+// its own shorter continuation window, counted from the last words.
+#[test]
+fn live_calls_finish_quickly_and_keep_listening_outside_the_window() {
+    let mut b = Bench::new(hands_free_config());
+    b.m.conversation(0, "");
+    b.at(0, Input::Listen);
+    let id = b.id();
+    b.at(500, words(id, "why did the build fail"));
+    assert!(b.at(600, Input::Focus(false)).is_empty());
+    b.at(1049, Input::Tick);
+    assert_eq!(b.phase(), Phase::Listening);
+    b.at(1050, Input::Tick);
+    assert_eq!(b.phase(), Phase::Pending);
+    assert_eq!(b.at(1051, Input::Tick), vec![Effect::Stop(id)]);
+    assert!(matches!(b.at(1060, said(id, "Why did the build fail?")).as_slice(), [Effect::Submit { .. }]));
+    assert!(b.snap(1060).armed);
+}
+
+#[test]
+fn live_finals_drop_fillers_and_route_a_follow_up_to_the_running_thread() {
+    for steers in [true, false] {
+        let mut b = Bench::new(hands_free_config());
+        b.m.conversation(0, "");
+        let facts = Facts { working: true, at_work: AtWork { queues: false, steers }, ..Facts::open() };
+        b.at(0, Input::Look(look_with(Agent::Claude, facts.clone())));
+        b.at(0, Input::Listen);
+        let id = b.id();
+        b.at(300, said(id, "Um, hmm…"));
+        assert!(b.submitted().is_empty());
+        b.at(400, Input::Tick);
+        let id = b.id();
+        b.at(900, words(id, "check the logs"));
+        b.at(950, said(id, "Check the logs."));
+        assert_eq!(left(&b, 950), Some(Duration::from_millis(300)));
+        let fx = b.at(1250, Input::Tick);
+        let Some(Effect::HandOver { turn, text, delivery, tracked: true }) = fx.last() else { panic!("{fx:?}") };
+        let submission = Submission { turn: *turn, text: text.clone(), delivery: *delivery, press: None };
+        assert_eq!(*delivery, Delivery::Steer);
+        assert_eq!(submission.should_interrupt_agent(&facts), !steers);
+        assert!(b.snap(1250).armed);
+    }
+}
+
 #[test]
 fn the_phrase_goes_two_seconds_after_the_last_words_with_the_quiet_that_ended_it_inside_that_time() {
     let (mut b, id) = listening();

@@ -75,7 +75,8 @@ fn a_click_a_knock_and_a_cough_that_is_over_too_soon_are_not_a_person() {
     let (_, at) = feed(&mut b, id, at, &quiet(500));
     let (_, at) = feed(&mut b, id, at, &[0.9, 0.8]);
     let (_, at) = feed(&mut b, id, at, &quiet(500));
-    let (_, at) = feed(&mut b, id, at, &SPEECH[..3]);
+    // The third varying frame now confirms speech.
+    let (_, at) = feed(&mut b, id, at, &SPEECH[..2]);
     feed(&mut b, id, at, &quiet(1000));
     assert_eq!(b.m.onsets(), 0);
     assert_eq!(b.m.watching(), Some(id), "none of it is a reason to shut the microphone");
@@ -164,7 +165,7 @@ fn a_watch_only_watches_whatever_the_room_does_nothing_is_recognized_sent_or_ask
     let mut room = quiet(1000);
     room.extend([0.9]);
     room.extend(quiet(300));
-    room.extend(SPEECH[..3].iter());
+    room.extend(SPEECH[..2].iter());
     room.extend(quiet(600));
     let (fx, at) = feed(&mut b, id, opened, &room);
     assert!(fx.is_empty(), "levels that are no person and no leak change nothing: {fx:?}");

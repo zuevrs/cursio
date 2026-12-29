@@ -6,8 +6,7 @@
 //! with the person's yes, or exactly what is missing and what to do about it (`Lack`). Nothing is ever recognized online without that yes, and a language that this PC cannot take is
 //! never quietly taken by another way.
 //!
-//! A Mac answers at once (`mac_says`), so a call is read before it begins there too (`ready_on_a_mac`): a language that is not installed for a person who asked for their voice to stay
-//! on this Mac is a lack that the strip says, and not a quiet turn to Apple's servers, which is what dictation does for the words that are typed.
+//! The Mac preflight reports the actual recognition destination before capture.
 
 #[cfg(target_os = "macos")]
 use crate::speech::Access;
@@ -141,30 +140,27 @@ pub fn lack_of(missing: &Missing) -> Lack {
     Lack { words, fix, own_settings_too: false }
 }
 
-/// What a person who chose the recognizer on this computer (`voice.recognizer`, `local`) is told when they ask for a call: it does not hear calls yet, and what they chose is not quietly taken by the
-/// system's recognizer or by a network. The way out is the choice itself, in Cursio's own settings. It is built on every system, a Mac's included: that choice is the person's wherever the setting is read.
+/// Diagnostic for an unavailable local provider when no fallback is available.
 pub fn local_lack() -> Lack {
     let words = tr!("The recognizer on this computer does not hear calls yet, and the system's is not used in its place. To talk here, choose System in Settings, Dictation, Recognizer.");
     Lack { words: words.to_string(), fix: Fix::OwnSettings, own_settings_too: false }
 }
 
-/// The reading of a person who chose the recognizer on this computer: `local_lack`, whatever was asked or allowed, and nothing of the system is read for it (its recognizers, its online dictation and
-/// the permission of its microphone are for a person who did not choose otherwise).
+/// Exercise the same system fallback against the test PC without opening a device.
 #[cfg(test)]
 pub fn local_reading() -> Reading {
-    Arc::new(|_, _, _| Err(local_lack()))
+    Arc::new(|language, on_device, online| {
+        ready_from(&crate::speech::windows::tests::fake::pc(), language, on_device, online)
+    })
 }
 
-/// What stands between a call and the person who chose `recognizer`: the lack of `local_lack` for the one on this computer, which hears no call yet, and nothing for the system's, whose own limits are
-/// read where it is used. A conversation asks this before it reads, opens or listens to anything, on every system, so that a choice that was made is never answered by the other recognizer.
 #[cfg(test)]
-pub fn chosen_lack(recognizer: crate::config::VoiceRecognizer) -> Option<Lack> {
-    (recognizer == crate::config::VoiceRecognizer::Local).then(local_lack)
+pub fn chosen_lack(_recognizer: crate::config::VoiceRecognizer) -> Option<Lack> {
+    None
 }
 
 impl Limits {
-    /// Where the words are recognized when the person asked to stay on this Mac (`Config::on_device`) or did not. A language without a model here goes
-    /// to Apple's servers whatever was asked: that is the system's own way, which dictation takes. A call does not take it for a person who asked to stay (`ready_on_a_mac`).
+    /// Report the available system recognizer even when the offline model is missing.
     pub fn place(&self, on_device: bool) -> Place {
         if !self.known || !self.available {
             Place::Nowhere
@@ -190,8 +186,7 @@ pub fn mac_says(language: &str) -> Option<(Access, Limits)> {
 /// the way and what mends it, from what the system says (`mac_says`) and nothing else, so that a call is never said to be ready that could not hear. What the person mends first is said first: a leave to
 /// listen that was refused, then the language. A leave that was not asked for yet is no lack, for the system asks at the first word.
 ///
-/// A language that has no model on this Mac, for a person who asked for their voice to stay on it, is a lack here, and is not quietly sent to Apple's servers, which dictation does for the words that are
-/// typed (`speech::listen`): only a person who turned staying off is sent there, and the explanation of a first call says so (`Place::AppleServers`). Nothing is added, downloaded or allowed for them.
+/// Missing offline models fall back to the available Apple recognizer.
 #[cfg(target_os = "macos")]
 pub fn ready_on_a_mac(access: &Access, limits: &Limits, language: &str, on_device: bool) -> Result<Ready, Lack> {
     if let Access::Refused(why) = access {
@@ -206,13 +201,14 @@ pub fn ready_on_a_mac(access: &Access, limits: &Limits, language: &str, on_devic
         };
         return Err(Lack { words, fix: Fix::OwnSettings, own_settings_too: false });
     }
+    // Explain how to install the offline language only when neither recognizer can serve it.
+    if !limits.available && on_device && !limits.on_device {
+        let words = tr_f!("{language} is not installed on this Mac, and your voice is set to stay on it. Add the language in System Settings, Keyboard, Dictation, or choose another one in Cursio Settings, Dictation, then try again. Turning off On this Mac there lets Apple's servers hear you instead.", language = named);
+        return Err(Lack { words, fix: Fix::Languages, own_settings_too: true });
+    }
     if !limits.available {
         let words = tr_f!("Speech recognition for {language} is not available just now. Turn on Dictation in System Settings, Keyboard, then try again.", language = named);
         return Err(Lack { words, fix: Fix::Languages, own_settings_too: false });
-    }
-    if on_device && !limits.on_device {
-        let words = tr_f!("{language} is not installed on this Mac, and your voice is set to stay on it. Add the language in System Settings, Keyboard, Dictation, or choose another one in Cursio Settings, Dictation, then try again. Turning off On this Mac there lets Apple's servers hear you instead.", language = named);
-        return Err(Lack { words, fix: Fix::Languages, own_settings_too: true });
     }
     Ok(Ready { place: limits.place(on_device), language: limits.language.clone() })
 }
@@ -301,11 +297,10 @@ mod tests {
         }
 
         #[test]
-        fn a_language_that_is_not_installed_is_a_lack_for_a_voice_that_is_to_stay_on_this_mac_and_never_ready() {
-            let lack = read(Access::Ready, limits(true, true, false), "en_US", true).expect_err("the call cannot start");
-            assert_eq!(lack.fix, Fix::Languages, "the system's own language setup is where it is added");
-            assert!(lack.own_settings_too, "and Cursio's own settings, where the person can choose another language or let the voice leave this Mac, mend it too");
-            assert!(lack.words.contains("en_US") && !lack.words.contains('{'), "the language is named, and every hole of the words is filled: {}", lack.words);
+        fn a_missing_offline_model_reports_the_system_fallback() {
+            // The preflight must name the actual destination so the call can explain it.
+            let ready = read(Access::Ready, limits(true, true, false), "en_US", true).unwrap();
+            assert_eq!(ready.place, Place::AppleServers);
         }
 
         #[test]

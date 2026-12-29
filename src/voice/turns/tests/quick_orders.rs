@@ -13,7 +13,7 @@ fn lent() -> Look {
 }
 
 fn listening_over(look: Look) -> (Bench, CaptureId) {
-    let mut b = Bench::new(hands_free_config());
+    let mut b = Bench::new(long_grace_config());
     b.at(0, Input::Look(look));
     b.at(0, Input::Listen);
     let id = b.id();

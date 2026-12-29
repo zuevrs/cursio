@@ -3,7 +3,7 @@
 //! It is fed the microphone's level at about fifteen frames a second (`Heard::Level`) and keeps nothing else: no sound, no words, no recording. It says `Person` only when a stretch of
 //! level that is well above what the room was is long enough, is made of enough frames and swings the way speech does; a click, a knock, a cough that is over before it is long enough, a
 //! steady hum and a loud room are not that. It says `Leak` when what was heard before anyone spoke is already too loud to tell a person from, which is how a voice that comes back into the
-//! microphone shows itself, and then the microphone is shut for the call and the key or the button is the way (`Limit::Leaks`).
+//! microphone shows itself, and then the microphone is shut for the reply and the key or the button is the way (`Limit::Leaks`).
 //!
 //! What it cannot do: a level says how loud, not what. A person who speaks over a voice that leaks cannot be told from it, a person who is already talking when the watch opens looks
 //! like a leak and is treated as one, and loud music that begins and swings like speech can pass for a person. It is a guard for a sound path that already keeps the voice out (`barge`),
@@ -56,14 +56,14 @@ pub struct Tuning {
 impl Default for Tuning {
     fn default() -> Self {
         Tuning {
-            settle: Duration::from_millis(600),
+            settle: Duration::from_millis(150),
             ratio: 3.0,
             margin: 0.08,
-            confirm: Duration::from_millis(300),
-            frames: 4,
+            confirm: Duration::from_millis(100),
+            frames: 3,
             gap: Duration::from_millis(250),
             density: 0.6,
-            swing: 1.6,
+            swing: 1.35,
             steady: Duration::from_millis(1500),
             leak: 0.15,
             leak_for: Duration::from_millis(400),
@@ -220,7 +220,8 @@ impl Onset {
         if settling {
             self.follow(level, dt, SETTLING_PACE);
         } else if !hot && self.stretch.is_none() {
-            self.follow(level, dt, SETTLED_PACE);
+            // Follow a falling noise floor quickly without learning the first syllable as noise.
+            self.follow(level, dt, if level < self.floor { SETTLING_PACE } else { SETTLED_PACE });
         }
         if self.leaks(now) {
             return Sight::Leak;
@@ -518,8 +519,9 @@ mod tests {
     fn a_person_is_not_taken_for_one_before_the_stretch_is_long_enough() {
         let mut feed = Feeder::new();
         feed.quiet(1.0);
-        // Three frames of speech are about two hundred milliseconds: a cough or a word that was not begun.
-        assert_eq!(feed.levels(&SPEECH[..3]), Sight::Nothing);
+        // Two frames span just 66 ms. A third varying frame now confirms speech.
+        assert_eq!(feed.levels(&SPEECH[..2]), Sight::Nothing);
+        assert!(matches!(feed.levels(&SPEECH[2..3]), Sight::Person { .. }));
     }
 
     #[test]
@@ -586,7 +588,7 @@ mod tests {
     fn nothing_that_is_said_before_the_microphone_has_settled_is_a_person() {
         let mut feed = Feeder::new();
         // A burst of speech inside the settling time cannot be taken for one: it is not known yet what the room is.
-        let seen = feed.levels(&[0.0, 0.0, 0.5, 0.6, 0.2, 0.0]);
+        let seen = feed.levels(&[0.5, 0.2]);
         assert!(feed.since_open() < feed.onset.tuning().settle + FRAME);
         assert!(!matches!(seen, Sight::Person { .. }), "{seen:?}");
     }
@@ -629,9 +631,9 @@ mod tests {
         let mut feed = Feeder::new();
         feed.quiet(1.0);
         // Speech that swings, a hole of a second in which no level came, and one more frame above the room: two stretches, and neither is a person.
-        assert_eq!(feed.levels(&[0.5, 0.3, 0.6]), Sight::Nothing);
+        assert_eq!(feed.levels(&[0.5, 0.3]), Sight::Nothing);
         feed.skip(1000);
-        assert_eq!(feed.levels(&[0.45]), Sight::Nothing, "a level after a hole is not the fourth frame of what came before it");
+        assert_eq!(feed.levels(&[0.45]), Sight::Nothing, "a level after a hole is not the third frame of what came before it");
     }
 
     #[test]

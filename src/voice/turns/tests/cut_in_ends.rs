@@ -9,17 +9,16 @@ use super::super::*;
 use crate::speech::Heard;
 
 #[test]
-fn a_conversation_that_nobody_set_up_ships_with_no_one_cutting_in_by_speaking() {
-    // A person who said nothing gets what was proven, which is nothing in this build. Mended with the list of what was proven (`barge`), and not before.
-    let config = Config::default();
-    assert_eq!(config.interrupt_by_voice, offered(config.platform, config.proven));
-    assert!(config.proven.is_empty());
-    assert!(!config.interrupt_by_voice);
-    let mut b = Bench::new(Config { hands_free: true, ..Config::default() });
-    let (_, fx) = speaking(&mut b, on(Route::Headphones));
-    assert_eq!(watch_in(&fx), None, "the microphone is shut while the voice is said, as it always was");
-    assert!(!b.m.wants_sound(), "and the route is not even asked for");
-    assert_eq!(b.snap(5100).cut_in, CutIn::Off, "and nothing is said of it");
+fn desktop_calls_watch_headphones_by_default() {
+    // Hands-free mode now follows desktop route support regardless of STT location.
+    for platform in [Platform::Mac, Platform::Windows] {
+        let config = Config { hands_free: true, platform, ..Config::default() }.for_system_call();
+        assert_eq!(config.interrupt_by_voice, offered(platform, config.proven));
+        let mut b = Bench::new(config);
+        let (_, fx) = speaking(&mut b, on(Route::Headphones));
+        assert!(watch_in(&fx).is_some());
+        assert_eq!(b.snap(5100).cut_in, CutIn::On(Way::Isolated));
+    }
 }
 
 #[test]
@@ -158,8 +157,10 @@ fn a_short_word_over_the_voice_cuts_it_and_goes_whole_even_when_the_reply_had_th
     assert_eq!(b.submitted().len(), 1, "nothing goes while the phrase waits out its grace");
     b.at(at + 3500, Input::Tick);
     let fx = b.at(at + 3600, said(*talk, "Stop."));
-    let [Effect::Submit { text, .. }] = &fx[..] else { panic!("a word that is also in the reply is not the reply's echo: {fx:?}") };
-    assert_eq!(text, "Stop.");
+    // A standalone stop is a control, even when the reply contained the word.
+    assert!(fx.is_empty(), "{fx:?}");
+    assert_eq!(b.submitted().len(), 1);
+    assert!(b.snap(at + 3600).armed);
     assert_eq!(b.snap(at + 3600).notice, None);
     assert_eq!(b.snap(at + 3600).cut_in, CutIn::On(Way::Isolated), "words came, so it was a person");
     assert_eq!(b.log.iter().filter(|effect| matches!(effect, Effect::Speak { .. })).count(), 1, "the voice that was cut is not said again");

@@ -39,6 +39,7 @@ fn without_the_watch(out: &Outcome) -> Vec<(u64, String)> {
 
 #[test]
 fn the_voice_is_cut_within_a_second_of_the_first_sound_and_the_microphone_is_handed_on_in_the_same_step() {
+    // The new confirmation window starts at 100 ms.
     let begins = 6500;
     let mut slowest = 0;
     for loudness in [0.06, 0.09, 0.12, 0.2] {
@@ -46,7 +47,7 @@ fn the_voice_is_cut_within_a_second_of_the_first_sound_and_the_microphone_is_han
             let out = run_with(&Scene::through(Route::Headset, leak).person(begins, begins + 2500, loudness), asked());
             let (cut, preroll) = out.cut.unwrap_or_else(|| panic!("loudness {loudness}, leak {leak}: not cut: {out:?}"));
             let after = cut - begins;
-            assert!((250..=800).contains(&after), "loudness {loudness}, leak {leak}: cut {after} ms after the first sound");
+            assert!((100..=800).contains(&after), "loudness {loudness}, leak {leak}: cut {after} ms after the first sound");
             assert!(preroll >= Duration::from_millis(after), "{preroll:?} reaches back to the first sound");
             slowest = slowest.max(after);
             // The voice is stopped and the microphone is handed on in one step, in this order, and nothing is asked for between.
@@ -143,12 +144,12 @@ fn through_the_devices_the_voice_is_stopped_and_the_microphone_handed_on_in_one_
         }
     }
     let cut_at = cut_at.expect("it was cut");
-    assert!((250..=800).contains(&(cut_at - 4000 - 1000)), "{cut_at}");
+    assert!((100..=800).contains(&(cut_at - 4000 - 1000)), "{cut_at}");
 }
 
 #[test]
 fn an_unproven_way_never_opens_a_microphone_through_the_devices_either() {
-    let mut s = stage(Config { proven: PROVEN, ..asked() }, Route::Headset);
+    let mut s = stage(Config { proven: &[], ..asked() }, Route::Headset);
     s.speaking();
     assert!(s.watches.borrow().opened.is_empty(), "nothing was tried on real equipment: no microphone is opened");
     // A person speaks over the voice all the same: nobody is listening, so nothing is heard and nothing is cut.

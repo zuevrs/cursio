@@ -1,5 +1,5 @@
 //! A call can listen and answer independently of the Thread's single outstanding turn.
-//! Only a completed utterance starts a question. A conversational answer has no path to a tool.
+//! Only explicit call controls are answered locally. Requests belong to the Thread.
 use super::*;
 use crate::i18n::{self, Lang};
 
@@ -12,8 +12,6 @@ pub(super) struct Conversation {
     // The new microphone may have recorded only silence.
     #[cfg(target_os = "macos")]
     pub(super) completed: Option<(CaptureId, crate::voice::turns::realtime::Tap)>,
-    model: Option<companion::Model>,
-    pending: Option<companion::Question>,
     last_answer: Option<String>,
     previous: Option<(String, String)>,
 }
@@ -49,10 +47,9 @@ fn language(words: &str) -> Lang {
 }
 
 impl Machine {
-    pub(crate) fn conversation(&mut self, port: u16, model: &str) {
+    pub(crate) fn conversation(&mut self, _port: u16, _model: &str) {
         self.forget_answers();
         self.conversation.enabled = true;
-        self.conversation.model = companion::Model::new(port, model);
     }
 
     #[cfg(target_os = "macos")]
@@ -64,7 +61,7 @@ impl Machine {
     }
 
     pub(super) fn is_conversation(&self) -> bool {
-        self.conversation.enabled && self.mode == Mode::HandsFree && self.armed && self.focus && !self.muted
+        self.conversation.enabled && self.mode == Mode::HandsFree && self.armed && !self.muted
             && !self.mic_taken && !self.ask_waits && self.edit.is_none() && self.kept.is_none()
             && self.look.as_ref().is_some_and(|look| look.binding.as_ref() == Some(&self.binding)
                 && !look.facts.awaits_tool && listen_verdict(&look.facts).is_ok())
@@ -120,34 +117,7 @@ impl Machine {
             Some(Local::Window) if look.facts.lent_under.is_some() => say(tr_const!("The window is shared.")),
             Some(Local::Window) => say(tr_const!("No window is shared.")),
             Some(Local::Repeat) => self.conversation.last_answer.clone().unwrap_or_else(|| say(tr_const!("No answer yet."))),
-            None => {
-                // A question can still be a request about the shared window.
-                // Keep its audio and words away from the unrelated companion.
-                if look.facts.lent_under.is_some() || !companion::question(text) { return false }
-                #[cfg(target_os = "macos")]
-                if let Some(endpoint) = self.audio.endpoint.clone()
-                    && let Some((_, tap)) = self.audio.capture.take().filter(|(id, _)| *id == _capture)
-                {
-                    self.audio.pending = Some(crate::voice::turns::realtime::Reply::start(endpoint, text, Some(tap), self.conversation.previous.clone()));
-                    self.rest(now, Duration::ZERO);
-                    return true
-                }
-                let Some(model) = self.conversation.model.as_ref() else {
-                    // A missing recording must never turn a voice-only question into
-                    // a Thread submission, even when only the audio backend is set.
-                    #[cfg(target_os = "macos")]
-                    if self.audio.selected {
-                        self.keep_a_phrase(text.to_owned(), Refusal::Command, now);
-                        self.armed = false;
-                        self.rest(now, Duration::ZERO);
-                        return true;
-                    }
-                    return false;
-                };
-                self.conversation.pending = Some(model.ask(text, self.conversation.previous.as_ref(), now));
-                self.rest(now, Duration::ZERO);
-                return true;
-            }
+            None => return false,
         };
         if !repeat {
             self.note_answer(&reply);
@@ -184,23 +154,6 @@ impl Machine {
             }
             return
         }
-        if self.conversation.pending.is_none() { return }
-        if !self.is_conversation() || matches!(self.phase, Phase::Paused(_) | Phase::Ended(_)) {
-            self.conversation.pending = None;
-            return;
-        }
-        if !matches!(self.phase, Phase::Idle | Phase::Waiting) && !self.quietly_listening(now) { return }
-        let Some(answer) = self.conversation.pending.as_ref().and_then(|q| q.poll(now)) else { return };
-        let Some(question) = self.conversation.pending.take() else { return };
-        self.take_floor(now, fx);
-        let text = if let Some(reply) = answer {
-            self.conversation.previous = Some((question.words, reply.clone()));
-            self.conversation.last_answer = Some(reply.clone());
-            reply
-        } else {
-            i18n::text_for(language(&question.words), tr_const!("The voice model didn't reply. Nothing was sent to the Thread.")).to_owned()
-        };
-        self.say(text, Saying::Announce, now, fx);
     }
 
     pub(crate) fn settled_question(&self, id: CaptureId) -> bool {
@@ -210,8 +163,7 @@ impl Machine {
 
     pub(super) fn quick_conversation(&self, words: &str) -> bool {
         self.is_conversation() && (intent(words).is_some() || spoken_hang_up(words)
-            || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && goes_on::complete_lookup(words))
-            || (self.has_voice_backend() && words.split_whitespace().count() >= 3 && companion::question(words)))
+            || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && goes_on::complete_lookup(words)))
     }
 
     // A soft interruption should hold the screen before the recognizer has a transcript. Only adjust
@@ -240,12 +192,6 @@ impl Machine {
         self.conversation.previous = Some((question, answer));
     }
 
-    fn has_voice_backend(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        if self.audio.selected { return true }
-        self.conversation.model.is_some()
-    }
-
     pub(super) fn forget_answers(&mut self) {
         self.cancel_answer();
         self.conversation.previous = None;
@@ -257,7 +203,6 @@ impl Machine {
         {
             self.audio.cancel();
         }
-        self.conversation.pending = None;
     }
 
     pub(super) fn note_answer(&mut self, words: &str) {
@@ -272,7 +217,7 @@ impl Machine {
     // Nothing here sends an action, or turns a stale observation into a reply.
     pub(super) fn report_button(&mut self, label: String, now: Instant, fx: &mut Vec<Effect>) {
         if !self.is_conversation() || !self.guarding_work() || self.early.is_some() || self.talk.is_some()
-            || self.held.is_some() || self.conversation.pending.is_some() || self.side.is_some()
+            || self.held.is_some() || self.side.is_some()
             || !(self.phase == Phase::Waiting || self.quietly_listening(now)) { return }
         let Some(sent) = &self.sent else { return };
         let turn = sent.id;
@@ -287,7 +232,7 @@ impl Machine {
 
     pub(super) fn report_wait(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         if !self.is_conversation() || !self.guarding_work() || self.ask_waits || self.early.is_some() || self.talk.is_some()
-            || self.held.is_some() || self.conversation.pending.is_some() || self.side.is_some()
+            || self.held.is_some() || self.side.is_some()
             || !(self.phase == Phase::Waiting || self.quietly_listening(now)) { return }
         let Some(sent) = &mut self.sent else { return };
         if self.conversation.interrupted == Some(sent.id) || !sent.progress.due(now, self.cfg.timing.begin_within) {

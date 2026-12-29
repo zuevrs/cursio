@@ -143,8 +143,7 @@ pub enum Refusal {
     LinkDown,
     /// The agent is not up, is over, or has not said that it is ready.
     NotReady,
-    /// The agent is at work. A voice message never joins a turn by itself: the words are kept, and the person says whether they wait behind the turn or go into it
-    /// (`Delivery`, `Offers`).
+    /// The agent is at work and the requested delivery could not join it.
     Busy,
     /// Messages of the person are waiting their turn.
     QueueWaits,
@@ -220,7 +219,7 @@ pub struct AtWork {
     pub steers: bool,
 }
 
-/// How words reach the Thread. The plain way is the only one that a conversation takes by itself; the others are for the person to ask for words that were kept because the agent is at work.
+/// Live calls steer an active turn. Explicit delivery options also apply to kept words.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Delivery {
     /// A turn of its own, now: the Thread is free to begin one.
@@ -228,7 +227,7 @@ pub enum Delivery {
     Turn,
     /// Behind the turn that is at work, as a message of its own that begins a turn when that one is over.
     Queue,
-    /// Into the turn that is at work.
+    /// Into the active turn, or an interruption for the host to handle (see Submission).
     Steer,
 }
 
@@ -312,7 +311,7 @@ pub struct Timing {
     /// How long the recognizer is given for its last words after the key is up. It is long enough for a request that showed words and said none as its last to be asked once more over the sound
     /// that it was given (`speech::restart`), which takes the time of a second request.
     pub finalize: Duration,
-    /// Hands-free: the quiet that ends a phrase and shows it as one that waits to go. It lies inside `grace` and is no wait before it.
+    /// Hands-free: the quiet that ends a phrase and shows it as one that waits to go. A natural final can start the shorter grace period first.
     pub end_of_speech: Duration,
     /// Hands-free: how long after the last words the phrase can be cancelled or gone on with before it goes. It is counted from the last words, the quiet that ends the phrase included, so that the
     /// phrase goes this long after the person stopped and not this long after the quiet was noticed (`Cap::goes_at`).
@@ -349,14 +348,14 @@ impl Default for Timing {
             min_hold: Duration::from_millis(300),
             longest: Duration::from_secs(55),
             finalize: Duration::from_secs(5),
-            end_of_speech: Duration::from_millis(1200),
-            grace: Duration::from_millis(2000),
+            end_of_speech: Duration::from_millis(550),
+            grace: Duration::from_millis(350),
             order_grace: Duration::from_millis(1600),
             order_sound_wait: Duration::from_millis(1500),
             silence_limit: Duration::from_secs(30),
             send_within: Duration::from_secs(8),
             begin_within: Duration::from_secs(30),
-            after_speech: Duration::from_millis(700),
+            after_speech: Duration::from_millis(150),
             after_cut: Duration::from_millis(250),
             echo_window: Duration::from_secs(10),
             notice: Duration::from_secs(4),
@@ -378,13 +377,11 @@ pub struct Config {
     pub on_device: bool,
     /// The most that is read aloud of one reply, in characters; the rest is on the screen.
     pub most_spoken: usize,
-    /// The person wants to cut a reply short by speaking over it (`barge`). A person who said nothing is taken to want it only where a way was tried on real equipment on this system
-    /// (`offered`). Wanting it is not enough: it also needs hands-free, a sound path that keeps the voice out of the microphone and a way that was tried
-    /// on real equipment. Where any of it is missing the voice is cut by a key or the button, as always.
+    /// Listen during playback on a supported route, independently of recognition location.
     pub interrupt_by_voice: bool,
     /// The system this conversation runs on, for what is built to listen while the voice is on.
     pub platform: Platform,
-    /// The ways that were tried on real equipment (`PROVEN`). A test sets its own.
+    /// The enabled sound paths (`PROVEN`). A test sets its own.
     pub proven: Proven,
     /// The numbers of the guard that tells a person who speaks from the room once cutting in is on (`onset`): a first guess, to be tuned on real equipment.
     pub tuning: Tuning,
@@ -393,8 +390,7 @@ pub struct Config {
 
 impl Config {
     pub(crate) fn for_system_call(mut self) -> Self {
-        if self.platform == Platform::Mac && self.hands_free && self.on_device {
-            self.proven = super::barge::BUILT_IN_CALL;
+        if self.hands_free {
             self.interrupt_by_voice = offered(self.platform, self.proven);
         }
         self

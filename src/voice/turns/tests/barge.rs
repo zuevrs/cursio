@@ -138,11 +138,11 @@ impl Stage {
     }
 }
 
-/// The ways that a test's own list holds: wired headphones, and one device that is both the output and the input, each tried on its own (the list that ships is empty). Mended to the new fact:
+/// The ways that a test's own list holds: wired headphones, and one device that is both the output and the input, each tried on its own. Mended to the new fact:
 /// what was tried on wired headphones says nothing of a device that is both, which may be a speakerphone.
 const TRIED: Proven = &[(Platform::Mac, Way::Isolated), (Platform::Mac, Way::Headset)];
 
-/// Asked for, hands-free, on a Mac where one way was tried (a test's own list: the one that ships is empty).
+/// Asked for, hands-free, on a Mac where one way was tried.
 pub(super) fn asked() -> Config {
     Config { hands_free: true, interrupt_by_voice: true, platform: Platform::Mac, proven: TRIED, ..Config::default() }
 }
@@ -217,8 +217,8 @@ fn the_microphone_is_not_opened_for_a_person_unless_everything_that_makes_it_saf
     let cases = [
         ("the person did not ask", Config { interrupt_by_voice: false, ..asked() }, sound),
         ("push to talk", Config { hands_free: false, ..asked() }, sound),
-        ("nothing was tried on real equipment", Config { proven: PROVEN, ..asked() }, sound),
-        ("there is no path on Windows", Config { platform: Platform::Windows, proven: &[(Platform::Windows, Way::Isolated)], ..asked() }, sound),
+        ("no enabled route", Config { proven: &[], ..asked() }, sound),
+        ("unsupported platform", Config { platform: Platform::Other, proven: &[(Platform::Other, Way::Isolated)], ..asked() }, sound),
         ("loudspeakers", asked(), on(Route::Speakers)),
         ("the route is not known", asked(), on(Route::Unknown)),
         ("another output", asked(), on(Route::Other)),
@@ -235,7 +235,8 @@ fn the_microphone_is_not_opened_for_a_person_unless_everything_that_makes_it_saf
 
 #[test]
 fn a_conversation_that_did_not_ask_for_it_says_nothing_of_it_and_is_not_told_the_sound() {
-    let mut b = Bench::new(hands_free_config());
+    // Desktop calls now opt in by default. Exercise an explicit opt-out.
+    let mut b = Bench::new(Config { interrupt_by_voice: false, ..hands_free_config() });
     assert!(!b.m.wants_sound());
     assert_eq!(b.snap(0).cut_in, CutIn::Off);
     b.at(0, Input::Sound(on(Route::Headphones)));
@@ -250,8 +251,8 @@ fn what_is_missing_is_told_as_it_is_and_not_as_something_else() {
         b.snap(0).cut_in
     };
     assert_eq!(held(Config { hands_free: false, ..asked() }, on(Route::Headphones)), CutIn::Held(Limit::NotHandsFree));
-    assert_eq!(held(Config { proven: PROVEN, ..asked() }, on(Route::Headphones)), CutIn::Held(Limit::NotProven(Way::Isolated)));
-    assert_eq!(held(Config { platform: Platform::Windows, ..asked() }, on(Route::Headphones)), CutIn::Held(Limit::NoPath(Platform::Windows)));
+    assert_eq!(held(Config { proven: &[], ..asked() }, on(Route::Headphones)), CutIn::Held(Limit::NotProven(Way::Isolated)));
+    assert_eq!(held(Config { platform: Platform::Other, ..asked() }, on(Route::Headphones)), CutIn::Held(Limit::NoPath(Platform::Other)));
     assert_eq!(held(asked(), on(Route::Speakers)), CutIn::Held(Limit::Speakers));
     assert_eq!(held(asked(), on(Route::Unknown)), CutIn::Held(Limit::UnknownRoute));
     assert_eq!(held(asked(), Sound { watch: false, ..on(Route::Headphones) }), CutIn::Held(Limit::NoWatch));

@@ -36,6 +36,17 @@ pub fn look_with(agent: Agent, facts: Facts) -> Look {
     Look { binding: Some(binding(agent)), facts }
 }
 
+/// Tests of continuation across long recognizer gaps use a configurable two-second
+/// cancellation window. Live endpoint tests use the current defaults directly.
+pub fn long_grace_config() -> Config {
+    let timing = Timing {
+        end_of_speech: Duration::from_millis(1200),
+        grace: Duration::from_millis(2000),
+        ..Timing::default()
+    };
+    Config { timing, ..hands_free_config() }
+}
+
 pub fn hands_free_config() -> Config {
     Config { hands_free: true, ..Config::default() }
 }

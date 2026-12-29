@@ -295,7 +295,7 @@ fn a_hands_free_conversation_does_not_listen_until_it_is_asked_to() {
 
 #[test]
 fn the_end_of_a_phrase_begins_a_grace_period_that_can_be_cancelled() {
-    let mut b = Bench::new(hands_free_config());
+    let mut b = Bench::new(long_grace_config());
     b.at(0, Input::Listen);
     let id = b.id();
     b.at(500, words(id, "open the settings"));
@@ -318,7 +318,7 @@ fn the_end_of_a_phrase_begins_a_grace_period_that_can_be_cancelled() {
 
 #[test]
 fn speech_that_goes_on_takes_the_phrase_back_from_the_grace_period() {
-    let mut b = Bench::new(hands_free_config());
+    let mut b = Bench::new(long_grace_config());
     b.at(0, Input::Listen);
     let id = b.id();
     b.at(500, words(id, "open the settings"));
@@ -346,7 +346,7 @@ fn speech_that_goes_on_takes_the_phrase_back_from_the_grace_period() {
 
 #[test]
 fn a_final_that_comes_in_the_grace_period_waits_for_it_to_end() {
-    let mut b = Bench::new(hands_free_config());
+    let mut b = Bench::new(long_grace_config());
     b.at(0, Input::Listen);
     let id = b.id();
     b.at(500, words(id, "open the settings"));
@@ -367,7 +367,7 @@ fn a_final_that_comes_in_the_grace_period_waits_for_it_to_end() {
 
 #[test]
 fn a_second_final_in_the_grace_period_changes_nothing() {
-    let mut b = Bench::new(hands_free_config());
+    let mut b = Bench::new(long_grace_config());
     b.at(0, Input::Listen);
     let id = b.id();
     b.at(500, words(id, "open the settings"));

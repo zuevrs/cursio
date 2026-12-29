@@ -252,7 +252,8 @@ fn a_person_over_a_headset_is_told_at_once_and_the_first_word_is_inside_what_is_
     let begins = 6500;
     let out = run(&Scene::through(Route::Headset, TIGHT).person(begins, begins + 2500, 0.12));
     let (cut, preroll) = out.cut.expect("the voice was cut");
-    assert!(cut >= begins + 250, "not before it was a stretch of speech and no click: {cut} for {begins}");
+    // The guard now confirms speech after 100 ms.
+    assert!(cut >= begins + 100, "not before it was a stretch of speech and no click: {cut} for {begins}");
     assert!(cut <= begins + 1000, "within a second of the first sound: {cut} for {begins}");
     // The handed-on sound reaches back to before the person began: from the cut, the span back is the time since the first sound and the lead before it.
     assert!(preroll >= Duration::from_millis(cut - begins) + Duration::from_millis(200), "{preroll:?}: the first word is inside");
@@ -356,24 +357,20 @@ fn a_headset_that_goes_away_and_comes_back_shuts_the_microphone_and_opens_it_aga
 }
 
 #[test]
-fn nothing_listens_while_the_voice_is_said_unless_a_way_was_tried_on_real_equipment() {
-    // What ships: asked for, hands-free, and every system and route there is. Nothing was tried, so nothing is open and nothing is cut, in any scene.
+fn desktop_calls_watch_headsets_and_headphones_without_needing_local_stt() {
+    // Without cancellation, a speaker measurement alone cannot authorize an interruption.
     for platform in [Platform::Mac, Platform::Windows, Platform::Other] {
-        for route in [Route::Unknown, Route::Speakers, Route::Headphones, Route::Headset, Route::Other] {
-            let config = Config { hands_free: true, interrupt_by_voice: true, platform, ..Config::default() };
-            let mut b = Bench::new(config);
-            let (_, fx) = speaking_with(&mut b, on(route), "The build is green.");
-            assert_eq!(watch_in_fx(&fx), None, "{platform:?} {route:?}");
-            let shown = b.snap(BEGAN + 100).cut_in;
-            assert!(matches!(shown, CutIn::Held(_)), "{platform:?} {route:?}: {shown:?}");
+        for on_device in [true, false] {
+            for route in [Route::Unknown, Route::Speakers, Route::Headphones, Route::Headset, Route::Other] {
+                let config = Config { hands_free: true, platform, on_device, ..Config::default() }.for_system_call();
+                let mut b = Bench::new(config);
+                let (_, fx) = speaking_with(&mut b, on(route), "The build is green.");
+                let enabled = platform.has_a_path() && matches!(route, Route::Headphones | Route::Headset);
+                assert_eq!(matches!(b.snap(BEGAN + 100).cut_in, CutIn::On(_)), enabled);
+                if enabled { assert!(watch_in_fx(&fx).is_some()); }
+            }
         }
     }
-    // Only the native, on-device hands-free call has a measured speaker path.
-    let native = |platform, on_device| Config { hands_free: true, platform, on_device, ..Config::default() }.for_system_call();
-    assert!(native(Platform::Mac, true).interrupt_by_voice);
-    assert!(!native(Platform::Mac, false).interrupt_by_voice);
-    assert!(!native(Platform::Windows, true).interrupt_by_voice);
-    assert!(PROVEN.is_empty(), "a generic capture has no measured path");
 }
 
 #[test]
