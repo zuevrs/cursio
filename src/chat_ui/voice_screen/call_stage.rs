@@ -1,13 +1,12 @@
-//! Voice has one place at a time. Decisions, shared windows and work take
-//! precedence over the full stage, without unmounting the Thread composer.
+//! Only a completely empty Thread can host the full stage. Once the transcript
+//! opens, its call controls stay in the header until the call ends.
 
 use super::*;
 use crate::call_panel::{CallPanelEvent as Event, Model};
 use crate::chat::filed_rows::RowId;
-use crate::chat_ui::voice_orb::{Signal, timer};
+use crate::chat_ui::voice_orb::Signal;
 use crate::speech::providers::Provider;
 use crate::voice::turns::{Fix, Pause, Phase};
-use gpui_kit::{Animation, AnimationExt as _};
 
 const FULL: f32 = 132.0;
 const DOCK: f32 = 28.0;
@@ -15,12 +14,6 @@ const DOCK: f32 = 28.0;
 pub(super) fn takes_middle(phase: Phase, ask_waits: bool, reading: bool) -> bool {
     !ask_waits && !reading && !matches!(phase, Phase::Ended(_) | Phase::Paused(_) | Phase::Editing)
 }
-
-/// There is one live call per app. Row names are process-unique. Dismissing a
-/// work item must never suppress a later item or a question, even in this turn.
-#[derive(Default)]
-struct Dismissed(Option<RowId>);
-impl gpui_kit::Global for Dismissed {}
 
 fn error_words(model: &Model) -> &str {
     match &model.what {
@@ -55,25 +48,26 @@ impl ChatView {
         let log = self.terminal.read(cx).chat()?;
         let from = self.call_rows_from(log)?;
         let at = (*log.items.memo_for("voice-work", from, |rows| layout::work(rows, from)))?;
-        let id = log.items.id_of(at)?;
-        (cx.try_global::<Dismissed>().and_then(|state| state.0) != Some(id)).then_some(id)
+        log.items.id_of(at)
     }
 
-    fn needs_thread(&self, cx: &App) -> bool {
-        self.call_transcript_open() || self.find.is_open() || self.link_ask.is_some()
-            || self.terminal.read(cx).chat().is_none_or(|log| log.asked().is_some())
-            || self.ask_now(cx).is_some()
+    /// Decide once before either the share or the voice controls lay out.
+    /// set_call clears this latch only when the conversation changes.
+    pub(in crate::chat_ui) fn follow_voice_layout(&mut self, fresh: bool, cx: &Context<Self>) {
+        if self.call.is_none() || self.call_transcript { return }
+        let log = self.terminal.read(cx).chat();
+        let rows = log.is_none_or(|log| !log.items.is_empty() || self.rest.latest.in_flight(log.items.len()));
+        let busy = log.is_some_and(|log| log.working.is_some() || log.asked().is_some() || log.preparing.is_some() || log.fetching.is_some())
+            || !self.empty || !self.files.is_empty() || self.isolation_busy(cx)
+            || self.find.is_open() || self.link_ask.is_some()
             || matches!(self.call.as_ref().map(|m| &m.what), Some(What::Call { snapshot })
-                if snapshot.ask_waits || self.call_shown.contains(&snapshot.call.0))
-    }
-
-    fn docks(&self, cx: &Context<Self>) -> bool {
-        let start = self.states.read(cx).start(cx);
-        (start.covers && !start.plain_fresh) || self.needs_thread(cx) || self.call_work(cx).is_some()
+                if snapshot.ask_waits || snapshot.last.is_some() || snapshot.kept.is_some()
+                    || matches!(snapshot.phase, Phase::Pending | Phase::Sending | Phase::Waiting | Phase::Speaking | Phase::Editing))
             || self.foot_width() < 260.0
             || self.rest.marks.pane_height().map(crate::scale::design).is_some_and(|height| height < 400.0)
             || (self.local && share::connected() && share::with(|ui| ui.is_of(&self.share_owner(cx))
-                && matches!(ui.step(), share::Step::Preview(_) | share::Step::Starting(_) | share::Step::Live(_))))
+                && matches!(ui.step(), share::Step::Preview(_) | share::Step::Starting(_) | share::Step::Live(_))));
+        self.call_transcript = layout::docked(self.call_transcript, fresh, rows, busy);
     }
 
     fn voice_lines(&self, model: &Model, signal: Signal, room: f32, cx: &App) -> (String, Option<String>) {
@@ -103,11 +97,7 @@ impl ChatView {
         };
         let realtime = direct || matches!(self.call_input, Some(Provider::Live(_) | Provider::External(_)));
         let name = self.addressee(cx).filter(|one| !one.name.trim().is_empty()).map_or_else(|| model.agent.clone(), |one| one.name);
-        let label = if compact {
-            timer(model.elapsed.map_or(0, |time| time.as_secs()))
-        } else {
-            format!("{} · {}", name, if realtime { tr!("Realtime") } else { tr!("Local") })
-        };
+        let label = format!("{} · {}", name, if realtime { tr!("Realtime") } else { tr!("Local") });
         let theme = self.theme;
         let badge = div().min_w_0().max_w_full().truncate().text_size(px(THREAD_META)).text_color(theme.text_dim)
             .when(!compact, |badge| badge.rounded_full().bg(theme.chip).px(px(S3)).py(px(S1)))
@@ -137,7 +127,7 @@ impl ChatView {
         for name in ["chat-call-stage", "chat-call-wave", "chat-call-status", "chat-call-dock", "chat-call-previous"] {
             crate::probe::forget_exact(name);
         }
-        if !self.has_voice_stage(cx) || self.docks(cx) { return None }
+        if !self.has_voice_stage(cx) || self.call_transcript { return None }
         let model = self.call.as_ref()?;
         let theme = self.theme;
         let signal = Signal::of(model);
@@ -158,40 +148,28 @@ impl ChatView {
     }
 
     pub(super) fn call_dock(&self, margin: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.has_voice_stage(cx) || !self.docks(cx) { return None }
+        if !self.has_voice_stage(cx) || !self.call_transcript { return None }
         let model = self.call.as_ref()?;
         let theme = self.theme;
         let signal = Signal::of(model);
-        let (current, _) = self.voice_lines(model, signal, (self.foot_width() - 204.0).max(0.0), cx);
-        let work = self.call_work(cx).filter(|_| !self.needs_thread(cx) && !self.has_live_share(cx));
-        let animate = self.foot_width() >= 400.0 && (work.is_some() || self.needs_thread(cx));
-        let orb = if widgets::moves() && !widgets::step_mode() && animate {
-            let enter = Animation::new(Duration::from_millis(220));
-            div().with_animation("voice-docking", enter, move |root, t| {
-                let size = DOCK + (FULL - DOCK) * (1.0 - t).powi(3);
-                root.child(signal.orb(size, theme))
-            }).into_any_element()
-        } else { signal.orb(DOCK, theme) };
-        let mut orb = div().flex_none().child(orb);
-        if let Some(id) = work {
-            let button = crate::controls::key_stop(orb.id("call-restore").cursor_pointer(), &self.stop_handle("call-restore", cx), "call-restore", &theme)
-                .tooltip(widgets::tip(tr!("Back to call"), None, None, theme))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if this.call_work(cx) == Some(id) && !this.needs_thread(cx) {
-                        cx.default_global::<Dismissed>().0 = Some(id);
-                        cx.notify();
-                    }
-                }));
-            orb = div().child(named(button, || "call-restore".into()));
-        }
-        let orb = named(named(orb, || "chat-call-wave".into()), || "chat-call-chart".into());
-        let line = div().min_w_0().flex_1().truncate().text_color(theme.text).child(current);
+        let room = (self.foot_width() - DOCK - 3.0 * (crate::controls::ICON_BUTTON + S2) - 4.0 * S2).max(0.0);
+        let (current, _) = self.voice_lines(model, signal, room, cx);
+        // Keep the entire header at its final size, including on the first frame.
+        let orb = div().id("call-restore").flex_none().cursor_pointer().child(signal.orb(DOCK, theme));
+        let orb = crate::controls::key_stop(orb, &self.stop_handle("call-restore", cx), "call-restore", &theme)
+            .tooltip(widgets::tip(tr!("Back to call"), None, None, theme))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.focus_call_controls(window, cx)));
+        let orb = named(named(named(orb, || "call-restore".into()), || "chat-call-wave".into()), || "chat-call-chart".into());
+        let line = div().min_w_0().max_w_full().truncate().text_color(theme.text).child(current);
+        let lines = div().flex_1().min_w_0().flex().flex_col().items_start().overflow_hidden()
+            .child(self.stage_badge(model, true, cx))
+            .child(named(named(line, || "chat-call-title".into()), || "chat-call-status".into()));
         let dock = div().w_full().min_w_0().flex_none().flex().items_center().gap(px(S2)).px(px(margin)).py(px(S1))
-            .text_size(px(THREAD_META)).child(orb).child(self.stage_badge(model, true, cx))
-            .child(named(named(line, || "chat-call-title".into()), || "chat-call-status".into()))
+            .text_size(px(THREAD_META)).child(orb).child(named(lines, || "chat-call-lines".into()))
             .child(self.call_capsule(model, true, cx));
         let dock = named(named(dock, || "chat-call-dock".into()), || "chat-call".into());
-        Some(dock.into_any_element())
+        Some(widgets::eased(widgets::moves() && !widgets::step_mode(), dock, "voice-docking", widgets::Dur::FAST,
+            |dock, t| dock.opacity(0.7 + 0.3 * widgets::settle(t))))
     }
 }
 

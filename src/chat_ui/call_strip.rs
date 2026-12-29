@@ -449,6 +449,9 @@ impl ChatView {
             self.call_details = false;
         }
         if call_moved {
+            if let Some(call) = self.live_call() {
+                self.call_shown.retain(|shown| *shown != call);
+            }
             self.call_transcript = false;
             self.call_held.set(false);
             self.call_from = None;
@@ -481,6 +484,11 @@ impl ChatView {
         // What is said into a conversation stands after the last row that the Thread has as it begins, and the text of the conversation begins at the first of what it said itself (`call_text_row`):
         // the rows are not enough, for the agent may tell the words of a conversation before it after this one began.
         if begins {
+            // Include spoken rows in the first list update. Waiting for the
+            // dock to draw would briefly fold the first message out of view.
+            if let Some(call) = self.live_call() && !self.call_shown.contains(&call) {
+                self.call_shown.push(call);
+            }
             self.call_from = self.terminal.read(cx).chat().map(|log| {
                 let at = crate::chat::rows_end(&log.items).0;
                 at.checked_sub(1).and_then(|last| log.items.id_of(last))
@@ -488,20 +496,31 @@ impl ChatView {
         }
         // What the gear is drawn from, and where the text begins, go with the strip.
         if self.call.is_none() {
+            self.call_transcript = false;
             self.call_gear = None;
             self.call_from = None;
         }
-        // The strip is the one line that stands for the words of the conversation while it is on, so the words are left out of the rows from the moment it is up, and the line that it leaves
-        // when it ends takes its place (`call_fold.rs`).
+        // A finished call can fold back into its saved summary.
         if call_moved {
             self.words_follow_call(cx);
         }
         cx.notify();
     }
 
-    /// Whether the transcript stands open under the head now: the person opened it, and the conversation is one that is on (the picture that opens it is not offered to one that is over).
+    /// Both direct and local calls use the Thread once it has opened.
     pub(super) fn call_transcript_open(&self) -> bool {
-        self.call_transcript && matches!(self.call.as_ref().map(|model| &model.what), Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)))
+        self.call_transcript && self.call.is_some()
+    }
+
+    /// Returning to a docked call keeps the transcript and any open search.
+    pub(super) fn focus_call_controls(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.has_voice_stage(cx) && let Some(model) = &self.call
+            && let Some(action) = self.stage_actions(model).first()
+        {
+            window.focus(&self.stop_handle(action.probe, cx), cx);
+        } else {
+            window.focus(&self.focus, cx);
+        }
     }
 
     /// Where the rows of the conversation that is on may begin in a Thread's log: the one after the row that the Thread ended with when it began. None where no conversation is tied to the Thread,
@@ -590,6 +609,7 @@ impl ChatView {
             "chat-call-dock",
             "call-restore",
             "call-main",
+            "call-mic",
             "call-settings",
             "call-end",
             "call-direct-end",
@@ -834,6 +854,7 @@ impl ChatView {
                     }
                 }))
         };
+        let button = button.when(id == "call-main" && icon == assets::MIC, |button| named(button, || "call-mic".into()));
         named(button, || id.into()).into_any_element()
     }
 

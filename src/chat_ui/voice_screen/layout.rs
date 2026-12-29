@@ -10,8 +10,14 @@ pub(super) fn preview_height(height: f32, deciding: bool) -> f32 {
 
 use super::{Detail, Item, ToolState};
 
-/// Only work in the current turn can displace the stage. A closed question
-/// or a completed tool without a diff no longer needs the reader's attention.
+/// Only a new call can reopen the stage. A completed turn or a temporary
+/// empty log during reconnect must leave the transcript mounted.
+pub(super) fn docked(already_open: bool, fresh: bool, has_rows: bool, busy: bool) -> bool {
+    already_open || !fresh || has_rows || busy
+}
+
+/// A current work item can also displace a shared window preview. This
+/// narrower test never decides whether to put the voice stage back.
 pub(super) fn work(rows: &[Item], from: usize) -> Option<usize> {
     for at in (from..rows.len()).rev() {
         let visible = match &rows[at] {
@@ -34,6 +40,17 @@ pub(super) fn work(rows: &[Item], from: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_and_work_open_the_transcript_until_the_next_call() {
+        let empty = docked(false, true, false, false);
+        assert!(!empty);
+        for (fresh, rows, busy) in [(false, false, false), (true, true, false), (true, false, true)] {
+            let open = docked(empty, fresh, rows, busy);
+            assert!(open);
+            assert!(docked(open, true, false, false));
+        }
+    }
 
     #[test]
     fn a_decision_can_displace_the_preview_without_ending_the_share() {

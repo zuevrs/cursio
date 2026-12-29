@@ -457,15 +457,7 @@ impl ChatView {
             self.converse_as_chosen(cx);
             return;
         }
-        // Return to the stage without changing microphone, pause or permission state.
-        if self.find.is_open() { self.close_find(window, cx); }
-        self.call_transcript = false;
-        if let Some(call) = self.live_call() && self.call_shown.contains(&call) {
-            self.call_shown.retain(|shown| *shown != call);
-            self.words_follow_call(cx);
-        }
-        window.focus(&self.focus, cx);
-        cx.notify();
+        self.focus_call_controls(window, cx);
     }
 
     pub(super) fn header_share(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
@@ -653,22 +645,50 @@ impl ChatView {
         self.omp_sheet.is_some() || self.picker_sheet.is_some() || self.table_big.is_some() || self.report.is_some() || self.subs.open.is_some() || self.link_ask.is_some()
     }
 
-    /// The meter and Stop already occupy the empty field. Keep the transcript,
-    /// Cancel and Send available without repeating the chart above the composer.
-    fn inline_dictation_caption(&self) -> Option<AnyElement> {
-        use super::foot_card::{FootCard, Sign, Way};
-        use crate::summon::{Command, send};
-        let bar = self.dictation.as_ref()?;
+    /// Reuse the text slot while it is empty. A draft keeps its own editable
+    /// line inside the same composer, including when dictation began by key.
+    fn inline_dictation(&self, bar: &crate::dictation::Bar, room: f32) -> Div {
+        let listening = bar.stage == crate::dictation::Stage::Listening;
         let filtered = crate::dictation::FILLER_LANGUAGE.with_borrow(|language| language.as_deref()
             .map(|language| crate::dictation::cleanup::strip_fillers(&bar.words, language)));
-        let words = filtered.as_deref().unwrap_or(&bar.words);
-        let heard = if words.is_empty() { tr!("Listening…").to_string() } else { dictation_bar::latest(words, self.foot_width()) };
-        let card = FootCard::new(self.theme, "chat-dictation", Sign::Mic, heard).one_line().title_also_named("chat-dictation-words")
-            .ways([
-                Way::icon("chat-dictation-cancel", assets::CLOSE, tr!("Cancel recording"), |_, _, _| send(Command::DictateCancel)),
-                Way::icon("chat-dictation-send", assets::SEND, tr!("Send voice input"), |_, _, _| send(Command::DictateSend)),
-            ]);
-        Some(card.width(self.foot_width()).element())
+        let words = filtered.as_deref().unwrap_or(&bar.words).trim();
+        let bars = if room < 160.0 { 5 } else { 10 };
+        let meter = bars as f32 * (dictation_bar::BAR_WIDTH + dictation_bar::BAR_GAP) + S2;
+        let heard = if !listening { tr!("Processing voice input…").to_owned() }
+            else if words.is_empty() { tr!("Listening…").to_owned() }
+            else { dictation_bar::latest(&words.replace(['\r', '\n', '\t'], " "), room - meter) };
+        let line = div().min_w_0().flex_1().truncate().text_color(self.theme.text).child(heard);
+        let row = div().w_full().min_w_0().h(px(field::LINE)).flex().items_center().gap(px(S2)).overflow_hidden()
+            .text_size(px(THREAD_META))
+            .when(listening, |row| row.child(named(call_strip::meter(&bar.levels, bars, true, self.theme), || "chat-dictation-chart".into())))
+            .child(named(line, || "chat-dictation-words".into()));
+        named(row, || "chat-dictation".into())
+    }
+
+    /// Stop keeps the normal dictation behavior. The two explicit alternatives
+    /// stay on its context menu without adding another row of buttons.
+    fn dictation_menu(&self, stop: Div, cx: &Context<Self>) -> AnyElement {
+        use crate::summon::{Command, send};
+        use gpui_kit::component::menu::ContextMenuExt as _;
+        let view = cx.entity().downgrade();
+        let theme = self.theme;
+        div().id("chat-dictation-menu").flex_none().child(stop)
+            .context_menu(move |menu, _, _| {
+                let item = |name: &'static str, label: &'static str, command| {
+                    let view = view.clone();
+                    crate::controls::menu_item(move |_, _| {
+                        named(crate::controls::menu_line(label, Default::default(), true, theme), || name.into())
+                    }).on_click(move |_, _, cx| {
+                        view.update(cx, |this, _| {
+                            if this.dictation.as_ref().is_some_and(|bar| bar.stage == crate::dictation::Stage::Listening) {
+                                send(command);
+                            }
+                        }).ok();
+                    })
+                };
+                menu.item(item("chat-dictation-send", tr!("Send voice input"), Command::DictateSend))
+                    .item(item("chat-dictation-cancel", tr!("Cancel recording"), Command::DictateCancel))
+            }).into_any_element()
     }
 
     fn recording(&self) -> bool {
@@ -887,13 +907,18 @@ impl ChatView {
         // How the Thread is coming up in this frame, read once: the room, the list, the field and the animation behind the room all follow this one value (`Start::of`).
         let start = self.states.read(cx).start(cx);
         let (covered, hides) = (start.covers, start.hides_the_list());
-        // A call owns the middle until the person opens its transcript or needs the Thread.
-        // Screen consent and pending decisions must remain reachable even after a sidebar visit.
-        let sharing = self.screen_card(window, cx);
-        let shared_middle = self.voice_middle_state(cx).is_some();
+        self.follow_voice_layout(start.plain_fresh, cx);
+        let docked = self.call_transcript_open();
+        let shared = self.voice_middle_state(cx);
+        // A shared-window decision normally lives under its picture. Keep the
+        // same decision in the foot when the transcript occupies the middle.
+        let sharing = self.screen_card(window, cx).or_else(|| {
+            let voice = shared.as_ref().filter(|_| docked)?;
+            Some(screen_card::asking_card(self.theme, voice.asking.clone()?, &voice.agent, cx).width(self.foot_width()))
+        });
         let blocked = covered && !start.plain_fresh;
-        let call_stage = if shared_middle || blocked { None } else { self.call_stage(cx) };
-        let voiced = shared_middle || call_stage.is_some();
+        let call_stage = self.call_stage(cx);
+        let voiced = (!docked && shared.is_some()) || call_stage.is_some();
         let space = if blocked || voiced || self.call_is_on() || sharing.is_some() || self.voice_state(cx).is_some() || self.ask_now(cx).is_some() {
             None
         } else {
@@ -1255,7 +1280,10 @@ impl ChatView {
         let coming = !usable && terminal.read(cx).chat().is_some_and(|log| !log.over);
         let clip = clip.map(IntoElement::into_any_element)
             .or_else(|| (self.local && coming).then(|| div().flex_none().size(px(slots::HEIGHT)).into_any_element()));
-        let inline = self.empty && self.dictation.as_ref().is_some_and(|bar| bar.stage == crate::dictation::Stage::Listening);
+        let listening = self.dictation.as_ref().is_some_and(|bar| bar.stage == crate::dictation::Stage::Listening);
+        let processing = self.dictation.as_ref().is_some_and(|bar| bar.stage == crate::dictation::Stage::Processing);
+        let inline = listening || processing;
+        if inline { forget_named("chat-dictation"); }
         let enabled = dictation_is_on() || (dictation_settings().2 && self.can_record_audio(cx));
         let mic_here = recording || (usable && !sending && !as_stop && enabled && !self.call_is_on());
         let mic_tip = if recording { tr!("Stop recording") } else { self.composer_mic_label(cx) };
@@ -1270,8 +1298,21 @@ impl ChatView {
         // What the card is in this frame: one row, or the stacked card that it was before the row (`field::shape`, from what is written,
         // what is attached and what the bar measured last).
         self.settle_most_rows(cx);
-        let shape = self.settle_shape(files.is_some(), window, cx);
-        let action = {
+        let shape = self.settle_shape(files.is_some() || (inline && !self.empty), window, cx);
+        let action = if processing {
+            for name in ["chat-voice", "chat-voice-circle", "chat-send", "chat-send-circle", "chat-stop", "chat-stop-spinner"] {
+                crate::probe::forget_exact(name);
+            }
+            let id = "chat-dictation-cancel";
+            let cancel = round_button(id, assets::CLOSE, theme, SEND).stop(id)
+                .tooltip(widgets::tip(tr!("Cancel recording"), None, None, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, _| {
+                    if this.dictation.as_ref().is_some_and(|bar| bar.stage == crate::dictation::Stage::Processing) {
+                        crate::summon::send(crate::summon::Command::DictateCancel);
+                    }
+                }));
+            named(cancel, || id.into()).into_any_element()
+        } else {
             // The microphone in Send's place has the fill of a lit Send: it is lit for the change from one look to another (the arrow that comes with the first word is no fade out of a muted one).
             let lit = sending || as_stop || mic_here;
             // The button is muted when there is nothing to send and in the accent when there is: it changes from one to the other, not in a
@@ -1410,10 +1451,12 @@ impl ChatView {
                             this.send(window, cx);
                         }))
                 };
-                let button = button.when(inline, |button| named(button, || "chat-dictation-stop".to_string()));
+                let button = button.when(listening, |button| named(button, || "chat-dictation-stop".to_string()));
                 let sent = named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), move || id.to_string());
                 // The two menus share a slot, so a change of state leaves no second focus stop.
-                if mic_here {
+                if listening {
+                    self.dictation_menu(named(sent, || "chat-more-voice".into()), cx)
+                } else if mic_here {
                     self.mic_with_menu(named(sent, || "chat-more-voice".to_string()), theme, cx)
                 } else {
                     self.send_with_menu(sent, cx)
@@ -1598,6 +1641,11 @@ impl ChatView {
                     cx.stop_propagation();
                     return;
                 }
+                if this.dictation.as_ref().is_some_and(|bar| matches!(bar.stage, crate::dictation::Stage::Listening | crate::dictation::Stage::Processing)) {
+                    crate::summon::send(crate::summon::Command::DictateCancel);
+                    cx.stop_propagation();
+                    return;
+                }
                 // What the agent predicted that the person writes next stands in the empty field: Escape puts it away.
                 if this.put_away_suggestion(window, cx) {
                     cx.stop_propagation();
@@ -1706,7 +1754,7 @@ impl ChatView {
             // The smallest size is the one that has nothing above and below the text; the line is `field::LINE`, not the kit's 20 points.
             .child(
                 Textarea::new(&self.composer)
-                    .when(inline, |field| field.opacity(0.))
+                    .when(inline && self.empty, |field| field.opacity(0.))
                     .appearance(false)
                     .bordered(false)
                     .disabled(!usable)
@@ -1720,13 +1768,15 @@ impl ChatView {
             )
             // The quiet `Tab` key at the end of the first line while a prediction of the agent stands in the empty field (`suggest.rs`).
             .relative()
-            .when(!recording, |input| input.children(self.suggestion_tab(cx)))
+            .when(!recording && !processing, |input| input.children(self.suggestion_tab(cx)))
             .when_some(self.dictation.as_ref().filter(|_| inline), |input, bar| {
-                let meter = div().absolute().inset_0().flex().items_center().overflow_hidden().gap(px(dictation_bar::BAR_GAP))
-                    .children(dictation_bar::chart(&bar.levels).into_iter().map(|height| {
-                        div().flex_none().rounded_full().w(px(dictation_bar::BAR_WIDTH)).h(px(height)).bg(theme.text_dim)
-                    }));
-                input.child(named(meter, || "chat-dictation-chart".to_string()))
+                let room = if shape == field::Shape::OneRow {
+                    self.row_room().unwrap_or(field::TEXT_FLOOR)
+                } else {
+                    self.foot_width() - 2.0 * field::TEXT_INSET
+                };
+                let caption = self.inline_dictation(bar, room);
+                if self.empty { input.child(caption.absolute().inset_0()) } else { input.child(caption) }
             })
             // The lines under the words that the system calls wrong, over the field (`view_spell`).
             .children(spell_layer);
@@ -1937,10 +1987,12 @@ impl ChatView {
         let handing = self.card_reply_strip(asking.is_some(), cx).map(clear);
         // The line that says when a message that was set for a later moment goes (`later_send.rs`): what the person started and keeps, with `Cancel` and `Edit`.
         let later = self.later_waiting_strip(asking.is_some(), cx).map(clear);
-        // The listening strip while dictation is on (`dictation_bar.rs`): the chart of the microphone, the words so far and the buttons that end the talk, over the card.
-        // The words of a talk that could not go where it began stand in its place when the talk is over (`dictation_kept.rs`).
-        // A correction that the person made by hand to words that were dictated, offered, takes the place when nothing else of the dictation stands (`dictation_terms.rs`).
-        let hearing = self.audio_chip(cx).or_else(|| if inline { self.inline_dictation_caption() } else { self.dictation_strip() }).or_else(|| self.dictation_kept_strip(cx)).or_else(|| self.term_offer_strip(cx)).map(clear);
+        // Only recovery and corrections need a separate card. Capturing and
+        // finalizing speech already have a single home in the composer.
+        let hearing = if inline { None } else {
+            self.audio_chip(cx).or_else(|| self.dictation_strip()).or_else(|| self.dictation_kept_strip(cx))
+                .or_else(|| self.term_offer_strip(cx)).map(clear)
+        };
         // The strip of a spoken conversation with this Thread's agent (`call_strip.rs`): whom it is with, the stage it is at, the words, and the few things to do. It stands where the listening strip does.
         // The field of the message that the conversation puts together follows what the conversation holds, before the strip is made (`call_field.rs`).
         self.call_field_follow(window, cx);
@@ -2093,13 +2145,13 @@ impl ChatView {
             Vec::new()
         };
         let placed = if spaced { Vec::new() } else { self.field_placed(middle, assistant_start, composer, hang, lift, screen_over_row, window, cx) };
-        // Where a window is shown to the agent, the Thread's head is the Voice screen's: the window and the agent's reach, to pause, stop or change it from. Where a conversation is held as
-        // well, the middle is its too: what the agent saw, in place of the list (`voice_screen.rs`).
+        // Shared window controls stay in the header. A docked call always
+        // leaves the list in place, including during a permission request.
         let (voice_head, voice_middle) = match self.voice_screen(margin, window, cx) {
             Some((head, middle)) => (Some(head), middle),
             None => (None, None),
         };
-        let voice_middle = voice_middle.or(call_stage);
+        let voice_middle = voice_middle.filter(|_| !docked).or(call_stage);
         let head = voice_head.or_else(|| {
             if spaced || voiced || assistant_start == empty_assistant::Placement::ByField {
                 None
