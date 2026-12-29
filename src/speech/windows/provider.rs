@@ -4,6 +4,8 @@
 //! A recognizer lives and dies on the thread of its capture (it is not `Send`: a COM object belongs to the apartment that made it). What the system calls back from its own threads waits in a
 //! queue that `poll` empties, so that no callback of the system ever runs engine logic.
 
+pub mod pcm;
+
 use super::facts::{Facts, Way};
 use super::trouble::Trouble;
 
@@ -97,6 +99,14 @@ pub trait Provider: Send + Sync {
     fn refusal(&self) -> Option<Trouble>;
     /// What this PC can do. It reads settings and lists recognizers, opens no microphone and asks nobody, and it may take a moment: from the thread of a capture, never the window's.
     fn facts(&self) -> Facts;
+    /// Pump the same input until it closes. No recognizer runs during a watch.
+    fn record(&self, _pcm: std::sync::Arc<pcm::Pcm>) -> Result<(), Trouble> {
+        Err(Trouble::Unavailable)
+    }
+    /// A recognizer that cannot consume PCM must never substitute another input.
+    fn open_pcm(&self, _capture: u64, _way: &Way, _pcm: std::sync::Arc<pcm::Pcm>) -> Result<Box<dyn Recognizer>, Trouble> {
+        Err(Trouble::Unavailable)
+    }
     /// Opens the microphone and the recognizer for `way`, for the capture stamped `capture`. From the thread of the capture, which keeps what comes back.
     fn open(&self, capture: u64, way: &Way) -> Result<Box<dyn Recognizer>, Trouble>;
 }

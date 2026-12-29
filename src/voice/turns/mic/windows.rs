@@ -12,10 +12,12 @@
 //! Windows asks nobody for the microphone of a desktop app (its Privacy settings are the answer, and `access` reads them), so a question about it is never asked here.
 
 use super::{CaptureId, MicEvent, Microphone};
+use crate::voice::turns::{Processing, Route};
 use crate::speech::windows::{Consent, WindowsMic};
 #[cfg(windows)]
 use crate::speech::listening_for_dictation;
 use crate::speech::{Access, Heard, MicHold, hold_microphone};
+use std::time::Duration;
 
 pub struct WindowsInput {
     mic: WindowsMic,
@@ -26,6 +28,23 @@ pub struct WindowsInput {
 }
 
 impl WindowsInput {
+    /// EndpointFormFactor is hardware metadata. A line output can feed room speakers.
+    pub(crate) fn output_route(factor: u32) -> Route {
+        match factor {
+            1 => Route::Speakers,
+            3 => Route::Headphones,
+            5 => Route::Headset,
+            _ => Route::Unknown,
+        }
+    }
+
+    fn available(&self) -> Result<(), String> {
+        if (self.dictating)() > 0 {
+            return Err(tr!("The microphone is in use for dictation or a test of the voice: end it first").to_string());
+        }
+        Ok(())
+    }
+
     /// The microphone and recognizers of this PC's own Windows.
     #[cfg(windows)]
     pub fn system() -> WindowsInput {
@@ -66,12 +85,48 @@ impl Microphone for WindowsInput {
     }
 
     fn open(&mut self, id: CaptureId, language: &str, on_device: bool) -> Result<(), String> {
-        // Dictation and the trial of Settings hold the microphone of the program while they listen, and a second would be two things hearing the person at once.
-        if (self.dictating)() > 0 {
-            return Err(tr!("The microphone is in use for dictation or a test of the voice: end it first").to_string());
-        }
+        self.available()?;
         self.mic.open(id, language, on_device)?;
         self.held.push((id, hold_microphone()));
+        Ok(())
+    }
+
+    fn language_changed(&mut self, language: &str) {
+        self.mic.language_changed(language);
+    }
+
+    fn can_watch(&self) -> bool {
+        true
+    }
+
+    fn processing(&self) -> Processing {
+        // No verified AEC. Off also prevents opening a speaker watch just to probe it.
+        Processing::Off
+    }
+
+    fn watch(&mut self, id: CaptureId) -> Result<(), String> {
+        self.available()?;
+        self.mic.watch(id)?;
+        self.held.push((id, hold_microphone()));
+        Ok(())
+    }
+
+    fn unwatch(&mut self, id: CaptureId) {
+        if self.mic.is_watching(id) {
+            self.mic.unwatch(id);
+            self.let_go(id);
+        }
+    }
+
+    fn adopt(&mut self, watch: CaptureId, id: CaptureId, preroll: Duration, language: &str, on_device: bool) -> Result<(), String> {
+        let watching = self.mic.is_watching(watch);
+        if let Err(why) = self.mic.adopt(watch, id, preroll, language, on_device) {
+            if watching { self.let_go(watch); }
+            return Err(why);
+        }
+        if let Some((held, _)) = self.held.iter_mut().find(|(held, _)| *held == watch) {
+            *held = id;
+        }
         Ok(())
     }
 
@@ -123,3 +178,120 @@ impl Microphone for WindowsInput {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod interruptions {
+    use super::*;
+    use crate::speech::local::audio::RATE;
+    use crate::speech::windows::tests::fake::{Fake, capture_id, wait_until};
+    use crate::voice::turns::onset::{FRAME, Onset, Sight};
+    use crate::voice::turns::{Platform, PROVEN, Sound, decide};
+    use std::sync::atomic::Ordering;
+    use std::time::Instant;
+
+    #[test]
+    fn only_headphones_and_headsets_allow_speech_over_playback() {
+        let mic = WindowsInput::over(WindowsMic::with(Fake::english()));
+        assert_eq!(mic.processing(), Processing::Off);
+        for factor in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, u32::MAX] {
+            let sound = Sound { route: WindowsInput::output_route(factor), watch: mic.can_watch(), processing: mic.processing() };
+            assert_eq!(decide(Platform::Windows, true, true, &sound, PROVEN).is_ok(), matches!(factor, 3 | 5));
+        }
+    }
+
+    #[test]
+    fn the_detected_first_syllable_and_live_audio_reach_one_local_stream() {
+        let pc = Fake::english();
+        let mut mic = WindowsInput::over(WindowsMic::with(pc.clone()));
+        let (watch, talk) = (capture_id(), capture_id());
+        mic.watch(watch).unwrap();
+        wait_until("watch opened", || pc.recording());
+        let start = Instant::now();
+        let mut onset = Onset::new(Default::default(), start);
+        let mut samples = Vec::new();
+        let frame = (FRAME.as_millis() * u128::from(RATE) / 1000) as usize;
+        for value in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1200, 3500, 3200] {
+            samples.extend(std::iter::repeat_n(value, frame));
+        }
+        for packet in samples.chunks(160) { pc.feed(packet); }
+        let levels: Vec<_> = mic.poll().into_iter().map(|event| match event {
+            MicEvent::Heard(id, Heard::Level(level)) if id == watch => level,
+            other => panic!("unexpected watch event {other:?}"),
+        }).collect();
+        let now = start + FRAME * levels.len() as u32;
+        let Sight::Person { began } = onset.batch(&levels, now) else { panic!("no onset") };
+        assert!(pc.opened().is_empty());
+        assert_eq!(mic.holds(), 1);
+        let preroll = onset.preroll(began, now);
+        mic.adopt(watch, talk, preroll, "en-US", false).unwrap();
+        mic.unwatch(watch);
+        assert_eq!(mic.holds(), 1);
+        pc.feed(&[100, -500]);
+        wait_until("local recognition opened", || pc.opened().len() == 1);
+        let skip = samples.len() - (preroll.as_millis() * u128::from(RATE) / 1000) as usize;
+        let expected: Vec<_> = samples[skip..].iter().copied().chain([100, -500]).flat_map(i16::to_le_bytes).collect();
+        let mut got = vec![0; expected.len()];
+        assert_eq!(pc.read_pcm(&mut got), expected.len());
+        assert_eq!(got, expected);
+        assert_eq!(pc.streams.load(Ordering::SeqCst), 1);
+        mic.cancel(talk);
+        wait_until("both ends released", || !pc.recording() && pc.released() == 1);
+        assert_eq!(mic.holds(), 0);
+        assert!(!mic.busy());
+    }
+
+    #[test]
+    fn cancelling_or_retiring_a_watch_discards_its_audio_and_releases_the_input() {
+        for cancel in [false, true] {
+            let pc = Fake::english();
+            let mut mic = WindowsInput::over(WindowsMic::with(pc.clone()));
+            let id = capture_id();
+            mic.watch(id).unwrap();
+            wait_until("watch opened", || pc.recording());
+            pc.feed(&[1400; 1600]);
+            mic.unwatch(capture_id());
+            assert!(mic.busy());
+            if cancel { mic.cancel(id); } else { mic.unwatch(id); }
+            wait_until("watch closed", || !pc.recording());
+            assert!(mic.adopt(id, capture_id(), FRAME, "en-US", true).is_err());
+            assert!(mic.poll().is_empty() && pc.opened().is_empty());
+            assert_eq!(mic.holds(), 0);
+            assert!(!mic.busy());
+        }
+    }
+
+    #[test]
+    fn failed_adoption_and_dropping_the_port_both_release_the_stream() {
+        for drop_port in [false, true] {
+            let pc = Fake::english();
+            let mut mic = WindowsInput::over(WindowsMic::with(pc.clone()));
+            let (watch, talk) = (capture_id(), capture_id());
+            mic.watch(watch).unwrap();
+            wait_until("watch opened", || pc.recording());
+            if drop_port {
+                drop(mic);
+            } else {
+                *pc.fail_open.lock().unwrap() = Some(crate::speech::windows::Trouble::Unavailable);
+                mic.adopt(watch, talk, FRAME, "en-US", true).unwrap();
+                wait_until("adoption failed", || matches!(mic.poll().as_slice(), [MicEvent::Heard(active, Heard::Failed(_))] if *active == talk));
+                assert_eq!(mic.holds(), 0);
+                assert!(!mic.busy());
+            }
+            wait_until("stream released", || !pc.recording());
+        }
+    }
+
+    #[test]
+    fn online_only_dictation_never_uses_playback_as_a_command() {
+        let pc = Fake::english();
+        let mut mic = WindowsInput::over(WindowsMic::with(pc.clone()));
+        mic.allow_online(true);
+        mic.language_changed("ru-RU");
+        let id = capture_id();
+        mic.watch(id).unwrap();
+        wait_until("watch refused", || matches!(mic.poll().as_slice(), [MicEvent::Heard(active, Heard::Failed(_))] if *active == id));
+        assert_eq!(pc.streams.load(Ordering::SeqCst), 0);
+        assert!(pc.opened().is_empty());
+        assert_eq!(mic.holds(), 0);
+    }
+}

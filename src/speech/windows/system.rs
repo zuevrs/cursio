@@ -1,10 +1,13 @@
 //! What the real Windows gives the engine: its settings, its recognizers and its microphone, behind the `Provider` that the port asks. Nothing in here decides anything: the facts are read, the
 //! way that `facts::decide` chose is opened, and what goes wrong is told as the `Trouble` that Windows' own code stands for.
 
+pub(super) mod wasapi;
+
 use super::facts::{Facts, Mic, Way};
-use super::provider::{Provider, Recognizer};
+use super::provider::{Provider, Recognizer, pcm::Pcm};
 use super::trouble::Trouble;
 use super::{meter, online, sapi, settings};
+use std::sync::Arc;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
 /// The Windows of this PC.
@@ -60,10 +63,22 @@ impl Provider for System {
         Facts { offline: sapi::catalog(), online: online::facts(), microphone, system_language: online::system_language() }
     }
 
+    fn record(&self, pcm: Arc<Pcm>) -> Result<(), Trouble> {
+        apartment();
+        if let Some(why) = self.refusal() { return Err(why) }
+        wasapi::record(&pcm)
+    }
+
+    fn open_pcm(&self, capture: u64, way: &Way, pcm: Arc<Pcm>) -> Result<Box<dyn Recognizer>, Trouble> {
+        apartment();
+        let Way::OnThisPc { recognizer, name, language } = way else { return Err(Trouble::Unavailable) };
+        Ok(Box::new(sapi::open(capture, recognizer, name, language, Some(pcm))?))
+    }
+
     fn open(&self, capture: u64, way: &Way) -> Result<Box<dyn Recognizer>, Trouble> {
         apartment();
         match way {
-            Way::OnThisPc { recognizer, name, language } => sapi::open(capture, recognizer, name, language).map(|open| Box::new(open) as Box<dyn Recognizer>),
+            Way::OnThisPc { recognizer, name, language } => sapi::open(capture, recognizer, name, language, None).map(|open| Box::new(open) as Box<dyn Recognizer>),
             Way::Online { language } => online::open(capture, language).map(|open| Box::new(open) as Box<dyn Recognizer>),
         }
     }

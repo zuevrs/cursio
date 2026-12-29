@@ -13,7 +13,7 @@
 
 use super::capture::{Capture, Limits};
 use super::facts::{Missing, Policy, decide};
-use super::provider::{Event, Gauge, Provider, Reading};
+use super::provider::{Event, Gauge, Provider, Reading, Stamped, pcm::{Input, Pcm}};
 use super::tag::Tag;
 use super::trouble::Trouble;
 use crate::speech::Heard;
@@ -31,6 +31,8 @@ enum Command {
 
 /// What a capture is asked to listen to and under what rules.
 pub struct Ask {
+    /// An already running input, transferred from a playback watch.
+    pub input: Option<Input>,
     /// The language, where one was asked for: none is Windows' own.
     pub language: Option<Tag>,
     pub policy: Policy,
@@ -67,19 +69,21 @@ fn unable(continues: bool, trouble: &Trouble, why: String) -> Told {
 /// The window's end of a capture's thread.
 pub struct Worker {
     commands: Sender<Command>,
+    pcm: Option<Arc<Pcm>>,
     heard: Receiver<Told>,
 }
 
 impl Worker {
     /// Starts the thread of capture `id`. Nothing is opened here: the thread decides the way first, and opens nothing that the decision does not allow.
     pub fn spawn(provider: Arc<dyn Provider>, id: u64, ask: Ask, limits: Limits) -> Result<Worker, String> {
+        let pcm = ask.input.as_ref().map(|input| input.0.clone());
         let (commands, command_rx) = channel();
         let (out, heard) = channel();
         std::thread::Builder::new()
             .name("speech-windows".to_string())
             .spawn(move || run(provider.as_ref(), id, &ask, limits, &command_rx, &out))
             .map_err(|error| tr_f!("The microphone would not open: {why}", why = crate::io_words::why(&error)))?;
-        Ok(Worker { commands, heard })
+        Ok(Worker { commands, heard, pcm })
     }
 
     /// Asks for the last words. A capture that is gone is no matter.
@@ -89,6 +93,8 @@ impl Worker {
 
     /// Closes the capture at once and drops what it would say.
     pub fn abort(self) {
+        // SAPI may be waiting in Read even while the recognizer is starting.
+        if let Some(pcm) = self.pcm { pcm.discard(); }
         let _ = self.commands.send(Command::Abort);
     }
 
@@ -120,7 +126,11 @@ fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &R
             Err(TryRecvError::Empty) => break,
         }
     }
-    let mut recognizer = match provider.open(id, &way) {
+    let opened = match &ask.input {
+        Some(input) => provider.open_pcm(id, &way, input.0.clone()),
+        None => provider.open(id, &way),
+    };
+    let mut recognizer = match opened {
         Ok(recognizer) => recognizer,
         Err(trouble) => {
             let _ = out.send(unable(ask.continues, &trouble, trouble.say()));
@@ -149,6 +159,14 @@ fn run(provider: &dyn Provider, id: u64, ask: &Ask, limits: Limits, commands: &R
             Err(RecvTimeoutError::Timeout) => {}
         }
         recognizer.poll(&mut events);
+        // A producer error can wake SAPI with EOF. Check after polling so a
+        // device loss always takes precedence over that apparent success.
+        if let Some(input) = &ask.input {
+            match input.0.levels() {
+                Ok(levels) => events.extend(levels.into_iter().map(|level| Stamped { capture: id, event: Event::Level(level) })),
+                Err(why) => events.insert(0, Stamped { capture: id, event: Event::Trouble(why) }),
+            }
+        }
         let now = Instant::now();
         // The microphone may go in the very look where the recognizer ends: the capture is over at its end and lets the loss go, and the meter that said it is taken by that look.
         let goes = events.iter().any(|stamped| stamped.capture == id && stamped.event == Event::Trouble(Trouble::DeviceLost));

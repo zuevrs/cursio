@@ -1,15 +1,18 @@
 //! Free speech on this PC: the desktop recognizers that Windows lists through SAPI, which are the engine of its own dictation and take what is said with no network. Which languages they have is
 //! what the system has installed; Windows has none for Russian, so there it says what is missing (`facts::Missing::OnThisPc`) instead of going elsewhere.
 //!
-//! The recognizer is opened in-process, on the default input, with the dictation topic and nothing else loaded: no grammar of phrases, no commands. Where a recognizer will not take the dictation
+//! The recognizer is opened in-process, on the default input or the adopted PCM stream, with the dictation topic and nothing else loaded: no grammar of phrases, no commands. Where a recognizer will not take the dictation
 //! topic it is a failure of its own (`Trouble::NoDictation`), never a reason to ask a service.
+
+mod stream;
 
 use super::facts::{Offline, Takes};
 use super::meter::Meter;
-use super::provider::{Event, Gauge, Recognizer, Stamped, look};
+use super::provider::{Event, Gauge, Recognizer, Stamped, look, pcm::Pcm};
 use super::tag::Tag;
 use super::trouble::Trouble;
 use std::ffi::c_void;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Media::Audio::{AudioCategory_Communications, AudioClientProperties, IAudioClient2};
 use windows::Win32::Media::Speech::{
@@ -103,14 +106,15 @@ pub struct Dictating {
     context: ISpRecoContext,
     recognizer: ISpRecognizer,
     meter: Option<Meter>,
+    pcm: Option<Arc<Pcm>>,
     said_listening: bool,
     finishing: Option<Instant>,
     ended: bool,
     closed: bool,
 }
 
-/// Opens the recognizer `id` (named `name`) on the default input for dictation, for the capture `capture`, in `language`.
-pub fn open(capture: u64, id: &str, name: &str, language: &Tag) -> Result<Dictating, Trouble> {
+/// Opens the recognizer `id` (named `name`) on the watched or default input for dictation, for the capture `capture`, in `language`.
+pub fn open(capture: u64, id: &str, name: &str, language: &Tag, pcm: Option<Arc<Pcm>>) -> Result<Dictating, Trouble> {
     let language = language.to_string();
     let fail = |error: windows::core::Error| Trouble::from_code(error.code().0, &language);
     // SAFETY: SAPI is used from the thread that entered COM (`system::apartment`), which is the thread that keeps the value that is made here and lets go of it.
@@ -120,24 +124,31 @@ pub fn open(capture: u64, id: &str, name: &str, language: &Tag) -> Result<Dictat
         let token_id: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
         token.SetId(PCWSTR::null(), PCWSTR(token_id.as_ptr()), false).map_err(fail)?;
         recognizer.SetRecognizer(&token).map_err(fail)?;
-        recognizer.SetInput(None::<&IUnknown>, true).map_err(fail)?;
-        // Only the actual recognizer input can opt into communications processing.
-        // Some SAPI providers hide WASAPI or have initialized their client already.
-        if let Ok(client) = recognizer.GetInputStream().and_then(|stream| stream.cast::<IAudioClient2>()) {
-            let properties = AudioClientProperties {
-                cbSize: std::mem::size_of::<AudioClientProperties>() as u32,
-                eCategory: AudioCategory_Communications,
-                ..Default::default()
-            };
-            let _ = client.SetClientProperties(&properties);
-        }
+        let meter = if let Some(input) = &pcm {
+            let stream = stream::new(input.clone());
+            recognizer.SetInput(&stream, false).map_err(fail)?;
+            None
+        } else {
+            recognizer.SetInput(None::<&IUnknown>, true).map_err(fail)?;
+            // Only the actual recognizer input can opt into communications processing.
+            // Some SAPI providers hide WASAPI or have initialized their client already.
+            if let Ok(client) = recognizer.GetInputStream().and_then(|stream| stream.cast::<IAudioClient2>()) {
+                let properties = AudioClientProperties {
+                    cbSize: std::mem::size_of::<AudioClientProperties>() as u32,
+                    eCategory: AudioCategory_Communications,
+                    ..Default::default()
+                };
+                let _ = client.SetClientProperties(&properties);
+            }
+            Meter::open()
+        };
         let context = recognizer.CreateRecoContext().map_err(fail)?;
         context.SetInterest(INTEREST, INTEREST).map_err(fail)?;
         let grammar = context.CreateGrammar(GRAMMAR).map_err(fail)?;
         grammar.LoadDictation(PCWSTR::null(), SPLO_STATIC).map_err(|_| Trouble::NoDictation(name.to_string()))?;
         grammar.SetDictationState(SPRS_ACTIVE).map_err(fail)?;
         recognizer.SetRecoState(SPRST_ACTIVE).map_err(fail)?;
-        Ok(Dictating { capture, language, grammar, context, recognizer, meter: Meter::open(), said_listening: false, finishing: None, ended: false, closed: false })
+        Ok(Dictating { capture, language, grammar, context, recognizer, meter, pcm, said_listening: false, finishing: None, ended: false, closed: false })
     }
 }
 
@@ -185,6 +196,7 @@ impl Dictating {
             return;
         }
         self.closed = true;
+        if let Some(pcm) = &self.pcm { pcm.discard(); }
         // SAFETY: plain calls on the interfaces that this value holds.
         unsafe {
             let _ = self.grammar.SetDictationState(SPRS_INACTIVE);
@@ -231,7 +243,7 @@ impl Recognizer for Dictating {
         if let Some(event) = look(&mut self.meter) {
             self.tell(out, event);
         }
-        if !self.ended && self.finishing.is_some_and(|since| since.elapsed() >= SETTLE) {
+        if self.pcm.is_none() && !self.ended && self.finishing.is_some_and(|since| since.elapsed() >= SETTLE) {
             self.ended = true;
             self.tell(out, Event::Ended);
         }
@@ -239,6 +251,12 @@ impl Recognizer for Dictating {
 
     fn finish(&mut self) {
         if self.closed || self.finishing.is_some() {
+            return;
+        }
+        if let Some(pcm) = &self.pcm {
+            // End the input after the talk's tail. Let SAPI drain it to END_SR_STREAM.
+            pcm.close();
+            self.finishing = Some(Instant::now());
             return;
         }
         // SAFETY: a plain call on the interface that this value holds. The recognizer is let to say what it has: nothing is purged.

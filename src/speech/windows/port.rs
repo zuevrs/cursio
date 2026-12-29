@@ -17,19 +17,21 @@
 //! with no words (they were its last words), so that what was said is kept and not sent by a release that comes after a loss that nobody told. The watch ends when the conversation lets go of the
 //! capture or asks it to stop, when the port is dropped, and at the latest with the capture's whole time (`Limits::whole`), and tells nothing then.
 //!
-//! Nothing is remembered here beyond the captures that are open: not the facts of the PC (they are read for each capture, and a device that comes or goes is seen by the next one), not the
-//! microphone, not a transcript. The person's yes to the online dictation (`allow_online`) is held for the life of this port and is never written anywhere.
+//! A playback watch holds bounded PCM until adoption or cancellation. The port remembers the chosen language and online consent between captures.
+//! A watch must have a local recognizer for that language. Online dictation cannot take its buffered audio.
 
 use super::capture::Limits;
 use super::facts::{Consent, Facts, Missing, Policy, Way, decide};
-use super::provider::Provider;
+use super::provider::{Provider, pcm::Input};
 use super::tag::Tag;
+use super::trouble::Trouble;
 use super::worker::{Ask, Told, Worker};
 use crate::speech::{Access, Heard};
 use crate::voice::turns::{CaptureId, MicEvent, Microphone};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::TryRecvError;
+use std::time::Duration;
 
 /// The number that stamps a capture. It is the process's own and is never used twice, so that what a recognizer says late can never be taken for what the next one says.
 pub(super) fn next_stamp() -> u64 {
@@ -50,6 +52,8 @@ pub struct WindowsMic {
     consent: Option<Consent>,
     limits: Limits,
     live: Vec<Live>,
+    watch: Option<(CaptureId, Input)>,
+    language: Option<Tag>,
     /// The capture that ended last, until the conversation lets go of it (`cancel`): only its number.
     ended: Option<CaptureId>,
     /// The conversation let go of the capture that ended last, at this beat: a capture that is opened now goes on over it (`Ask::continues`). It is forgotten at the next `poll`.
@@ -57,9 +61,30 @@ pub struct WindowsMic {
 }
 
 impl WindowsMic {
+    pub(crate) fn is_watching(&self, id: CaptureId) -> bool {
+        self.watch.as_ref().is_some_and(|(active, _)| *active == id)
+    }
+
+    fn start(&mut self, id: CaptureId, language: &str, on_device: bool, input: Option<Input>) -> Result<(), String> {
+        if self.watch.is_some() || self.live.iter().any(|live| live.id == id) {
+            return Err(tr!("The microphone is already open for this talk").to_string());
+        }
+        self.language = Tag::parse(language);
+        let ask = Ask {
+            input,
+            language: self.language.clone(),
+            policy: Policy { local_only: on_device, consent: self.consent },
+            continues: std::mem::take(&mut self.going_on),
+            watches: true,
+        };
+        let worker = Worker::spawn(self.provider.clone(), next_stamp(), ask, self.limits.clone())?;
+        self.live.push(Live { id, worker, watching: false });
+        Ok(())
+    }
+
     /// A port over `provider`: the system's (`system`), or a test's.
     pub fn with(provider: Arc<dyn Provider>) -> WindowsMic {
-        WindowsMic { provider, consent: None, limits: Limits::default(), live: Vec::new(), ended: None, going_on: false }
+        WindowsMic { provider, consent: None, limits: Limits::default(), live: Vec::new(), watch: None, language: None, ended: None, going_on: false }
     }
 
     /// The port over this PC's own Windows: its recognizers, its microphone and its settings. Nothing is read or opened until a capture is.
@@ -104,19 +129,30 @@ impl Microphone for WindowsMic {
     /// Windows asks nobody for a desktop app's microphone: its Privacy settings are the answer, and they are read by `access`.
     fn ask(&mut self) {}
 
+    fn language_changed(&mut self, language: &str) {
+        self.language = Tag::parse(language);
+    }
+
     fn open(&mut self, id: CaptureId, language: &str, on_device: bool) -> Result<(), String> {
-        if self.live.iter().any(|live| live.id == id) {
-            return Err(tr!("The microphone is already open for this talk").to_string());
-        }
-        let ask = Ask {
-            language: Tag::parse(language),
-            policy: Policy { local_only: on_device, consent: self.consent },
-            continues: std::mem::take(&mut self.going_on),
-            watches: true,
-        };
-        let worker = Worker::spawn(self.provider.clone(), next_stamp(), ask, self.limits.clone())?;
-        self.live.push(Live { id, worker, watching: false });
+        self.start(id, language, on_device, None)
+    }
+
+    fn watch(&mut self, id: CaptureId) -> Result<(), String> {
+        if self.watch.is_some() || !self.live.is_empty() { return Err(Trouble::Busy.say()) }
+        self.watch = Some((id, Input::start(self.provider.clone(), self.language.clone())?));
         Ok(())
+    }
+
+    fn unwatch(&mut self, id: CaptureId) {
+        if self.is_watching(id) { self.watch = None; }
+    }
+
+    fn adopt(&mut self, watch: CaptureId, id: CaptureId, preroll: Duration, language: &str, _on_device: bool) -> Result<(), String> {
+        if !self.is_watching(watch) { return Err(Trouble::DeviceLost.say()) }
+        let Some((_, input)) = self.watch.take() else { return Err(Trouble::DeviceLost.say()) };
+        input.0.adopt(preroll).map_err(|why| why.say())?;
+        // The online recognizer always opens its own microphone. Only SAPI accepts this stream.
+        self.start(id, language, true, Some(input))
     }
 
     fn stop(&mut self, id: CaptureId) {
@@ -126,6 +162,7 @@ impl Microphone for WindowsMic {
     }
 
     fn cancel(&mut self, id: CaptureId) {
+        self.unwatch(id);
         // A capture that ended (it is over, or its recognizer ended by itself and its microphone is still watched) is let go of by the conversation as every one is, and where it goes on over a new
         // one it opens it at once: that one is the talk's, and what it finds is told as such.
         let was_over = self.ended == Some(id);
@@ -145,6 +182,20 @@ impl Microphone for WindowsMic {
         // A capture that is let go of and one that goes on over it come in the same beat, or the second is no going on.
         self.going_on = false;
         let mut events = Vec::new();
+        if let Some((id, input)) = &self.watch {
+            let id = *id;
+            match input.0.levels() {
+                Ok(levels) => events.extend(levels.into_iter().map(|level| MicEvent::Heard(id, Heard::Level(level)))),
+                Err(why) => {
+                    self.watch = None;
+                    events.push(if why == Trouble::DeviceLost {
+                        MicEvent::Lost(id, why.say())
+                    } else {
+                        MicEvent::Heard(id, Heard::Failed(why.say()))
+                    });
+                }
+            }
+        }
         let mut over = Vec::new();
         for (at, live) in self.live.iter_mut().enumerate() {
             loop {
@@ -199,7 +250,7 @@ impl Microphone for WindowsMic {
     }
 
     fn busy(&self) -> bool {
-        !self.live.is_empty()
+        self.watch.is_some() || !self.live.is_empty()
     }
 }
 

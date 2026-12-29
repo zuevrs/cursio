@@ -1,9 +1,9 @@
 //! Read endpoint metadata in the calling thread's apartment without opening an audio stream.
 use super::Route;
-use crate::speech::mic_priority::endpoint;
+use crate::voice::turns::WindowsInput;
 use std::ffi::c_void;
 use windows::Win32::Foundation::PROPERTYKEY;
-use windows::Win32::Media::Audio::{IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, PKEY_AudioEndpoint_FormFactor, eCapture, eConsole, eRender};
+use windows::Win32::Media::Audio::{IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, PKEY_AudioEndpoint_FormFactor, eCapture, eConsole, eMultimedia, eRender};
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, STGM, STGM_READ};
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear, PropVariantToUInt32};
 use windows::core::{HRESULT, IUnknown, IUnknown_Vtbl, Interface};
@@ -77,6 +77,14 @@ pub(super) fn output_route() -> Route {
     with_devices(|devices| {
         // SAFETY: the enumerator is live in this apartment for the entire query.
         let device = unsafe { devices.GetDefaultAudioEndpoint(eRender, eConsole) }.ok()?;
-        Some(endpoint::classify_endpoint(form_factor(&device)?, ""))
-    }).unwrap_or_else(endpoint::read)
+        let route = WindowsInput::output_route(form_factor(&device)?);
+        if matches!(route, Route::Headset | Route::Headphones) {
+            // Voice and PCM playback may use different default roles. Both must isolate.
+            // SAFETY: this is the same enumerator and apartment as above.
+            let media = unsafe { devices.GetDefaultAudioEndpoint(eRender, eMultimedia) }.ok()?;
+            let other = WindowsInput::output_route(form_factor(&media)?);
+            if !matches!(other, Route::Headset | Route::Headphones) { return Some(other) }
+        }
+        Some(route)
+    }).unwrap_or(Route::Unknown)
 }

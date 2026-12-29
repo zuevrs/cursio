@@ -1,5 +1,6 @@
 //! A PC and a recognizer made of what a test says.
 
+use super::super::provider::pcm::Pcm;
 use super::super::{Event, Facts, Gauge, Mic, Offline, Online, Provider, Reading, Recognizer, Stamped, Tag, Takes, Trouble, Way, look};
 use crate::voice::turns::CaptureId;
 use crate::voice::turns::tests::fixtures::{Bench, down};
@@ -48,6 +49,8 @@ pub struct Script {
 
 /// The PC, as a provider.
 pub struct Fake {
+    input: Mutex<Option<Arc<Pcm>>>,
+    pub streams: AtomicUsize,
     pub facts: Mutex<Facts>,
     pub refusal: Mutex<Option<Trouble>>,
     pub fail_open: Mutex<Option<Trouble>>,
@@ -65,8 +68,23 @@ pub struct Fake {
 }
 
 impl Fake {
+    pub fn recording(&self) -> bool {
+        self.input.lock().expect("input").is_some()
+    }
+
+    pub fn feed(&self, samples: &[i16]) {
+        self.input.lock().expect("input").as_ref().expect("recording").push(samples);
+    }
+
+    pub fn read_pcm(&self, bytes: &mut [u8]) -> usize {
+        let input = self.input.lock().expect("input").clone().expect("recording");
+        input.read(bytes)
+    }
+
     pub fn new(facts: Facts) -> Arc<Fake> {
         Arc::new(Fake {
+            input: Mutex::default(),
+            streams: AtomicUsize::new(0),
             facts: Mutex::new(facts),
             refusal: Mutex::new(None),
             fail_open: Mutex::new(None),
@@ -223,6 +241,21 @@ impl Drop for Open {
 }
 
 impl Provider for Fake {
+    fn record(&self, pcm: Arc<Pcm>) -> Result<(), Trouble> {
+        self.streams.fetch_add(1, Ordering::SeqCst);
+        *self.input.lock().expect("input") = Some(pcm.clone());
+        wait_until("the capture thread was released", || pcm.closed());
+        self.input.lock().expect("input").take();
+        Ok(())
+    }
+
+    fn open_pcm(&self, capture: u64, way: &Way, pcm: Arc<Pcm>) -> Result<Box<dyn Recognizer>, Trouble> {
+        let input = self.input.lock().expect("input");
+        assert!(input.as_ref().is_some_and(|active| Arc::ptr_eq(active, &pcm)));
+        assert!(matches!(way, Way::OnThisPc { .. }));
+        self.open(capture, way)
+    }
+
     fn refusal(&self) -> Option<Trouble> {
         self.refusal.lock().expect("the refusal").clone()
     }
