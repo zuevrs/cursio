@@ -1,10 +1,5 @@
-//! The card over the field that says what a share would be before anything is given, and holds its place while it starts: who gets the pictures, of what, how far it reaches and what the
-//! person has to know first. It is the Thread's own foot card (`foot_card.rs`: one head, one way on, the sentences under it), in the Thread that holds the share, and it is the one place where the
-//! person says yes: nothing reaches the controller before `Start showing` is pressed here.
-//!
-//! Each thing the person must know is a `Note` of the share's preview (`attended_ui::Preview::notes`); this file only says each in words. A whole screen is a warning and says so first: it is not
-//! one window, and everything open on it is shown. After that first press the same card shows the picture of the screen that the station made for the person alone, and the press that follows
-//! is the yes to that picture. What the card does not say is whether the agent really sees: that is the controller's, and the card is only the person's side of it.
+//! Consent stays with the person. The picker can start a window immediately,
+//! but a whole display still needs the controller's exact picture approved.
 
 use super::screen_choose::target;
 use super::foot_card::{FootCard, Sign, Way};
@@ -32,7 +27,7 @@ fn question_words(preview: &share::Preview) -> String {
     let agent = preview.recipient.agent.as_str();
     match &preview.scope {
         share::Scope::Window { .. } => tr_f!("Show {what} to {agent}?", what = scope_words(&preview.scope), agent = agent),
-        share::Scope::Display { .. } => tr_f!("Show the whole screen to {agent}?", agent = agent),
+        share::Scope::Display { .. } => tr_f!("Share {what} with {agent}?", what = scope_words(&preview.scope), agent = agent),
     }
 }
 
@@ -41,14 +36,59 @@ pub(super) fn warns(preview: &share::Preview) -> bool {
     preview.notes.contains(&share::Note::WholeDisplay)
 }
 
-/// One thing the person is told before anything is given, in a sentence.
+/// Point opts into annotations. Act requests the usual separate work approval.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Access {
+    #[default]
+    Watch,
+    Point,
+    Act,
+}
+
+impl Access {
+    pub(super) fn for_scope(self, display: bool) -> Self {
+        if display { Self::Watch } else { self }
+    }
+}
+
+pub(super) fn access_control(active: Access, agent: &str, theme: Theme, change: impl Fn(Access, &mut App) + 'static) -> Div {
+    let change = std::rc::Rc::new(change);
+    let mut track = crate::controls::segmented(theme);
+    for (access, id, label, tip) in [
+        (Access::Watch, "chat-screen-watch", tr!("Watch"), note_words(share::Note::ViewOnly, agent)),
+        (Access::Point, "chat-screen-point", tr!("Point"), tr_f!("{agent} can mark this window", agent = agent)),
+        (Access::Act, "chat-screen-act", tr!("Act"), note_words(share::Note::WorksOneWindow, agent)),
+    ] {
+        let change = change.clone();
+        let segment = crate::controls::segment(id, label, access == active, theme)
+            .tooltip(widgets::tip_of(tip, None, theme))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                change(access, cx);
+            });
+        track = track.child(named(segment, move || id.to_string()));
+    }
+    track
+}
+
 pub(super) fn note_words(note: share::Note, agent: &str) -> String {
     match note {
-        share::Note::WholeDisplay => tr!("This is the whole screen, not one window: everything open on it is shown, other apps and notifications too.").to_string(),
-        share::Note::ViewOnly => tr_f!("{agent} can look and point things out. It clicks and types nothing.", agent = agent),
-        share::Note::WorksOneWindow => tr_f!("{agent} can work this one window, and shows each step first.", agent = agent),
-        share::Note::PicturesLeave => tr_f!("Pictures go to {agent}, and through it to the company that runs its model, for as long as you share.", agent = agent),
+        share::Note::WholeDisplay => tr!("Entire display").to_string(),
+        share::Note::ViewOnly => tr_f!("{agent} can watch without controlling the window", agent = agent),
+        share::Note::WorksOneWindow => tr_f!("{agent} needs approval to control this window", agent = agent),
+        share::Note::PicturesLeave => tr_f!("Images go to {agent} and its model provider", agent = agent),
         share::Note::PasswordsManual => tr!("Passwords are always typed by you.").to_string(),
+    }
+}
+
+/// Keep untrusted window titles out of the compact controls.
+pub(super) fn app_name(scope: &share::Scope) -> String {
+    match scope {
+        share::Scope::Window { app, .. } => {
+            let name = target::label(app);
+            if name.is_empty() { tr!("Window").to_string() } else { name }
+        }
+        share::Scope::Display { .. } => tr!("Entire display").to_string(),
     }
 }
 
@@ -105,6 +145,19 @@ fn picture_view(picture: &share::Picture, theme: Theme) -> AnyElement {
     named(frame, || "chat-screen-picture".to_string()).into_any_element()
 }
 
+/// Keep the action and risk classification shared with the controller prompts.
+pub(super) fn question(ask: &share::Ask, agent: &str) -> screen_ask::Asked {
+    let mut prompt = screen_ask::question(ask, agent);
+    prompt.says = match ask.kind {
+        share::AskKind::Work => tr!("You can take control back anytime.").to_string(),
+        share::AskKind::Target => screen_ask::step_words(&ask.target),
+        share::AskKind::Risky(_) => tr_f!("This step only — {step}", step = screen_ask::step_words(&ask.target)),
+        share::AskKind::Manual(share::Manual::Password) => note_words(share::Note::PasswordsManual, agent),
+        share::AskKind::Manual(share::Manual::Protected) => prompt.says,
+    };
+    prompt
+}
+
 /// The card that asks the person about the agent's next step, or for the right to work: what the step is, and the two answers, which are the person's own yes or no. The Voice screen puts the same
 /// card under its picture (`voice_screen`).
 pub(super) fn asking_card(theme: Theme, ask: share::Ask, agent: &str, cx: &mut Context<ChatView>) -> FootCard {
@@ -115,7 +168,7 @@ pub(super) fn asking_card(theme: Theme, ask: share::Ask, agent: &str, cx: &mut C
         return FootCard::new(theme, "chat-screen-card", Sign::Info, tr!("Review this step in the floating bar"))
             .said(tr_f!("Next step for {agent} — {step}", agent = agent, step = screen_ask::step_words(&ask.target)));
     }
-    let said = screen_ask::question(&ask, agent);
+    let said = question(&ask, agent);
     let generation = share::with(|ui| ui.control_stamp().0);
     let declined = ask.clone();
     let (no, yes) = if said.by_hand { (tr!("Skip"), tr!("Done")) } else { (tr!("Don't allow"), tr!("Allow")) };
@@ -135,7 +188,7 @@ enum Shown {
 }
 
 impl ChatView {
-    /// The card of this Thread's share over the field: the preview that says who gets what (`Start showing` or `Cancel`; once a whole screen's picture is on it, `Show this screen` or `Cancel`), the start (`Cancel` only: the controller has not answered), a question
+    /// The card of this Thread's share over the field: the preview that says who gets what (`Share` or `Cancel`), the start (`Cancel` only: the controller has not answered), a question
     /// about the agent's next step, and the plain statement that a share is over (`Dismiss`). Nothing where this Thread holds no share, and nothing before a controller is connected. It is the card
     /// of the foot that it is, so that a conversation that stands at once can take it into its own frame (`render`).
     pub(super) fn screen_card(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<FootCard> {
@@ -172,7 +225,7 @@ impl ChatView {
                 let agent = preview.recipient.agent.clone();
                 let cancel = Way::new("chat-screen-cancel", tr!("Cancel"), cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Cancel, window, cx)));
                 // The press that follows the picture is the yes to it, and says so: the first press only asked for the picture.
-                let go_words = if preview.picture.is_some() { tr!("Show this screen") } else { tr!("Start showing") };
+                let go_words = tr!("Share");
                 let session = self.share_generation(cx);
                 let recipient = agent.clone();
                 let go = Way::new("chat-screen-go", go_words, cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -184,16 +237,10 @@ impl ChatView {
                         this.press_share(share::Intent::Share, window, cx);
                     }
                 })).main();
-                let said = preview.notes.iter().map(|note| note_words(*note, &agent)).collect::<Vec<_>>().join(" ");
-                let warning = warns(&preview);
-                let sign = if warning { Sign::Warn } else { Sign::Info };
-                let mode = if preview.reach == share::Reach::Work { tr!("Control allowed") } else { tr!("View only") };
-                let mut card = FootCard::new(theme, "chat-screen-card", sign, question_words(&preview)).note(mode.to_string()).said(said).said_warns(warning).ways([cancel, go]);
-                if let share::Scope::Display { name, .. } = &preview.scope {
-                    if !name.trim().is_empty() {
-                        card = card.note(format!("{mode} · {}", target::label(name)));
-                    }
-                }
+                let sign = if warns(&preview) { Sign::Warn } else { Sign::Info };
+                let mut card = FootCard::new(theme, "chat-screen-card", sign, question_words(&preview))
+                    .note(if preview.scope.is_display() { note_words(share::Note::WholeDisplay, &agent) } else { tr!("Watch").to_string() })
+                    .ways([cancel, go]);
                 // The picture of the screen, once the station has made it for the person: the press that follows it is the yes to it.
                 if let Some(picture) = &preview.picture {
                     card = card.field(picture_view(picture, theme));
@@ -202,7 +249,7 @@ impl ChatView {
             }
             Shown::Starting(preview) => {
                 let cancel = Way::new("chat-screen-cancel", tr!("Cancel"), cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Stop, window, cx)));
-                let title = tr_f!("Starting to show {what} to {agent}", what = scope_words(&preview.scope), agent = preview.recipient.agent);
+                let title = tr_f!("Preparing {what} for {agent}", what = app_name(&preview.scope), agent = preview.recipient.agent);
                 FootCard::new(theme, "chat-screen-card", Sign::Working, title).ways([cancel])
             }
             Shown::Asking(ask, agent) => asking_card(theme, ask, &agent, cx),
@@ -238,5 +285,19 @@ impl ChatView {
             }
         };
         Some(card.width(self.foot_width()))
+    }
+}
+
+
+#[cfg(test)]
+mod access_tests {
+    use super::Access;
+
+    #[test]
+    fn switching_to_a_display_never_carries_window_authority() {
+        for level in [Access::Watch, Access::Point, Access::Act] {
+            assert_eq!(level.for_scope(true), Access::Watch);
+            assert_eq!(level.for_scope(false), level);
+        }
     }
 }

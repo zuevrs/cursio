@@ -161,7 +161,9 @@ impl OverlayPlan {
                 root = root.child(arrow.draw(ink));
             }
             let (x, y) = review.target;
+            let halo = placed(Rect::new(x - 11.0, y - 11.0, 22.0, 22.0)).rounded_full().border_1().border_color(theme.card);
             let ring = placed(Rect::new(x - 10.0, y - 10.0, 20.0, 20.0)).rounded_full().border_2().border_color(ink);
+            root = root.child(halo);
             root = root.child(named(ring, || "screen-mark-ring".to_owned()));
             // Leave the actual control visible through the centre of the sight.
             for offset in [-14.0, 6.0] {

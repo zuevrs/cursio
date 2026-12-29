@@ -1,10 +1,5 @@
-//! The screen button of the field's bar: it stands beside the microphone, and begins showing a window of this computer to this Thread's agent.
-//!
-//! Where a controller holds the lease on the desktop (`attended_ui::connect`) the button is in every Thread of this computer, at rest and while a share goes on, in the same box, so that
-//! nothing in the bar moves when a share begins or ends; where none does, it is not drawn and the bar is what it was. What it opens is the list of `screen_choose`.
-//!
-//! What a share is lives in `screen::attended_ui` as plain data. This file is the part of it that is the Thread's: which Thread holds the share (`share_owner`), what a press asks of it
-//! (`press_share`), and the button in its three states: free (the list of windows opens), the Thread's own (lit, and a press takes the share back) and another Thread's (a list that says so).
+//! The Thread's screen control and the single desktop share. Both the header
+//! and the composer use the same picker, owner checks and controller commands.
 
 pub(super) mod authority;
 
@@ -124,42 +119,50 @@ impl ChatView {
         }
     }
 
-    /// The control of the bar: a round button, a quiet one like the microphone beside it, whose press opens the list of what to show, and the rows that the overflow lists for it where it
-    /// did not fit. While this Thread holds a share the button is lit and a press takes the share back (asking is ended, a share is stopped); while another Thread holds one its list says so.
-    /// Its place is kept while the agent is on its way (`coming`), so that the words of the field are as wide when it is up as before. None where this Thread is not on this computer (it
-    /// cannot be shown this one) and where no controller is connected.
+    /// The composer still needs a slot and overflow rows. The header only needs
+    /// the element, anchored below its button.
     pub(super) fn screen_entry(&mut self, theme: Theme, ink: gpui_kit::Hsla, usable: bool, coming: bool, cx: &mut Context<Self>) -> Option<Entry> {
-        if !self.local || !share::connected() {
-            return None;
-        }
+        if !self.local || !share::connected() { return None }
         if !usable {
             return coming.then(|| Entry::new(Slot::Screen, div().flex_none().size(px(slots::HEIGHT)).into_any_element()));
         }
-        let agent = self.share_agent(cx)?;
+        let picker = self.screen_picker(self.share_agent(cx)?, cx);
         let owner = self.share_owner(cx);
-        let view = cx.entity().downgrade();
         let (stand, asking) = share::with(|ui| (stand(ui, &owner), matches!(ui.step(), share::Step::Preview(_))));
-        // Both forms of the picker belong to the call that offered them. Never adopt an earlier share.
-        let picker = self.screen_picker(agent.clone(), cx);
-        let rows = screen_choose::listed(view.clone(), picker.clone(), theme, stand, asking);
-        let name = || "chat-screen".to_string();
-        let button = if stand == Stand::Mine {
-            let words = if asking { tr!("Cancel").to_string() } else { tr!("Stop showing").to_string() };
-            let intent = if asking { share::Intent::Cancel } else { share::Intent::Stop };
-            let lit = round_button("chat-screen", assets::DESKTOP, Theme { text_dim: theme.text, ..theme }, slots::HEIGHT)
-                .stop("chat-screen")
-                .tooltip(move |window, cx| widgets::tip_of(words.clone(), None, theme)(window, cx))
+        let rows = screen_choose::listed(cx.weak_entity(), picker, theme, stand, asking);
+        let button = self.screen_button(theme, ink, Anchor::BottomRight, cx)?;
+        Some(Entry::new(Slot::Screen, button).listed(rows))
+    }
+
+    pub(crate) fn screen_header_entry(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.screen_button(self.theme, self.theme.text_dim, Anchor::TopRight, cx)
+    }
+
+    fn screen_button(&self, theme: Theme, ink: gpui_kit::Hsla, anchor: Anchor, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.local || !share::connected() { return None }
+        let owner = self.share_owner(cx);
+        let (stand, asking, scope) = share::with(|ui| {
+            (stand(ui, &owner), matches!(ui.step(), share::Step::Preview(_)), ui.live().filter(|_| ui.is_of(&owner)).map(|live| live.scope.clone()))
+        });
+        if stand == Stand::Mine && scope.is_none() {
+            let (words, intent) = if asking { (tr!("Cancel"), share::Intent::Cancel) } else { (tr!("Stop"), share::Intent::Stop) };
+            let button = round_button("chat-screen", assets::DESKTOP, Theme { text_dim: theme.text, ..theme }, 28.0)
+                .stop("chat-screen").tooltip(widgets::tip_of(words.to_string(), None, theme))
                 .bg(theme.pill_hover)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.press_share(intent, window, cx)));
-            named(lit, name).into_any_element()
-        } else {
-            let none = gpui_kit::transparent_black();
-            let look = ButtonCustomVariant::new(cx).color(none).foreground(ink).hover(design::hover(&theme, Tone::Raised)).active(design::pressed(&theme, Tone::Raised));
-            let tip = widgets::tip_of(tr_f!("Show a window to {agent}", agent = agent), None, theme);
-            let list = screen_choose::list(view, picker, theme, stand);
-            named(widgets::list_button("chat-screen-list", screen_base().custom(look), Anchor::BottomRight, list, tip), name).into_any_element()
-        };
-        Some(Entry::new(Slot::Screen, button).listed(rows))
+            return Some(named(button, || "chat-screen".into()).into_any_element());
+        }
+        if self.attended_agent(cx).is_none() && stand != Stand::Mine { return None }
+        let agent = self.share_agent(cx)?;
+        let picker = self.screen_picker(agent.clone(), cx);
+        let none = gpui_kit::transparent_black();
+        let look = ButtonCustomVariant::new(cx).color(if scope.is_some() { theme.pill_hover } else { none })
+            .foreground(ink).hover(design::hover(&theme, Tone::Raised)).active(design::pressed(&theme, Tone::Raised));
+        let words = if scope.is_some() { tr!("Change window or access").to_string() } else { tr_f!("Show a window to {agent}", agent = agent) };
+        let list = screen_choose::list(cx.weak_entity(), picker, theme, stand);
+        let button = screen_base(scope.as_ref()).custom(look);
+        let control = widgets::list_button("chat-screen-list", button, anchor, list, widgets::tip_of(words, None, theme));
+        Some(named(control, || "chat-screen".into()).into_any_element())
     }
 
     /// A press of the person on this Thread's controls of the share (`press`), and the screen follows how this Thread looks from now on.
@@ -228,7 +231,7 @@ impl ChatView {
             (authority::request(ui, &owner, eligible, needs), ui.shows_window(&owner))
         });
         if needs.authority && !asked && !shown {
-            self.terminal.update(cx, |terminal, cx| terminal.note_plainly(tr!("Show a window first, with the screen button beside the microphone: then it can work in it."), cx));
+            self.terminal.update(cx, |terminal, cx| terminal.note_plainly(tr!("Share a window first."), cx));
         }
         changed(cx);
         cx.notify();
@@ -287,10 +290,10 @@ impl ChatView {
         }
     }
 
-    /// The person chose what to show: the card that says who gets what comes next, and nothing is given until they say yes there. Where the share cannot begin the Thread says why in a line. A window
+    /// Share is the only consent in the picker. A window
     /// that is chosen is told to the controller as it is at that moment, with the program that the list showed behind it and when it began, as the list noted them when it was made (`listed`),
     /// so that the yes is to that window and to none that has come to have its number, or its pid, by then.
-    pub(super) fn pick_to_show(&mut self, scope: share::Scope, listed: Option<crate::screen::Program>, picker: screen_choose::Picker, cx: &mut Context<Self>) {
+    pub(super) fn pick_to_show(&mut self, scope: share::Scope, listed: Option<crate::screen::Program>, picker: screen_choose::Picker, access: super::screen_card::Access, window: &mut Window, cx: &mut Context<Self>) {
         let generation = share::with(|ui| ui.control_stamp().0);
         if self.attended_agent(cx).is_none() {
             self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&share::Cannot::NoAgent), cx));
@@ -304,12 +307,27 @@ impl ChatView {
         let owner = self.share_owner(cx);
         let call = share::with(|ui| if ui.is_of(&owner) && ui.live().is_some() { ui.call_of(&owner) } else { picker.call });
         let agent = picker.agent;
+        let display = scope.is_display();
         super::screen_strip::follow(self.theme, cx);
         // A share of this Thread that goes on is ended first and the card of the new choice takes its place (`Command::Select`): nothing of the old lease is lent to the new window.
-        if let Err(why) = share::command(&owner, share::Command::Select { agent, scope, listed, call }) {
+        if let Err(why) = share::command(&owner, share::Command::Select { agent: agent.clone(), scope: scope.clone(), listed, call }) {
             self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx));
         } else {
             super::screen_strip::selected(picker.session, cx);
+            // The first display grant requests a local picture. Only the later
+            // Share on that exact picture can authorize a display.
+            let request = share::with(|ui| {
+                if !ui.is_of(&owner) || ui.call_of(&owner) != call
+                    || !matches!(ui.step(), share::Step::Preview(preview) if preview.scope == scope
+                        && preview.recipient.agent == agent && preview.picture.is_none()) { return None }
+                let request = ui.intend(share::Intent::Share)?;
+                Some((request, ui.control_stamp().0))
+            });
+            if let Some((request, generation)) = request {
+                if !display { super::screen_strip::after_grant(generation, access, cx); }
+                share::send(request);
+                self.share_keyboard_back(window, cx);
+            }
         }
         changed(cx);
         cx.notify();
@@ -318,14 +336,18 @@ impl ChatView {
 
 /// The library's round button as the bar draws it, in the box of every control of the bar and with no fill of its own: what the list button of the screen is made of. It is a stop of the Tab
 /// key (Enter and Space press it), as the `+` is.
-fn screen_base() -> Button {
+fn screen_base(scope: Option<&share::Scope>) -> Button {
     Button::new("chat-screen-button")
         .icon(Icon::empty().path(assets::DESKTOP))
         // The library draws the picture at three quarters of the size it is given: this makes it one of the sizes of a picture, as `widgets::round_button` does.
-        .with_size(Size::Size(px(crate::controls::round_picture(slots::HEIGHT) * 4.0 / 3.0)))
+        .with_size(Size::Size(px(crate::controls::round_picture(28.0) * 4.0 / 3.0)))
         .shaped(Form::Round)
-        .size(px(slots::HEIGHT))
-        .p_0()
+        .h(px(28.0))
+        .when(scope.is_none(), |button| button.w(px(28.0)).p_0())
+        .when_some(scope, |button, scope| {
+            let name = super::screen_card::app_name(scope);
+            button.px(px(8.0)).label(crate::graphemes::middle(&name, 16))
+        })
         .cursor_pointer()
         .tab_stop(true)
         .key_context(crate::controls::stop_context("chat-screen"))

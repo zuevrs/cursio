@@ -1,193 +1,461 @@
-//! The list that the screen button opens: what to show to this Thread's agent.
-//!
-//! The first row is the window that lies behind Cursio (the one the person was last in), so that the usual case is one press; the other windows of the screen are behind `Choose another window`.
-//! The whole screen is under them and says so in its words and in its tip: it is not one window, and everything open on it is shown. A press on a row only chooses: the card that says who gets
-//! what comes next (`screen_card`), and nothing is given until the person says yes there. The windows are what `attach_window` lists for the `+`: an app's own window, big enough to be one, never
-//! Cursio's. Every row names the agent that would be shown it. Where macOS has not let Cursio record the screen, or the system gives no list of windows, the list says so in lines of its own
-//! over the rows (`screen_offer`) and still offers what it has: a choice only asks, and the share is refused where it begins if macOS still says no.
+//! A picker belongs to one menu and one recipient. Browsing never changes a
+//! lease. Share submits the selected scope and its original process identity.
 
 pub(super) mod target;
 
-use super::screen_offer::{self, Here, Line};
+use super::screen_card::{self, Access};
+use super::screen_offer::{self, Here, Line, Permit};
 use super::screen_share::Stand;
 use super::*;
-use crate::glimpse::Glimpse;
-use crate::screen::attended_ui as share;
-use crate::screen::{Program, Window as Seen};
+use crate::screen::{Program, attended_ui as share};
+use gpui_kit::{DismissEvent, Image, ObjectFit, StyledImage as _, img};
 pub(super) use target::Picker;
 
-/// How wide the list is at the least: its rows are short, and a list that is no wider than they are looks cut.
-const LIST_LEAST: f32 = 220.0;
-
-/// What the row of the window behind Cursio says: `Show Notes to Codex`.
-fn show_words(seen: &Seen, agent: &str) -> String {
-    let app = target::label(&Glimpse::new(&seen.app, &seen.title, None).label());
-    if app.is_empty() { tr_f!("Show a window to {agent}", agent = agent) } else { tr_f!("Show {app} to {agent}", app = app, agent = agent) }
+struct Tile {
+    scope: share::Scope,
+    program: Option<Program>,
+    name: String,
+    title: String,
+    icon: Option<Arc<Image>>,
+    preview: Option<Arc<Image>>,
 }
 
-/// What the row of a whole screen says: the screen is named when the system supplies a name.
-fn display_words(scope: &share::Scope, agent: &str) -> String {
-    match scope {
-        share::Scope::Display { name, .. } if !name.trim().is_empty() => tr_f!("Show the whole screen ({name}) to {agent}", name = target::label(name), agent = agent),
-        _ => tr_f!("Show the whole screen to {agent}", agent = agent),
+impl Tile {
+    fn icon(&self, size: f32, theme: Theme) -> AnyElement {
+        if let Some(icon) = &self.icon {
+            return img(crate::picture_cache::source_of_bytes(icon)).size(px(size)).object_fit(ObjectFit::Contain).into_any_element();
+        }
+        if self.scope.is_display() {
+            return glyph(assets::DESKTOP, size, theme.text_dim).into_any_element();
+        }
+        let app = screen_card::app_name(&self.scope);
+        div().size(px(size)).flex_none().flex().items_center().justify_center().shaped(Form::Chip)
+            .bg(theme.pill_hover).text_color(theme.text).text_size(px(size * 0.6)).font_weight(FontWeight::SEMIBOLD)
+            .child(crate::graphemes::head(&app, 1).to_owned()).into_any_element()
+    }
+
+    fn draw(&self, index: usize, selected: bool, width: f32, theme: Theme, cx: &Context<Sheet>) -> AnyElement {
+        let mut picture = div().relative().flex_none().w_full().aspect_ratio(16.0 / 10.0).overflow_hidden()
+            .flex().items_center().justify_center().shaped(Form::Control).tone(&theme, Tone::Well)
+            .border_2().border_color(if selected { theme.accent } else { design::edge_on(&theme, theme.card) });
+        picture = if let Some(preview) = &self.preview {
+            picture.child(img(crate::picture_cache::source_of_bytes(preview)).size_full().object_fit(ObjectFit::Contain))
+        } else {
+            picture.child(self.icon(32.0, theme))
+        };
+        if self.scope.is_display() {
+            picture = picture.child(div().absolute().bottom(px(4.0)).max_w(relative(1.0)).truncate()
+                .shaped(Form::Chip).px(px(6.0)).bg(theme.card).text_color(theme.warn)
+                .text_size(px(11.0)).child(tr!("Entire display")));
+        }
+        let caption = div().w_full().flex().items_center().gap(px(5.0)).child(self.icon(15.0, theme))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(self.title.clone()));
+        let tile = div().id(SharedString::from(self.name.clone())).w(px(width)).flex_none().flex().flex_col().gap(px(5.0))
+            .cursor_pointer().shaped(Form::Control).hover(move |el| el.bg(design::hover(&theme, Tone::Floating)))
+            .tooltip(widgets::tip_of(screen_card::scope_words(&self.scope), None, theme))
+            .on_click(cx.listener(move |sheet, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                if index != sheet.selected { sheet.access = Access::Watch; }
+                sheet.selected = index;
+                cx.notify();
+            }))
+            .child(picture).child(caption);
+        named(tile, || self.name.clone()).into_any_element()
     }
 }
 
-/// What the row of a window in the list of the others says: its app and its title, as the chip is called.
-fn choice_words(seen: &Seen) -> String {
-    let label = target::label(&Glimpse::new(&seen.app, &seen.title, None).label());
-    if label.is_empty() { tr!("A window").to_string() } else { label }
+struct Sheet {
+    view: WeakEntity<ChatView>,
+    menu: WeakEntity<PopupMenu>,
+    picker: Picker,
+    theme: Theme,
+    windows: Vec<Tile>,
+    displays: Vec<Tile>,
+    display: bool,
+    selected: usize,
+    access: Access,
+    unlisted: Option<String>,
+    live: bool,
+    scroll: gpui_kit::ScrollHandle,
+    _keys: Subscription,
 }
 
-/// The window as what a share is of.
-fn scope_of(seen: &Seen) -> share::Scope {
-    share::Scope::Window { id: seen.id, app: seen.app.clone(), title: seen.title.clone() }
-}
+impl Sheet {
+    fn tiles(&self) -> &[Tile] {
+        if self.display { &self.displays } else { &self.windows }
+    }
 
-/// One row of the list: the words, the name that a script presses it by, what it chooses (nothing for a row that is only there, dimmed; for a window, the program that the list showed behind it and
-/// when it began, as the list noted them when it was made, so that the choice is of that window and of none that has the number, or the same pid, by the time it is pressed) and what it says when
-/// it is pointed at.
-fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<(share::Scope, Option<Program>, Picker)>, tip: Option<(String, Theme)>) -> PopupMenuItem {
-    let pickable = pick.is_some();
-    let (shown, view) = (SharedString::from(words), view.clone());
-    crate::controls::menu_item(move |_, _| {
-        let name = name.clone();
-        let mut words = div().id(SharedString::from(name.clone())).w_full().text_size(px(MENU_WORDS)).child(shown.clone());
-        if pickable {
-            words = words.min_w_0().max_w(px(330.0)).truncate();
-        }
-        if let Some((tip, theme)) = tip.clone() {
-            words = words.tooltip(widgets::tip_of(tip, None, theme));
-        }
-        named(words, move || name)
-    })
-    .on_click(move |_, _, cx| {
-        if let Some((scope, listed, picker)) = pick.clone() {
-            view.update(cx, |this, cx| this.pick_to_show(scope, listed, picker, cx)).ok();
-        }
-    })
-}
+    fn close(&self, cx: &mut App) {
+        self.menu.update(cx, |_, cx| cx.emit(DismissEvent)).ok();
+    }
 
-/// The line of the list that says another Thread has the share, dimmed: there is one share at a time.
-fn taken_row(view: &WeakEntity<ChatView>, name: &str) -> PopupMenuItem {
-    row(view, tr!("Another Thread is showing its screen").to_string(), name.to_string(), None, None).disabled(true)
-}
+    fn submit(&self, window: &mut Window, cx: &mut App) {
+        let Some(tile) = self.tiles().get(self.selected) else { return };
+        let access = self.access.for_scope(self.display);
+        self.view.update(cx, |chat, cx| {
+            chat.pick_to_show(tile.scope.clone(), tile.program, self.picker.clone(), access, window, cx);
+        }).ok();
+        self.close(cx);
+    }
 
-/// One of the lines that come first where the list has less than it should (`screen_offer::lines`): a dimmed line with its tip, or the line that asks the window for the page of macOS
-/// permissions, where the copy that runs shows how it stands and the way to allow it.
-fn line_row(view: &WeakEntity<ChatView>, line: Line, theme: Theme) -> PopupMenuItem {
-    match line {
-        Line::Says { name, words, tip } => row(view, words, name.to_string(), None, tip.map(|tip| (tip, theme))).disabled(true),
-        Line::Permissions { name, words } => {
-            let door = view.clone();
-            row(view, words, name.to_string(), None, None).on_click(move |_, _, cx| {
-                door.update(cx, |_, cx| cx.emit(ChatEvent::OpenPermissions)).ok();
-            })
+    fn switch_tab(&mut self, display: bool, cx: &mut Context<Self>) {
+        if self.display == display { return }
+        self.display = display;
+        self.selected = 0;
+        self.access = Access::Watch;
+        self.scroll = gpui_kit::ScrollHandle::new();
+        cx.notify();
+    }
+
+    fn width(window: &Window) -> f32 {
+        (f32::from(crate::scale::viewport(window).width) - 72.0).clamp(210.0, 504.0)
+    }
+
+    fn columns(width: f32) -> usize {
+        if width < 330.0 { 2 } else { 3 }
+    }
+
+    fn keys(window: &Window, menu: WeakEntity<PopupMenu>, cx: &mut Context<Self>) -> Subscription {
+        use gpui_kit::Focusable as _;
+        let (mine, view) = (window.window_handle(), cx.weak_entity());
+        cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if window.window_handle() != mine || key.modifiers.modified()
+                || !matches!(key.key.as_str(), "left" | "right" | "up" | "down" | "enter" | "tab") { return }
+            let Ok(focus) = menu.read_with(cx, |menu, cx| menu.focus_handle(cx)) else { return };
+            if !focus.is_focused(window) { return }
+            cx.stop_propagation();
+            view.update(cx, |sheet, cx| {
+                let columns = Self::columns(Self::width(window));
+                match key.key.as_str() {
+                    "tab" => sheet.switch_tab(!sheet.display, cx),
+                    "enter" => {
+                        if !crate::key_repeat::repeats(window, key) { sheet.submit(window, cx); }
+                    }
+                    direction => {
+                        let last = sheet.tiles().len().saturating_sub(1);
+                        let step = if matches!(direction, "left" | "right") { 1 } else { columns };
+                        let before = sheet.selected;
+                        sheet.selected = if matches!(direction, "left" | "up") {
+                            sheet.selected.saturating_sub(step)
+                        } else { (sheet.selected + step).min(last) };
+                        if sheet.selected != before { sheet.access = Access::Watch; }
+                        sheet.scroll.scroll_to_item(sheet.selected / columns);
+                        cx.notify();
+                    }
+                }
+            }).ok();
+        })
+    }
+
+    fn tabs(&self, cx: &Context<Self>) -> Div {
+        let mut tabs = crate::controls::segmented(self.theme);
+        // The existing Windows translation is the operating system.
+        let windows = if crate::i18n::english() { tr!("Windows") } else { tr!("App windows") };
+        for (display, id, label) in [
+            (false, "chat-screen-windows", windows),
+            (true, "chat-screen-displays", tr!("Displays")),
+        ] {
+            let item = crate::controls::segment(id, label, self.display == display, self.theme)
+                .on_click(cx.listener(move |sheet, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    sheet.switch_tab(display, cx);
+                }));
+            tabs = tabs.child(named(item, move || id.to_string()));
         }
+        tabs
+    }
+
+    fn grid(&self, width: f32, height: f32, cx: &Context<Self>) -> AnyElement {
+        let tiles = self.tiles();
+        if tiles.is_empty() {
+            let missing = !self.display && self.unlisted.is_some();
+            let words = if missing { tr!("The windows could not be listed") } else if self.display { tr!("No displays available") } else { tr!("No window to show") };
+            let empty = div().id("screen-empty").w_full().py(px(20.0)).flex().justify_center().text_color(self.theme.text_dim).child(words)
+                .when_some(self.unlisted.clone().filter(|_| missing), |el, reason| el.tooltip(widgets::tip_of(reason, None, self.theme)));
+            return named(empty, || if missing { "chat-screen-unlisted" } else { "chat-screen-none" }.to_owned()).into_any_element();
+        }
+        let columns = Self::columns(width);
+        let gap = 10.0;
+        let tile_width = (width - gap * (columns - 1) as f32) / columns as f32;
+        let mut grid = div().id(if self.display { "screen-display-grid" } else { "screen-window-grid" })
+            .w_full().max_h(px(height)).overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().gap(px(gap));
+        for (row, group) in tiles.chunks(columns).enumerate() {
+            let mut line = div().w_full().flex_none().flex().gap(px(gap));
+            for (col, tile) in group.iter().enumerate() {
+                let index = row * columns + col;
+                line = line.child(tile.draw(index, self.selected == index, tile_width, self.theme, cx));
+            }
+            grid = grid.child(line);
+        }
+        grid.into_any_element()
     }
 }
 
-/// The rows of the list: the lines that say where there is less than there should be (macOS has said no, or the system gave no list of windows) and the way to the page where that is mended,
-/// then the window behind Cursio, `Choose another window` where there is another, and the whole screens under them. The windows and the screens are offered where macOS has said no as well: a
-/// choice only asks, and the share is refused where it begins if macOS still says no. Where there is nothing at all to show a dimmed line says so, unless a line above has said why.
-///
-/// The list is made at once, from what the window's thread can read without waiting. Where macOS said no and what stands behind it is not known yet, the first line says that it is checking, and a
-/// program that is started for the purpose tells it off the window's thread (`refreshed`): the list is made again in the place where it stands when it has, with the same windows.
+impl Render for Sheet {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let viewport = crate::scale::viewport(window);
+        let width = Self::width(window);
+        let height = (f32::from(viewport.height) - 220.0).clamp(76.0, 340.0);
+        let mut head = div().w_full().flex().items_center().justify_between().gap(px(8.0)).child(self.tabs(cx));
+        if self.live {
+            let stop = widgets::button("screen-picker-stop", tr!("Stop"), widgets::Kind::Quiet, theme)
+                .on_click(cx.listener(|sheet, _: &ClickEvent, window, cx| {
+                    sheet.view.update(cx, |chat, cx| {
+                        if share::with(|ui| ui.control_stamp().0 == sheet.picker.generation) {
+                            chat.press_share(share::Intent::Stop, window, cx);
+                        }
+                    }).ok();
+                    sheet.close(cx);
+                }));
+            head = head.child(named(stop, || "chat-screen-picker-stop".into()));
+        }
+        let recipient = div().w_full().truncate().text_size(px(12.0)).text_color(theme.text_dim)
+            .child(screen_card::note_words(share::Note::PicturesLeave, &self.picker.agent));
+        let mut sheet = div().id("screen-picker").w(px(width)).flex().flex_col().gap(px(12.0)).py(px(8.0))
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(head).child(self.grid(width, height, cx));
+        if !self.tiles().is_empty() {
+            let weak = cx.weak_entity();
+            let access = if self.display {
+                div().text_color(theme.text_dim).text_size(px(12.0)).child(tr!("View only"))
+            } else {
+                screen_card::access_control(self.access, &self.picker.agent, theme, move |access, cx| {
+                    weak.update(cx, |sheet, cx| { sheet.access = access; cx.notify(); }).ok();
+                })
+            };
+            let cancel = widgets::button("chat-screen-cancel", tr!("Cancel"), widgets::Kind::Quiet, theme)
+                .on_click(cx.listener(|sheet, _: &ClickEvent, _, cx| sheet.close(cx)));
+            let go = widgets::button("chat-screen-go", tr!("Share"), widgets::Kind::Primary, theme)
+                .on_click(cx.listener(|sheet, _: &ClickEvent, window, cx| sheet.submit(window, cx)));
+            let ways = div().flex().items_center().gap(px(4.0))
+                .child(named(cancel, || "chat-screen-cancel".into())).child(named(go, || "chat-screen-go".into()));
+            let foot = div().w_full().flex().flex_wrap().justify_between().items_center().gap(px(8.0)).child(access).child(ways);
+            sheet = sheet.child(named(recipient, || "chat-screen-card-title".into())).child(foot);
+        }
+        named(sheet, || "chat-screen-card-strip".into())
+    }
+}
+
+/// Keep the specific restart, trial and unchecked guidance from the permission
+/// probe. A denied picker never enumerates displays or starts capturing.
+fn permission(menu: PopupMenu, view: WeakEntity<ChatView>, theme: Theme, here: Here) -> PopupMenu {
+    let restart = here.why == Some(screen_offer::Why::Restart);
+    menu.item(crate::controls::menu_item(move |_, _| {
+        let mut card = div().flex().flex_col().items_center().gap(px(8.0)).py(px(14.0)).px(px(8.0))
+            .text_size(px(12.0)).text_color(theme.text_dim).child(glyph(assets::DESKTOP, 24.0, theme.text));
+        for line in screen_offer::lines(&here) {
+            match line {
+                Line::Says { name: "chat-screen-unlisted", .. } => {}
+                Line::Says { name, words, tip } => {
+                    let title = name == "chat-screen-blind";
+                    let words = if title { tr!("Allow Screen Recording").to_string() } else { words };
+                    let label = div().id(name).when(title, |el| el.font_weight(FontWeight::SEMIBOLD).text_color(theme.text))
+                        .when_some(tip.filter(|_| name == "chat-screen-copy"), |el, tip| el.tooltip(widgets::tip_of(tip, None, theme)))
+                        .child(words);
+                    card = card.child(named(label, || name.to_string()));
+                }
+                Line::Permissions { name, words } => {
+                    let button = widgets::button(name, words, widgets::Kind::Primary, theme);
+                    card = card.child(named(button, || name.to_string()));
+                }
+            }
+        }
+        card
+    }).disabled(restart).on_click(move |_, _, cx| {
+        view.update(cx, |_, cx| cx.emit(ChatEvent::OpenPermissions)).ok();
+    }))
+}
+
 pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker, theme: Theme, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let here = screen_offer::here();
-    if here.why == Some(screen_offer::Why::Looking) {
-        refreshed(view, picker.clone(), theme, here.clone(), window, cx);
-    }
-    filled(menu, view, picker, theme, here, window, cx)
-}
-
-/// What the list is made again with when the program that tells what stands behind the no of macOS has told it: the list is rebuilt in the place where it stands (`PopupMenu::rebuild`), from the
-/// windows that were listed when it opened, with the lines that the answer gives. A list that was shut by then is not there to be made again, and the answer is let go.
-fn refreshed(view: &WeakEntity<ChatView>, picker: Picker, theme: Theme, here: Here, window: &mut Window, cx: &mut Context<PopupMenu>) {
-    let view = view.clone();
-    cx.spawn_in(window, async move |menu, cx| {
-        let why = cx.background_executor().spawn(async { screen_offer::told() }).await;
-        menu.update_in(cx, move |menu, window, cx| {
-            let here = Here { why: Some(why), ..here };
-            menu.rebuild(window, cx, move |menu, window, cx| filled(menu, &view, picker, theme, here, window, cx));
-        })
-        .ok();
-    })
-    .detach();
-}
-
-/// The rows of the list for what the system said (`rows` says it, `refreshed` says it again).
-fn filled(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker, theme: Theme, here: Here, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
-    let agent = picker.agent.as_str();
-    let lines = screen_offer::lines(&here);
-    let (said, unlisted, windows) = (!lines.is_empty(), here.unlisted.is_some(), here.windows);
-    let displays = share::displays();
-    let mut menu = menu;
-    for line in lines {
-        menu = menu.item(line_row(view, line, theme));
-    }
-    let nothing = windows.is_empty() && displays.is_empty();
-    if said && !(nothing && unlisted) {
-        menu = menu.separator();
-    }
-    if nothing {
-        return if unlisted { menu } else { menu.item(row(view, tr!("No window to show").to_string(), "chat-screen-none".to_string(), None, None).disabled(true)) };
-    }
-    if let Some((first, rest)) = windows.split_first() {
-        let words = show_words(&first.window, agent);
-        menu = menu.item(row(view, words, "chat-screen-window".to_string(), Some((scope_of(&first.window), Some(first.program), picker.clone())), Some((choice_words(&first.window), theme))));
-        if !rest.is_empty() {
-            let (rest, view, picker) = (rest.to_vec(), view.clone(), picker.clone());
-            menu = menu.submenu(tr!("Choose another window"), window, cx, move |sub, _, _| {
-                rest.iter().fold(sub, |sub, offered| {
-                    let (seen, name) = (&offered.window, format!("chat-screen-window-{}", offered.window.id));
-                    sub.item(row(&view, choice_words(seen), name, Some((scope_of(seen), Some(offered.program), picker.clone())), Some((choice_words(seen), theme))))
-                })
-            });
-        }
-    }
-    if !windows.is_empty() && !displays.is_empty() {
-        menu = menu.separator();
-    }
-
-    for display in displays {
-        let name = match &display {
-            share::Scope::Display { id, .. } => format!("chat-screen-display-{id}"),
-            share::Scope::Window { .. } => continue,
-        };
-        let warning = (tr!("Shows everything on that screen, not one window").to_string(), theme);
-        menu = menu.item(row(view, display_words(&display, agent), name, Some((display, None, picker.clone())), Some(warning)));
-    }
-    menu
-}
-
-/// What the button opens, as the list of its own state: the choice of what to show where nothing is shared, and the line that says so where another Thread holds the share. (A Thread that
-/// holds the share has no list: its button takes the share back.)
-pub(super) fn list(view: WeakEntity<ChatView>, picker: Picker, theme: Theme, stand: Stand) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |menu, window, cx| {
-        let menu = match stand {
-            Stand::Free => rows(menu, &view, picker.clone(), theme, window, cx),
-            Stand::Taken => menu.item(taken_row(&view, "chat-screen-taken")),
-            Stand::Mine => menu,
-        };
-        menu.min_w(px(LIST_LEAST))
-    }
-}
-
-/// The button as rows of the overflow's list, for a bar that has no room for it: the same rows, or the one thing to do where this Thread holds the share.
-pub(super) fn listed(view: WeakEntity<ChatView>, picker: Picker, theme: Theme, stand: Stand, asking: bool) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |menu, window, cx| match stand {
-        Stand::Free => rows(menu, &view, picker.clone(), theme, window, cx),
-        Stand::Taken => menu.item(taken_row(&view, "chat-more-screen")),
-        Stand::Mine => {
-            let (words, intent) = if asking { (tr!("Cancel").to_string(), share::Intent::Cancel) } else { (tr!("Stop showing").to_string(), share::Intent::Stop) };
+    if here.permit == Permit::Denied {
+        if here.why == Some(screen_offer::Why::Looking) {
             let view = view.clone();
-            let shown = SharedString::from(words);
-            let item = crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(shown.clone()), || "chat-more-screen".to_string()))
+            let mut checked = here.clone();
+            cx.spawn_in(window, async move |menu, cx| {
+                checked.why = Some(cx.background_executor().spawn(async { screen_offer::told() }).await);
+                menu.update_in(cx, move |menu, window, cx| {
+                    menu.rebuild(window, cx, move |menu, _, _| permission(menu, view, theme, checked));
+                }).ok();
+            }).detach();
+        }
+        return permission(menu, view.clone(), theme, here);
+    }
+    let windows = here.windows.into_iter().enumerate().map(|(index, offered)| {
+        let seen = offered.window;
+        let scope = share::Scope::Window { id: seen.id, app: seen.app, title: seen.title.clone() };
+        let title = target::label(&seen.title);
+        let name = if index == 0 { "chat-screen-window".to_owned() } else { format!("chat-screen-window-{}", seen.id) };
+        let title = if title.is_empty() { screen_card::app_name(&scope) } else { title };
+        Tile { scope, program: Some(offered.program), name, title, icon: None, preview: None }
+    }).collect::<Vec<_>>();
+    let displays = share::displays().into_iter().filter_map(|scope| {
+        let share::Scope::Display { id, name } = &scope else { return None };
+        let title = if name.trim().is_empty() { tr_f!("Display {id}", id = id) } else { target::label(name) };
+        Some(Tile { title, name: format!("chat-screen-display-{id}"), scope, program: None, icon: None, preview: None })
+    }).collect::<Vec<_>>();
+    let (current, access) = share::with(|ui| {
+        let Some(live) = ui.live() else { return (None, Access::Watch) };
+        let access = if live.reach == share::Reach::Work { Access::Act }
+            else if ui.owner().and_then(|owner| crate::screen::attended_host::station::the_app()?.session_options(owner))
+                .is_some_and(|(_, marks, _)| marks) { Access::Point }
+            else { Access::Watch };
+        (Some(live.scope.clone()), access)
+    });
+    let display = current.as_ref().is_some_and(share::Scope::is_display) || windows.is_empty() && !displays.is_empty();
+    let matched = if display { &displays } else { &windows }.iter().position(|tile| Some(&tile.scope) == current.as_ref());
+    let selected = matched.unwrap_or(0);
+    let access = if matched.is_some() { access.for_scope(display) } else { Access::Watch };
+    let popup = cx.weak_entity();
+    let sheet = cx.new(|cx: &mut Context<Sheet>| {
+        let keys = Sheet::keys(window, popup.clone(), cx);
+        let sheet = Sheet {
+            view: view.clone(), menu: popup, picker, theme, windows, displays, display, selected, access,
+            scroll: gpui_kit::ScrollHandle::new(), _keys: keys,
+            unlisted: here.unlisted, live: current.is_some(),
+        };
+        sheet.scroll.scroll_to_item(selected / Sheet::columns(Sheet::width(window)));
+        #[cfg(all(target_os = "macos", not(test)))]
+        if here.permit == Permit::Given && !sheet.windows.is_empty() {
+            previews::start(window, cx);
+        }
+        sheet
+    });
+    // The children own activation. Do not light the entire sheet as one menu row.
+    let row = crate::controls::menu_item(move |_, _| sheet.clone()).disabled(true);
+    menu.max_w(px(548.0)).item(row)
+}
+
+fn taken(name: &'static str) -> PopupMenuItem {
+    crate::controls::menu_item(move |_, _| {
+        named(div().text_size(px(MENU_WORDS)).child(tr!("Another Thread is showing its screen")), || name.into())
+    }).disabled(true)
+}
+
+pub(super) fn list(view: WeakEntity<ChatView>, picker: Picker, theme: Theme, stand: Stand) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, window, cx| match stand {
+        Stand::Free | Stand::Mine => rows(menu, &view, picker.clone(), theme, window, cx),
+        Stand::Taken => menu.item(taken("chat-screen-taken")),
+    }
+}
+
+pub(super) fn listed(view: WeakEntity<ChatView>, picker: Picker, theme: Theme, stand: Stand, asking: bool) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _, _| match stand {
+        Stand::Free => {
+            // Opening an unrelated overflow menu must never start capture.
+            let (view, picker) = (view.clone(), picker.clone());
+            let words = tr_f!("Show a window to {agent}", agent = picker.agent);
+            menu.item(crate::controls::menu_item(move |_, _| named(div().text_size(px(MENU_WORDS)).child(words.clone()), || "chat-more-screen".into()))
+                .on_click(move |event, window, cx| {
+                    let (view, picker, at) = (view.clone(), picker.clone(), event.position());
+                    window.defer(cx, move |window, cx| {
+                        view.update(cx, |chat, cx| {
+                            let generation = share::with(|ui| ui.control_stamp().0);
+                            if picker.current(chat.share_agent(cx).as_deref(), chat.share_generation(cx), chat.screen_call(), generation) {
+                                chat.open_popup_with("chat-screen-list", at, Anchor::BottomRight,
+                                    move |menu, view, _, window, cx| rows(menu, &view, picker, theme, window, cx), window, cx);
+                            }
+                        }).ok();
+                    });
+                }))
+        }
+        Stand::Taken => menu.item(taken("chat-more-screen")),
+        Stand::Mine => {
+            let (words, intent) = if asking { (tr!("Cancel"), share::Intent::Cancel) } else { (tr!("Stop"), share::Intent::Stop) };
+            let view = view.clone();
+            menu.item(crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words), || "chat-more-screen".into()))
                 .on_click(move |_, window, cx| {
                     view.update(cx, |this, cx| this.press_share(intent, window, cx)).ok();
-                });
-            menu.item(item)
+                }))
         }
+    }
+}
+
+/// Single-window Quartz snapshots stay in memory and never enter the Thread's
+/// attachments. Only an open sheet that passed the recording check requests any.
+#[cfg(all(target_os = "macos", not(test)))]
+mod previews {
+    use super::*;
+    use core_graphics::{base::kCGImageAlphaPremultipliedLast, color_space::CGColorSpace, context::CGContext,
+        geometry::{CGPoint, CGRect, CGSize}, window};
+    use gpui_kit::ImageFormat;
+
+    fn png(pixels: image::DynamicImage) -> Option<Arc<Image>> {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        pixels.write_to(&mut bytes, image::ImageFormat::Png).ok()?;
+        Some(Arc::new(Image::from_bytes(ImageFormat::Png, bytes.into_inner())))
+    }
+
+    fn icon(pid: i32) -> Option<Vec<u8>> {
+        use objc2::{ClassType, msg_send, rc::Retained};
+        use objc2_app_kit::NSRunningApplication;
+        // SAFETY: AppKit's class method accepts pid_t and returns a nullable
+        // NSRunningApplication. Read its icon on the window thread only.
+        let running: Option<Retained<NSRunningApplication>> = unsafe {
+            msg_send![NSRunningApplication::class(), runningApplicationWithProcessIdentifier: pid]
+        };
+        Some(running?.icon()?.TIFFRepresentation()?.to_vec())
+    }
+
+    fn snapshot(id: u32, program: Program) -> Option<Arc<Image>> {
+        use crate::screen::{attended_mac::process_started, recording, windows_on_screen};
+        unsafe extern "C" { static CGRectNull: CGRect; }
+        let current = || recording() && program.started.is_some() && process_started(program.pid) == program.started
+            && windows_on_screen().is_ok_and(|all| all.iter().any(|w| w.id == id && w.pid == program.pid));
+        if id == 0 || program.pid == std::process::id() as i32 || !current() { return None }
+        // SAFETY: Quartz defines this immutable constant for the window's own bounds.
+        let frame = window::create_image(unsafe { CGRectNull }, window::kCGWindowListOptionIncludingWindow,
+            id, window::kCGWindowImageBoundsIgnoreFraming)?;
+        let (w, h) = (frame.width(), frame.height());
+        if w == 0 || h == 0 || !current() { return None }
+        let scale = (336.0 / w as f64).min(210.0 / h as f64).min(1.0);
+        let (w, h) = ((w as f64 * scale).round().max(1.0) as usize, (h as f64 * scale).round().max(1.0) as usize);
+        let mut bitmap = CGContext::create_bitmap_context(None, w, h, 8, w * 4, &CGColorSpace::create_device_rgb(), kCGImageAlphaPremultipliedLast);
+        bitmap.draw_image(CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(w as f64, h as f64)), &frame);
+        png(image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w as u32, h as u32, bitmap.data().to_vec())?))
+    }
+
+    pub(super) fn start(window: &Window, cx: &mut Context<Sheet>) {
+        cx.on_release_in(window, |sheet, window, cx| {
+            for tile in &sheet.windows {
+                for image in tile.preview.iter().chain(&tile.icon) {
+                    crate::picture_cache::let_go_of_this(image, window, cx);
+                }
+            }
+        }).detach();
+        cx.spawn_in(window, async move |sheet, cx| {
+            let mut icons = HashMap::new();
+            loop {
+                let started = Instant::now();
+                let Ok(count) = sheet.read_with(cx, |sheet, _| if sheet.display { 0 } else { sheet.windows.len() }) else { break };
+                for index in 0..count {
+                    let Ok(Some((id, program, app))) = sheet.read_with(cx, |sheet, _| {
+                        if sheet.display { return None }
+                        let tile = sheet.windows.get(index)?;
+                        let share::Scope::Window { id, .. } = &tile.scope else { return None };
+                        let program = tile.program?;
+                        Some((*id, program, if icons.contains_key(&program.pid) { None } else { icon(program.pid) }))
+                    }) else { break };
+                    let (preview, icon) = cx.background_executor().spawn(async move {
+                        let icon = app.and_then(|data| image::load_from_memory(&data).ok()).and_then(|image| png(image.thumbnail(64, 64)));
+                        (snapshot(id, program), icon)
+                    }).await;
+                    let icon = icons.entry(program.pid).or_insert(icon).clone();
+                    if sheet.update_in(cx, |sheet, window, cx| {
+                        let tile = &mut sheet.windows[index];
+                        tile.icon = icon;
+                        if let Some(old) = std::mem::replace(&mut tile.preview, preview)
+                            && tile.preview.as_ref().is_none_or(|new| old.id != new.id)
+                        {
+                            window.defer(cx, move |window, cx| crate::picture_cache::let_go_of_this(&old, window, cx));
+                        }
+                        cx.notify();
+                    }).is_err() { return }
+                }
+                cx.background_executor().timer(Duration::from_secs(2).saturating_sub(started.elapsed()).max(Duration::from_millis(100))).await;
+            }
+        }).detach();
     }
 }
