@@ -47,13 +47,15 @@ fn the_button_and_a_voice_at_the_same_moment_cut_the_voice_once_and_the_late_one
     let (voice, fx) = speaking(&mut b, on(Route::Headset));
     let watch = watch_in(&fx).expect("a watch");
     let (_, at) = feed(&mut b, watch, 5000, &quiet(1000));
-    let (_, at) = feed(&mut b, watch, at, &SPEECH[..3]);
+    // A rising third frame can confirm speech, so press just before it arrives.
+    let (start, late) = SPEECH.split_at(2);
+    let (_, at) = feed(&mut b, watch, at, start);
     let fx = b.at(at + 10, Input::Interrupt);
     assert_eq!(fx, vec![Effect::Silence(voice), Effect::Unwatch(watch)]);
     let before = b.m.ignored();
-    let (fx, _) = feed(&mut b, watch, at + 10, &SPEECH[3..]);
+    let (fx, _) = feed(&mut b, watch, at + 10, late);
     assert!(fx.is_empty(), "{fx:?}");
-    assert_eq!(b.m.ignored(), before + 9);
+    assert_eq!(b.m.ignored(), before + late.len() as u32);
     assert_eq!((b.m.onsets(), b.phase()), (0, Phase::Idle));
 
     // The voice first: the button that comes after finds a talk and no voice, and touches nothing.
@@ -131,14 +133,17 @@ fn while_the_agent_asks_for_approval_no_voice_cuts_in_and_the_button_stops_the_v
 }
 
 #[test]
-fn while_the_agent_is_at_work_the_microphone_is_shut_because_words_could_not_be_sent_anyway() {
+fn a_working_agent_keeps_the_watch_until_the_person_stops_playback() {
     let mut b = Bench::new(asked());
     let (voice, fx) = speaking(&mut b, on(Route::Headset));
     let watch = watch_in(&fx).expect("a watch");
     let working = look_with(Agent::Claude, Facts { working: true, ..Facts::open() });
-    assert_eq!(b.at(5100, Input::Look(working)), vec![Effect::Unwatch(watch)]);
+    // An active turn can now be steered. An approval still blocks listening.
+    assert!(b.at(5100, Input::Look(working)).is_empty());
+    assert_eq!(b.m.watching(), Some(watch));
     assert_eq!(b.phase(), Phase::Speaking, "the voice goes on");
-    assert_eq!(b.at(5200, Input::Interrupt), vec![Effect::Silence(voice)]);
+    assert_eq!(b.at(5200, Input::Interrupt), vec![Effect::Silence(voice), Effect::Unwatch(watch)]);
+    assert_eq!(b.m.watching(), None);
 }
 
 #[test]

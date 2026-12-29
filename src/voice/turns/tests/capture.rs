@@ -278,6 +278,31 @@ impl Stage {
         stage
     }
 
+    /// Long gaps between phrases need a longer grace than the live endpoint.
+    fn long_pause(ears: Ears) -> Stage {
+        let mut stage = Stage::new(Config { language: "ru-RU".into(), ..long_grace_config() }, ears);
+        stage.start_listening(0);
+        stage
+    }
+
+    /// The shell enables conversation handling before it starts a hands-free call.
+    fn live(ears: Ears) -> Stage {
+        let config = Config { language: "ru-RU".into(), ..hands_free_config() }.for_system_call();
+        let mut stage = Stage::new(config, ears);
+        stage.turns.conversation(0, "");
+        stage.start_listening(0);
+        stage
+    }
+
+    /// Words arrive at 1400 ms and the natural final at 1500 ms leaves a
+    /// continuation window until at least 1750 ms on a live call.
+    fn early_final() -> Stage {
+        let mut stage = Stage::live(Ears { ends_by_itself: Some(400), ..Ears::default() });
+        stage.says(&[(PRIVET, 500, 1100)]);
+        stage.run_to(1400);
+        stage
+    }
+
     fn at(&self, ms: u64) -> Instant {
         self.clock.at(ms)
     }
@@ -735,10 +760,25 @@ fn a_hands_free_call_whose_recognizer_failed_says_so_and_listens_again_when_it_i
 // ---- a phrase that waits to go, and a person who goes on speaking --------------------------------------------------------------------------------
 
 #[test]
+fn live_speech_resuming_before_the_deadline_keeps_both_parts_of_the_phrase() {
+    let mut stage = Stage::early_final();
+    stage.run_to(1500);
+    assert_eq!(stage.snapshot().phase, Phase::Pending);
+    // The second recognizer hears speech before the deadline but returns words after it.
+    stage.says(&[(KAK, 1620, 2050), (DELA, 2100, 2500)]);
+    stage.run_to(1900);
+    assert!(stage.texts().is_empty());
+    assert_eq!(stage.snapshot().phase, Phase::Pending);
+    stage.run_to(5000);
+    assert_eq!(stage.texts(), vec![format!("{PRIVET} {KAK} {DELA}")]);
+    assert!(stage.all_shut());
+}
+
+#[test]
 fn what_is_said_while_a_phrase_that_the_recognizer_ended_by_itself_waits_to_go_is_heard_and_goes_with_it_once() {
     // The recognizer says its last words by itself a little after the word, and the microphone that it had is shut with them: what the person says next, in the time that the phrase waits to go,
     // has to be heard by another, and the whole is one message.
-    let mut stage = Stage::hands_free(Ears { ends_by_itself: Some(700), ..Ears::default() });
+    let mut stage = Stage::long_pause(Ears { ends_by_itself: Some(700), ..Ears::default() });
     stage.says(&[(PRIVET, 500, 1100), (KAK, 3000, 3300), (DELA, 3400, 3800)]);
     stage.run_to(10_000);
     assert_eq!(stage.texts(), vec![format!("{PRIVET} {KAK} {DELA}")], "one message, once, with every word of it");
@@ -758,7 +798,7 @@ fn a_phrase_that_the_recognizer_ended_by_itself_goes_once_and_leaves_no_micropho
 fn a_person_who_goes_on_speaking_past_the_end_of_the_grace_period_is_heard_to_the_end() {
     // The person begins the next word as the grace period of the first is out, the recognizer has no word of it yet, and they go on for a second after the microphone would have been shut on them.
     // MENDED TO THE NEW FACT: the grace period is counted from the last words (shown at 1400 ms), so it is out at 3400 ms and not at 4600 ms, and the next word begins 200 ms before that, as it did.
-    let mut stage = Stage::hands_free(Ears::default());
+    let mut stage = Stage::long_pause(Ears::default());
     stage.says(&[(PRIVET, 500, 1100), (KAK, 3200, 3800), (DELA, 3900, 4800)]);
     stage.run_to(14_000);
     assert_eq!(stage.texts(), vec![format!("{PRIVET} {KAK} {DELA}")], "the long answer is not clipped");
@@ -766,7 +806,7 @@ fn a_person_who_goes_on_speaking_past_the_end_of_the_grace_period_is_heard_to_th
 
 #[test]
 fn a_sound_that_looks_like_speech_and_makes_no_words_holds_the_phrase_for_a_while_and_no_longer() {
-    let mut stage = Stage::hands_free(Ears::default());
+    let mut stage = Stage::long_pause(Ears::default());
     stage.says(&[(PRIVET, 500, 1100)]);
     // Bursts of a syllable's length for a minute, as a person who goes on and on in the next room makes them.
     stage.room.borrow_mut().noise = (3000..60_000).step_by(450).map(|from| (from, from + 300, 0.4)).collect();
@@ -806,11 +846,11 @@ fn a_microphone_that_went_and_said_so_as_a_failure_is_told_and_not_begun_again_a
 
 #[test]
 fn a_microphone_that_goes_while_a_finished_phrase_waits_to_go_keeps_the_phrase_and_the_call_stands_still() {
-    let mut stage = Stage::hands_free(Ears { ends_by_itself: Some(700), ..Ears::default() });
-    stage.says(&[(PRIVET, 500, 1100)]);
-    stage.run_to(2200);
+    let mut stage = Stage::early_final();
+    stage.run_to(1500);
+    assert_eq!(stage.snapshot().phase, Phase::Pending);
     assert_eq!(stage.opened(), 2, "the phrase waits to go, with a microphone open behind it");
-    stage.unplug(2400, 1);
+    stage.unplug(1600, 1);
     stage.run_to(2800);
     // MENDED TO THE NEW FACT: what was said in full is kept for the person and no longer goes over a microphone that went (`keep_what_was_said_in_full`).
     assert!(stage.texts().is_empty(), "what was said in full is not sent over a microphone that went");
@@ -824,9 +864,7 @@ fn a_microphone_that_goes_while_a_finished_phrase_waits_to_go_keeps_the_phrase_a
 
 #[test]
 fn a_leave_that_is_taken_back_while_a_finished_phrase_waits_to_go_keeps_the_phrase_and_nothing_listens_until_the_person_says_so() {
-    let mut stage = Stage::hands_free(Ears { ends_by_itself: Some(700), ..Ears::default() });
-    stage.says(&[(PRIVET, 500, 1100)]);
-    stage.run_to(1500);
+    let mut stage = Stage::early_final();
     assert_eq!(stage.opened(), 1);
     // The leave is taken back in System Settings while the recognizer waits for the end of the phrase: the microphone that the call asks for next is refused.
     let why = "Microphone access is off in System Settings".to_string();
@@ -856,12 +894,12 @@ fn a_leave_that_is_taken_back_while_a_finished_phrase_waits_to_go_keeps_the_phra
 
 #[test]
 fn a_microphone_that_dictation_takes_while_a_finished_phrase_waits_to_go_keeps_the_phrase_until_the_person_sends_it() {
-    let mut stage = Stage::hands_free(Ears { ends_by_itself: Some(700), ..Ears::default() });
-    stage.says(&[(PRIVET, 500, 1100)]);
-    stage.run_to(2200);
+    let mut stage = Stage::early_final();
+    stage.run_to(1500);
+    assert_eq!(stage.snapshot().phase, Phase::Pending);
     assert_eq!(stage.opened(), 2, "the phrase waits to go, with a microphone open behind it");
-    stage.run_to(2400);
-    let at = stage.at(2400);
+    stage.run_to(1600);
+    let at = stage.at(1600);
     assert!(stage.turns.mic_taken(true, at).is_none(), "nothing is sent by it");
     stage.run_to(2600);
     assert!(stage.all_shut(), "the microphone is let go of for the dictation");
@@ -1090,7 +1128,7 @@ fn a_short_first_phrase_and_a_second_after_a_natural_pause_go_as_one_message() {
 
 #[test]
 fn a_second_phrase_that_begins_as_the_pause_after_the_first_comes_to_its_end_is_not_cut_off() {
-    let mut stage = Stage::hands_free(Ears::default());
+    let mut stage = Stage::long_pause(Ears::default());
     // The first phrase is sent in the end when nothing follows its last words for two seconds and more; the second begins just before that, and is said into the microphone as it is let go of.
     // MENDED TO THE NEW FACT: the two seconds are counted from the last words (shown at 1500 ms), so the first phrase is out at 3500 ms and not at 4700 ms, and the second begins 200 ms before that, as it did.
     stage.says(&[(PRIVET, 700, 1200), (KAK, 3300, 3600), (DELA, 3650, 4100)]);
@@ -1122,7 +1160,8 @@ fn a_door_that_slams_just_after_a_phrase_that_stood_still_was_ended_is_no_word_a
 
 #[test]
 fn a_hands_free_phrase_is_asked_for_its_last_words_the_moment_the_call_ends_it_and_goes_as_soon_as_they_are_said() {
-    let mut stage = Stage::hands_free(Ears::default());
+    // Only the live call shares its quiet deadline with the recognizer.
+    let mut stage = Stage::live(Ears::default());
     stage.says(&[(PRIVET, 700, 1200)]);
     let (mut ended, mut handed) = (None, None);
     for ms in (100..=8000).step_by(100) {

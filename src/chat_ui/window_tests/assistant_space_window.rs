@@ -1,4 +1,4 @@
-//! The page of an assistant over the Thread (`chat_ui/assistant_space.rs`): where the Thread is an assistant's it shows the page in place of the list, without the conversation field. A tab, a line and the
+//! The assistant inspector beside the Thread (`chat_ui/assistant_space.rs`) keeps the conversation and its field available. A tab, a line and the
 //! menu of the head are told to the window as asks, and a message that is written leaves the page for the Thread. What the page shows is asked of the window only while the page is drawn. No agent runs: the Thread
 //! is told by hand and the window is a stand-in that only listens; the real window's side of the same asks is `workspace::delegate::tests::assistant_page`.
 
@@ -100,14 +100,14 @@ fn view_of(cx: &mut TestAppContext, view: &Entity<ChatView>) -> View {
 }
 
 #[gpui_kit::test]
-fn the_page_keeps_the_thread_field_out_of_home(cx: &mut TestAppContext) {
+fn the_inspector_keeps_the_thread_field_and_addressee_available(cx: &mut TestAppContext) {
     let (_guard, handle, _view, _heard) = up(cx, View::default());
     let names = drawn(cx, handle);
-    // The field only belongs to the conversation, including when a draft is waiting.
-    assert!(!names.iter().any(|name| name == "chat-field"));
-    // The page carries the name itself. Only the conversation needs the separate addressee.
-    assert!(!names.iter().any(|name| name == "chat-addressee"));
-    for wanted in ["assistant-space", "assistant-space-tab-overview", "assistant-space-tab-tasks", "assistant-space-tab-memory", "assistant-space-tab-history", "assistant-space-name"] {
+    // The inspector now opens beside the addressed Thread and its composer.
+    for wanted in [
+        "assistant-inspector", "chat-field", "chat-addressee", "assistant-space", "assistant-space-name",
+        "assistant-space-tab-overview", "assistant-space-tab-tasks", "assistant-space-tab-memory", "assistant-space-tab-history",
+    ] {
         assert!(names.iter().any(|name| name == wanted), "{wanted} is drawn; what is: {names:?}");
     }
 }
@@ -124,15 +124,17 @@ fn the_assistant_can_return_to_the_thread_from_memory_without_sending(cx: &mut T
 }
 
 #[gpui_kit::test]
-fn a_thread_that_has_said_nothing_has_the_page_and_none_of_the_empty_room(cx: &mut TestAppContext) {
+fn an_empty_assistant_thread_keeps_its_composer_beside_the_inspector(cx: &mut TestAppContext) {
     let (_guard, handle, view, _heard) = up(cx, View::default());
     assert!(cx.update(|cx| view.read(cx).states.read(cx).plain_fresh(cx)), "nothing was said in this Thread: it is the plain empty room that offers a start");
     let names = drawn(cx, handle);
-    assert!(names.iter().any(|name| name == "assistant-space"), "the page is drawn over the empty room: {names:?}");
+    // The empty assistant Thread keeps its composer without the generic setup controls.
+    for wanted in ["assistant-inspector", "assistant-space", "chat-field"] {
+        assert!(names.iter().any(|name| name == wanted), "{wanted} is missing: {names:?}");
+    }
     for room in ["chat-new-agent", "chat-new-folder", "chat-new-where"] {
         assert!(!names.iter().any(|name| name == room), "{room} hangs over the field of the empty room and the page has none: {names:?}");
     }
-    assert!(!names.iter().any(|name| name == "chat-field"), "home has no field: {names:?}");
 }
 
 #[gpui_kit::test]

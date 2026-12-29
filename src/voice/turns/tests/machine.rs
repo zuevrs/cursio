@@ -721,8 +721,9 @@ fn the_reply_is_said_and_the_microphone_opens_again_only_after_it() {
     assert!(!b.snap(20_000).listening);
     assert!(b.at(21_000, Input::Spoke { speech: *id, how: Spoke::Finished }).is_empty());
     assert_eq!(b.phase(), Phase::Idle);
-    assert!(b.at(21_500, Input::Tick).is_empty(), "the room still rings with the voice");
-    assert!(matches!(&b.at(21_700, Input::Tick)[..], [Effect::Open { .. }]));
+    // Ordinary playback retains the shorter 150 ms delay outside live calls.
+    assert!(b.at(21_149, Input::Tick).is_empty(), "the room still rings with the voice");
+    assert!(matches!(&b.at(21_150, Input::Tick)[..], [Effect::Open { .. }]));
 }
 
 #[test]

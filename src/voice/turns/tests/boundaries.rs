@@ -87,9 +87,11 @@ fn with_nobody_speaking_a_conversation_that_may_be_cut_in_on_does_what_one_that_
 
 #[test]
 fn a_phrase_that_a_cut_began_waits_exactly_as_long_as_one_that_hands_free_began_by_itself() {
-    // From the last word that the recognizer gave to the moment that the words go: the grace period, with the quiet that ends a phrase inside it. A cut changes neither.
-    let timing = Timing::default();
-    let mut normal = Bench::new(asked());
+    // Live calls stop on the first beat at the shared quiet and grace deadline, even after a cut.
+    let config = asked().for_system_call();
+    let timing = config.timing.clone();
+    let mut normal = Bench::new(config.clone());
+    normal.m.conversation(0, "");
     normal.at(0, Input::Listen);
     let capture = normal.id();
     normal.at(500, words(capture, "run the tests first"));
@@ -104,7 +106,8 @@ fn a_phrase_that_a_cut_began_waits_exactly_as_long_as_one_that_hands_free_began_
             assert!(at < 10_000);
         }
     };
-    let mut cut = Bench::new(asked());
+    let mut cut = Bench::new(config);
+    cut.m.conversation(0, "");
     let (_, _, fx, at) = super::cut_in::spoken_over(&mut cut);
     let (talk, _) = super::cut_in::adopt_in(&fx).expect("a talk");
     cut.at(at + 100, words(talk, "run the tests first"));
@@ -120,9 +123,8 @@ fn a_phrase_that_a_cut_began_waits_exactly_as_long_as_one_that_hands_free_began_
         }
     };
     assert_eq!(gone_normally, gone_after_a_cut, "a cut does not shorten the wait before the words go");
-    // MENDED TO THE NEW FACT: the quiet that ends a phrase is inside the grace period, which is counted from the last words, so the wait is the grace period alone and not the two one after the other.
-    let wait = timing.grace.as_millis() as u64;
-    assert!(gone_normally >= wait && gone_normally <= wait + 100, "{gone_normally} ms for a wait of {wait} ms");
+    assert_eq!(timing.grace, timing.end_of_speech);
+    assert_eq!(gone_normally, (timing.grace.as_millis() as u64).div_ceil(100) * 100);
 }
 
 #[test]

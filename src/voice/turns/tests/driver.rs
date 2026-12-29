@@ -139,9 +139,10 @@ fn the_voice_of_a_reply_does_not_begin_the_next_turn() {
     }
     assert_eq!(rig.mic.borrow().opened.len(), 1);
     rig.voice_done(20_000, Spoke::Finished);
-    assert!(rig.turns.tick(rig.at(20_300)).is_none());
+    // Outside a live call the echo guard lasts 150 ms after playback.
+    assert!(rig.turns.tick(rig.at(20_149)).is_none());
     assert_eq!(rig.mic.borrow().opened.len(), 1, "the room still rings");
-    rig.turns.tick(rig.at(20_800));
+    rig.turns.tick(rig.at(20_150));
     assert_eq!(rig.mic.borrow().opened.len(), 2);
     // What it hears first is the voice's own words coming back: it is no turn.
     let capture = rig.mic.borrow().last();

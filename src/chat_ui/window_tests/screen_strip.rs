@@ -15,23 +15,31 @@ use std::collections::BTreeMap;
 
 type Drawn = BTreeMap<String, (f32, f32, f32, f32)>;
 
-/// A share of the window behind Cursio, begun from the Thread's own button and said yes to by the controller: it goes on.
-pub(super) fn begin(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    cx.update_window(handle, |_, window, cx| {
+/// A standalone Thread has no pane header. Open its Share picker at the header anchor.
+pub(super) fn choose_the_window_behind_cursio(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |root, window, cx| {
         drawn_in(window, cx, 860.0);
-        click_on(window, cx, "chat-screen");
+        let root = root.downcast::<gpui_kit::base::Root>().expect("the window has a Kit root");
+        let view = root.read(cx).view().clone().downcast::<ChatView>().expect("the root holds the Thread");
+        view.update(cx, |chat, cx| chat.header_share(gpui_kit::point(gpui_kit::px(800.0), gpui_kit::px(36.0)), window, cx));
         drawn_again(window, cx);
         click_on(window, cx, "chat-screen-window");
+        assert!(drawn_again(window, cx).contains_key("chat-screen-go"));
     })
     .unwrap();
     cx.run_until_parked();
-    redraw(cx);
-    cx.update_window(handle, |_, window, cx| {
-        drawn_in(window, cx, 860.0);
-        click_on(window, cx, "chat-screen-go");
-    })
-    .unwrap();
+}
+
+/// The picker submits the selected window on Share, with no second consent card.
+pub(super) fn press_go(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-screen-go")).unwrap();
     cx.run_until_parked();
+}
+
+pub(super) fn begin(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    choose_the_window_behind_cursio(cx, handle);
+    press_go(cx, handle);
+    assert!(matches!(step(), share::Step::Starting(_)), "waiting for the controller: {:?}", step());
     share::with(|ui| ui.apply(share::Event::Granted { frame: None }));
     redraw(cx);
     cx.run_until_parked();
@@ -208,7 +216,6 @@ fn a_share_that_something_else_ended_says_so_in_the_thread_until_it_is_dismissed
         assert!(over.contains_key(name), "{name} says that it is over: {:?}", names_with(&over, "chat-screen"));
     }
     assert!(!over.contains_key("chat-screen-allow"), "and asks nothing: {:?}", names_with(&over, "chat-screen"));
-    assert!(over.contains_key("chat-screen"), "the button stands where it did: {:?}", names_with(&over, "chat-"));
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-screen-dismiss")).unwrap();
     cx.run_until_parked();
     assert_eq!(step(), share::Step::Idle, "the person has read it, and the share is not held any more");

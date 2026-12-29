@@ -1,13 +1,12 @@
-//! The screen button, the card and the strip joined to the real station as the app joins them (`workspace::attended_front::start`): the press of the button, the choice of a window and the Go on the
-//! card reach the station; the station opens window control for that Thread alone and says so to the strip; Pause, Resume and Stop on the strip are the person's own presses and reach the lease; and a
+//! The Share picker and the strip joined to the real station as the app joins them (`workspace::attended_front::start`): Share in the picker reaches the station;
+//! the station opens window control for that Thread alone and says so to the strip; Pause, Resume and Stop on the strip are the person's own presses and reach the lease; and a
 //! Go in a Thread that the window says no person began is refused in words in the Thread and lends nothing. The station stands over stand-ins for the Mac and the agent (nothing is looked at, nothing is
 //! pressed, no agent runs), what it is asked to run waits until the test lets it run, and the windows are those of a screen that is not there.
 
-use super::composer_axis::drawn_in;
 use super::menus_and_slash::names_with;
 use super::mentions_and_drafts::click_on;
 use super::screen_share::{hello, redraw, step};
-use super::screen_strip::{clicked, draw_in, draw_thread, strip_of};
+use super::screen_strip::{choose_the_window_behind_cursio, clicked, draw_in, draw_thread, press_go, strip_of};
 use super::*;
 use crate::screen::attended::{self, thread_name};
 use crate::screen::attended_host::bridge::{Desktop, Runner};
@@ -79,29 +78,6 @@ impl Drop for Joined {
     }
 }
 
-/// The Thread's own button pressed, the window behind Cursio chosen from its list: the card asks, and nothing is given yet.
-fn choose_the_window_behind_cursio(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    cx.update_window(handle, |_, window, cx| {
-        drawn_in(window, cx, 860.0);
-        click_on(window, cx, "chat-screen");
-        super::menus_and_slash::drawn_again(window, cx);
-        click_on(window, cx, "chat-screen-window");
-    })
-    .unwrap();
-    cx.run_until_parked();
-    redraw(cx);
-}
-
-/// `Start showing` on the card.
-fn press_go(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    cx.update_window(handle, |_, window, cx| {
-        drawn_in(window, cx, 860.0);
-        click_on(window, cx, "chat-screen-go");
-    })
-    .unwrap();
-    cx.run_until_parked();
-}
-
 /// Whether the lease that the station holds for `thread` stands still.
 fn lease_is_held(thread: &str) -> bool {
     attended::live().and_then(|live| live.controller().lease_facts(thread)).is_some_and(|facts| facts.paused)
@@ -114,7 +90,8 @@ fn the_button_the_go_and_the_strips_pause_resume_and_stop_go_through_the_station
     let thread = joined.tell(cx, &view, true);
 
     choose_the_window_behind_cursio(cx, handle);
-    assert!(matches!(step(), share::Step::Preview(_)), "the card asks: {:?}", step());
+    // A tile selection stays local to the picker until Share is pressed.
+    assert_eq!(step(), share::Step::Idle);
     assert!(!joined.station.is_open() && joined.asked_of_the_platform() == 0, "choosing a window lends nothing and asks nothing of the Mac");
 
     press_go(cx, handle);

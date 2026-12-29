@@ -261,14 +261,14 @@ fn a_hands_free_phrase_that_the_recognizer_ended_waits_to_go_by_its_own_time_and
     let mut b = Bench::new(Config { hands_free: true, ..Config::default() });
     b.at(0, Input::Listen);
     let id = b.id();
-    b.at(300, words(id, "run it"));
+    // A natural final at 1500 ms still leaves 150 ms of the 350 ms grace.
+    b.at(1300, words(id, "run it"));
     let fx = b.at(1500, said(id, "Run it."));
     let next = b.id();
     assert_eq!(fx, vec![Effect::Cancel(id), Effect::Open { id: next }], "{fx:?}");
     assert_eq!((b.phase(), b.snap(1500).words.as_str()), (Phase::Pending, "Run it."), "it waits, and it is shown");
-    // MENDED TO THE NEW FACT: the phrase has 2000 ms from its last words (300 ms), so until 2300 ms, and not 2000 ms from the final.
-    assert!(b.at(2200, Input::Tick).is_empty(), "nothing goes before its time");
-    let fx = b.at(2300, Input::Tick);
+    assert!(b.at(1649, Input::Tick).is_empty(), "nothing goes before its time");
+    let fx = b.at(1650, Input::Tick);
     assert!(matches!(&fx[..], [Effect::Cancel(last), Effect::Submit { text, .. }] if *last == next && text == "Run it."), "{fx:?}");
     assert_eq!(b.submitted().len(), 1);
 }

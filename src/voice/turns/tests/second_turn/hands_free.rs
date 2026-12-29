@@ -53,9 +53,11 @@ fn a_hands_free_call_that_loses_its_microphone_after_a_phrase_keeps_the_phrase_a
         assert_eq!((rig.snap(5400).phase, rig.mic.borrow().opened.len()), (Phase::Listening, 2), "{agent:?}");
 
         // The second phrase is said in full by the recognizer, which ends by itself, and the talk goes on over a recognizer of its own: and then the microphone is gone from under it.
-        assert!(rig.hear(5900, Heard::Words("run the tests".into())).is_none());
+        // The loss at 7100 ms must fall inside the grace that ends at 7150 ms.
+        assert!(rig.hear(6800, Heard::Words("run the tests".into())).is_none());
         assert!(rig.hear(6900, Heard::Said(ASKED_AGAIN.into())).is_none());
         assert_eq!(rig.mic.borrow().opened.len(), 3, "{agent:?}: the talk goes on, and nothing has gone");
+        assert_eq!(rig.snap(6900).phase, Phase::Pending);
         let third = rig.mic.borrow().last();
         rig.mic.borrow_mut().events.push(MicEvent::Lost(third, gone()));
         assert!(rig.turns.tick(rig.at(7100)).is_none(), "{agent:?}: a phrase that was said in full is not sent over a microphone that went");

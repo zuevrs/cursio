@@ -57,11 +57,12 @@ fn a_hands_free_microphone_that_only_waited_is_closed_for_the_sentence_and_liste
     let after = rig.snap(1500);
     assert_eq!(after.phase, Phase::Idle);
     assert!(after.armed, "hands-free is still on");
-    assert!(rig.turns.tick(rig.at(1900)).is_none());
+    // A sample always keeps the 150 ms playback delay.
+    assert!(rig.turns.tick(rig.at(1649)).is_none());
     assert_eq!(rig.mic.borrow().opened.len(), 1, "the room still rings with the voice");
-    assert!(rig.turns.tick(rig.at(2300)).is_none());
+    assert!(rig.turns.tick(rig.at(1650)).is_none());
     assert_eq!(rig.mic.borrow().opened.len(), 2, "and a moment later it listens again");
-    assert_eq!(rig.snap(2300).phase, Phase::Listening);
+    assert_eq!(rig.snap(1650).phase, Phase::Listening);
 }
 
 #[test]

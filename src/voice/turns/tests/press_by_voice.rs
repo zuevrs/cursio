@@ -159,8 +159,9 @@ fn what_the_host_comes_to_is_said_once_as_the_answer_and_the_call_listens_again(
     assert!(!b.snap(5000).listening);
     assert!(b.at(6000, Input::Spoke { speech: id, how: Spoke::Finished }).is_empty());
     assert_eq!(b.phase(), Phase::Idle);
-    assert!(b.at(6500, Input::Tick).is_empty(), "the room still rings with the voice");
-    assert!(matches!(&b.at(6700, Input::Tick)[..], [Effect::Open { .. }]));
+    // A spoken press result uses the same 150 ms delay as ordinary playback.
+    assert!(b.at(6149, Input::Tick).is_empty(), "the room still rings with the voice");
+    assert!(matches!(&b.at(6150, Input::Tick)[..], [Effect::Open { .. }]));
     assert!(b.submitted().is_empty() && !goes_to_the_thread(&b.log), "nothing went to the Thread, before or after");
 }
 

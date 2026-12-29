@@ -323,7 +323,8 @@ fn hands_free_over_a_quiet_that_says_none(source: Source, unsaid: u64) -> Stage 
 
 /// A conversation that was begun hands-free over a recognizer that is as `ways` say.
 fn hands_free_over(source: Source, ways: Ways) -> Stage {
-    let mut stage = Stage::new(Config { language: "ru-RU".into(), hands_free: true, ..Config::default() }, source, ways);
+    // These replay scenarios need enough quiet to make the recognizer return an empty final.
+    let mut stage = Stage::new(Config { language: "ru-RU".into(), ..long_grace_config() }, source, ways);
     let at = stage.at(0);
     stage.turns.listen(at);
     stage

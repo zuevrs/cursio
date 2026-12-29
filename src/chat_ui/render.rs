@@ -468,7 +468,7 @@ impl ChatView {
         cx.notify();
     }
 
-    fn header_share(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn header_share(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         use crate::screen::attended_ui as share;
         use super::screen_share::Stand;
         if !self.local || !share::connected() { return }

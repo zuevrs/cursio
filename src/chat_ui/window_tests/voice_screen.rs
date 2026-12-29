@@ -245,12 +245,21 @@ fn another_window_chosen_in_the_head_ends_what_was_lent_and_asks_for_a_new_go(cx
     say(cx, share::Event::Seen(frame("f1")));
     assert!(voice_of(&view).frame.is_some(), "the agent was handed a picture under the lease");
     let open = opened(cx, handle, "voice-target");
-    assert!(open.contains_key("chat-screen-window"), "the list offers the windows, as the button of the Thread does: {:?}", names_with(&open, "chat-screen"));
-    pressed(cx, handle, "chat-screen-window");
-    assert!(matches!(held.asked().last(), Some(share::Request::Stop(_))), "the lease that was lent is ended before the other window is asked about: {:?}", held.asked());
-    assert!(matches!(step(), share::Step::Preview(_)), "and the window that was chosen waits for the person's Go: {:?}", step());
+    // Selecting a different tile leaves the old lease intact until Share is pressed.
+    let before = held.asked();
+    assert!(open.contains_key("chat-screen-window-103"), "{:?}", names_with(&open, "chat-screen"));
+    pressed(cx, handle, "chat-screen-window-103");
+    assert_eq!(held.asked(), before);
+    assert!(voice_of(&view).frame.is_some());
+    pressed(cx, handle, "chat-screen-go");
+    let requests = held.asked();
+    assert!(matches!(&requests[before.len()..], [
+        share::Request::Stop(share::EndWhy::Person),
+        share::Request::Grant { scope: share::Scope::Window { id: 103, .. }, .. },
+    ]), "{requests:?}");
+    assert!(matches!(step(), share::Step::Starting(_)));
     let asking = draw_thread(cx, handle);
-    assert!(voice_names(&asking).is_empty(), "the card asks now, and the screen with the old picture is gone: {:?}", voice_names(&asking));
+    assert!(voice_names(&asking).is_empty(), "the old picture is gone while the controller decides: {:?}", voice_names(&asking));
 }
 
 #[gpui_kit::test]
@@ -264,7 +273,8 @@ fn the_composer_screen_control_is_hidden_during_a_call(cx: &mut TestAppContext) 
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
     show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
     let open = draw_thread(cx, handle);
-    assert!(!open.contains_key("chat-screen") && !open.contains_key("chat-field"));
+    // The call owns sharing on the stage while the compact composer stays available.
+    assert!(!open.contains_key("chat-screen") && open.contains_key("chat-field"));
     assert!(open.contains_key("call-screen"));
 }
 
@@ -275,8 +285,14 @@ fn ending_a_call_cancels_the_call_choice_before_consent(cx: &mut TestAppContext)
     show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
     opened(cx, handle, "call-screen");
     pressed(cx, handle, "chat-screen-window");
-    assert!(matches!(step(), share::Step::Preview(_)));
+    // The unsubmitted choice belongs to the call. A late Share cannot grant it.
+    assert!(draw_thread(cx, handle).contains_key("chat-screen-go"));
+    assert_eq!(step(), share::Step::Idle);
+    assert!(held.asked().is_empty());
     show(cx, handle, &view, None);
+    if draw_thread(cx, handle).contains_key("chat-screen-go") {
+        pressed(cx, handle, "chat-screen-go");
+    }
     assert_eq!(step(), share::Step::Idle);
     assert!(held.asked().is_empty());
 }

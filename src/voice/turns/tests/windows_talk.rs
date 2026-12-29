@@ -513,7 +513,8 @@ fn a_word_that_is_still_on_its_way_when_the_key_is_let_go_is_in_what_is_sent() {
 
 #[test]
 fn a_hands_free_call_waits_through_a_late_voice_a_noise_and_a_pause_and_sends_both_phrases_as_one_message() {
-    let mut talk = Talk::new(Agent::Claude, Fake::english(), Config { hands_free: true, ..Config::default() });
+    // Exercise a thinking pause inside the configurable two-second continuation window.
+    let mut talk = Talk::new(Agent::Claude, Fake::english(), long_grace_config());
     let at = talk.at();
     assert_eq!(talk.turns.listen(at), None);
     talk.until_opened(1);

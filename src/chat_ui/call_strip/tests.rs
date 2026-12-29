@@ -110,5 +110,7 @@ fn a_window_offer_requires_an_explicit_choice() {
     assert!(!automatic_start(&offer(true)));
     let scoped = plan(&offer(true), 0.0);
     assert!(offers(&scoped, Event::Direct));
-    assert!(!offers(&scoped, Event::DirectWithHistory) && !offers(&scoped, Event::DirectWindow));
+    // A scoped offer lets the person grant control explicitly without granting history.
+    assert!(offers(&scoped, Event::DirectWindow));
+    assert!(!offers(&scoped, Event::DirectWithHistory));
 }

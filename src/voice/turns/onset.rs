@@ -124,6 +124,19 @@ impl Stretch {
         self.low = self.low.min(level);
     }
 
+    /// Confirm early only if two consecutive frames stay near the peak.
+    /// A fading impact or a cough with alternating peaks can swing just as far.
+    /// Give less distinct speech four frame intervals to establish itself.
+    fn confirms(&self, previous: f32, level: f32, tuning: &Tuning) -> bool {
+        let span = self.last_hot.saturating_duration_since(self.began);
+        let sustained_peak = previous.min(level) * tuning.swing >= self.high;
+        self.frames >= tuning.frames
+            && self.frames as f32 >= self.seen as f32 * tuning.density
+            && span >= tuning.confirm
+            && self.high >= self.low.max(0.01) * tuning.swing
+            && (sustained_peak || span >= FRAME * 4)
+    }
+
     /// Whether the stretch has stayed this level for `lasted` and does not swing: a hum, and not speech.
     fn steady(&self, now: Instant, lasted: Duration, swing: f32) -> bool {
         now.saturating_duration_since(self.began) >= lasted && self.high < self.low.max(0.01) * swing
@@ -138,6 +151,7 @@ pub struct Onset {
     stretch: Option<Stretch>,
     leaking_since: Option<Instant>,
     anchor: f32,
+    previous_hot: f32,
     require_words: bool,
 }
 
@@ -148,7 +162,7 @@ const SETTLING_PACE: Duration = Duration::from_millis(150);
 
 impl Onset {
     pub fn new(tuning: Tuning, now: Instant) -> Onset {
-        Onset { tuning, opened: now, floor: 0.0, last: None, stretch: None, leaking_since: None, anchor: 0.0, require_words: false }
+        Onset { tuning, opened: now, floor: 0.0, last: None, stretch: None, leaking_since: None, anchor: 0.0, previous_hot: 0.0, require_words: false }
     }
 
     pub fn tuning(&self) -> &Tuning {
@@ -235,15 +249,9 @@ impl Onset {
             }
         }
         self.settle_a_steady_stretch(now);
+        let previous = std::mem::replace(&mut self.previous_hot, if hot { level } else { 0.0 });
         match &self.stretch {
-            Some(stretch)
-                if stretch.frames >= self.tuning.frames
-                    && stretch.frames as f32 >= stretch.seen as f32 * self.tuning.density
-                    && stretch.last_hot.saturating_duration_since(stretch.began) >= self.tuning.confirm
-                    && stretch.high >= stretch.low.max(0.01) * self.tuning.swing =>
-            {
-                Sight::Person { began: stretch.onset }
-            }
+            Some(stretch) if hot && stretch.confirms(previous, level, &self.tuning) => Sight::Person { began: stretch.onset },
             _ => Sight::Nothing,
         }
     }
@@ -543,6 +551,17 @@ mod tests {
         // Two frames span just 66 ms. A third varying frame now confirms speech.
         assert_eq!(feed.levels(&SPEECH[..2]), Sight::Nothing);
         assert!(matches!(feed.levels(&SPEECH[2..3]), Sight::Person { .. }));
+    }
+
+    #[test]
+    fn a_loud_start_needs_sustained_speech_and_keeps_the_first_frame() {
+        let mut feed = Feeder::new();
+        feed.quiet(1.0);
+        assert_eq!(feed.levels(&[1.0, 0.45, 0.16]), Sight::Nothing);
+        assert_eq!(feed.quiet(0.5), Sight::Nothing);
+        let began = feed.at + FRAME;
+        assert_eq!(feed.levels(&[0.36, 0.22, 0.37, 0.21]), Sight::Nothing);
+        assert_eq!(feed.levels(&[0.32]), Sight::Person { began });
     }
 
     #[test]

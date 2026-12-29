@@ -1763,7 +1763,9 @@ impl Machine {
     }
 
     pub(super) fn stream_limit(&self) -> Option<usize> {
-        (self.conversation.enabled && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none()))
+        // Push-to-talk also enables conversation controls. Keep its conservative
+        // reply filter so provisional narration before a tool is not read aloud.
+        (self.live_call() && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none()))
             .then_some(self.cfg.most_spoken)
     }
 

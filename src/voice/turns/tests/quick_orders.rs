@@ -122,7 +122,11 @@ fn a_sound_with_no_words_holds_a_short_order_for_less_time_than_it_holds_any_oth
 
 #[test]
 fn the_shorter_wait_is_more_than_a_talk_must_stand_still_for_its_last_words_to_be_asked_at_once_and_less_than_the_grace_period() {
-    let t = Timing::default();
+    // The order cap shortens the long continuation window used by these scenarios.
+    // The live grace is already shorter and must never be extended by the cap.
+    let t = long_grace_config().timing;
+    let live = hands_free_config().for_system_call().timing;
+    assert!(live.grace < live.order_grace);
     let settled = crate::speech::windows::Limits::default().settled;
     assert!(settled < t.order_grace && t.order_grace < t.grace, "{settled:?} {:?} {:?}", t.order_grace, t.grace);
     assert!(t.end_of_speech < t.order_grace, "the quiet that ends a phrase is inside it");
