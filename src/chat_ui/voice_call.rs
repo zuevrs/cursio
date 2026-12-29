@@ -32,12 +32,7 @@ pub(crate) fn forget_spoken() {
 /// The agent of the Thread, when it is one that a conversation can be held with. Told by the name that the agent gave (`who`), as every other lookup of an agent by name is
 /// (`vendors::by_name`).
 pub(crate) fn voice_agent_of(who: &str) -> Option<Agent> {
-    match crate::vendors::by_name(who)? {
-        crate::vendors::VendorId::Omp => Some(Agent::Omp),
-        crate::vendors::VendorId::Codex => Some(Agent::Codex),
-        crate::vendors::VendorId::Claude => Some(Agent::Claude),
-        _ => None,
-    }
+    Agent::from_key(crate::vendors::by_name(who).map_or(who, |id| id.spec().key))
 }
 
 impl ChatView {
@@ -254,13 +249,13 @@ pub(super) fn wave_in_test(on: bool) {
     WAVE_IN_TEST.with(|cell| cell.set(on));
 }
 
-/// Whether the wave is offered at all: the microphone is, which is dictation turned on in the settings. (In a test, only where the test asks for it.)
+/// Window tests explicitly opt into the additional composer control.
 fn wave_offered() -> bool {
     #[cfg(test)]
     if !WAVE_IN_TEST.with(std::cell::Cell::get) {
         return false;
     }
-    dictation_is_on()
+    true
 }
 
 impl ChatView {
@@ -320,12 +315,8 @@ impl ChatView {
         VoiceGuard { measure, down: Box::new(down), accept: Box::new(accept) }
     }
 
-    /// The wave: the round button, a quiet one like the microphone beside it, that begins a conversation with the agent of this Thread in the way that the person chose last, hands-free until they
-    /// chose to hold (`converse_as_chosen`). A press asks the window for it and opens no microphone itself: the window begins the conversation and, hands-free, listens from then on; the
-    /// other way is in the menu of the right button, which this button has as the microphone has, and in the gear of the conversation. While the conversation is on the wave is
-    /// lit, as a button that is on is, and a press on it ends the conversation (`call_pressed`). It is drawn only where a conversation can be held with the Thread's agent in this build and dictation
-    /// is on, so it is never a button that does nothing, it is a stop of the Tab key (Enter and Space press it), and a bar that has no room for it lists it as a row of its overflow
-    /// (`slots::wave_row`).
+    /// Calls have their own entry even when keyboard dictation is off. The shell
+    /// validates the binding when it receives the request.
     pub(super) fn wave_button(&self, theme: Theme, ink: gpui_kit::Hsla, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let agent = self.voice_menu_agent(cx).filter(|_| wave_offered())?;
         let on = self.call_is_on();
@@ -404,7 +395,7 @@ impl ChatView {
         if !crate::voice::call::is_supported() {
             return None;
         }
-        self.voice_agent(cx)?;
+        self.terminal.read(cx).chat().filter(|log| !log.agentless && !log.over)?;
         if let Some(one) = self.addressee(cx).filter(|one| !one.name.trim().is_empty()) {
             return Some(one.name);
         }

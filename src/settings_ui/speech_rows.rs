@@ -132,7 +132,7 @@ impl SettingsView {
             div().child(if known.is_some() { named(menu, || "voice-audition-ready".to_string()) } else { menu })
         };
         let playing = self.speech.sample.is_some() || self.speech.lookup.is_some();
-        let label = if playing { tr!("Stop") } else { tr!("Try") };
+        let label = if playing { tr!("Stop") } else { tr!("Test") };
         let try_it = named(
             widgets::button("voice-speech-try", label, Kind::Secondary, self.theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.speech_try(cx))),
@@ -147,7 +147,7 @@ impl SettingsView {
         } else {
             control
         };
-        let hint = Some(self.speech_hint());
+        let hint = (self.speech.refused.is_some() || playing || local || is_gone(known.as_deref(), saved)).then(|| self.speech_hint());
         let speed = self.segments_said(
             "voice-speech-rate",
             &[(tr_const!("Slow"), config::SpeechRate::Slow), (tr_const!("Normal"), config::SpeechRate::Normal), (tr_const!("Fast"), config::SpeechRate::Fast)],

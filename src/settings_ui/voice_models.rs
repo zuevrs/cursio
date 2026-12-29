@@ -72,11 +72,11 @@ impl Editor {
     }
 }
 
-pub(super) struct Models([Editor; 2], provider::ProviderForm);
+pub(super) struct Models([Editor; 2], provider::ProviderForm, Microphones);
 
 impl Models {
     pub(super) fn new(config: &Config, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
-        Self([Route::Conversation, Route::Window].map(|route| Editor::new(route, config, theme, window, cx)), provider::ProviderForm::new(theme, window, cx))
+        Self([Route::Conversation, Route::Window].map(|route| Editor::new(route, config, theme, window, cx)), provider::ProviderForm::new(theme, window, cx), Microphones::default())
     }
 
     pub(super) fn fields(&self) -> impl Iterator<Item = &Entity<Field>> {
@@ -165,4 +165,441 @@ impl SettingsView {
         }
         rows
     }
+}
+
+use crate::speech::mic_priority::{LoopbackBuffer, MicDevice, MicKind, resolve_priority};
+use crate::config_edit::{Change, Setting};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+struct Microphones {
+    devices: Vec<MicDevice>,
+    test: Option<Arc<AtomicBool>>,
+    saving: bool,
+}
+
+impl Drop for Microphones {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.test.take() { cancel.store(true, Ordering::Release); }
+    }
+}
+
+impl Models {
+    pub(super) fn stop_mic_test(&mut self) {
+        if let Some(cancel) = self.2.test.take() { cancel.store(true, Ordering::Release); }
+    }
+
+    pub(super) fn refresh_mics(&mut self, devices: Vec<MicDevice>, cx: &mut Context<SettingsView>) {
+        if self.2.devices != devices {
+            self.2.devices = devices;
+            cx.notify();
+        }
+    }
+}
+
+fn preferred_id(order: &[String], devices: &[MicDevice]) -> Option<String> {
+    resolve_priority(order, devices).map(|device| device.id.clone())
+}
+
+fn reordered(mut order: Vec<String>, id: Option<String>) -> Vec<String> {
+    let Some(id) = id else { return Vec::new() };
+    order.retain(|other| other != &id);
+    order.insert(0, id);
+    order
+}
+
+pub(super) fn microphones() -> Vec<MicDevice> {
+    #[cfg(any(target_os = "macos", windows))]
+    if !cfg!(test) && !crate::flavour::offscreen() { return native_mic::devices() }
+    Vec::new()
+}
+
+#[derive(Clone, Copy)]
+enum RouteChoice { Input, Output }
+
+impl SettingsView {
+    pub(super) fn input_mode_row(&self, cx: &mut Context<Self>) -> Item {
+        use crate::speech::providers::{Provider, input};
+        let selected = match input(&self.config.voice) {
+            Provider::Parakeet => 1,
+            Provider::External(_) => 2,
+            _ => 0,
+        };
+        self.mode_row(RouteChoice::Input, selected, cx)
+    }
+
+    pub(super) fn output_mode_row(&self, cx: &mut Context<Self>) -> Item {
+        use super::voice_terms_page::{reply_engine, engine::Engine};
+        let voice = &self.config.voice;
+        let selected = if voice.speech_service_enabled { 2 } else if reply_engine(voice) == Engine::Piper { 1 } else { 0 };
+        self.mode_row(RouteChoice::Output, selected, cx)
+    }
+
+    fn mode_row(&self, route: RouteChoice, selected: usize, cx: &mut Context<Self>) -> Item {
+        let input = matches!(route, RouteChoice::Input);
+        let id = if input { "voice-input-mode" } else { "voice-output-mode" };
+        let mut track = controls::segmented(self.theme);
+        for (index, label) in [tr!("System"), if input { tr!("Local") } else { tr!("Local Piper") }, tr!("Cloud")].into_iter().enumerate() {
+            if index == 1 && !input && !cfg!(target_os = "macos") { continue }
+            if index == 2 && input && !cfg!(target_os = "macos") { continue }
+            let segment = controls::segment((id, index), label, index == selected, self.theme)
+                .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
+                    let voice = &view.config.voice;
+                    let setup = if input {
+                        index == 2 || (index == 1 && !view.local_speech_shown())
+                    } else {
+                        (index == 1 && (voice.piper_binary.is_empty() || voice.piper_model.is_empty()))
+                            || (index == 2 && !voice.speech_service_enabled)
+                    };
+                    if setup {
+                        if !view.expanded_advanced.contains(dictation_page::MORE_ID) {
+                            view.toggle_advanced(dictation_page::MORE_ID, window, cx);
+                        }
+                        return;
+                    }
+                    if index == selected { return }
+                    let changes = if input {
+                        let kind = if index == 1 { config::VoiceRecognizer::Local } else { config::VoiceRecognizer::System };
+                        let mut changes = Pick::DictationRecognizer(kind).changes();
+                        changes.push(Change::Unset { table: "voice", key: "cloud_input" });
+                        changes
+                    } else {
+                        let mut changes = Pick::SpeechService(false).changes();
+                        changes.extend(Pick::PiperDisabled(index == 0).changes());
+                        changes
+                    };
+                    view.save_voice_changes(changes, cx);
+                }));
+            track = track.child(named(segment, move || format!("{id}-{index}")));
+        }
+        let hint = if selected != 2 { None } else {
+            let name = if input { crate::speech::providers::input(&self.config.voice).label().to_owned() }
+                else { self.config.voice.speech_service_voice.clone() };
+            Some((name, self.theme.text_dim))
+        };
+        self.calm_drawn(tr!("Mode"), hint, WORDS, track)
+    }
+
+    fn save_voice_changes(&mut self, changes: Vec<Change>, cx: &mut Context<Self>) {
+        if self.voice_models.2.saving { return }
+        self.voice_models.2.saving = true;
+        self.problem = None;
+        let expected = self.config.voice.clone();
+        let write = cx.background_executor().spawn(async move {
+            crate::install::rewrite_keeping_first(&config::config_path(), |old| {
+                let text = old.unwrap_or(config::TEMPLATE);
+                let voice = Config::parse(text).map_err(|_| tr!("Try again").to_owned())?.voice;
+                if voice.mic_priority != expected.mic_priority || voice.cloud_input != expected.cloud_input
+                    || voice.recognizer != expected.recognizer || voice.piper_disabled != expected.piper_disabled
+                    || voice.speech_service_enabled != expected.speech_service_enabled {
+                    return Err(tr!("Try again").to_owned());
+                }
+                crate::config_edit::apply(text, &changes).map(Some)
+            })
+        });
+        cx.spawn(async move |view, cx| {
+            let result = write.await;
+            let _ = view.update(cx, |view, cx| {
+                view.voice_models.2.saving = false;
+                if let Err(why) = result { view.problem = Some(why); }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub(super) fn microphone_row(&self, cx: &mut Context<Self>) -> Item {
+        let devices = &self.voice_models.2.devices;
+        let saved = &self.config.voice.mic_priority;
+        let active = preferred_id(saved, devices);
+        let chosen = devices.iter().position(|mic| Some(&mic.id) == active.as_ref()).map_or(0, |at| at + 1);
+        let labels = std::iter::once(SharedString::from(tr!("System default")))
+            .chain(devices.iter().map(|mic| SharedString::from(mic.name.clone()))).collect();
+        let ids: Vec<_> = devices.iter().map(|mic| mic.id.clone()).collect();
+        let view = cx.weak_entity();
+        let id = "voice-microphone";
+        let picker = controls::select(id, labels, Some(chosen), self.theme, move |index, _, cx| {
+            let _ = view.update(cx, |view, cx| {
+                let selected = index.checked_sub(1).and_then(|at| ids.get(at)).cloned();
+                let order = reordered(view.config.voice.mic_priority.clone(), selected);
+                view.voice_models.stop_mic_test();
+                view.save_voice_changes(vec![Change::Set { table: "voice", key: "mic_priority", value: Setting::List(order) }], cx);
+            });
+        }).within(self.scroll.bounds()).stop(self.stop(id, cx));
+        let running = self.voice_models.2.test.is_some();
+        let test = widgets::button("voice-test-mic", if running { tr!("Stop") } else { tr!("Test mic") }, Kind::Secondary, self.theme)
+            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.toggle_mic_test(cx)));
+        let control = div().flex().items_center().gap(px(controls::SM)).child(picker).child(named(test, || "voice-test-mic".into()));
+        let hint = running.then(|| (tr!("Recording…").to_owned(), self.theme.text_dim));
+        self.calm_drawn(tr!(dictation_page::MICROPHONE_TITLE), hint, INPUT_WORDS, control)
+    }
+
+    fn toggle_mic_test(&mut self, cx: &mut Context<Self>) {
+        if self.voice_models.2.test.is_some() {
+            self.voice_models.stop_mic_test();
+            cx.notify();
+            return;
+        }
+        if cfg!(test) || crate::flavour::offscreen() || self.voice_models.2.saving { return }
+        if crate::speech::listening() != 0 {
+            self.problem = Some(tr!("Microphone in use").into());
+            cx.notify();
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if crate::speech::standing().microphone != crate::speech::Grant::Given {
+            use futures::StreamExt as _;
+            let pending = Arc::new(AtomicBool::new(false));
+            self.voice_models.2.test = Some(pending.clone());
+            let (tx, mut rx) = futures::channel::mpsc::unbounded();
+            crate::speech::ask_microphone(tx);
+            cx.notify();
+            cx.spawn(async move |view, cx| {
+                let answer = rx.next().await;
+                let _ = view.update(cx, |view, cx| {
+                    if pending.load(Ordering::Acquire) || view.page != Page::Dictation { return }
+                    view.voice_models.stop_mic_test();
+                    if matches!(answer, Some(crate::speech::Heard::Access(Ok(()))))
+                        && crate::speech::standing().microphone == crate::speech::Grant::Given {
+                        view.toggle_mic_test(cx);
+                    } else {
+                        view.problem = Some(tr!("Check mic").into());
+                        cx.notify();
+                    }
+                });
+            }).detach();
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            let selected = preferred_id(&self.config.voice.mic_priority, &self.voice_models.2.devices);
+            let cancel = Arc::new(AtomicBool::new(false));
+            self.voice_models.2.test = Some(cancel.clone());
+            self.problem = None;
+            let worker = cancel.clone();
+            let (send, capture) = futures::channel::oneshot::channel();
+            // The native capture waits on a device. Leave GPUI's executor free for other work.
+            if std::thread::Builder::new().name("microphone-test".into()).spawn(move || {
+                let _ = send.send(native_mic::record(selected, &worker));
+            }).is_err() {
+                self.voice_models.stop_mic_test();
+                self.problem = Some(tr!("Check mic").into());
+                cx.notify();
+                return;
+            }
+            cx.spawn(async move |view, cx| {
+                let result = capture.await.ok().flatten();
+                let _ = view.update(cx, |view, cx| {
+                    if cancel.load(Ordering::Acquire) || view.page != Page::Dictation { return }
+                    view.voice_models.stop_mic_test();
+                    if let Some(audio) = result {
+                        let (a, b) = audio.samples();
+                        let wav = if a.is_empty() { crate::speech::local::audio::wav::encode(b) }
+                            else { crate::speech::local::audio::wav::encode(&[a, b].concat()) };
+                        native_mic::play(wav, cx);
+                    } else { view.problem = Some(tr!("Check mic").into()); }
+                    cx.notify();
+                });
+            }).detach();
+            cx.notify();
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod native_mic {
+    use super::*;
+    use std::{ffi::c_void, ptr, sync::Mutex};
+    use objc2_av_foundation::{AVCaptureDevice, AVMediaTypeAudio};
+    use objc2_foundation::NSString;
+
+    #[allow(deprecated)]
+    pub(super) fn devices() -> Vec<MicDevice> {
+        // SAFETY: AVFoundation owns the constant and the returned array retains its devices.
+        unsafe {
+            let Some(audio) = AVMediaTypeAudio else { return Vec::new() };
+            AVCaptureDevice::devicesWithMediaType(audio).iter().map(|device| MicDevice {
+                id: device.uniqueID().to_string(), name: device.localizedName().to_string(),
+                kind: MicKind::Other, connected: true,
+            }).collect()
+        }
+    }
+
+    #[repr(C)]
+    struct Format {
+        rate: f64, format: u32, flags: u32, packet_bytes: u32, packet_frames: u32,
+        frame_bytes: u32, channels: u32, bits: u32, reserved: u32,
+    }
+
+    // Only the fixed prefix of AudioQueueBuffer is read.
+    #[repr(C)]
+    struct Block { capacity: u32, data: *const i16, bytes: u32 }
+    type Queue = *mut c_void;
+    type Callback = unsafe extern "C" fn(*mut c_void, Queue, *const Block, *const c_void, u32, *const c_void);
+
+    #[link(name = "AudioToolbox", kind = "framework")]
+    unsafe extern "C" {
+        fn AudioQueueNewInput(format: &Format, callback: Callback, data: *mut c_void, run_loop: *const c_void,
+            mode: *const c_void, flags: u32, queue: &mut Queue) -> i32;
+        fn AudioQueueSetProperty(queue: Queue, property: u32, value: *const c_void, size: u32) -> i32;
+        fn AudioQueueAllocateBuffer(queue: Queue, bytes: u32, block: &mut *mut Block) -> i32;
+        fn AudioQueueEnqueueBuffer(queue: Queue, block: *mut Block, count: u32, packets: *const c_void) -> i32;
+        fn AudioQueueStart(queue: Queue, at: *const c_void) -> i32;
+        fn AudioQueueDispose(queue: Queue, immediate: u8) -> i32;
+    }
+
+    struct Capture(Queue);
+    impl Drop for Capture {
+        fn drop(&mut self) {
+            // SAFETY: disposal is synchronous, before the callback context is dropped.
+            unsafe { AudioQueueDispose(self.0, 1); }
+        }
+    }
+
+    unsafe extern "C" fn receive(context: *mut c_void, _: Queue, block: *const Block, _: *const c_void, _: u32, _: *const c_void) {
+        // SAFETY: capture retains the context until disposal. The queue owns this packed mono block for the callback.
+        let (audio, block) = unsafe { (&*context.cast::<Mutex<LoopbackBuffer>>(), &*block) };
+        if block.bytes == 0 || block.bytes > block.capacity || block.data.is_null() { return }
+        let samples = unsafe { std::slice::from_raw_parts(block.data, block.bytes as usize / 2) };
+        if let Ok(mut audio) = audio.lock() { audio.push(samples); }
+    }
+
+    pub(super) fn record(selected: Option<String>, cancel: &AtomicBool) -> Option<LoopbackBuffer> {
+        if cancel.load(Ordering::Acquire) { return None }
+        let audio = Box::new(Mutex::new(LoopbackBuffer::default()));
+        let format = Format { rate: 16_000.0, format: u32::from_be_bytes(*b"lpcm"), flags: 12, packet_bytes: 2,
+            packet_frames: 1, frame_bytes: 2, channels: 1, bits: 16, reserved: 0 };
+        let mut queue = ptr::null_mut();
+        let context = ptr::from_ref(&*audio).cast_mut().cast();
+        // SAFETY: the queue is disposed on every exit. Each buffer is queued once, limiting capture to ten seconds.
+        let capture = unsafe {
+            if AudioQueueNewInput(&format, receive, context, ptr::null(), ptr::null(), 0, &mut queue) != 0 { return None }
+            let capture = Capture(queue);
+            if let Some(id) = selected {
+                let uid = NSString::from_str(&id);
+                let value = ptr::from_ref(&*uid);
+                if AudioQueueSetProperty(queue, u32::from_be_bytes(*b"aqcd"), ptr::from_ref(&value).cast(),
+                    std::mem::size_of_val(&value) as u32) != 0 { return None }
+            }
+            for _ in 0..20 {
+                let mut block = ptr::null_mut();
+                if AudioQueueAllocateBuffer(queue, 16_000, &mut block) != 0
+                    || AudioQueueEnqueueBuffer(queue, block, 0, ptr::null()) != 0 { return None }
+            }
+            if AudioQueueStart(queue, ptr::null()) != 0 { return None }
+            capture
+        };
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(11) {
+            if cancel.load(Ordering::Acquire) || crate::speech::listening() != 0 { return None }
+            let complete = {
+                let held = audio.lock().ok()?;
+                let (a, b) = held.samples();
+                a.len() + b.len() == 160_000
+            };
+            if complete { break }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        drop(capture);
+        let audio = audio.into_inner().ok()?;
+        let (a, b) = audio.samples();
+        (a.len() + b.len() == 160_000).then_some(audio)
+    }
+
+    pub(super) fn play(wav: Vec<u8>, _: &mut Context<SettingsView>) { crate::macos::play_tone(&wav); }
+}
+
+#[cfg(windows)]
+mod native_mic {
+    use super::*;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Caps { maker: u16, product: u16, version: u32, name: [u16; 32], formats: u32, channels: u16, reserved: u16 }
+    #[repr(C, packed(2))]
+    struct Format { tag: u16, channels: u16, rate: u32, bytes: u32, alignment: u16, bits: u16, extra: u16 }
+    #[repr(C)]
+    struct Header {
+        data: *mut i16, bytes: u32, recorded: u32, user: usize, flags: u32, loops: u32, next: usize, reserved: usize,
+    }
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn waveInGetNumDevs() -> u32;
+        fn waveInGetDevCapsW(device: usize, caps: &mut Caps, size: u32) -> u32;
+        fn waveInOpen(handle: &mut usize, device: u32, format: &Format, callback: usize, instance: usize, flags: u32) -> u32;
+        fn waveInPrepareHeader(handle: usize, header: *mut Header, size: u32) -> u32;
+        fn waveInAddBuffer(handle: usize, header: *mut Header, size: u32) -> u32;
+        fn waveInStart(handle: usize) -> u32;
+        fn waveInReset(handle: usize) -> u32;
+        fn waveInUnprepareHeader(handle: usize, header: *mut Header, size: u32) -> u32;
+        fn waveInClose(handle: usize) -> u32;
+        fn PlaySoundW(sound: *const u8, module: isize, flags: u32) -> i32;
+    }
+
+    fn inputs() -> Vec<(u32, MicDevice)> {
+        // SAFETY: the capabilities buffer is sized for the wide Windows structure.
+        unsafe {
+            (0..waveInGetNumDevs()).filter_map(|index| {
+                let mut caps = Caps::default();
+                if waveInGetDevCapsW(index as usize, &mut caps, std::mem::size_of::<Caps>() as u32) != 0 { return None }
+                let end = caps.name.iter().position(|ch| *ch == 0).unwrap_or(caps.name.len());
+                let name = String::from_utf16_lossy(&caps.name[..end]);
+                let id = format!("winmm:{}:{}:{name}", caps.maker, caps.product);
+                Some((index, MicDevice { id, name, kind: MicKind::Other, connected: true }))
+            }).collect()
+        }
+    }
+
+    pub(super) fn devices() -> Vec<MicDevice> { inputs().into_iter().map(|(_, mic)| mic).collect() }
+
+    pub(super) fn record(selected: Option<String>, cancel: &AtomicBool) -> Option<LoopbackBuffer> {
+        if cancel.load(Ordering::Acquire) { return None }
+        let device = match selected {
+            Some(id) => inputs().into_iter().find(|(_, mic)| mic.id == id)?.0,
+            None => u32::MAX,
+        };
+        let format = Format { tag: 1, channels: 1, rate: 16_000, bytes: 32_000, alignment: 2, bits: 16, extra: 0 };
+        let mut samples = vec![0i16; 160_000];
+        let mut header = Header { data: samples.as_mut_ptr(), bytes: 320_000, recorded: 0, user: 0, flags: 0, loops: 0, next: 0, reserved: 0 };
+        let size = std::mem::size_of::<Header>() as u32;
+        let mut handle = 0;
+        // SAFETY: the driver owns the header and its fixed allocation only until reset returns.
+        let started = unsafe {
+            if waveInOpen(&mut handle, device, &format, 0, 0, 0) != 0 { return None }
+            if waveInPrepareHeader(handle, &mut header, size) != 0 { waveInClose(handle); return None }
+            let started = waveInAddBuffer(handle, &mut header, size) == 0 && waveInStart(handle) == 0;
+            let start = Instant::now();
+            while started && start.elapsed() < Duration::from_secs(10) && !cancel.load(Ordering::Acquire)
+                && crate::speech::listening() == 0 {
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            waveInReset(handle);
+            waveInUnprepareHeader(handle, &mut header, size);
+            waveInClose(handle);
+            started
+        };
+        let mut audio = LoopbackBuffer::default();
+        audio.push(&samples[..(header.recorded as usize / 2).min(samples.len())]);
+        samples.fill(0);
+        (started && header.recorded > 0 && crate::speech::listening() == 0).then_some(audio)
+    }
+
+    pub(super) fn play(wav: Vec<u8>, cx: &mut Context<SettingsView>) {
+        cx.background_executor().spawn(async move {
+            // SAFETY: synchronous playback keeps the WAV allocation alive until the call returns.
+            unsafe { PlaySoundW(wav.as_ptr(), 0, 6); }
+        }).detach();
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn picking_an_input_preserves_fallbacks_and_system_clears_them() {
+    let order = reordered(vec!["usb".into(), "headset".into()], Some("headset".into()));
+    assert_eq!(order, ["headset", "usb"]);
+    let mut devices = vec![MicDevice { id: "usb".into(), name: String::new(), kind: MicKind::Usb, connected: true }];
+    assert_eq!(preferred_id(&order, &devices).as_deref(), Some("usb"));
+    devices.push(MicDevice { id: "headset".into(), name: String::new(), kind: MicKind::Bluetooth, connected: true });
+    assert_eq!(preferred_id(&order, &devices).as_deref(), Some("headset"));
+    assert_eq!(preferred_id(&reordered(order, None), &devices), None);
 }
