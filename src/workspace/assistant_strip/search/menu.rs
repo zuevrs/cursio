@@ -245,12 +245,13 @@ impl Workspace {
                             ws.visit_branch_task(&task, window, cx);
                         } else { ws.open_found_task(&hit, false, false, window, cx) }
                     }
-                    Target::Room { id, turn, entry, .. } => {
+                    Target::Room { id, turn, entry, revision } => {
                         // Only this invocation may consume the location. A failed
                         // open must never redirect a future sidebar click.
-                        ws.goto.room_turn = Some((id.clone(), turn, entry));
+                        ws.goto.room_turn = Some(crate::workspace::goto::RoomTurn {
+                            id: id.clone(), project: row.project, revision, turn, entry,
+                        });
                         ws.open_room(Some(id), window, cx);
-                        ws.goto.room_turn = None;
                     }
                     Target::Memory { id, revision } => {
                         if let Some(owner) = row.owner { ws.open_history_decision(&owner, &row.project, &id, revision, window, cx) }

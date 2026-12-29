@@ -1,12 +1,13 @@
 //! Rooms keep their own drafts and run independent participant sessions, even behind another tab.
 use super::*;
+use super::agent_switch::BotSkills;
 use crate::assistants::{agent::Facts, handover};
 use crate::assistant_rooms::{
     transcript::TopicDivider, delivery::RoomCoordinator, mentions::{query, recipients}, record::{Attachment, Room, RoomId, TurnReservation}, store::{RoomStore, StoreError},
 };
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::chat::{How, Item};
-use crate::chat_ui::assistant_room::{Action, Panel};
+use crate::chat_ui::assistant_room::{Action, Panel, SearchView};
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -37,9 +38,11 @@ struct Live {
     turns: RoomCoordinator,
     draft: Entity<Field>,
     flights: HashMap<String, Flight>,
+    preparing: HashMap<String, (BotSkills, gpui_kit::Task<bool>)>,
     files: Vec<Attachment>,
     drive: u64,
     scroll: ScrollHandle,
+    search: Option<SearchView>,
     error: Option<String>,
     // The lock spans the whole broadcast, including asynchronous Thread startup.
     owner: Option<std::fs::File>,
@@ -115,10 +118,15 @@ fn problem(error: StoreError) -> String {
 }
 
 impl Live {
+    fn show_latest(&mut self) {
+        self.search = None;
+        self.scroll.scroll_to_bottom();
+    }
+
     fn save(&mut self) -> Result<(), StoreError> {
         let room = self.store.save_turns(&self.turns)?;
         self.turns.sync(room).map_err(|_| StoreError::Conflict)?;
-        self.scroll.scroll_to_bottom();
+        if self.search.is_none() { self.scroll.scroll_to_bottom(); }
         Ok(())
     }
 
@@ -126,6 +134,7 @@ impl Live {
         self.turns = RoomCoordinator::new(self.store.room().clone());
         self.owner = None;
         self.flights.clear();
+        self.preparing.clear();
         self.error = message;
     }
 
@@ -195,6 +204,7 @@ impl Workspace {
     }
 
     pub(super) fn open_room(&mut self, id: Option<RoomId>, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.goto.room_turn.take();
         let Some(mut project) = self.room_project(cx) else {
             self.say_here(tr!("No Project yet: open a folder first").to_owned(), true, cx);
             return;
@@ -230,7 +240,8 @@ impl Workspace {
                 cx.observe(&draft, |_, _, cx| cx.notify()).detach();
                 Live {
                     turns: RoomCoordinator::new(store.room().clone()), draft,
-                    scroll: ScrollHandle::new(), flights: HashMap::new(), files: Vec::new(), drive: 0, store, error: None, owner: None,
+                    scroll: ScrollHandle::new(), search: None, flights: HashMap::new(), preparing: HashMap::new(),
+                    files: Vec::new(), drive: 0, store, error: None, owner: None,
                 }
             });
             if live.owner.is_none() {
@@ -246,7 +257,20 @@ impl Workspace {
                     }
                 }
             }
-            live.scroll.scroll_to_bottom();
+            let search = if let Some(hit) = target {
+                let room = live.turns.room();
+                if hit.id != *key || room.id != hit.id || hit.project != project || room.project_id != project
+                    || hit.revision != room.revision {
+                    return self.notice_error(tr!("Search bots again"), cx);
+                }
+                let Some(view) = SearchView::at(live.turns.history(), &hit.turn, hit.entry) else {
+                    return self.notice_error(tr!("Search bots again"), cx);
+                };
+                Some(view)
+            } else { None };
+            live.search = search;
+            live.scroll = ScrollHandle::new();
+            if live.search.is_none() { live.scroll.scroll_to_bottom(); }
             live.draft.clone()
         } else {
             let title = cx.new(|cx| Field::new(tr!("Room name"), self.theme, 13.0, window, cx));
@@ -340,7 +364,7 @@ impl Workspace {
             button: if dialog.is_some() { controls::CONTROL } else { head_row::THREAD_BUTTON },
             theme: self.theme, people: &people, project: &open.project, choices: &choices, eligible, editing: open.editing.as_deref(),
             field: open.field.clone(), room: live.map(|r| &r.turns), deleting: open.deleting,
-            scroll: live.map_or(&scroll, |r| &r.scroll),
+            scroll: live.map_or(&scroll, |r| &r.scroll), search: live.and_then(|r| r.search.as_ref()),
             error: open.error.as_deref().or(open.read_error.as_deref()).or_else(|| live.and_then(|r| r.error.as_deref())),
         };
         if open.editing.is_some() { return panel.draw(cx); }
@@ -618,6 +642,7 @@ impl Workspace {
                 live.pause(None);
                 return Err(problem(error));
             }
+            live.show_latest();
             live.error = None;
             open.field.update(cx, |field, cx| field.clear(window, cx));
             return Ok(());
@@ -633,6 +658,7 @@ impl Workspace {
             live.turns = RoomCoordinator::new(live.store.room().clone());
             return Err(problem(error));
         }
+        live.show_latest();
         live.owner = Some(owner);
         live.error = None;
         open.field.update(cx, |field, cx| field.clear(window, cx));
@@ -713,7 +739,11 @@ impl Workspace {
             } else if let Some(sent) = &mut flight {
                 self.room_answer(id, sent, &lease, &mut partial, window, cx)
             } else {
-                self.room_target(id, &lease, window, cx).map(|sent| { flight = Some(sent); None })
+                match self.room_target(id, &lease, window, cx) {
+                    Ok(None) => continue,
+                    Ok(Some(sent)) => { flight = Some(sent); Ok(None) }
+                    Err(()) => Err(()),
+                }
             };
             let Some(live) = self.projects.rooms.live.get_mut(id) else { return false };
             if live.owner.is_none() || live.drive != drive { return false; }
@@ -721,11 +751,12 @@ impl Workspace {
             if matches!(result, Ok(None)) && at < lease.expires_ms && let Some(sent) = flight {
                 live.flights.insert(lease.operation_id.clone(), sent);
                 if live.turns.update_partial(&lease, partial) {
-                    live.scroll.scroll_to_bottom();
+                    if live.search.is_none() { live.scroll.scroll_to_bottom(); }
                     cx.notify();
                 }
                 continue;
             }
+            live.preparing.remove(&lease.operation_id);
             let people = self.assistants.store.read();
             let names = live.store.room().members.iter().filter_map(|id| Some((id.clone(), people.get(id)?.name.clone()))).collect::<Vec<_>>();
             match result {
@@ -750,7 +781,20 @@ impl Workspace {
         false
     }
 
-    fn room_target(&mut self, id: &RoomId, lease: &TurnReservation, window: &mut Window, cx: &mut Context<Self>) -> Result<Flight, ()> {
+    fn room_target(&mut self, id: &RoomId, lease: &TurnReservation, window: &mut Window, cx: &mut Context<Self>)
+        -> Result<Option<Flight>, ()>
+    {
+        use futures::FutureExt;
+        // Keep driving other speakers while this provider installs or waits
+        // on Retry. Stop drops the task with its reservation.
+        let live = self.projects.rooms.live.get_mut(id).ok_or(())?;
+        let prepared = if let Some((_, task)) = live.preparing.get_mut(&lease.operation_id) {
+            match task.now_or_never() {
+                None => return Ok(None),
+                Some(false) => return Err(()),
+                Some(true) => live.preparing.remove(&lease.operation_id).map(|(skills, _)| skills),
+            }
+        } else { None };
         let people = self.assistants.store.read();
         let live = self.projects.rooms.live.get(id).ok_or(())?;
         let project = live.store.room().member_project(&people, &lease.speaker).ok_or(())?;
@@ -775,10 +819,19 @@ impl Workspace {
             pane
         } else {
             let entry = self.assistant_entry(&talks.agent).ok_or(())?;
+            if !crate::assistants::opening::readable(&people) { return Err(()) }
+            let skills = BotSkills::for_project(one, project, &root, &talks.agent).ok_or(())?;
+            let Some(prepared) = prepared else {
+                let task = skills.prepare(self.assistants.store.clone(), window, cx);
+                let live = self.projects.rooms.live.get_mut(id).ok_or(())?;
+                live.preparing.insert(lease.operation_id.clone(), (skills, task));
+                return Ok(None);
+            };
+            if prepared != skills || now() >= lease.expires_ms { return Err(()) }
             let line = super::assistant_toolbox::access::launch(one.id.as_str(), self.assistant_launch_line(&entry, talks)).ok_or(())?;
             let before = self.tabs.get(self.active).map(|tab| tab.focused);
             self.assistants.scope_next = Some(scope.clone());
-            let started = self.start_thread_tab(Some(root.clone()), &entry, line, window, cx);
+            let started = self.cold_bot_pane(|ws| ws.start_thread_tab(Some(root.clone()), &entry, line, window, cx));
             self.assistants.scope_next = None;
             if let Some(previous) = before.filter(|p| self.panes.contains_key(p)) {
                 self.go_to_pane(previous, window, cx);
@@ -788,7 +841,7 @@ impl Workspace {
             }
             started.ok_or(())?
         };
-        Ok(Flight { scope, root, agent: talks.agent.clone(), preview, pane, prompt, sent_from: None })
+        Ok(Some(Flight { scope, root, agent: talks.agent.clone(), preview, pane, prompt, sent_from: None }))
     }
 
     fn room_answer(&mut self, id: &RoomId, flight: &mut Flight, lease: &TurnReservation, partial: &mut String,

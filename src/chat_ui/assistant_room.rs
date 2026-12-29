@@ -2,7 +2,7 @@
 
 use super::foot_card::{FootCard, Sign, Way};
 use super::{THREAD_META, THREAD_ROW, THREAD_SMALL, column_cap, field, glyph, in_column, send_colours, user_box};
-use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, record::{Attachment, Room, RoomId, State}, transcript::{DisplayRow, Sender, TopicDivider}};
+use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, record::{Attachment, Room, RoomId, State}, transcript::{DisplayRow, Sender, TopicDivider, Transcript}};
 use crate::assistants::{id::AssistantId, lines::Pulse, snapshot::Snapshot};
 use crate::design::{self, Form, Shaped, Tone, LG, MD, SM, XS};
 use crate::field::Field;
@@ -55,6 +55,39 @@ pub(crate) enum Action {
     Reply(AssistantId), Files(Vec<std::path::PathBuf>), Remove(RoomId),
 }
 
+/// A hit beyond recent scrollback gets a bounded view of its own topic.
+/// Never put historical messages back into the coordinator's live context.
+pub(crate) struct SearchView {
+    past: Option<Transcript>,
+    row: std::cell::Cell<Option<usize>>,
+}
+
+impl SearchView {
+    pub(crate) fn at(history: &Transcript, turn: &str, index: usize) -> Option<Self> {
+        let (_, target) = history.search("").nth(index)?;
+        if target.turn_id != turn { return None }
+        if let Some(row) = history.recent().iter().position(|item| {
+            matches!(item, DisplayRow::Message(entry) if std::ptr::eq(*entry, target))
+        }) {
+            return Some(Self { past: None, row: Some(row).into() });
+        }
+        let topics = history.dividers();
+        let topic = topics.partition_point(|(at, _)| *at <= index);
+        let mut past = Transcript::default();
+        let mut start = index.saturating_sub(63);
+        if let Some((at, divider)) = topic.checked_sub(1).map(|i| &topics[i]) {
+            start = start.max(*at);
+            past.new_topic(divider.clone());
+        }
+        let end = topics.get(topic).map_or(usize::MAX, |(at, _)| *at);
+        for (_, entry) in history.search("").skip(start).take((end - start).min(127)) {
+            past.append(entry.clone());
+        }
+        let row = index - start + usize::from(topic != 0);
+        Some(Self { past: Some(past), row: Some(row).into() })
+    }
+}
+
 pub(crate) struct Panel<'a> {
     pub room: Option<&'a RoomCoordinator>,
     pub pulses: &'a std::collections::HashMap<AssistantId, Pulse>,
@@ -66,6 +99,7 @@ pub(crate) struct Panel<'a> {
     pub editing: Option<&'a [AssistantId]>,
     pub field: Entity<Field>,
     pub scroll: &'a ScrollHandle,
+    pub search: Option<&'a SearchView>,
     pub managing: bool,
     pub more: bool,
     pub selection: usize,
@@ -253,10 +287,24 @@ impl Panel<'_> {
 
     fn messages(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> AnyElement {
         let theme = self.theme;
-        let mut stream = div().id("room-stream").flex_1().min_h_0().overflow_y_scroll().track_scroll(self.scroll).px(px(MD));
+        let mut stream = div().flex_1().min_h_0().px(px(MD));
         let mut previous = None;
         let now = super::running_card::now_secs();
-        for item in turns.history().recent() {
+        let history = self.search.and_then(|hit| hit.past.as_ref()).unwrap_or_else(|| turns.history());
+        if let Some(row) = self.search.and_then(|hit| hit.row.take()) {
+            // GPUI aligns children against the previous frame's viewport.
+            // Reapply once with the measured origin when opening a fresh panel.
+            self.scroll.scroll_to_top_of_item(row);
+            let scroll = self.scroll.clone();
+            let view = cx.entity().downgrade();
+            stream = stream.on_children_prepainted(move |_, _, cx| {
+                scroll.scroll_to_top_of_item(row);
+                let view = view.clone();
+                cx.defer(move |cx| { let _ = view.update(cx, |_, cx| cx.notify()); });
+            });
+        }
+        let mut stream = stream.id("room-stream").overflow_y_scroll().track_scroll(self.scroll);
+        for item in history.recent() {
             let entry = match item {
                 DisplayRow::Message(entry) => entry,
                 DisplayRow::Topic(topic, _) => {
@@ -600,6 +648,27 @@ mod tests {
     use crate::assistant_rooms::record::{Room, RoomId};
     use crate::assistants::id::ProjectId;
     use crate::theme::Appearance;
+
+    #[test]
+    fn search_locates_the_exact_message_across_dividers_and_context_eviction() {
+        use crate::assistant_rooms::transcript::RoomEntry;
+        let mut history = Transcript::default();
+        for n in 0..300 {
+            if n == 4 || n == 290 {
+                history.new_topic(TopicDivider::chosen("/new test", n).unwrap());
+            }
+            history.append(RoomEntry { sender: Sender::User, text: n.to_string(), turn_id: (n / 2).to_string(), timestamp: n });
+        }
+        for index in [0, 4, 101, 289, 290, 299] {
+            let hit = SearchView::at(&history, &(index / 2).to_string(), index).unwrap();
+            let rows = hit.past.as_ref().unwrap_or(&history).recent();
+            assert!(matches!(rows[hit.row.take().unwrap()], DisplayRow::Message(entry) if entry.text == index.to_string()));
+            assert!(hit.row.take().is_none());
+        }
+        assert!(SearchView::at(&history, "stale", 4).is_none());
+        assert!(SearchView::at(&history, "150", 300).is_none());
+        assert_eq!(history.entries().len(), 10);
+    }
 
     // Every active bot counts, whether its folder is personal or in a Project.
     #[test]

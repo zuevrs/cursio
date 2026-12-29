@@ -31,6 +31,15 @@ pub(super) struct Heard {
     pub(super) root: PathBuf,
 }
 
+/// A search result is valid only for the Room revision that was searched.
+pub(super) struct RoomTurn {
+    pub(super) id: crate::assistant_rooms::record::RoomId,
+    pub(super) project: crate::assistants::id::ProjectId,
+    pub(super) revision: u64,
+    pub(super) turn: String,
+    pub(super) entry: usize,
+}
+
 /// What the Sessions panel keeps of a session, which the one search says too: the name the person gave it, whether it is put away, and the
 /// note they wrote on it (said in its row, and looked through).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -77,7 +86,7 @@ pub(super) struct Goto {
     /// the others, where the count of the messages that say the words is not what the Thread has.
     waiting_exact: Vec<(PaneId, u64, usize)>,
     /// Room, turn id and transcript offset for the Room host during a search jump.
-    pub(super) room_turn: Option<(crate::assistant_rooms::record::RoomId, String, usize)>,
+    pub(super) room_turn: Option<RoomTurn>,
     /// Where the Threads may be looked through, as the last read of them found it (`Here`), and what the search of the words may look through, made of that and of the marks of the Threads that were put away
     /// (`words_scope`): the second is made again when the first or the marks change.
     here: Option<Arc<Here>>,

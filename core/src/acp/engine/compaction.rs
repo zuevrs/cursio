@@ -94,14 +94,23 @@ impl Engine {
         if !self.chat.on || self.vendor().is_none() { return }
         let snapshot = crate::assistants::store::Store::here().inspect();
         let Some(who) = self.live_recipient(&snapshot) else { return };
-        let memory = crate::assistant_memory::store::Memory::here();
-        if let Ok(generation) = memory.compacted(&who, next) {
-            self.transcript.compaction_generation = generation;
-            let ids: Vec<_> = self.queue.iter().filter(|p| !p.wake && p.id != 0).map(|p| p.id).collect();
-            if !ids.is_empty() {
-                self.transcript.before_compaction = who.binding.cloned().map(|id| (id, ids));
-            }
-        }
+        let Some(binding) = who.binding else { return };
+        // An empty list means the generation is still local. A published
+        // generation with no waiting messages needs no record at all.
+        self.transcript.before_compaction = Some((binding.clone(), Vec::new()));
+        self.publish_compaction(binding, |next| crate::assistant_memory::store::Memory::here().compacted(&who, next).ok());
+    }
+
+    fn publish_compaction(&mut self, live: &crate::assistants::id::BindingId, persist: impl FnOnce(u64) -> Option<u64>) -> bool {
+        let Some((binding, ids)) = &self.transcript.before_compaction else { return false };
+        if binding != live { return false }
+        if !ids.is_empty() { return true }
+        let Some(generation) = persist(self.transcript.compaction_generation) else { return false };
+        self.transcript.compaction_generation = generation;
+        // Include messages composed while the window still saw old receipts.
+        let waiting: Vec<_> = self.queue.iter().filter(|p| !p.wake && p.id != 0).map(|p| p.id).collect();
+        self.transcript.before_compaction = (!waiting.is_empty()).then(|| (live.clone(), waiting));
+        true
     }
 
     fn live_recipient<'a>(&self, snapshot: &'a crate::assistants::snapshot::Snapshot) -> Option<crate::assistant_memory::context::Use<'a>> {
@@ -115,12 +124,18 @@ impl Engine {
     /// saved queue or putting the old standing back into the transcript.
     pub(super) fn refresh_compacted_queue(&mut self, turn: u64, prompt: &mut Saying) {
         let Some((binding, ids)) = &self.transcript.before_compaction else { return };
-        if !ids.contains(&prompt.id) || prompt.wake || prompt.text.trim_start().starts_with(['/', '!']) { return }
+        let eligible = !prompt.wake && !prompt.text.trim_start().starts_with(['/', '!']);
+        if !ids.is_empty() && (!eligible || !ids.contains(&prompt.id)) { return }
         let snapshot = crate::assistants::store::Store::here().inspect();
         let Some(who) = self.live_recipient(&snapshot).filter(|who| who.binding == Some(binding)) else { return };
+        let Some(live) = who.binding else { return };
+        // Retry before dispatch, even for a command or wake. The current
+        // message is already out of the queue and may have no queue id.
+        let memory = crate::assistant_memory::store::Memory::here();
+        if !self.publish_compaction(live, |next| memory.compacted(&who, next).ok()) || !eligible { return }
         let Some(one) = snapshot.get(who.assistant) else { return };
         let (role, rules) = crate::assistants::persona_save::reviewed_fields(one).unwrap_or_default();
-        let book = crate::assistant_memory::store::Memory::here().inspect();
+        let book = memory.inspect();
         let tasks = crate::assistant_tasks::store::Tasks::here().read();
         let context = book.thread_context(&snapshot, &who, &tasks, rules);
         if context.generation != self.transcript.compaction_generation || context.held_back.is_some() { return }
@@ -219,6 +234,41 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::acp::tests::{Talk, chatty, last_prompt, prompts_sent};
+
+    #[test]
+    fn failed_publication_retries_only_on_the_original_binding_even_without_a_queue() {
+        use crate::assistants::id::BindingId;
+        let mut talk = Talk::new(chatty());
+        let engine = &mut talk.engine;
+        let binding = BindingId::fresh(|_| false).unwrap();
+        let other = BindingId::fresh(|id| id == &binding).unwrap();
+        engine.transcript.compaction_generation = 3;
+        engine.transcript.before_compaction = Some((binding.clone(), Vec::new()));
+        assert!(!engine.publish_compaction(&binding, |_| None));
+        assert!(!engine.publish_compaction(&other, |_| panic!()));
+        assert!(engine.publish_compaction(&binding, |next| {
+            assert_eq!(next, 3);
+            Some(7)
+        }));
+        assert_eq!(engine.transcript.compaction_generation, 7);
+        assert!(engine.transcript.before_compaction.is_none());
+        assert!(!engine.publish_compaction(&binding, |_| panic!()));
+    }
+
+    #[test]
+    fn recovery_registers_waiting_messages_without_publishing_twice() {
+        let mut talk = Talk::new(chatty());
+        let engine = &mut talk.engine;
+        let binding = crate::assistants::id::BindingId::fresh(|_| false).unwrap();
+        engine.transcript.before_compaction = Some((binding.clone(), Vec::new()));
+        engine.queue.push_back(Saying { id: 2, ..Default::default() });
+        assert!(!engine.publish_compaction(&binding, |_| None));
+        engine.queue.push_back(Saying { id: 3, wake: true, ..Default::default() });
+        engine.queue.push_back(Saying { id: 4, ..Default::default() });
+        assert!(engine.publish_compaction(&binding, |_| Some(1)));
+        assert!(engine.publish_compaction(&binding, |_| panic!()));
+        assert_eq!(engine.transcript.before_compaction, Some((binding, vec![2, 4])));
+    }
 
     #[test]
     fn only_a_live_success_advances_the_transcript() {

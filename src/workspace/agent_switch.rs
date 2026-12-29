@@ -31,6 +31,97 @@ use crate::handoff::back::{self, Why};
 use crate::handoff::{self, Brief, HandoffMode, Origin, Where};
 use super::return_trip::{self, Trip};
 use crate::sessions::Product;
+use crate::assistants::{boundary::Cleared, id::{AssistantId, ProjectId}, record::{Assistant, Seat}, store::Store as BotStore};
+use super::assistant_toolbox::access;
+
+/// The provider chosen for a switch can differ from the Bot's default seat.
+/// Both the seat and the checked Project must survive a background install.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct BotSkills {
+    id: AssistantId,
+    seat: Seat,
+    cleared: Cleared,
+    provider: String,
+    policy: Result<access::Policy, ()>,
+}
+
+impl BotSkills {
+    pub(super) fn for_project(one: &Assistant, project: &ProjectId, folder: &Path, provider: &str) -> Option<Self> {
+        let cleared = one.check_use("", folder).ok()?;
+        if &cleared.project != project { return None }
+        Some(Self { id: one.id.clone(), seat: one.talks.clone(), cleared, provider: provider.to_owned(),
+            policy: access::blocked(one.id.as_str()) })
+    }
+
+    fn install(&self, store: &BotStore) -> Result<(), String> {
+        let snapshot = store.inspect();
+        let one = snapshot.get(&self.id).filter(|one| crate::assistants::opening::readable(&snapshot)
+            && one.talks == self.seat && one.check_use("", &self.cleared.folder).as_ref() == Ok(&self.cleared))
+            .ok_or_else(|| tr!("Check the assistant's agent and Project, then try again.").to_owned())?;
+        super::assistant_space::install_skills(store, one, &self.cleared.root, &self.provider)
+    }
+
+    pub(super) fn prepare(&self, store: BotStore, window: &Window, cx: &Context<Workspace>) -> gpui_kit::Task<bool> {
+        use gpui_kit::{PromptButton, PromptLevel};
+        let launch = self.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let (job, store) = (launch.clone(), store.clone());
+                let result = cx.background_executor().spawn(async move { job.install(&store) }).await;
+                let Err(why) = result else { return true };
+                let Ok(answer) = this.update_in(cx, |_, window, cx| {
+                    window.prompt(PromptLevel::Warning, tr!("Check skills in assistant settings"), Some(&why),
+                        &[PromptButton::new(tr!("Retry")), PromptButton::cancel(tr!("Cancel"))], cx)
+                }) else { return false };
+                if !matches!(answer.await, Ok(0)) { return false }
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod skill_tests {
+    use super::*;
+    use crate::assistants::sheet::allow;
+    use crate::testkit::assistants::personal;
+    use crate::atomic_file;
+    use std::fs;
+
+    #[test]
+    fn switch_and_room_install_for_the_selected_provider_before_the_first_read() {
+        let home = atomic_file::fresh_private_folder(&std::env::temp_dir(), "bot-launch").unwrap().canonicalize().unwrap();
+        let store = BotStore::at(home.join("assistants.json"));
+        let id = store.create(personal("Reader")).unwrap();
+        let project = home.join("project");
+        fs::create_dir(&project).unwrap();
+        allow(&store, &id, &project).unwrap();
+        let people = store.read();
+        let one = people.get(&id).unwrap();
+        let key = &one.allowed[0].project;
+        let skills = crate::assistant_skills::home::Home::new(&store, &id, &one.name);
+        skills.save("review", "first").unwrap();
+        let switch = BotSkills::for_project(one, key, &project, "codex").unwrap();
+        let room = BotSkills::for_project(one, key, &project, &one.talks.agent).unwrap();
+        let read_once = |launch: &BotSkills, path: &str| {
+            launch.install(&store)?;
+            Ok::<_, String>(fs::read_to_string(project.join(path)).unwrap())
+        };
+        assert_eq!(read_once(&switch, ".codex/skills/review/SKILL.md").unwrap(), "first");
+        assert!(!project.join(".claude").exists());
+        skills.save("review", "second").unwrap();
+        assert_eq!(read_once(&room, ".claude/skills/review/SKILL.md").unwrap(), "second");
+        let local = project.join(".claude/skills/extra/SKILL.md");
+        fs::create_dir(local.parent().unwrap()).unwrap();
+        atomic_file::write(&local, b"local", atomic_file::PRIVATE).unwrap();
+        skills.save("extra", "third").unwrap();
+        assert!(room.install(&store).is_err());
+        assert_eq!(fs::read_to_string(local).unwrap(), "local");
+        assert!(BotSkills::for_project(one, key, &home, "codex").is_none());
+        store.revoke_project(&id, one.revision, key).unwrap();
+        assert!(switch.install(&store).is_err());
+        fs::remove_dir_all(home).unwrap();
+    }
+}
 
 /// What the line says when an agent chosen in the list of a Thread is not installed here: that it is not, and the way on. Where the card knows a line
 /// that installs it, the line is copied (nothing is run) and a person pastes it in a Terminal; where it knows none, the Agents page of Settings is the place
@@ -936,8 +1027,10 @@ impl Workspace {
         // A row of the tabs that carried no model leaves the choice of it to the person, in the first menu of the new Thread.
         let wish = from_tabs && carried.is_none() && hand_off.is_none();
         if !said {
-            let new_pane = self.replace_for_agent_switch(pane, &line, cwd, &entry, &[], String::new(), None, None, window, cx);
-            self.switched_into(new_pane, &entry, &line, (wish, false), window, cx);
+            self.with_switch_skills(pane, entry, line, cwd, window, cx, move |ws, entry, line, cwd, window, cx| {
+                let new_pane = ws.replace_for_agent_switch(pane, &line, cwd, &entry, &[], String::new(), None, None, window, cx);
+                ws.switched_into(new_pane, &entry, &line, (wish, false), window, cx);
+            });
             return;
         }
         if let Some(to) = hand_off {
@@ -1088,6 +1181,70 @@ impl Workspace {
         Some(new)
     }
 
+    fn switch_skills(&self, pane: PaneId, entry: &catalogue::Entry, cwd: Option<&Path>, cx: &gpui_kit::App)
+        -> Result<Option<(super::assistants::Of, BotSkills)>, ()>
+    {
+        let snapshot = self.assistants.store.inspect();
+        if !crate::assistants::opening::readable(&snapshot) { return Err(()) }
+        let Some(tie) = self.tie_of_pane(pane, &snapshot, cx) else {
+            let terminal = self.panes.get(&pane).ok_or(())?.terminal.read(cx);
+            if self.assistant_waits_for_tie(pane) || terminal.draft_scope().is_some_and(|scope| scope.starts_with("asst-"))
+                || terminal.session().is_some_and(|id| snapshot.all().iter().flat_map(|one| &one.bindings)
+                    .any(|tie| tie.is_active() && tie.conversation.as_deref() == Some(id))) { return Err(()) }
+            return Ok(None);
+        };
+        let one = snapshot.get(&tie.assistant).ok_or(())?;
+        let provider = crate::vendors::by_name(&entry.name).ok_or(())?.spec().key;
+        if self.assistant_entry(provider).as_ref() != Some(entry) { return Err(()) }
+        let skills = BotSkills::for_project(one, &tie.project, cwd.ok_or(())?, provider).ok_or(())?;
+        Ok(Some((tie, skills)))
+    }
+
+    /// Keep the source pane and any unsent brief alive until installation
+    /// succeeds. A cancelled or superseded switch leaves both untouched.
+    #[allow(clippy::too_many_arguments)]
+    fn with_switch_skills(&mut self, pane: PaneId, entry: catalogue::Entry, line: String, cwd: Option<PathBuf>,
+        window: &mut Window, cx: &mut Context<Self>,
+        ready: impl FnOnce(&mut Self, catalogue::Entry, String, Option<PathBuf>, &mut Window, &mut Context<Self>) + 'static)
+    {
+        let expected = match self.switch_skills(pane, &entry, cwd.as_deref(), cx) {
+            Ok(None) => return ready(self, entry, line, cwd, window, cx),
+            Ok(Some(expected)) => expected,
+            Err(()) => {
+                self.handoff_switch_over(pane, cx);
+                return self.say_why(pane, tr!("Check the assistant's agent and Project, then try again.").to_owned(), true, cx);
+            }
+        };
+        let source = move |ws: &Self, cx: &gpui_kit::App| {
+            let held = ws.panes.get(&pane)?;
+            let terminal = held.terminal.read(cx);
+            let log = terminal.chat()?;
+            if is_at_work(log) || ws.session.is_manager(pane) || !ws.is_switchable_thread(pane, cx) { return None }
+            Some((held.terminal.entity_id(), log.items.mark(), log.session.clone(), terminal.cwd.clone().or_else(|| log.folder())))
+        };
+        let Some(before) = source(self, cx) else { return self.handoff_switch_over(pane, cx) };
+        let context = self.switch_context(pane, &entry, &line, cwd.as_deref(), cx);
+        let work = expected.1.prepare(self.assistants.store.clone(), window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let installed = work.await;
+            let _ = this.update_in(cx, |ws, window, cx| {
+                if !installed || !ws.panes.contains_key(&pane) { return ws.handoff_switch_over(pane, cx) }
+                if source(ws, cx) != Some(before)
+                    || ws.switch_context(pane, &entry, &line, cwd.as_deref(), cx) != context
+                    || ws.switch_skills(pane, &entry, cwd.as_deref(), cx).ok().flatten().as_ref() != Some(&expected)
+                {
+                    ws.handoff_switch_over(pane, cx);
+                    return ws.say_why(pane, tr!("The Thread or its settings changed. Choose the agent again.").to_owned(), true, cx);
+                }
+                let Some(line) = access::restrict_line(expected.1.policy, line) else {
+                    ws.handoff_switch_over(pane, cx);
+                    return ws.say_why(pane, tr!("Check the assistant's agent and Project, then try again.").to_owned(), true, cx);
+                };
+                ws.cold_bot_pane(|ws| ready(ws, entry, line, cwd, window, cx));
+            });
+        }).detach();
+    }
+
     /// `replace_chat_in_pane` for a switch to another agent. The messages that waited in the queue of the Thread that is let go of (sent while the agent was busy, or held back after a turn
     /// that failed) were that session's own, and the new agent's session knows none of them: they come back in the field of the Thread that takes its place, with their files, as a stop
     /// gives them back (`dropped_queue`), where they were lost with the old pane. An agent that is at work is not switched (`pick_agent_then`), so these are the ones that waited behind a
@@ -1217,11 +1374,11 @@ impl Workspace {
                 self.handoff_preview_ready(pane, request, switch, None, window, cx);
                 return;
             }
-            let new_pane = self.replace_for_agent_switch(pane, &line, cwd, &entry, &kept, String::new(), None, None, window, cx);
-            if let Some(new_pane) = new_pane {
-                self.keep_visits(new_pane, visits, cx);
-            }
-            self.switched_into(new_pane, &entry, &line, (wish, false), window, cx);
+            self.with_switch_skills(pane, entry, line, cwd, window, cx, move |ws, entry, line, cwd, window, cx| {
+                let new_pane = ws.replace_for_agent_switch(pane, &line, cwd, &entry, &kept, String::new(), None, None, window, cx);
+                if let Some(new_pane) = new_pane { ws.keep_visits(new_pane, visits, cx); }
+                ws.switched_into(new_pane, &entry, &line, (wish, false), window, cx);
+            });
             return;
         }
         let (branch_dir, handoffs_dir, to_name, from_for_file) = (cwd.clone(), crate::config::data_dir().join("handoffs"), entry.name.clone(), from_name.clone());
@@ -1334,15 +1491,17 @@ impl Workspace {
                     (Then::Show, _) => this.handoff_preview_ready(pane, request, switch, Some(payload), window, cx),
                     (Then::Switch, false) => this.handoff_preview_changed(pane, request, switch, payload, chosen, window, cx),
                     (Then::Switch, true) => {
-                        // A newer preview or dismissal revokes this selection even if the transcript is identical.
-                        let selected = chat.as_ref().is_none_or(|chat| chat.update(cx, |chat, _| chat.handoff_answer_wanted(request)));
-                        if !pending::may_install(selected, || this.folder_is_there(cwd.as_deref(), cx)) {
-                            this.handoff_switch_over(pane, cx);
-                            return;
-                        }
-                        let trip = return_trip::Trip { visits, plan, delta_saved: files.delta.clone(), now };
-                        let markdown = payload.markdown;
-                        this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, files), (trip, waiting), wish, window, cx)
+                        this.with_switch_skills(pane, entry, line, cwd, window, cx, move |this, entry, line, cwd, window, cx| {
+                            // A newer preview or dismissal revokes this selection even if the transcript is identical.
+                            let selected = chat.as_ref().is_none_or(|chat| chat.update(cx, |chat, _| chat.handoff_answer_wanted(request)));
+                            if !pending::may_install(selected, || this.folder_is_there(cwd.as_deref(), cx)) {
+                                this.handoff_switch_over(pane, cx);
+                                return;
+                            }
+                            let trip = return_trip::Trip { visits, plan, delta_saved: files.delta.clone(), now };
+                            let markdown = payload.markdown;
+                            this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, files), (trip, waiting), wish, window, cx)
+                        });
                     }
                 }
             });

@@ -447,20 +447,31 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
         private_dir(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     }
     private_bytes(from, LIMIT)?;
-    #[cfg(unix)]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::unix::ffi::OsStrExt;
-        let from = std::ffi::CString::new(from.as_os_str().as_bytes())?;
-        let to = std::ffi::CString::new(to.as_os_str().as_bytes())?;
+        let source = std::ffi::CString::new(from.as_os_str().as_bytes())?;
+        let target = std::ffi::CString::new(to.as_os_str().as_bytes())?;
         // SAFETY: both paths are live NUL-terminated strings for this call.
         #[cfg(target_os = "macos")]
-        let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
-        #[cfg(not(target_os = "macos"))]
-        let result = unsafe { libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) };
+        let result = unsafe { libc::renamex_np(source.as_ptr(), target.as_ptr(), libc::RENAME_EXCL) };
+        // musl need not export the renameat2 wrapper. Use the architecture's syscall number.
+        #[cfg(target_os = "linux")]
+        let result = unsafe {
+            libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, source.as_ptr(),
+                libc::AT_FDCWD, target.as_ptr(), libc::RENAME_NOREPLACE)
+        };
         if result != 0 {
-            return Err(io::Error::last_os_error());
+            let error = io::Error::last_os_error();
+            #[cfg(target_os = "linux")]
+            if error.raw_os_error() == Some(libc::ENOSYS) {
+                return link_new(from, to);
+            }
+            return Err(error);
         }
     }
+    #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+    link_new(from, to)?;
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -477,6 +488,14 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+// Creating the destination is atomic even on old kernels. If unlink fails,
+// report it and leave both names intact. Rolling back could erase an editor save.
+#[cfg(all(unix, any(test, not(target_os = "macos"))))]
+fn link_new(from: &Path, to: &Path) -> io::Result<()> {
+    fs::hard_link(from, to)?;
+    fs::remove_file(from)
 }
 
 // Never prune an unknown editor save. At capacity refuse another backup
@@ -1162,6 +1181,26 @@ mod tests {
         fs::remove_file(alias).unwrap();
         move_new(&saved, &live).unwrap();
         assert_eq!(private_bytes(&live, LIMIT).unwrap(), b"earlier");
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_fallback_refuses_files_and_dangling_links_before_unlinking() {
+        let home = atomic_file::fresh_private_folder(&std::env::temp_dir(), "topic-link").unwrap();
+        let (saved, live) = (home.join("saved"), home.join("live"));
+        atomic_file::write(&saved, b"earlier", atomic_file::PRIVATE).unwrap();
+        atomic_file::write(&live, b"later", atomic_file::PRIVATE).unwrap();
+        assert_eq!(link_new(&saved, &live).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&live).unwrap(), b"later");
+        fs::remove_file(&live).unwrap();
+        std::os::unix::fs::symlink("missing", &live).unwrap();
+        assert_eq!(link_new(&saved, &live).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_link(&live).unwrap(), Path::new("missing"));
+        fs::remove_file(&live).unwrap();
+        link_new(&saved, &live).unwrap();
+        assert!(!saved.exists());
+        assert_eq!(fs::read(&live).unwrap(), b"earlier");
         fs::remove_dir_all(home).unwrap();
     }
 
