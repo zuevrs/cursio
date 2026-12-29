@@ -442,10 +442,17 @@ mod native_mic {
         fn AudioQueueNewInput(format: &Format, callback: Callback, data: *mut c_void, run_loop: *const c_void,
             mode: *const c_void, flags: u32, queue: &mut Queue) -> i32;
         fn AudioQueueSetProperty(queue: Queue, property: u32, value: *const c_void, size: u32) -> i32;
-        fn AudioQueueAllocateBuffer(queue: Queue, bytes: u32, block: &mut *mut Block) -> i32;
+        #[link_name = "AudioQueueAllocateBuffer"]
+        fn allocate_buffer(queue: Queue, bytes: u32, out: *mut *mut c_void) -> i32;
         fn AudioQueueEnqueueBuffer(queue: Queue, block: *mut Block, count: u32, packets: *const c_void) -> i32;
         fn AudioQueueStart(queue: Queue, at: *const c_void) -> i32;
         fn AudioQueueDispose(queue: Queue, immediate: u8) -> i32;
+    }
+
+    #[allow(non_snake_case)]
+    unsafe fn AudioQueueAllocateBuffer(queue: Queue, bytes: u32, out: &mut *mut Block) -> i32 {
+        // AudioToolbox writes one queue-owned buffer pointer into the output slot.
+        unsafe { allocate_buffer(queue, bytes, ptr::from_mut(out).cast()) }
     }
 
     struct Capture(Queue);

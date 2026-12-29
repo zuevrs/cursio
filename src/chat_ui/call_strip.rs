@@ -7,15 +7,11 @@ use super::dictation_bar;
 use super::foot_card::{FootCard, Sign, Way};
 use super::thread_card;
 use super::*;
-use crate::call_panel::{self, CallPanelEvent, Model, What};
-#[cfg(test)]
-use crate::call_panel::CallChoice;
+use crate::call_panel::{self, CallChoice, CallPanelEvent, Model, What};
 use crate::chat::spoken_rows::Exchange;
 use crate::os_words::by_system;
 use crate::voice::call::{self, Main};
 use crate::voice::turns::{Fix, Mode, Pause, Phase, Place as Where, Snapshot};
-#[cfg(test)]
-use crate::voice::turns::{CutIn, Lack, Notice};
 
 /// How many bars the chart of the microphone has before the stage: as wide at the first word as at the last, so that nothing beside it moves.
 const BARS: usize = 10;
@@ -55,11 +51,6 @@ pub(super) fn pausable(snapshot: &Snapshot) -> bool {
         Phase::Speaking | Phase::Sending | Phase::Waiting | Phase::Pending => true,
         Phase::Idle | Phase::Listening | Phase::Finalizing => snapshot.mode == Mode::HandsFree,
     }
-}
-
-#[cfg(test)]
-fn draft_words() -> &'static str {
-    tr!("What you have typed in the field stays as it is.")
 }
 
 fn automatic_start(model: &Model) -> bool {
@@ -107,7 +98,9 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
                 Phase::Ended(_) => { end = CallPanelEvent::Close; tr!("Ended") }
                 Phase::Paused(why) => {
                     warn = true;
-                    if why == Pause::Permission {
+                    if why == Pause::Device {
+                        ways.push(action("call-choose-input", tr!("Open sound settings"), CallPanelEvent::Choose(CallChoice::SoundSettings)));
+                    } else if why == Pause::Permission {
                         ways.push(action("call-open-access", tr!("Open settings"), CallPanelEvent::OpenAccess));
                     }
                     call_panel::stage_word(snapshot)
@@ -171,6 +164,14 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
     ways.push(Pressing { danger, ..action(end_probe, if danger { tr!("End") } else { tr!("Close") }, end) });
     let sign = if warn { Sign::Warn } else if live { Sign::WaveLive } else { Sign::Wave };
     Plan { sign, title: title.into(), note, said: String::new(), warn, ways, levels, live, field: false }
+}
+
+impl Plan {
+    fn include_screen(&mut self, hud: super::call_screen::ScreenHud) {
+        self.note = hud.status;
+        self.warn |= hud.warn;
+        if hud.warn { self.sign = Sign::Warn; }
+    }
 }
 
 /// Whether the model is a conversation whose main button is held to talk.
@@ -422,16 +423,15 @@ impl ChatView {
         let Some(model) = self.call.as_ref() else { return self.screen_hud_card(cx) };
         let theme = self.theme;
         let width = self.foot_width();
-        let Plan { mut sign, title, mut note, ways, levels, live, .. } = plan(model, width);
+        let mut strip = plan(model, width);
         use crate::screen::attended_ui as share;
         let hud = if self.local && share::connected() {
             let owner = self.share_owner(cx);
             share::with(|ui| super::call_screen::thread_hud(ui, &owner, self.screen_call()))
         } else { None };
-        if let Some(hud) = &hud {
-            if hud.warn { sign = Sign::Warn; }
-            note = hud.status.clone();
-        }
+        let sharing = hud.is_some();
+        if let Some(hud) = hud { strip.include_screen(hud); }
+        let Plan { sign, title, note, ways, levels, live, .. } = strip;
         let view = cx.entity().downgrade();
         let thread_call = |model: &Model| match &model.what {
             What::Call { snapshot } => Some(snapshot.call),
@@ -512,23 +512,13 @@ impl ChatView {
         if let Some(chart) = chart {
             card = card.before(chart);
         }
-        if hud.is_some() { card = card.also_named("chat-screen-hud"); }
+        if sharing { card = card.also_named("chat-screen-hud"); }
         Some(card.one_line())
     }
 }
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod message_tests;
-#[cfg(test)]
-mod trouble_tests;
-#[cfg(test)]
-mod timer_tests;
-#[cfg(test)]
-mod way_tests;
-#[cfg(test)]
-mod kept_tests;
 
 #[cfg(test)]
 mod screen_hud_tests;

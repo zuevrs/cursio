@@ -236,13 +236,20 @@ impl Stamp {
 unsafe extern "C" {
     fn AudioQueueNewOutput(format: *const Format, callback: unsafe extern "C" fn(*mut c_void, Queue, *mut Buffer),
                            user: *mut c_void, run_loop: *const c_void, mode: *const c_void, flags: u32, out: *mut Queue) -> i32;
-    fn AudioQueueAllocateBuffer(queue: Queue, bytes: u32, out: *mut *mut Buffer) -> i32;
+    #[link_name = "AudioQueueAllocateBuffer"]
+    fn allocate_buffer(queue: Queue, bytes: u32, out: *mut *mut c_void) -> i32;
     fn AudioQueueEnqueueBufferWithParameters(queue: Queue, buffer: *mut Buffer, packets: u32, descriptions: *const c_void,
                                            trim_start: u32, trim_end: u32, count: u32, events: *const c_void,
                                            start: *const Stamp, actual: *mut Stamp) -> i32;
-    fn AudioQueueStart(queue: Queue, start: *const Stamp) -> i32;
+    fn AudioQueueStart(queue: Queue, start: *const c_void) -> i32;
     fn AudioQueueGetCurrentTime(queue: Queue, timeline: *const c_void, now: *mut Stamp, discontinuity: *mut u8) -> i32;
     fn AudioQueueDispose(queue: Queue, immediate: u8) -> i32;
+}
+
+#[allow(non_snake_case)]
+unsafe fn AudioQueueAllocateBuffer(queue: Queue, bytes: u32, out: &mut *mut Buffer) -> i32 {
+    // AudioToolbox writes one queue-owned buffer pointer into the output slot.
+    unsafe { allocate_buffer(queue, bytes, ptr::from_mut(out).cast()) }
 }
 
 #[cfg(test)]
