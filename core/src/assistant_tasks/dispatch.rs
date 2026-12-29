@@ -427,7 +427,19 @@ impl Dispatcher<'_> {
         if current.phase != Phase::Waiting || current.start.as_ref().is_none_or(|mark| mark.key != key || mark.run != self.run) {
             return Err(Fault::NotClaimed(op.id.clone()).into());
         }
-        match self.starter.start(&request) {
+        use crate::assistant_grants::packet::{Attachment, NO_IMAGES, REATTACH};
+        let rejected = |why: &str| nothing(Refused::NotStarted(why.into()));
+        let selected = op.image().map_err(rejected)?;
+        if current.image().map_err(rejected)? != selected { return Err(rejected(REATTACH)) }
+        let started = if let Some(image) = selected {
+            if !current.packet_intact() || current.packet != op.packet { return Err(rejected(REATTACH)) }
+            if !Attachment::supported(request.host, request.agent) { return Err(rejected(NO_IMAGES)) }
+            let bytes = image.verified(Path::new(&op.folder)).map_err(rejected)?;
+            self.starter.start_image(&request, super::ports::SelectedImage { attachment: &image, bytes: &bytes })
+        } else {
+            self.starter.start(&request)
+        };
+        match started {
             Ok(started) => {
                 self.authority.spent(op, &last.grant);
                 let linked = self.record(op, key, &started.native)?;

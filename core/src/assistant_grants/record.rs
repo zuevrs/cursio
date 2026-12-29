@@ -164,6 +164,15 @@ pub struct Grant {
     pub other: Map<String, Value>,
 }
 
+impl Grant {
+    /// An interrupted start has no delivery receipt until the guarded
+    /// launcher confirms the native Thread and its exact first turn.
+    pub(crate) fn launch_receipt(&self) -> Option<(&str, u64, &str)> {
+        let State::Started { native, at } = &self.state else { return None };
+        Some((native, *at, self.other.get("launch_v1")?.as_str()?))
+    }
+}
+
 /// Where a standing rule stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]

@@ -60,6 +60,11 @@ impl Tasks {
     /// Computer, and its working part's agent the one that was set up and usable (`Snapshot::permit`, read again now). A press that made a task already finds it: the same task is answered and
     /// nothing is added.
     pub fn propose(&self, people: &Snapshot, facts: &Facts, limits: &Limits, ask: &Proposal) -> Result<Proposed, Refused> {
+        self.propose_with_image(people, facts, limits, ask, None)
+    }
+
+    pub(crate) fn propose_with_image(&self, people: &Snapshot, facts: &Facts, limits: &Limits, ask: &Proposal,
+        image: Option<&crate::assistant_grants::packet::Attachment>) -> Result<Proposed, Refused> {
         let press = match (ask.origin.scheduled_key(), ask.press) {
             (Some(key), None) => key,
             (Some(_), Some(_)) => return Err(Fault::Text("a scheduled run is known by its Automation and its run, not by a press".to_string()).into()),
@@ -97,6 +102,9 @@ impl Tasks {
             title,
             packet: ask.packet.to_string(),
         };
-        Ok(self.change(|book, now| book.propose(draft, limits, now))?)
+        Ok(self.change(|book, now| match image {
+            Some(_) => book.propose_with_image(draft, limits, now, image),
+            None => book.propose(draft, limits, now),
+        })?)
     }
 }

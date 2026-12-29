@@ -11,12 +11,40 @@
 //! added as a rule since is not what was seen, so nothing is handed over and the card is made again with what is true now, and the notes that changed are not chosen any more. This module decides
 //! and asks nothing: the window reads.
 
-use crate::assistant_grants::packet::Carried;
+use crate::assistant_grants::packet::{Attachment, Carried};
+use crate::chat;
+use crate::chat_ui::{DelegateKind, DelegatePiece};
+use std::path::Path;
 use crate::assistant_tasks::propose::MOST_PACKET;
 use crate::assistants::id::ProjectId;
 use crate::chat_ui::{DelegateNote, DelegateStand};
 use crate::handoff::recall::{Kind, Record, Unread};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Never infer an upload from a path in the assistant's request. The most
+/// recent submitted user turn is the only source of suggestions. No disk IO
+/// is needed to draw them, and a stale row cannot select a different path.
+pub(super) fn candidates(items: &[chat::Item]) -> impl Iterator<Item = &String> {
+    let files = items.iter().rev().find_map(|item| match item {
+        chat::Item::User { queued: false, files, .. } => Some(files.as_slice()),
+        _ => None,
+    }).unwrap_or_default();
+    files.iter().take(chat::MOST_FILES_WITH_A_MESSAGE).filter(|path| crate::chat_ui::is_picture(Path::new(path)))
+}
+
+pub(super) fn image_id(op: &str, path: &str) -> String {
+    format!("image-{op}-{}", crate::sha256::hex(path.as_bytes()))
+}
+
+pub(super) fn image_piece(op: &str, path: &str, selected: Option<&Attachment>) -> DelegatePiece {
+    let label = Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let mut lines = vec![crate::assistant_tasks::one_line(path)];
+    if let Some(image) = selected {
+        let fingerprint = format!("sha256:{}", image.sha256);
+        lines.insert(0, format!("{} · {} · {fingerprint}", image.mime, crate::figures::size_words(image.byte_len)));
+    }
+    DelegatePiece { id: image_id(op, path), kind: DelegateKind::File, label, lines, out: selected.is_none() }
+}
 
 /// What a person chose to hand over with one task.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -161,6 +189,18 @@ mod tests {
     use super::*;
     use crate::handoff::recall::{Origin, Reach, Spot};
     use std::path::Path;
+
+    #[test]
+    fn only_the_latest_submitted_images_are_offered_and_none_are_preselected() {
+        let user = |queued, files| chat::Item::User { queued, files, text: "other.png".into() };
+        let log = [user(false, vec!["old.png".into()]), user(false, vec!["a.png".into(), "b.jpg".into(), "c.txt".into()]),
+            user(true, vec!["queued.png".into()])];
+        let choices = candidates(&log).map(String::as_str).collect::<Vec<_>>();
+        assert_eq!(choices, ["a.png", "b.jpg"]);
+        assert!(choices.iter().all(|path| image_piece("one", path, None).out));
+        assert_ne!(image_id("one", choices[0]), image_id("two", choices[0]));
+        assert_ne!(image_id("one", choices[0]), image_id("one", choices[1]));
+    }
 
     fn record(id: &str, kind: Kind, text: &str) -> Record {
         Record { id: id.to_string(), revision: 1, kind, text: text.to_string(), reach: Reach::default(), origin: None }

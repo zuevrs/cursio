@@ -23,7 +23,7 @@ use crate::assistant_grants::confine::Cards;
 use crate::assistant_grants::handoffs::{Handoff, Handoffs};
 use crate::assistant_grants::id::{GrantId, RuleId};
 use crate::assistant_grants::ledger::Grants;
-use crate::assistant_grants::packet::{Carried, Content, Omitted, Passage, Preview};
+use crate::assistant_grants::packet::{Attachment, Carried, Content, NO_IMAGES, Omitted, Passage, Preview};
 use crate::assistant_grants::record::{Grant, Rule, State as GrantState};
 use crate::assistant_grants::refusal::Refused;
 use crate::assistant_tasks::ask::Question;
@@ -32,7 +32,7 @@ use crate::assistant_tasks::dispatch::{Dispatched, Dispatcher, Here as TaskHere}
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::limits::Limits;
 use crate::assistant_tasks::phase::Phase;
-use crate::assistant_tasks::ports::{Failed, Finder, Found, Lookup, Notice, Parent, Spend, StartRequest, Started, Starter, StopRequest};
+use crate::assistant_tasks::ports::{Failed, Finder, Found, Lookup, Notice, Parent, SelectedImage, Spend, StartRequest, Started, Starter, StopRequest};
 #[cfg(test)]
 use crate::assistant_tasks::record::AskKind;
 use crate::assistant_tasks::record::{Access, Caller, Delivery, Kind as ReportKind, Link, Origin};
@@ -102,6 +102,7 @@ struct StartJob {
     access: Access,
     name: String,
     first_message: String,
+    image: Option<delivery::Snapshot>,
 }
 
 /// What a stop is told.
@@ -162,6 +163,25 @@ struct Bridge {
 }
 
 impl Bridge {
+    fn submit(&self, request: &StartRequest<'_>, image: Option<delivery::Snapshot>) -> Result<Started, Failed> {
+        let job = StartJob {
+            id: request.id.clone(),
+            key: request.key.to_string(),
+            agent: request.agent.to_string(),
+            model: request.model.map(str::to_string),
+            folder: request.folder.to_path_buf(),
+            access: request.access,
+            name: request.name.to_string(),
+            image,
+            first_message: request.first_message.to_string(),
+        };
+        match self.ask(START_WAIT + WINDOW_WAIT, |back| Job::Start(job, back)) {
+            None => Err(Failed::Nothing(tr!("The window is closed").to_string())),
+            Some(Ok(done)) => done,
+            Some(Err(())) => Err(Failed::Unknown(tr!("The window did not say that the Thread was there").to_string())),
+        }
+    }
+
     fn ask<T>(&self, wait: Duration, make: impl FnOnce(SyncSender<T>) -> Job) -> Option<Result<T, ()>> {
         let (back, answer) = sync_channel(1);
         if lock(&self.jobs).unbounded_send(make(back)).is_err() {
@@ -177,21 +197,11 @@ impl Starter for Bridge {
     }
 
     fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> {
-        let job = StartJob {
-            id: request.id.clone(),
-            key: request.key.to_string(),
-            agent: request.agent.to_string(),
-            model: request.model.map(str::to_string),
-            folder: request.folder.to_path_buf(),
-            access: request.access,
-            name: request.name.to_string(),
-            first_message: request.first_message.to_string(),
-        };
-        match self.ask(START_WAIT + WINDOW_WAIT, |back| Job::Start(job, back)) {
-            None => Err(Failed::Nothing(tr!("The window is closed").to_string())),
-            Some(Ok(done)) => done,
-            Some(Err(())) => Err(Failed::Unknown(tr!("The window did not say that the Thread was there").to_string())),
-        }
+        self.submit(request, None)
+    }
+
+    fn start_image(&self, request: &StartRequest<'_>, image: SelectedImage<'_>) -> Result<Started, Failed> {
+        self.submit(request, Some(delivery::Snapshot::stage(image)?))
     }
 
     fn follow_up(&self, request: &crate::assistant_tasks::ports::FollowUpRequest<'_>) -> Result<(), Failed> {
@@ -438,6 +448,13 @@ impl Starter for Late<'_> {
         self.inner.start(request)
     }
 
+    fn start_image(&self, request: &StartRequest<'_>, image: SelectedImage<'_>) -> Result<Started, Failed> {
+        if decisions_hold(self.grants, self.keeper, request.id, Some(request.key)).is_err() {
+            return Err(Failed::Nothing(refused_words(&changed_decision())));
+        }
+        self.inner.start_image(request, image)
+    }
+
     fn stop(&self, request: &StopRequest<'_>) -> Result<(), Failed> {
         self.inner.stop(request)
     }
@@ -471,6 +488,7 @@ struct Extra {
     title: String,
     statement: String,
     items: Vec<Piece>,
+    image: Option<Attachment>,
     /// What a person chose to hand over of the assistant's own decisions with this task: none until they add some on the card, and kept while the card is made again after a part was left out (`carry`).
     choice: carry::Choice,
     /// Said by a person's voice: only a press on the card hands it over.
@@ -912,7 +930,18 @@ impl Workspace {
                 continue;
             }
             let Some(pane) = self.delegate_parent_from(&task.caller, &people, cx) else { continue };
-            let Some(offer) = self.delegate_offer_of(grant, task.note.clone()) else { continue };
+            let Some(mut offer) = self.delegate_offer_of(grant, task.note.clone()) else { continue };
+            if let Some(image) = grant.shown.as_ref().and_then(Preview::image) {
+                let piece = carry::image_piece(&offer.op, &image.path, Some(image));
+                offer.title = format!("{} · {} · {}", offer.title, tr!("Image"), piece.label);
+                offer.pieces.push(piece);
+            } else if task.host.is_empty() && task.origin == Origin::OnDemand
+                && let Some(log) = self.panes.get(&pane).and_then(|p| p.terminal.read(cx).chat())
+            {
+                for path in carry::candidates(&log.items) {
+                    offer.pieces.push(carry::image_piece(&offer.op, path, None));
+                }
+            }
             made.entry(pane).or_default().offers.push(offer);
         }
         for (pane, id, _) in &self.delegate.keeps {
@@ -1171,6 +1200,7 @@ impl Workspace {
             title: proposal.title,
             statement: proposal.statement,
             items,
+            image: None,
             choice: carry::Choice::default(),
             spoken: proposal.spoken,
             notice: None,
@@ -1211,7 +1241,7 @@ impl Workspace {
         let place = self.delegate_where(&extra.owner);
         // The decisions that go along are asked for once the Project that the assistant is cleared in is known, from what the keeper offers NOW; where none was chosen the keeper is not asked at all.
         let decisions = |project: &ProjectId| self.delegate_carried(&extra.owner, project, &extra.choice);
-        let offered = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.offer_with(&ask, &place.here(), &decisions))?;
+        let offered = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.offer_with_image(&ask, &place.here(), &decisions, extra.image.as_ref()))?;
         Ok(Made { operation: offered.operation.to_string(), by_rule: offered.by_rule.is_some(), fresh: offered.fresh })
     }
 
@@ -1366,6 +1396,7 @@ impl Workspace {
             title: preview.title().to_string(),
             statement: preview.statement().to_string(),
             items,
+            image: preview.image().cloned(),
             choice: carry::choice_of(&grant.project, preview.decisions()),
             spoken: false,
             notice: None,
@@ -1454,10 +1485,60 @@ impl Workspace {
         cx.notify();
     }
 
+    fn delegate_image(&mut self, op: String, mut extra: Extra, piece: &str, cx: &mut Context<Self>) {
+        let Some(id) = OperationId::parse(&op) else { return };
+        let Some(pane) = self.delegate_parent_of(&extra.caller, cx) else { return };
+        let Some(log) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).chat()) else { return };
+        let Some(path) = carry::candidates(&log.items).find(|path| carry::image_id(&op, path) == piece).cloned() else { return };
+        let grants = self.delegate.stores.grants.read();
+        let Some(grant) = grants.live_of(&id) else { return };
+        let Some(shown) = grant.shown.as_ref() else { return };
+        if !Attachment::supported(shown.host(), &shown.executor().agent) {
+            self.say_here(NO_IMAGES.into(), true, cx);
+            return;
+        }
+        let folder = PathBuf::from(shown.folder());
+        let digest = shown.digest().to_owned();
+        // Block a quick approval of the old text-only offer during selection.
+        self.delegate.beginning.push(op.clone());
+        self.delegate.forget();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let selected = cx.background_executor().spawn(async move { Attachment::select(&folder, &path) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.delegate.beginning.retain(|pending| pending != &op);
+                this.delegate.forget();
+                cx.notify();
+                // Another window could have sent or replaced the preview while the disk was busy.
+                if !this.delegate_look(cx).by_pane.get(&pane).is_some_and(|here| here.offers.iter().any(|offer|
+                    offer.op == op && offer.digest == digest)) { return }
+                match selected {
+                    Ok(image) => {
+                        extra.image = Some(image);
+                        this.delegate_again(&op, extra, None, cx);
+                    }
+                    Err(why) => this.say_here(why.into(), true, cx),
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     /// A part was left out, or put back: the task is made again without it (and with it), and the card stands as it did, with the other card of the same key in its place.
     fn delegate_choose(&mut self, key: &str, piece: &str, out: bool, cx: &mut Context<Self>) {
         let held = self.delegate.extras.iter().find(|(_, extra)| extra.key == key).map(|(op, extra)| (op.clone(), extra.clone()));
         let Some((op, mut extra)) = held.or_else(|| self.delegate_extra_from_records(key).map(|extra| (key.to_string(), extra))) else { return };
+        if piece.starts_with("image-") {
+            if out {
+                if !extra.image.as_ref().is_some_and(|image| carry::image_id(&op, &image.path) == piece) { return }
+                extra.image = None;
+                self.delegate_again(&op, extra, None, cx);
+                cx.notify();
+            } else if extra.image.is_none() {
+                self.delegate_image(op, extra, piece, cx);
+            }
+            return;
+        }
         if piece.starts_with("persona-") && !out {
             let Ok(id) = OperationId::try_from(op.clone()) else { return };
             let grants = self.delegate.stores.grants.read();
@@ -1769,6 +1850,7 @@ impl Workspace {
         let Some((owner, approved, digest)) = self.delegate.stores.tasks.read().get(&job.id).filter(|task| {
             task.phase == Phase::Waiting && task.has_start_claim() && task.child.is_none()
                 && crate::assistant_availability::current(task.owner.as_str(), task.made)
+                && task.image().is_ok_and(|image| image.as_ref() == job.image.as_ref().map(|one| &one.original))
                 && task.access == job.access && super::assistant_toolbox::worker::location(task, &job.folder)
                 && super::assistant_toolbox::worker::current(task, &self.delegate.stores.people.read())
                 && executor::matches(&task.executor, &job.agent, job.model.as_deref())
@@ -1847,7 +1929,7 @@ impl Workspace {
         };
         self.delegate.starting.push(Starting {
             id: job.id, key: job.key, agent: job.agent, pane, back, since: Instant::now(),
-            after: None, brief: delivery::Brief::new(job.first_message), check: Box::new(check),
+            after: None, brief: delivery::Brief::with_image(job.first_message, job.image), check: Box::new(check),
         });
         self.delegate_watch(window, cx);
         cx.notify();
@@ -2022,13 +2104,14 @@ impl Workspace {
                         return Err(unsent());
                     }
                     let turns = log.items.iter().skip(start.after.map_or(log.history, |(at, _)| at)).filter_map(|item| match item {
-                        chat::Item::User { text, queued: false, .. } => Some(text.as_str()),
+                        chat::Item::User { text, queued: false, files } => Some((text.as_str(), files.as_slice())),
                         _ => None,
                     });
                     let open = !expired && !over && log.ready && !terminal.picks_wait;
-                    match start.brief.advance(native, open, turns, |text| {
+                    match start.brief.advance(native, open, turns, |text, files| {
                         (start.check)(self, terminal)?;
-                        Ok(terminal.send_chat(&chat::Input::Say { text: text.to_string(), files: Vec::new() }))
+                        if !files.is_empty() && log.no_images { return Err(NO_IMAGES.into()) }
+                        Ok(terminal.send_chat(&chat::Input::Say { text: text.to_string(), files }))
                     })? {
                         delivery::Step::Received => return Ok(Some(native.to_string())),
                         delivery::Step::Changed => return Err(unsent()),

@@ -21,7 +21,7 @@ use super::confine::{Confinement, Held};
 use super::guard::{self, GuardedStarter};
 use super::id::{GrantId, RuleId};
 use super::ledger::Grants;
-use super::packet::{Basics, Carried, Content, Preview};
+use super::packet::{Attachment, Basics, Carried, Content, Preview};
 use super::record::{By, State, Why};
 use super::record::Rule;
 use super::record::Grant;
@@ -32,7 +32,7 @@ use crate::assistant_tasks::dispatch::{Dispatched, Dispatcher, Here};
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::limits::Limits;
 use crate::assistant_tasks::phase::Phase;
-use crate::assistant_tasks::ports::{Finder, Spend, Starter};
+use crate::assistant_tasks::ports::{Failed, Finder, SelectedImage, Spend, StartRequest, Started, Starter, StopRequest};
 use crate::assistant_tasks::propose::Proposal;
 use crate::assistant_tasks::record::{Access, Caller, Executor, Operation, Origin};
 use crate::assistant_tasks::steer::{Actor, Stopped};
@@ -102,6 +102,40 @@ pub struct Handoffs<'a> {
     pub run: &'a str,
 }
 
+/// Keep the same grant reservation and rollback for both kinds of start.
+/// The snapshot is borrowed for this attempt only, never queued globally.
+struct Launch<'a>(GuardedStarter<'a>);
+
+struct WithImage<'a> {
+    inner: &'a dyn Starter,
+    image: SelectedImage<'a>,
+}
+
+impl Starter for WithImage<'_> {
+    fn computer(&self) -> &str { self.inner.computer() }
+
+    fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> {
+        self.inner.start_image(request, self.image)
+    }
+}
+
+impl Starter for Launch<'_> {
+    fn computer(&self) -> &str { self.0.computer() }
+
+    fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> {
+        self.0.start(request)
+    }
+
+    fn start_image(&self, request: &StartRequest<'_>, image: SelectedImage<'_>) -> Result<Started, Failed> {
+        let selected = WithImage { inner: self.0.inner, image };
+        GuardedStarter { inner: &selected, ..self.0 }.start(request)
+    }
+
+    fn stop(&self, request: &StopRequest<'_>) -> Result<(), Failed> {
+        self.0.stop(request)
+    }
+}
+
 /// The words of where the work is done, for the preview.
 const READS_IN_PLACE: &str = "it reads the project's files where they are and changes nothing";
 const WORKS_IN_WORKTREE: &str = "it changes files in a Worktree of its own that is made when it starts, never in the folder you work in; what it changes is yours to review, and nothing is merged or pushed";
@@ -110,7 +144,7 @@ impl Handoffs<'_> {
     /// The tasks' dispatcher with this door's authority and this door's guarded starter in the place of the ones that cover nothing and start through nothing.
     fn with_dispatcher<T>(&self, act: impl FnOnce(&Dispatcher<'_>) -> T) -> T {
         let covering = Covering { grants: self.grants, people: self.people };
-        let guarded = GuardedStarter { inner: self.starter, tasks: self.tasks, people: self.people, grants: self.grants, confinement: self.confinement, run: self.run };
+        let guarded = Launch(GuardedStarter { inner: self.starter, tasks: self.tasks, people: self.people, grants: self.grants, confinement: self.confinement, run: self.run });
         let dispatcher = Dispatcher::new(self.tasks, self.people, &guarded, self.finder, self.run).granting(&covering).metered(self.spend).limited(self.limits);
         act(&dispatcher)
     }
@@ -159,6 +193,11 @@ impl Handoffs<'_> {
     /// covers it, so it is never given a yes but a person's, for these very decisions, and a Keep question is never asked of it. The words are the caller's to have read just now: the door looks at
     /// the assistant, the Project, the Computer, the agent and the folder, and takes the decisions as they are given.
     pub fn offer_with(&self, ask: &Handoff<'_>, here: &Here<'_>, decisions: &dyn Fn(&ProjectId) -> Vec<Carried>) -> Result<Offer, Refused> {
+        self.offer_with_image(ask, here, decisions, None)
+    }
+
+    pub fn offer_with_image(&self, ask: &Handoff<'_>, here: &Here<'_>, decisions: &dyn Fn(&ProjectId) -> Vec<Carried>,
+        image: Option<&Attachment>) -> Result<Offer, Refused> {
         crate::assistant_availability::check(ask.owner.as_str()).map_err(Refused::People)?;
         let people = self.people.read();
         let owner = people.get(ask.owner).ok_or_else(|| Refused::People("there is no such assistant".to_string()))?;
@@ -188,6 +227,10 @@ impl Handoffs<'_> {
         };
         let chosen = decisions(&permit.cleared.project);
         let preview = Preview::build_with(&basics, &ask.content, &chosen)?;
+        let preview = match image {
+            Some(selected) => preview.with_image(selected)?,
+            None => preview,
+        };
         let standing = rule::standing_of(permit.assistant);
         let proposal = Proposal {
             owner: ask.owner,
@@ -201,7 +244,7 @@ impl Handoffs<'_> {
             title: preview.title(),
             packet: preview.brief(),
         };
-        let proposed = self.tasks.propose(&people, &here.facts, &self.limits, &proposal)?;
+        let proposed = self.tasks.propose_with_image(&people, &here.facts, &self.limits, &proposal, preview.image())?;
         let task = self.task(&proposed.id)?;
         if !matches!(task.phase, Phase::Proposed | Phase::Waiting) {
             return Err(Refused::NotWaiting(task.phase.words().to_string()));
@@ -522,5 +565,92 @@ impl Handoffs<'_> {
         self.grants.change(|book, now| book.revoke_rule(rule, now))?;
         self.withdraw_orphans();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+    use crate::assistant_grants::rig::{Rig, Wants, commit_repo, say_yes, thread_of, work};
+    use std::fs;
+
+    fn select(rig: &Rig, door: &Handoffs<'_>, wants: &Wants, image: &Attachment) -> Offer {
+        let ask = Handoff {
+            owner: &rig.world.owner, caller: &wants.caller, origin: &wants.origin, press: wants.press.as_deref(),
+            host: "", folder: &wants.folder, access: wants.access,
+            content: Content { title: &wants.title, statement: &wants.statement, files: &[], passages: &[] },
+        };
+        let offer = door.offer_with_image(&ask, &rig.here(), &|_| vec![], Some(image)).unwrap();
+        assert!(offer.by_rule.is_none());
+        assert_eq!(offer.preview.as_ref().unwrap().image(), Some(image));
+        assert_eq!(work(rig, &offer.operation).image().unwrap().as_ref(), Some(image));
+        say_yes(rig, door, &offer).unwrap();
+        offer
+    }
+
+    fn png(red: u8) -> Vec<u8> {
+        crate::term_images::encode_uncompressed_png(1, 1, 2, &[red, 2, 3]).unwrap()
+    }
+
+    struct Pictures<'a>(&'a Rig);
+
+    impl Starter for Pictures<'_> {
+        fn computer(&self) -> &str { "" }
+        fn start(&self, _: &StartRequest<'_>) -> Result<Started, Failed> { panic!("image dropped") }
+
+        fn start_image(&self, request: &StartRequest<'_>, selected: SelectedImage<'_>) -> Result<Started, Failed> {
+            assert_eq!(selected.bytes, png(1));
+            assert_eq!(selected.attachment.sha256, crate::sha256::hex(selected.bytes));
+            self.0.agents.start(request)
+        }
+    }
+
+    #[test]
+    fn missing_changed_and_resized_images_refuse_before_a_worker_is_started() {
+        let rig = Rig::new("image-retry");
+        let pictures = Pictures(&rig);
+        let door = Handoffs { starter: &pictures, ..rig.door("images") };
+        let path = rig.world.root.join("shot.png");
+        fs::write(&path, png(1)).unwrap();
+        let image = Attachment::select(&rig.world.root, "shot.png").unwrap();
+        let offer = select(&rig, &door, &Wants::read(&rig, "with-image"), &image);
+        assert_eq!(png(1).len(), png(4).len());
+        for replacement in [Some(png(4)), Some(vec![1]), None] {
+            match replacement {
+                Some(bytes) => fs::write(&path, bytes).unwrap(),
+                None => fs::remove_file(&path).unwrap(),
+            }
+            let error = door.start(&offer.operation, &rig.here()).unwrap_err();
+            assert!(error.to_string().contains(super::super::packet::REATTACH));
+            assert_eq!(rig.agents.threads(), 0);
+            assert!(work(&rig, &offer.operation).delivered_image_digest().is_none());
+        }
+        fs::write(&path, png(1)).unwrap();
+        // A text-only starter must not silently launch an incomplete turn.
+        assert!(rig.door("images").start(&offer.operation, &rig.here()).is_err());
+        assert_eq!(rig.agents.threads(), 0);
+        thread_of(door.start(&offer.operation, &rig.here()));
+        let started = work(&rig, &offer.operation);
+        assert_eq!(started.delivered_image_digest(), Some(image.sha256.as_str()));
+        assert_eq!(started.image().unwrap(), None);
+        assert_eq!(rig.agents.threads(), 1);
+    }
+
+    #[test]
+    fn an_untracked_image_reaches_the_first_turn_in_an_isolated_worktree() {
+        let rig = Rig::new("image-worktree");
+        if !commit_repo(&rig.world.root) { return }
+        let pictures = Pictures(&rig);
+        let door = Handoffs { starter: &pictures, ..rig.door("images") };
+        fs::write(rig.world.root.join("shot.png"), png(1)).unwrap();
+        let image = Attachment::select(&rig.world.root, "shot.png").unwrap();
+        let wants = Wants::edit(&rig, "image-edit");
+        let offer = select(&rig, &door, &wants, &image);
+        thread_of(door.start(&offer.operation, &rig.here()));
+        let starts = rig.agents.seen();
+        assert_eq!(starts.len(), 1);
+        assert_eq!(starts[0].first_message, wants.statement);
+        assert_ne!(starts[0].folder, rig.world.root);
+        assert!(!starts[0].folder.join("shot.png").exists());
     }
 }

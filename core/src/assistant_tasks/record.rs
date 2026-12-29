@@ -347,7 +347,28 @@ pub struct Operation {
     pub other: Map<String, Value>,
 }
 
+// Use the record's versioned extension slot so old task rows and callers
+// constructing text-only Packets keep their exact representation.
+pub(super) const IMAGE: &str = "attachment_v1";
+
 impl Operation {
+    pub fn image(&self) -> Result<Option<crate::assistant_grants::packet::Attachment>, &'static str> {
+        self.other.get(IMAGE).map(|value| serde_json::from_value(value.clone())
+            .map_err(|_| crate::assistant_grants::packet::REATTACH)).transpose()
+    }
+
+    /// The launch receipt survives after the brief and source path are released.
+    pub fn delivered_image_digest(&self) -> Option<&str> {
+        self.child.as_ref()?;
+        let digest = self.other.get("delivered_image_sha256")?.as_str()?;
+        (digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(digest)
+    }
+
+    pub(super) fn packet_intact(&self) -> bool {
+        let (Some(text), Ok(image)) = (&self.packet.text, self.image()) else { return false };
+        self.packet.digest == crate::assistant_grants::packet::brief_digest(text, image.as_ref())
+    }
+
     /// Whether the task is using a place: it is running, waiting for an answer, not sure what became of it, or being started now. Only these count against the caps.
     pub fn is_active(&self) -> bool {
         matches!(self.phase, Phase::Running | Phase::NeedsAnswer | Phase::Uncertain) || (self.phase == Phase::Waiting && self.start.is_some())

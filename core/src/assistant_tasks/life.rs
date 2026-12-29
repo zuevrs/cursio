@@ -79,8 +79,17 @@ impl Book {
     /// Writes the task `draft` down, in the place `Proposed`. A press that made a task already finds it again (a press that comes with another task under the same key is refused, and nothing is
     /// added); the caps of what may wait and how deep a task may be are looked at here, and a book that is full lets go of its oldest task that nothing more is owed for.
     pub(super) fn propose(&mut self, draft: Draft, limits: &Limits, now: u64) -> Result<Proposed, Fault> {
+        self.propose_with_image(draft, limits, now, None)
+    }
+
+    pub(super) fn propose_with_image(&mut self, draft: Draft, limits: &Limits, now: u64,
+        image: Option<&crate::assistant_grants::packet::Attachment>) -> Result<Proposed, Fault> {
         let Draft { press, origin, owner, caller, executor, host, account, project, folder, access, title, packet } = draft;
-        let packet = Packet { digest: crate::sha256::hex(packet.as_bytes()), bytes: packet.len() as u64, text: Some(packet) };
+        let mut other = Map::new();
+        if let Some(selected) = image {
+            other.insert(super::record::IMAGE.into(), serde_json::to_value(selected).map_err(|_| Fault::Text(crate::assistant_grants::packet::REATTACH.into()))?);
+        }
+        let packet = Packet { digest: crate::assistant_grants::packet::brief_digest(&packet, image), bytes: packet.len() as u64, text: Some(packet) };
         let digest = Basis { owner: &owner, caller: &caller, executor: &executor, host: &host, account: &account, project: &project, folder: &folder, access, title: &title, packet: &packet.digest }
             .digest();
         if let Some(have) = self.by_press(&press) {
@@ -131,7 +140,7 @@ impl Book {
             stopping: None,
             made: now,
             changed: now,
-            other: Map::new(),
+            other,
         });
         Ok(Proposed { id, fresh: true })
     }
@@ -217,6 +226,7 @@ impl Book {
         }
         let one = self.go(at, Phase::Ended, "taken back", now)?;
         one.outcome = Some(Outcome::Withdrawn);
+        one.other.remove(super::record::IMAGE);
         one.packet.text = None;
         Ok(())
     }
@@ -302,7 +312,15 @@ impl Book {
         if taken {
             return Err(Fault::ChildTaken);
         }
+        let image = one.image().map_err(|why| Fault::Text(why.into()))?;
+        if image.is_some() && !one.packet_intact() {
+            return Err(Fault::Text(crate::assistant_grants::packet::REATTACH.into()));
+        }
         let one = self.go(at, Phase::Running, "started", now)?;
+        if let Some(selected) = image {
+            one.other.remove(super::record::IMAGE);
+            one.other.insert("delivered_image_sha256".into(), selected.sha256.into());
+        }
         one.child = Some(Child { native, started: child.started });
         one.start = None;
         one.reason = None;

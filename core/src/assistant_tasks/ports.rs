@@ -171,6 +171,14 @@ pub enum Failed {
     Unknown(String),
 }
 
+/// A first turn with an image must never fall back to a text-only start.
+/// Only the checked snapshot crosses the launch boundary.
+#[derive(Clone, Copy)]
+pub struct SelectedImage<'a> {
+    pub attachment: &'a crate::assistant_grants::packet::Attachment,
+    pub bytes: &'a [u8],
+}
+
 /// Starts Threads.
 pub trait Starter: Sync {
     /// The Computer this starts Threads on, in the name that tasks keep (`Operation::host`): empty for this one.
@@ -178,6 +186,10 @@ pub trait Starter: Sync {
 
     /// Starts the Thread, once: it is made through the start door that a person's own start goes through, with `request.key` as the key that makes a repeat the same start.
     fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed>;
+
+    fn start_image(&self, _request: &StartRequest<'_>, _image: SelectedImage<'_>) -> Result<Started, Failed> {
+        Err(Failed::Nothing(crate::assistant_grants::packet::NO_IMAGES.into()))
+    }
 
     /// Sends a message to the Thread that exists, as its next message. A door that cannot do it refuses for certain, which is what it does until someone makes it.
     fn follow_up(&self, _request: &FollowUpRequest<'_>) -> Result<(), Failed> {

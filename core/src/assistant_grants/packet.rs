@@ -36,6 +36,116 @@ pub const MOST_FILES: usize = 16;
 pub const MOST_DECISIONS: usize = 8;
 pub const MOST_DECISION: usize = 2 * 1024;
 
+/// ACP sends larger pictures as reduced copies. Keep the approved bytes intact.
+pub const MOST_IMAGE: u64 = 3 << 20;
+pub const REATTACH: &str = "The image is missing, changed or unsupported. Reattach a PNG or JPEG up to 3 MB from this Project or paste a screenshot.";
+pub const NO_IMAGES: &str = "Choose an agent that accepts images and reattach the image.";
+
+/// Only an explicit choice on the parent card can add binary data. A Project
+/// file reference on its own still means "read this path in your checkout".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attachment {
+    pub path: String,
+    pub mime: String,
+    pub byte_len: u64,
+    pub sha256: String,
+}
+
+impl Attachment {
+    pub fn supported(host: &str, agent: &str) -> bool {
+        use crate::vendors::thread_caps::{Cap, Run, Which};
+        host.is_empty() && matches!(Run::of_card(crate::vendors::by_key(agent)).get(Which::Images), Cap::Yes(_))
+    }
+
+    fn path_ok(path: &str) -> bool {
+        !path.is_empty() && path.len() <= 4096 && path.trim() == path && !path.chars().any(char::is_control)
+            && !path.split(['/', '\\']).any(|part| part == "..")
+    }
+
+    fn bounded(&self) -> bool {
+        Self::path_ok(&self.path) && matches!(self.mime.as_str(), "image/png" | "image/jpeg")
+            && (1..=MOST_IMAGE).contains(&self.byte_len) && self.sha256.len() == 64
+            && self.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }
+
+    /// The only source outside the Project is a direct child of the private
+    /// paste store. Project paths must resolve to themselves, including every parent.
+    fn read(folder: &Path, path: &str) -> Option<(Self, Vec<u8>)> {
+        use std::io::Read as _;
+        if !Self::path_ok(path) { return None }
+        let input = Path::new(path);
+        let pasted = crate::kept_pictures::pasted_dir();
+        let (root, relative) = if input.is_absolute() && input.parent() == Some(pasted.as_path()) {
+            if !crate::os_fs::is_own_private_folder(&std::fs::symlink_metadata(&pasted).ok()?) { return None }
+            (crate::os_fs::canonical(&pasted).ok()?, input.file_name()?.to_str()?)
+        } else {
+            let name = if input.is_absolute() { input.strip_prefix(folder).ok()?.to_str()? } else { path };
+            if crate::os_fs::canonical(folder).ok()? != folder { return None }
+            (folder.to_owned(), name)
+        };
+        let found = refs::resolve(&root, relative).ok()?;
+        if found.kind != Kind::File || found.real != found.path || looks_secret(relative) { return None }
+        let source = root.join(&found.path);
+        if root.join(relative) != source { return None }
+        let mut options = std::fs::File::options();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt as _;
+            options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+        }
+        let file = options.open(&source).ok()?;
+        let meta = file.metadata().ok()?;
+        if !meta.is_file() || !(1..=MOST_IMAGE).contains(&meta.len()) || crate::os_fs::canonical(&source).ok()? != source {
+            return None;
+        }
+        #[cfg(unix)]
+        if crate::os_fs::file_identity(&meta) != crate::os_fs::file_identity(&std::fs::symlink_metadata(&source).ok()?) {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(meta.len() + 1).read_to_end(&mut bytes).ok()?;
+        if bytes.len() as u64 != meta.len() { return None }
+        let mime = match source.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "png" if bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+                && bytes.ends_with(b"\0\0\0\0IEND\xaeB`\x82") => "image/png",
+            "jpg" | "jpeg" if bytes.starts_with(&[255, 216, 255]) && bytes.ends_with(&[255, 217]) => "image/jpeg",
+            _ => return None,
+        };
+        let (width, height) = crate::term_images::image_dimensions(&bytes)?;
+        if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 32_000_000 { return None }
+        let image = Self { path: path.into(), mime: mime.into(), byte_len: meta.len(), sha256: crate::sha256::hex(&bytes) };
+        Some((image, bytes))
+    }
+
+    pub fn select(folder: &Path, path: &str) -> Result<Self, &'static str> {
+        Self::read(folder, path).map(|(image, _)| image).ok_or(REATTACH)
+    }
+
+    /// Deliver the very bytes checked here. The worker never reopens a parent path.
+    pub fn verified(&self, folder: &Path) -> Result<Vec<u8>, &'static str> {
+        let (actual, bytes) = Self::read(folder, &self.path).ok_or(REATTACH)?;
+        if actual != *self { return Err(REATTACH) }
+        Ok(bytes)
+    }
+}
+
+/// Domain separation keeps an image grant distinct from every legal text brief.
+pub(crate) fn brief_digest(text: &str, image: Option<&Attachment>) -> String {
+    let Some(image) = image else { return crate::sha256::hex(text.as_bytes()) };
+    let mut parts = String::from("assistant-image-v1\0");
+    for part in [text, &image.path, &image.mime, &image.byte_len.to_string(), &image.sha256] {
+        put(&mut parts, part);
+    }
+    crate::sha256::hex(parts.as_bytes())
+}
+
 /// A passage that the assistant picked out, as it is given.
 #[derive(Clone, Copy, Debug)]
 pub struct Passage<'a> {
@@ -192,6 +302,8 @@ pub struct Preview {
     statement: String,
     passages: Vec<Shown>,
     files: Vec<FileRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    image: Option<Attachment>,
     /// The decisions of the assistant that a person chose to hand over with this task: none unless one was chosen (`build_with`), and then rules first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     decisions: Vec<Carried>,
@@ -385,6 +497,7 @@ impl Preview {
             material: material_of(&passages, &decisions, &files),
             passages,
             files,
+            image: None,
             decisions,
             omitted,
             held: basics.held.to_string(),
@@ -395,6 +508,23 @@ impl Preview {
         };
         preview.digest = preview.seal();
         Ok(preview)
+    }
+
+    pub fn image(&self) -> Option<&Attachment> {
+        self.image.as_ref()
+    }
+
+    pub(super) fn with_image(mut self, image: &Attachment) -> Result<Self, Unfit> {
+        if !image.bounded() { return Err(Unfit::Line(REATTACH.into())) }
+        if !Attachment::supported(&self.host, &self.executor.agent) {
+            return Err(Unfit::Line(NO_IMAGES.into()));
+        }
+        // The existing highest scope requires personal approval and cannot become a rule.
+        self.material = Material::Decisions;
+        self.image = Some(image.clone());
+        self.brief_digest = brief_digest(&self.brief, self.image());
+        self.digest = self.seal();
+        Ok(self)
     }
 
     /// The digest of every field: what a yes is bound to.
@@ -456,11 +586,12 @@ impl Preview {
     /// Whether this is a preview that `build` made: the digest is of the fields, the brief is of the fields and nothing more, and what it allows and carries are what its fields say. One that is
     /// not (a file that was edited by hand, another build's shape) was not shown to anyone and is never bound to.
     pub fn intact(&self) -> bool {
-        self.digest == self.seal()
-            && self.brief_digest == crate::sha256::hex(self.brief.as_bytes())
+        self.image().is_none_or(Attachment::bounded)
+            && self.digest == self.seal()
+            && self.brief_digest == brief_digest(&self.brief, self.image())
             && self.brief == render(&self.statement, &self.passages, &self.decisions, &self.files)
             && self.actions == Actions::of(self.access)
-            && self.material == material_of(&self.passages, &self.decisions, &self.files)
+            && self.material == if self.image.is_some() { Material::Decisions } else { material_of(&self.passages, &self.decisions, &self.files) }
     }
 
     /// Whether `task` is the task that this was made for: the part that is not is named. A task whose parts are the same has the same digest (`Operation::digest`), so this is the same question asked
@@ -482,6 +613,8 @@ impl Preview {
             Err("what the task may do")
         } else if task.title != self.title {
             Err("the title")
+        } else if task.child.is_none() && task.image()?.as_ref() != self.image() {
+            Err("the selected image")
         } else if task.packet.digest != self.brief_digest {
             Err("the brief")
         } else {
@@ -656,5 +789,74 @@ mod recovery_tests {
         assert_eq!(trees_of(project), 2);
         assert_eq!(fs::read(tree.join("README.md")).unwrap(), b"pending review");
         assert_eq!(fs::read(project.join("README.md")).unwrap(), original);
+    }
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+    use crate::assistant_grants::fixtures::Setup;
+    use std::fs;
+
+    #[test]
+    fn only_a_bounded_local_picture_of_the_declared_type_can_be_selected() {
+        let world = Setup::new("image-limits");
+        let dir = &world.folder;
+        let png = crate::term_images::encode_uncompressed_png(1, 1, 2, &[1, 2, 3]).unwrap();
+        fs::write(dir.join("shot.png"), &png).unwrap();
+        let image = Attachment::select(dir, "shot.png").unwrap();
+        assert_eq!(image.sha256, crate::sha256::hex(&png));
+        assert_eq!(image.byte_len, png.len() as u64);
+        assert_eq!(image.verified(dir).unwrap(), png);
+        for name in ["shot.jpg", "shot.svg", "credentials.png"] {
+            fs::write(dir.join(name), &png).unwrap();
+            assert!(Attachment::select(dir, name).is_err());
+        }
+        let outside = dir.parent().unwrap().join("outside.png");
+        fs::write(&outside, &png).unwrap();
+        for path in ["../outside.png", r"..\outside.png", outside.to_str().unwrap(), "src/../shot.png", "shot.png:part"] {
+            assert!(Attachment::select(dir, path).is_err());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside, dir.join("link.png")).unwrap();
+            assert!(Attachment::select(dir, "link.png").is_err());
+        }
+        fs::write(dir.join("shot.png"), b"plain text").unwrap();
+        assert!(Attachment::select(dir, "shot.png").is_err());
+        let file = fs::File::create(dir.join("shot.png")).unwrap();
+        assert!(Attachment::select(dir, "shot.png").is_err());
+        file.set_len(MOST_IMAGE + 1).unwrap();
+        assert!(Attachment::select(dir, "shot.png").is_err());
+        assert!(!Attachment::supported("", "unknown"));
+        assert!(!Attachment::supported("remote", "codex"));
+    }
+
+    #[test]
+    fn attachment_metadata_is_sealed_and_legacy_briefs_are_byte_identical() {
+        let world = Setup::new("image-seal");
+        let plain = world.preview();
+        let legacy = serde_json::to_value(&plain).unwrap();
+        assert!(legacy.get("image").is_none());
+        let restored: Preview = serde_json::from_value(legacy).unwrap();
+        assert_eq!(restored, plain);
+        assert_eq!(restored.brief_digest(), crate::sha256::hex(plain.brief().as_bytes()));
+        assert!(restored.intact());
+        fs::write(world.folder.join("shot.png"), crate::term_images::encode_uncompressed_png(1, 1, 2, &[1, 2, 3]).unwrap()).unwrap();
+        let image = Attachment::select(&world.folder, "shot.png").unwrap();
+        let shown = plain.clone().with_image(&image).unwrap();
+        assert!(shown.intact());
+        assert_eq!(shown.brief(), plain.brief());
+        assert_ne!(shown.brief_digest(), plain.brief_digest());
+        assert_ne!(shown.digest(), plain.digest());
+        assert!(shown.material() > Material::Files);
+        for (field, value) in [("path", "other.png".into()), ("mime", "image/jpeg".into()),
+            ("byte_len", 1.into()), ("sha256", "0".repeat(64).into())] {
+            let mut row = serde_json::to_value(&shown).unwrap();
+            row["image"][field] = value;
+            let changed: Preview = serde_json::from_value(row).unwrap();
+            assert!(!changed.intact());
+            assert!(changed.image().unwrap().verified(&world.folder).is_err());
+        }
     }
 }

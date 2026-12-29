@@ -23,6 +23,17 @@ pub(super) fn shared_counts(standing: &Standing, gaps: &[Gap], checks: Tally) ->
 }
 
 pub(super) fn changes(task: &Operation, proof: &Proof, stale: bool) -> String {
+    let summary = change_summary(task, proof, stale);
+    match task.delivered_image_digest() {
+        Some(digest) => {
+            let fingerprint = format!("sha256:{digest}");
+            format!("{summary} · {} · {fingerprint}", tr!("Image"))
+        }
+        None => summary,
+    }
+}
+
+fn change_summary(task: &Operation, proof: &Proof, stale: bool) -> String {
     if shared(task) {
         return tr!("No separate Worktree").to_string();
     }
