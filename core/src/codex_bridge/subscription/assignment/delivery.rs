@@ -150,7 +150,7 @@ fn window_playback_owns_the_speaker_until_it_finishes_or_is_interrupted() {
         dispatch.new_turn();
         assert!(dispatch.route("Select a view", Some(&window), true));
         let request = inbox.try_recv().unwrap();
-        request.answer.try_send(Status::WindowReading).unwrap();
+        request.answer.try_send(Status::WindowReading(WindowReceipt::Verified(Some(1)))).unwrap();
         assert_eq!(dispatch.ready_result(false), None);
         assert!(!dispatch.reading);
         assert_eq!(dispatch.ready_result(true), None);
@@ -170,4 +170,34 @@ fn window_playback_owns_the_speaker_until_it_finishes_or_is_interrupted() {
     assert!(dispatch.route("Select a view", Some(&window), true));
     inbox.try_recv().unwrap().answer.send(Status::WindowFinished).unwrap();
     assert_eq!(dispatch.ready_result(true), Some(Status::Window(None).speech(false)));
+}
+
+#[test]
+fn an_unheard_receipt_can_be_read_again_without_repeating_the_action() {
+    let (window, inbox) = target();
+    let press = Some(window);
+    let mut dispatch = Dispatch::default();
+    let mut dialogue = dialogue::Dialogue::default();
+    for terminal in [Status::WindowFailed, Status::WindowTimedOut, Status::WindowCut] {
+        dispatch.new_turn();
+        assert!(dispatch.route("Choose the second item", press.as_ref(), true));
+        let request = inbox.try_recv().unwrap();
+        request.answer.send(Status::WindowReading(WindowReceipt::Verified(Some(2)))).unwrap();
+        assert!(dispatch.ready_result(true).is_none() && dispatch.reading);
+        request.muted.store(true, Ordering::Release);
+        request.answer.send(terminal).unwrap();
+        request.answer.send(Status::WindowFinished).unwrap();
+        assert!(dispatch.ready_result(true).is_none() && !dispatch.busy());
+        assert!(!dispatch.reading && !request.muted.load(Ordering::Acquire));
+        assert!(dispatch.ready_result(true).is_none());
+        for v in [
+            json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"t","role":"user","delta":"Repeat the result"}}),
+            json!({"method":"thread/realtime/transcript/done","params":{"threadId":"t","role":"user","text":""}}),
+        ] {
+            assert!(dialogue.observe(&v,"t","s",&mut dispatch,&mut None,&press).is_none());
+        }
+        assert!(dispatch.ready_result(false).is_none());
+        assert_eq!(dispatch.ready_result(true), Some(Status::Window(Some(2)).speech(false)));
+        assert!(dispatch.ready_result(true).is_none() && inbox.try_recv().is_err());
+    }
 }

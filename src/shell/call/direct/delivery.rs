@@ -64,7 +64,9 @@ enum Echo {
 pub(super) struct Reply {
     tap: ReplyTap,
     echo: Echo,
-    used_tools: bool,
+    progress: Option<Instant>,
+    tools: std::collections::BTreeSet<String>,
+    ended: std::collections::BTreeSet<String>,
     speech_tools: std::collections::BTreeSet<String>,
     spoken: bool,
 }
@@ -84,22 +86,28 @@ impl Reply {
     fn arm(&mut self, turn: TurnId, words: &str) {
         self.tap.arm(turn, words);
         self.echo = Echo::Waiting;
-        self.used_tools = false;
+        self.progress = None;
+        self.tools.clear();
+        self.ended.clear();
         self.speech_tools.clear();
         self.spoken = false;
     }
 
     pub(super) fn speaking(&self) -> bool { !self.speech_tools.is_empty() }
 
-    fn observe(&mut self, event: &Event) -> Vec<Seen> {
+    fn observe(&mut self, event: &Event, now: Instant) -> Vec<Seen> {
         match (&self.echo, event) {
             (Echo::Steer(words), Event::User { text, queued: true, files })
                 if files.is_empty() && crate::chat_restart::displayed_user_text(text) == words =>
             {
                 self.echo = Echo::Queued;
+                self.progress = Some(now);
                 return self.tap.observe(event);
             }
-            (Echo::Queued, Event::Started) => self.echo = Echo::Active,
+            (Echo::Queued, Event::Started) => {
+                self.echo = Echo::Active;
+                self.progress = Some(now);
+            }
             (Echo::Queued, Event::User { .. }) | (_, Event::SteerGivenBack { .. }) =>
                 return self.tap.observe_direct(&Event::Reset),
             _ => {}
@@ -107,9 +115,13 @@ impl Reply {
         let seen = self.tap.observe_direct(event);
         if seen.iter().any(|s| matches!(s, Seen::Took { .. })) { self.echo = Echo::Active; }
         if !matches!(self.echo, Echo::Active) { return seen }
+        if seen.iter().any(|s| matches!(s, Seen::Took { .. } | Seen::Asks { .. })) {
+            self.progress = Some(now);
+        }
         match event {
             Event::ToolBegan { id, title, .. } => {
-                self.used_tools = true;
+                if self.ended.contains(id) { return seen }
+                if self.tools.insert(id.clone()) { self.progress = Some(now); }
                 if voice_tool(title) {
                     self.speech_tools.insert(id.clone());
                 } else {
@@ -118,8 +130,12 @@ impl Reply {
                 }
             }
             Event::Retrying { .. } => self.spoken = false,
-            Event::ToolEnded { id, title, ok, stopped, .. } if self.speech_tools.remove(id) || voice_tool(title) => {
-                self.spoken = *ok && !*stopped;
+            Event::Said { text, .. } | Event::Thought { text } if !text.trim().is_empty() => self.progress = Some(now),
+            Event::ToolEnded { id, title, ok, stopped, .. } if self.ended.insert(id.clone()) => {
+                if self.tools.contains(id) { self.progress = Some(now); }
+                if self.speech_tools.remove(id) || voice_tool(title) {
+                    self.spoken = *ok && !*stopped;
+                }
             }
             Event::Done { how, .. } => {
                 self.echo = Echo::Waiting;
@@ -162,9 +178,9 @@ fn terminal(how: How) -> Response {
     Response::Read(notice.to_string())
 }
 
-/// A single tool or permission can be silent for the whole interval.
-/// Only consult the owning Thread at expiry. Keep observing a live turn
-/// without granting permission or inferring completion from its activity.
+/// The bridge also observes the disposable voice Thread. Its activity and
+/// a persistent working or approval flag cannot extend the destination's
+/// deadline. Only the matching echo and its subsequent progress count.
 pub(super) fn batch(
     tap: &mut Reply,
     events: &[crate::chat::Event],
@@ -172,16 +188,26 @@ pub(super) fn batch(
     last: &mut Instant,
     now: Instant,
     pending_approval: bool,
-    live_turn: impl FnOnce() -> bool,
+    _live_turn: impl FnOnce() -> bool,
 ) -> Response {
-    if !events.is_empty() || (stale(*last, now) && live_turn()) {
-        *last = now;
+    tap.progress.get_or_insert(*last);
+    let mut seen = Vec::new();
+    for event in events {
+        seen.extend(tap.observe(event, now));
+        if !tap.tap.armed() { break }
     }
-    let seen = events.iter().flat_map(|event| tap.observe(event));
-    match decide(outcome, seen, stale(*last, now), pending_approval) {
+    *last = tap.progress.unwrap_or(*last);
+    let expired = stale(*last, now);
+    let response = decide(outcome, seen.into_iter(), expired, pending_approval);
+    if expired && response == Response::Signal(Status::Check) {
+        tap.tap.disarm();
+        tap.speech_tools.clear();
+        tap.echo = Echo::Waiting;
+    }
+    match response {
         // After a tool, a complete sentence can still be followed by
         // voice_speak. Let the completion decide who owns the answer.
-        Response::Stream(_) if tap.used_tools => Response::Withdraw,
+        Response::Stream(_) if !tap.tools.is_empty() => Response::Withdraw,
         Response::Read(_) if tap.spoken => Response::Signal(Status::Spoken),
         response => response,
     }
@@ -340,24 +366,40 @@ mod tests {
     }
 
     #[test]
-    fn silent_work_keeps_the_reader_but_an_abandoned_turn_releases_it() {
+    fn stuck_working_and_unrelated_heartbeats_release_only_the_reader() {
+        let start = Instant::now();
+        for working in [true, false] {
+            let mut last = start;
+            let mut tap = listener(7, "inspect");
+            let begin = [user("inspect"), said("progress", true), tool("x")];
+            assert_eq!(batch(&mut tap, &begin, None, &mut last, start, false, || unreachable!()), Response::Wait);
+            // Working, a duplicate tool header and temporary Thread activity
+            // are no longer evidence that this task has progressed.
+            for secs in [90, 179, 180] {
+                let now = start + Duration::from_secs(secs);
+                last = now;
+                let noise = [Event::Working { doing: None, secs }, tool("x")];
+                let reply = batch(&mut tap, &noise, None, &mut last, now, false, || working);
+                assert_eq!(reply, if secs == 180 { Response::Signal(Status::Check) } else { Response::Wait });
+                assert_eq!(last, start);
+            }
+            assert!(!tap.tap.armed() && !tap.speaking());
+        }
+    }
+
+    #[test]
+    fn a_real_tool_completion_extends_the_deadline_only_once() {
         let start = Instant::now();
         let mut last = start;
-        let mut tap = listener(7, "inspect");
-        let begin = [user("inspect"), said("progress", true), tool("x")];
-        assert_eq!(batch(&mut tap, &begin, None, &mut last, start, false, || unreachable!()), Response::Wait);
-        let mut now = start;
-        for gap in [181, 392, 211] {
-            now += Duration::from_secs(gap);
-            assert_eq!(batch(&mut tap, &[], None, &mut last, now, false, || true), Response::Wait);
-        }
-        let end = [closed("x", true), said("verified", true), done(Ended::Fine)];
-        assert_eq!(batch(&mut tap, &end, None, &mut last, now, false, || false), Response::Read("verified".into()));
-
-        let mut other = listener(8, "inspect");
-        assert_eq!(batch(&mut other, &begin, None, &mut last, now, false, || false), Response::Wait);
-        now += Duration::from_secs(181);
-        assert_eq!(batch(&mut other, &[], None, &mut last, now, true, || false), Response::Signal(Status::Check));
+        let mut tap = listener(8, "inspect");
+        let begin = [user("inspect"), tool("x")];
+        assert_eq!(batch(&mut tap, &begin, None, &mut last, start, false, || true), Response::Wait);
+        let at = start + Duration::from_secs(170);
+        assert_eq!(batch(&mut tap, &[closed("x", true)], None, &mut last, at, false, || true), Response::Wait);
+        let end = at + Duration::from_secs(180);
+        assert_eq!(batch(&mut tap, &[closed("x", true)], None, &mut last, end, true, || true),
+            Response::Signal(Status::Check));
+        assert_eq!(last, at);
     }
 
     #[test]

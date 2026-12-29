@@ -26,13 +26,42 @@ impl Request {
     }
 }
 
+// A receipt is safe to retain for an explicit readback. It contains neither
+// the request nor any window text, and cannot be submitted as an action.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Status { Local, Spoken, Replied, Refused, Check, Approval, Window(Option<u8>), WindowTitle(u8), WindowCovered(u8), WindowReading, WindowFinished }
+pub enum WindowReceipt { Verified(Option<u8>), NeedsTitle(u8), Covered(u8) }
+
+impl WindowReceipt {
+    fn status(self) -> Status {
+        match self {
+            Self::Verified(n) => Status::Window(n),
+            Self::NeedsTitle(n) => Status::WindowTitle(n),
+            Self::Covered(n) => Status::WindowCovered(n),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Status {
+    Local, Spoken, Replied, Refused, Check, Approval,
+    Window(Option<u8>), WindowTitle(u8), WindowCovered(u8),
+    WindowReading(WindowReceipt), WindowFinished, WindowCut, WindowFailed, WindowTimedOut,
+}
 
 impl Status {
+    pub fn window_receipt(self) -> Option<WindowReceipt> {
+        match self {
+            Self::Window(n) => Some(WindowReceipt::Verified(n)),
+            Self::WindowTitle(n) => Some(WindowReceipt::NeedsTitle(n)),
+            Self::WindowCovered(n) => Some(WindowReceipt::Covered(n)),
+            _ => None,
+        }
+    }
+
     pub fn speech(self, ru: bool) -> String {
         match (self, ru) {
-            (Self::Local | Self::Spoken | Self::WindowReading | Self::WindowFinished, _) => unreachable!(),
+            (Self::Local | Self::Spoken | Self::WindowReading(_) | Self::WindowFinished
+                | Self::WindowCut | Self::WindowFailed | Self::WindowTimedOut, _) => unreachable!(),
             (Self::Window(Some(n)), true) if n > 0 => return format!("Подтверждено действий: {n}."),
             (Self::Window(Some(1)), false) => "Verified one action.",
             (Self::Window(Some(n)), false) if n > 1 => return format!("Verified {n} actions."),
@@ -69,12 +98,7 @@ pub(super) fn eligible(line: &str) -> bool {
     if line.len() > 512 || line.contains(char::is_control) { return false }
     let line = line.trim();
     let task = guarded_body(line);
-    let bare = task.trim_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation()
-        || matches!(c, '«' | '»' | '“' | '”' | '…'));
-    !bare.is_empty() && !spoken_hang_up(task)
-        && !task.starts_with(['"', '«', '“', '\'', '`', '/', '!', '@', '#', '$'])
-        && !matches!(bare.to_lowercase().as_str(), "agent" | "агент" | "are you there" | "ты здесь" | "stop" | "cancel" | "never mind"
-            | "pause" | "resume" | "пауза" | "возобнови" | "стоп" | "отмена" | "отмени" | "остановись")
+    !spoken_hang_up(task) && intent::explicit(task)
 }
 
 // Check legacy forms of address for the same exclusions as bare speech.
@@ -102,6 +126,8 @@ pub(super) struct Dispatch {
     pub(super) reading: bool,
     approval_reported: bool,
     pending: Option<Pending>,
+    receipt: Option<(WindowReceipt, bool)>,
+    replay: bool,
     status_id: Option<u64>,
     speech_deadline: Option<Instant>,
 }
@@ -113,7 +139,11 @@ impl Dispatch {
         self.used.clear();
     }
 
-    pub(super) fn busy(&self) -> bool { self.pending.is_some() }
+    pub(super) fn busy(&self) -> bool { self.pending.is_some() || self.replay }
+
+    pub(super) fn repeat(&mut self) {
+        self.replay = self.receipt.is_some() && self.pending.is_none();
+    }
 
     // Let the bridge announce a pending approval. Local playback takes the floor again after it.
     pub(super) fn holds_output(&self) -> bool { self.busy() && (!self.approval_reported || self.reading) }
@@ -144,6 +174,7 @@ impl Dispatch {
             muted: self.muted.clone(),
             words: task.to_string(), answer, cancelled: cancelled.clone(), expires: Instant::now() + SECOND * 4,
         });
+        self.receipt = None;
         self.approval_reported = false;
         self.pending = Some(Pending {
             reply: result, ru, cancelled, window: window.is_some() && sent.is_ok(),
@@ -152,6 +183,7 @@ impl Dispatch {
     }
 
     pub(super) fn interrupt(&mut self) {
+        self.replay = false;
         self.status_id = None;
         self.speech_deadline = None;
         self.reading = false;
@@ -198,6 +230,10 @@ impl Dispatch {
     }
 
     pub(super) fn result(&mut self) -> Option<String> {
+        if std::mem::take(&mut self.replay) {
+            let (summary, ru) = self.receipt?;
+            return Some(summary.status().speech(ru))
+        }
         // A withdrawn reader must not trigger the disconnected-channel
         // fallback announcement on the next audio inspection.
         if self.pending.as_ref()?.cancelled.load(Ordering::Acquire) {
@@ -211,10 +247,20 @@ impl Dispatch {
             // The selected window has its own reader. Keep WebRTC output
             // suppressed until that reader retires. Do not enqueue a second
             // announcement or accept an ordinary Thread's completion here.
-            Ok(Status::WindowReading) if pending.window && !self.reading => Status::Local,
+            Ok(Status::WindowReading(receipt)) if pending.window && !self.reading => {
+                self.receipt = Some((receipt, pending.ru));
+                Status::Local
+            }
             Ok(Status::WindowFinished) if pending.window && self.reading => Status::Spoken,
-            Ok(Status::WindowReading | Status::WindowFinished) if pending.window => Status::Window(None),
-            Ok(Status::WindowReading | Status::WindowFinished) => Status::Check,
+            Ok(Status::WindowCut | Status::WindowFailed | Status::WindowTimedOut)
+                | Err(mpsc::TryRecvError::Disconnected) if pending.window && self.reading => {
+                // A partial reading must not start another speaker. Only an
+                // explicit repeat can replay the fixed, call-local receipt.
+                self.interrupt();
+                return None
+            }
+            Ok(Status::WindowReading(_) | Status::WindowFinished | Status::WindowCut | Status::WindowFailed |
+                Status::WindowTimedOut) => if pending.window { Status::Window(None) } else { Status::Check },
             Ok(value @ (Status::Window(_) | Status::WindowTitle(_) | Status::WindowCovered(_))) if pending.window => value,
             Ok(Status::Window(_) | Status::WindowTitle(_) | Status::WindowCovered(_)) => Status::Check,
             Ok(Status::Replied | Status::Local | Status::Spoken) if pending.window => Status::Window(None),
@@ -235,6 +281,7 @@ impl Dispatch {
             return None;
         }
         self.reading = false;
+        self.muted.store(false, Ordering::Release);
         if status == Status::Spoken {
             self.pending = None;
             return None;
@@ -263,7 +310,7 @@ mod tests {
         dispatch.thread = Some(send);
         for status in [Status::Local, Status::Approval] {
             dispatch.new_turn();
-            assert!(dispatch.route("Could you explain that change?", None, true));
+            assert!(dispatch.route("Explain that change", None, true));
             let request = inbox.try_recv().unwrap();
             request.answer.send(status).unwrap();
             dispatch.result();
@@ -290,9 +337,9 @@ mod tests {
         old.answer.try_send(Status::Replied).unwrap();
         d.new_turn();
         assert!(!old.current(Instant::now()) && d.result().is_none());
-        assert!(d.route("Only the Rust files", None, true));
+        assert!(d.route("Review only the Rust files", None, true));
         let fresh = original.try_recv().unwrap();
-        assert_eq!(fresh.words, "Only the Rust files");
+        assert_eq!(fresh.words, "Review only the Rust files");
         assert!(old.answer.try_send(Status::Local).is_err());
         assert!(other.try_recv().is_err());
         d.new_turn();

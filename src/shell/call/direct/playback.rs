@@ -5,50 +5,135 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 // Discover the voice while the Thread or the selected window is working.
 // No audio is sent until the dispatcher grants this particular request.
-pub(super) fn prepare(config: &crate::config::VoiceConfig) -> Box<dyn Speaker> {
+fn prepare_speaker(config: &crate::config::VoiceConfig) -> Box<dyn Speaker> {
     let mut speaker = crate::voice::turns::system_voice();
     speaker.call_voice(config);
     speaker.prepare();
     speaker
 }
 
+// Capture the same counter the Voice strip uses before dispatch. A stale
+// label from another call, grant or intervening action is never a receipt.
+#[derive(Clone, PartialEq, Eq)]
+struct WindowStamp {
+    owner: String,
+    call: u64,
+    grant: (u64, u64),
+    before: u64,
+}
+
+impl WindowStamp {
+    fn capture() -> Option<Self> {
+        crate::screen::attended_ui::with(|ui| {
+            let owner = ui.owner()?;
+            let call = ui.call_of(owner)?;
+            let grant = ui.voice_grant(owner, call)?;
+            let (_, before) = ui.readback_stamp(owner)?;
+            Some(Self { owner: owner.to_owned(), call, grant, before })
+        })
+    }
+
+    fn changed(&self, id: SpeechId, count: u8) -> Option<String> {
+        if id.call() != Call(self.call) || count == 0 { return None }
+        crate::screen::attended_ui::with(|ui| {
+            if ui.voice_grant(&self.owner, self.call) != Some(self.grant) { return None }
+            let (after, label) = ui.changed_button(&self.owner);
+            if self.before.checked_add(u64::from(count)) != Some(after) { return None }
+            label.filter(|s| !s.trim().is_empty() && s.len() <= 120 && !s.contains(char::is_control))
+        })
+    }
+}
+
+pub(super) struct Prepared {
+    speaker: Box<dyn Speaker>,
+    stamp: Option<WindowStamp>,
+}
+
+pub(super) fn prepare(config: &crate::config::VoiceConfig) -> Prepared {
+    Prepared { speaker: prepare_speaker(config), stamp: WindowStamp::capture() }
+}
+
+fn local_receipt(status: Status, ru: bool, label: Option<&str>) -> String {
+    if let (Status::Window(Some(n)), Some(title)) = (status, label) && n > 0 {
+        let last = super::super::pressed::words(if ru { "ru" } else { "en" }, title, Some(true));
+        if n == 1 { return last }
+        return format!("{} {last}", status.speech(ru))
+    }
+    status.speech(ru)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Playback {
+    Waiting,
+    Accepted,
+    Started,
+    Finished,
+    Cut,
+    Failed,
+    TimedOut,
+}
+
 pub(super) struct ReadingReply {
-    pub(super) speaker: Box<dyn Speaker>,
-    pub(super) id: SpeechId,
-    pub(super) line: Option<String>,
-    pub(super) since: Instant,
+    speaker: Box<dyn Speaker>,
+    id: SpeechId,
+    line: String,
+    phase: Playback,
+    accepted: bool,
+    since: Instant,
+    // Removing an active reader (including revoking its speech service)
+    // is a cut. Retire that request before any later completion can win.
+    on_cut: Option<mpsc::SyncSender<Status>>,
 }
 
 impl Drop for ReadingReply {
-    fn drop(&mut self) { self.speaker.stop(self.id); }
+    fn drop(&mut self) {
+        self.speaker.stop(self.id);
+        if let Some(tx) = self.on_cut.take() { let _ = tx.try_send(Status::WindowCut); }
+    }
 }
 
 impl ReadingReply {
-    pub(super) fn step(&mut self, granted: &AtomicBool, cancelled: &AtomicBool, language: &str) -> Option<Status> {
-        // Waiting for remote audio to drain must not consume playback time.
-        // Keep a finite watchdog for a missing mute acknowledgement or completion.
-        let budget = if self.line.is_some() { 22 } else { 60 };
-        if self.since.elapsed() > Duration::from_secs(budget) { return Some(Status::Check) }
-        if !granted.load(Ordering::Acquire) && self.line.is_some() { return None }
-        if cancelled.load(Ordering::Acquire) { return None }
-        if let Some(line) = self.line.take() {
-            self.since = Instant::now();
-            if self.speaker.speak(self.id, &line, language).is_err() {
-                self.line = Some(line);
-                return Some(Status::Check);
+    fn new(speaker: Box<dyn Speaker>, id: SpeechId, line: String) -> Self {
+        Self { speaker, id, line, since: Instant::now(), phase: Playback::Waiting, accepted: false, on_cut: None }
+    }
+
+    fn step(&mut self, granted: &AtomicBool, cancelled: &AtomicBool, language: &str) -> Playback {
+        use Playback::*;
+        if !matches!(self.phase, Waiting | Accepted | Started) { return self.phase }
+        let budget = if self.phase == Waiting { 22 } else { 60 };
+        if cancelled.load(Ordering::Acquire) {
+            self.phase = Cut;
+        } else if self.since.elapsed() >= Duration::from_secs(budget) {
+            self.phase = TimedOut;
+        } else if !granted.load(Ordering::Acquire) {
+            if self.phase != Waiting { self.phase = Cut; }
+        } else {
+            if self.phase == Waiting {
+                self.since = Instant::now();
+                if self.speaker.speak(self.id, &self.line, language).is_err() {
+                    self.phase = Failed;
+                    return Failed
+                }
+                self.accepted = true;
+                self.phase = Accepted;
+            }
+            let trace = crate::codex_bridge::subscription::assignment::tracing();
+            if self.speaker.began().iter().any(|(id,_)| *id == self.id) {
+                self.phase = Started;
+                if trace { println!("voice_reply_began"); }
+            }
+            for (id, result) in self.speaker.poll() {
+                if id != self.id { continue }
+                self.phase = match result {
+                    Spoke::Finished => Finished,
+                    Spoke::Cut => Cut,
+                    Spoke::Failed(_) => Failed,
+                };
+                if trace && self.phase == Finished { println!("voice_reply_finished"); }
+                break
             }
         }
-        let trace = crate::codex_bridge::subscription::assignment::tracing();
-        if self.speaker.began().iter().any(|(id,_)| *id == self.id) && trace { println!("voice_reply_began"); }
-        for (id, result) in self.speaker.poll() {
-            if id != self.id { continue }
-            if matches!(result, Spoke::Finished) {
-                if trace { println!("voice_reply_finished"); }
-                return Some(Status::Spoken);
-            }
-            return Some(Status::Check);
-        }
-        None
+        self.phase
     }
 }
 
@@ -66,7 +151,7 @@ pub(super) struct ThreadSpeech {
 
 impl ThreadSpeech {
     pub(super) fn new(config: &crate::config::VoiceConfig, ru: bool) -> Self {
-        Self { ru, prepared: Some(prepare(config)), ..Self::default() }
+        Self { ru, prepared: Some(prepare_speaker(config)), ..Self::default() }
     }
 
     pub(super) fn stop(&mut self) -> bool {
@@ -124,11 +209,13 @@ impl ThreadSpeech {
         let id = SpeechId::in_reading(call, *count);
         let request = self.request();
         let reader = self.reading.get_or_insert_with(|| {
-            let speaker = self.prepared.take().unwrap_or_else(|| prepare(config));
-            ReadingReply { speaker, id, line: None, since: Instant::now() }
+            let speaker = self.prepared.take().unwrap_or_else(|| prepare_speaker(config));
+            ReadingReply::new(speaker, id, String::new())
         });
         reader.id = id;
-        reader.line = Some(line);
+        reader.line = line;
+        reader.phase = Playback::Waiting;
+        reader.accepted = false;
         reader.since = Instant::now();
         if request.is_some() { return request }
         // No extra UI beat between sentences on an already granted output.
@@ -140,15 +227,19 @@ impl ThreadSpeech {
 
     fn poll(&mut self, granted: &AtomicBool, cancelled: &AtomicBool, language: &str) -> Option<Status> {
         let reader = self.reading.as_mut()?;
-        let result = reader.step(granted, cancelled, language)?;
-        // A failed progress utterance must not unsubscribe the final
-        // answer. Only retry text the speaker never accepted.
-        if result == Status::Check && !self.finished {
-            if reader.line.is_some() { self.queue = Default::default(); }
-            self.reading = None;
-            return None;
+        let waiting = reader.phase == Playback::Waiting;
+        match reader.step(granted, cancelled, language) {
+            Playback::Waiting | Playback::Accepted | Playback::Started => None,
+            Playback::Finished => Some(Status::Spoken),
+            _ if !self.finished => {
+                // Leave the final answer subscribed. Only retry a prefix
+                // rejected synchronously, before the speaker took ownership.
+                if waiting && !reader.accepted { self.queue = Default::default(); }
+                self.reading = None;
+                None
+            }
+            _ => Some(Status::Check),
         }
-        Some(result)
     }
 }
 
@@ -161,7 +252,7 @@ pub(super) struct WindowTurn {
     pub(super) result: mpsc::Receiver<Status>,
     pub(super) notify: mpsc::SyncSender<Status>,
     pub(super) reading: Option<(ReadingReply, Status)>,
-    pub(super) prepared: Option<Box<dyn Speaker>>,
+    pub(super) prepared: Option<Prepared>,
     pub(super) ru: bool,
     pub(super) settled: bool,
 }
@@ -170,9 +261,17 @@ impl WindowTurn {
     pub(super) fn done(&mut self, config: &crate::config::VoiceConfig, id: SpeechId) -> bool {
         if self.cancelled.load(Ordering::Acquire) { return true }
         if let Some((reader, status)) = &mut self.reading {
-            if reader.step(&self.grant, &self.cancelled, &config.language).is_none() { return false }
-            // Fall back only before playback. Never repeat a partial answer.
-            let notice = if reader.line.is_none() { Status::WindowFinished } else { *status };
+            let notice = match reader.step(&self.grant, &self.cancelled, &config.language) {
+                Playback::Waiting | Playback::Accepted | Playback::Started => return false,
+                Playback::Finished => Status::WindowFinished,
+                Playback::Cut => Status::WindowCut,
+                Playback::TimedOut => Status::WindowTimedOut,
+                Playback::Failed if !reader.accepted => *status,
+                Playback::Failed => Status::WindowFailed,
+            };
+            reader.on_cut = None;
+            // Stop the local speaker before releasing the remote output.
+            self.reading = None;
             if !self.cancelled.load(Ordering::Acquire) {
                 self.settled = self.notify.try_send(notice).is_ok();
             }
@@ -183,12 +282,17 @@ impl WindowTurn {
             Err(mpsc::TryRecvError::Empty) => return false,
             Err(mpsc::TryRecvError::Disconnected) => return true,
         };
-        if self.notify.try_send(Status::WindowReading).is_err() { return true }
+        let Some(receipt) = status.window_receipt() else { return true };
+        if self.notify.try_send(Status::WindowReading(receipt)).is_err() { return true }
         if self.cancelled.load(Ordering::Acquire) { return true }
-        let speaker = self.prepared.take().unwrap_or_else(|| prepare(config));
-        self.reading = Some((ReadingReply {
-            speaker, id, line: Some(status.speech(self.ru)), since: Instant::now(),
-        }, status));
+        let prepared = self.prepared.take().unwrap_or_else(|| Prepared { speaker: prepare_speaker(config), stamp: None });
+        let label = match (status, prepared.stamp) {
+            (Status::Window(Some(count)), Some(stamp)) => stamp.changed(id, count),
+            _ => None,
+        };
+        let mut reader = ReadingReply::new(prepared.speaker, id, local_receipt(status, self.ru, label.as_deref()));
+        reader.on_cut = Some(self.notify.clone());
+        self.reading = Some((reader, status));
         false
     }
 }
@@ -213,6 +317,7 @@ mod tests {
         lines: Vec<String>,
         stopped: Vec<SpeechId>,
         events: Vec<(SpeechId, Spoke)>,
+        began: Vec<(SpeechId, Instant)>,
         refuse: bool,
     }
 
@@ -228,6 +333,7 @@ mod tests {
         }
 
         fn stop(&mut self, id: SpeechId) { self.0.lock().unwrap().stopped.push(id); }
+        fn began(&mut self) -> Vec<(SpeechId, Instant)> { std::mem::take(&mut self.0.lock().unwrap().began) }
         fn poll(&mut self) -> Vec<(SpeechId, Spoke)> { std::mem::take(&mut self.0.lock().unwrap().events) }
         fn busy(&self) -> bool { false }
     }
@@ -235,9 +341,7 @@ mod tests {
     fn receipt(id: SpeechId, output: &Arc<Mutex<Output>>) -> (WindowTurn, mpsc::Receiver<Status>) {
         let (notify, notices) = mpsc::sync_channel(2);
         let (_, result) = mpsc::sync_channel(1);
-        let reader = ReadingReply {
-            speaker: Box::new(Sink(output.clone())), id, since: Instant::now(), line: Some("receipt".into()),
-        };
+        let reader = ReadingReply::new(Box::new(Sink(output.clone())), id, "receipt".into());
         (WindowTurn {
             cancelled: Arc::default(), grant: Arc::default(), result, notify,
             reading: Some((reader, Status::Window(None))), prepared: None, ru: false, settled: false,
@@ -390,6 +494,70 @@ mod tests {
     }
 
     #[test]
+    fn only_the_local_verified_reading_includes_the_last_changed_control() {
+        let name = "Birch";
+        for status in [Status::Window(Some(1)), Status::Window(Some(3))] {
+            assert!(local_receipt(status, false, Some(name)).contains(name));
+            assert!(!status.speech(false).contains(name));
+        }
+        for status in [Status::Window(None), Status::Window(Some(0)), Status::WindowTitle(1), Status::WindowCovered(2)] {
+            assert_eq!(local_receipt(status, false, Some(name)), status.speech(false));
+        }
+    }
+
+    #[test]
+    fn only_a_matching_finished_callback_can_complete_a_window_receipt() {
+        let config = crate::config::VoiceConfig::default();
+        for (began, event, expected) in [
+            (false, Spoke::Failed(NoVoice::Unavailable), Status::WindowFailed),
+            (true, Spoke::Failed(NoVoice::Unavailable), Status::WindowFailed),
+            (true, Spoke::Cut, Status::WindowCut),
+            (true, Spoke::Finished, Status::WindowFinished),
+            (false, Spoke::Finished, Status::WindowFinished),
+        ] {
+            let output = Arc::new(Mutex::new(Output::default()));
+            let id = SpeechId::in_reading(Call::next(), 1);
+            let (mut turn, notices) = receipt(id, &output);
+            let (send, result) = mpsc::sync_channel(1);
+            turn.result = result;
+            turn.reading = None;
+            turn.prepared = Some(Prepared { speaker: Box::new(Sink(output.clone())), stamp: None });
+            let status = Status::Window(Some(2));
+            send.send(status).unwrap();
+            assert!(!turn.done(&config, id));
+            assert_eq!(notices.try_recv(), Ok(Status::WindowReading(status.window_receipt().unwrap())));
+            assert!(output.lock().unwrap().started.is_empty());
+            turn.grant.store(true, Ordering::Release);
+            assert!(!turn.done(&config, id));
+            assert_eq!(turn.reading.as_ref().unwrap().0.phase, Playback::Accepted);
+            if began {
+                output.lock().unwrap().began.push((id, Instant::now()));
+                assert!(!turn.done(&config, id));
+                assert_eq!(turn.reading.as_ref().unwrap().0.phase, Playback::Started);
+            }
+            output.lock().unwrap().events.extend([(id, event), (id, Spoke::Finished)]);
+            assert!(turn.done(&config, id));
+            assert_eq!(notices.try_recv(), Ok(expected));
+            assert!(notices.try_recv().is_err());
+            assert_eq!(output.lock().unwrap().lines, [status.speech(false)]);
+        }
+    }
+
+    #[test]
+    fn revoking_the_reader_reports_a_cut_before_a_late_completion() {
+        let output = Arc::new(Mutex::new(Output::default()));
+        let config = crate::config::VoiceConfig::default();
+        let id = SpeechId::in_reading(Call::next(), 1);
+        let (mut turn, notices) = receipt(id, &output);
+        turn.reading.as_mut().unwrap().0.on_cut = Some(turn.notify.clone());
+        turn.grant.store(true, Ordering::Release);
+        assert!(!turn.done(&config, id));
+        assert!(turn.reading.take().is_some());
+        assert_eq!(notices.try_recv(), Ok(Status::WindowCut));
+        assert_eq!(output.lock().unwrap().stopped, [id]);
+    }
+
+    #[test]
     fn missing_ack_and_missing_completion_have_independent_deadlines() {
         let output = Arc::new(Mutex::new(Output::default()));
         let config = crate::config::VoiceConfig::default();
@@ -397,17 +565,21 @@ mod tests {
         let (mut waiting, notices) = receipt(id, &output);
         waiting.reading.as_mut().unwrap().0.since -= Duration::from_secs(90);
         assert!(waiting.done(&config, id));
-        assert_eq!(notices.try_recv().unwrap(), Status::Window(None));
+        assert_eq!(notices.try_recv().unwrap(), Status::WindowTimedOut);
         drop(waiting);
 
         let id = SpeechId::in_reading(Call(12), 5);
         let (mut live, notices) = receipt(id, &output);
         live.grant.store(true, Ordering::Release);
         assert!(!live.done(&config, id));
+        output.lock().unwrap().began.push((id, Instant::now()));
+        assert!(!live.done(&config, id));
+        assert_eq!(live.reading.as_ref().unwrap().0.phase, Playback::Started);
         live.reading.as_mut().unwrap().0.since -= Duration::from_secs(90);
         assert!(live.done(&config, id));
         drop(live);
-        assert_eq!(notices.try_recv().unwrap(), Status::WindowFinished);
+        // Acceptance alone never confirms a timed-out receipt.
+        assert_eq!(notices.try_recv().unwrap(), Status::WindowTimedOut);
         assert_eq!(output.lock().unwrap().started, [id]);
     }
 
@@ -425,7 +597,7 @@ mod tests {
             let cancelled = turn.cancelled.clone();
             drop(turn);
             assert!(!cancelled.load(Ordering::Acquire));
-            assert_eq!(notices.try_recv().unwrap(), if refuse { Status::Window(None) } else { Status::WindowFinished });
+            assert_eq!(notices.try_recv().unwrap(), if refuse { Status::Window(None) } else { Status::WindowCut });
             assert!(notices.try_recv().is_err());
         }
     }

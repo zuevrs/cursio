@@ -129,10 +129,8 @@ impl Next {
             *slot = Some(step);
             return None
         }
-        if step.plan.feedback == Feedback::Names {
-            let names = step.plan.labels.join(", ");
-            return Some(if ru { format!("Нажаты: {names}.") } else { format!("Pressed {names}.") })
-        }
+        // This path goes to appendSpeech. Even a readback request cannot
+        // send private control labels to the remote voice.
         Some(match (ru, total) {
             (true, 2) => "Обе кнопки нажаты.".into(),
             (false, 2) => "Both buttons pressed.".into(),
@@ -241,7 +239,7 @@ mod tests {
 
     #[cfg(feature = "gui")]
     #[test]
-    fn spoken_readback_only_after_both_verified_presses() {
+    fn a_verified_sequence_never_uploads_window_labels() {
         let line = "Нажми сначала кнопку Лимон, затем кнопку Яблоко; скажи их вслух, когда закончишь.";
         let parse = crate::press_order::exact_order;
         let stop = AtomicBool::new(false);
@@ -257,7 +255,8 @@ mod tests {
             assert_eq!(clicks.try_recv().unwrap(), "лимон");
             let result = Next::advance(&mut next, &mut press, &stop).unwrap();
             assert_eq!(clicks.try_recv().unwrap(), "яблоко");
-            assert_eq!(result.contains("лимон") && result.contains("яблоко"), accepted);
+            // Remote speech is limited to fixed verification statuses.
+            assert!(!result.contains("лимон") && !result.contains("яблоко"));
             assert_eq!(press.is_some(), accepted);
         }
         assert_eq!(plan("Press button One then button Two; read them aloud when done.", parse).unwrap().feedback, Feedback::Names);

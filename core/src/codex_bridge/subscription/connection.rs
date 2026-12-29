@@ -47,10 +47,41 @@ pub(super) fn catalog_reply(
     Ok(handled)
 }
 
+// The UI may already show Ended while the previous media host still owns
+// the microphone. The host Pipe drops its writer only after child.wait().
+// Wait on the setup worker, never on the UI or on the remote stop RPC.
+struct MediaClaim;
+
+static HOST: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+static RELEASED: std::sync::Condvar = std::sync::Condvar::new();
+
+impl MediaClaim {
+    fn acquire(timeout: Duration) -> Result<Self> {
+        let held = HOST.lock().map_err(|_| super::DEVICE_CHANGED)?;
+        let (mut held, _) = RELEASED.wait_timeout_while(held, timeout, |busy| *busy)
+            .map_err(|_| super::DEVICE_CHANGED)?;
+        if *held { return Err(super::DEVICE_CHANGED) }
+        *held = true;
+        Ok(Self)
+    }
+}
+
+impl Drop for MediaClaim {
+    fn drop(&mut self) {
+        if let Ok(mut held) = HOST.lock() {
+            *held = false;
+            RELEASED.notify_one();
+        }
+    }
+}
+
 // A stalled child can fill its stdin with one history-bearing request.
 // Keep the owner free to kill the child on cancellation. At most one normal
 // write is outstanding. Teardown can enqueue mute and close without waiting.
-pub(super) struct Writer(SyncSender<(Vec<u8>, Sender<()>)>);
+pub(super) struct Writer {
+    sender: SyncSender<(Vec<u8>, Sender<()>)>,
+    media: std::sync::OnceLock<Result<MediaClaim>>,
+}
 
 impl Writer {
     pub(super) fn new(mut input: impl std::io::Write + Send + 'static) -> Result<Self> {
@@ -61,12 +92,17 @@ impl Writer {
                 let _ = done.send(());
             }
         }).map_err(|_| "Voice writer")?;
-        Ok(Self(sender))
+        Ok(Self { sender, media: Default::default() })
     }
 
     pub(super) fn queue(&self, bytes: Vec<u8>) -> Result<Receiver<()>> {
         let (done, sent) = mpsc::channel();
-        self.0.try_send((bytes, done)).map_err(|_| "Voice pipe unavailable")?;
+        // Pipe::encode length-prefixes media controls. App-server JSON
+        // lines never claim a device, including during remote teardown.
+        if bytes.len() > 4 && bytes[..4] == ((bytes.len() - 4) as u32).to_be_bytes() {
+            self.media.get_or_init(|| MediaClaim::acquire(Duration::from_secs(2))).as_ref().map_err(|e| *e)?;
+        }
+        self.sender.try_send((bytes, done)).map_err(|_| "Voice pipe unavailable")?;
         Ok(sent)
     }
 }
@@ -118,8 +154,12 @@ pub(super) const TRANSPORT: Duration = Duration::from_secs(20);
 // Transcript notifications omit the session. If present, an invalid
 // identity must fail just as it would during the initial handshake.
 pub(super) fn check_session(frame: &Value, session: &str) -> Result<()> {
-    let id = &frame["params"]["realtimeSessionId"];
-    if !id.is_null() && id != session { return Err("Voice session changed") }
+    let p = &frame["params"];
+    for source in [p, &p["item"]] {
+        for key in ["realtimeSessionId", "realtime_session_id"] {
+            if source.get(key).is_some_and(|id| id != session) { return Err("Voice session changed") }
+        }
+    }
     Ok(())
 }
 
@@ -356,6 +396,24 @@ mod tests {
         let fresh = AtomicBool::new(false);
         assert_eq!(parallel(&fresh, || Ok(()), || Ok(())), Ok(((), ())));
         assert!(!fresh.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn immediate_redial_waits_for_the_local_host_only() {
+        let server = Writer::new(std::io::sink()).unwrap();
+        server.queue(b"{}\n".to_vec()).unwrap();
+        let host = Writer::new(std::io::sink()).unwrap();
+        let frame = [0, 0, 0, 2, b'{', b'}'];
+        host.queue(frame.to_vec()).unwrap();
+        host.queue(frame.to_vec()).unwrap();
+        assert!(MediaClaim::acquire(Duration::ZERO).is_err());
+        drop(host);
+        let fresh = Writer::new(std::io::sink()).unwrap();
+        fresh.queue(frame.to_vec()).unwrap();
+        assert!(MediaClaim::acquire(Duration::ZERO).is_err());
+        drop(fresh);
+        assert!(MediaClaim::acquire(Duration::ZERO).is_ok());
+        drop(server);
     }
 
     #[test]

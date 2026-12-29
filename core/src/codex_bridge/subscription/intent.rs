@@ -15,3 +15,38 @@ pub(super) fn classify(line: &str, window: &Option<WindowPress>, delegated: bool
     if !delegated || !assignment::eligible(line) { return Intent::Conversation }
     if window.is_some() { Intent::Window } else { Intent::Thread }
 }
+
+// A handoff is a routing decision, never proof that the caller gave an
+// instruction. Require an imperative, with a free-form object. Ambiguous
+// speech can still be answered conversationally by the live assistant.
+pub(super) fn explicit(task: &str) -> bool {
+    if task.contains(['?', '？', '"', '«', '»', '“', '”', '„', '‘', '’', '\'', '`']) { return false }
+    let lower = task.to_lowercase();
+    let mut words = lower.split_whitespace().map(|s| s.trim_end_matches([',', '.', '!', ':', ';']));
+    let Some(mut verb) = words.next() else { return false };
+    while matches!(verb, "please" | "now" | "only" | "just" | "пожалуйста" | "теперь" | "сначала") {
+        let Some(next) = words.next() else { return false };
+        verb = next;
+    }
+    if !matches!(verb,
+        "add" | "analyze" | "analyse" | "apply" | "audit" | "build" | "calculate" | "change" | "check" | "choose" |
+        "clean" | "click" | "close" | "compare" | "compile" | "copy" | "count" | "create" | "debug" | "delete" |
+        "describe" | "display" | "edit" | "enable" | "disable" | "expand" | "explain" | "export" | "filter" |
+        "find" | "fix" | "generate" | "go" | "group" | "implement" | "include" | "inspect" | "install" |
+        "investigate" | "keep" | "list" | "look" | "make" | "move" | "open" | "organize" | "pick" | "preserve" |
+        "press" | "read" | "refactor" | "remove" | "rename" | "replace" | "report" | "review" | "run" | "save" |
+        "scroll" | "search" | "select" | "set" | "show" | "sort" | "start" | "summarize" | "switch" | "test" |
+        "toggle" | "trace" | "translate" | "turn" | "type" | "update" | "use" | "verify" | "write" |
+        "введи" | "включи" | "выбери" | "выполни" | "выключи" | "добавь" | "закрой" | "запусти" | "измени" |
+        "исправь" | "найди" | "нажми" | "напиши" | "обнови" | "объясни" | "открой" | "отсортируй" | "перейди" |
+        "переключи" | "покажи" | "поправь" | "посмотри" | "посчитай" | "посчитать" | "проверь" | "проанализируй" |
+        "прокрути" | "прочитай" | "прочти" | "сделай" | "собери" | "создай" | "сохрани" | "сравни" | "удали"
+    ) { return false }
+    let mut body = words.peekable();
+    body.peek().is_some_and(|s| !s.is_empty()) && !body.any(|part| {
+        part.split(|c: char| !c.is_alphanumeric()).any(|word| matches!(word,
+            "if" | "unless" | "suppose" | "assuming" | "hypothetically" | "would" | "could" | "might" |
+            "maybe" | "perhaps" | "not" | "never" | "no" | "dont" | "quote" | "unquote" |
+            "если" | "бы" | "вдруг" | "возможно" | "не" | "нет" | "никогда" | "цитата"))
+    })
+}

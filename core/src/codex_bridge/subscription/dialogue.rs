@@ -1,5 +1,6 @@
-//! V3 transcript notifications have no turn id. Match delegation against the
-//! latest live utterance only. Never execute the model's function arguments.
+//! Only an explicit turn id can bind a paraphrase or a handoff before speech.
+//! Untagged V3 needs an exact echo within a live stream. Always execute
+//! the caller's final words, never the model's function arguments.
 use super::*;
 use super::super::live::media::Delivery;
 use std::collections::{HashSet, VecDeque};
@@ -10,7 +11,12 @@ pub(super) struct Dialogue {
     order: SpokenOrder,
     final_line: Option<String>,
     delegations: HashSet<String>,
-    // Finals have no turn id. Remember only fingerprints of recent
+    turn: Option<String>,
+    retired: HashSet<String>,
+    early: Option<String>,
+    opening: bool,
+    linked: bool,
+    // Legacy finals have no turn id. Remember only fingerprints of recent
     // completions, scoped to this call and used solely for interruption.
     fingerprints: RandomState,
     recent: VecDeque<u64>,
@@ -24,6 +30,22 @@ fn comparable(line: &str) -> String {
     line.trim().trim_end_matches(['.', '!']).to_lowercase()
 }
 
+// The handoff item id identifies a function call, not the user utterance.
+// A malformed or conflicting identity must never downgrade to legacy matching.
+fn turn_id(p: &Value) -> Option<Option<&str>> {
+    let mut found = None;
+    for source in [p, &p["item"]] {
+        for name in ["turnId", "turn_id"] {
+            let Some(value) = source.get(name) else { continue };
+            let id = value.as_str()?;
+            if id.is_empty() || id.len() > 256 || id.contains(char::is_whitespace) || id.contains(char::is_control)
+                || found.is_some_and(|prior| prior != id) { return None }
+            found = Some(id);
+        }
+    }
+    Some(found)
+}
+
 impl Dialogue {
     // Drop the reply channel as well as work that has not reached the
     // Thread yet. Keep outstanding backend cancellations and replay ids.
@@ -35,19 +57,54 @@ impl Dialogue {
         dispatch.interrupt();
         *next = None;
         self.retire();
+        if !std::mem::take(&mut self.opening) { self.discard_early(); }
+    }
+
+    fn discard_early(&mut self) {
+        if let Some(id) = self.early.take() { self.retired.insert(id); }
+    }
+
+    fn begin(&mut self, id: Option<&str>, dispatch: &mut assignment::Dispatch, next: &mut Option<sequence::Next>) {
+        self.retire();
+        self.linked = id.is_some() && self.early.as_deref() == id;
+        if self.linked { self.early = None; } else { self.discard_early(); }
+        self.turn = id.map(str::to_owned);
+        self.consumed = false;
+        *next = None;
+        dispatch.new_turn();
     }
 
     // Audio onset can precede the transcript. Frameless V3 can start with
-    // text alone. A standalone final can interrupt but cannot authorize work.
-    pub(super) fn interrupts(&self, frame: &Value, thread: &str, session: &str,
+    // text alone. Suppress replays before they can interrupt a later turn.
+    pub(super) fn interrupts(&mut self, frame: &Value, thread: &str, session: &str,
         delivery: &mut Delivery) -> bool {
         let p = &frame["params"];
         if p["threadId"] != thread || frame.get("id").is_some()
             || connection::check_session(frame, session).is_err() { return false }
+        self.opening = false;
+        let Some(id) = turn_id(p) else { return false };
+        if let Some(id) = id {
+            if self.retired.contains(id) { return false }
+            let speech = match frame["method"].as_str() {
+                Some("thread/realtime/transcript/delta") => &p["delta"],
+                Some("thread/realtime/transcript/done") => &p["text"],
+                _ => &Value::Null,
+            };
+            if p["role"] == "user" && speech.as_str().is_some_and(|s| !s.trim().is_empty()) {
+                if self.turn.as_deref() == Some(id) { return false }
+                // The event loop calls silence before observing this same frame.
+                self.opening = self.early.as_deref() == Some(id);
+                return true
+            }
+        }
         match frame["method"].as_str() {
             Some("thread/realtime/itemAdded") if p["item"]["type"] == "input_audio_buffer.speech_started" => {
-                let id = &p["item"]["item_id"];
-                id.is_null() || id.as_str().is_some_and(|s| !s.trim().is_empty() && !s.contains(char::is_control) && delivery.begin(s))
+                let segment = &p["item"]["item_id"];
+                let fresh = segment.is_null() || segment.as_str().is_some_and(|s|
+                    !s.trim().is_empty() && !s.contains(char::is_control) && delivery.begin(s));
+                if !fresh || (id.is_some() && self.turn.as_deref() == id) { return false }
+                self.opening = id.is_some() && self.early.as_deref() == id;
+                true
             }
             Some("thread/realtime/transcript/delta") if p["role"] == "user" =>
                 !self.streaming() && p["delta"].as_str().is_some_and(|s| !s.trim().is_empty()),
@@ -68,7 +125,9 @@ impl Dialogue {
         let p = &frame["params"];
         if p["threadId"] != thread || frame.get("id").is_some()
             || connection::check_session(frame, session).is_err() { return false }
-        let pending = || self.streaming() && !self.order.overflow && spoken_hang_up(&self.order.words);
+        let Some(id) = turn_id(p) else { return false };
+        if id.is_some_and(|id| self.retired.contains(id)) { return false }
+        let pending = || (id.is_none() || self.turn.as_deref() == id) && self.streaming() && !self.order.overflow && spoken_hang_up(&self.order.words);
         let (role, text) = match frame["method"].as_str() {
             Some("thread/realtime/transcript/done") => (&p["role"], &p["text"]),
             Some("thread/realtime/item/completed") if p["item"]["type"] == "transcriptSegment"
@@ -98,6 +157,8 @@ impl Dialogue {
             if self.recent.len() == connection::BACKLOG { self.recent.pop_front(); }
             self.recent.push_back(self.fingerprints.hash_one(comparable(&line)));
         }
+        if let Some(id) = self.turn.take() { self.retired.insert(id); }
+        self.linked = false;
         self.delegations.clear();
         self.consumed = true;
     }
@@ -107,6 +168,8 @@ impl Dialogue {
         let p = &frame["params"];
         if p["threadId"] != thread || frame.get("id").is_some()
             || connection::check_session(frame, session).is_err() { return None }
+        let turn = turn_id(p)?;
+        if turn.is_some_and(|id| self.retired.contains(id)) { return None }
         // A connected Thread is a destination. Only a matching handoff authorizes a request.
         let connected = dispatch.thread.is_some() && press.is_none();
         match frame["method"].as_str()? {
@@ -114,38 +177,45 @@ impl Dialogue {
                 let item = &p["item"];
                 let id = item["handoff_id"].as_str().filter(|s| !s.is_empty())?;
                 if id.len() > 512 || id.contains(char::is_control) || id.trim().is_empty() { return None }
-                if !self.seen.insert(id.to_owned()) || self.consumed { return None }
+                if !self.seen.insert(id.to_owned()) { return None }
                 if !item["item_id"].is_null() && item["item_id"] != id { return None }
                 let input = item["input_transcript"].as_str()?;
-                if input.trim().is_empty() || input.len() > 512 || input.contains(char::is_control) || (self.order.words.is_empty() && self.final_line.is_none()) {
-                    return None
+                if input.trim().is_empty() || input.len() > 512 || input.contains(char::is_control) { return None }
+                if let Some(id) = turn {
+                    if !assignment::eligible(input) { return None }
+                    if self.turn.as_deref() != Some(id) {
+                        // Only the next identified user turn can claim this slot.
+                        if self.early.is_none() { self.early = Some(id.to_owned()); }
+                        return None
+                    }
+                    if self.consumed { return None }
+                    self.linked = true;
+                } else {
+                    if self.turn.is_some() || self.consumed || (!self.streaming() && self.final_line.is_none()) { return None }
+                    let candidate = comparable(input);
+                    if let Some(line) = &self.final_line {
+                        if comparable(line) != candidate { return None }
+                        self.delegations.clear();
+                    } else if self.delegations.len() >= connection::BACKLOG {
+                        return None
+                    }
+                    self.delegations.insert(candidate);
                 }
-                let candidate = comparable(input);
-                if candidate.is_empty() { return None }
-                if let Some(line) = &self.final_line {
-                    // Once closed, check directly even if early candidates
-                    // filled the queue. An unrelated handoff is never a retry.
-                    if comparable(line) != candidate { return None }
-                    self.delegations.clear();
-                } else if self.delegations.len() >= connection::BACKLOG {
-                    return None
-                }
-                // During streaming an unrelated late handoff must not
-                // displace a matching one. Check against the final below.
-                self.delegations.insert(candidate);
             }
             "thread/realtime/transcript/delta" if p["role"] == "user" => {
-                if !self.streaming() {
+                if turn.is_some() && turn == self.turn.as_deref() && self.final_line.is_some() { return None }
+                if !self.streaming() || turn != self.turn.as_deref() {
                     if !p["delta"].as_str().is_some_and(|s| !s.trim().is_empty()) { return None }
-                    self.retire();
-                    self.consumed = false;
-                    *next = None;
-                    dispatch.new_turn();
+                    self.begin(turn, dispatch, next);
                 }
                 self.order.complete(frame, thread, session);
                 return None
             }
             "thread/realtime/transcript/done" if p["role"] == "user" => {
+                if turn != self.turn.as_deref() {
+                    if turn.is_none() || !p["text"].as_str().is_some_and(|s| !s.trim().is_empty()) { return None }
+                    self.begin(turn, dispatch, next);
+                }
                 if self.consumed || self.final_line.is_some() { return None }
                 // A single oversized first delta leaves words empty. Close
                 // the rejected stream too so the next request can recover.
@@ -153,10 +223,10 @@ impl Dialogue {
                     self.retire();
                     return None
                 };
-                if self.order.words.is_empty() { return None }
+                if turn.is_none() && self.order.words.is_empty() { return None }
                 // A delayed final from an earlier stream must not replace
                 // the words of a different utterance already in progress.
-                if !text.trim().is_empty() {
+                if turn.is_none() && !text.trim().is_empty() {
                     let final_key = comparable(text);
                     if final_key != comparable(&self.order.words) {
                         // Only a known replay may leave this stream open.
@@ -179,7 +249,13 @@ impl Dialogue {
             _ => return None,
         }
         let line = self.final_line.as_ref()?;
-        let delegated = self.delegations.contains(&comparable(line));
+        if press.is_some() && !self.paused && matches!(comparable(line).as_str(),
+            "repeat the result" | "read the result again" | "повтори результат" | "озвучь результат ещё раз") {
+            self.consumed = true;
+            dispatch.repeat();
+            return None
+        }
+        let delegated = self.linked || self.delegations.contains(&comparable(line));
         if press.is_none() && !delegated && super::control::control(line).is_none() { return None }
         use intent::Intent;
         match intent::classify(line, press, delegated, self.paused) {
@@ -216,6 +292,119 @@ mod tests {
     fn delegate(id: usize, text: &str) -> Value {
         json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{
             "type":"handoff_request","handoff_id":id.to_string(),"input_transcript":text}}})
+    }
+
+    fn tagged(mut frame: Value, id: &str) -> Value {
+        if frame["params"]["item"].is_object() {
+            frame["params"]["item"]["turn_id"] = json!(id);
+        } else {
+            frame["params"]["turnId"] = json!(id);
+        }
+        frame
+    }
+
+    #[test]
+    fn early_and_repeated_handoffs_bind_only_to_their_own_final() {
+        let mut dialogue = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut delivery = Delivery::default();
+        let mut interrupt = Interrupt::default();
+        let (send, inbox) = mpsc::sync_channel(4);
+        dispatch.thread = Some(send);
+        let mut step = |v: Value| {
+            if dialogue.interrupts(&v, "t", "s", &mut delivery) {
+                dialogue.silence(&mut interrupt, &mut dispatch, &mut None, &mut false);
+            }
+            if let Some((line, authorized)) = dialogue.observe(&v, "t", "s", &mut dispatch, &mut None, &None) {
+                assert!(dispatch.route(&line, None, authorized));
+            }
+        };
+        let request = "Please run the Rust tests";
+        let early = tagged(delegate(1, "Test the Rust project"), "one");
+        for frame in [early.clone(), early.clone(), tagged(done(request), "one"), early,
+            tagged(done(request), "one"), tagged(delegate(2, request), "one")] { step(frame); }
+        let first = inbox.try_recv().unwrap();
+        assert_eq!(first.words, request);
+        assert!(inbox.try_recv().is_err());
+        let next = "Check the changes";
+        for frame in [tagged(delegate(3, next), "two"), tagged(delta("Check "), "two"),
+            tagged(done(request), "one"), tagged(delta("the changes"), "two"), tagged(done(""), "two")] { step(frame); }
+        assert!(!first.current(Instant::now()));
+        let second = inbox.try_recv().unwrap();
+        assert_eq!(second.words, next);
+        for frame in [tagged(delegate(4, request), "one"), tagged(done(request), "one")] { step(frame); }
+        assert!(second.current(Instant::now()));
+        assert!(inbox.try_recv().is_err());
+    }
+
+    #[test]
+    fn unknown_early_and_mismatched_ids_cannot_be_promoted_on_a_later_turn() {
+        let mut d = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut step = |v| d.observe(&v, "t", "s", &mut dispatch, &mut None, &None);
+        let line = "Run the tests";
+        let mut conflict = tagged(delegate(2, line), "old");
+        conflict["params"]["turnId"] = json!("new");
+        let mut stale = tagged(delegate(3, line), "new");
+        stale["params"]["item"]["realtimeSessionId"] = json!("gone");
+        for frame in [delegate(0, line), delta(line), done(line), delegate(0, line),
+            tagged(delegate(1, line), "old"), tagged(done(line), "new"), tagged(done(line), "old"),
+            conflict, stale, delegate(4, line)] {
+            assert!(step(frame).is_none());
+        }
+        assert_eq!(step(tagged(delegate(5, "Test the code"), "new")), Some((line.into(), true)));
+    }
+
+    #[test]
+    fn an_affirmative_handoff_cannot_override_the_speakers_intent() {
+        let mut d = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        for (i, line) in ["How would you fix the bug?", "Can you change the code", "Don't change the code",
+            "Do not change the code", "Please don’t run tests", "Agent, «Open settings»", "He said open settings",
+            "If you could, fix the code", "Change the code if the build fails", "Maybe run tests", "Run tests?",
+            "Как бы ты исправил ошибку", "Не меняй код", "Открой окно, если сможешь", "Агент, «удали файл»",
+            "I was thinking about the tests"].iter().enumerate() {
+            let id = i.to_string();
+            assert!(!assignment::eligible(line), "{line}");
+            assert!(!dispatch.route(line, None, true));
+            for frame in [tagged(delegate(i, "Change the code"), &id), tagged(done(line), &id)] {
+                assert!(d.observe(&frame, "t", "s", &mut dispatch, &mut None, &None).is_none(), "{line}");
+            }
+        }
+        let ask = "Fix the bug";
+        assert!(d.observe(&tagged(done(ask), "fresh"), "t", "s", &mut dispatch, &mut None, &None).is_none());
+        assert_eq!(d.observe(&tagged(delegate(88, ask), "fresh"), "t", "s", &mut dispatch, &mut None, &None),
+            Some((ask.into(), true)));
+    }
+
+    #[test]
+    fn hang_up_drops_the_reader_and_queued_work_before_an_immediate_new_call() {
+        for spoken in [false, true] {
+            let mut d = Dialogue::default();
+            let mut dispatch = assignment::Dispatch::default();
+            let (send, inbox) = mpsc::sync_channel(1);
+            dispatch.thread = Some(send);
+            assert!(dispatch.route("Review the patch", None, true));
+            let old = inbox.try_recv().unwrap();
+            old.answer.send(assignment::Status::Local).unwrap();
+            assert!(dispatch.result().is_none() && dispatch.reading);
+            old.muted.store(true, Ordering::Release);
+            let mut interrupt = Interrupt { pending: Some(("Run tests".into(), true)), ..Default::default() };
+            let mut waiting = true;
+            if spoken {
+                assert!(d.ends_call(&done("Hang up"), "t", "s"));
+                d.silence(&mut interrupt, &mut dispatch, &mut None, &mut waiting);
+                assert!(interrupt.pending.is_none() && !waiting && !dispatch.busy());
+            }
+            drop(dispatch);
+            assert!(!old.current(Instant::now()) && !old.muted.load(Ordering::Acquire));
+            assert!(old.answer.try_send(assignment::Status::Spoken).is_err());
+            let mut fresh = Dialogue::default();
+            let mut dispatch = assignment::Dispatch::default();
+            assert!(fresh.observe(&tagged(delegate(1, "Run tests"), "one"), "t", "new", &mut dispatch, &mut None, &None).is_none());
+            assert_eq!(fresh.observe(&tagged(done("Run tests"), "one"), "t", "new", &mut dispatch, &mut None, &None),
+                Some(("Run tests".into(), true)));
+        }
     }
 
     #[test]
@@ -456,7 +645,7 @@ mod tests {
     }
 
     #[test]
-    fn spoken_questions_require_live_matching_delegation_and_recover_after_rejection() {
+    fn a_matching_handoff_cannot_turn_a_question_into_work() {
         let mut dialogue = Dialogue::default();
         let mut dispatch = assignment::Dispatch::default();
         let mut step = |v| dialogue.observe(&v, "t", "s", &mut dispatch, &mut None, &None);
@@ -471,7 +660,8 @@ mod tests {
         let mut invalid = delegate(4, question);
         invalid["params"]["item"]["item_id"] = json!("different");
         assert!(step(invalid).is_none());
-        assert_eq!(step(delegate(5, question)), Some((question.into(), true)));
+        // Even a literal delegation of a question remains conversation.
+        assert!(step(delegate(5, question)).is_none());
         assert!(step(delegate(6, question)).is_none());
     }
 
@@ -485,7 +675,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let mut next = None;
         let mut press = None;
-        let question = "Which of those files still needs tests?";
+        let question = "List the files that still need tests";
         let started = json!({"method":"turn/started","params":{"threadId":"t","turn":{"id":"a"}}});
         let mut step = |v: Value, dispatch: &mut assignment::Dispatch| {
             if interrupt.cancel(&v, "t").is_none() && !interrupt.acknowledged(&v).unwrap() {
@@ -510,13 +700,13 @@ mod tests {
         old.answer.send(assignment::Status::Approval).unwrap();
         assert!(dispatch.result().is_some() && dispatch.busy());
         old.answer.send(assignment::Status::Replied).unwrap();
-        step(delta("Only Rust"), &mut dispatch);
+        step(delta("Include only Rust files"), &mut dispatch);
         assert!(dispatch.result().is_none() && !old.current(Instant::now()));
-        for frame in [ack, done("Only Rust"), delegate(1, question), delegate(2, "Only Rust")] {
+        for frame in [ack, done("Include only Rust files"), delegate(1, question), delegate(2, "Include only Rust files")] {
             step(frame, &mut dispatch);
         }
         let correction = inbox.try_recv().unwrap();
-        assert_eq!(correction.words, "Only Rust");
+        assert_eq!(correction.words, "Include only Rust files");
         assert!(old.answer.try_send(assignment::Status::Replied).is_err());
         drop(correction);
         assert_eq!(dispatch.result(), Some(assignment::Status::Refused.speech(false)));
