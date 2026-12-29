@@ -1,8 +1,8 @@
 //! The guard of every attended action: what an agent may do on a person's screen, decided before anything is done.
 //!
 //! An agent that works the window of another app does what a person does with a mouse and a keyboard, so nothing here
-//! trusts it. The guard is a pure policy: it reads no clock, no file, no window and no setting, and what it must remember
-//! it keeps in memory only. Its two kinds of input never mix:
+//! trusts it. The guard checks the host's current choices at admission and again before dispatch.
+//! Its two kinds of input never mix:
 //!
 //! - the REQUEST, an object of the boundary (version 1) that the agent wrote. Every word of it is a claim: a Thread, a
 //!   lease, a window, a generation and a frame are opaque strings that are compared with what the host holds and never
@@ -41,6 +41,312 @@ use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
 use std::fmt;
 use std::sync::Arc;
+
+/// Host preferences never come from the tool request. Only the native window
+/// binding can associate a lease with a persistent application identity.
+pub(crate) mod controls {
+    use serde::{Deserialize, Serialize};
+    use std::{collections::BTreeMap, sync::{LazyLock, Mutex}, time::{Duration, Instant}};
+    use crate::screen::attended_ui::{Rect, Wake};
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    pub(crate) enum ExecutionMode { #[default] Standard, StepConfirm, DryRun, Guide }
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    pub(crate) enum ActionPacing { Calm, #[default] Standard, Fast }
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    pub(crate) enum AppControlPolicy { #[default] Ask, ShowOnly, Always, NeverAsk }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    pub(crate) struct Options {
+        pub mode: ExecutionMode,
+        pub pace: ActionPacing,
+        pub policy: AppControlPolicy,
+    }
+
+    impl Options {
+        pub fn preview(self) -> bool {
+            matches!(self.mode, ExecutionMode::DryRun | ExecutionMode::Guide) || self.policy == AppControlPolicy::ShowOnly
+        }
+
+        pub fn automatic(self, risky: bool) -> bool {
+            !risky && self.mode == ExecutionMode::Standard
+                && matches!(self.policy, AppControlPolicy::Always | AppControlPolicy::NeverAsk)
+        }
+
+        pub fn delay(self) -> Duration {
+            Duration::from_millis(match self.pace {
+                ActionPacing::Calm => 400, ActionPacing::Standard => 100, ActionPacing::Fast => 0,
+            })
+        }
+    }
+
+    #[derive(Default)]
+    struct Active {
+        window: String,
+        lease: String,
+        app: Option<String>,
+        options: Options,
+        guarded: bool,
+        mark: Option<(Rect, Instant)>,
+        point: Option<(f64, f64)>,
+        windows_targets: Vec<(String, String, Option<Rect>)>,
+    }
+    static ACTIVE: LazyLock<Mutex<Active>> = LazyLock::new(Default::default);
+    type Preferences = BTreeMap<String, Options>;
+
+    fn read() -> std::io::Result<Preferences> {
+        match std::fs::read(crate::config::data_dir().join("screen-control.json")) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Preferences::new()),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn bind(window: &str, lease: &str, app: Option<String>) {
+        let options = app.as_ref().and_then(|id| read().ok()?.get(id).copied()).unwrap_or_default();
+        let mut active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+        if active.lease != lease || active.window != window {
+            *active = Active { window: window.into(), lease: lease.into(), app, options, ..Active::default() };
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn bind_windows(window: &str, lease: &str) {
+        let Some(token) = window.strip_prefix("w1:") else { return };
+        let mut parts = token.split(':').skip(1);
+        let mut number = || u64::from_str_radix(parts.next()?, 16).ok();
+        let app = number().and_then(|pid| crate::os_query::program_of(pid.try_into().ok()?))
+            .filter(|program| Some(program.began) == number())
+            .and_then(|program| Some(format!("exe:{}", program.file.to_str()?)));
+        bind(window, lease, app);
+    }
+
+    pub fn options(lease: &str) -> Option<(Options, bool)> {
+        let active = ACTIVE.lock().ok()?;
+        (active.lease == lease).then_some((active.options, active.app.is_some()))
+    }
+
+    pub fn for_window(window: &str) -> Options {
+        ACTIVE.lock().ok().filter(|a| a.window == window).map(|a| a.options).unwrap_or_default()
+    }
+
+    pub fn change(lease: &str, was: Options, next: Options) -> bool {
+        let Ok(mut active) = ACTIVE.lock() else { return false };
+        if active.lease != lease || active.options != was { return false }
+        if let Some(app) = &active.app {
+            let Ok(mut entries) = read() else { return false };
+            entries.insert(app.clone(), next);
+            let Ok(bytes) = serde_json::to_vec(&entries) else { return false };
+            if crate::atomic_file::write(&crate::config::data_dir().join("screen-control.json"),
+                &bytes, crate::atomic_file::PRIVATE).is_err() { return false }
+        } else if next.policy != AppControlPolicy::Ask { return false }
+        active.options = next;
+        active.mark = None;
+        true
+    }
+
+    pub(super) fn guard_review(window: &str, required: bool) {
+        if let Ok(mut active) = ACTIVE.lock() && active.window == window { active.guarded = required; }
+    }
+
+    pub fn automatic(lease: &str, risky: bool) -> bool {
+        ACTIVE.lock().is_ok_and(|a| a.lease == lease && a.app.is_some() && a.options.automatic(risky || a.guarded))
+    }
+
+    pub fn remember_targets(window: &str, targets: Vec<(String, String, Option<Rect>)>) {
+        if let Ok(mut a) = ACTIVE.lock() && a.window == window { a.windows_targets = targets; }
+    }
+
+    pub(super) fn show_cached(window: &str, selector: &serde_json::Value) {
+        let Ok(a) = ACTIVE.lock() else { return };
+        if a.window != window || a.windows_targets.is_empty() { return }
+        let reference = &selector["ref"];
+        let item = if let Some(n) = reference.as_u64().or_else(|| reference.as_str()?.parse().ok()) {
+            usize::try_from(n).ok().and_then(|i| i.checked_sub(1)).and_then(|i| a.windows_targets.get(i))
+        } else {
+            let mut matching = a.windows_targets.iter().filter(|(role, name, _)|
+                selector["role"] == role.as_str() && selector["name"] == name.as_str());
+            matching.nth(selector["nth"].as_u64().unwrap_or(0) as usize)
+        };
+        let rect = item.and_then(|item| item.2);
+        drop(a);
+        if let Some(rect) = rect { target(window, rect); }
+    }
+
+    /// The controller's guard remains authoritative. Never manufacture a
+    /// keyboard approval or treat a missing or redacted review as safe.
+    pub fn routine(review: &crate::screen::attended::Review) -> bool {
+        use crate::screen::attended_agent::scoped::{looks_secret, says_secret};
+        let name = review.target.trim();
+        !name.is_empty() && !says_secret(name) && !looks_secret(name)
+            && matches!(review.kind, "click" | "scroll" | "wait" | "focus")
+            && crate::screen::attended_host::risk::risk_of("button", name).is_none()
+    }
+
+    pub fn target(window: &str, rect: Rect) {
+        if let Ok(mut a) = ACTIVE.lock() && a.window == window && a.options.preview() {
+            a.mark = Some((rect, Instant::now()));
+            drop(a);
+            notify();
+        }
+    }
+
+    pub fn mark(lease: &str) -> Option<Rect> {
+        let a = ACTIVE.lock().ok()?;
+        let (rect, since) = a.mark?;
+        (a.lease == lease && since.elapsed().as_secs() < 4).then_some(rect)
+    }
+
+    /// The point belongs to one observation of this window. Never relay
+    /// coordinates outside it or reinterpret them after a lease change.
+    pub fn point(window: &str, bounds: Rect) -> Option<(f64, f64)> {
+        let mut a = ACTIVE.lock().ok()?;
+        if a.window != window { return None }
+        let (x, y) = a.point.take()?;
+        (x >= bounds.x && y >= bounds.y && x < bounds.right() && y < bounds.y + bounds.h)
+            .then_some((x - bounds.x, y - bounds.y))
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum Card {
+        Visual(crate::screen::attended_visual::review::Token),
+        Ask(u64, u64),
+    }
+
+    #[derive(Default)]
+    struct Keys {
+        shown: Option<Card>,
+        pressed: Option<Card>,
+    }
+    impl Keys {
+        fn display(&mut self, card: Option<Card>) {
+            if self.shown != card { self.pressed = None; }
+            self.shown = card;
+        }
+        fn approve(&mut self) -> bool {
+            self.pressed = self.shown;
+            self.pressed.is_some()
+        }
+    }
+    static KEYS: LazyLock<Mutex<Keys>> = LazyLock::new(Default::default);
+    static WAKE: Mutex<Option<Wake>> = Mutex::new(None);
+    pub fn listen(wake: Wake) {
+        if let Ok(mut slot) = WAKE.lock() { *slot = Some(wake); }
+    }
+    fn notify() {
+        if let Ok(slot) = WAKE.try_lock() && let Some(wake) = slot.as_ref() { wake(); }
+    }
+    pub fn display(card: Option<Card>) -> bool {
+        let Ok(mut keys) = KEYS.lock() else { return false };
+        keys.display(card);
+        keys.pressed.take().is_some()
+    }
+    pub fn approve() -> bool {
+        let approved = KEYS.try_lock().is_ok_and(|mut keys| keys.approve());
+        if approved { notify(); }
+        approved
+    }
+    pub fn point_here(x: f64, y: f64) -> bool {
+        if !x.is_finite() || !y.is_finite() || !KEYS.try_lock().is_ok_and(|k| k.shown.is_none()) { return false }
+        let Ok(mut a) = ACTIVE.try_lock() else { return false };
+        if a.lease.is_empty() { return false }
+        a.point = Some((x, y));
+        a.mark = Some((Rect::new(x - 5., y - 5., 10., 10.), Instant::now()));
+        drop(a);
+        notify();
+        true
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn modes_and_policy_preserve_risk_review() {
+            let mut options = Options::default();
+            assert!(!options.automatic(false));
+            for policy in [AppControlPolicy::Always, AppControlPolicy::NeverAsk] {
+                options.policy = policy;
+                assert!(options.automatic(false));
+                assert!(!options.automatic(true));
+                for mode in [ExecutionMode::DryRun, ExecutionMode::Guide, ExecutionMode::StepConfirm] {
+                    let step = Options { mode, ..options };
+                    assert!(!step.automatic(false));
+                    assert_eq!(step.preview(), mode != ExecutionMode::StepConfirm);
+                }
+            }
+            options.policy = AppControlPolicy::ShowOnly;
+            assert!(options.preview());
+            assert!(!options.automatic(false));
+        }
+
+        #[test]
+        fn automatic_access_excludes_destruction_and_sensitive_fields() {
+            let review = |target: &str, kind| crate::screen::attended::Review { target: target.into(), kind, preview: None };
+            assert!(routine(&review("Green", "click")));
+            assert!(!routine(&review("Delete", "click")));
+            assert!(!routine(&review("Send", "click")));
+            assert!(!routine(&review("Password", "click")));
+            assert!(!routine(&review("Green", "key")));
+        }
+
+        #[test]
+        fn the_guard_rechecks_modes_and_real_button_risk_before_dispatch() {
+            use super::super::{Op, Reason, Risk, Verdict, rig::*};
+            let mut guard = super::super::Guard::new();
+            let window = "controls-test-window";
+            let lease = "controls-test-lease";
+            let mut grant = grant();
+            grant.window = window.into();
+            grant.lease = lease.into();
+            guard.grant(grant, NOW).unwrap();
+            let mut request = minimal(Op::Act);
+            request["window"] = window.into();
+            request["lease"] = lease.into();
+            let facts = |risk| {
+                let mut facts = finding(risk);
+                facts.window.as_mut().unwrap().id = window.into();
+                facts
+            };
+            bind(window, lease, None);
+            let mut options = Options { policy: AppControlPolicy::Always, ..Options::default() };
+            ACTIVE.lock().unwrap().options = options;
+            assert_eq!(denied(guard.decide(&request, &facts(Some(Risk::Delete)), AT)), Reason::ApprovalNeeded);
+            options.mode = ExecutionMode::StepConfirm;
+            ACTIVE.lock().unwrap().options = options;
+            assert_eq!(denied(guard.decide(&request, &facts(None), AT)), Reason::ApprovalNeeded);
+            ACTIVE.lock().unwrap().options = Options::default();
+            let Verdict::Allow(permit) = guard.decide(&request, &facts(None), AT) else { panic!("ordinary button") };
+            ACTIVE.lock().unwrap().options.mode = ExecutionMode::Guide;
+            assert_eq!(denied_of(guard.execute(permit, &facts(None), AT)), Reason::PreviewOnly);
+            *ACTIVE.lock().unwrap() = Active::default();
+        }
+
+        #[test]
+        fn pacing_and_app_identity_survive_serialization() {
+            let fast = Options { pace: ActionPacing::Fast, ..Options::default() };
+            let calm = Options { pace: ActionPacing::Calm, ..Options::default() };
+            assert!(fast.delay() < Options::default().delay() && Options::default().delay() < calm.delay());
+            let apps = Preferences::from([("app.one".into(), fast), ("app.two".into(), calm)]);
+            assert_eq!(serde_json::from_slice::<Preferences>(&serde_json::to_vec(&apps).unwrap()).unwrap(), apps);
+        }
+
+        #[test]
+        fn shortcut_is_spent_once_and_never_moves_to_a_new_card() {
+            let mut keys = Keys::default();
+            assert!(!keys.approve());
+            keys.display(Some(Card::Ask(2, 1)));
+            assert!(keys.approve());
+            keys.display(Some(Card::Ask(3, 1)));
+            assert_eq!(keys.pressed, None);
+            assert!(keys.approve());
+            assert_eq!(keys.pressed.take(), Some(Card::Ask(3, 1)));
+            assert_eq!(keys.pressed.take(), None);
+            keys.display(None);
+            assert!(!keys.approve());
+        }
+    }
+}
 
 /// Milliseconds on the host's steady clock. The guard never reads a clock: every call is told the time.
 pub(crate) type Millis = u64;
@@ -352,6 +658,7 @@ pub(crate) enum Reason {
     BotPreparesOnly,
     /// The time that the host told is earlier than a time it told before.
     ClockWentBack,
+    PreviewOnly,
 }
 
 impl Reason {
@@ -394,6 +701,7 @@ impl Reason {
             Reason::NotForeground => "not_foreground",
             Reason::StaleGeneration => "stale_generation",
             Reason::StaleFrame => "stale_frame",
+            Reason::PreviewOnly => "preview_only",
             Reason::DisplayIsViewOnly => "display_is_view_only",
             Reason::Flushed => "flushed",
             Reason::PermitOld => "permit_old",
@@ -1379,6 +1687,8 @@ impl Guard {
         if self.retired.iter().any(|old| same(&old.lease, &grant.lease)) {
             return Err(Reason::LeaseRetired);
         }
+        #[cfg(windows)]
+        controls::bind_windows(&grant.window, &grant.lease);
         self.lease = Some(Lease {
             id: grant.lease,
             thread: grant.thread,
@@ -1725,7 +2035,15 @@ impl Guard {
                 let selected = self.selected.iter().any(|note| note.window == lease.window && note.run == lease.identity);
                 let from_action = request.action.as_ref().and_then(|action| action.risk().max(action.deletes_what_is_selected(selected)));
                 let from_window = seen.prompt.then_some(Risk::Permission);
-                Ok([from_action, target.risk, from_window].into_iter().max().flatten())
+                let options = controls::for_window(&seen.id);
+                if options.preview() {
+                    if let Some(selector) = request.selector() { controls::show_cached(&seen.id, selector); }
+                    return Err(Reason::PreviewOnly);
+                }
+                let step = (options.mode == controls::ExecutionMode::StepConfirm).then_some(Risk::Permission);
+                let risk = [from_action, target.risk, from_window].into_iter().max().flatten();
+                controls::guard_review(&seen.id, risk.is_some());
+                Ok(risk.or(step))
             }
         }
     }

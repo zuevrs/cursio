@@ -233,8 +233,16 @@ pub(super) fn list(live: &Live, geometry: &Geometry, snapshot: &Snapshot, identi
         elements.push(describe(at + 1, item.depth, element, geometry, &entry.actions));
         listed.push(entry);
     }
+    let window = identity.token();
+    let targets = flat.items.iter().map(|row| {
+        let item = row.element;
+        let rect = item.rect.filter(|r| !item.password && !item.offscreen && geometry.visible(*r).is_some())
+            .map(|r| crate::screen::attended_ui::Rect::new(r.x.into(), r.y.into(), r.w.into(), r.h.into()));
+        (said(&item.role), said(&item.name), rect)
+    }).collect();
+    crate::screen::attended_guard::controls::remember_targets(&window, targets);
     let size = geometry.points(geometry.window);
-    let tree = json!({
+    let mut tree = json!({
         "window": {
             "app": said(&live.process.image),
             "title": said(&live.window.title),
@@ -249,6 +257,18 @@ pub(super) fn list(live: &Live, geometry: &Geometry, snapshot: &Snapshot, identi
         "omitted": flat.omitted,
         "foreign": flat.foreign,
     });
+    let r = geometry.window;
+    let bounds = crate::screen::attended_ui::Rect::new(r.x.into(), r.y.into(), r.w.into(), r.h.into());
+    if let Some((x, y)) = crate::screen::attended_guard::controls::point(&identity.token(), bounds) {
+        let (x, y) = (x / geometry.scale(), y / geometry.scale());
+        tree["point_hint"] = json!([x, y]);
+        // The relay projects only element rows. This disabled annotation
+        // has no UIA receiver and never enters the actionable list.
+        if listed.len() < MOST_TREE_ELEMENTS && let Some(rows) = tree["elements"].as_array_mut() {
+            rows.push(json!({"ref": MOST_TREE_ELEMENTS, "depth": 0, "role": "PointHint",
+                "name": format!("({x:.0}, {y:.0})"), "disabled": true, "actions": []}));
+        }
+    }
     (tree, listed)
 }
 
@@ -306,6 +326,10 @@ pub(super) fn resolve<'a>(selector: &Selector, frame: &'a Frame, snapshot: &Snap
     let Some(rect) = element.rect.filter(|rect| !rect.is_empty()) else {
         return Err(Refusal::new("offscreen_element", "that element has no place on the screen"));
     };
+    if !element.password && entry.rect == Some(rect) && frame.geometry.visible(rect).is_some() {
+        crate::screen::attended_guard::controls::target(&identity.token(),
+            crate::screen::attended_ui::Rect::new(rect.x.into(), rect.y.into(), rect.w.into(), rect.h.into()));
+    }
     let found = Found {
         native: entry.native,
         ancestors: entry.ancestors.clone(),
@@ -338,6 +362,11 @@ pub(super) fn ready(snapshot: &Snapshot, identity: &Identity, found: &Found, act
     if element.password && !matches!(action, Action::Focus) {
         return Err(Refusal::new("password", "a password is typed by the person, never by an agent"));
     }
+    let window = identity.token();
+    let options = crate::screen::attended_guard::controls::for_window(&window);
+    if options.preview() { return Err(Refusal::new("preview_only", "Only showing the target")) }
+    #[cfg(all(windows, not(test)))]
+    std::thread::sleep(options.delay());
     let patterns = element.patterns;
     let can = match action {
         Action::Invoke => patterns.invoke,

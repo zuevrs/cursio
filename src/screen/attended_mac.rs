@@ -68,8 +68,8 @@
 //! and a change of the screens ends the yes. What is given is the bytes of one bounded picture and nothing that names a file; none is
 //! kept, and nothing is moved or typed on a screen.
 //!
-//! The person stays in charge. A lease that acts is armed only while the keyboard and the mouse can be listened to (a tap that only
-//! listens, which needs Input Monitoring: the host asks for it, this never does). A key, a click, a drag, a scroll or a long move of the
+//! The person stays in charge. A lease that acts is armed only while the keyboard and the mouse can be listened to (an event tap
+//! that consumes review and pointing shortcuts, which needs Input Monitoring: the host asks for it, this never does). A key, a click, a drag, a scroll or a long move of the
 //! mouse by the person pauses the lease and makes whatever was in flight old; an event that Cursio posted itself is told from theirs
 //! (this module posts none). Esc twice, in any state and whichever app has the keyboard, takes the lease back for good, and the next
 //! thing the lease can do is a new yes. Nothing is done in a window whose password field has the cursor, and nothing when the listening
@@ -80,6 +80,8 @@
 //! they are called off it. A `pause` or a `stop` that comes through `handle` takes its effect before it
 //! waits, too: what is being served is made old at that moment, and the press that it is about to make is not made.
 
+use super::attended_guard::controls;
+use super::attended_ui::Rect as ControlRect;
 use super::tree::mac::{Found, Pressed};
 use super::tree::{AxNode, MOST_ELEMENT_TEXT, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, TreeRef, TreeSnapshot, build_outline};
 use super::{Front, OWN_WINDOW_REFUSAL, Program, Window, is_cursio_window, one_line, platform};
@@ -90,7 +92,53 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 mod capture;
 pub(crate) mod field;
-pub(crate) mod review;
+#[path = "attended_mac/review.rs"]
+mod pointer_review;
+
+/// A delegated step owns its hold until the controller spends the ticket.
+/// Keyboard and app-policy answers use the same surface and epoch checks,
+/// without synthesizing a pointer press or accepting an earlier answer.
+pub(crate) mod review {
+    use super::{INTERLOCK, Identity, pointer_review, target};
+    use std::sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}};
+    pub(crate) use pointer_review::{awaiting_panel_answer, position};
+    pub(super) use pointer_review::{Held, guidance};
+
+    static CURRENT: Mutex<Weak<AtomicBool>> = Mutex::new(Weak::new());
+
+    pub(crate) struct Review<'a> {
+        pointer: pointer_review::Review<'a>,
+        surface: target::Surface,
+        epoch: u64,
+        granted: Arc<AtomicBool>,
+    }
+
+    pub(crate) fn begin(thread: &str, lease: &str, window: &str, generation: &str) -> Option<Review<'static>> {
+        let identity = Identity::parse(window)?;
+        let epoch = INTERLOCK.read().1;
+        let surface = target::Surface::read(identity.window)?;
+        if surface.identity != identity { return None }
+        let pointer = pointer_review::begin(thread, lease, window, generation)?;
+        if !INTERLOCK.unchanged_since(epoch) { return None }
+        let granted = Arc::new(AtomicBool::new(false));
+        *CURRENT.lock().ok()? = Arc::downgrade(&granted);
+        Some(Review { pointer, surface, epoch, granted })
+    }
+
+    pub(crate) fn accept_current() {
+        if let Ok(slot) = CURRENT.lock() && let Some(grant) = slot.upgrade() {
+            grant.store(true, Ordering::Release);
+        }
+    }
+
+    impl Review<'_> {
+        pub(crate) fn answered(self) -> bool {
+            let alternative = self.granted.load(Ordering::Acquire);
+            let clicked = self.pointer.answered();
+            clicked || (alternative && self.surface.current() && INTERLOCK.unchanged_since(self.epoch))
+        }
+    }
+}
 mod target;
 mod settle;
 pub(crate) mod scroll;
@@ -1471,7 +1519,18 @@ pub(crate) fn mark_left_taken(lease: &str) -> bool {
 /// for the listening to start), so a host calls it off its interface thread.
 pub(crate) fn arm(grant: Grant) -> Result<(), String> {
     let mut session = lock_session();
-    arm_in(&mut session, &mut RealMac, grant).map_err(|why| why.words())
+    arm_in(&mut session, &mut RealMac, grant).map_err(|why| why.words())?;
+    if let Some(armed) = session.armed.as_ref().filter(|a| a.display.is_none()) {
+        let pid = armed.identity.pid;
+        let app = std::process::Command::new("/usr/bin/lsappinfo")
+            .args(["info", "-only", "name", "-only", "bundleid", "-only", "pid", &format!("pid={pid}")])
+            .output().ok().filter(|out| out.status.success())
+            .and_then(|out| super::parse_front(&String::from_utf8_lossy(&out.stdout)))
+            .filter(|front| front.pid == Some(pid) && process_started(pid) == Some(armed.identity.started))
+            .and_then(|front| front.bundle).map(|id| format!("bundle:{id}"));
+        controls::bind(&armed.window, &armed.grant.lease, app);
+    }
+    Ok(())
 }
 
 /// What macOS has let this do. The host shows it before it asks for a lease, and asks for what is missing itself: nothing here ever asks.
@@ -2064,6 +2123,137 @@ fn the_display_of(armed: &Armed, displays: &[Display]) -> Result<Display, Refusa
 
 // ---- looking ------------------------------------------------------------------------------------------------
 
+const CLOSED_COMMAND: &str = "CursioClosedMenuCommand";
+
+/// Closed commands have no window child path. Keep their native receivers
+/// alongside this one look, never in the outline or in the persistent cache.
+mod closed_menus {
+    use super::{AxNode, MOST_ELEMENT_TEXT, MOST_TREE_ELEMENTS, Pressed, Refusal};
+    use core_foundation::{array::{CFArray, CFArrayRef}, base::{CFType, CFTypeID, CFTypeRef, TCFType},
+        boolean::CFBoolean, string::{CFString, CFStringRef}};
+    use core_graphics::geometry::{CGPoint, CGSize};
+    use std::time::{Duration, Instant};
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+        fn AXUIElementGetTypeID() -> CFTypeID;
+        fn AXValueGetTypeID() -> CFTypeID;
+        fn AXValueGetValue(value: CFTypeRef, kind: u32, dest: *mut std::ffi::c_void) -> bool;
+        fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
+        fn AXUIElementCopyMultipleAttributeValues(element: CFTypeRef, names: CFArrayRef, options: u32, out: *mut CFArrayRef) -> i32;
+        fn AXUIElementPerformAction(element: CFTypeRef, action: CFStringRef) -> i32;
+    }
+
+    pub(super) struct Command {
+        pub node: AxNode,
+        receiver: CFType,
+    }
+
+    impl Command {
+        pub fn same(&self, other: &Self) -> bool {
+            self.receiver == other.receiver && self.node.title == other.node.title
+                && self.node.frame == other.node.frame && other.node.enabled == Some(true)
+        }
+
+        pub fn press(&self) -> Result<Pressed, Refusal> {
+            let press = CFString::from_static_string("AXPress");
+            // SAFETY: the retained receiver was type-checked during this walk.
+            let error = unsafe { AXUIElementPerformAction(self.receiver.as_CFTypeRef(), press.as_concrete_TypeRef()) };
+            if error == 0 { Ok(Pressed::Done) } else { Err(Refusal::Unconfirmed) }
+        }
+    }
+
+    fn attrs(element: &CFType, keys: &[&'static str], until: Instant) -> Option<Vec<CFType>> {
+        let names = CFArray::from_CFTypes(&keys.iter().copied().map(CFString::from_static_string).collect::<Vec<_>>());
+        let mut out = std::ptr::null();
+        let remaining = until.checked_duration_since(Instant::now())?.as_secs_f32();
+        // SAFETY: only AX elements enter this function. Copy returns an owned
+        // array. Each value is retained before that array leaves scope.
+        unsafe {
+            let ptr = element.as_CFTypeRef();
+            if remaining <= 0.0 || element.type_of() != AXUIElementGetTypeID()
+                || AXUIElementSetMessagingTimeout(ptr, remaining.min(0.05)) != 0
+                || AXUIElementCopyMultipleAttributeValues(ptr, names.as_concrete_TypeRef(), 0, &mut out) != 0 || out.is_null()
+            { return None }
+            let values: CFArray = CFArray::wrap_under_create_rule(out);
+            if values.len() as usize != keys.len() { return None }
+            Some(values.iter().map(|value| CFType::wrap_under_get_rule(*value)).collect())
+        }
+    }
+
+    fn children(value: &CFType) -> Vec<CFType> {
+        let Some(array) = value.downcast::<CFArray>() else { return Vec::new() };
+        if array.len() > 60 { return Vec::new() }
+        // SAFETY: array owns these objects throughout the retain.
+        array.iter().map(|item| unsafe { CFType::wrap_under_get_rule(*item) }).collect()
+    }
+
+    type Frame = (f64, f64, f64, f64);
+    fn frame(position: &CFType, size: &CFType) -> Option<Frame> {
+        let mut pt = CGPoint::new(0., 0.);
+        let mut sz = CGSize::new(0., 0.);
+        // SAFETY: AX checks the requested value kind before writing into the
+        // corresponding CGPoint and CGSize storage.
+        unsafe {
+            if position.type_of() != AXValueGetTypeID() || size.type_of() != AXValueGetTypeID()
+                || !AXValueGetValue(position.as_CFTypeRef(), 1, (&raw mut pt).cast())
+                || !AXValueGetValue(size.as_CFTypeRef(), 2, (&raw mut sz).cast())
+            { return None }
+        }
+        let rect = (pt.x, pt.y, sz.width, sz.height);
+        super::places(rect).map(|_| rect)
+    }
+
+    struct Walk { end: Instant, commands: Vec<Command> }
+
+    impl Walk {
+        fn menu(&mut self, menu: &CFType, path: &str, rect: Frame, depth: usize) {
+            if depth >= 5 { return }
+            let Some(rows) = attrs(menu, &["AXChildren"], self.end) else { return };
+            for receiver in children(&rows[0]) {
+                if Instant::now() >= self.end || self.commands.len() >= MOST_TREE_ELEMENTS { return }
+                let Some(row) = attrs(&receiver, &["AXRole", "AXTitle", "AXEnabled", "AXChildren"], self.end) else { continue };
+                if row[0].downcast::<CFString>().is_none_or(|role| role.to_string() != "AXMenuItem") { continue }
+                let Some(title) = row[1].downcast::<CFString>() else { continue };
+                let title = title.to_string();
+                if title.trim().is_empty() { continue }
+                let name = format!("{path} › {}", title.trim());
+                if name.len() > MOST_ELEMENT_TEXT || name.chars().any(char::is_control) { continue }
+                let enabled = row[2].downcast::<CFBoolean>().is_some_and(bool::from);
+                if let Some(submenu) = row[3].downcast::<CFArray>().filter(|a| !a.is_empty()) {
+                    if enabled && submenu.len() == 1 && let Some(child) = children(&row[3]).first() {
+                        self.menu(child, &name, rect, depth + 1);
+                    }
+                    continue;
+                }
+                let node = AxNode { role: "AXMenuItem".into(), subrole: Some(super::CLOSED_COMMAND.into()), title: name, frame: Some(rect),
+                    enabled: Some(enabled), can_press: enabled, ..AxNode::default() };
+                self.commands.push(Command { node, receiver });
+            }
+        }
+    }
+
+    pub(super) fn read(pid: i32) -> Vec<Command> {
+        let mut walk = Walk { end: Instant::now() + Duration::from_millis(300), commands: Vec::new() };
+        // SAFETY: Create returns an owned application reference or null.
+        let app = unsafe {
+            let ptr = AXUIElementCreateApplication(pid);
+            if ptr.is_null() { return Vec::new() }
+            CFType::wrap_under_create_rule(ptr)
+        };
+        let Some(bar) = attrs(&app, &["AXMenuBar"], walk.end) else { return Vec::new() };
+        let Some(titles) = attrs(&bar[0], &["AXChildren"], walk.end) else { return Vec::new() };
+        for title in children(&titles[0]).into_iter().skip(1) {
+            let Some(row) = attrs(&title, &["AXTitle", "AXPosition", "AXSize", "AXChildren"], walk.end) else { continue };
+            if let (Some(name), Some(rect), Some(menu)) = (row[0].downcast::<CFString>(), frame(&row[1], &row[2]), children(&row[3]).first()) {
+                walk.menu(menu, &name.to_string(), rect, 0);
+            }
+        }
+        if Instant::now() >= walk.end { Vec::new() } else { walk.commands }
+    }
+}
+
 /// The elements of the window as they stand, with the word that says which look they are (`frame`).
 struct Look {
     outline: String,
@@ -2075,18 +2265,30 @@ struct Look {
 }
 
 fn look(armed: &Armed, mac: &impl Mac, window: &Window, epoch: u64) -> Result<Look, Refusal> {
+    Ok(with_commands(armed, mac, window, epoch)?.0)
+}
+
+fn with_commands(armed: &Armed, mac: &impl Mac, window: &Window, epoch: u64)
+    -> Result<(Look, Vec<closed_menus::Command>), Refusal>
+{
     let result = mac.tree(window, MOST_TREE_DEPTH);
     if !mac.can_control() {
         return Err(Refusal::NoAccess);
     }
-    let roots = result.map_err(Refusal::Platform)?;
+    let mut roots = result.map_err(Refusal::Platform)?;
     if !is_of_window(&roots, window) {
         return Err(Refusal::WrongTree);
     }
     let displays = window_displays(mac)?;
+    // Only host-appended roots can carry the menu-bar marker.
+    for root in &mut roots {
+        if root.subrole.as_deref() == Some(CLOSED_COMMAND) { root.subrole = None; }
+    }
+    let menus = mac.menus(window);
+    roots.extend(menus.iter().map(|command| command.node.clone()));
     let (outline, snapshot) = build_outline(window, &roots, MOST_TREE_DEPTH);
     let frame = frame_token(armed, epoch, window, &roots, &snapshot, &displays);
-    Ok(Look { outline, snapshot, roots, frame, displays })
+    Ok((Look { outline, snapshot, roots, frame, displays }, menus))
 }
 
 /// Whether the cursor is in a password field of the window.
@@ -2206,7 +2408,10 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     // every press must still refer to the exact frame the caller saw.
     if request.frame.is_none() && request.selector.is_none() && request.image.is_none() {
         // A press may replace all content below an already populated window.
-        if let Some(mut delayed) = settle::confirmation(session.initial_tree, epoch, &seen.roots) {
+        // Closed bar commands are stable background controls. Only actual
+        // window descendants can indicate that a popup is still laying out.
+        let window_roots = seen.roots.iter().position(|n| n.subrole.as_deref() == Some(CLOSED_COMMAND)).unwrap_or(seen.roots.len());
+        if let Some(mut delayed) = settle::confirmation(session.initial_tree, epoch, &seen.roots[..window_roots]) {
             seen = settle::stable(seen, || {
                 mac.settle_window_controls(delayed, &interlock, epoch);
                 if !interlock.unchanged_since(epoch) {
@@ -2242,6 +2447,9 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     });
     if let (Some(selector), Some(object)) = (&request.selector, evidence.as_object_mut()) {
         let (entry, node) = find(&seen, selector)?;
+        if let Some((x, y, w, h)) = entry.frame && !node.is_secure() {
+            controls::target(&armed.window, ControlRect::new(x, y, w, h));
+        }
         object.insert("element".into(), element_evidence(entry, node, &window));
     }
     // The tree comes first, and a picture of the window is made only when one was asked for, of the look that the agent holds the tree of: the window as it is
@@ -2273,6 +2481,17 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     }
     // A slow AX read or picture can outlast the grant.
     gate(session, mac, request, false)?;
+    if request.selector.is_none()
+        && let Some((x, y)) = controls::point(&armed.window, ControlRect::new(window.x, window.y, window.width, window.height))
+    {
+        evidence["point_hint"] = json!([x, y]);
+        // The relay projects only numbered outline rows. A hint has no
+        // native receiver, and its reserved number never replaces a control.
+        if seen.snapshot.refs.iter().all(|entry| entry.index < MOST_TREE_ELEMENTS) {
+            seen.outline.push_str(&format!("\n[{MOST_TREE_ELEMENTS}] PointHint \"({x:.0}, {y:.0})\" disabled\n"));
+            evidence["protected_refs"][MOST_TREE_ELEMENTS.to_string()] = json!(false);
+        }
+    }
     Ok(done(Some(seen.outline), evidence))
 }
 
@@ -2856,6 +3075,12 @@ fn seeable(window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result
     if !target::on_displays(frame, &now.displays) {
         return Err(Refusal::OffScreen);
     }
+    // A closed item is anchored to its own menu bar title. The shared
+    // window still needs to be visible and in front under that title.
+    if entry.path.len() == 1 && node_at(&seen.roots, &entry.path).and_then(|n| n.subrole.as_deref()) == Some(CLOSED_COMMAND) {
+        if now.front.as_ref().and_then(|front| front.pid) != Some(window.pid) { return Err(Refusal::Occluded) }
+        return uncovered(window, (window.x, window.y, window.width, window.height), &now.windows);
+    }
     uncovered(window, frame, &now.windows)
 }
 
@@ -2959,10 +3184,16 @@ fn show(session: &mut Session, mac: &impl Mac, request: &Request) -> Result<Valu
 }
 
 // The AX path walk can outlast the scene checked before it began.
-fn at_dispatch(mac: &impl Mac, armed: &Armed, window: &Window, seen: &Look, entry: &TreeRef, lock: &Interlock, epoch: u64) -> bool {
-    let Ok(fresh) = look(armed, mac, window, epoch) else { return false };
+fn at_dispatch(mac: &impl Mac, armed: &Armed, window: &Window, seen: &Look, entry: &TreeRef, lock: &Interlock, epoch: u64,
+    command: Option<&closed_menus::Command>) -> bool {
+    if controls::for_window(&armed.window).preview() { return false }
+    let Ok((fresh, commands)) = with_commands(armed, mac, window, epoch) else { return false };
     if fresh.frame != seen.frame || !lock.unchanged_since(epoch) {
         return false;
+    }
+    if let Some(command) = command {
+        let Some(index) = entry.path[0].checked_sub(fresh.roots.len() - commands.len()) else { return false };
+        if commands.get(index).is_none_or(|other| !command.same(other)) { return false }
     }
     // Check protected focus on the last traversal even when every reference is unchanged.
     scene(mac).is_ok_and(|now| !has_a_twin(window, &now.windows) && ready(mac, lock, window, &fresh, entry, &now).is_ok())
@@ -2978,6 +3209,11 @@ fn at_dispatch(mac: &impl Mac, armed: &Armed, window: &Window, seen: &Look, entr
 fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bool) -> Result<Value, Refusal> {
     let interlock = session.interlock.clone();
     let armed = gate(session, mac, request, true)?;
+    if let Some((options, _)) = controls::options(&armed.grant.lease) {
+        if options.preview() { return Err(Refusal::Interrupted) }
+        std::thread::sleep(options.delay());
+        gate(session, mac, request, true)?;
+    }
     if interlock.in_review() { return Err(Refusal::Paused(Why::Asked)) }
     let (selector, action) = match (&request.selector, &request.action) {
         (Some(selector), Some(action)) => (selector, action),
@@ -2995,7 +3231,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     }
     let (_, epoch) = interlock.read();
     let window = live_window(&armed, mac, &session.registry)?;
-    let seen = look(&armed, mac, &window, epoch)?;
+    let (seen, commands) = with_commands(&armed, mac, &window, epoch)?;
     if request.frame.as_deref() != Some(seen.frame.as_str()) {
         return Err(Refusal::Stale);
     }
@@ -3043,7 +3279,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
         }
         return Err(why);
     }
-    if !interlock.unchanged_since(epoch) {
+    if !interlock.unchanged_since(epoch) || controls::for_window(&armed.window).preview() {
         return Err(Refusal::Interrupted);
     }
     let place = if !matches!(action, Action::Press) {
@@ -3063,7 +3299,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     let meant = |boundary: &M, found: &Found| {
         interlock.unchanged_since(epoch) && is_the_window(&window, found.window_number, found.window_frame) && is_the_element(entry, &found.element)
             && node.subrole == found.element.subrole && target::name(node) == target::name(&found.element)
-            && at_dispatch(boundary, &armed, &window, &seen, entry, &interlock, epoch)
+            && at_dispatch(boundary, &armed, &window, &seen, entry, &interlock, epoch, None)
     };
     if !mac.can_control() {
         return Err(Refusal::NoAccess);
@@ -3072,6 +3308,12 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
         return Err(Refusal::Expired);
     }
     let delivered: Result<Pressed, Refusal> = match action {
+        Action::Press if entry.path.len() == 1 && node.subrole.as_deref() == Some(CLOSED_COMMAND) => {
+            let index = entry.path[0].checked_sub(seen.roots.len() - commands.len()).ok_or(Refusal::Stale)?;
+            let command = commands.get(index).ok_or(Refusal::Stale)?;
+            if !at_dispatch(mac, &armed, &window, &seen, entry, &interlock, epoch, Some(command)) { return Err(Refusal::Stale) }
+            command.press()
+        }
         Action::Press => mac.press(&window, &entry.path, &meant).map_err(Refusal::Platform),
         Action::SetValue(_) | Action::Key(_) | Action::Scroll(_) => {
             let current = |boundary: &M| {
@@ -3084,7 +3326,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
                     return false;
                 }
                 if !after {
-                    return at_dispatch(boundary, &armed, &window, &seen, entry, &interlock, epoch);
+                    return at_dispatch(boundary, &armed, &window, &seen, entry, &interlock, epoch, None);
                 }
                 let Ok(fresh) = look(&armed, boundary, &window, epoch) else { return false };
                 let Ok((again, live)) = find(&fresh, &Selector::Ref(entry.index)) else { return false };
@@ -3292,6 +3534,7 @@ trait Mac {
     fn displays(&self) -> Result<Vec<Display>, String>;
     /// When the process began, in microseconds since 1970, or `None` if it cannot be asked (it is gone, or not let be asked).
     fn started(&self, pid: i32) -> Option<u64>;
+    fn menus(&self, _window: &Window) -> Vec<closed_menus::Command> { Vec::new() }
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String>;
     fn settle_window_controls(&mut self, _delayed: bool, _lock: &Interlock, _epoch: u64) {}
     /// Presses the element at the end of `path` in the window, but only if `meant` says that what is found there at that moment is the one
@@ -3398,6 +3641,9 @@ impl Mac for RealMac {
     }
     fn started(&self, pid: i32) -> Option<u64> {
         process_started(pid)
+    }
+    fn menus(&self, window: &Window) -> Vec<closed_menus::Command> {
+        if self.window_focused(window) { closed_menus::read(window.pid) } else { Vec::new() }
     }
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
         target::wake_web(window.pid);
@@ -3616,12 +3862,40 @@ mod listen {
         told: &std::sync::mpsc::Sender<Result<(), String>>,
     ) {
         let takeover = Mutex::new(Takeover::new(i64::from(std::process::id())));
+        let consumed = AtomicU64::new(0);
         let callback = |_: *const std::ffi::c_void, kind: CGEventType, event: &CGEvent| {
+            if matches!(kind, CGEventType::KeyUp | CGEventType::KeyDown) {
+                let key = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE);
+                let bit = match key { 36 => 1, 76 => 2, 100 => 4, _ => 0 };
+                if matches!(kind, CGEventType::KeyUp) {
+                    return if consumed.fetch_and(!bit, Ordering::Relaxed) & bit != 0 { CallbackResult::Drop } else { CallbackResult::Keep };
+                }
+                if event.get_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT) != 0 {
+                    return if consumed.load(Ordering::Relaxed) & bit != 0 { CallbackResult::Drop } else { CallbackResult::Keep };
+                }
+                consumed.fetch_and(!bit, Ordering::Relaxed);
+                let physical = event.get_integer_value_field(EventField::EVENT_SOURCE_UNIX_PROCESS_ID) == 0
+                    && event.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA) == 0
+                    && event.get_integer_value_field(EventField::EVENT_SOURCE_STATE_ID) == 1;
+                if physical && bit != 0 && interlock.running_since().is_some() {
+                    let modifiers = event.get_flags().bits() & 0x001e_0000;
+                    let point = event.location();
+                    if matches!(key, 36 | 76) && modifiers == 0x0004_0000 && controls::approve()
+                        || key == 100 && modifiers == 0 && controls::point_here(point.x, point.y)
+                    {
+                        consumed.fetch_or(bit, Ordering::Relaxed);
+                        return CallbackResult::Drop;
+                    }
+                }
+            }
             if matches!(kind, CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput) {
                 // The system turned the listening off, so the person is no longer watched for: it is a take-over, and nothing acts.
                 alive.store(false, Ordering::Release);
                 interlock.pause(Why::Manual);
             } else if let Some(input) = input_of(kind, event) {
+                if input.kind == Kind::KeyDown && input.key == KEY_ESCAPE {
+                    interlock.pause(Why::Manual);
+                }
                 let mut takeover = takeover.lock().unwrap_or_else(PoisonError::into_inner);
                 let reviewing = match kind {
                     CGEventType::MouseMoved => interlock.reviewing_pointer(None),
@@ -3648,11 +3922,12 @@ mod listen {
             CGEventType::OtherMouseDragged,
             CGEventType::ScrollWheel,
             CGEventType::KeyDown,
+            CGEventType::KeyUp,
         ];
         let tapped = CGEventTap::with_enabled(
             CGEventTapLocation::HID,
             CGEventTapPlacement::HeadInsertEventTap,
-            CGEventTapOptions::ListenOnly,
+            CGEventTapOptions::Default,
             kinds,
             callback,
             || {
@@ -5871,12 +6146,12 @@ pub(crate) mod tests {
             "new_keyboard_event",
             "CGEvent::new",
             ".post(",
-            "CGEventTapOptions::Default",
         ] {
             assert!(!code.contains(word), "the adapter names `{word}`");
         }
-        // It may hear the person's hands (that came with the take-over), and only hear: a tap that cannot change or drop what it hears.
-        assert!(code.contains("CGEventTapOptions::ListenOnly"));
+        // Recognized review shortcuts must not also submit in the focused app.
+        assert!(code.contains("CGEventTapOptions::Default"));
+        assert!(code.contains("controls::approve()") && code.contains("controls::point_here("));
         // Of the platform it uses the list of windows, the app in front, the tree, the press of one element, and (for the pictures) the
         // permission, the capture and the shrinking of one. Keys have a separate checked AX receiver. The last three came with the
         // pictures. The three names of the listening (`watch`, `unwatch`, `watching`) in the list below came with the take-over: they hear the
@@ -5914,6 +6189,8 @@ pub(crate) mod tests {
                 "front",
                 // The focused AX receiver can now take one reviewed chord.
                 "key",
+                // Closed commands are read separately from the shared window tree.
+                "menus",
                 "note",
                 "now_ms",
                 "own_pid",

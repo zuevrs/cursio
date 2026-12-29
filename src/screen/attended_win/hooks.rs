@@ -1,10 +1,14 @@
-//! Only Escape edges and displacement are retained. The callbacks never wait
-//! on an adapter lock or suppress the person's input.
+//! Only physical shortcut edges and displacement are retained. The callbacks
+//! consume a shortcut only when it belongs to the active host.
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
 struct Gestures {
     origin: (i32, i32),
+    #[cfg(all(windows, feature = "windows-automation", not(test)))]
+    hotkeys: [bool; 4],
+    #[cfg(all(windows, feature = "windows-automation", not(test)))]
+    modifiers: u16,
     held: bool,
     last: Option<Instant>,
 }
@@ -67,16 +71,53 @@ mod native {
         if code == 0 {
             // SAFETY: HC_ACTION supplies a live low-level keyboard event.
             let event = unsafe { &*(data.0 as *const KBDLLHOOKSTRUCT) };
-            if event.dwExtraInfo != OWN_INPUT_EXTRA_INFO && event.vkCode == u32::from(VK_ESCAPE.0) {
+            if event.dwExtraInfo == OWN_INPUT_EXTRA_INFO || event.flags.contains(LLKHF_INJECTED) {
+                // SAFETY: pass through the original hook arguments.
+                return unsafe { CallNextHookEx(None, code, word, data) };
+            }
+            if event.vkCode == u32::from(VK_ESCAPE.0) {
                 INPUT.with_borrow_mut(|state| {
                     if let Some((gesture, signal)) = state
                         && let Some(stop) = gesture.escape(!event.flags.contains(LLKHF_UP), Instant::now()) {
                         signal.fetch_max(if stop { STOP } else { PAUSE }, SeqCst);
                     }
                 });
+            } else if INPUT.with_borrow_mut(|state| {
+                use crate::screen::attended_guard::controls;
+                let Some((gesture, signal)) = state else { return false };
+                let down = !event.flags.contains(LLKHF_UP);
+                let key = event.vkCode;
+                // VK_LSHIFT through VK_RMENU, and the two Windows keys.
+                if matches!(key, 0xa0..=0xa5 | 0x5b..=0x5c) {
+                    let bit = 1 << (if key >= 0xa0 { key - 0xa0 } else { key - 0x5b + 6 });
+                    if down { gesture.modifiers |= bit } else { gesture.modifiers &= !bit }
+                    return false;
+                }
+                let slot = match key { 0x0d => 0, 0x77 => 1, _ => return false };
+                let held = std::mem::replace(&mut gesture.hotkeys[slot], down);
+                if held || !down {
+                    let used = gesture.hotkeys[slot + 2];
+                    if !down { gesture.hotkeys[slot + 2] = false; }
+                    return used;
+                }
+                if signal.load(SeqCst) != RUN { return false }
+                let consumed = match slot {
+                    0 if matches!(gesture.modifiers, 4 | 8 | 12) => controls::approve(),
+                    1 if gesture.modifiers == 0 => {
+                        let mut point = POINT::default();
+                        // SAFETY: point is a writable POINT for this call.
+                        unsafe { GetPhysicalCursorPos(&mut point) }.is_ok()
+                            && controls::point_here(f64::from(point.x), f64::from(point.y))
+                    }
+                    _ => false,
+                };
+                gesture.hotkeys[slot + 2] = consumed;
+                consumed
+            }) {
+                return LRESULT(1);
             }
         }
-        // SAFETY: the hook observes input only.
+        // SAFETY: forward all other keys unchanged.
         unsafe { CallNextHookEx(None, code, word, data) }
     }
 
