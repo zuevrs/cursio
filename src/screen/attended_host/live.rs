@@ -64,6 +64,22 @@ fn secure_desktop() -> bool {
 pub(super) fn protection(_: u32) -> (bool, bool) { (true, true) }
 
 impl Station {
+    /// Read only the PNG already cleared for delivery. Never recapture the
+    /// window or retain the recognized words in the session or its trace.
+    pub(in crate::screen) fn ocr_hits(encoded: &str) -> Option<Value> {
+        use crate::screen::{attended_agent::scoped, ocr};
+        let png = crate::term_images::decode_base64(encoded.as_bytes())?;
+        let hits = ocr::recognize_png(&png, 400).ok()?;
+        let lines: Vec<_> = hits.into_iter()
+            .filter(|h| !scoped::looks_secret(&h.text) && !scoped::says_secret(&h.text))
+            .take(32)
+            .map(|h| json!({
+                "text": crate::graphemes::head(&h.text, 200),
+                "x": h.x, "y": h.y, "width": h.width, "height": h.height, "confidence": h.confidence,
+            })).collect();
+        Some(Value::Array(lines))
+    }
+
     fn current_visual(&self) -> Option<(String, String, Arc<Live>)> {
         let task = self.task.try_lock().ok()?;
         let task = task.as_ref().filter(|t| t.blocks.load(Ordering::SeqCst) == 0)?;

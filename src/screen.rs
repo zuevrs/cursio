@@ -18,6 +18,7 @@ use crate::control::Args;
 use std::path::{Path, PathBuf};
 
 mod tree;
+pub(crate) mod ocr;
 // The adapter of window control for Windows (`screen/attended_win.rs`). A PC runs it for the list of the windows that a person may choose from and for the one window that it lends to be looked
 // at; what it has no backend for, and what is not reached from the program yet (`attended_win::OFFERED`), is only read by its tests. Everywhere else it is built for the tests alone.
 #[cfg(any(test, windows))]

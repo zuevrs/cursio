@@ -37,6 +37,8 @@ pub(crate) struct Capabilities {
     pub agent: &'static str,
     /// A picture can go to it in a message: without it a frame can be described by its tree and not shown.
     pub images: bool,
+    /// The host can read text locally from an approved window picture.
+    pub ocr: bool,
     /// It takes a tool server at an address (`mcpCapabilities.http`). A program is taken by every agent, and that is the protocol's baseline.
     pub http: bool,
     /// It takes one by server-sent events (`mcpCapabilities.sse`).
@@ -45,6 +47,27 @@ pub(crate) struct Capabilities {
     pub steering: bool,
     /// How Cursio's tools reach it, as its card says: `stdio`, `http` or `file`.
     pub door: &'static str,
+}
+
+impl super::Attended {
+    /// Called only on a checked picture. Release the thread lock before Vision
+    /// runs. The caller rechecks the recipient and mask before handing it over.
+    pub(super) fn enrich_ocr(&self, request: &super::Request, id: &str, ticket: u64, image: &Value, out: &mut Value) {
+        if image["mime"] != "image/png" { return; }
+        {
+            let threads = self.threads();
+            let Some(held) = threads.get(&request.thread).filter(|t| t.ticket == ticket && t.caps.ocr) else { return };
+            let Ok(frames) = held.frames_for(request) else { return };
+            let Ok(frame) = frames.of(id, request.window.as_deref(), request.generation.as_deref()) else { return };
+            if frame.scope != super::Scope::Window || frame.superseded || frame.nodes.iter().any(|n| n.protected) { return; }
+            // An empty container hierarchy gives the agent no usable labels.
+            if frame.nodes.iter().filter(|n| !n.name.trim().is_empty() || n.label.is_some()).take(4).count() == 4 { return; }
+        }
+        let Some(data) = image["data"].as_str() else { return };
+        if let Some(hits) = crate::screen::attended_host::station::Station::ocr_hits(data) {
+            out["evidence"]["ocr_hits"] = hits;
+        }
+    }
 }
 
 impl Capabilities {
@@ -81,6 +104,7 @@ impl Capabilities {
         json!({
             "agent": self.agent,
             "images": self.images,
+            "ocr": self.ocr,
             "http": self.http,
             "sse": self.sse,
             "steering": self.steering,
@@ -101,6 +125,7 @@ pub(crate) fn discover(id: VendorId, initialize: &Value) -> Result<Capabilities,
     Ok(Capabilities {
         agent: spec.key,
         images,
+        ocr: cfg!(target_os = "macos"),
         http: door("http"),
         sse: door("sse"),
         steering: initialize.pointer("/_meta/steering/supported").and_then(Value::as_bool).unwrap_or(false),

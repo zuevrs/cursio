@@ -355,6 +355,7 @@ impl Attended {
         }
         match images::check(&said, bound, hide.needs_a_word()) {
             Ok(image) => {
+                self.enrich_ocr(request, frame, ticket, &image, &mut out);
                 // The core took its time, and the Thread may not be the one that asked: nothing goes out to a Thread that was bound again, let go of or made to look again meanwhile.
                 if let Err(why) = self.hands_over(request, frame, ticket, recipient, &hide) {
                     give_back(why);
