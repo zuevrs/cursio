@@ -478,18 +478,78 @@ impl super::Workspace {
     pub(super) fn room_rows(&self, cx: &mut super::Context<Self>) -> Vec<gpui_kit::AnyElement> {
         use super::*;
         let theme = self.theme;
-        self.room_summaries(cx).into_iter().map(|(id, title, count, status, selected)| {
+        let rooms = self.room_summaries(cx);
+        if rooms.is_empty() { return Vec::new() }
+        let Some(root) = self.memory_key_of(self.current_directory(cx).as_deref()) else { return Vec::new() };
+        let project = ProjectId::of("", &root);
+        let people = self.assistants_seen().snapshot;
+        let folder = crate::config::data_dir().join("assistant_rooms").join(project.as_str());
+        let mut cache = self.assistants.branches.room_faces.borrow_mut();
+        let mut missing = Vec::new();
+        let mut paths = BTreeSet::new();
+        let rows = rooms.into_iter().map(|(id, title, count, status, selected)| {
             let key = format!("side-{}", id.as_str());
-            let chip = controls::chip(SharedString::from(key.clone()), title, theme)
-                .icon(assets::CHAT).on(Tone::Ground).selected(selected).min_w_0().flex_shrink(1.0)
+            let file = folder.join(id.as_str()).with_extension("json");
+            paths.insert(file.clone());
+            if cache.get(&file).is_none_or(|(saved, _)| *saved != count) {
+                cache.insert(file.clone(), (count, Vec::new()));
+                missing.push((file.clone(), id.clone(), count));
+            }
+            let members = &cache[&file].1;
+            let size = controls::ICON;
+            let step = size - design::XS;
+            let visible = count.clamp(2, 3);
+            let faces = div().relative().flex_none().h(px(size)).w(px(size + step * (visible - 1) as f32))
+                .children((0..visible).map(|i| {
+                    let person = members.get(i).and_then(|id| people.get(id)).filter(|one| one.is_active());
+                    let (name, face) = match person {
+                        Some(one) => (one.name.as_str(), assistant_identity::face(assistant_identity::avatar(one.id.as_str()).unwrap_or_default(), &one.name)),
+                        None if i >= count => (tr!("You"), assistant_identity::face("", tr!("You"))),
+                        None => (tr!("Assistant"), widgets::Face::Glyph(assets::BOT)),
+                    };
+                    widgets::disc(size, crate::mark::auto_rgb(name), face, None, theme)
+                        .absolute().left(px(step * i as f32)).top_0()
+                }));
+            let row = div().id(SharedString::from(key.clone())).flex().w_full().min_w_0().flex_none()
+                .role(gpui_kit::Role::Button)
+                .aria_label(SharedString::from(format!("{} · {title} · {count} · {status}", tr!("Room"))))
+                .h(px(LINE)).items_center().gap(px(design::SM)).px(px(design::SM))
+                .shaped(Form::Control).cursor_pointer()
+                .map(|row| if selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
+                .child(faces)
+                .child(div().min_w_0().flex_1().truncate().text_size(px(NAME)).text_color(theme.text).child(title))
+                .child(div().flex_none().text_size(px(WORDS)).text_color(theme.text_dim).child(status))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.open_room(Some(id.clone()), window, cx);
                 }));
-            div().flex().flex_none().h(px(LINE)).items_center().justify_between().px(px(design::SM))
-                .child(probe::named(chip, || key))
-                .child(div().flex_none().text_size(px(WORDS)).text_color(theme.text_dim)
-                    .child(format!("{count} · {status}"))).into_any_element()
-        }).collect()
+            let handle = self.assistants.stop_of(&key, cx);
+            probe::named(controls::key_stop(row, &handle, key.clone(), &theme), || key).into_any_element()
+        }).collect();
+        cache.retain(|file, _| paths.contains(file));
+        // The room index exposes counts only. Keep at most three validated
+        // identities and never parse conversation history on the render path.
+        if !missing.is_empty() {
+            cx.spawn(async move |this, cx| {
+                let found = cx.background_executor().spawn(async move {
+                    missing.into_iter().filter_map(|(file, id, count)| {
+                        let store = crate::assistant_rooms::store::RoomStore::open(file.clone()).ok()?;
+                        let room = store.room();
+                        if room.id != id || room.project_id != project || room.members.len() != count { return None }
+                        Some((file, count, room.members.iter().take(3).cloned().collect::<Vec<_>>()))
+                    }).collect::<Vec<_>>()
+                }).await;
+                this.update(cx, |this, cx| {
+                    let mut cache = this.assistants.branches.room_faces.borrow_mut();
+                    for (file, count, members) in found {
+                        if let Some((saved, faces)) = cache.get_mut(&file) && *saved == count {
+                            *faces = members;
+                            cx.notify();
+                        }
+                    }
+                }).ok();
+            }).detach();
+        }
+        rows
     }
 }

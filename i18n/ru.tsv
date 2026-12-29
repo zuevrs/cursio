@@ -13750,3 +13750,4 @@ Design tests for edge cases and regressions	Разрабатывать тест�
 Performance	Производительность
 Measure slow paths and verify improvements	Измерять время работы медленных участков и проверять ускорение
 Summarize user-visible changes and migration steps	Описывать изменения для пользователей и порядок перехода
+{count} ready	Готово: {count}

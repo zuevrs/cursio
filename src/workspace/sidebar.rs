@@ -1871,22 +1871,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
-        self.side_row_with_thread(row, parts, after, look, number, nest, beside, None, window, cx)
-    }
-
-    fn side_row_with_thread(
-        &self,
-        row: &Row,
-        parts: Parts,
-        after: Option<&str>,
-        look: tab_hook::RowLook,
-        number: Option<u8>,
-        nest: &crate::sidebar_nest::Nest,
-        beside: bool,
-        thread: Option<assistant_strip::LiveThread>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         // The surface the row stands on: the ground of the list, or the card that floats over the panes (the eye along the top). The connector and every band of the row are made of it.
         let surface = if beside { Tone::Ground } else { Tone::Floating };
@@ -1988,7 +1972,7 @@ impl Workspace {
             )
         });
         // A tab that sleeps says so with a crescent after its title, the one mark every list that shows tabs has for it (`tab_rest.rs`).
-        let moon = row.sleep.filter(|_| !renaming).map(|sleep| super::tab_rest::moon_mark(sleep, ("side-moon", id), format!("side-moon-{ix}"), !menu_open, theme));
+        let moon = row.sleep.filter(|_| under_pointer && !renaming).map(|sleep| super::tab_rest::moon_mark(sleep, ("side-moon", id), format!("side-moon-{ix}"), !menu_open, theme));
         // A conversation that stands still in a Thread of the tab that is out of sight says so beside it, and a press on the mark goes back to the Thread (`tab_call.rs`).
         let call = (row.called && !renaming).then(|| self.tab_call_mark(ix, ("side-call", id), format!("side-call-{ix}"), !menu_open, cx)).flatten();
         // The eye's second line is the one that `parts` says stands under the name: in the frames after the eye is turned off, or after the lines of the busy panes have taken the
@@ -2204,15 +2188,6 @@ impl Workspace {
             .when(look.crown != tab_hook::Crown::None, |this| this.child(Self::hook_crown(ix, look.crown, theme)))
             .when(!renaming, |this| {
                 this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    if let Some(thread) = &thread {
-                        cx.stop_propagation();
-                        if !crate::keymap::windows::secondary(&event.modifiers()) && !event.modifiers().shift && event.click_count() < 2 {
-                            this.chosen.clear();
-                            this.idle_seen_tab(ix, cx);
-                            thread.open(this, window, cx);
-                            return;
-                        }
-                    }
                     this.click_tab(ix, event.modifiers(), event.click_count() >= 2, window, cx);
                 }))
                 .on_drag(carried, {
@@ -2873,8 +2848,9 @@ impl Workspace {
         self.sidebar.chip_apart.set(apart);
         // The chip says which project the list is narrowed to when it has its words, in the title row or in the row of its own: with none, the heading does (`sections_in_mode`).
         self.sidebar.chip_says_scope.set(apart || strip_scope::chip_form(head.room) == strip_scope::ChipForm::Words);
-        // The limits of the agents that have told stand over the foot in one row, a piece for each, and go to a row of their own where the column has no room (b2837, `list_limits.rs`): the rows have what they leave, and nothing of the list moves where none has told.
-        let limit_lines = self.list_limit_lines();
+        // Quiet plans stay in the limits card. Measure only the warnings we actually draw.
+        let mut limit_lines = self.list_limit_lines();
+        limit_lines.retain(|line| line.head.percent >= 80);
         let limit_rows = self.list_limit_rows(&limit_lines, width, window);
         // The standing agents stand over the limits, a line `Talk to NAME` for each (`standing_strip.rs`), and take no room where the person has none.
         let standing_lines = self.standing_lines();
@@ -2886,9 +2862,7 @@ impl Workspace {
         // The rule is the window's (`chrome.applies`) and not the list's own place, so that a list that is going (drawn in the frames of its fold, when the window is already one row) keeps the stack that it had.
         let head_shown = (!in_drawer && !at_right && self.sidebar.chrome.applies() && !crate::caption::windows_window()).then(|| self.sidebar.chrome.shown());
         let head_h = head_shown.map_or(bar_row(), |_| design::list_rest().min(bar_row()));
-        let agent_updates = self.sidebar_agent_updates(window, cx);
-        let updates_height = if agent_updates.is_some() { crate::design::rhythm::CONTROL } else { 0.0 };
-        let column = (f32::from(viewport.height) - head_h - FOOT - updates_height - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
+        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
         self.reserve_branches(column);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
@@ -2964,12 +2938,26 @@ impl Workspace {
             } else {
                 self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window).into_iter().map(|(place, number)| (model::Stop::Own(place), number)).collect()
             };
-            // Keep command order intact. A verified family belongs to its assistant
-            // even while folded. A focused helper must remain reachable.
+            // Claim verified conversations without drawing another Thread row.
+            // Split, pinned and expanded tabs keep their Project controls.
             let mut moved = std::collections::HashSet::new();
             let mut snapshot = None;
-            assistants = self.assistant_strip_with(&assistant_lines, cx, &mut |thread, cx| {
-                let pane = thread.pane;
+            assistants = self.assistant_strip_with(&assistant_lines, cx, &mut |claim, branch, cx| {
+                let (pane, assistant, project, binding) = match claim {
+                    assistant_strip::Claim::Conversation { pane, assistant, project, binding } => (pane, assistant, project, binding),
+                    assistant_strip::Claim::Worker(pane) => {
+                        let at = rows.iter().position(|row| row.panes == 1 && self.tabs[row.place].focused == pane)?;
+                        let row = &rows[at];
+                        let tab = &self.tabs[row.place];
+                        if !tab.pinned && row.parent.is_none() && self.float.panes(tab) == [pane]
+                            && !self.sidebar.unfurled.contains(&tab.id)
+                            && !rows.iter().any(|other| other.parent.as_ref().is_some_and(|p| p.tab == row.tab))
+                        {
+                            moved.insert(at);
+                        }
+                        return Some(());
+                    }
+                };
                 let at = rows.iter().position(|row| row.panes == 1 && self.tabs[row.place].focused == pane)?;
                 let row = &rows[at];
                 let tab = &self.tabs[row.place];
@@ -2980,59 +2968,92 @@ impl Workspace {
                 }
                 let seen = snapshot.get_or_insert_with(|| self.assistants_seen().snapshot);
                 let owner = self.tie_of_pane(pane, seen, cx)?;
-                if owner.assistant != thread.assistant || owner.project != thread.project
-                    || !conversation_rows::replaces_tab(&self.float.panes(tab), pane, owner.binding.as_ref().map(|id| id.as_str()), thread.binding.as_deref())
+                if owner.assistant != assistant || owner.project != project
+                    || !conversation_rows::replaces_tab(&self.float.panes(tab), pane, owner.binding.as_ref().map(|id| id.as_str()), binding.as_deref())
                 {
                     return None;
                 }
                 let family = sections.iter().flat_map(|section| &section.groups)
                     .find_map(|g| conversation_rows::family_at(&g.rows, &g.nest, at));
-                if family.is_none() && rows.iter().any(|other| other.parent.as_ref().is_some_and(|p| p.tab == row.tab)) {
-                    return None;
+                let mut helpers: Vec<_> = family.into_iter().flatten().skip(1).map(|(i, _)| i).collect();
+                // Project folds can hide finished helpers or leave them in No project.
+                // Recover the full family from parent tabs, never from matching titles.
+                if rows.iter().any(|other| other.parent.is_some_and(|p| p.tab == row.tab)) {
+                    let places: HashMap<_, _> = rows.iter().enumerate().map(|(i, row)| (row.tab, i)).collect();
+                    let parents: Vec<_> = rows.iter().map(|child| {
+                        child.parent.and_then(|parent| places.get(&parent.tab).copied())
+                            .filter(|&i| rows[i].machine == child.machine)
+                    }).collect();
+                    let family = crate::family::groups(&parents).into_iter().find(|group| group.head == at)?;
+                    for kid in family.kids {
+                        if !helpers.contains(&kid.at) { helpers.push(kid.at); }
+                    }
                 }
-                let family = family.unwrap_or_else(|| vec![(at, crate::sidebar_nest::Nest::Alone)]);
                 // A pinned, split or expanded helper needs its full project controls.
-                for (i, _) in family.iter().skip(1) {
-                    let child = rows.get(*i)?;
+                for &i in &helpers {
+                    let child = rows.get(i)?;
                     let tab = self.tabs.get(child.place)?;
-                    if moved.contains(i) || tab.pinned || child.panes != 1 || self.float.panes(tab).len() != 1
+                    if moved.contains(&i) || tab.pinned || child.panes != 1 || self.float.panes(tab).len() != 1
                         || self.sidebar.unfurled.contains(&tab.id) { return None }
                 }
-                // The selected helper is the sole exception to a user fold.
-                // Its parent provides the normal family control without changing disclosure.
-                if !thread.visible && !family.iter().skip(1).any(|(i, _)| rows[*i].front) {
-                    moved.extend(family.iter().map(|(i, _)| *i));
-                    return None;
-                }
-                let mut stack_height = 0.0;
-                let mut block = div().w_full().flex_none().flex().flex_col();
-                let mut target = Some(thread);
-                for (i, nest) in family {
-                    let mut child = rows[i].clone();
-                    if let Some(thread) = target.as_ref() {
-                        child.title.clone_from(&thread.title);
-                        child.front = thread.selected;
+                branch.activity(row.held);
+                moved.insert(at);
+                let mut running = Vec::new();
+                for i in helpers {
+                    let child = &rows[i];
+                    let pane = self.tabs[child.place].focused;
+                    if branch.tasks.contains(&pane) {
+                        moved.insert(i);
+                    } else if child.look == rail::Look::Done {
+                        branch.completed(child.held);
+                        moved.insert(i);
+                    } else if model::is_going(child.look) {
+                        moved.insert(i);
+                        running.push(i);
                     }
-                    let parts = Parts::resting(self.side_row_shape(&rows[i], cx));
-                    let number = numbers.get(&model::Stop::Own(child.place)).copied();
-                    let body = self.side_row_with_thread(
-                        &child, parts, afters[i].as_deref(), looks.get(child.place).copied().unwrap_or_default(),
-                        number, &nest, true, target.take(), window, cx,
-                    );
-                    stack_height += parts.row;
-                    moved.insert(i);
-                    // A helper's normal tab click must not bubble to the assistant's Thread.
-                    let line = div().w_full().flex_none().h(px(parts.row))
-                        .when(child.front, |el| el.bg(design::picked_tab(&theme))).child(body);
-                    block = if i == at { block.child(line) } else {
-                        block.child(line.id(("assistant-helper-row", child.tab)).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.stop_propagation())))
-                    };
                 }
-                Some((block.into_any_element(), stack_height))
+                for (offset, &i) in running.iter().enumerate() {
+                    let child = &rows[i];
+                    let nest = crate::sidebar_nest::Nest::Kid { last: offset + 1 == running.len() };
+                    let parts = Parts::resting(self.side_row_shape(child, cx));
+                    let number = numbers.get(&model::Stop::Own(child.place)).copied();
+                    let body = self.side_row(child, parts, afters[i].as_deref(), looks.get(child.place).copied().unwrap_or_default(),
+                        number, &nest, true, window, cx);
+                    let key = format!("assistant-helper-{}", child.tab);
+                    let handle = self.assistants.stop_of(&key, cx);
+                    let place = child.place;
+                    let parent = assistant.clone();
+                    let row = div().id(("assistant-helper-row", child.tab)).w_full().flex_none().h(px(parts.row))
+                        .when(child.front, |el| el.bg(design::picked_tab(&theme))).child(body)
+                        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                            if event.keystroke.key == "left" {
+                                cx.stop_propagation();
+                                let handle = this.assistants.stop_of(parent.as_str(), cx);
+                                window.focus(&handle, cx);
+                            }
+                        }))
+                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                            if matches!(event, ClickEvent::Keyboard(_)) {
+                                this.select_tab_at(place, window, cx);
+                            }
+                        }));
+                    let row = controls::key_stop(row, &handle, key.clone(), &theme);
+                    branch.worker(child.look == rail::Look::Waiting, child.front, key, parts.row, row.into_any_element());
+                }
+                Some(())
             });
             if !moved.is_empty() {
                 for section in &mut sections {
                     for group in &mut section.groups {
+                        // A failed helper keeps its Project row and recovery actions.
+                        let mut detached = false;
+                        for (&i, nest) in group.rows.iter().zip(&mut group.nest) {
+                            match nest {
+                                crate::sidebar_nest::Nest::Head(_) => detached = moved.contains(&i),
+                                crate::sidebar_nest::Nest::Kid { .. } if detached => *nest = crate::sidebar_nest::Nest::Alone,
+                                _ => {}
+                            }
+                        }
                         conversation_rows::retain_project_rows(&mut group.rows, &mut group.nest, &moved);
                     }
                     section.groups.retain(|group| !group.rows.is_empty() || group.hidden > 0 || group.section.is_some());
@@ -3617,8 +3638,7 @@ impl Workspace {
         // The one menu stands between the funnel and the plus while the list is in the layout (`chrome_buttons::plan`, his A858: Rex's foot has its menu there); the funnel is at
         // the left end of the row and the group at the right.
         let more = (doors.more == chrome_buttons::Home::Foot).then(|| self.more_button("side-more", cx));
-        // The mark of a newer Cursio or agent stands before the menu's button while the list is in the layout (his A858): the chip of the marks, or its first mark alone where the column is
-        // too narrow for it (`update_notice::foot_shown`: the word `Update (3)` where the column has the room for it, else the count). The card (once for each version) and the list that the mark opens stay where they were.
+        // All updates share one footer button and one popover.
         let update_shown = update_notice::foot_shown(self.update_mark_count(), width, board_count);
         let update = if doors.update == Some(chrome_buttons::Home::Foot) { self.render_update_mark(update_shown, false, window, cx) } else { None };
         // The number of what waits for the person stands by the funnel while the bar has no Board button for it to come back as (his A858, R6): the Board's door at the foot.
@@ -3769,7 +3789,6 @@ impl Workspace {
                 .children(plugin_note)
                 .children(standing)
                 .children(limits)
-                .children(agent_updates)
                 .child(foot)
                 .child(edge)
                 .children(over),

@@ -12,7 +12,6 @@ use std::time::{Duration, Instant, SystemTime};
 pub(super) enum Target {
     Decision(String, u64),
     Worker(String, u32, Stand, Option<(u32, String)>),
-    Question(PaneId, u64, String),
 }
 
 impl Target {
@@ -36,7 +35,9 @@ impl Target {
 
 #[derive(Clone)]
 struct Entry {
-    parent: Option<String>,
+    active: bool,
+    worker: Option<(String, String, String)>,
+    completed: Option<u64>,
     project: ProjectId,
     title: String,
     target: Target,
@@ -92,22 +93,29 @@ impl Workspace {
                 continue;
             }
             let mut gate = crate::assistant_find::access::history_gate(&people, &book, &crate::assistant_find::access::Disk, &one.id, project);
-            for task in book.all().iter().rev().filter(|task| (task.is_active() || Stand::of(task).asks_you()) && !replaced.contains(&task.id) && gate(task)) {
+            for task in book.all().iter().rev().filter(|task| {
+                (task.is_active() || Stand::of(task).asks_you()
+                    || (Stand::of(task) == Stand::Done && Branch::recent(time.checked_sub(task.changed))))
+                    && !replaced.contains(&task.id) && gate(task)
+            }) {
                 let Some(target) = Target::worker(task, time) else { continue };
                 let title = crate::chat_restart::displayed_user_text(task.title.trim()).trim();
                 let title = if title.is_empty() || title == task.id.as_str() || title == task.caller.thread || crate::acp::begins_with_the_note(title) {
                     tr!("A task without a name").to_owned()
                 } else { crate::graphemes::on_one_line(title).into_owned() };
-                entries.push(Entry { parent: conversation(&book, task), project: project.clone(), title, target });
+                let worker = task.child.as_ref().map(|child| {
+                    let folder = task.place.as_ref().map_or(&task.folder, |place| &place.cwd);
+                    (task.executor.agent.clone(), child.native.clone(), folder.clone())
+                });
+                entries.push(Entry {
+                    active: task.is_active(), worker, completed: (Stand::of(task) == Stand::Done).then_some(task.changed),
+                    project: project.clone(), title, target,
+                });
             }
             for note in memory.of(&one.id, project).filter(|note| note.state == crate::assistant_memory::record::State::Proposed
                 && !prefs.as_ref().is_some_and(|prefs| prefs.stale_offer(note, time))) {
-                let parent = note.source.as_ref().and_then(|source| {
-                    let (owner, binding) = people.sole_holder_of(&source.thread)?;
-                    (owner.id == one.id && &binding.project == project && binding.who.agent == source.agent && binding.who.host == source.host)
-                        .then(|| binding.id.to_string())
-                });
-                entries.push(Entry { parent, project: project.clone(), title: crate::graphemes::on_one_line(note.text.trim()).into_owned(),
+                entries.push(Entry { active: false, worker: None, completed: None, project: project.clone(),
+                    title: crate::graphemes::on_one_line(note.text.trim()).into_owned(),
                     target: Target::Decision(note.id.as_str().to_owned(), note.revision) });
             }
         }
@@ -119,45 +127,77 @@ impl Workspace {
         entries
     }
 
-    pub(super) fn group_work(&self, one: &Assistant, rows: &mut Vec<Item>, cx: &gpui_kit::App) {
-        let saved = self.branch_work(one);
-        let visible: std::collections::HashSet<_> = rows.iter().filter(|row| row.visible).map(|row| row.key.as_str()).collect();
-        let mut children = HashMap::<String, Vec<Item>>::new();
-        let mut waiting = 0;
-        let mut add = |entry: &Entry| {
-            let parent = entry.parent.as_ref().filter(|key| visible.contains(key.as_str()));
-            let (key, status) = match &entry.target {
-                Target::Worker(key, _, stand, _) => (format!("task-{key}"), stand.words()),
-                Target::Decision(key, _) => (format!("decision-{key}"), tr!("Suggested")),
-                Target::Question(pane, seq, _) => (format!("ask-{pane}-{seq}"), tr!("Needs you")),
+    /// Decisions and proposed work still have a direct action in the assistant
+    /// menu. They are not running workers and do not expand the sidebar.
+    pub(super) fn work_choices(&self, id: &AssistantId) -> Vec<(String, String, ProjectId, Target)> {
+        let snapshot = self.assistants_seen().snapshot;
+        let Some(one) = snapshot.get(id) else { return Vec::new() };
+        self.branch_work(one).iter().filter(|entry| !entry.active && entry.target.waiting()).map(|entry| {
+            let key = match &entry.target {
+                Target::Worker(key, ..) => format!("task-{key}"),
+                Target::Decision(key, _) => format!("decision-{key}"),
             };
-            let unread = entry.target.waiting();
-            waiting += usize::from(unread);
-            let title = if parent.is_none() && one.allowed.len() > 1 {
-                let folder = one.allowed.iter().find(|place| place.project == entry.project).map(|p| self.assistant_folder_choice(one, &p.root)).unwrap_or_default();
+            (key, entry.title.clone(), entry.project.clone(), entry.target.clone())
+        }).collect()
+    }
+
+    pub(super) fn group_work(&self, one: &Assistant, line: &Line, branch: &mut Branch, live_row: &mut LiveRow<'_>, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        let time = now();
+        let slug = branch_slug(line);
+        for entry in self.branch_work(one).iter() {
+            let waiting = entry.target.waiting();
+            branch.waiting |= waiting;
+            let mut selected = false;
+            if let Some((agent, session, root)) = &entry.worker
+                && let Some(pane) = self.delegate_pane_of(session, agent, cx)
+                && self.is_a_task_thread(pane)
+                && self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()?.folder())
+                    .is_some_and(|folder| folder == std::path::Path::new(root))
+            {
+                branch.tasks.insert(pane);
+                live_row(Claim::Worker(pane), branch, cx);
+                selected = self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane);
+            }
+            if let Some(at) = entry.completed {
+                branch.completed(time.checked_sub(at));
+                continue;
+            }
+            if !entry.active { continue }
+            let Target::Worker(task, _, stand, _) = &entry.target else { continue };
+            let key = format!("branch-{}-task-{task}", one.id.as_str());
+            let name = format!("assistant-{slug}-task-{task}");
+            let title = if one.allowed.len() > 1 {
+                let folder = one.allowed.iter().find(|place| place.project == entry.project)
+                    .map(|p| self.assistant_folder_choice(one, &p.root)).unwrap_or_default();
                 format!("{folder} · {}", entry.title)
             } else { entry.title.clone() };
-            children.entry(parent.map_or("home", String::as_str).to_owned()).or_default().push(Item {
-                number: None, pinned: false, visible: true, live: None, key, title, detail: status.to_owned(),
-                selected: false, unread, action: Action::Work(entry.project.clone(), entry.target.clone()),
-            });
-        };
-        for row in rows.iter() {
-            let (Action::Thread(project, binding), Some(pane)) = (&row.action, row.live) else { continue };
-            let Some(ask) = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()?.asked()) else { continue };
-            add(&Entry { parent: Some(binding.clone()), project: project.clone(), title: row.title.clone(),
-                target: Target::Question(pane, ask.id, binding.clone()) });
-        }
-        for entry in saved.iter() { add(entry) }
-        if waiting > 0 {
-            rows[0].detail = format!("{waiting} · {}", tr!("Needs you"));
-            rows[0].unread = true;
-        }
-        if children.is_empty() { return }
-        for row in std::mem::take(rows) {
-            let nested = children.remove(&row.key);
-            rows.push(row);
-            rows.extend(nested.into_iter().flatten());
+            let (id, parent) = (line.id.clone(), line.id.clone());
+            let (project, target) = (entry.project.clone(), entry.target.clone());
+            let pulse = if waiting { Pulse::Waiting } else { Pulse::Working };
+            let row = div().id(SharedString::from(key.clone())).w_full().h(px(LINE)).flex_none().flex().items_center()
+                .pl(px(design::SM + TILE / 2.0)).pr(px(design::SM)).gap(px(design::SM))
+                .shaped(Form::Control).cursor_pointer()
+                .map(|row| if selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
+                .child(div().w(px(1.0)).h_full().flex_none().bg(design::row_rule(&theme, Tone::Ground)))
+                .child(self.assistant_mark(pulse, &key))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(NAME)).text_color(theme.text_dim).child(title.clone()))
+                .tooltip(widgets::tip_with(title, stand.words().to_owned(), theme))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "left" {
+                        cx.stop_propagation();
+                        let handle = this.assistants.stop_of(parent.as_str(), cx);
+                        window.focus(&handle, cx);
+                    }
+                }))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.visit_work(&id, &project, &target, window, cx);
+                }));
+            let handle = self.assistants.stop_of(&key, cx);
+            let row = controls::key_stop(row, &handle, name.clone(), &theme);
+            let row = probe::named(row, || key.clone());
+            branch.worker(waiting, selected, key, LINE, probe::named(row, move || name).into_any_element());
         }
     }
 
@@ -168,14 +208,6 @@ impl Workspace {
         if self.machine.is_none() && valid {
             match target {
                 Target::Decision(key, revision) => return self.open_history_decision(owner, project, key, *revision, window, cx),
-                Target::Question(pane, seq, binding) => {
-                    if self.tie_of_pane(*pane, &people, cx).is_some_and(|tie| &tie.assistant == owner && &tie.project == project
-                        && tie.binding.as_ref().is_some_and(|id| id.as_str() == binding))
-                        && self.panes.get(pane).and_then(|held| held.terminal.read(cx).chat()?.asked()).is_some_and(|ask| ask.id == *seq)
-                    {
-                        return self.open_bound_thread(owner, project, binding, window, cx);
-                    }
-                }
                 Target::Worker(key, ..) => {
                     let book = self.delegate.stores.tasks.read();
                     let mut gate = crate::assistant_find::access::history_gate(&people, &book, &crate::assistant_find::access::Disk, owner, project);

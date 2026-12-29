@@ -57,25 +57,6 @@ impl Workspace {
         }))
     }
 
-    pub(super) fn thread_controls(&self, row: Stateful<gpui_kit::Div>, line: &Line, key: &str, title: &str, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
-        let snapshot = self.assistants_seen().snapshot;
-        let Some(binding) = snapshot.get(&line.id).and_then(|one| one.bindings.iter().find(|b| b.id.as_str() == key)) else { return row };
-        let target = Target {
-            owner: line.id.clone(), revision: line.revision, binding: binding.clone(), title: title.to_owned(), archived: false,
-        };
-        let keyboard = target.clone();
-        row.on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-            cx.stop_propagation();
-            this.thread_menu(target.clone(), event.position, window, cx);
-        })).on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-            if event.keystroke.key == "f2" || event.keystroke.key == "contextmenu" {
-                cx.stop_propagation();
-                let at = window.mouse_position();
-                this.thread_menu(keyboard.clone(), at, window, cx);
-            }
-        }))
-    }
-
     /// Task links may offer the existing archive action. Only a separate
     /// menu press can change the mark, after checking the binding again.
     pub(in crate::workspace) fn offer_archived_source(&mut self, owner: &AssistantId, revision: u64,

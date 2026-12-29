@@ -1,14 +1,6 @@
-//! The assistants, once, at the top of the sidebar above the rows of the tabs: the heading `Assistants` with a plus that opens the sheet that makes one, and ONE row of two lines for each assistant that is in
-//! use (`Line`): its picture, its name, and under the name how it stands and what it is for. A press opens the assistant's own space (`talk_to_assistant`), where its conversation is one press away, or brings
-//! back the one that is open; the row of the assistant whose space or Thread is in front is the one that is picked, as the tab in front is. A right press opens its menu (`Edit...`, `Put away`).
-//!
-//! HOW IT STANDS is what every row of the window says with the same marks (`rail::Look`): a ring that turns while its agent works, a dot that asks for the person, a dot that says it finished and a red one
-//! that says it failed; an assistant with nothing to say has the faint dot of a row that is quiet. Where its agent cannot be used the line under the name says the one thing to do about it (`Sign in`,
-//! `Install it`) in the ink of a warning, and a press does that thing.
-//!
-//! WHEN IT IS THERE: in every window of this Mac, never in the window of another Computer (the assistants are this Mac's). With none made it is the heading alone, the word and the plus that makes the first
-//! one, so that the way in is where the person looks for it and no room is kept for rows that are not there. Groups expand in place, keeping questions and active owners visible. The compact ungrouped list has one overflow line
-//! that opens the list. The section is as tall as what is drawn in it (`height`). No other place of the sidebar draws the assistants again.
+//! One row opens the assistant's conversation. History stays searchable, while
+//! only work in progress expands under the assistant. Pinned and split tabs
+//! keep their own Project controls.
 
 use super::assistants::{look_of, next_words};
 use super::list_limits::{LINE, TOP, WORDS};
@@ -22,17 +14,16 @@ use crate::rail_ui;
 /// How many assistants the section names: including the current assistant. A person who has more finds the rest in the list that the last line opens.
 pub(super) const MOST: usize = 4;
 
-/// How tall the row of one assistant is: its picture, and two lines.
-pub(super) const ROW: f32 = 44.0;
+pub(super) const ROW: f32 = controls::ROW_TWO;
 /// How tall the heading is.
 const HEAD: f32 = 28.0;
 /// The air under the last row, between the assistants and the tabs.
 const AFTER: f32 = 6.0;
 /// How large the picture of an assistant is in its row.
-const TILE: f32 = 30.0;
+const TILE: f32 = 20.0;
 /// The size of the name, which is the size of the name of a tab.
 const NAME: f32 = 13.0;
-/// How wide the mark at the left of the second line is: where the ring that turns and the dots stand in the same box, so that nothing moves when a row changes.
+/// A shared slot for the waiting dot and the running ring.
 const MARK: f32 = 12.0;
 /// How large the dot of a row that is quiet, asks, finished or failed is.
 const DOT: f32 = 7.0;
@@ -55,7 +46,6 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
 mod conversations;
 mod repair;
 pub(super) use conversations::Branches;
-use conversations::RECENT;
 mod group_menu;
 mod groups;
 mod priority;
@@ -68,7 +58,7 @@ impl Workspace {
     /// The section above the tabs: the heading and a row for each of `lines`, named `side-assistants` and, for each, `side-assistant-NAME`. With no line it is the heading alone where an assistant can be made
     /// (`assistants_can_be_made`), and None in the window of another Computer, where no name is left behind.
     pub(super) fn assistant_strip(&self, lines: &[Line], cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        self.assistant_strip_with(lines, cx, &mut |_, _| None)
+        self.assistant_strip_with(lines, cx, &mut |_, _, _| None)
     }
 
     pub(super) fn assistant_strip_with(
@@ -116,18 +106,15 @@ impl Workspace {
             let line = &lines[index];
             drawn += ROW;
             let current = selected == Some(index);
-            let mut children = Vec::new();
-            let (extra, selected) = self.branch_rows(line, current, &mut children, live_row, cx);
-            drawn += extra;
-            let picked = current && selected.is_none();
-            if let Some((key, offset)) = selected {
-                reveal = Some((key, rows.len() + 1 + offset));
-            }
-            if picked {
+            let branch = self.branch_rows(line, live_row, cx);
+            drawn += branch.height;
+            if let Some((key, offset)) = &branch.selected {
+                reveal = Some((key.clone(), rows.len() + 1 + offset));
+            } else if current {
                 reveal = Some((line.id.as_str().to_owned(), rows.len()));
             }
-            rows.push(self.assistant_row(line, groups.group(line.id.as_str()), picked, current, cx));
-            rows.extend(children);
+            rows.push(self.assistant_row(line, groups.group(line.id.as_str()), current, &branch, cx));
+            rows.extend(branch.rows);
         }
         if let Some(pulse) = hidden {
             drawn += LINE;
@@ -215,32 +202,40 @@ impl Workspace {
         probe::named(row, move || key).into_any_element()
     }
 
-    /// The heading: its word at the left and, at the right, the plus that opens the sheet that makes an assistant, over the plus (`open_assistant_sheet_at`). Nothing is made until the sheet is saved.
     fn assistant_head(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let search = controls::small_button("side-assistants-search", assets::SEARCH, theme)
+        let plus = controls::small_button("side-assistants-add", assets::PLUS, theme)
             .on(Tone::Ground)
-            .tip_said(tr!("Search assistants"), None)
+            .tip_said(tr!("Create"), None)
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                this.open_assistant_search(event.position(), window, cx);
+                let at = event.position();
+                let theme = this.theme;
+                let owner = cx.weak_entity();
+                let popup = controls::build_menu(window, cx, Some(210.0), move |mut menu, _, _| {
+                    for (key, title, icon) in [
+                        ("side-assistants-new", tr!("New assistant"), assets::BOT),
+                        ("side-new-room", tr!("New room"), assets::CHAT),
+                    ] {
+                        let owner = owner.clone();
+                        menu = menu.item(controls::menu_item(move |_, _| {
+                            let look = controls::MenuLook { icon: Some(icon), ..Default::default() };
+                            probe::named(controls::menu_line(title, look, true, theme), || key.to_owned())
+                        }).on_click(move |_, window, cx| {
+                            owner.update(cx, |this, cx| {
+                                this.close_tab_menu(window, cx);
+                                if key == "side-new-room" {
+                                    this.open_room(None, window, cx);
+                                } else {
+                                    this.open_assistant_sheet_at(None, Some(at), window, cx);
+                                }
+                            }).ok();
+                        }));
+                    }
+                    menu
+                });
+                this.show_tab_menu("assistant-create", None, at, popup, window, cx);
             }));
-        let plus = controls::small_button("side-assistants-new", assets::PLUS, theme)
-            .on(Tone::Ground)
-            .tip_said(tr!("New assistant"), None)
-            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                this.open_assistant_sheet_at(None, Some(event.position()), window, cx);
-            }));
-        let room = controls::chip("side-new-room", tr!("Room"), theme).icon(assets::PLUS).on(Tone::Ground)
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                this.open_room(None, window, cx);
-            }));
-        let held = div().flex_none().h(px(HEAD)).flex().items_center().justify_end()
-            .child(probe::named(room, || "side-new-room".into()))
-            .child(probe::named(search, || "side-assistants-search".to_string()))
-            .child(probe::named(plus, || "side-assistants-new".to_string()));
         div()
             .w_full()
             .flex_none()
@@ -250,11 +245,10 @@ impl Workspace {
             .justify_between()
             .px(px(design::SM))
             .child(div().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim).font_weight(crate::theme::medium()).child(tr!("Assistants")))
-            .child(held)
+            .child(probe::named(plus, || "side-assistants-add".to_string()))
             .into_any_element()
     }
 
-    /// The mark in front of the second line: a ring that turns while the assistant's Thread is at work, a dot that asks for the person, is done or failed, and the faint dot of one that is quiet.
     fn assistant_mark(&self, pulse: Pulse, stem: &str) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let look = look_of(pulse);
@@ -266,26 +260,12 @@ impl Workspace {
         div().flex_none().w(px(MARK)).h(px(MARK)).flex().items_center().justify_center().child(inside).into_any_element()
     }
 
-    /// One row. `front` is that the Thread or the space of this assistant has the keyboard: it is the picked row, filled as the tab in front is.
-    fn assistant_row(&self, line: &Line, group: Option<u64>, front: bool, current: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn assistant_row(&self, line: &Line, group: Option<u64>, current: bool, branch: &Branch, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let stem = format!("side-assistant-{}", line.id.as_str());
-        // A repair changes what a press does. Otherwise show the same state as the Thread,
-        // keeping the role or agent for quiet conversations.
-        let (second, ink) = match &line.repair {
-            Some(blocked) => (next_words(blocked.next).to_string(), theme.warn),
-            None => match look_of(line.pulse).state() {
-                Some(state) => {
-                    // A long role used to squeeze even a short assistant name down to an ellipsis.
-                    let status = crate::activity::state_word(Some(state));
-                    let role = line.role.trim();
-                    let detail = if role.is_empty() { status.to_string() } else { format!("{status} · {role}") };
-                    (detail, theme.text_dim)
-                }
-                None if !line.role.is_empty() => (line.role.clone(), theme.text_dim),
-                None => (line.agent.clone(), theme.text_faint),
-            },
-        };
+        let front = current && branch.selected.is_none();
+        let has_workers = branch.active > 0;
+        let first = branch.first.clone();
         // Two assistants of one name are told apart by whose they are.
         let whose = line.twin.then(|| super::assistants::whose_words(line.reach, &line.place));
         let title = match &whose {
@@ -307,7 +287,7 @@ impl Workspace {
         let id = line.id.clone();
         let key_id = line.id.clone();
         let (menu_id, revision) = (line.id.clone(), line.revision);
-        // Keep settings reachable without hovering or secondary clicking.
+        // The menu replaces the status on hover. Shift-F10 and a secondary press also open it.
         let more = {
             let (more_id, button) = (line.id.clone(), SharedString::from(format!("{stem}-more")));
             let button = controls::small_button(button, assets::SETTINGS, theme)
@@ -320,7 +300,9 @@ impl Workspace {
             let held = div()
                 .flex_none()
                 .w(px(MORE))
-                .h(px(LINE))
+                .h(px(ROW))
+                .absolute().right_0().top_0().opacity(0.0)
+                .group_hover(stem.clone(), |style| style.opacity(1.0))
                 .flex()
                 .items_center()
                 .justify_end()
@@ -333,7 +315,8 @@ impl Workspace {
             widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) },
             super::assistant_identity::face(super::assistant_identity::avatar(line.id.as_str()).unwrap_or_default(), &line.name),
             None,
-        );
+        ).child(crate::welcome_ui::agent_tile(theme, &line.agent, MARK, None)
+            .absolute().right(px(-design::XS)).bottom(px(-design::XS)));
         // Where two share one name, what tells them apart is the last thing a narrow row gives up: the name is cut at its end and whose it is stays whole.
         let name = match group {
             Some(number) => format!("{} · {}", line.name, group_menu::label(number)),
@@ -348,20 +331,22 @@ impl Workspace {
             .font_weight(crate::theme::medium())
             .child(div().min_w_0().truncate().child(SharedString::from(name)))
             .children(whose.map(|whose| div().flex_none().whitespace_nowrap().child(SharedString::from(format!(" \u{b7} {whose}")))));
-        let second_line = div()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(design::XS))
-            .child(self.assistant_mark(line.pulse, &stem))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(WORDS))
-                    .text_color(ink)
-                    .child(SharedString::from(second)),
-            );
+        let meta = if let Some(blocked) = &line.repair {
+            div().text_size(px(WORDS)).text_color(theme.warn).child(next_words(blocked.next)).into_any_element()
+        } else if branch.waiting || line.pulse == Pulse::Waiting {
+            self.assistant_mark(Pulse::Waiting, &stem)
+        } else if line.pulse == Pulse::Working || has_workers {
+            self.assistant_mark(Pulse::Working, &stem)
+        } else if line.pulse == Pulse::Failed {
+            self.assistant_mark(Pulse::Failed, &stem)
+        } else if let Some(age) = branch.age {
+            div().text_size(px(WORDS)).text_color(theme.text_faint).child(crate::elapsed::short(age)).into_any_element()
+        } else {
+            self.assistant_mark(line.pulse, &stem)
+        };
+        let end = div().relative().flex_none().min_w(px(MORE)).h(px(ROW)).flex().items_center().justify_end()
+            .child(div().group_hover(stem.clone(), |style| style.opacity(0.0)).child(meta))
+            .child(more);
         let row = div()
             .id(SharedString::from(stem.clone()))
             .group(stem.clone())
@@ -375,22 +360,21 @@ impl Workspace {
             .shaped(Form::Control)
             .cursor_pointer()
             .map(|row| if front { row.bg(design::picked_tab(&theme)) } else { crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
-            .child(self.branch_toggle(line, cx))
+            .children(has_workers.then(|| self.branch_toggle(line, cx)))
             .child(picture)
-            .child(div().flex_1().min_w_0().flex().flex_col().justify_center().child(first_line).child(second_line))
-            .child(more)
+            .child(div().flex_1().min_w_0().child(first_line))
+            .child(end)
             .tooltip(widgets::tip_with(title, tip, theme))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                if matches!(event.keystroke.key.as_str(), "left" | "right") && !event.keystroke.modifiers.shift {
+                if has_workers && matches!(event.keystroke.key.as_str(), "left" | "right") && !event.keystroke.modifiers.shift {
                     cx.stop_propagation();
                     let key = key_id.as_str();
-                    if this.assistants.branches.open.contains(key) != (event.keystroke.key == "right") {
-                        this.assistants.branches.toggle_open(key);
-                        this.save_disclosure(cx);
+                    if this.assistants.branches.workers_open(key) != (event.keystroke.key == "right") {
+                        this.assistants.branches.toggle_workers(key);
                         cx.notify();
-                    } else if event.keystroke.key == "right" {
-                        let home = this.assistants.stop_of(&format!("branch-{key}-home"), cx);
-                        window.focus(&home, cx);
+                    } else if event.keystroke.key == "right" && let Some(first) = &first {
+                        let child = this.assistants.stop_of(first, cx);
+                        window.focus(&child, cx);
                     }
                 } else if event.keystroke.key == "contextmenu" || (event.keystroke.key == "f10" && event.keystroke.modifiers.shift) {
                     cx.stop_propagation();
@@ -399,7 +383,7 @@ impl Workspace {
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                this.rail_home(&id, event.position(), window, cx);
+                this.sidebar_conversation(&id, event.position(), window, cx);
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -469,15 +453,38 @@ impl Workspace {
     /// The menu of a row: change it, make another like it, or put it away. `revision` is what it was when the row was drawn: a change from somewhere else meanwhile is refused and said.
     pub(super) fn open_assistant_menu(&mut self, id: AssistantId, revision: u64, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
+        let search = this.clone();
+        let pending = self.work_choices(&id);
+        let slug = self.assistant_lines(cx).iter().find(|line| line.id == id).map(branch_slug).unwrap_or_default();
         let (organize, source) = (this.clone(), id.clone());
         let current = self.strip_thread(&id, cx);
-        let parent = current.and_then(|pane| self.space_tie(pane, cx)).and_then(|tie| tie.binding);
         let popup = crate::controls::build_menu(window, cx, Some(240.0), move |menu, _, _| {
             let (notes, notes_id) = (this.clone(), id.clone());
             let (edit, like, put) = (this.clone(), this.clone(), this.clone());
             let (edit_id, like_id, put_id) = (id.clone(), id.clone(), id.clone());
             let (identity, identity_id) = (this.clone(), id.clone());
-            let menu = menu.min_w(px(180.0));
+            let menu = menu.min_w(px(180.0)).item(controls::menu_item(move |_, _| {
+                let look = controls::MenuLook { icon: Some(assets::SEARCH), ..Default::default() };
+                probe::named(controls::menu_line(tr!("Search assistants"), look, true, theme), || "side-assistants-search".to_string())
+            }).on_click(move |_, window, cx| {
+                search.update(cx, |this, cx| {
+                    this.close_tab_menu(window, cx);
+                    this.open_assistant_search(at, window, cx);
+                }).ok();
+            }));
+            let mut menu = menu;
+            for (key, title, project, target) in pending {
+                let (owner, assistant) = (this.clone(), id.clone());
+                let name = format!("assistant-{slug}-{key}");
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(title.clone(), Default::default(), true, theme), || name.clone())
+                }).on_click(move |_, window, cx| {
+                    owner.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        this.visit_work(&assistant, &project, &target, window, cx);
+                    }).ok();
+                }));
+            }
             let menu = if let Some(pane) = current {
                 let source_for_share = id.clone();
                 let share = this.clone();
@@ -492,26 +499,15 @@ impl Workspace {
                     }).ok();
                 }));
                 let (owner, assistant) = (this.clone(), id.clone());
-                let parent = parent.clone();
-                let ready = parent.is_some();
-                menu.item(
-                    crate::controls::menu_item(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(assets::CHAT), ..Default::default() };
-                        probe::named(controls::menu_line(tr!("New Thread"), look, ready, theme), || "assistant-menu-new-thread".to_string())
-                    })
-                    .disabled(!ready)
-                    .on_click(move |_, window, cx| {
-                        owner.update(cx, |this, cx| {
-                            this.close_tab_menu(window, cx);
-                            // A retry can rebind the same pane while the menu is up.
-                            if parent.is_none() || this.space_tie(pane, cx).and_then(|tie| tie.binding) != parent {
-                                return this.notice_error(tr!("Search assistants again"), cx);
-                            }
-                            this.begin_conversation(pane, &assistant, window, cx);
-                        })
-                        .ok();
-                    }),
-                )
+                menu.item(controls::menu_item(move |_, _| {
+                    let look = controls::MenuLook { icon: Some(assets::CHAT), ..Default::default() };
+                    probe::named(controls::menu_line(tr!("Open Thread"), look, true, theme), || "assistant-menu-new-thread".to_string())
+                }).on_click(move |_, window, cx| {
+                    owner.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        this.sidebar_conversation(&assistant, at, window, cx);
+                    }).ok();
+                }))
             } else {
                 menu
             };
@@ -611,52 +607,104 @@ fn branch_slug(line: &Line) -> String {
 pub(super) mod work;
 
 enum Action {
-    Home,
-    Work(ProjectId, work::Target),
     Pending(ProjectId, PaneId),
     Thread(ProjectId, String),
-    More,
 }
 
-pub(super) struct LiveThread {
-    pub pane: PaneId,
-    pub visible: bool,
-    pub assistant: AssistantId,
-    pub selected: bool,
-    pub title: String,
-    pub project: ProjectId,
-    pub binding: Option<String>,
+/// Matching a live tab only claims its place in Projects. It never opens a session.
+pub(super) enum Claim {
+    Conversation { pane: PaneId, assistant: AssistantId, project: ProjectId, binding: Option<String> },
+    Worker(PaneId),
 }
 
-impl LiveThread {
-    pub fn open(&self, workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
-        if let Some(binding) = &self.binding {
-            workspace.open_bound_thread(&self.assistant, &self.project, binding, window, cx);
-        } else {
-            workspace.visit_pending(&self.assistant, &self.project, self.pane, window, cx);
-        }
-    }
-}
-
-type LiveRow<'a> = dyn FnMut(LiveThread, &mut Context<Workspace>) -> Option<(gpui_kit::AnyElement, f32)> + 'a;
+type LiveRow<'a> = dyn FnMut(Claim, &mut Branch, &mut Context<Workspace>) -> Option<()> + 'a;
 
 struct Item {
-    number: Option<usize>,
-    pinned: bool,
-    visible: bool,
     live: Option<PaneId>,
     key: String,
     title: String,
     detail: String,
-    selected: bool,
-    unread: bool,
     action: Action,
+}
+
+#[derive(Default)]
+pub(super) struct Branch {
+    rows: Vec<gpui_kit::AnyElement>,
+    height: f32,
+    active: usize,
+    ready: usize,
+    first: Option<String>,
+    selected: Option<(String, usize)>,
+    waiting: bool,
+    age: Option<u64>,
+    open: bool,
+    pub tasks: std::collections::HashSet<PaneId>,
+}
+
+impl Branch {
+    pub fn activity(&mut self, age: Option<u64>) {
+        self.age = self.age.into_iter().chain(age).min();
+    }
+
+    fn recent(age: Option<u64>) -> bool {
+        age.is_some_and(|age| age < 86_400)
+    }
+
+    pub fn completed(&mut self, age: Option<u64>) {
+        if Self::recent(age) { self.ready += 1 }
+    }
+
+    pub fn worker(&mut self, waiting: bool, selected: bool, key: String, height: f32, row: gpui_kit::AnyElement) {
+        self.active += 1;
+        self.waiting |= waiting;
+        if !self.open { return }
+        if selected { self.selected = Some((key.clone(), self.rows.len())); }
+        self.first.get_or_insert(key);
+        self.height += height;
+        self.rows.push(row);
+    }
 }
 
 impl Workspace {
     fn save_disclosure(&mut self, cx: &mut Context<Self>) {
         if self.assistants.branches.save().is_err() {
             self.say_here_error(tr!("Assistant list changes could not be saved").to_string(), cx);
+        }
+    }
+
+    /// Repeated presses must neither navigate back nor start another Thread.
+    /// The general assistant action may queue Overview before the chat mounts.
+    fn sidebar_conversation(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        use super::assistants::Act;
+        let snapshot = self.assistants.store.read();
+        let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
+        if self.repair_from_sidebar(one, window, cx) { return }
+        let act = self.assistant_act(id.as_str(), cx);
+        if matches!(act, Act::Refuse(_)) && one.allowed.len() > 1 {
+            return self.rail_home(id, at, window, cx);
+        }
+        self.show_sidebar_conversation(id, act, at, window, cx);
+    }
+
+    fn show_sidebar_conversation(&mut self, id: &AssistantId, act: super::assistants::Act,
+        at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        use super::assistants::Act;
+        use crate::open_door::Said;
+        let pane = match act {
+            Act::Back => self.tabs.get(self.active).map(|tab| tab.focused),
+            act => {
+                if matches!(act, Act::Allow(_)) { self.assistants.asked_at = Some(at); }
+                let target = match &act { Act::Front(pane) => Some(*pane), _ => None };
+                if !matches!(self.assistant_do(act, window, cx), Said::Went | Said::Opened) { return }
+                target.or_else(|| self.tabs.get(self.active).map(|tab| tab.focused))
+            }
+        };
+        if let Some(pane) = pane {
+            if self.room_summaries(cx).iter().any(|room| room.4) {
+                self.room_action(crate::chat_ui::assistant_room::Action::Close, window, cx);
+            }
+            self.space_conversation(pane, id, cx);
+            self.focus_pane(pane, window, cx);
         }
     }
 
@@ -766,8 +814,9 @@ impl Workspace {
                         open.update(cx, |this, cx| {
                             this.close_tab_menu(window, cx);
                             let snapshot = this.assistants.store.read();
-                            if let Some(one) = snapshot.get(&target).filter(|one| one.allowed.contains(&grant)) {
-                                this.project_home(one, &grant.project, at, window, cx);
+                            if snapshot.get(&target).is_some_and(|one| one.is_active() && one.allowed.contains(&grant)) {
+                                let act = this.assistant_act_in(target.as_str(), Some(&grant.project), cx);
+                                this.show_sidebar_conversation(&target, act, at, window, cx);
                             } else {
                                 this.rail_home(&target, at, window, cx);
                             }
@@ -820,7 +869,7 @@ impl Workspace {
 
     fn branch_toggle(&self, line: &Line, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let key = line.id.as_str().to_string();
-        let open = self.assistants.branches.open.contains(&key);
+        let open = self.assistants.branches.workers_open(&key);
         let icon = if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT };
         let name = format!("assistant-toggle-{}", branch_slug(line));
         let stable = format!("assistant-toggle-{key}");
@@ -829,8 +878,7 @@ impl Workspace {
             .tip_said(if open { tr!("Show less") } else { tr!("Expand") }, None)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                this.assistants.branches.toggle_open(&key);
-                this.save_disclosure(cx);
+                this.assistants.branches.toggle_workers(&key);
                 cx.notify();
             }));
         let toggle = div().flex_none().w(px(MORE)).flex().items_center().child(button);
@@ -883,22 +931,13 @@ impl Workspace {
         }))
     }
 
-    fn thread_items(&self, line: &Line, cx: &gpui_kit::App) -> Vec<Item> {
-        self.assistant_items(line, false, cx)
-    }
-
-    fn assistant_items(&self, line: &Line, searching: bool, cx: &gpui_kit::App) -> Vec<Item> {
+    // Saved Threads remain available to search and supply recency and live
+    // ownership. They are never themselves children of the assistant row.
+    fn assistant_items(&self, line: &Line, mut branch: Option<&mut Branch>, cx: &gpui_kit::App) -> Vec<Item> {
+        let searching = branch.is_none();
         let state = &self.assistants.branches;
-        let open = searching || state.open.contains(line.id.as_str());
         let snapshot = self.assistants_seen().snapshot;
         let Some(one) = snapshot.get(&line.id) else { return Vec::new() };
-        let focused = self.tabs.get(self.active).map(|tab| tab.focused);
-        let home = self.assistant_in_front(cx).as_ref() == Some(&line.id)
-            && focused.and_then(|id| self.panes.get(&id)?.chat.as_ref()).is_some_and(|chat| chat.read(cx).space_is_up());
-        let mut rows = vec![Item {
-            number: None, pinned: false, visible: open, live: None, key: "home".into(), title: tr!("Home").to_string(), detail: String::new(),
-            selected: home, unread: false, action: Action::Home,
-        }];
         let now = crate::sessions::wall_now();
         // Session ids can collide across providers. Don't label a row with another owner's history.
         let mut sessions = std::collections::HashSet::new();
@@ -921,11 +960,10 @@ impl Workspace {
             }
             let Some(held) = self.panes.get(&pane) else { continue };
             threads.push(Item {
-                number: None, pinned: false, visible: true, live: Some(pane), key: format!("pending-{pane}"),
+                live: Some(pane), key: format!("pending-{pane}"),
                 title: held.terminal.read(cx).chat().and_then(|chat| chat.title.as_deref())
                     .map(str::trim).filter(|title| !title.is_empty()).unwrap_or(tr!("New Thread")).to_owned(),
                 detail: String::new(),
-                selected: !home && focused == Some(pane), unread: held.attention,
                 action: Action::Pending(owner.project, pane),
             });
         }
@@ -954,16 +992,27 @@ impl Workspace {
                 // Leave an open pane in its Project, with its draft intact.
                 continue;
             }
+            let made = UNIX_EPOCH.checked_add(std::time::Duration::from_secs(binding.made)).unwrap_or(UNIX_EPOCH);
+            let at = past.map_or(made, |p| p.at.max(made));
+            if let Some(branch) = branch.as_deref_mut() {
+                if at > UNIX_EPOCH { branch.activity(Some(now.duration_since(at).unwrap_or_default().as_secs())); }
+                // Do not build history labels or format Project paths on every spinner frame.
+                if let Some((pane, _)) = live.filter(|_| binding.is_active()) {
+                    threads.push(Item {
+                        live: Some(*pane), key: binding.id.as_str().to_owned(), title: String::new(), detail: String::new(),
+                        action: Action::Thread(binding.project.clone(), binding.id.as_str().to_owned()),
+                    });
+                }
+                continue;
+            }
             let title = self.session_given(&mark).or_else(|| {
                 live.and_then(|(_, pane)| pane.terminal.read(cx).chat()?.title.as_deref())
                     .map(str::trim).filter(|s| !s.is_empty())
                     .or_else(|| past.map(|p| p.title.trim()).filter(|s| !s.is_empty()))
                     .map(str::to_owned)
             }).unwrap_or_else(|| format!("{} {}", tr!("Thread"), binding.generation));
-            let made = UNIX_EPOCH.checked_add(std::time::Duration::from_secs(binding.made)).unwrap_or(UNIX_EPOCH);
-            let at = past.map_or(made, |p| p.at.max(made));
             let mut detail = if at > UNIX_EPOCH { crate::elapsed::ago_at(now, at) } else { String::new() };
-            if searching || one.allowed.len() > 1 {
+            {
                 let path = std::path::Path::new(&folder.root);
                 let label = self.folder_label(path);
                 let project = if one.allowed.iter().any(|other| other.project != folder.project
@@ -982,180 +1031,65 @@ impl Workspace {
                 };
             }
             threads.push(Item {
-                number: None, pinned: self.thread_pinned(&mark), visible: true, live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
+                live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
                 key: binding.id.as_str().to_owned(), title, detail,
-                selected: !home && live.is_some_and(|(id, _)| Some(*id) == focused),
-                unread: live.is_some_and(|(_, pane)| pane.attention),
                 action: Action::Thread(binding.project.clone(), binding.id.as_str().to_owned()),
             });
         }
-        // Count before folding, otherwise scrolling or closing the branch
-        // changes which of two identically named drafts a number refers to.
         if !searching {
-            let mut numbers = crate::assistant_space::messages::sibling_numbers(threads.iter().map(|item| {
-                (item.key.as_str(), item.title.as_str())
-            }));
-            for item in &mut threads {
-                item.number = numbers.remove(&item.key);
-            }
-        }
-        let all = searching || state.all.contains(line.id.as_str());
-        let indices = if searching {
-            (0..threads.len()).collect()
-        } else {
             let mut lists = state.lists.borrow_mut();
             let list = lists.entry(line.id.as_str().to_owned()).or_default();
             for item in &threads[pending..] {
-                if let Some(pane) = item.live {
-                    list.bind(pane, &item.key);
-                }
+                if let Some(pane) = item.live { list.bind(pane, &item.key); }
             }
             let saved = one.bindings.iter().filter(|b| b.part == Part::Talks && b.conversation.is_some())
                 .map(|b| (b.made, b.generation, b.id.as_str().to_owned())).collect();
             let waiting: Vec<_> = threads[..pending].iter().map(|item| item.key.clone()).collect();
             list.update(saved, &waiting);
             state.remember(line.id.as_str(), list);
-            threads.sort_by_key(|item| list.display_rank(&item.key, item.pinned));
-            let keys: Vec<_> = threads.iter().map(|item| item.key.as_str()).collect();
-            list.sync_pins(&keys[..threads.partition_point(|item| item.pinned)]);
-            list.indices(&keys, open, all,
-                threads.iter().position(|item| item.selected),
-                conversations::next_unread(threads.iter().map(|item| (item.selected, item.unread))))
-        };
-        let overflow = threads.len() > RECENT;
-        let unread = open && !all && threads.iter().enumerate().any(|(i, item)| item.unread && !indices.contains(&i));
-        // Claim live tabs independently of disclosure. Only saved conversations
-        // can be discarded before consulting the sidebar's ownership check.
-        for (i, mut item) in threads.into_iter().enumerate() {
-            item.visible = (open && all) || indices.contains(&i);
-            if item.visible || item.live.is_some() {
-                rows.push(item);
-            }
         }
-        if open && overflow && !searching {
-            rows.push(Item {
-                number: None, pinned: false, visible: true, live: None, key: "more".into(), title: if all { tr!("Show less") } else { tr!("Show all") }.to_string(),
-                detail: String::new(), selected: false, unread, action: Action::More,
-            });
-        }
-        if open && !searching { self.group_work(one, &mut rows, cx) }
-        rows
+        threads
     }
 
-    fn branch_rows(&self, line: &Line, current: bool, rows: &mut Vec<gpui_kit::AnyElement>, live_row: &mut LiveRow<'_>, cx: &mut Context<Self>) -> (f32, Option<(String, usize)>) {
-        let mut selected = None;
-        let mut drawn = 0.0;
-        let mut index = 0;
-        let theme = self.theme;
-        let slug = branch_slug(line);
-        let items = self.thread_items(line, cx);
-        for item in items {
-            let id = line.id.clone();
-            let title = match item.number {
-                Some(number) => crate::assistant_space::messages::numbered_title(number, &item.title),
-                None => item.title.clone(),
-            };
-            let native = match (&item.action, item.live) {
-                (Action::Thread(project, _), Some(pane)) | (Action::Pending(project, _), Some(pane)) => {
-                    let binding = match &item.action {
-                        Action::Thread(_, key) => Some(key.clone()),
-                        _ => None,
-                    };
-                    let tab = live_row(LiveThread {
-                        pane, assistant: id.clone(), project: project.clone(), binding,
-                        visible: item.visible, selected: item.selected, title: title.clone(),
-                    }, cx);
-                    // A split, pin or stale claim still has its original project controls.
-                    if tab.is_none() && !(item.visible
-                        && self.tab_of_pane(pane).is_some_and(|place| self.tabs[place].pinned))
-                    {
-                        continue;
-                    }
-                    tab
-                }
-                _ => None,
-            };
-            if !item.visible && native.is_none() { continue }
-            if item.selected {
-                selected = Some((format!("{}-{}", id.as_str(), item.key), index));
-            }
-            let position = index;
-            index += 1;
-            let key = format!("branch-{}-{}", id.as_str(), item.key);
-            let hint = item.detail.clone();
-            let name = match &item.action {
-                Action::Thread(..) | Action::Pending(..) => format!("assistant-{slug}-thread-{position}"),
-                _ => format!("assistant-{slug}-{}", item.key),
-            };
-            let parent = line.id.clone();
-            let handle = self.assistants.stop_of(&key, cx);
-            let stop = div().id(SharedString::from(key.clone())).w_full().flex_none()
-                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                    if event.keystroke.key == "left" {
-                        cx.stop_propagation();
-                        let handle = this.assistants.stop_of(parent.as_str(), cx);
-                        window.focus(&handle, cx);
-                    }
-                }));
-            let stop = probe::named(stop, move || key);
-            let stop = match &item.action {
-                Action::Home if current => probe::named(stop, || "assistant-current-home".to_string()),
-                Action::Thread(..) if item.selected => probe::named(stop, || "assistant-current-thread".to_string()),
-                _ => stop,
-            };
-            let stop = if let Action::Thread(_, binding) = &item.action {
-                self.thread_controls(stop, line, binding, &item.title, cx)
-            } else { stop };
-            if let Some((tab, stack_height)) = native {
-                drawn += stack_height;
-                let live_name = format!("{name}-live");
-                let tab = probe::named(div().w_full().child(tab), move || live_name);
-                let inset = if position == 1 { design::SM } else { design::SM * 2.0 };
-                let child = stop.pl(px(inset)).child(tab).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    match &item.action {
-                        Action::Thread(project, binding) => this.open_bound_thread(&id, project, binding, window, cx),
-                        Action::Pending(project, pane) => this.visit_pending(&id, project, *pane, window, cx),
-                        _ => {}
-                    }
-                }));
-                let child = controls::key_stop(child, &handle, name.clone(), &theme);
-                rows.push(probe::named(child, move || name).into_any_element());
-                continue;
-            }
-            drawn += LINE;
-            let action = item.action;
-            let inset = if matches!(action, Action::Work(..)) { TILE + design::SM * 2.0 }
-                else if position == 1 { TILE } else { TILE + design::SM };
-            let row = stop.h(px(LINE)).flex().items_center()
-                .pl(px(inset)).pr(px(design::SM)).gap(px(design::XS))
-                .shaped(Form::Control).cursor_pointer()
-                .map(|row| if item.selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
-                .child(div().w(px(MARK)).flex_none().flex().justify_center().children(item.unread.then(|| widgets::dot(theme.accent, DOT))))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(NAME)).text_color(theme.text).child(SharedString::from(title.clone())))
-                .tooltip(widgets::tip_with(title, hint, theme))
-                .child(div().max_w(px(68.0)).truncate().text_size(px(WORDS)).text_color(theme.text_dim).child(SharedString::from(item.detail)))
-                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    match &action {
-                        Action::Work(project, target) => this.visit_work(&id, project, target, window, cx),
-                        Action::More => {
-                            this.assistants.branches.toggle_all(id.as_str());
-                            this.save_disclosure(cx);
-                        }
-                        Action::Pending(project, pane) => this.visit_pending(&id, project, *pane, window, cx),
-                        Action::Home => this.rail_home(&id, event.position(), window, cx),
-                        Action::Thread(project, binding) => {
-                            this.open_bound_thread(&id, project, binding, window, cx);
-                        }
-                    }
-                    cx.notify();
-                }));
-            let row = controls::key_stop(row, &handle, name.clone(), &theme);
-            rows.push(probe::named(row, move || name).into_any_element());
+    fn branch_rows(&self, line: &Line, live_row: &mut LiveRow<'_>, cx: &mut Context<Self>) -> Branch {
+        let mut branch = Branch { open: self.assistants.branches.workers_open(line.id.as_str()), ..Default::default() };
+        let snapshot = self.assistants_seen().snapshot;
+        let Some(one) = snapshot.get(&line.id) else { return branch };
+        let now = crate::sessions::wall_now();
+        let age = |then| now.duration_since(then).unwrap_or_default().as_secs();
+        if let Some(at) = UNIX_EPOCH.checked_add(std::time::Duration::from_secs(one.made)).filter(|_| one.made > 0) {
+            branch.activity(Some(age(at)));
         }
-        (drawn, selected)
+        self.group_work(one, line, &mut branch, live_row, cx);
+        for item in self.assistant_items(line, Some(&mut branch), cx) {
+            let Some(pane) = item.live else { continue };
+            let (project, binding) = match item.action {
+                Action::Thread(project, key) => (project, Some(key)),
+                Action::Pending(project, _) => (project, None),
+            };
+            let claim = Claim::Conversation { pane, assistant: line.id.clone(), project, binding };
+            live_row(claim, &mut branch, cx);
+        }
+        if branch.ready > 0 {
+            let theme = self.theme;
+            let name = format!("assistant-{}-ready", branch_slug(line));
+            let id = line.id.clone();
+            let row = div().id(SharedString::from(name.clone())).flex_none().h(px(LINE)).flex().items_center()
+                .pl(px(TILE + design::SM * 2.0)).text_size(px(WORDS)).text_color(theme.text_faint)
+                .shaped(Form::Control).cursor_pointer().map(|row| controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
+                .child(tr_f!("{count} ready", count = branch.ready))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_assistant_notes(id.clone(), super::assistant_notes::View::History, window, cx);
+                }));
+            let handle = self.assistants.stop_of(&name, cx);
+            let row = controls::key_stop(row, &handle, name.clone(), &theme);
+            branch.rows.push(probe::named(row, move || name).into_any_element());
+            branch.height += LINE;
+        }
+        branch
     }
+
 }
 
 #[cfg(test)]
@@ -1207,7 +1141,13 @@ mod tests {
         boxes(cx, handle, &ws);
         with(cx, handle, &ws, |ws, window, cx| {
             assert!(ws.panes[&71204].chat.as_ref().unwrap().read(cx).space_is_up());
-            ws.space_conversation(71204, &owner, cx);
+            // The sidebar enters the existing chat even from Overview. Another
+            // press must stay there instead of interpreting Act::Back as navigation.
+            for _ in 0..2 {
+                ws.sidebar_conversation(&owner, window.mouse_position(), window, cx);
+                assert_eq!(ws.tabs[ws.active].focused, 71204);
+                assert!(!ws.panes[&71204].chat.as_ref().unwrap().read(cx).space_is_up());
+            }
             ws.rail_home(&owner, window.mouse_position(), window, cx);
             assert_eq!(ws.tabs[ws.active].focused, 71204);
             assert!(ws.panes[&71204].chat.as_ref().unwrap().read(cx).space_is_up());
@@ -1233,7 +1173,7 @@ mod tests {
         let before = counts(cx, &ws);
         with(cx, handle, &ws, |ws, window, cx| {
             let press = |ws: &mut Workspace, id: &AssistantId, window: &mut Window, cx: &mut Context<Workspace>| {
-                ws.rail_home(id, window.mouse_position(), window, cx);
+                ws.sidebar_conversation(id, window.mouse_position(), window, cx);
                 ws.assistants.sheet.as_ref().unwrap().name.entity_id()
             };
             let draft = press(ws, &first, window, cx);
@@ -1243,6 +1183,21 @@ mod tests {
             assert_ne!(press(ws, &second, window, cx), draft);
         });
         assert_eq!(counts(cx, &ws), before);
+    }
+
+    #[test]
+    fn only_recent_completions_contribute_to_the_summary() {
+        let mut branch = Branch::default();
+        for age in [None, Some(0), Some(86_399), Some(86_400), Some(u64::MAX)] {
+            branch.completed(age);
+        }
+        assert_eq!(branch.ready, 2);
+        assert_eq!(branch.active, 0);
+        branch.activity(Some(601));
+        branch.activity(None);
+        branch.activity(Some(30));
+        branch.activity(Some(400));
+        assert_eq!(branch.age, Some(30));
     }
 
     #[test]
@@ -1296,7 +1251,7 @@ impl Workspace {
         for line in self.assistant_lines(cx) {
             let Some(one) = snapshot.get(&line.id).filter(|one| one.is_active()) else { continue };
             let mut threads = Vec::new();
-            for item in self.assistant_items(&line, true, cx) {
+            for item in self.assistant_items(&line, None, cx) {
                 if let Action::Pending(project, pane) = item.action {
                     let Some(folder) = one.allowed.iter().find(|f| f.project == project) else { continue };
                     let label = self.folder_label(std::path::Path::new(&folder.root));
@@ -1330,7 +1285,7 @@ impl Workspace {
             let home = !threads.is_empty() || one.bindings.iter().any(|tie| {
                 tie.part == Part::Talks && tie.is_active() && tie.conversation.is_some()
             });
-            let title = format!("{} · {}", line.name, if home { tr!("Home") } else { tr!("Settings") });
+            let title = if home { line.name.clone() } else { format!("{} · {}", line.name, tr!("Settings")) };
             let context = [&line.place, &line.role, &line.agent].into_iter().map(String::as_str)
                 .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
             results.push(Destination {

@@ -18,6 +18,8 @@ pub struct Branches {
     pub revealed: std::cell::RefCell<Option<(String, usize)>>,
     pub drawn: std::cell::Cell<f32>,
     pub limit: std::cell::Cell<Option<f32>>,
+    pub(super) room_faces: std::cell::RefCell<BTreeMap<std::path::PathBuf, (usize, Vec<super::AssistantId>)>>,
+    workers_closed: BTreeSet<String>,
     pub open: BTreeSet<String>,
     pub all: BTreeSet<String>,
 }
@@ -40,6 +42,8 @@ fn path() -> std::path::PathBuf {
 impl Branches {
     fn decode(text: &str, valid: impl Fn(&str) -> bool) -> Self {
         let mut state = Self {
+            room_faces: Default::default(),
+            workers_closed: Default::default(),
             dirty: Default::default(),
             history: Default::default(),
             queued: Default::default(),
@@ -134,6 +138,16 @@ impl Branches {
         }) {
             *target = None;
         }
+    }
+
+    // A previous decision to hide conversation history must not hide a new worker.
+    pub fn workers_open(&self, owner: &str) -> bool {
+        !self.workers_closed.contains(owner)
+    }
+
+    pub fn toggle_workers(&mut self, owner: &str) {
+        self.invalidate_reveal(owner);
+        toggle(&mut self.workers_closed, owner);
     }
 
     pub fn toggle_open(&mut self, owner: &str) {
@@ -569,6 +583,17 @@ mod tests {
             assert_eq!(list.rank("pending-8"), usize::MAX);
             assert!(list.rank("new") < list.rank("paused"));
         }
+    }
+
+    #[test]
+    fn worker_disclosure_is_independent_of_old_history_folds() {
+        let mut state = Branches::decode("open\ta\nall\ta\n", |_| true);
+        assert!(state.workers_open("a") && state.workers_open("b"));
+        state.toggle_workers("a");
+        assert!(!state.workers_open("a") && state.workers_open("b"));
+        state.toggle_workers("a");
+        assert!(state.workers_open("a"));
+        assert!(state.open.contains("a") && state.all.contains("a"));
     }
 
     #[test]
