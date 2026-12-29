@@ -13,7 +13,7 @@ use super::*;
 #[cfg(unix)]
 fn page_with_a_chooser(calls: Calls, nodes: Vec<Option<i64>>, mode: &'static str) -> Arc<Cdp> {
     let opened = Arc::new(AtomicUsize::new(0));
-    let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+    let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
         lock(&calls).push(asked.clone());
         let id = asked["id"].clone();
         let session = asked["sessionId"].clone();

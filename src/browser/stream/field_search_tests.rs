@@ -4,7 +4,7 @@
 //! reads the address that the field comes to, and nothing opens it.
 
 use super::*;
-use crate::browser::{address, is_file_path};
+use crate::browser_protocol::{address, is_file_path};
 
 /// The address of the engine that a file which names none gives the field: DuckDuckGo, as it always was (`SearchEngine::default`; the test below holds them together).
 const SEARCH_ADDRESS: &str = "https://duckduckgo.com/?q=";

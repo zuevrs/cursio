@@ -150,7 +150,7 @@ impl Mac {
 
     /// The start of `version` by the process `pid`, as a window begins one before it loads anything: the record is asked, and written where the start is counted.
     fn begin(&self, version: &str, pid: Pid) -> Begin {
-        launch_record::begin_at(&self.record_file(), &build_of(version), pid, |_| false)
+        crate::testkit::launch_record::begin_at(&self.record_file(), &build_of(version), pid, |_| false)
     }
 
     /// The starts of `version` by the processes `pids`, one after the other: each is counted and goes on, and each ends before a window of it worked.

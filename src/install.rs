@@ -1583,7 +1583,7 @@ mod replacement_tests;
 /// The step that a change makes right before its file is replaced (a settings transfer keeps how to take itself back there), on real files: every refusal that comes before the replacement leaves the way back of the transfer before
 /// it whole where it is kept last, and costs it where it is kept first and a program has the new one open; a replacement that is refused after the step, a file that a program holds, and a change said again.
 #[cfg(test)]
-mod staged_step_tests;
+pub(crate) mod staged_step_tests;
 /// A writer that is killed, and writers that run at once, in processes of their own: what is left of the first at the next start, and what none of the second may lose.
 #[cfg(test)]
 pub(crate) mod other_process_tests;

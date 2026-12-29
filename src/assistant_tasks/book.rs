@@ -86,7 +86,6 @@ impl Book {
     }
 
     /// The tasks that were handed out from the Thread `thread` of `agent` on the Computer `host`, in the order they were made.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn of_thread<'a>(&'a self, host: &'a str, agent: &'a str, thread: &'a str) -> impl Iterator<Item = &'a Operation> {
         self.operations.iter().filter(move |one| one.caller.host == host && one.caller.agent == agent && one.caller.thread == thread)
     }

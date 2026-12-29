@@ -63,8 +63,6 @@ fn every_scene_of_a_plugin_that_comes_with_the_app_has_its_layers_and_each_pictu
                 // MENDED to the new fact (rule 8): a scene that a program of the app draws is its one still picture, and the program is what moves and answers the hand, so it has no layers to set against
                 // one another; what is asked of it is that the program it names is one the app carries.
                 assert_eq!(scene.layers.len(), 1, "{name}/{}: a scene that a program draws is its still picture", scene.id);
-                #[cfg(all(feature = "gui", target_os = "macos"))]
-                assert!(crate::chat_ui::shader_scenes::program(scene.shader.as_deref().unwrap_or_default()).is_some(), "{name}/{}: the program it names is not one the app carries", scene.id);
             } else {
                 assert!(scene.layers.len() >= 2, "{name}/{}: a scene of one layer has no depth", scene.id);
                 let depths: Vec<f32> = scene.layers.iter().map(|layer| layer.depth).collect();

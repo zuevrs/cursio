@@ -3,8 +3,8 @@
 //! switch of Settings, Agents runs), the rows are stand-ins, no program is run and nothing outside the test's home is read or written: a `Places::under` home has its own library and its own
 //! folder for each agent.
 
-use super::choice::{self, Choice, changes};
-use super::{Agent, Standing};
+use crate::welcome::choice::{self, Choice, changes};
+use crate::welcome::{Agent, Standing};
 use crate::firstrun::{Probe, Row};
 use crate::library_skills;
 use crate::settings_ui::agents_page::{self, Places, Put, PutKind};

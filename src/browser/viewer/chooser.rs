@@ -104,7 +104,7 @@ impl Choosers {
 /// of file it is, stays.
 fn named(path: &str) -> String {
     let name = Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned());
-    let name = crate::browser::squash(&name);
+    let name = crate::browser_protocol::squash(&name);
     if name.is_empty() { "that file".to_string() } else { crate::graphemes::middle(&name, NAME_SHOWN) }
 }
 

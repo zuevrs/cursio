@@ -40,11 +40,10 @@ use rank::{Span, best_message, holds, passes, standing};
 mod narrow;
 pub use narrow::{Archive, Facets, Narrowing, Scope};
 // What the palette draws and turns, and nothing else names: the session server has no window to show a neighbouring message or a chip in.
-#[cfg(any(test, feature = "gui"))]
 mod around;
-#[cfg(any(test, feature = "gui"))]
+#[allow(unused_imports)]
 pub use around::{Around, Near};
-#[cfg(any(test, feature = "gui"))]
+#[allow(unused_imports)]
 pub use narrow::Period;
 
 // What one Thread says of some words, for the tasks of assistants (`assistant_find`), which name the Thread they mean.

@@ -223,12 +223,6 @@ fn a_block_that_is_folded_is_still_selected_found_copied_and_asked_about_whole()
     pane.term.selection = block.output_selection(pane.term.last_column());
     let selected = pane.term.selection_to_string().unwrap();
     assert_eq!(selected.lines().count(), 3_000, "every row, also the ones the pane does not show");
-    // The find bar's matches (the find bar is the window's: the build with no window has no `search`).
-    #[cfg(feature = "gui")]
-    {
-        let found = crate::search::find_all(&pane.term, "1500", 100);
-        assert!(found.matches.iter().any(|hit| hidden.holds(hit.start.line.0)), "1500 is in what the fold leaves out: {found:?}");
-    }
     // What an agent is asked about a failed command: its last lines, not the row that says how many are left out.
     let asked = block.diagnostic_for_agent(&pane.term, None).unwrap();
     assert!(asked.contains("2999") && asked.contains("3000"), "{asked}");
@@ -288,4 +282,13 @@ fn the_palette_has_no_block_to_act_on_when_none_is_long_or_the_long_one_still_ru
     pane.feed("\x1b]133;D;0\x07");
     pane.prompt("");
     assert_eq!(long_fold::pick(&all_ticks(&pane), None), Some(9_200_201), "it ended, and it is the last block that has the fold");
+}
+
+#[cfg(feature = "gui")]
+pub(crate) fn folded_output() -> (Term<impl EventListener>, long_fold::Hidden) {
+    let mut pane = Pane::new(40, 24);
+    pane.count(3_000, 8_000_002, 2);
+    pane.prompt("");
+    let screen = long_fold::screen_of(&pane.term, &[pane.started(0)]).expect("the block is folded");
+    (pane.term, screen.hidden[0])
 }

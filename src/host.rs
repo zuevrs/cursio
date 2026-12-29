@@ -203,10 +203,7 @@ fn untold() -> Hooks {
 /// What a test finds when nothing was told: what its own build has, which is what the window's program tells (`host_gui`), and strict mode, which every test has.
 #[cfg(test)]
 fn untold() -> Hooks {
-    #[cfg(feature = "gui")]
-    let own = crate::host_gui::hooks();
-    #[cfg(not(feature = "gui"))]
-    let own = Hooks::default();
+    let own = crate::testkit::host_hooks();
     Hooks { strict: Some(&crate::acp::strict::CHECKS), ..own }
 }
 
@@ -230,18 +227,8 @@ mod tests {
     }
 
     #[test]
-    fn a_test_finds_what_its_own_build_has() {
+    fn tests_always_check_the_protocol() {
         let found = untold();
-        assert_eq!(found.deterministic_clock.is_some(), cfg!(feature = "gui"));
-        assert_eq!(found.say.is_some(), cfg!(feature = "gui"));
-        assert_eq!(found.languages.is_some(), cfg!(feature = "gui"));
-        assert_eq!(found.matches.is_some(), cfg!(feature = "gui"));
-        assert_eq!(found.memory_watch.is_some(), cfg!(feature = "gui"));
-        assert_eq!(found.plugin_watch.is_some(), cfg!(feature = "gui"));
-        assert_eq!(found.window_note.is_some(), cfg!(feature = "gui"));
-        assert_eq!(found.window_log.is_some(), cfg!(feature = "gui"));
-        assert_eq!(found.squeeze.is_some(), cfg!(feature = "gui"));
         assert!(found.strict.is_some(), "every test is held to the protocol's schema");
-        assert_eq!(found.decoder.is_some(), cfg!(feature = "offscreen"));
     }
 }

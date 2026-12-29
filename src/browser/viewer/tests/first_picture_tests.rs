@@ -12,7 +12,7 @@ use super::*;
 #[cfg(unix)]
 fn page_that_paints(calls: Calls, frames: impl Fn(usize) -> Option<(u16, u16)> + Send + 'static, photo: Option<(u16, u16)>) -> Arc<Cdp> {
     let sent = Arc::new(AtomicUsize::new(0));
-    let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+    let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
         lock(&calls).push(asked.clone());
         let id = asked["id"].clone();
         let session = asked["sessionId"].clone();

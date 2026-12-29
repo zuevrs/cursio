@@ -101,7 +101,6 @@ pub enum State {
 
 impl State {
     /// A short code that is kept in the log, and told to whoever asks why a start was refused.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn code(&self) -> &'static str {
         match self {
             State::Offered => "offered",
@@ -181,7 +180,6 @@ pub enum RuleState {
 }
 
 impl RuleState {
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn code(&self) -> &'static str {
         match self {
             RuleState::Active => "active",

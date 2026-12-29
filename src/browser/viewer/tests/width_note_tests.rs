@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(unix)]
 fn page_with_a_window_of_its_own(window: Arc<Mutex<(u32, u32)>>, reloading: Arc<AtomicBool>, calls: Calls) -> Arc<Cdp> {
     const OWN: (u32, u32) = (1280, 720);
-    let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+    let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
         let id = asked["id"].clone();
         let session = asked["sessionId"].clone();
         let ok = |result: Value| vec![json!({"id": id, "result": result})];

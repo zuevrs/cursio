@@ -982,7 +982,7 @@ mod recorded_readme;
 // What a run of an agent says of itself, told to a window as one `Said` (`vendors::session_actions`): the recorded starts, a start begun again, a refusal of a steer.
 mod said;
 // The same for the ten other agents of the registry: their recorded starts, the stand-ins of Cursio's two bridges, and what is known and unknown of each.
-mod said_others;
+pub(crate) mod said_others;
 mod real_options;
 mod strict;
 mod strict_modes;
@@ -1562,8 +1562,6 @@ mod picture_not_a_picture;
 mod photos_sent;
 // What an extension that the person gave omp says the context is made of, by its status line: told as a fact for the session and the model omp is in, never a note, and nothing when it is late or shut out.
 mod omp_context_channel;
-// The program that the next Thread of Claude Code is handed is the copy that an update changed, or the one that the row says it left (`agent_update_run::in_place`, `cli::own_program_env`).
-#[cfg(unix)] mod update_identity;
 // What a Thread may do, as its agent says it, when a session is made again for it (an agent woken or begun again, another account, a Thread opened again): a wider access, or one that is not known to be as narrow, holds what waits for the
 // person's word, by the ids and the rows of the card and never by a name (`engine/scope.rs`).
 mod access_scope;

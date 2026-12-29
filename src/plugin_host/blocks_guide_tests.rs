@@ -46,8 +46,6 @@ fn the_page_says_what_a_plugin_is_given_and_how_long_it_has_to_answer() {
     says(&page, &format!("`status`, which is always `{STATUS_CLOSED}`"));
     says(&page, &format!("is longer than {} KiB", SOURCE_MOST / 1024));
     says(&page, "does not answer in 2.5 seconds");
-    #[cfg(feature = "gui")]
-    assert_eq!(crate::chat_ui::visual::fence::Via::Code.wait(), std::time::Duration::from_millis(2500), "the page says 2.5 seconds");
     let given = request_of("Metrics", "[1]").expect("a short source is given");
     let fields: Vec<&str> = given.as_object().expect("an object").keys().map(String::as_str).collect();
     assert_eq!(fields, ["lang", "source", "status"], "the request has these three fields and nothing else, and the page says so");

@@ -6,11 +6,9 @@
 
 use super::light_tests::{feed, pane_of, window};
 use super::*;
-use crate::session::{Incoming as Told, Proxy, Sink};
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::vte::ansi::{Color, NamedColor};
-use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 
 const COLS: usize = 24;
 const ROWS: usize = 6;
@@ -36,32 +34,13 @@ fn update_of(stream: &[u8]) -> (usize, usize) {
     (after(BEGINS), after(ENDS))
 }
 
-/// A window of a person: the real sink of a pane and its terminal, and what the server queued for it is taken as the window takes it.
-struct Far {
-    sink: Arc<Sink>,
-    term: Arc<FairMutex<Term<Proxy>>>,
-    _told: UnboundedReceiver<Told>,
-}
-
-impl Far {
-    fn new() -> Far {
-        let (tx, told) = unbounded();
-        let proxy = Proxy::new(tx, Arc::new(AtomicBool::new(false)));
-        let term = Arc::new(FairMutex::new(Term::new(osc::emulator(HISTORY, Osc52::OnlyCopy), &GridSize(COLS, ROWS), proxy.clone())));
-        Far { sink: Sink::new(term.clone(), proxy), term, _told: told }
-    }
-
-    /// What the window does with each frame of its queue, in order: a picture is put in, output is given to the pane.
-    fn take(&self, queue: &mpsc::Receiver<Frame>) {
-        for frame in queue.try_iter() {
-            let mut bytes = &frame[..];
-            match wire::read_raw(&mut bytes).ok().and_then(|raw| raw.into_outgoing().ok()) {
-                Some(wire::Outgoing::Snapshot { cols, rows, data, .. }) => self.sink.restore_for_test(cols, rows, &data),
-                Some(wire::Outgoing::Output { data, .. }) => self.sink.feed(&data),
-                _ => {}
-            }
-        }
-    }
+/// The application supplies the receiving terminal. The server owns the pane and the frame sequence.
+pub(crate) trait Window: Sized {
+    type Listener: EventListener;
+    fn new(cols: usize, rows: usize, history: usize) -> Self;
+    fn term(&self) -> &FairMutex<Term<Self::Listener>>;
+    fn take(&self, queue: &mpsc::Receiver<Arc<Vec<u8>>>);
+    fn expire(&self);
 }
 
 /// A cell as the next bytes can see it: a blank is its background and nothing else (the picture does not keep what a pen left on a blank).
@@ -97,9 +76,9 @@ fn manner_of<T: EventListener>(term: &Term<T>) -> String {
 }
 
 /// What the window shows against what the pane shows: the first thing that differs, or nothing.
-fn difference(pane: &Pane, far: &Far) -> Option<String> {
+fn difference(pane: &Pane, far: &impl Window) -> Option<String> {
     let inner = lock(&pane.inner);
-    let window = far.term.lock();
+    let window = far.term().lock();
     if cells_of(&inner.term) != cells_of(&window) {
         return Some(format!("the pane shows {:?} and the window {:?}", text_of(&inner.term), text_of(&window)));
     }
@@ -128,11 +107,11 @@ enum How {
 
 /// One pane and one window: the program printed the stream as far as `cut`, the window is shown the pane the way `how` says, and the program prints the rest. What differs between the pane and the window right after
 /// the picture and after the rest, or nothing.
-fn played(server: &Arc<Server>, number: u32, cut: usize, how: How) -> Vec<String> {
+fn played<W: Window>(server: &Arc<Server>, number: u32, cut: usize, how: How) -> Vec<String> {
     let stream = stream();
     let (pane, _inputs) = pane_of(server, number, HISTORY, COLS as u16, ROWS as u16);
     let (client, queue) = window(u64::from(number));
-    let far = Far::new();
+    let far = W::new(COLS, ROWS, HISTORY);
     let attach = Request::Attach { pane: number, cols: 0, rows: 0, cell_w: 8, cell_h: 16 };
     match how {
         How::Attach => {
@@ -158,8 +137,7 @@ fn played(server: &Arc<Server>, number: u32, cut: usize, how: How) -> Vec<String
     found
 }
 
-#[test]
-fn a_window_that_is_shown_a_pane_inside_a_synchronized_update_shows_what_the_pane_shows_and_draws_the_update_when_it_ends_with_the_cut_at_any_byte() {
+pub(crate) fn check_cuts<W: Window>() {
     let server = Server::new_test_server();
     let len = stream().len();
     let mut failures = Vec::new();
@@ -167,7 +145,7 @@ fn a_window_that_is_shown_a_pane_inside_a_synchronized_update_shows_what_the_pan
     for (how, base) in [(How::Attach, 0), (How::Owed, 1_000)] {
         for cut in 0..=len {
             runs += 1;
-            for found in played(&server, PANES + base + cut as u32, cut, how) {
+            for found in played::<W>(&server, PANES + base + cut as u32, cut, how) {
                 failures.push(format!("{how:?}, the program was cut at byte {cut} of {len}: {found}"));
             }
         }
@@ -202,21 +180,20 @@ fn what_a_window_is_sent_after_the_picture_is_what_it_always_was_outside_an_upda
     assert_eq!(inside_runs, ends - begins, "every cut inside the update was met");
 }
 
-#[test]
-fn an_update_that_never_ends_is_not_drawn_early_by_a_window_that_is_shown_the_pane_and_is_drawn_by_it_when_its_time_is_over() {
+pub(crate) fn check_expiry<W: Window>() {
     let server = Server::new_test_server();
     let stream = stream();
     let (begins, _) = update_of(&stream);
     let number = PANES + 3_000;
     let (pane, _inputs) = pane_of(&server, number, HISTORY, COLS as u16, ROWS as u16);
     let (client, queue) = window(1);
-    let far = Far::new();
+    let far = W::new(COLS, ROWS, HISTORY);
     // The program is in the middle of the update and does not end it: the window is shown the pane, and neither draws the lines.
     feed(&pane, &stream[..begins + 20]);
     assert!(server.handle(&client, Request::Attach { pane: number, cols: 0, rows: 0, cell_w: 8, cell_h: 16 }), "the connection goes on");
     far.take(&queue);
     assert_eq!(difference(&pane, &far), None, "the window shows what the pane shows");
-    let shown = text_of(&far.term.lock());
+    let shown = text_of(&far.term().lock());
     assert!(!shown.iter().any(|row| row.contains("held")), "the lines of an update that is not over are not drawn by the window: {shown:?}");
     // Its time is over: the pane draws what it holds (`end_sync_if_due`), and the window, which holds the same, draws it when its own time is over and not before.
     {
@@ -226,6 +203,6 @@ fn an_update_that_never_ends_is_not_drawn_early_by_a_window_that_is_shown_the_pa
     }
     assert!(text_of(&lock(&pane.inner).term).iter().any(|row| row.contains("held")), "the pane drew the update that was due");
     std::thread::sleep(Duration::from_millis(200));
-    far.sink.expire_sync();
+    far.expire();
     assert_eq!(difference(&pane, &far), None, "the window drew the update when its time was over, as the pane did");
 }

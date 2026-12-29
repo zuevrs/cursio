@@ -88,7 +88,7 @@ fn what_a_signature_said_changes_the_line_of_a_whole_download_and_no_other_state
 
 #[cfg(unix)]
 /// The stand-in `curl` and the release that it serves, which `official_tests` uses too.
-pub(super) mod net {
+pub(crate) mod net {
     use super::*;
     use crate::testkit::stage;
     use std::path::Path;
@@ -238,8 +238,7 @@ exit 0
         kept
     }
 
-    #[test]
-    fn signed_download_survives_a_failed_install_and_a_second_start() {
+    pub(crate) fn check_restart(restart: impl FnOnce(&Path, &Path, &str, &dyn Fn())) {
         let release = Release::signed("mac-restart");
         let fetch = || release.fetch_as(Some(&release.key), Some(VERSION));
         release.put("sig.bin", SIG_OTHER_KEY);
@@ -247,7 +246,7 @@ exit 0
         assert!(!release.tag_dir().join(NAME).exists());
         release.serve_list(DL_LIST, DL_LIST_SIG);
         let (Outcome::Whole(image), Trust::Signed) = fetch() else { panic!("expected a signed image") };
-        crate::mac_install::kit::restart_after_failure(&release.root, &image, VERSION, || {
+        restart(&release.root, &image, VERSION, &|| {
             assert_eq!(fetch(), (Outcome::Had(image.clone()), Trust::Signed));
         });
     }

@@ -248,4 +248,4 @@ pub fn parse(file: &str) -> Imported {
 #[cfg(test)]
 mod profile_tests;
 #[cfg(test)]
-mod rollback_tests;
+pub(crate) mod rollback_tests;

@@ -88,12 +88,11 @@ mod write;
 mod unknown_tool;
 // A command-line parser's words for a flag or a word of the line that it does not know: the engine starts a program again without a flag that an older one lacks, and the window says that a program is too old.
 mod usage_words;
-#[cfg(any(test, feature = "offscreen"))]
+#[cfg(test)]
 pub(crate) mod strict;
 // The models of an agent read over a connection of its own, with no Thread (`models_probe`, build322): what the first menu's tab of another agent lists.
 mod models_read;
 // One thing asked of an agent about one session it keeps, by the agent's own method (`session/delete`, `session/set_title`): the Sessions row's `Delete…` and its rename.
-#[cfg(feature = "gui")]
 mod keeping;
 // What a helper of Claude Code said, read back from the file that Claude Code keeps of it, for the chip `Transcript` of its card (`engine::helper_record`).
 mod claude_helper;
@@ -187,11 +186,11 @@ pub use self::write::{ModelUsed, write_within_as};
 pub use self::models_read::{Heard, read_models_from_initialize_within, read_models_heard_within};
 #[allow(unused_imports)]
 pub use self::sign_out::{SignedOut, sign_out_within};
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use self::keeping::{Chore, Kept, WITHIN as KEEPING_WITHIN, keep_within};
 pub(crate) use self::tools::{scope_gives_tools, scope_reads_threads};
 pub(crate) use self::tools::restored_scope;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub(crate) use self::auth::who_of_sign_in_question;
 
 use self::ask::*;

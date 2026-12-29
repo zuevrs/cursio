@@ -1290,7 +1290,7 @@ mod hostile_tests;
 #[cfg(test)]
 mod keep_top_tests;
 #[cfg(test)]
-mod long_tests;
+pub(crate) mod long_tests;
 #[cfg(test)]
 mod command_lens_tests;
 #[cfg(test)]

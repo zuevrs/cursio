@@ -562,7 +562,6 @@ impl Preview {
     pub fn held(&self) -> &str {
         &self.held
     }
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn isolation(&self) -> &str {
         &self.isolation
     }

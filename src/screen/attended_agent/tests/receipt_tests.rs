@@ -94,7 +94,7 @@ fn a_synthetic_picture_reaches_each_offered_agent_once_as_a_picture_and_never_as
         assert!(rig.attended.capabilities(THREAD).is_some_and(|caps| caps.images), "{name}: its recorded start says it takes pictures");
         let made = real_picture(64, 48);
         let data = made["data"].as_str().expect("the data of the picture").to_string();
-        let png = crate::browser::unbase64(&data).expect("the picture is base64");
+        let png = crate::browser_protocol::unbase64(&data).expect("the picture is base64");
         // A careless core leaves more with a picture than the picture: where its file is, and a note.
         let mut careless = made.clone();
         careless["path"] = json!("/private/tmp/pictures/p1.png");
@@ -113,7 +113,7 @@ fn a_synthetic_picture_reaches_each_offered_agent_once_as_a_picture_and_never_as
         assert_eq!(parts, ["text", "image"], "{name}: the answer, then the picture");
         let part = &result["content"][1];
         assert_eq!(part["mimeType"], "image/png", "{name}");
-        let given = crate::browser::unbase64(part["data"].as_str().unwrap_or("")).expect("the part is base64");
+        let given = crate::browser_protocol::unbase64(part["data"].as_str().unwrap_or("")).expect("the part is base64");
         assert_eq!(given, png, "{name}: the picture that was made, byte for byte");
         assert_eq!(crate::screen::png_size(&given), Some((64, 48)), "{name}");
         assert_eq!(wire.matches(&data).count(), 1, "{name}: the pixels are in the result once");
@@ -206,7 +206,7 @@ fn a_picture_that_is_not_to_be_given_leaves_nothing_of_itself_in_the_result() {
 
     // A picture that is larger than anything is given, whatever the agent asked: what it asks for is cut to the most there is.
     *held(&rig.desk.picture) = real_picture(600, 600);
-    let heavy = crate::browser::unbase64(held(&rig.desk.picture)["data"].as_str().unwrap_or("")).map_or(0, |png| png.len() as u64);
+    let heavy = crate::browser_protocol::unbase64(held(&rig.desk.picture)["data"].as_str().unwrap_or("")).map_or(0, |png| png.len() as u64);
     assert!(heavy > images::MOST_BYTES, "the picture is heavier than the most there is: {heavy}");
     refused(&rig, picture(&frame, json!({ "max_side": 100_000, "max_bytes": 900_000_000 })), "bad_image", "heavier than the most there is");
 
@@ -223,7 +223,7 @@ fn a_picture_that_is_not_to_be_given_leaves_nothing_of_itself_in_the_result() {
 fn a_picture_of_exactly_the_weight_and_the_side_allowed_is_given_and_one_more_is_not() {
     let rig = Rig::new();
     *held(&rig.desk.picture) = real_picture(64, 48);
-    let weight = crate::browser::unbase64(held(&rig.desk.picture)["data"].as_str().unwrap_or("")).map_or(0, |png| png.len() as u64);
+    let weight = crate::browser_protocol::unbase64(held(&rig.desk.picture)["data"].as_str().unwrap_or("")).map_or(0, |png| png.len() as u64);
     let (frame, _) = rig.look();
     let given = |ask: Value| rig.whole(picture(&frame, ask))["content"].as_array().map_or(0, Vec::len);
     assert_eq!(given(json!({ "max_bytes": weight, "max_side": 64 })), 2, "as heavy and as wide as allowed");

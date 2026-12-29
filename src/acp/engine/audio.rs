@@ -71,5 +71,5 @@ impl Engine {
     }
 }
 
-#[cfg(all(test, feature = "gui"))]
+#[cfg(test)]
 mod tests;

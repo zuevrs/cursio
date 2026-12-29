@@ -208,7 +208,7 @@ mod tests {
     fn spoken_sequence_with_a_request_to_hear_the_outcome_stays_in_the_window() {
         let (send, received) = mpsc::sync_channel(1);
         let (record, clicks) = mpsc::channel();
-        let parse = crate::voice::turns::exact_order;
+        let parse = crate::press_order::exact_order;
         let mut press = Some(WindowPress { used: vec![], task: Some(send), parse,
             apply: Box::new(move |name, _| { record.send(name.to_owned()).unwrap(); Ok(Some(true)) }) });
         let mut dispatch = assignment::Dispatch::default();
@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn spoken_readback_only_after_both_verified_presses() {
         let line = "Нажми сначала кнопку Лимон, затем кнопку Яблоко; скажи их вслух, когда закончишь.";
-        let parse = crate::voice::turns::exact_order;
+        let parse = crate::press_order::exact_order;
         let stop = AtomicBool::new(false);
         for accepted in [true, false] {
             let (send, received) = mpsc::sync_channel(1);
@@ -298,7 +298,7 @@ mod tests {
             let order = titles.iter().map(|name| format!("press button {name}")).collect::<Vec<_>>().join(" then ");
             for boundary in 1..=count {
                 let (sent, seen) = mpsc::channel();
-                let mut press = Some(WindowPress { used: vec![], task: None, parse: crate::voice::turns::exact_order,
+                let mut press = Some(WindowPress { used: vec![], task: None, parse: crate::press_order::exact_order,
                     apply: Box::new(move |name, _| { sent.send(name.to_owned()).unwrap(); Ok(Some(true)) }) });
                 let mut next = None;
                 for extra in [" then button", " then never press button Discard", " then button Stop if safe"] {

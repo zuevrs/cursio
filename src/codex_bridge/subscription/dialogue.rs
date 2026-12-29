@@ -508,7 +508,7 @@ mod tests {
         let mut dialogue = Dialogue::default();
         let mut dispatch = assignment::Dispatch::default();
         let mut next = None;
-        let press = Some(WindowPress { used: vec![], task: None, parse: crate::voice::turns::exact_order,
+        let press = Some(WindowPress { used: vec![], task: None, parse: crate::press_order::exact_order,
             apply: Box::new(|_, _| unreachable!()) });
         let mut accept = |frame| dialogue.observe(&frame, "t", "s", &mut dispatch, &mut next, &press);
         assert!(accept(delta(line)).is_none());

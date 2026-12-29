@@ -59,7 +59,7 @@ mod news;
 mod onset;
 mod pace;
 mod ports;
-mod press;
+use crate::press_order as press;
 pub(crate) mod control;
 mod reply;
 mod route;

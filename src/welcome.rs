@@ -313,8 +313,6 @@ pub(crate) fn mark_seen_in(folder: &Path) {
     let _ = std::fs::write(marker_in(folder), "1\n");
 }
 
-#[cfg(all(test, feature = "gui"))]
-mod choice_disk_tests;
 #[cfg(test)]
 mod choice_tests;
 #[cfg(test)]

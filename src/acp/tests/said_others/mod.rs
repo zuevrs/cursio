@@ -8,7 +8,7 @@
 
 // What the Thread's strip offers is the window's (`chat_ui`), which the headless build does not have.
 #[cfg(feature = "gui")]
-mod branch_lifecycle;
+pub(crate) mod branch_lifecycle;
 mod child_routes;
 mod files_voice;
 mod record;

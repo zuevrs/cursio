@@ -48,8 +48,6 @@ mod standing;
 pub mod stream;
 pub mod viewer;
 mod win;
-#[cfg(feature = "gui")]
-pub mod native;
 pub mod profile;
 
 pub use standing::{Standing, place_of, standing};
@@ -3210,7 +3208,7 @@ mod standing_tests;
 #[cfg(test)]
 mod start_tests;
 #[cfg(test)]
-#[path = "browser_bounds_tests.rs"]
+#[path = "../browser_bounds_tests.rs"]
 mod bounds_tests;
 #[cfg(test)]
 mod profile_folder_tests;

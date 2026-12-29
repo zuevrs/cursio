@@ -158,7 +158,7 @@ const TEMP_PLACES: &[(&str, usize, &str)] = &[
     ("acp/keeping.rs", 1, "the folder that the one-off conversation of `Delete…` and of a rename is started in when the folder of the session is gone (`current_dir`): nothing is made, written or taken away there by Cursio, and the agent is given no tool, file or terminal to use in it"),
     ("acp/warm.rs", 2, "the folder of the sockets of the holders of warm adapters (`socket_in`): peer::private_folder makes it the user's alone and refuses a link or another's folder, each socket is made by peer::bind_private, and a connection is asked who is on the other end (peer::same_user) before a byte of it is read"),
     ("acp/write.rs", 1, "the folder that an agent is asked in to write a commit or a pull request text: atomic_file::fresh_private_folder, new by mkdir 0700, taken away at the end"),
-    ("browser.rs", 1, "a picture of a page: a folder for the user's uid, looked at for its owner and its mode, and files made with create_new and 0600"),
+    ("browser/mod.rs", 1, "a picture of a page: a folder for the user's uid, looked at for its owner and its mode, and files made with create_new and 0600"),
     ("browser/viewer.rs", 1, "the diagnostic log that CURSIO_LOG=1 asks for: made 0600 through atomic_file::append_private"),
     ("chat.rs", 1, "what an @ mention read: written through chat_ui's keep_file, which refuses a folder that is not the user's alone"),
     ("chat_ui.rs", 1, "what an @ mention read: keep_file refuses a folder that is not the user's alone, and writes by create_new 0600"),

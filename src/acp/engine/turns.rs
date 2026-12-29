@@ -1,5 +1,5 @@
 use super::*;
-use crate::browser::annotate;
+use crate::browser_protocol::annotate;
 
 impl Engine {
     // ---- turns

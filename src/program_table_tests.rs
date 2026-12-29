@@ -68,7 +68,7 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/dispatch/real.rs", 1, "own", "`send` runs the current Cursio executable to start the assigned work, with the program supplied by the test in a simulated world"),
     ("src/mac_install/place.rs", 1, "find", "`copy_app` copies the selected app using the ditto that `agents::on_path` found"),
     ("src/screen/leave.rs", 1, "root", "`ask_the_signature` reads the app signature with /usr/bin/codesign to identify the copy asking for access"),
-    ("src/browser.rs", 2, "browser+own", "`launch` starts the Chromium browser that was found, and `ensure` starts this program as the host of the browser"),
+    ("src/browser/mod.rs", 2, "browser+own", "`launch` starts the Chromium browser that was found, and `ensure` starts this program as the host of the browser"),
     // Mended in r258 (a new row, the table is mended to the new fact): the Windows port of the browser brought its own way to start the program, for a browser that talks over a pipe.
     ("src/browser/win.rs", 1, "browser", "`command_for` runs the Chromium browser that `standing` found or that a person named, with a profile folder of its own, the flags every system gets and the pipe that `start_with_pipes` gives it"),
     ("src/catalogue.rs", 2, "find+launch+root", "`output_of_binary_within` runs a binary that `agents::find` found, `output_of_binary_within_up_to` is the same call that `ssh_agent::mac_socket` gives `/bin/launchctl`, a way from the root, to ask a Mac which agent it runs for the person who is logged in, and `talk_within` runs the launch line that `launch_of` made from the card"),

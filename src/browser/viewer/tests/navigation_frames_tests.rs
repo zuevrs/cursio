@@ -108,7 +108,7 @@ const FRAMES: [((u16, u16), Option<&str>); 5] =
 #[cfg(unix)]
 fn page_that_is_navigated(calls: Calls) -> Arc<Cdp> {
     let at = Arc::new(Mutex::new(A.to_string()));
-    let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+    let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
         lock(&calls).push(asked.clone());
         let id = asked["id"].clone();
         let session = asked["sessionId"].clone();

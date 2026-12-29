@@ -8,7 +8,7 @@ use super::*;
 /// A browser with one page that says `words` when its text is asked for. Every call it is given is kept.
 #[cfg(unix)]
 fn page_saying(calls: Calls, words: &'static str) -> Arc<Cdp> {
-    let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+    let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
         lock(&calls).push(asked.clone());
         let id = asked["id"].clone();
         match asked["method"].as_str() {
@@ -91,7 +91,7 @@ fn what_is_not_a_web_page_is_never_read() {
 #[cfg(unix)]
 #[test]
 fn a_page_that_cannot_be_read_is_told_of_to_nobody() {
-    let (cdp, _thread) = crate::browser::tests::pretend_browser(|asked| {
+    let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(|asked| {
         let id = asked["id"].clone();
         vec![json!({"id": id, "error": {"code": -32000, "message": "the page went"}})]
     });

@@ -3,7 +3,7 @@
 //! what it finds missing it says how to put right.
 
 use crate::agents;
-use crate::browser;
+use crate::browser_protocol as browser;
 use crate::command_link::{self, COMMAND};
 use crate::config::{self, Config, MachineConfig};
 use crate::install::{self, Hooked};

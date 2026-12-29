@@ -5177,7 +5177,7 @@ mod token_words_tests;
 /// A Thread's rows, which lie in a file while the Thread is out of sight and unread, and come back whole at the first read.
 pub(crate) mod filed_rows;
 pub use filed_rows::Rows;
-#[cfg(feature = "gui")]
+#[allow(unused_imports)]
 pub use filed_rows::{remove_home_folder, Mark as RowsMark};
 #[cfg(test)]
 mod filed_rows_tests;

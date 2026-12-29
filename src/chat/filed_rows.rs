@@ -457,14 +457,12 @@ impl Rows {
 
     /// What the scripts' dump of a pane says of rows that lie in the file (` [rows filed: 12]`), and nothing of rows in memory. The text is kept here and not in the window's own files:
     /// the words tests count what those say, and this line is read by the scripts and by no person.
-    #[cfg(feature = "gui")]
     pub fn dump_note(&self) -> Option<String> {
         self.is_filed().then(|| format!(" [rows filed: {}]", self.len()))
     }
 
     /// What the looks that the window makes at every Thread over and over ask of the rows. Filed rows are not read back for it, and it is no read of them. The rows that are in memory are
     /// walked once and the answer is kept until the first change of them, like a `Scan`: the window asks it of every Thread every second, and a long Thread is a walk over every row each time.
-    #[cfg(any(feature = "gui", test))]
     pub fn facts(&self) -> Facts {
         match self.live.get() {
             Some(rows) => {
@@ -845,7 +843,6 @@ pub fn home_folder() -> PathBuf {
 }
 
 /// Takes this window's folder away: what lies in it is the window's own, and no more than the window's life.
-#[cfg(feature = "gui")]
 pub fn remove_home_folder() {
     let _ = std::fs::remove_dir_all(home_folder());
 }

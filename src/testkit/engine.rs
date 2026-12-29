@@ -8,6 +8,8 @@ pub(crate) mod accounts {
     pub(crate) use crate::accounts::{accounts_dir_for_test, active_profile_in, store_is_named_in_test};
 }
 pub(crate) mod acp {
+    #[cfg(feature = "gui")]
+    pub(crate) use crate::acp::tests::said_others::branch_lifecycle::every_told;
     pub(crate) use crate::acp::{folder_line, parse_args, stopped_events};
     #[cfg(feature = "gui")]
     pub(crate) use crate::acp::{spawn_failure_events, usage_of};
@@ -82,6 +84,8 @@ pub(crate) mod checkpoint {
     pub(crate) use crate::checkpoint::{on_turn_end, on_turn_start};
 }
 pub(crate) mod cmdblocks {
+    #[cfg(feature = "gui")]
+    pub(crate) use crate::cmdblocks::long_tests::folded_output;
     pub(crate) use crate::cmdblocks::scans;
 }
 pub(crate) mod command_link {
@@ -133,11 +137,17 @@ pub(crate) mod i18n {
     pub(crate) use crate::i18n::forced;
 }
 pub(crate) mod import {
+    #[cfg(feature = "gui")]
+    pub(crate) use crate::import::rollback_tests::{MINE, T0, Stand, cut_after, settings, twice, was_met};
+    #[cfg(feature = "gui")]
+    pub(crate) use crate::import::keys_tests::{check_commands, everything};
     pub(crate) use crate::import::tests_folder;
     #[cfg(feature = "gui")]
     pub(crate) use crate::import::use_schemes_dir_of_test;
 }
 pub(crate) mod install {
+    #[cfg(all(windows, feature = "gui"))]
+    pub(crate) use crate::install::staged_step_tests::hold_for_reading;
     pub(crate) use crate::install::change;
 }
 pub(crate) mod library_skills {
@@ -229,6 +239,8 @@ pub(crate) mod scrollsave {
     pub(crate) use crate::scrollsave::use_test_draft_dir;
 }
 pub(crate) mod server {
+    #[cfg(feature = "gui")]
+    pub(crate) use crate::server::sync_attach_tests::{Window, check_cuts, check_expiry};
     pub(crate) mod threads {
         pub(crate) use crate::server::threads::refuse;
     }
@@ -270,6 +282,8 @@ pub(crate) mod transfer {
     pub(crate) use crate::transfer::FAR_FACTS;
 }
 pub(crate) mod update_check {
+    #[cfg(unix)]
+    pub(crate) use crate::update_check::download_signed_tests::net::check_restart;
     pub(crate) use crate::update_check::{agents_tests, real_feeds_tests};
     pub(crate) mod agents {
         pub(crate) use crate::update_check::agents::run;
@@ -328,3 +342,10 @@ pub(crate) mod wire {
 pub(crate) mod zone {
     pub(crate) use crate::zone::local_in_test;
 }
+
+pub(crate) mod launch_record {
+    pub(crate) use crate::launch_record::begin_at;
+}
+
+#[cfg(feature = "gui")]
+pub(crate) use crate::marks::tests::prompt_session;

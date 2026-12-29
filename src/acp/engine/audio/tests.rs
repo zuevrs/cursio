@@ -8,7 +8,13 @@ fn only_a_complete_upload_for_the_live_session_reaches_one_prompt() {
     let Some(chat::Event::Declared { said }) = &mut talk.engine.chat.declared else { panic!() };
     said.audio = true;
     let owner = chat::AudioOwner { upload: (15, 2), session: "s1".into(), run: said.run, account: said.account.clone(), agent: said.agent.clone() };
-    let data = crate::mcp::base64(&crate::speech::local::audio::wav::encode(&vec![1; 48000]));
+    // Three seconds of mono PCM, long enough to cross the upload chunk boundary.
+    let mut wav = b"RIFF".to_vec();
+    wav.extend_from_slice(&96_036u32.to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data");
+    wav.extend_from_slice(&96_000u32.to_le_bytes());
+    wav.resize(96_044, 1);
+    let data = crate::mcp::base64(&wav);
     let send = |owner: chat::AudioOwner| chat::Input::SayAudio { owner, length: data.len(), text: "hear this".into(), files: vec![] };
     for pass in 0..3 {
         for (index, bytes) in data.as_bytes().chunks(chat::AUDIO_PART).enumerate() {

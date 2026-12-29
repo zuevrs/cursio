@@ -15,7 +15,6 @@ use super::dispatch::Dispatcher;
 use super::id::OperationId;
 use super::phase::{Phase, Reason};
 use super::ports::{Found, Shown};
-#[cfg(any(test, not(feature = "gui")))]
 use super::{recover::Choice, refusal::Refused};
 use super::record::{AskState, Child, Delivery, FollowState, Operation};
 use crate::assistant_grants::{book::Book as GrantsBook, ledger::Grants, record::State as GrantState};
@@ -216,7 +215,6 @@ impl Dispatcher<'_> {
                 continue;
             }
             match self.parent.shown(&op.caller, &op.id.report_key(op.round)) {
-                #[cfg(any(test, not(feature = "gui")))]
                 Shown::Has { receipt } => match self.tasks.change(|book, now| {
                     let current = &book.operations[book.slot(&op.id)?];
                     if current != op {
@@ -230,7 +228,6 @@ impl Dispatcher<'_> {
                     Err(Fault::Phase { .. } | Fault::NotClaimed(_)) => {}
                     Err(fault) => return Err(fault),
                 },
-                #[cfg(any(test, not(feature = "gui")))]
                 Shown::Hasnt => done.undelivered.push(op.id.clone()),
                 Shown::Unknown => done.undelivered.push(op.id.clone()),
             }
@@ -361,7 +358,6 @@ impl Dispatcher<'_> {
     }
 
     /// Settles a task whose start could not be proven, as a person said what became of it. A Thread that a person says was started is linked like any other.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn reconcile(&self, id: &OperationId, choice: Choice) -> Result<(), Refused> {
         let adopted = matches!(choice, Choice::Adopt { .. });
         let saved = self.task(id)?;
@@ -388,7 +384,6 @@ impl Dispatcher<'_> {
 // window after a restart is not evidence that the session was lost.
 fn confirmed_gone(state: &Found) -> bool {
     match state {
-        #[cfg(any(test, not(feature = "gui")))]
         Found::Gone => true,
         _ => false,
     }

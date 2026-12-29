@@ -6,7 +6,7 @@
 //! module is the stand-in that refuses what a real agent refuses, once, at the one place where the lines are built (`wire::request`, `notice`,
 //! `reply` and `refuse`), and so for every method at once.
 //!
-//! WHAT IT IS NOT. It is compiled into test builds and the offscreen app only (`#[cfg(any(test, feature = "offscreen"))]` in `acp.rs`), and the
+//! WHAT IT IS NOT. It is compiled into test builds and the offscreen app only (tests in `acp.rs`, scripted builds in `main.rs`), and the
 //! engine reaches it through `host` (`host::Strict`), which only a test and the scripted app tell, so the app that is shipped, and the headless server, hold none of it
 //! and pay nothing but a look at an empty hook. It judges the lines that Cursio
 //! says. What an agent says to Cursio is read by the engine as it is; the recorded conversations are held against the schema by a test

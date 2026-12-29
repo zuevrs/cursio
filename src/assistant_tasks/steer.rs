@@ -87,7 +87,6 @@ pub enum Stopped {
 impl Dispatcher<'_> {
     /// Sends `ask.text` to the Thread that the task already has, once per press. A task that is running gets the message as its next; one that is interrupted or over is taken up again when the
     /// Thread has it. Where the Thread cannot be shown to be there, or the folder it works in is not, nothing is sent.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn follow_up(&self, ask: &FollowUp<'_>, here: &Here<'_>) -> Result<Followed, Refused> {
         self.send_follow(ask, here, None)
     }
@@ -117,7 +116,6 @@ impl Dispatcher<'_> {
             Found::Live { .. } if queued.is_some() => return Ok(Followed::Queued),
             Found::Unknown if queued.is_none() && op.caller.binding.is_some() => return self.queue_follow_up(ask, here),
             Found::Live { native } | Found::Resting { native, .. } if native == child.native => {}
-            #[cfg(any(test, not(feature = "gui")))]
             Found::Gone => return Err(Refused::NoThread),
             _ => return Err(Refused::Unasked),
         }
@@ -191,7 +189,6 @@ impl Dispatcher<'_> {
     }
 
     /// A person says whether a message whose fate could not be proven arrived: it is then settled as said, and the task is taken up again where it was sent.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn settle_follow(&self, id: &OperationId, press: &str, sent: bool) -> Result<(), Refused> {
         self.tasks.change(|book, now| book.settle_follow(id, self.run, press, sent, now))?;
         Ok(())

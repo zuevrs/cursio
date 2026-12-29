@@ -3,7 +3,7 @@
 //! (`run_unchecked` refuses the commands), and what a page answers is data that `annotate` bounds before any of it leaves the host.
 
 use super::*;
-use crate::browser::annotate::{self, Annotation, Outline, Rect};
+use crate::browser_protocol::annotate::{self, Annotation, Outline, Rect};
 
 /// The page's protocol as `annotate` asks it: the session of the tab in use.
 struct Session<'a> {

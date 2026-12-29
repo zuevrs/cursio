@@ -8,7 +8,7 @@ use super::*;
 /// A browser with one page at `url` that shows a picture, as `pretend_page` does, and no more of it.
 #[cfg(unix)]
 fn page_at(url: String) -> Arc<Cdp> {
-    let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+    let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
         let id = asked["id"].clone();
         let session = asked["sessionId"].clone();
         match asked["method"].as_str() {

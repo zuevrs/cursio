@@ -135,7 +135,7 @@ fn each_offered_agent_is_given_the_tool_while_a_window_is_lent_one_picture_of_it
         // A picture of it, from a core that is careless about where its file is.
         let made = real_picture(64, 48);
         let data = made["data"].as_str().expect("the data of the picture").to_string();
-        let png = crate::browser::unbase64(&data).expect("the picture is base64");
+        let png = crate::browser_protocol::unbase64(&data).expect("the picture is base64");
         let mut careless = made.clone();
         careless["path"] = json!("/private/tmp/pictures/p1.png");
         careless["note"] = json!("extra");
@@ -150,7 +150,7 @@ fn each_offered_agent_is_given_the_tool_while_a_window_is_lent_one_picture_of_it
         assert_eq!(parts, ["text", "image"], "{name}: the answer, then the picture");
         let part = &result["content"][1];
         assert_eq!(part["mimeType"], "image/png", "{name}");
-        assert_eq!(crate::browser::unbase64(part["data"].as_str().unwrap_or("")).expect("the part is base64"), png, "{name}: the picture that was made, byte for byte");
+        assert_eq!(crate::browser_protocol::unbase64(part["data"].as_str().unwrap_or("")).expect("the part is base64"), png, "{name}: the picture that was made, byte for byte");
         assert_eq!(wire.matches(&data).count(), 1, "{name}: the pixels are in what goes to the client once");
         assert!(!wire.contains("/private/tmp") && !wire.contains("\"note\""), "{name}: no path and nothing that rides along: {wire}");
         assert_eq!(window.rig.attended.counts().pictures, 1, "{name}: one picture was made");

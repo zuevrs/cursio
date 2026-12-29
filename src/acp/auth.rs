@@ -114,7 +114,6 @@ pub(super) fn sign_in_question(who: &str) -> String {
 
 /// `sign_in_question` the other way round, for the window that says the question in its own language: `Some(Some(name))` for `pi is not signed in`, `Some(None)` for the agent with no name
 /// (`The agent is not signed in`), and none for words that are not that question, which are the agent's own.
-#[cfg(feature = "gui")]
 pub(crate) fn who_of_sign_in_question(title: &str) -> Option<Option<&str>> {
     let who = title.strip_suffix(" is not signed in")?.trim();
     Some(Some(who).filter(|who| !who.is_empty() && *who != "The agent"))

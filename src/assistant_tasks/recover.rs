@@ -7,7 +7,6 @@ use super::Fault;
 use super::book::Book;
 use super::id::OperationId;
 use super::phase::{Outcome, Phase, Reason};
-#[cfg(any(test, not(feature = "gui")))]
 use super::record::Child;
 
 mod carry;
@@ -25,7 +24,6 @@ pub(super) use receipt::confirmed;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     /// The Thread was started, and this is it.
-    #[cfg(any(test, not(feature = "gui")))]
     Adopt { native: String },
     /// Nothing was started: the task goes back to waiting, and the next try has a key of its own.
     NotStarted,
@@ -100,7 +98,6 @@ impl Book {
         let at = self.slot(id)?;
         let one = &self.operations[at];
         match &choice {
-            #[cfg(any(test, not(feature = "gui")))]
             Choice::Adopt { native } if one.phase == Phase::Running && one.child.as_ref().is_some_and(|have| &have.native == native) => return Ok(()),
             Choice::NotStarted if one.phase == Phase::Waiting && one.start.is_none() => return Ok(()),
             Choice::Drop if one.phase == Phase::Ended && one.outcome == Some(Outcome::Dropped) => return Ok(()),
@@ -110,7 +107,6 @@ impl Book {
         }
         let not_sure = (one.phase == Phase::Uncertain).then_some(one.reason).flatten();
         match (choice, not_sure) {
-            #[cfg(any(test, not(feature = "gui")))]
             (Choice::Adopt { native }, Some(Reason::StartUnproven)) => self.started(id, Child { native, started: now }, now),
             (Choice::NotStarted, Some(Reason::StartUnproven)) => {
                 let one = self.go(at, Phase::Waiting, "settled", now)?;

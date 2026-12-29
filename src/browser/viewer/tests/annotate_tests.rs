@@ -6,13 +6,13 @@
 #[cfg(unix)]
 use super::*;
 #[cfg(unix)]
-use crate::browser::annotate::Annotation;
+use crate::browser_protocol::annotate::Annotation;
 
 /// A browser with one tab and a page that has a button of 240 by 180 at (24, 24) at every point left of x 500 and nothing right of it. While `gone`
 /// is set the page answers the box of the button as it does for a node that was taken away.
 #[cfg(unix)]
 fn page_with_a_button(gone: Arc<std::sync::atomic::AtomicBool>, calls: Calls) -> Arc<Cdp> {
-    let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+    let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
         lock(&calls).push(asked.clone());
         let id = asked["id"].clone();
         let ok = |result: Value| vec![json!({"id": id, "result": result})];

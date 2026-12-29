@@ -38,6 +38,7 @@ fn verb_named(name: &str) -> Verb {
 
 #[test]
 fn the_list_has_every_verb_of_the_help_and_no_other_and_each_once() {
+    super::register_verbs();
     let listed: Vec<&str> = verbs().iter().map(|verb| verb.name).collect();
     let once: BTreeSet<&str> = listed.iter().copied().collect();
     assert_eq!(once.len(), listed.len(), "a verb is listed twice: {listed:?}");
@@ -52,6 +53,7 @@ fn the_list_has_every_verb_of_the_help_and_no_other_and_each_once() {
 
 #[test]
 fn every_verb_the_dispatcher_knows_by_its_own_tables_is_in_the_list() {
+    super::register_verbs();
     let listed: BTreeSet<&str> = verbs().iter().map(|verb| verb.name).collect();
     let tables: [(&str, Vec<&str>); 3] = [
         ("FAR_VERBS", crate::FAR_VERBS.iter().map(|(verb, _)| *verb).collect()),
@@ -67,6 +69,7 @@ fn every_verb_the_dispatcher_knows_by_its_own_tables_is_in_the_list() {
 
 #[test]
 fn a_verb_takes_a_computer_when_its_usage_says_so_or_the_dispatcher_hands_it_over_or_it_works_panes() {
+    super::register_verbs();
     for verb in verbs() {
         let says = verb.help.split(|c: char| c.is_whitespace() || "[]|(),;".contains(c)).any(|word| word == "--machine");
         assert!(!says || verb.machine, "`{}`: its usage names --machine and the list says it takes none", verb.name);
@@ -83,6 +86,7 @@ fn a_verb_takes_a_computer_when_its_usage_says_so_or_the_dispatcher_hands_it_ove
 
 #[test]
 fn a_verb_whose_usage_names_json_takes_it() {
+    super::register_verbs();
     for verb in verbs() {
         let named = verb.help.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).any(|word| word == "--json");
         assert!(!named || verb.json, "`{}`: its usage names --json and the list says it takes none", verb.name);
@@ -96,6 +100,7 @@ fn a_verb_whose_usage_names_json_takes_it() {
 
 #[test]
 fn every_verb_has_one_line_about_it_and_the_lines_of_its_help() {
+    super::register_verbs();
     for verb in verbs() {
         assert!(!verb.about.trim().is_empty() && !verb.about.contains('\n'), "`{}`: about is {:?}", verb.name, verb.about);
         assert!(verb.help.contains(&format!("cursio {}", verb.name)), "`{}`: its help is {:?}", verb.name, verb.help);
@@ -109,6 +114,7 @@ fn every_verb_has_one_line_about_it_and_the_lines_of_its_help() {
 
 #[test]
 fn the_json_is_one_object_with_the_verbs_and_the_tools_and_each_name_once() {
+    super::register_verbs();
     let list = list_json();
     assert_eq!(list["version"], env!("CARGO_PKG_VERSION"));
     for key in ["verbs", "tools"] {
@@ -131,6 +137,7 @@ fn the_json_is_one_object_with_the_verbs_and_the_tools_and_each_name_once() {
 
 #[test]
 fn the_text_names_every_verb_and_every_tool_on_a_line_of_its_own() {
+    super::register_verbs();
     let text = list_text();
     let lines: Vec<&str> = text.lines().map(str::trim_start).collect();
     for verb in verbs() {
@@ -144,6 +151,7 @@ fn the_text_names_every_verb_and_every_tool_on_a_line_of_its_own() {
 
 #[test]
 fn an_argument_that_is_not_known_is_refused_with_2_and_nothing_is_listed() {
+    super::register_verbs();
     for words in [&["--yaml"][..], &["ps"], &["--json", "x"], &["-j"], &[""]] {
         let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
         assert_eq!(command(&words), 2, "{words:?}");
@@ -154,6 +162,7 @@ fn an_argument_that_is_not_known_is_refused_with_2_and_nothing_is_listed() {
 
 #[test]
 fn the_docs_and_the_built_in_skill_say_that_the_list_exists() {
+    super::register_verbs();
     let docs = crate::testkit::tree::read("docs/agents.md");
     assert!(docs.contains("cursio actions --json"), "docs/agents.md does not say that `cursio actions --json` lists what an agent can run");
     let skill = crate::library::builtin_cursio_skill_md();

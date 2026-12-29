@@ -1966,9 +1966,9 @@ fn send_frame(
 mod tests {
     use super::*;
     #[cfg(unix)]
-    use crate::browser::stream::Message;
+    use crate::browser_protocol::stream::Message;
     #[cfg(unix)]
-    use crate::browser::stream::Parser;
+    use crate::browser_protocol::stream::Parser;
     #[cfg(unix)]
     use std::collections::HashMap;
 
@@ -2067,7 +2067,7 @@ mod tests {
     #[cfg(unix)]
     fn pretend_page(calls: Calls) -> Arc<Cdp> {
         let frames = Arc::new(Mutex::new(HashMap::<String, i64>::new()));
-        let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+        let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
             lock(&calls).push(asked.clone());
             let id = asked["id"].clone();
             let session = asked["sessionId"].clone();
@@ -2389,7 +2389,7 @@ mod tests {
     fn input_and_navigation_sent_right_after_a_tab_switch_reach_the_new_tab() {
         let calls: Calls = Arc::default();
         let recorded = calls.clone();
-        let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+        let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
             lock(&recorded).push(asked.clone());
             let id = asked["id"].clone();
             let session = asked["sessionId"].clone();
@@ -2543,7 +2543,7 @@ mod tests {
     fn inspect_at_and_console_errors_flow_over_the_view_stream() {
         let calls: Calls = Arc::default();
         let recorded = calls.clone();
-        let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+        let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
             lock(&recorded).push(asked.clone());
             let id = asked["id"].clone();
             let session = asked["sessionId"].clone();
@@ -2635,7 +2635,7 @@ mod tests {
         let recorded = calls.clone();
         let opened_second = Arc::new( std::sync::atomic::AtomicBool::new(false));
         let opened_second_for_cdp = opened_second.clone();
-        let (cdp, _thread) = crate::browser::tests::pretend_browser(move |asked| {
+        let (cdp, _thread) = crate::browser_protocol::tests::pretend_browser(move |asked| {
             lock(&recorded).push(asked.clone());
             let id = asked["id"].clone();
             let session = asked["sessionId"].clone();

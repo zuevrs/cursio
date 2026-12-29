@@ -3,7 +3,7 @@
 //! hostile page wrote ten megabytes of) is told in a few words, never put on the wire as it is.
 
 use super::*;
-use crate::browser::annotate::{Annotation, Outline, Rect};
+use crate::browser_protocol::annotate::{Annotation, Outline, Rect};
 
 fn rect() -> Rect {
     Rect { x: 24.0, y: 24.0, width: 240.0, height: 180.0 }

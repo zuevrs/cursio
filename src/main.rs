@@ -22,6 +22,9 @@ mod i18n;
 // The session server, and the protocol it is spoken to in.
 mod accounts;
 mod acp;
+#[cfg(all(feature = "offscreen", not(test)))]
+#[path = "acp/strict/mod.rs"]
+mod scripted_strict;
 mod appearance;
 mod activity;
 mod agent_sense;
@@ -52,6 +55,9 @@ mod assistant_space;
 mod assistants;
 mod assistant_rooms;
 mod assistant_skills;
+#[path = "browser/mod.rs"]
+mod browser_protocol;
+#[path = "browser/desktop.rs"]
 mod browser;
 mod build_stamp;
 mod chat;
@@ -272,6 +278,11 @@ mod text_find;
 mod thread_theme;
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod application_tests;
+#[cfg(any(feature = "gui", test))]
+#[path = "voice/turns/press.rs"]
+mod press_order;
 #[cfg(test)]
 mod text_folding_controls_tests;
 #[cfg(test)]

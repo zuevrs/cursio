@@ -2964,7 +2964,7 @@ macro_rules! held_session_phrases {
     };
 }
 
-pub(crate) const HELD_SESSION_PHRASES: &[&str] = &crate::held_session_phrases!();
+pub(crate) const HELD_SESSION_PHRASES: &[&str] = &held_session_phrases!();
 
 /// Whether an agent says that the session it was asked for is held by another program that has it open for writing.
 pub(super) fn held_by_another(failure: &Failure) -> bool {

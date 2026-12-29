@@ -83,7 +83,7 @@ fn read_only(path: &Path, on: bool) {
 
 /// A file that another program holds as a scanner does: others may read it, and none may write it, put another file over it or take it away.
 #[cfg(windows)]
-fn hold_for_reading(path: &Path) -> std::fs::File {
+pub(crate) fn hold_for_reading(path: &Path) -> std::fs::File {
     use std::os::windows::fs::OpenOptionsExt as _;
     const FILE_SHARE_READ: u32 = 1;
     std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path).unwrap()
@@ -496,67 +496,4 @@ fn a_settings_file_and_a_new_way_back_that_programs_hold_are_the_loss_that_is_to
     let again = scene.transfer_plain(Order::Staged);
     assert!(matches!(again.wrote, Ok(Wrote::Changed { .. })), "{again:?}");
     assert_eq!((scene.settings(), scene.record().as_deref()), (AFTER.to_string(), Some(KEPT)));
-}
-
-/// The same scenario through the real transfer (`settings_transfer::apply`), which keeps its way back in `edit`, before the writer does anything: a second transfer whose settings file a program holds so that the replacement
-/// is refused after a wait, and a program that has the new way back open in that wait. The first transfer's way back is gone, and the refusal says that the one that stays is not the one that it was.
-#[cfg(all(windows, feature = "gui"))]
-mod through_the_transfer {
-    use super::{hold_for_reading, names_in};
-    use crate::settings_transfer::apply::{self, Fault};
-    use crate::settings_transfer::fixtures_tests::{Place, doc_text};
-    use crate::settings_transfer::preview::Preview;
-    use std::time::{Duration, Instant};
-
-    const FIRST_FILE: &str = "# the first file\ntheme = \"dark\"\nui_scale = 100\nlocal_note = \"first\"\n";
-    const INCOMING: &str = "[appearance]\ntheme = \"nord\"\nui_scale = 110\n";
-    const LATER: &str = "[appearance]\ntheme = \"nord\"\nui_scale = 125\n";
-    const WAY_BACK: &str = "settings-transfer-undo.json";
-
-    fn preview(text: &str, place: &Place) -> Preview {
-        Preview::build(&doc_text(text, "mac"), place.text().as_deref(), None).expect("the file is previewed")
-    }
-
-    /// A second transfer that is refused after its way back was kept, with the settings held so that the replacement waits and is then refused. `grab`: a program opens the new way back as soon as it is there, and holds it.
-    /// Gives what the transfer said, the way back of the first transfer, and what is kept now.
-    fn second_transfer_refused(grab: bool) -> (Result<apply::Applied, Fault>, String, Option<String>, Place) {
-        let place = Place::new(Some(FIRST_FILE));
-        apply::apply_in(&place.config, &place.data, &preview(INCOMING, &place)).expect("the first transfer is made");
-        let record = place.data.join(WAY_BACK);
-        let first = std::fs::read_to_string(&record).expect("the first transfer kept a way back");
-        let later = preview(LATER, &place);
-        let settings_held = hold_for_reading(&place.config);
-        let watcher = grab.then(|| {
-            let (record, first) = (record.clone(), first.clone());
-            std::thread::spawn(move || {
-                let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
-                loop {
-                    if std::fs::read_to_string(&record).is_ok_and(|now| now != first) {
-                        return hold_for_reading(&record);
-                    }
-                    assert!(Instant::now() < until, "the transfer never kept a way back of its own");
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            })
-        });
-        let result = apply::apply_in(&place.config, &place.data, &later);
-        let record_held = watcher.map(|watcher| watcher.join().expect("the program that holds the new way back saw it"));
-        let kept = std::fs::read_to_string(&record).ok();
-        drop((settings_held, record_held));
-        (result, first, kept, place)
-    }
-
-    #[test]
-    fn a_second_transfer_that_is_refused_late_leaves_the_way_back_of_the_first_unless_a_program_has_the_new_one_open_and_then_it_says_so() {
-        let (result, first, kept, place) = second_transfer_refused(false);
-        let Err(Fault::Words(said)) = result else { panic!("a transfer that was refused is told in words: {result:?}") };
-        assert!(said.contains("nothing was changed") && !said.contains("could not be taken away"), "{said}");
-        assert_eq!(kept.as_deref(), Some(first.as_str()), "the way back of the first transfer is given back");
-        assert_eq!(names_in(&place.data), [WAY_BACK]);
-        let (result, first, kept, place) = second_transfer_refused(true);
-        let Err(Fault::Words(said)) = result else { panic!("a transfer that was refused is told in words: {result:?}") };
-        assert!(said.contains("nothing was changed") && said.contains("could not be taken away"), "the refusal says that what was kept for taking it back stays: {said}");
-        assert_ne!(kept.as_deref(), Some(first.as_str()), "the way back of the first transfer is lost: what stays is the one of the transfer that was refused");
-        assert!(apply::has_undo(&place.data), "and it is still there to be used");
-    }
 }

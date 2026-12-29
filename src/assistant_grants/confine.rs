@@ -23,7 +23,6 @@ pub enum Held {
 
 impl Held {
     /// Whether it can be held.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn is_held(&self) -> bool {
         matches!(self, Held::Yes { .. })
     }
@@ -38,10 +37,8 @@ pub trait Confinement: Sync {
 
 /// The confinement that is in place until a real one is: nothing is held, so nothing is handed over.
 #[derive(Clone, Copy, Debug, Default)]
-#[cfg(any(test, not(feature = "gui")))]
 pub struct Unconfined;
 
-#[cfg(any(test, not(feature = "gui")))]
 impl Confinement for Unconfined {
     fn hold(&self, _agent: &str, _access: Access) -> Held {
         Held::No { why: "nothing has said yet that a task handed to another agent is held to its project and its tools, so none is handed over".to_string() }

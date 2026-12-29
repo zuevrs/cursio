@@ -457,7 +457,7 @@ pub fn prompt_ranges<T: EventListener>(term: &Term<T>) -> Vec<PromptRange> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::osc::{self, Taps};
     use crate::snapshot;
@@ -508,6 +508,13 @@ mod tests {
         shell.prompt("");
     }
 
+    #[cfg(feature = "gui")]
+    pub(crate) fn prompt_session() -> Term<impl EventListener> {
+        let mut shell = Shell::new(40, 20, 100);
+        session(&mut shell);
+        shell.term
+    }
+
     #[test]
     fn a_prompt_is_marked_where_it_ends_and_says_how_far_up_it_began() {
         let mut shell = Shell::new(40, 20, 100);
@@ -520,11 +527,6 @@ mod tests {
             assert!(shell.row(mark.line).starts_with('$'), "{:?}", shell.row(mark.line));
             assert_eq!(shell.row(Line(mark.line.0 - i32::from(mark.up))), "~/proj main");
         }
-        // Not drawn any different: it is a link that nothing opens.
-        #[cfg(feature = "gui")]
-        assert!(
-            crate::links::link_at(&shell.term, alacritty_terminal::index::Point::new(found[0].line, Column(0))).is_none()
-        );
     }
 
     #[test]

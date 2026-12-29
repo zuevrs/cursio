@@ -2431,7 +2431,7 @@ mod palette_index_tests;
 #[cfg(test)]
 mod undo_race_tests;
 #[cfg(test)]
-mod keys_tests;
+pub(crate) mod keys_tests;
 #[cfg(test)]
 mod key_numbers_tests;
 #[cfg(test)]
@@ -2457,3 +2457,6 @@ mod json_shape_tests;
 mod hostile_configs_tests;
 #[cfg(test)]
 mod odd_path_tests;
+
+#[cfg(all(test, feature = "gui"))]
+pub(crate) use windows_terminal::rollback_tests;

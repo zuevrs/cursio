@@ -49,7 +49,6 @@ pub mod pi;
 pub mod pi_rpc;
 pub mod power;
 // Told only where a window or a test reads it (`thread_states`): no headless build has a Thread to name a company in.
-#[cfg(any(feature = "gui", test))]
 pub(crate) mod service;
 pub mod settings_sheet;
 pub mod tested_versions;

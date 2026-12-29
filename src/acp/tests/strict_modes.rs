@@ -178,8 +178,8 @@ const NAMED_IN: [(&str, usize); 2] = [
     ("src/host_gui.rs", 1), // what the scripted app tells at its start
 ];
 
-/// The lines that keep strict mode out of the app that people run: the module is declared under the first, and a place that names it is in an item under one of the three.
-const KEPT_OUT_BY: [&str; 3] = ["#[cfg(any(test, feature = \"offscreen\"))]", "#[cfg(test)]", "#[cfg(feature = \"offscreen\")]"];
+// Tests own their checks. The scripted host includes the same implementation separately.
+const KEPT_OUT_BY: [&str; 2] = ["#[cfg(test)]", "#[cfg(all(feature = \"offscreen\", not(test)))]"];
 
 /// The attribute lines over the function that holds line `n` (every place here is a function at the left edge of its file).
 fn attributes_over<'a>(lines: &[&'a str], n: usize) -> Vec<&'a str> {
@@ -195,6 +195,10 @@ fn the_strict_code_is_named_in_no_build_but_the_tests_and_the_scripted_app() {
     let lines: Vec<&str> = acp.lines().collect();
     let at = lines.iter().position(|line| line.trim() == "pub(crate) mod strict;").expect("src/acp.rs declares the module");
     assert_eq!(lines[at - 1].trim(), KEPT_OUT_BY[0], "the module is declared under the line that keeps it out of the app");
+    let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+    let lines: Vec<_> = main.lines().collect();
+    let at = lines.iter().position(|line| *line == "mod scripted_strict;").unwrap();
+    assert_eq!(lines[at - 2], KEPT_OUT_BY[1]);
     // Each place that names it.
     let mut files = Vec::new();
     rust_files(&root.join("src"), &mut files);
@@ -210,7 +214,7 @@ fn the_strict_code_is_named_in_no_build_but_the_tests_and_the_scripted_app() {
         let mut count = 0;
         for (n, line) in lines.iter().enumerate() {
             let code = line.split("//").next().unwrap_or_default();
-            if code.contains("acp::strict") || code.contains("super::strict") {
+            if code.contains("acp::strict") || code.contains("super::strict") || code.contains("scripted_strict::") {
                 count += 1;
                 let kept = attributes_over(&lines, n);
                 assert!(kept.iter().any(|attribute| KEPT_OUT_BY.contains(attribute)), "{relative}, line {}: strict mode is named in an item with nothing over it to keep it out of the app: {line}", n + 1);

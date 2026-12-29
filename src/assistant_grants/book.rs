@@ -163,7 +163,6 @@ impl Book {
     }
 
     /// The log, oldest first.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn log(&self) -> &[Entry] {
         &self.log
     }
@@ -187,7 +186,6 @@ impl Book {
     }
 
     /// The previews that wait for a yes, oldest first.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn pending(&self) -> impl Iterator<Item = &Grant> {
         self.grants.iter().filter(|one| one.state == State::Offered)
     }

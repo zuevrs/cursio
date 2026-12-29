@@ -25,7 +25,6 @@ use super::record::Grant;
 use super::refusal::Refused;
 use super::rule;
 use crate::assistant_tasks::ports::{Failed, StartRequest, Started, Starter, StopRequest};
-#[cfg(any(test, not(feature = "gui")))]
 use crate::assistant_tasks::ports::{AnswerRequest, FollowUpRequest};
 use crate::assistant_tasks::record::{Access, Operation, Place};
 use crate::assistant_tasks::store::Tasks;
@@ -250,7 +249,6 @@ impl Starter for GuardedStarter<'_> {
         }
     }
 
-    #[cfg(any(test, not(feature = "gui")))]
     fn follow_up(&self, _request: &FollowUpRequest<'_>) -> Result<(), Failed> {
         Err(Failed::Nothing("a message to a Thread that was handed work is new material that nobody was shown, so it is not sent from here".to_string()))
     }
@@ -259,7 +257,6 @@ impl Starter for GuardedStarter<'_> {
         self.inner.stop(request)
     }
 
-    #[cfg(any(test, not(feature = "gui")))]
     fn answer(&self, _request: &AnswerRequest<'_>) -> Result<(), Failed> {
         Err(Failed::Nothing("an answer to what a Thread asked is new material that nobody was shown, so it is not sent from here".to_string()))
     }

@@ -194,9 +194,9 @@ fn a_blocked_update_a_way_back_that_was_made_and_a_retry_are_told_apart_by_what_
     assert_eq!(both(&w), named(NEW, OLD));
     update_tried::mark_at(&tried, NEW);
     for pid in [101, 102] {
-        assert!(matches!(launch_record::begin_at(&launches, NEW, pid, |_| false), Begin::Normal));
+        assert!(matches!(crate::testkit::launch_record::begin_at(&launches, NEW, pid, |_| false), Begin::Normal));
     }
-    assert!(matches!(launch_record::begin_at(&launches, NEW, 103, |_| false), Begin::Offer(Offer { failed: 2 })));
+    assert!(matches!(crate::testkit::launch_record::begin_at(&launches, NEW, 103, |_| false), Begin::Offer(Offer { failed: 2 })));
 
     // The way back is taken: the build before is current and the one that never worked is what going back goes to. The note of the version stays, so that the build before does not begin the same restart again
     // by itself, and a newer version is another version.
@@ -207,7 +207,7 @@ fn a_blocked_update_a_way_back_that_was_made_and_a_retry_are_told_apart_by_what_
     assert_eq!(noted.as_deref(), Some(NEW));
     assert!(update_tried::blocks(noted.as_deref(), NEW) && !update_tried::blocks(noted.as_deref(), "0.1.0-alpha.15"));
     // The build before has a window that works: that is its own record, and the note of the other version is not taken out by it.
-    assert!(matches!(launch_record::begin_at(&launches, OLD, 201, |_| false), Begin::Normal));
+    assert!(matches!(crate::testkit::launch_record::begin_at(&launches, OLD, 201, |_| false), Begin::Normal));
     launch_record::healthy_at(&launches, OLD);
     update_tried::reached_at(&tried, OLD);
     assert_eq!(update_tried::read_at(&tried).as_deref(), Some(NEW));
@@ -217,7 +217,7 @@ fn a_blocked_update_a_way_back_that_was_made_and_a_retry_are_told_apart_by_what_
     begin_restart(&w.install, NEW).unwrap();
     assert_eq!(both(&w), named(NEW, OLD));
     update_tried::mark_at(&tried, NEW);
-    assert!(matches!(launch_record::begin_at(&launches, NEW, 301, |_| false), Begin::Normal));
+    assert!(matches!(crate::testkit::launch_record::begin_at(&launches, NEW, 301, |_| false), Begin::Normal));
     launch_record::healthy_at(&launches, NEW);
     update_tried::reached_at(&tried, NEW);
     assert_eq!(update_tried::read_at(&tried), None, "a window of the new build has worked, and the note is out");

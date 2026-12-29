@@ -35,7 +35,6 @@ pub enum Refused {
     /// The brief of the task is no longer kept.
     NoBrief,
     /// The Thread of the task is not there any more, so there is nothing to send to: a new task is asked for.
-    #[cfg(any(test, not(feature = "gui")))]
     NoThread,
     /// The Computer could not be asked whether the Thread of the task is there.
     Unasked,
@@ -50,10 +49,8 @@ pub enum Refused {
     /// The Thread that asked is no task's Thread.
     NotATasksThread,
     /// An answer was refused at the door, for certain: the question is open as it was.
-    #[cfg(any(test, not(feature = "gui")))]
     NotAnswered(String),
     /// An answer may have reached the Thread, and it cannot be told.
-    #[cfg(any(test, not(feature = "gui")))]
     AnswerUnproven(String),
 }
 
@@ -94,7 +91,6 @@ impl fmt::Display for Refused {
             Refused::NotStarted(why) => write!(out, "nothing was started: {why}"),
             Refused::Unproven(why) => write!(out, "it cannot be told whether the task was started, so nothing is sent again until you say what became of it: {why}"),
             Refused::NoBrief => out.write_str("the brief of the task is no longer kept: take the task back and ask for it again"),
-            #[cfg(any(test, not(feature = "gui")))]
             Refused::NoThread => out.write_str("the Thread of the task is not there any more: ask for a new task"),
             Refused::Unasked => out.write_str("the Computer could not be asked whether the Thread of the task is there"),
             Refused::NotSent(why) => write!(out, "nothing was sent: {why}"),
@@ -102,9 +98,7 @@ impl fmt::Display for Refused {
             Refused::NotStopped(why) => write!(out, "the Thread was not stopped: {why}"),
             Refused::StopUnproven(why) => write!(out, "it cannot be told whether the Thread was stopped: {why}"),
             Refused::NotATasksThread => out.write_str("that Thread is not the Thread of any task"),
-            #[cfg(any(test, not(feature = "gui")))]
             Refused::NotAnswered(why) => write!(out, "the answer was not given: {why}"),
-            #[cfg(any(test, not(feature = "gui")))]
             Refused::AnswerUnproven(why) => write!(out, "it cannot be told whether the answer arrived, so it is not sent again until you say what became of it: {why}"),
         }
     }

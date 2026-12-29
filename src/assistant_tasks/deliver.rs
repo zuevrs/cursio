@@ -203,7 +203,6 @@ impl Book {
     }
 
     /// A person says whether a result whose delivery could not be proven arrived: it is then delivered as said, or owed again. The same word again changes nothing.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn settle_delivery(&mut self, id: &OperationId, run: &str, arrived: bool, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let state = self.operations[at].delivery.clone();
@@ -230,7 +229,6 @@ impl Book {
     }
 
     /// A person says that nobody needs the result: nothing is owed for it any more. The same word again changes nothing.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn drop_delivery(&mut self, id: &OperationId, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];
@@ -251,7 +249,6 @@ impl Book {
     }
 
     /// A person lets go of a task whose Thread was stopped or is gone and that will not be gone on with: it ends, with what it did left where it is, and nothing is owed for it.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn give_up(&mut self, id: &OperationId, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];

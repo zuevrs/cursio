@@ -1,6 +1,6 @@
 use crate::assistant_space::messages::saved::{Scope, Thread};
 use crate::assistants::{agent::Part, binding::Identity};
-use super::fixtures::World;
+use crate::testkit::assistant_find::fixtures::World;
 
 #[test]
 fn closing_preserves_history_but_scope_changes_and_another_owner_do_not() {
@@ -33,7 +33,7 @@ fn closing_preserves_history_but_scope_changes_and_another_owner_do_not() {
     let note = "Cursio, the app this Thread runs in, tells you the following before the user's first message. It is not a message from the user:\nneedle\nEnd of Cursio's note. The user's own first message follows.\n\n";
     let spoken = format!("{note}needle");
     let hidden = format!("{note}unrelated");
-    let record = super::fixtures::thread(crate::sessions::Product::Codex, "saved-1", &[
+    let record = crate::testkit::assistant_find::fixtures::thread(crate::sessions::Product::Codex, "saved-1", &[
         (Who::You, &spoken), (Who::You, &hidden), (Who::Agent, "unrelated"), (Who::Agent, "needle"), (Who::Agent, "needle"),
     ]);
     let key = Key { scope: scope.clone(), threads: vec![thread.clone()], words: vec!["needle".into()] };

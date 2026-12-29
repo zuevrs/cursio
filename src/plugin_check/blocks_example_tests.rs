@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 
-use super::{Ask, Report, check_folder};
+use crate::plugin_check::{Ask, Report, check_folder};
 use crate::luau_window::{Answer, of_call};
 use crate::testkit::plugin_folders::{manifest_of, shipped};
 use crate::tsp::Native;

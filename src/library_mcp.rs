@@ -1100,7 +1100,7 @@ pub fn would_forget(library: &Library, folders: &Folders, name: &str) -> (Vec<Li
 mod switch;
 pub use switch::{NoSwitch, ServerSwitch};
 // The press of a switch is the window's; the server that a window on another computer talks to has no use for it.
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+#[allow(unused_imports)]
 pub use switch::switch_server;
 // A switch for each server of an agent's own list: the flag of its file, written in place.
 #[cfg(test)]

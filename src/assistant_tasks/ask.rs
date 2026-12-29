@@ -19,7 +19,6 @@ pub const MOST_ASKS: usize = 8;
 /// The most bytes of a question that are kept: the rest is cut. An agent's words are never refused for being long.
 pub const MOST_QUESTION: usize = 1_200;
 /// The most bytes of an answer.
-#[cfg(any(test, not(feature = "gui")))]
 pub const MOST_ANSWER: usize = 4_000;
 
 /// A question as the Thread of a task asked it.
@@ -53,7 +52,6 @@ pub enum Raise {
 
 /// What a claim for an answer came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg(any(test, not(feature = "gui")))]
 pub enum AnswerClaim {
     /// Give it, with this key.
     Send { key: String },
@@ -87,7 +85,6 @@ pub(super) fn clean(text: &str) -> String {
 }
 
 /// The words of an answer as they may be given: something to say, no longer than `MOST_ANSWER`, and no control characters but line breaks and tabs.
-#[cfg(any(test, not(feature = "gui")))]
 pub(super) fn answer_ok(text: &str) -> Result<(), Fault> {
     if text.trim().is_empty() {
         return Err(Fault::Text("the answer is empty".to_string()));
@@ -101,7 +98,6 @@ pub(super) fn answer_ok(text: &str) -> Result<(), Fault> {
     Ok(())
 }
 
-#[cfg(any(test, not(feature = "gui")))]
 impl Book {
     /// After recovery a retry shares the request and sequence. A delayed
     /// callback from the old process must not complete or reopen the retry.
@@ -165,18 +161,15 @@ impl Book {
     }
 
     /// The questions that wait for an answer in the conversation `who`: those of the tasks that this very Thread handed out, and of no other Thread's.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn questions_for(&self, who: &Caller) -> Vec<Route> {
         self.waiting_for(who, AskKind::Question)
     }
 
     /// The requests for access that wait for a person in the Threads of the tasks that `who` handed out: where to send the person, never something to answer through the tasks.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn approvals_for(&self, who: &Caller) -> Vec<Route> {
         self.waiting_for(who, AskKind::Access)
     }
 
-    #[cfg(any(test, not(feature = "gui")))]
     fn waiting_for(&self, who: &Caller, kind: AskKind) -> Vec<Route> {
         let mine = |caller: &Caller| caller == who;
         self.operations
@@ -251,7 +244,6 @@ impl Book {
     /// for access, still open and in time, of a task that waits for it. The same answer again is answered, one that is being sent or whose fate cannot be told is refused, and another
     /// answer to a question that has one is refused.
     #[allow(clippy::too_many_arguments)]
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn claim_answer(&mut self, id: &OperationId, run: &str, by: &str, request: &str, seq: u32, digest: &str, now: u64) -> Result<AnswerClaim, Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];
@@ -288,7 +280,6 @@ impl Book {
     }
 
     /// The door refused the answer, for certain: the question is open as it was, with a note of why.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn answer_refused(&mut self, id: &OperationId, request: &str, seq: u32, why: &str, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let slot = self.ask_slot(at, request, seq)?;
@@ -305,7 +296,6 @@ impl Book {
     }
 
     /// The answer may have reached the Thread and it cannot be told: it is not sent again until a person says what became of it. The task still waits.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn answer_unproven(&mut self, id: &OperationId, request: &str, seq: u32, why: &str, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let slot = self.ask_slot(at, request, seq)?;
@@ -322,7 +312,6 @@ impl Book {
     }
 
     /// A person says whether an answer whose fate could not be proven arrived. The same word again changes nothing; one that cannot be what became of it is refused.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn settle_answer(&mut self, id: &OperationId, run: &str, request: &str, seq: u32, arrived: bool, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let slot = self.ask_slot(at, request, seq)?;

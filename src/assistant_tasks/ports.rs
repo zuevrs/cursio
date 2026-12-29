@@ -62,10 +62,8 @@ pub struct Notice<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shown {
     /// It has the notice under this key: this is what it acknowledged it with.
-    #[cfg(any(test, not(feature = "gui")))]
     Has { receipt: String },
     /// It was asked and has nothing under the key.
-    #[cfg(any(test, not(feature = "gui")))]
     Hasnt,
     /// It could not be asked.
     Unknown,
@@ -130,7 +128,6 @@ pub struct FollowUpRequest<'a> {
 
 /// An answer for a question that a Thread asked, and that is still waiting in it.
 #[derive(Clone, Copy, Debug)]
-#[cfg(any(test, not(feature = "gui")))]
 pub struct AnswerRequest<'a> {
     pub id: &'a OperationId,
     /// What this answer is known by (`OperationId::answer_key`): the door treats a second request with the same key as the first.
@@ -194,7 +191,6 @@ pub trait Starter: Sync {
 
     /// Gives the answer to the request of the Thread that is waiting for it, as that request's answer and not as a message. A request that the Thread does not wait for any more is refused for
     /// certain. A door that cannot do it refuses for certain, which is what it does until someone makes it.
-    #[cfg(any(test, not(feature = "gui")))]
     fn answer(&self, _request: &AnswerRequest<'_>) -> Result<(), Failed> {
         Err(Failed::Nothing("this door does not answer a Thread's question".to_string()))
     }
@@ -219,7 +215,6 @@ pub enum Found {
     /// The Thread is there and is at rest; `last` is its last words, when they are in hand.
     Resting { native: String, last: Option<String> },
     /// The Computer was asked and there is no such Thread. This is NOT proof that a start did not happen (a record can be late), and nothing treats it as such.
-    #[cfg(any(test, not(feature = "gui")))]
     Gone,
     /// The Computer could not be asked.
     Unknown,

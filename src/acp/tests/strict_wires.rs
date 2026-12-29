@@ -1,6 +1,6 @@
 //! What the recorded agents said, held against the schema (`fix135_strict_stand_ins`, s6).
 //!
-//! Strict mode (`src/acp/strict.rs`) judges what Cursio SENDS. This file turns the same checker on what an agent SAYS: the wires that
+//! Strict mode (`src/acp/strict/mod.rs`) judges what Cursio SENDS. This file turns the same checker on what an agent SAYS: the wires that
 //! `fix128_recorded_wires` recorded from real agents (`src/acp/tests/wires/`) and the traces of the vendors' golden corpus
 //! (`src/vendors/traces/`, replayed in `trace_tests.rs`). Every line that an agent sent is judged against the STABLE copy of the schema
 //! (SDK 2.12.0): an answer against the answer of the method that Cursio had asked, a notice against its notice, an error against `Error`.

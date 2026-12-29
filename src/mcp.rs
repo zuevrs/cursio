@@ -4812,7 +4812,7 @@ pub(crate) mod spec_table;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::browser::{self, Cmd, Job};
+    use crate::browser_protocol::{self as browser, Cmd, Job};
     use std::io::Cursor;
 
     mod more;

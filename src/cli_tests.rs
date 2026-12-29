@@ -19,3 +19,7 @@ fn voice_health_accepts_only_the_optional_json_flag() {
     }
     assert!(crate::verb_help("voice").is_some());
 }
+
+fn register_verbs() {
+    crate::cli_hooks::register(crate::usage_of, |verb| crate::far_verb(verb).is_some());
+}

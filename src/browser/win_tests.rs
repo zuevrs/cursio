@@ -179,7 +179,7 @@ mod on_windows {
     const ROLE: &str = "CURSIO_TEST_STAND_IN";
     /// The folder in which the `host` writes the numbers of the programs that it started.
     const HOME: &str = "CURSIO_TEST_STAND_IN_HOME";
-    const STAND_IN: &str = "browser::win_tests::on_windows::a_child_is_the_stand_in_for_a_browser_or_its_host_when_the_test_that_started_it_asks";
+    const STAND_IN: &str = "browser_protocol::win_tests::on_windows::a_child_is_the_stand_in_for_a_browser_or_its_host_when_the_test_that_started_it_asks";
 
     /// The tests of this module one at a time. A program that is started while the ends of a pipe are inheritable has them too, and a test that started one in the
     /// moments of another's would find the end of that pipe later than it should.

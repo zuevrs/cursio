@@ -218,7 +218,6 @@ impl Book {
     }
 
     /// A person says whether a message whose fate could not be proven arrived. The same word again changes nothing; one that is not a thing that can have become of the message is refused.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn settle_follow(&mut self, id: &OperationId, run: &str, press: &str, sent: bool, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let slot = self.follow_slot(at, press)?;

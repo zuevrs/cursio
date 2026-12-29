@@ -190,3 +190,11 @@ mod tests {
 pub(crate) mod release_zip {
     pub(crate) use crate::win_install::zip_tests::{release, write_zip};
 }
+
+/// Match the services of the enclosing test binary. Standalone engine tests need only default hooks.
+pub(crate) fn host_hooks() -> crate::host::Hooks {
+    #[cfg(feature = "gui")]
+    { crate::host_gui::hooks() }
+    #[cfg(not(feature = "gui"))]
+    { crate::host::Hooks::default() }
+}

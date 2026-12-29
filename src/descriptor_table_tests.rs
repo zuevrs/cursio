@@ -14,8 +14,8 @@ const CALLS: &[&str] = &[
 /// Every place that makes one: the file, the call, how many there are, and how the descriptor is kept from a program that is started.
 const BY_LIBC: &[(&str, &str, usize, &str)] = &[
     ("src/acp/cli.rs", "libc::pipe(", 1, "marked close-on-exec on the next lines, before any program is started: the pipe that the handler of a signal knocks on"),
-    ("src/browser.rs", "libc::dup2(", 2, "the two ends that the browser host is given as its descriptors 3 and 4, between fork and exec: on purpose, and the only ones"),
-    ("src/browser.rs", "libc::pipe(", 1, "moved above the numbers that the host is given with `F_DUPFD_CLOEXEC` and closed: only the copies stay, and they are close-on-exec"),
+    ("src/browser/mod.rs", "libc::dup2(", 2, "the two ends that the browser host is given as its descriptors 3 and 4, between fork and exec: on purpose, and the only ones"),
+    ("src/browser/mod.rs", "libc::pipe(", 1, "moved above the numbers that the host is given with `F_DUPFD_CLOEXEC` and closed: only the copies stay, and they are close-on-exec"),
     ("src/pty.rs", "libc::open(", 1, "the end that the shell is given as its standard streams: close-on-exec from the call itself (`O_CLOEXEC`), under the lock that the start of every pane takes (`SPAWN`)"),
     ("src/pty.rs", "libc::posix_openpt(", 1, "the end that the window holds: close-on-exec from the call itself (`O_CLOEXEC`), so that a program that another thread starts never holds it (`open_pair`)"),
     ("src/term_images/files.rs", "libc::shm_open(", 1, "owned by a `File` at once and closed at the end of the same call, with no program started in between: the object is only read"),

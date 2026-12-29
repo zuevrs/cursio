@@ -31,6 +31,7 @@ fn names(list: &Value, key: &str) -> Vec<String> {
 
 #[test]
 fn the_verbs_of_windows_are_the_ones_its_help_names_and_the_refused_ones_are_in_neither() {
+    super::register_verbs();
     let refused = refused();
     for verb in ["screen", "rail", "--voice"] {
         assert!(refused.contains(&verb), "`cursio {verb}` is not refused on Windows any more: {refused:?}");
@@ -50,6 +51,7 @@ fn the_verbs_of_windows_are_the_ones_its_help_names_and_the_refused_ones_are_in_
 
 #[test]
 fn what_is_offered_on_windows_is_what_its_dispatcher_does_not_refuse() {
+    super::register_verbs();
     for verb in crate::completions::VERBS {
         assert_eq!(crate::win_help::runs(verb.name, true), !crate::windows_not_yet(verb.name), "`{}`: what is offered and what is refused are not one list", verb.name);
         assert!(crate::win_help::runs(verb.name, false), "`{}` is offered where nothing is refused", verb.name);
@@ -61,6 +63,7 @@ fn what_is_offered_on_windows_is_what_its_dispatcher_does_not_refuse() {
 
 #[test]
 fn a_verb_that_windows_keeps_is_listed_as_it_was_with_the_computers_it_takes() {
+    super::register_verbs();
     let elsewhere = verbs_on(false);
     let on_windows = verbs_on(true);
     assert_eq!(on_windows.len() + refused().len(), elsewhere.len());
@@ -75,6 +78,7 @@ fn a_verb_that_windows_keeps_is_listed_as_it_was_with_the_computers_it_takes() {
 
 #[test]
 fn the_json_and_the_text_of_windows_have_no_screen_verb_and_no_screen_tool_and_the_rest() {
+    super::register_verbs();
     let (on_windows, elsewhere) = (list_json_on(true), list_json_on(false));
     assert_eq!(elsewhere, list_json(), "a test is run as a Mac is");
     let (verbs, tools) = (names(&on_windows, "verbs"), names(&on_windows, "tools"));

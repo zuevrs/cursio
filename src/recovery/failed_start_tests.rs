@@ -147,7 +147,7 @@ impl Computer {
 
     /// The start of `version` by the process `pid`, as a window begins one before it loads anything: the record is asked, and written where the start is counted.
     fn begin(&self, version: &str, pid: Pid, runs: impl Fn(Pid) -> bool) -> Begin {
-        launch_record::begin_at(&self.record_file(), &build_of(version), pid, runs)
+        crate::testkit::launch_record::begin_at(&self.record_file(), &build_of(version), pid, runs)
     }
 
     /// The window of `pid` has stood for the time and its program still turns: the build is written down as working, if this very process wrote its start (a start that was not counted is not told).

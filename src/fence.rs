@@ -77,7 +77,7 @@ fn ground() -> Option<Ground> {
         let mac = cfg!(target_os = "macos");
         let tool = mac && Path::new(SANDBOX_EXEC).is_file();
         #[cfg(unix)]
-        let inside = mac && crate::browser::already_sandboxed();
+        let inside = mac && crate::browser_protocol::already_sandboxed();
         #[cfg(not(unix))]
         let inside = false;
         if !fenced_when(crate::config::Config::load().0.fence_agents, mac, tool, inside) {

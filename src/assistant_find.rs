@@ -35,8 +35,6 @@ mod dedupe_tests;
 mod engine_tests;
 #[cfg(test)]
 pub mod fixtures;
-#[cfg(all(test, feature = "gui"))]
-mod history_tests;
 #[cfg(test)]
 mod here_tests;
 #[cfg(test)]

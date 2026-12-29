@@ -516,15 +516,10 @@ fn every_reader_keeps_its_plans_well_formed_on_junk() {
     }
 }
 
-// ---- what the readers write is what the keymap reads ------------------------------------------------------------------------
-
 #[cfg(feature = "gui")]
-mod with_the_keymap {
+mod keymap_cases {
     use super::*;
-    use crate::keymap::edit::Token;
-    use crate::keymap::table::ROWS;
-
-    fn everything() -> Vec<(&'static str, KeyRead)> {
+    pub(crate) fn everything() -> Vec<(&'static str, KeyRead)> {
         vec![
             ("tmux", tmux(TMUX)),
             ("zellij", zellij(ZELLIJ)),
@@ -538,29 +533,7 @@ mod with_the_keymap {
         ]
     }
 
-    fn rebindable(id: &str) -> bool {
-        ROWS.iter().any(|row| row.id == id && row.rebindable)
-    }
-
-    #[test]
-    fn every_word_a_reader_gives_is_a_key_that_the_keymap_reads_back_as_it_is() {
-        for (name, read) in everything() {
-            assert!(read.mapped() > 0, "{name}");
-            for one in read.plans.iter().filter(|one| one.is_mapped()) {
-                let word = one.line.as_deref().unwrap_or_default();
-                let token = Token::parse(word).unwrap_or_else(|| panic!("{name}: {word:?} is no key of the keymap ({one:?})"));
-                assert_eq!(token.unparse(), word, "{name}: the keymap writes {word:?} another way");
-                let id = one.ours.unwrap_or_default();
-                assert!(rebindable(id), "{name}: {id} is not a command that can be rebound ({one:?})");
-            }
-            for prefix in read.prefix.iter().filter_map(|prefix| prefix.word.as_deref()) {
-                assert_eq!(Token::parse(prefix).map(|token| token.unparse()).as_deref(), Some(prefix), "{name}: the prefix {prefix:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn every_command_in_a_table_of_words_is_one_that_can_be_rebound() {
+    pub(crate) fn check_commands(rebindable: fn(&str) -> bool) {
         let tables: [(&str, &[super::super::keys::Rule]); 7] = [
             ("tmux", tmux::RULES),
             ("zellij", zellij::RULES),
@@ -585,3 +558,6 @@ mod with_the_keymap {
         }
     }
 }
+
+#[cfg(feature = "gui")]
+pub(crate) use keymap_cases::{check_commands, everything};

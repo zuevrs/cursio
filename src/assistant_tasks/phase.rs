@@ -27,7 +27,6 @@ pub enum Phase {
 
 impl Phase {
     /// Every place, in the order that a task passes through them.
-    #[cfg(any(test, not(feature = "gui")))]
     pub const ALL: [Phase; 7] = [Phase::Proposed, Phase::Waiting, Phase::Running, Phase::NeedsAnswer, Phase::Interrupted, Phase::Ended, Phase::Uncertain];
 
     /// Whether a task may move from this place to `to`. Staying where it is is no move.

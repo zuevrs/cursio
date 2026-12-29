@@ -560,7 +560,7 @@ mod loopback_tests;
 #[cfg(test)]
 pub(crate) mod real_feeds_tests;
 #[cfg(test)]
-mod download_signed_tests;
+pub(crate) mod download_signed_tests;
 // Whether the build that runs is the one that was published (`official.rs`); it uses the stand-in for GitHub of the tests above.
 // That stand-in exists on Unix only, so a Windows test build leaves these tests out.
 #[cfg(all(test, unix))]

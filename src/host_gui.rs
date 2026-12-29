@@ -46,12 +46,12 @@ fn say(level: Level, target: &str, words: Arguments<'_>) {
 }
 
 /// The scripted app holds every line that it builds for an agent against the protocol's schema (`acp::strict`); the app that people run carries none of it.
-#[cfg(feature = "offscreen")]
+#[cfg(all(feature = "offscreen", not(test)))]
 fn strict() -> Option<&'static dyn crate::host::Strict> {
-    Some(&crate::acp::strict::CHECKS)
+    Some(&crate::scripted_strict::CHECKS)
 }
 
-#[cfg(not(feature = "offscreen"))]
+#[cfg(any(not(feature = "offscreen"), test))]
 fn strict() -> Option<&'static dyn crate::host::Strict> {
     None
 }

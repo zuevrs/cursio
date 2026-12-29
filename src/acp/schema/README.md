@@ -19,7 +19,7 @@ one that `claude-agent-acp` 0.99.0 validates with, stay beside them and are not 
 
 The SDK 2.12.0 also ships a second protocol version (`schema/v2`). Cursio speaks version 1 and holds no copy of the second.
 
-Who reads them: `src/acp/strict.rs` (`include_str!` in `src/acp/strict/table.rs`), in test builds and in the offscreen app only. The app that is
+Who reads them: `src/acp/strict/mod.rs` (`include_str!` in `src/acp/strict/table.rs`), in test builds and in the offscreen app only. The app that is
 shipped and the headless server do not hold them: nothing here is compiled in without `cfg(any(test, feature = "offscreen"))`.
 
 Why: the real adapters check every request against the schema of their SDK and answer `-32602 Invalid params` to one that does not fit, and

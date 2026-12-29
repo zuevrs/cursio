@@ -6,7 +6,7 @@
 #[cfg(unix)]
 use super::*;
 #[cfg(unix)]
-use crate::browser::annotate::{self, Annotation, Rect};
+use crate::browser_protocol::annotate::{self, Annotation, Rect};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 #[cfg(unix)]

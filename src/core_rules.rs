@@ -15,9 +15,8 @@
 //! - `env!("CURSIO_BUILD")` or `env!("CARGO_MANIFEST_DIR")` outside tests (`Kind::Env`): a number that only the build script knows, and a place
 //!   that only this package has.
 //!
-//! What the engine still says about the window is in `ALLOWED`: a file, what kind, how many, and what takes it out. The table only gets
-//! shorter: a file that says MORE than its row fails, and so does a row that says more than its file (lower it, or take it out). The exported
-//! macros stay; they are paths into the engine's own root.
+//! Both dependency tables are empty. The browser command and protocol live in `browser_protocol`.
+//! The application combines those exports with the native WebView in `browser`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -45,8 +44,8 @@ mod unwrapped_locks_tests;
 /// is made of (`disk_seen`: a lock and a map; its file stands in the folder of `recent_paths`) and the folders that a person moved their agents' files to with a variable of their shell (`moved_homes`: asked of the login shell once). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
 const CORE: &[&str] = &[
     "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agent_sheet", "agents", "agents_health",
-    "answer_files", "appearance", "ask", "asked", "assistant_availability", "assistant_cmd", "assistant_find", "assistant_grants", "assistant_hand", "assistant_memory", "assistant_rooms", "assistant_skills", "assistant_tasks", "assistant_triggers", "assistants", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
-    "chat", "chat_kept", "chat_offer", "chat_options", "chat_restart", "chat_tools", "checkpoint", "chrome_buttons",
+    "answer_files", "appearance", "ask", "asked", "assistant_availability", "assistant_cmd", "assistant_find", "assistant_grants", "assistant_hand", "assistant_memory", "assistant_rooms", "assistant_skills", "assistant_tasks", "assistant_triggers", "assistants", "atomic_file", "briefing", "browser_protocol", "build_stamp", "catalogue",
+    "chat", "chat_branch", "chat_kept", "chat_offer", "chat_options", "chat_restart", "chat_tools", "checkpoint", "chrome_buttons",
     "cited", "cli_hooks", "closed_pipe", "cmdblocks", "code_fence", "codex_bridge", "codex_hooks", "command_link", "complete", "completions",
     "config", "config_edit", "control", "crash_file", "cursor_store", "customize", "deed_voice", "deeplink", "diff", "disk", "disk_seen", "dispatch", "doctor",
     "dotenv", "elapsed", "elicit", "error_line", "escapes", "excerpt", "facts", "far", "far_path", "fence", "figures", "file_find",
@@ -55,12 +54,12 @@ const CORE: &[&str] = &[
     "issue_ref", "json_fold", "kept_pictures", "known_bad_file", "layout", "library", "library_cmd", "library_import",
     // The pure parts of the layouts of a project and of two panes shown side by side, which work on `layout`: they run with no window.
     "compare", "named_layouts",
-    "later_kept", "library_mcp", "library_skills", "limits", "lineage", "loadmeter", "log_tidy", "lone_halves", "luau_host", "machine_order",
+    "later_kept", "launch_record", "library_mcp", "library_skills", "limits", "lineage", "loadmeter", "log_tidy", "lone_halves", "luau_host", "machine_order",
     "manager", "manager_notes", "marks", "mcp", "mcp_http", "mcp_setup", "memory", "menu", "models_probe", "models_said",
     "motion_flags", "moved_homes", "notify_verb", "omp_config", "open_door", "os_conpty", "os_console", "os_exec", "os_fonts", "os_fs",
     "os_paths", "os_process", "os_pty", "os_query", "os_shell", "os_socket", "os_time", "os_token", "os_words", "osc", "outside",
     "pane_arrange", "pane_tail", "pane_tape", "paste_safe", "peer", "pipe_drain", "plugin_action", "plugin_build", "plugin_check", "plugin_cmd", "plugin_customize", "plugin_host", "plugin_included",
-    "plugin_install", "plugin_message", "plugin_proto", "plugin_scaffold", "plugin_scaffold_visual", "plugin_scenes", "plugin_toast", "plugins", "pricing",
+    "plugin_install", "plugin_message", "plugin_proto", "plugin_scaffold", "plugin_scaffold_visual", "plugin_scenes", "plugin_toast", "plugins", "press_order", "pricing",
     "procinfo", "profiles", "program_status", "progress", "project", "project_folders", "projects", "pty", "reasons", "refusal_words", "remarks",
     "remote", "remote_update", "remote_windows", "report", "resize_look", "running", "runs", "schedule",
     // `schedule_check` runs the free check of an Automation (a program, read by what it printed) and `schedule_make` reads `cursio automation add|edit|remove` and writes the config: the scheduler, the session
@@ -71,7 +70,7 @@ const CORE: &[&str] = &[
     "ssh_agent", "ssh_ask", "start_folder", "start_log", "start_prompt", "stdio", "stop_watch", "stuck_disk", "suggest",
     "switch_timeline", "tab_names", "task_find", "term_images", "text_find", "thread_scratch", "thread_states", "thread_theme", "thread_titles",
     "thread_usage", "transfer", "tsp",
-    "tsp_cards", "ttyio", "turn_check", "typeahead", "unpoisoned", "update_check", "update_version", "vendors", "wait_ladder", "waiting", "wake",
+    "tsp_cards", "ttyio", "turn_check", "typeahead", "unpoisoned", "update_check", "update_tried", "update_version", "vendors", "wait_ladder", "waiting", "wake",
     "watch", "welcome", "win_exit_words", "win_git", "win_help", "win_install", "window_log", "wire", "worker_word",
     "workflow_run", "worktree", "zone",
 ];
@@ -82,7 +81,7 @@ const CORE: &[&str] = &[
 /// side, and the disk-image installer that `install_from_image` was is gone.
 const WINDOW: &[&str] = &[
     "access", "acp_registry", "actions", "agent_page", "agent_row", "agent_update_run", "alt_click", "app", "assets", "assistant_notifications", "assistant_space",
-    "backdrop", "blocks", "call_panel", "caption", "cede", "chat_branch", "chat_checkpoint", "chat_checkpoint", "chat_msgs", "chat_states", "chat_ui", "code_look",
+    "backdrop", "blocks", "browser", "call_panel", "caption", "cede", "chat_checkpoint", "chat_msgs", "chat_states", "chat_ui", "code_look",
     "compose", "computer_looks", "connection_help", "controls", "copy_flash", "copy_mode", "cursor_kit", "design", "diag_live", "diary",
     "dictation", "dock_icon", "dock_menu", "draft_editor", "echo_ahead", "editor", "element", "empty_steps", "family", "farwatch", "field",
     "file_icon_colour", "files", "files_list", "find_kit", "findbar", "font_smoothing", "forced_palette", "forward",
@@ -96,7 +95,7 @@ const WINDOW: &[&str] = &[
     "returns",
     // The repaint of the window when an answer that it keeps came in on a thread of its own.
     "kept_wake",
-    "keymap", "keys", "launch_record", "launch_reveal", "layers", "lines", "links",
+    "keymap", "keys", "launch_reveal", "layers", "lines", "links",
     "list_memory", "logging", "luau_window", "mac_install", "machines", "macos", "mark", "model_line", "mouse",
     "notices", "notify", "open_paths", "os_identity", "os_recycle", "os_sound", "os_taskbar", "palette", "panel",
     "pc_setup", "pdf_pages", "pebble", "picture_cache", "plugin_list", "privacy", "probe", "proc_list", "progress_bar",
@@ -105,7 +104,7 @@ const WINDOW: &[&str] = &[
     // The reads of a folder that may stand still, made on another thread so that the window keeps drawing: it takes the window's background executor (`gpui_kit`), and is built only with a window.
     "read_later",
     "reason", "recent_paths", "recovery", "region", "region_ui", "remark_picture", "remark_ui", "replay",
-    "replay_ui", "reply_far", "reply_group", "resize_settle", "restart_drafts", "restart_impact", "row_verbs", "runs_inbox", "scale", "scroll_direction", "search", "secure_input", "selection_look",
+    "replay_ui", "reply_far", "reply_group", "resize_settle", "restart_drafts", "restart_impact", "row_verbs", "runs_inbox", "scale", "scroll_direction", "scripted_strict", "search", "secure_input", "selection_look",
     "services", "session", "session_notes", "session_snooze", "settings_search", "settings_ui", "shell", "sidebar", "sidebar_nest",
     // The sheet that moves some of the settings to another computer or from one: Settings opens it and nothing outside the window asks for it, so it stands beside `settings_ui`.
     "settings_transfer",
@@ -115,15 +114,9 @@ const WINDOW: &[&str] = &[
     // What the window's text system remembers of what the text engine said about lines: it stands in front of the engine that the window's platform gives (`gpui_kit`), and is built only with a window.
     "text_memo",
     "theme", "theme_editor_ui", "this_computer", "thread_title", "thumb", "tray",
-    "tsp_cards_view", "tsp_view", "uninstall", "update_tried", "version_info", "view", "voice", "welcome_ui", "wheel", "while_away", "whole_letters", "widgets",
+    "tsp_cards_view", "tsp_view", "uninstall", "version_info", "view", "voice", "welcome_ui", "wheel", "while_away", "whole_letters", "widgets",
     "window_capture", "window_spots", "windows", "words_running", "work_motion", "workspace",
 ];
-
-/// The browser protocol belongs to the engine. Its nested desktop WebView and
-/// all its children belong to WINDOW, including their tests.
-fn window_submodule(path: &[String]) -> bool {
-    matches!(path, [parent, child, ..] if parent == "browser" && child == "native")
-}
 
 /// What a finding is about; each kind has its own rows in `ALLOWED`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -146,58 +139,8 @@ pub(crate) enum Kind {
     RootTest,
 }
 
-// What takes a row out, each as the sentence of the cut, so that a row whose cut is done is known by it.
-const MACROS: &str = "a macro that is exported is a path into the engine's own root, and stays";
-const NATIVE: &str = "the native web view is a module of the window";
-const ACP_FOR_THE_WINDOW: &str = "strict mode is built into the test builds and the scripted app only, so that the app that is shipped holds none of it (the strict mode of the ACP client); `keeping` (the Delete and the rename of a Sessions row) and the words of the sign-in question are asked for by the window only, so a build with no window leaves them out";
-const WINDOW_ASKS: &str = "only the window asks for it, so a build with no window leaves it out and holds no function that nothing calls: it moves to the window's side when the engine is cut out";
-const SCRIPTED_HOME: &str = "the layout of the folders of the agents in a home of its own (`Folders::under`) is asked for by the tests and by the scripted app (built with `offscreen`), which gives Settings, Agents such a home, and never by the app that is shipped";
-const TASK_DOORS: &str = "what an assistant may do with work that it handed out, beyond the start and the look at it (more words to a Thread that exists, an answer to its question, the reading back of the book), is asked for by the tests and the session server's commands only, until the window offers it";
-const PALETTE_ONLY: &str = "the messages that stand next to a hit in the palette and the ring of periods that narrows the words of the Threads are asked for by the palette alone, so a build with no window leaves them out";
-
-/// What the engine still says about the window: the file, the kind, how many times, and what takes it out. The table only gets shorter.
-const ALLOWED: &[(&str, Kind, usize, &str)] = &[
-    ("src/acp.rs",                     Kind::Gate,       4, ACP_FOR_THE_WINDOW),
-    ("src/acp/auth.rs",                Kind::Gate,       1, WINDOW_ASKS),
-    ("src/acp/engine.rs",              Kind::Macro,      1, MACROS),
-    // NEW rows, the fact of a deliberate change: the tasks and grants of assistants are built into the app (the window starts handed-over work and shows it), and the parts that the window does not ask for yet stay behind the gate that the build with no window has.
-    ("src/assistant_grants/book.rs",   Kind::Gate,       2, TASK_DOORS),
-    ("src/assistant_grants/confine.rs", Kind::Gate,       3, TASK_DOORS),
-    ("src/assistant_grants/guard.rs",  Kind::Gate,       3, TASK_DOORS),
-    ("src/assistant_grants/handoffs.rs", Kind::Gate,      14, TASK_DOORS),
-    ("src/assistant_grants/packet.rs", Kind::Gate,       1, TASK_DOORS),
-    ("src/assistant_grants/record.rs", Kind::Gate,       2, TASK_DOORS),
-    ("src/assistant_grants/scope.rs",  Kind::Gate,       1, TASK_DOORS),
-    // One gate less here and no row for `src/assistants/store.rs`, the fact of a deliberate change: the look at what a helper changed and ran (`evidence`) is built into the app, so its module and the question of whether an assistant may still be used in a folder stand in every build.
-    // The window now shares the durable follow-up claims with the session server.
-    ("src/assistant_tasks.rs",         Kind::Gate,      12, TASK_DOORS),
-    ("src/assistant_tasks/answer.rs",  Kind::Gate,       9, TASK_DOORS),
-    ("src/assistant_tasks/ask.rs",     Kind::Gate,      11, TASK_DOORS),
-    ("src/assistant_tasks/book.rs",    Kind::Gate,       1, TASK_DOORS),
-    ("src/assistant_tasks/deliver.rs", Kind::Gate,       3, TASK_DOORS),
-    ("src/assistant_tasks/follow.rs",  Kind::Gate,       1, TASK_DOORS),
-    ("src/assistant_tasks/phase.rs",   Kind::Gate,       1, TASK_DOORS), // lowered to the new fact: Outcome::words is built into the app for sibling context too
-    ("src/assistant_tasks/ports.rs",   Kind::Gate,       5, TASK_DOORS),
-    ("src/assistant_tasks/recover.rs", Kind::Gate,       4, TASK_DOORS),
-    ("src/assistant_tasks/refusal.rs", Kind::Gate,       6, TASK_DOORS),
-    ("src/assistant_tasks/report.rs",  Kind::Gate,       4, TASK_DOORS),
-    ("src/assistant_tasks/restore.rs", Kind::Gate,       5, TASK_DOORS),
-    ("src/assistant_tasks/steer.rs",   Kind::Gate,       3, TASK_DOORS),
-    // A NEW row, the fact of a deliberate change: the trigger checks are built into the app, and the refusals of a message, an answer and a missing Thread stay behind the gate. The row of `src/assistants/boundary.rs` is out: that file holds none now.
-    ("src/assistant_triggers/door.rs", Kind::Gate,       2, TASK_DOORS),
-    ("src/browser.rs",                 Kind::Gate,       1, NATIVE),
-    ("src/chat.rs",                    Kind::Gate,       1, WINDOW_ASKS), // lowered to the new fact: the second gate left with the window's read of the tree of the calls, which moved out of this file
-    ("src/chat/filed_rows.rs",         Kind::Gate,       3, WINDOW_ASKS),
-    ("src/gitops.rs",                  Kind::Gate,       1, WINDOW_ASKS),
-    // A NEW row, the fact of a deliberate change: the scripted app points Settings, Agents at the home of its run, so `Folders::under` is built for it as well as for the tests.
-    ("src/library.rs",                 Kind::Gate,       1, SCRIPTED_HOME),
-    // A NEW row, the fact of a deliberate change: the press of a switch for a server in an agent's own list is Settings', so the re-export of `switch_server` carries one `allow` that only the build with no window needs.
-    ("src/library_mcp.rs",             Kind::Gate,       1, WINDOW_ASKS),
-    // A NEW row, the fact of a deliberate change: the module that finds the messages next to a hit, its two names and the ring of periods are the palette's alone, so three gates, which go when that module moves to the window's side.
-    ("src/session_index.rs",          Kind::Gate,       3, PALETTE_ONLY),
-    ("src/small_jobs.rs",             Kind::Gate,       2, WINDOW_ASKS), // MENDED to the new fact (a new Thread starts at the level a person picked last): `picked` and the two names it gives are asked for by the window only, and the row goes when that module moves to the window's side
-    ("src/vendors/mod.rs",            Kind::Gate,       1, WINDOW_ASKS), // the table of what each vendor calls its servers (`vendors::service`), read by the words of a failed connection (`thread_states::reach`), which a build with a window and the tests hold
-];
+/// Production code has no exceptions to the boundary.
+const ALLOWED: &[(&str, Kind, usize, &str)] = &[];
 
 /// One place that says something the engine may not: the file (as `src/...`), the line, the kind and the words of the line.
 #[derive(Clone, Debug)]
@@ -625,14 +568,6 @@ pub(crate) fn findings_of(file: &str, text: &str, core: &[&str], window: &[&str]
             paths.push((index, kind));
         }
     }
-    // A reference to the WebView crosses the boundary even though its parent is CORE.
-    if plain.contains("native") && plain.contains("browser") {
-        for (index, path, _) in test_edges::root_paths(&plain) {
-            if window_submodule(&path) {
-                paths.push((index, Kind::Window));
-            }
-        }
-    }
     paths.sort_by_key(|&(index, _)| index);
     let lines = line_numbers(&plain, &paths.iter().map(|&(index, _)| index).collect::<Vec<_>>());
     for (&(index, kind), line) in paths.iter().zip(lines) {
@@ -690,8 +625,7 @@ pub(crate) fn findings_of(file: &str, text: &str, core: &[&str], window: &[&str]
 /// Every file of a module that is built outside the tests: the file of the module and the files its `mod NAME;` lines name, except the
 /// ones that only a test builds and the ones that are tests by their names.
 fn module_files(root: &Path, module: &str) -> Vec<String> {
-    let first = format!("src/{module}.rs");
-    let first = if root.join(&first).exists() { first } else { format!("src/{module}/mod.rs") };
+    let first = test_edges::source_file(root, module);
     let mut found = Vec::new();
     let mut open = vec![first];
     while let Some(file) = open.pop() {
@@ -729,7 +663,7 @@ pub(crate) fn findings() -> Vec<Finding> {
     let mut found = Vec::new();
     for module in CORE {
         for placed in test_edges::placed_files(root, module, None, false) {
-            if placed.whole_test || window_submodule(&placed.module) {
+            if placed.whole_test {
                 continue;
             }
             let file = placed.path;
@@ -814,11 +748,14 @@ fn the_table_names_only_files_of_the_engine_and_has_no_row_twice() {
 }
 
 #[test]
-fn the_native_browser_is_a_window_module_inside_the_browser_protocol() {
+fn the_native_browser_is_separate_from_the_browser_protocol() {
     let root = crate::testkit::tree::root();
+    let protocol = test_edges::placed_files(root, "browser_protocol", None, false);
+    assert!(protocol.iter().any(|file| file.path == "src/browser/viewer.rs"));
+    assert!(!protocol.iter().any(|file| file.path.starts_with("src/browser/native/")));
     let files = test_edges::placed_files(root, "browser", None, false);
-    assert!(files.iter().any(|file| file.path == "src/browser/native/windows/chords.rs" && window_submodule(&file.module)));
-    let text = "use crate::browser::Protocol;\nuse crate::browser::{native::Surface, Protocol};";
+    assert!(files.iter().any(|file| file.path == "src/browser/native/windows/chords.rs"));
+    let text = "use crate::browser_protocol::Protocol;\nuse crate::browser::{native::Surface, Protocol};";
     let program = findings_of("src/example.rs", text, CORE, WINDOW);
     let tests = test_edges::test_findings_of("src/example.rs", text, true, 1, CORE, WINDOW, &[]);
     for found in [program, tests] {

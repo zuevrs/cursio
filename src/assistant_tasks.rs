@@ -53,7 +53,6 @@ pub mod dispatch;
 pub mod evidence;
 pub mod file;
 pub mod follow;
-#[cfg(any(test, not(feature = "gui")))]
 pub mod hand;
 pub mod id;
 pub mod life;
@@ -190,19 +189,14 @@ pub enum Fault {
     /// The task has no question with that request id.
     NoQuestion,
     /// The answer is for an older question that had the same request id: the agent used the id again.
-    #[cfg(any(test, not(feature = "gui")))]
     StaleQuestion,
     /// The question is not open any more (the words say why).
-    #[cfg(any(test, not(feature = "gui")))]
     QuestionClosed(&'static str),
     /// A request for access is approved by a person in the Thread that asked, and is never answered through the tasks.
-    #[cfg(any(test, not(feature = "gui")))]
     AccessAsk,
     /// An answer is being sent right now by this run (`here`), or was when Cursio last stopped.
-    #[cfg(any(test, not(feature = "gui")))]
     Answering { here: bool },
     /// It cannot be told whether an answer to this question arrived.
-    #[cfg(any(test, not(feature = "gui")))]
     AnswerUnproven,
     /// The result is being told to the parent right now by this run (`here`), or was when Cursio last stopped.
     Delivering { here: bool },
@@ -237,17 +231,11 @@ impl std::fmt::Display for Fault {
             Fault::StopBusy => out.write_str("the task is being stopped right now"),
             Fault::PlaceTaken => out.write_str("that Worktree is the Worktree of another task"),
             Fault::NoQuestion => out.write_str("the task asked no such question"),
-            #[cfg(any(test, not(feature = "gui")))]
             Fault::StaleQuestion => out.write_str("that question was asked again since: answer the newer one"),
-            #[cfg(any(test, not(feature = "gui")))]
             Fault::QuestionClosed(why) => write!(out, "that question is not open any more: {why}"),
-            #[cfg(any(test, not(feature = "gui")))]
             Fault::AccessAsk => out.write_str("this asks for access: a person approves it in the Thread that asked, and it is not answered here"),
-            #[cfg(any(test, not(feature = "gui")))]
             Fault::Answering { here: true } => out.write_str("an answer is being sent right now"),
-            #[cfg(any(test, not(feature = "gui")))]
             Fault::Answering { here: false } => out.write_str("an answer was being sent when Cursio last stopped: say what became of it before another is sent"),
-            #[cfg(any(test, not(feature = "gui")))]
             Fault::AnswerUnproven => out.write_str("it cannot be told whether the answer to this question arrived: say what became of it before it is sent again"),
             Fault::Delivering { here: true } => out.write_str("the result is being told to the conversation right now"),
             Fault::Delivering { here: false } => out.write_str("the result was being told when Cursio last stopped: say what became of it before it is told again"),
