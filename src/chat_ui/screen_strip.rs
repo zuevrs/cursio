@@ -326,18 +326,11 @@ impl Render for Strip {
         }
         let session = share::with(|ui| ui.owner().map(str::to_owned)).and_then(|owner| {
             let (lease, marks, trace) = station::the_app()?.session_options(&owner)?;
-            #[cfg(windows)]
-            if host::options(&lease).is_none()
-                && let Some(facts) = crate::screen::attended::live()?.controller().lease_facts(&owner)
-                && facts.id == lease
-            {
-                host::bind_windows(&facts.window, &lease);
-            }
             Some((owner, lease, marks, trace))
         });
         let settings = session.as_ref().and_then(|(_, lease, _marks, _trace)| host::options(lease));
         let preview = settings.is_some_and(|(o, _)| o.preview());
-        let mark = session.as_ref().and_then(|(_, lease, ..)| host::mark(lease));
+        let mark = share::with(|ui| host_mark(ui));
         if self.marked != mark {
             self.marked = mark;
             if mark.is_some() {
@@ -352,34 +345,40 @@ impl Render for Strip {
                 .filter(|ask| !matches!(ask.kind, share::AskKind::Manual(_)))
                 .map(|ask| Card::Ask(stamp.0, ask.id)))
         };
-        let shortcut = host::display(card);
-        if shortcut && let Some(token) = token {
+        let shortcut = match (station::the_app(), session.as_ref()) {
+            (Some(app), Some((owner, lease, ..))) => app.shortcut(owner, lease, card),
+            _ => { host::display(None); None }
+        };
+        if let Some(Card::Visual(token)) = shortcut {
             decide(self, token, true, true, cx);
         } else if let Some(ask) = live.asking.as_ref() {
-            let safe = match ask.kind {
-                share::AskKind::Work => access.is_some(),
-                share::AskKind::Target => can_review(&live) && share::with(|ui| ui.pending_review().is_some_and(host::routine)),
-                _ => false,
-            };
-            let auto = !paused && session.as_ref().is_some_and(|(_, lease, ..)| host::automatic(lease, !safe));
-            if shortcut || auto {
+            // The controller answers routine targets. A request to change
+            // access also needs the selecting conversation's current offer.
+            let safe = ask.kind == share::AskKind::Work && access.is_some();
+            let pressed = shortcut == Some(Card::Ask(stamp.0, ask.id));
+            if !paused && !preview && let Some((owner, lease, ..)) = session.as_ref()
+                && let Some(app) = station::the_app()
+                && (pressed || app.automatic(owner, lease, !safe))
+            {
                 let shown = ask.clone();
-                let approved_lease = session.as_ref().map(|(_, lease, ..)| lease.clone());
+                let (owner, lease) = (owner.clone(), lease.clone());
                 cx.defer(move |cx| {
-                    if !shortcut && !approved_lease.as_deref().is_some_and(|id| host::automatic(id, !safe)) { return }
+                    if app.session_options(&owner).is_none_or(|v| v.0 != lease)
+                        || host::options(&lease).is_some_and(|(o, _)| o.preview())
+                        || !pressed && !app.automatic(&owner, &lease, !safe) { return }
                     answer_ask(&shown, stamp.0, true, true, cx);
                 });
             }
         }
-        let options = session.filter(|_| !paused && live.asking.is_none());
+        let options = session.filter(|_| !paused && live.asking.is_none() && token.is_none());
         let can_work = live.reach == share::Reach::Work;
         let bar = div()
             .h(px(36.0))
             .w_full()
-            .px(px(10.0))
+            .px(px(6.0))
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(3.0))
             .shaped(Form::Control)
             .bg(theme.card)
             .edged(crate::design::edge_on(&theme, theme.card))
@@ -404,7 +403,7 @@ impl Render for Strip {
                 if let Some((current, bound)) = settings {
                     let more = self.more;
                     let toggle = crate::controls::chip("screen-strip-options", if more { tr!("Back") } else { tr!("More") }, theme)
-                        .on(crate::design::Tone::Floating).selected(more)
+                        .on(crate::design::Tone::Floating).px(px(5.0)).selected(more)
                         .on_click(cx.listener(move |strip, _: &ClickEvent, _, cx| {
                             strip.more = !more;
                             strip.granting = None;
@@ -444,8 +443,10 @@ impl Render for Strip {
                             if policy && !bound { continue }
                             let lease = lease.clone();
                             let owner = owner.clone();
-                            let button = crate::controls::chip(id, label, theme).on(crate::design::Tone::Floating)
-                                .selected(policy && pending)
+                            let button = crate::controls::chip(id, label, theme).on(crate::design::Tone::Floating).px(px(5.0))
+                                .selected(if policy { pending || current.policy != AppControlPolicy::Ask }
+                                    else if id == "screen-strip-mode" { current.mode != Standard }
+                                    else { current.pace != ActionPacing::Standard })
                                 .tooltip(widgets::tip_of(tip.to_string(), None, theme))
                                 .on_click(cx.listener(move |strip, _: &ClickEvent, _, cx| {
                                     if !share::with(|ui| ui.control_stamp() == stamp && ui.is_of(&owner))
@@ -479,7 +480,7 @@ impl Render for Strip {
                     if id == "screen-strip-visual" && (!can_work || preview) { continue; }
                     let owner = owner.clone();
                     let lease = lease.clone();
-                    let button = crate::controls::chip(id, label, theme).on(crate::design::Tone::Floating).selected(active)
+                    let button = crate::controls::chip(id, label, theme).on(crate::design::Tone::Floating).px(px(5.0)).selected(active)
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                             if !share::with(|ui| ui.control_stamp() == stamp && ui.is_of(&owner)) { return; }
                             if let Some(app) = station::the_app()
@@ -578,10 +579,6 @@ fn visual_ask_card(review: ReviewSnapshot, theme: Theme, cx: &mut Context<Strip>
 }
 
 /// The question under the strip, with its answers: the Thread names the same step. During a guarded review only this panel can answer it.
-fn can_review(live: &share::Live) -> bool {
-    live.reach == share::Reach::Work && live.paused.is_none() && !live.scope.is_display()
-}
-
 fn answer_ask(shown: &share::Ask, generation: u64, allow: bool, hands_free: bool, cx: &mut App) {
     let request = share::with(|ui| {
         if allow && shown.kind == share::AskKind::Work && control_offer(ui, cx).is_none() {
@@ -661,16 +658,25 @@ fn overlay<R>(ui: &share::Ui, read: impl FnOnce(Option<share::Rect>, Option<&sha
     station::the_app()?.overlay(ui.owner()?, |place, session| {
         let now = now_ms();
         use crate::screen::attended_visual::plan::VisualAction;
-        let badge = session.review(now).and_then(|review| share::visual::badge(review, now))
-            .filter(|badge| !matches!(badge.action, VisualAction::TypeText { .. } | VisualAction::Key { .. }));
+        let badge = session.review(now).and_then(|review| share::visual::badge(review, now)).and_then(|mut badge| {
+            let pointer = |step: &VisualAction| matches!(step, VisualAction::Click { .. } | VisualAction::DoubleClick { .. }
+                | VisualAction::Drag { .. } | VisualAction::Scroll { .. });
+            if let VisualAction::Batch(batch) = &badge.action {
+                // A batch spans the whole window. Only draw a real step's pointer.
+                let step = batch.actions.iter().find(|step| pointer(step))?;
+                let anchor = session.anchor()?;
+                (badge.crosshair, badge.end) = step.points(anchor).ok()?;
+                badge.crop = anchor.bounds;
+            } else if !pointer(&badge.action) { return None }
+            Some(badge)
+        });
         read(place, badge.as_ref(), session.annotations())
     })
 }
 
 fn host_mark(ui: &share::Ui) -> Option<share::Rect> {
     if ui.live()?.paused.is_some() { return None }
-    let (lease, ..) = station::the_app()?.session_options(ui.owner()?)?;
-    host::mark(&lease)
+    station::the_app()?.pointer_mark(ui.owner()?)
 }
 
 fn overlay_target(ui: &share::Ui) -> Option<share::Rect> {

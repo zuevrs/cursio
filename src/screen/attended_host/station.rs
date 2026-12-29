@@ -23,7 +23,9 @@ mod visual_live;
 use super::bridge::{Bridge, Face, Runner, Talks};
 use super::policy::{GuardPolicy, Sight};
 use crate::screen::{Program, attended, attended_agent::mcp, attended_trace::{TraceEventKind, TraceRecorder, TraceState}};
-use crate::screen::attended_visual::{plan::SurfaceAnchor, session::VisualSession};
+use crate::screen::attended_visual::{plan::{SurfaceAnchor, VisualAction}, session::VisualSession, review::{Token, now_ms}};
+use crate::screen::attended_guard::controls as host;
+use std::sync::mpsc;
 use crate::screen::attended::{AgentPort, Code, Consent, Live, Platform, Standing};
 use crate::screen::attended_ui as ui;
 use crate::screen::attended_ui::Controller as _;
@@ -59,7 +61,9 @@ struct Session {
     place: Option<ui::Rect>,
     trace: TraceRecorder,
     window: u32,
-    dispatching: Option<crate::screen::attended_visual::review::Token>,
+    dispatching: Option<Token>,
+    // The relay owns capture and its picture receipt. The strip only sends a decision.
+    waiting: Option<(Token, mpsc::Sender<()>)>,
     frame: Option<String>,
     can_act: bool,
 }
@@ -70,6 +74,7 @@ impl Session {
     }
 
     fn invalidate(&mut self) {
+        self.waiting = None;
         self.visual.invalidate_frame();
         self.frame = None;
     }
@@ -91,6 +96,7 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
     let sessions: Sessions = Arc::default();
     let held = sessions.clone();
     let controller = Arc::downgrade(live.controller());
+    let reviewer = station.clone();
     live.controller().subscribe(move |event: &attended::Event| {
         use attended::Event;
         let tracing = held.locked().as_ref().is_some_and(|s| s.trace.state() != TraceState::Off);
@@ -98,13 +104,37 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
         let old = match event {
             Event::Lent { thread, .. } => {
                 let Some(facts) = controller.upgrade().and_then(|c| c.lease_facts(thread)) else { return };
+                #[cfg(windows)]
+                if facts.scope == attended::Scope::Window && host::options(&facts.id).is_none() {
+                    host::bind_windows(&facts.window, &facts.id);
+                }
                 held.locked().replace(Session {
-                    window, dispatching: None, frame: None, can_act: facts.authority == attended::Authority::Do,
+                    window, waiting: None, dispatching: None, frame: None, can_act: facts.authority == attended::Authority::Do,
                     lease: facts.id,
                     place: None,
                     visual: VisualSession::new(facts.scope, window, facts.generation),
                     trace: TraceRecorder::default(),
                 })
+            }
+            Event::Approval { thread, id, target, .. } => {
+                // A spoken proposal waits inside the controller. Answer it on the
+                // same turn, even when the floating window has not drawn a frame.
+                let Some(controller) = controller.upgrade() else { return };
+                let Some(station) = reviewer.upgrade() else { return };
+                let Some(lease) = held.locked().as_ref().filter(|s| s.can_act).map(|s| s.lease.clone()) else { return };
+                let state = controller.state(thread);
+                if state.asking.as_ref().is_none_or(|a| a.id != *id || a.target != *target) { return }
+                if host::options(&lease).is_some_and(|(o, _)| o.preview()) {
+                    let _ = controller.decline(thread, id);
+                    return;
+                }
+                let risky = target.secure || super::risk::risk_of(&target.role, &target.name).is_some()
+                    || state.review.as_ref().is_none_or(|r| r.target != target.name || !host::routine(r));
+                if station.automatic(thread, &lease, risky) && controller.approve(thread, id).is_ok() {
+                    #[cfg(target_os = "macos")]
+                    crate::screen::attended_mac::review::accept_current();
+                }
+                return;
             }
             Event::Held { why, .. } => {
                 if let Some(session) = held.locked().as_mut() {
@@ -115,6 +145,7 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
                         session.visual.on_pause_or_stop();
                         TraceEventKind::Pause
                     };
+                    session.waiting = None;
                     session.dispatching = None;
                     session.frame = None;
                     session.record(kind, "succeeded", flags);
@@ -128,6 +159,7 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
                 {
                     s.visual = VisualSession::new(facts.scope, window, facts.generation);
                     s.frame = None;
+                    s.waiting = None;
                     s.dispatching = None;
                 }
                 return;
@@ -328,6 +360,7 @@ impl Station {
             let Some(task) = task.as_ref().filter(|task| except != Some(task.thread.as_str())) else { return };
             task.blocks.fetch_add(1, Ordering::SeqCst);
             if let Some(session) = task.sessions.locked().as_mut() {
+                session.waiting = None;
                 if switched { session.visual.on_thread_switch(); } else { session.visual.on_pause_or_stop(); }
             }
             let blocks = task.blocks.clone();
@@ -451,24 +484,76 @@ impl Station {
         self.with_session(sender, lease, |session| mcp::visual_tool(&session.visual)).flatten()
     }
 
+    /// F8 and preview marks share the hook's lease. The native preview consumes
+    /// the point once and converts it to coordinates within this same window.
+    pub(crate) fn pointer_mark(&self, owner: &str) -> Option<ui::Rect> {
+        let (lease, ..) = self.session_options(owner)?;
+        let mark = host::mark(&lease)?;
+        self.overlay(owner, |place, _| mark.within(&place?)).flatten()
+    }
+
+    /// Only the card currently visible for this lease can consume a physical shortcut.
+    pub(crate) fn shortcut(&self, owner: &str, lease: &str, card: Option<host::Card>) -> Option<host::Card> {
+        if card.is_none() {
+            host::display(None);
+            return None;
+        }
+        let card = self.with_session(owner, lease, |s| {
+            if host::options(lease).is_some_and(|(o, _)| o.preview()) { return None }
+            match card {
+                Some(host::Card::Visual(token)) if !s.visual.review(now_ms()).is_some_and(|r| r.token() == token) => None,
+                _ => card,
+            }
+        }).flatten();
+        if host::display(card) && self.platform.lent_app_in_front() == Some(true) { card } else { None }
+    }
+
+    pub(crate) fn automatic(&self, owner: &str, lease: &str, risky: bool) -> bool {
+        self.with_session(owner, lease, |_| host::automatic(lease, risky)) == Some(true)
+    }
+
     pub(crate) fn visual_call(&self, sender: &str, lease: &str, arguments: &Value) -> Value {
         let flags = self.trace_flags(sender, lease);
+        let mut decision = None;
         let answer = self.with_session(sender, lease, |session| {
             let proposing = arguments["op"] == "propose";
-            let reply = if proposing && (!session.can_act || session.dispatching.is_some()) {
-                closed()
-            } else {
-                mcp::visual_call(&mut session.visual, arguments)
-            };
+            let options = host::options(lease).map(|v| v.0).unwrap_or_default();
+            if proposing && (!session.can_act || session.dispatching.is_some() || options.preview()) { return closed() }
+            if proposing && options.mode == host::ExecutionMode::StepConfirm
+                && arguments["actions"].as_array().is_some_and(|steps| steps.len() > 1)
+            {
+                return visual_live::stopped(0, "submit_one_step_for_confirmation");
+            }
+            let reply = mcp::visual_call(&mut session.visual, arguments);
             if reply["isError"] == true {
                 session.record(TraceEventKind::Refusal, "denied", flags);
             } else if proposing {
                 session.record(TraceEventKind::VisualProposal, "requested", flags);
+                if let Some(review) = session.visual.review(now_ms()) {
+                    let action = review.action();
+                    let token = review.token();
+                    let auto = host::automatic(lease, !routine_visual(&action));
+                    if auto {
+                        decision = Some((token, None));
+                    } else if matches!(action, VisualAction::Batch(_)) {
+                        let (send, receive) = mpsc::channel();
+                        decision = Some((token, Some((receive, review.deadline_ms()))));
+                        session.waiting = Some((token, send));
+                    }
+                }
             }
             reply
         });
         if answer.is_some() && arguments["op"] != "status" { self.refresh_overlay(); }
-        answer.unwrap_or_else(closed)
+        let Some((token, wait)) = decision else { return answer.unwrap_or_else(closed) };
+        let automatic = wait.is_none();
+        if let Some((receive, until)) = wait
+            && receive.recv_timeout(std::time::Duration::from_millis(until.saturating_sub(now_ms()))).is_err()
+        {
+            self.reject_visual_token(token);
+            return visual_live::stopped(0, "visual_review_closed");
+        }
+        self.execute_visual(token, automatic)
     }
 
     /// One call of the tool, as the window's side of the relay hands it over from the process of an agent. `sender` is the Thread that the window verified of the line the call came
@@ -798,7 +883,7 @@ impl ui::Controller for Station {
         let bridge = self.task.locked().as_ref().map(|task| {
             if matches!(request, ui::Request::Stop(_)) {
                 task.blocks.fetch_add(1, Ordering::SeqCst);
-                if let Some(session) = task.sessions.locked().as_mut() { session.visual.on_pause_or_stop(); }
+                if let Some(session) = task.sessions.locked().as_mut() { session.waiting = None; session.visual.on_pause_or_stop(); }
             }
             task.bridge.clone()
         });
@@ -821,6 +906,16 @@ impl ui::Controller for Station {
         if let ui::Scope::Window { id, .. } = scope {
             self.platform.window_chosen(*id, listed);
         }
+    }
+}
+
+// A coordinate or agent-written summary cannot prove that a button is harmless.
+// Named controls use the native AX guard. Unidentified input stays on the review card.
+fn routine_visual(action: &VisualAction) -> bool {
+    match action {
+        VisualAction::Wait { .. } | VisualAction::Scroll { .. } => true,
+        VisualAction::Batch(batch) => batch.actions.iter().all(routine_visual),
+        _ => false,
     }
 }
 
@@ -987,6 +1082,49 @@ pub(crate) fn window_handoff(thread: &str, mark: &str, words: &str, cancelled: A
     reply
 }
 
+
+#[cfg(test)]
+#[test]
+fn global_control_enter_is_consumed_only_by_the_displayed_card() {
+    let app = isolated::Isolated::new(39);
+    let owner = "shortcut-owner";
+    app.up(owner);
+    app.go(owner);
+    let station = station_for_the_wait().unwrap();
+    let lease = app.lease_of(owner).unwrap();
+    let show = |id| station.shortcut(owner, &lease, Some(host::Card::Ask(1, id)));
+    assert_eq!(show(1), None);
+    assert!(host::approve());
+    assert_eq!(show(2), None);
+    assert!(host::approve());
+    assert_eq!(show(2), Some(host::Card::Ask(1, 2)));
+    assert_eq!(show(2), None);
+    assert!(host::approve());
+    assert_eq!(station.shortcut(owner, "old", Some(host::Card::Ask(1, 2))), None);
+    assert!(!host::approve());
+    app.stop();
+}
+
+#[cfg(test)]
+#[test]
+fn always_allows_routine_batches_but_never_an_unverified_target() {
+    use crate::screen::attended_visual::plan::{ActionBatch, NormPoint};
+    let options = host::Options { policy: host::AppControlPolicy::Always, ..host::Options::default() };
+    let at = NormPoint { u: 0.5, v: 0.5 };
+    let automatic = |step| {
+        let batch = VisualAction::Batch(ActionBatch {
+            actions: vec![VisualAction::Wait { ms: 100 }, step], deadline_ms: 5000,
+        });
+        options.automatic(!routine_visual(&batch))
+    };
+    assert!(automatic(VisualAction::Scroll { at, delta_y: 1 }));
+    assert!(!automatic(VisualAction::Click { at }));
+    assert!(!automatic(VisualAction::Key { key: "delete".into(), modifiers: Vec::new() }));
+    for (name, allowed) in [("Green", true), ("Delete", false), ("Password", false)] {
+        let review = attended::Review { target: name.into(), kind: "click", preview: None };
+        assert_eq!(options.automatic(!host::routine(&review)), allowed);
+    }
+}
 
 #[cfg(test)]
 #[test]

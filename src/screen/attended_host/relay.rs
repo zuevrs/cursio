@@ -19,6 +19,10 @@ mod missed;
 mod offered;
 mod seen;
 
+pub(super) fn successor_frame(reply: &Value) -> Option<crate::screen::attended_ui::Frame> {
+    seen::frame_of(reply)
+}
+
 pub(crate) use offered::Noting;
 
 pub use identity::{Facts, Kin, Kind, Seat, Seats, seat_among, sender_of};
@@ -124,9 +128,16 @@ impl Relay {
             if let Some(id) = grant && matches!(request["op"].as_str(), Some("status" | "annotate" | "zoom" | "propose"))
                 && arguments.as_object().is_some_and(|o| o.len() == 1)
             {
-                let result = self.station.visual_call(&thread, &id, request);
-                if grant_of(&thread).as_deref() == Some(id.as_str()) {
-                    return Answered::refusal(result.to_string());
+                let (result, mut pictures) = offered::watching(|| self.station.visual_call(&thread, &id, request));
+                let current = grant_of(&thread).as_deref() == Some(id.as_str());
+                // Only a delivered successor may become the next visual anchor.
+                if !pictures.is_empty() && (!current || result["isError"] != false) {
+                    if let Some(open) = attended::live() { offered::refuse(open.controller(), &thread, &pictures); }
+                    pictures.clear();
+                }
+                if current {
+                    return Answered { text: result.to_string(), call: Some((thread, arguments)), envelope: result,
+                        carried: Vec::new(), grant: Some(id), pictures };
                 }
             }
             return Answered::refusal(refused(Code::BadRequest, "visual control unavailable"));

@@ -134,7 +134,7 @@ impl OverlayPlan {
     pub(super) fn render(self, theme: Theme) -> Div {
         let mut root = div().relative().size_full().overflow_hidden();
         if let Some(WindowBorder(area)) = self.border {
-            let frame = placed(area).border_2().border_color(theme.accent.opacity(0.78)).shaped(Form::Chip);
+            let frame = placed(area).border_1().border_color(theme.accent.opacity(0.78)).shaped(Form::Chip);
             root = root.child(widgets::eased(widgets::moves(), frame, "screen-window-frame", widgets::FADE,
                 |frame, progress| frame.opacity(0.65 + 0.35 * progress)));
         }
@@ -144,8 +144,9 @@ impl OverlayPlan {
                 AnnotationDraw::Box(area) => root.child(placed(area).border_2().border_color(theme.waiting)),
                 AnnotationDraw::Arrow(arrow) => root.child(arrow.draw(theme.waiting)),
                 AnnotationDraw::Label((x, y), text) => {
-                    let card = div().absolute().left(px(x as f32)).top(px(y as f32)).shaped(Form::Control)
-                        .bg(theme.card).text_color(theme.text).text_size(px(13.0)).px(px(6.0)).py(px(3.0))
+                    let card = div().absolute().left(px(x as f32)).top(px(y as f32)).shaped(Form::Chip)
+                        .bg(theme.card).edged(crate::design::edge_on(&theme, theme.card))
+                        .text_color(theme.text).text_size(px(12.0)).px(px(6.0)).py(px(3.0))
                         .child(SharedString::from(text));
                     root.child(named(card, || "screen-mark-card".to_owned()))
                 }
@@ -154,16 +155,19 @@ impl OverlayPlan {
         if let Some(review) = self.review {
             let ink = theme.danger;
             if let Some(crop) = review.crop {
-                root = root.child(placed(crop).border_1().border_color(ink.opacity(0.7)).bg(ink.opacity(0.06)));
+                root = root.child(placed(crop).shaped(Form::Chip).border_1().border_color(ink.opacity(0.6)));
             }
             if let Some(arrow) = review.drag {
                 root = root.child(arrow.draw(ink));
             }
             let (x, y) = review.target;
             let ring = placed(Rect::new(x - 10.0, y - 10.0, 20.0, 20.0)).rounded_full().border_2().border_color(ink);
-            root = root.child(named(ring, || "screen-mark-ring".to_owned()))
-                .child(placed(Rect::new(x - 14.0, y - 1.0, 28.0, 2.0)).bg(ink))
-                .child(placed(Rect::new(x - 1.0, y - 14.0, 2.0, 28.0)).bg(ink));
+            root = root.child(named(ring, || "screen-mark-ring".to_owned()));
+            // Leave the actual control visible through the centre of the sight.
+            for offset in [-14.0, 6.0] {
+                root = root.child(placed(Rect::new(x + offset, y - 1.0, 8.0, 2.0)).bg(ink))
+                    .child(placed(Rect::new(x - 1.0, y + offset, 2.0, 8.0)).bg(ink));
+            }
         }
         named(root, || "screen-marks".to_owned())
     }
