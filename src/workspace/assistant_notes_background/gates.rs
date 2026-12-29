@@ -9,7 +9,7 @@ use crate::field::{Field, FieldEvent};
 pub(super) enum Kind { Pr, Branch, File, Url, Patrol }
 
 impl Kind {
-    fn spec(self) -> (&'static str, &'static str, &'static str, &'static str) {
+    pub(super) fn spec(self) -> (&'static str, &'static str, &'static str, &'static str) {
         match self {
             Self::Pr => ("pr", "pr-checks", tr!("PR"), tr!("PR number")),
             Self::Branch => ("branch", "branch-head", tr!("Branch"), tr!("Branch name")),
@@ -24,7 +24,7 @@ impl Kind {
     }
 }
 
-const KINDS: [Kind; 5] = [Kind::Pr, Kind::Branch, Kind::File, Kind::Url, Kind::Patrol];
+pub(super) const KINDS: [Kind; 5] = [Kind::Pr, Kind::Branch, Kind::File, Kind::Url, Kind::Patrol];
 
 pub(super) fn split(brief: &str) -> Result<(Option<(Kind, &str)>, &str), ()> {
     let (watch, task) = Watch::split(brief)?;
@@ -128,6 +128,10 @@ pub(super) struct Draft {
 }
 
 impl Draft {
+    pub(super) fn standard(&self, cx: &gpui_kit::App) -> bool {
+        self.kind == Kind::Patrol && self.target.read(cx).text() == "git status"
+    }
+
     pub(super) fn belongs(&self, id: &AssistantId) -> bool { self.owner.assistant == *id }
 
     fn watch(&self, cx: &gpui_kit::App) -> Option<Watch> {
@@ -235,25 +239,8 @@ impl Workspace {
     pub(super) fn gate_editor(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let draft = self.gate(card);
         let theme = self.theme;
-        let mut row = crate::controls::segmented(theme);
-        for kind in [None].into_iter().chain(KINDS.into_iter().map(Some)) {
-            let (key, _, label, _) = kind.map(Kind::spec).unwrap_or(("off", "", tr!("Off"), ""));
-            let selected = draft.map(|d| d.kind) == kind;
-            let name = format!("assistant-watch-{key}");
-            let segment = crate::controls::segment(SharedString::from(name.clone()), label, selected, theme)
-                .tab_index(0).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    if !selected { this.choose_gate(kind.map(|k| (k, if k == Kind::Patrol { "git status" } else { "" })), window, cx); }
-                }));
-            row = row.child(crate::probe::named(segment, move || name));
-        }
-        let heading = div().flex().items_center().gap(px(design::SM))
-            .child(Self::notes_line(tr!("Watch Gate").into(), theme.text))
-            .child(div().id("assistant-watch-cost").text_size(px(12.0)).text_color(theme.text_dim)
-                .child(tr!("No model")).tooltip(widgets::tip(tr!("Checked without a model. Wakes on change."), None, None, theme)));
         let group = "assistant-watch-editor";
-        let mut block = div().group(group).flex().flex_col().gap(px(design::XS)).child(heading)
-            .child(div().id("assistant-watch-kinds").w_full().min_w_0().overflow_x_scroll().child(row));
+        let mut block = div().group(group).flex().flex_col().gap(px(design::XS));
         if let Some(g) = draft {
             block = block.child(self.notes_well(&g.target, "assistant-watch-target", window, cx));
             let mut status = div().flex().min_w_0().items_center().gap(px(design::XS));

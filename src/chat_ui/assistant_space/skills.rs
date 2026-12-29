@@ -8,7 +8,6 @@ use crate::assistants::id::AssistantId;
 use std::collections::BTreeSet;
 use std::io;
 use super::*;
-use gpui_kit::component::{Disableable as _, switch::Switch};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Selection {
@@ -92,48 +91,14 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn skill_section(&self, space: &Space, cx: &Context<Self>) -> Option<AnyElement> {
-        let skills = self.assistant_page.skills.as_ref().filter(|s| s.assistant.as_str() == space.assistant)?;
-        if skills.rows.is_empty() && skills.status.is_empty() && !self.assistant_page.settings && !self.assistant_page.showing_skills { return None; }
-        let theme = self.theme;
-        let id = space.assistant.clone();
-        let busy = skills.pending.is_some();
-        let mut rows = Vec::new();
-        for (skill, enabled) in &skills.rows {
-            let slug = skill.clone();
-            let owner = id.clone();
-            let key = format!("assistant-own-skill-{slug}");
-            let label = crate::assistant_grants::scrub::text(skill);
-            let toggle = Switch::new(SharedString::from(key.clone())).small().checked(*enabled).disabled(busy)
-                .accessibility_label(SharedString::from(label.clone()))
-                .on_click(cx.listener(move |view, next: &bool, _, cx| {
-                    cx.stop_propagation();
-                    if !busy && view.settings_owner(&owner, cx) {
-                        view.request_skills(&owner, true, Some((slug.clone(), *next)), cx);
-                    }
-                }));
-            rows.push(div().w_full().min_h(px(LINE_LEAST)).flex().items_center().gap(px(S2)).px(px(S2))
-                .child(div().min_w_0().flex_1().whitespace_normal().text_size(px(WORDS)).child(label))
-                .child(named(div().child(toggle), move || key)).into_any_element());
+    pub(crate) fn bot_skills(&self, owner: &str) -> Option<(&[(String, bool)], bool, &str)> {
+        let skills = self.assistant_page.skills.as_ref().filter(|s| s.assistant.as_str() == owner)?;
+        Some((&skills.rows, skills.pending.is_some(), &skills.status))
+    }
+
+    pub(crate) fn sheet_skills(&mut self, owner: &str, sync: bool, toggle: Option<(String, bool)>, cx: &mut Context<Self>) {
+        if self.assistant_settings_visible(owner) {
+            self.request_skills(owner, sync, toggle, cx);
         }
-        let status = if rows.is_empty() && skills.status.is_empty() { tr!("No skills yet") } else { &skills.status };
-        let button = crate::controls::icon_button("assistant-own-skills-sync", assets::RELOAD, theme)
-            .tab_index(0).disabled(busy).tip_said(tr!("Sync skills"), None)
-            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                if !busy && view.settings_owner(&id, cx) {
-                    view.request_skills(&id, true, None, cx);
-                }
-            }));
-        if !status.is_empty() {
-            rows.push(div().w_full().min_h(px(LINE_LEAST)).px(px(S2)).flex().items_center()
-                .child(div().flex_1().min_w_0().text_size(px(WORDS)).text_color(dim(theme))
-                    .child(crate::assistant_grants::scrub::text(status))).into_any_element());
-        }
-        let header = div().w_full().flex().items_center().justify_between()
-            .child(part_title(theme, tr!("Skills")))
-            .child(named(div().child(button), || "assistant-own-skills-sync".to_owned()));
-        Some(div().w_full().flex_none().flex().flex_col().gap(px(S2))
-            .child(header).child(settings::grouped(theme, rows)).into_any_element())
     }
 }

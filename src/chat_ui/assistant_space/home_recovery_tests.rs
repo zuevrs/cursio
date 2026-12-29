@@ -1,4 +1,4 @@
-use super::{Chat, Go, Stand, Task, active_work, overview::{ThreadState, thread_status}, starter::Recovery};
+use super::{Chat, Go, Stand, Task, active_work, thread_status::{ThreadState, thread_status}, starter::Recovery};
 use crate::chat::{ChatLog, Event, Item};
 
 #[test]

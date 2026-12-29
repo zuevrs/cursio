@@ -108,24 +108,27 @@ fn an_edit_keeps_advanced_fields_on_a_refusal_and_opens_them_on_the_next_edit(cx
         let sheet = ws.assistants.sheet.as_ref().unwrap();
         assert!(sheet.more && sheet.shows_executor());
         assert_eq!(sheet.fields, fields);
-        ws.assistant_sheet_go(Stop::Role, window, cx);
-        assert!(ws.assistant_sheet_type(&"a".repeat(121), window, cx));
+        // A tab switch flushes the edit and keeps an invalid profile open for correction.
+        ws.assistant_sheet_typed(Typed::Name, "a".repeat(121), window, cx);
     });
-    cx.run_until_parked();
-    click(cx, handle, "assistant-sheet", "assistant-sheet-save");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-access");
     with(cx, handle, &ws, |ws, window, cx| {
         let sheet = ws.assistants.sheet.as_ref().unwrap();
-        assert_eq!(sheet.refused, Some(Stop::Role));
-        assert!(sheet.role.read(cx).focus.is_focused(window));
-        let role = sheet.role.clone();
-        role.update(cx, |field, cx| field.clear(window, cx));
-        assert!(ws.assistant_sheet_type("Review", window, cx));
+        assert_eq!(sheet.refused, Some(Stop::Name));
+        assert!(sheet.name.read(cx).focus.is_focused(window));
+        assert_eq!(Fields::of(store.read().get(&id).unwrap()), fields);
+        ws.assistant_sheet_typed(Typed::Name, "Reed II".into(), window, cx);
     });
-    cx.run_until_parked();
-    click(cx, handle, "assistant-sheet", "assistant-sheet-save");
-    cx.run_until_parked();
-    assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.is_none()));
-    fields.role = "Review".into();
+    click(cx, handle, "assistant-sheet", "assistant-sheet-access");
+    fields.name = "Reed II".into();
+    assert_eq!(Fields::of(store.read().get(&id).unwrap()), fields);
+    click(cx, handle, "assistant-sheet", "assistant-sheet-general");
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.assistant_sheet_typed(Typed::Rules, "Review".into(), window, cx);
+    });
+    press(cx, handle, "escape");
+    fields.conversation_rules = "Review".into();
+    assert_eq!(Fields::of(store.read().get(&id).unwrap()), fields);
     open(cx);
     ws.read_with(cx, |ws, _| {
         let sheet = ws.assistants.sheet.as_ref().unwrap();

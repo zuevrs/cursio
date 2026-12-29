@@ -1,5 +1,11 @@
 //! Draft changes never overwrite a person's task or silently normalize a file pattern.
 
+/// A default is shown only in the preset picker. A cleared custom field must remain empty.
+pub(super) fn schedule<'a>(value: &'a str, preset: Option<&'a str>) -> &'a str {
+    let value = value.trim();
+    if value.is_empty() { preset.unwrap_or_default() } else { value }
+}
+
 pub(super) fn insert_task(current: &str, template: &str) -> String {
     if current.trim().is_empty() {
         template.to_string()
@@ -15,6 +21,13 @@ pub(super) fn can_copy(when: &str, what: &str, brief: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_new_preset_can_supply_an_implicit_cadence() {
+        assert_eq!(schedule("", Some("every 4h")), "every 4h");
+        assert!(schedule("  ", None).is_empty());
+        assert_eq!(schedule(" weekdays 11:30 ", Some("every 4h")), "weekdays 11:30");
+    }
 
     #[test]
     fn switching_tasks_preserves_existing_instructions() {

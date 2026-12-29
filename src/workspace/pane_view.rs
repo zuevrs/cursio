@@ -2127,12 +2127,13 @@ impl Workspace {
         let list_door = self.list_door_in_the_head(id, buttons.clone(), menu_open, cx);
         let call_button = thread.filter(|_| call_width > 0.0).map(|view| ChatView::header_button(view, true, call_width, head_row::THREAD_BUTTON));
         let share_button = thread.filter(|_| share_width > 0.0).map(|view| ChatView::header_button(view, false, share_width, head_row::THREAD_BUTTON));
-        let inspector = thread.filter(|_| inspector_width > 0.0).map(|view| {
-            let open = if bot.is_some() { view.read(cx).space_is_up() } else { self.files.open };
+        let inspector = thread.filter(|_| inspector_width > 0.0).map(|_| {
+            let open = if bot.is_some() { self.assistants.sheet.is_some() || self.assistants.notes.card.is_some() } else { self.files.open };
+            let (icon, tip) = if bot.is_some() { (assets::SLIDERS_HORIZONTAL, tr!("Bot settings")) } else { (assets::PANEL_RIGHT, tr!("Inspector")) };
             let key = crate::keymap::live::chord_or("⌘I", "ctrl-i");
-            let button = controls::icon_button(("pane-inspector", id), assets::PANEL_RIGHT, theme)
+            let button = controls::icon_button(("pane-inspector", id), icon, theme)
                 .chrome().boxed(inspector_width).selected(open)
-                .when(!menu_open, |button| button.tip(tr!("Inspector"), Some(key)))
+                .when(!menu_open, |button| button.tip(tip, Some(key)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.toggle_thread_inspector(id, window, cx);
@@ -2341,7 +2342,8 @@ impl Workspace {
         let (place, tint, face) = match &bot {
             Some(bot) => (
                 widgets::Place { corner: design::Form::Round.corner(), ..place },
-                widgets::Tint { rgb: mark::auto_rgb(&bot.name), chosen: true },
+                widgets::Tint { rgb: self.space_tie(id, cx).map_or_else(|| mark::auto_rgb(&bot.name),
+                    |tie| super::assistant_sheet::bot_colour(&tie.assistant, &bot.name)), chosen: true },
                 super::assistant_identity::face(bot.avatar, &bot.name),
             ),
             None => (place, tile.tint, tile.face),
@@ -2392,8 +2394,11 @@ impl Workspace {
                     div()
                         .id(("pane-head-tile", id))
                         .flex_none()
-                        // A double press on it is the head's (`head_press`): the tile has nothing else to do with a press.
-                        .map(|tile| Self::zooms_on_double_press(tile, id, cx))
+                        .when(bot.is_none(), |tile| Self::zooms_on_double_press(tile, id, cx))
+                        .when(bot.is_some(), |tile| tile.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.toggle_thread_inspector(id, window, cx);
+                        })))
                         // Where the pane stands among the others of its tab, as a small picture under what the tile says (`pane_minimap.rs`); a pane that is alone has the words only.
                         .when(!menu_open, |this| match self.tile_tip(id, rect, &tile_words, theme) {
                             Some(card) => this.tooltip(card),

@@ -5,14 +5,6 @@ use crate::assistant_grants::rule_offer::StandingRuleSummary;
 use crate::assistant_grants::scope::{Action, Class, Material};
 use crate::assistant_grants::scrub;
 
-pub(crate) struct RuleRow {
-    pub key: String,
-    pub scope: String,
-    pub status: String,
-    pub action: String,
-    pub revoke: StandingRuleSummary,
-}
-
 fn source_label(class: &Class) -> String {
     match class {
         Class::Asked => tr!("On request").to_string(),
@@ -30,22 +22,6 @@ fn shares(material: Material) -> &'static str {
         Material::Files => tr!("Shares files"),
         Material::Decisions => tr!("Shares decisions"),
     }
-}
-
-pub(crate) fn rows(rules: &[StandingRuleSummary], now: u64) -> Vec<RuleRow> {
-    rules.iter().filter(|r| r.expires > now).map(|r| {
-        let (class, actions, material) = r.scope();
-        let access = StandingRuleSummary::access_label(actions.list().contains(&Action::EditInWorktree));
-        let source = source_label(class);
-        let status = r.editor_status(now);
-        RuleRow {
-            key: format!("assistant-rule-{}", r.id()),
-            scope: format!("{} · {access} · {status}", r.agent),
-            status: format!("{source} · {}", shares(material)),
-            action: tr!("Revoke").to_string(),
-            revoke: r.clone(),
-        }
-    }).collect()
 }
 
 /// Leave the action's identity and confirmation with the owner of the list.
@@ -105,7 +81,6 @@ impl RulePresentation for StandingRuleSummary {
         use gpui_kit::{ParentElement, Styled, div};
         div().flex().flex_col().gap(px(design::XS)).p(px(design::SM)).bg(design::wash(&theme)).shaped(design::Form::Control)
             .child(div().flex().flex_wrap().items_center().gap(px(design::XS))
-                .child(div().text_size(px(super::WORDS)).text_color(theme.text).child(tr!("Standing rules")))
                 .child(add).child(list))
     }
 
