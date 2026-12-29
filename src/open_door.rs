@@ -39,6 +39,7 @@ pub enum Asked {
     Hand { pane: u32, key: String },
     /// The local assistant and optional binding for MCP discovery. No proposal is made.
     HandScope(u32),
+    AssistantExtra(String),
 }
 
 /// What came of putting a question to the window.
@@ -276,6 +277,7 @@ pub fn question(asked: &Asked) -> String {
         Asked::Show => "show".to_string(),
         Asked::Link(link) => format!("link {}", encode_link(link)),
         Asked::Dock(number) => format!("dock {number}"),
+        Asked::AssistantExtra(body) => format!("assistant-extra {body}"),
         Asked::HandScope(pane) => format!("hand-scope {pane}"),
         Asked::Hand { pane, key } => format!("hand {pane} {key}"),
     }
@@ -315,6 +317,8 @@ pub fn parse(line: &str) -> Option<Asked> {
         "go" => rest.parse().ok().map(Asked::Go),
         "link" if !rest.is_empty() => String::from_utf8(unescape(rest)?).ok().map(Asked::Link),
         "dock" => rest.parse().ok().map(Asked::Dock),
+        "assistant-extra" if line.trim_end().len() < MOST_QUESTION && !rest.contains(['\r', '\n'])
+            && rest.starts_with('{') && rest.ends_with('}') => Some(Asked::AssistantExtra(rest.to_owned())),
         "hand-scope" => rest.parse().ok().map(Asked::HandScope),
         "hand" => {
             let (pane, key) = rest.split_once(' ')?;
@@ -442,3 +446,14 @@ mod hand_tests;
 mod dock_tests;
 #[cfg(all(test, windows))]
 mod windows_tests;
+
+#[cfg(test)]
+#[test]
+fn assistant_extra_preserves_one_bounded_json_object() {
+    let ask = Asked::AssistantExtra(r#"{"pane":7,"action":{"remember":{"text":"a b\nc"}}}"#.into());
+    assert_eq!(parse(&question(&ask)), Some(ask));
+    for bad in ["assistant-extra", "assistant-extra []", "assistant-extra {", "assistant-extra {}\nshow {}"] {
+        assert_eq!(parse(bad), None);
+    }
+    assert_eq!(parse(&format!("assistant-extra {{{}}}", " ".repeat(MOST_QUESTION))), None);
+}

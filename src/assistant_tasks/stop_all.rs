@@ -43,6 +43,19 @@ pub(crate) fn can_stop(task: &super::record::Operation) -> bool {
     )
 }
 
+impl PendingWork {
+    pub(crate) fn collect_carries(&mut self, book: &Book, host: &str, owner: &crate::assistants::id::AssistantId,
+        project: &crate::assistants::id::ProjectId) -> Result<(), Fault>
+    {
+        for task in book.all().iter().filter(|t| t.host == host && &t.owner == owner && &t.project == project && t.queued()) {
+            for item in task.carry()? {
+                self.carries.insert(format!("{}:{}", task.id, item.press));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl StopAllPlan {
     /// Each dispatcher owns one Computer. A previous unproven stop may be
     /// retried. A stop already on its way keeps its original receipt.
@@ -79,6 +92,24 @@ impl StopAllPlan {
         let claims = dispatcher.tasks.change(|book, now| {
             if self != Self::in_project(book, dispatcher.starter.computer(), live, self.owner.as_ref(), self.project.as_ref()) {
                 return Err(Fault::StopBusy);
+            }
+            // Stop claims increment the counter in a carry's identity. Drain
+            // the confirmed queue first, in the same transaction, including
+            // messages waiting for a worker that has already finished.
+            if let (Some(owner), Some(project)) = (&self.owner, &self.project) {
+                let mut current = PendingWork::default();
+                current.collect_carries(book, &self.host, owner, project)?;
+                if current.carries != live.carries { return Err(Fault::StopBusy) }
+                let queued: Vec<_> = book.all().iter().filter(|t| t.host == self.host && &t.owner == owner
+                    && &t.project == project && t.queued()).map(|t| t.id.clone()).collect();
+                for id in queued {
+                    let task = book.get(&id).ok_or(Fault::StopBusy)?.clone();
+                    for item in task.carry()? {
+                        let current = book.get(&id).ok_or(Fault::StopBusy)?.clone();
+                        book.take_carry(&current, &super::steer::FollowUp { id: &id, by: super::steer::Actor::Person,
+                            press: &item.press, text: &item.text })?;
+                    }
+                }
             }
             let mut claims = Vec::new();
             for id in &self.tasks {
@@ -172,6 +203,34 @@ mod tests {
             assert!(task.child.is_some() && task.report.is_none());
         }
         assert_eq!(rig.op(&done), before);
+    }
+
+    #[test]
+    fn project_stop_drains_persisted_messages_before_cancelling_the_turn() {
+        use super::super::steer::{Actor, FollowUp, Followed};
+        let rig = Rig::new("stop-queued");
+        let (id, _) = rig.running("busy");
+        let door = rig.dispatcher("stop");
+        for press in ["one", "two"] {
+            let ask = FollowUp { id: &id, by: Actor::Person, press, text: press };
+            assert_eq!(door.queue_follow_up(&ask, &rig.here()), Ok(Followed::Queued));
+        }
+        let task = rig.op(&id);
+        let mut live = pending();
+        live.carries.clear();
+        live.collect_carries(&rig.book(), &task.host, &task.owner, &task.project).unwrap();
+        let plan = StopAllPlan::in_project(&rig.book(), &task.host, &live, Some(&task.owner), Some(&task.project));
+        assert_eq!(plan.counts(), (1, 1, 2, 1));
+        let mut active = live.clone();
+        let (_, replies) = plan.execute(&door, &mut live, |removed| {
+            assert!(!rig.op(&id).queued());
+            active.turns.retain(|key| !removed.turns.contains(key));
+            active.recaps.retain(|key| !removed.recaps.contains(key));
+            active.carries.retain(|key| !removed.carries.contains(key));
+        }).unwrap();
+        assert_eq!(active, PendingWork::default());
+        assert!(replies[0].reply.is_ok() && replies[0].recorded.is_ok());
+        assert_eq!(rig.op(&id).reason, Some(Reason::Stopped));
     }
 
     #[test]

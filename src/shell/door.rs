@@ -18,6 +18,9 @@ impl Shell {
             Some(Asked::Show) => self.show_asked(window, cx).line(),
             Some(Asked::Link(link)) => self.link_asked(&link, window, cx).line(),
             Some(Asked::Dock(number)) => self.dock_asked(number, window, cx).line(),
+            Some(Asked::AssistantExtra(body)) => self.local().update(cx, |workspace, cx| {
+                workspace.answer_assistant_extra(&body, window, cx)
+            }),
             Some(Asked::HandScope(pane)) => {
                 let scope = self.local().read(cx).hand_scope(pane, cx);
                 serde_json::to_string(&scope).unwrap_or_else(|_| "null".into()) + "\n"

@@ -18,6 +18,7 @@ use crate::agents_health::Health;
 use crate::catalogue;
 use crate::chat;
 use crate::assistant_grants::book::Bounds;
+use crate::assistant_grants::rule_offer::{Execution, RuleOffer};
 use crate::assistant_grants::confine::Cards;
 use crate::assistant_grants::handoffs::{Handoff, Handoffs};
 use crate::assistant_grants::id::{GrantId, RuleId};
@@ -141,6 +142,7 @@ struct FindJob {
 
 /// What a worker asks of the window, with the way back to it.
 enum Job {
+    Cancel(AssistantId, ProjectId, crate::assistant_tasks::stop_all::PendingWork, SyncSender<bool>),
     Follow(OperationId, String, String, String, SyncSender<Result<Started, Failed>>),
     Start(StartJob, SyncSender<Result<Started, Failed>>),
     Stop(StopJob, SyncSender<Result<(), Failed>>),
@@ -317,6 +319,32 @@ impl Where {
 /// The doors of the grants, made for one call.
 fn with_handoffs<T>(stores: &Stores, run: &str, doors: &dyn Doors, act: impl FnOnce(&Handoffs<'_>) -> T) -> T {
     with_starter(stores, run, doors, doors, act)
+}
+
+pub(super) fn rule_door<T>(stores: &Stores, act: impl FnOnce(&Handoffs<'_>) -> T) -> T {
+    with_handoffs(stores, "", &Idle, act)
+}
+
+fn keep_bounds() -> Bounds {
+    Bounds { uses: KEEP_USES, seconds: u64::from(KEEP_DAYS) * 24 * 60 * 60 }
+}
+
+fn rule_execution(workspace: &Workspace, door: &Handoffs<'_>, id: &GrantId) -> Execution {
+    let grants = door.grants.read();
+    let Some(grant) = grants.grant(id) else { return Execution::Unconfined };
+    if !grant.host.is_empty() || !grant.account.is_empty() { return Execution::Unconfined }
+    let Some(entry) = workspace.assistant_entry(&grant.executor.agent) else { return Execution::Unconfined };
+    let Ok(line) = questions::worker_line(&grant.executor.agent, grant.executor.model.as_deref(), grant.access, entry.start_line())
+        else { return Execution::Unconfined };
+    let Ok((line, _)) = super::assistant_toolbox::worker::prepare(grant.owner.as_str(), line) else { return Execution::Unconfined };
+    use crate::vendors::power::{self, Level};
+    let Ok(mode) = Cards::mode_for(&grant.executor.agent, grant.access) else { return Execution::Unconfined };
+    if power::level_by(&line) == Level::Full { return Execution::SandboxBypassed }
+    match power::level_now_by(&line, Some(mode.id)) {
+        Level::Safe => Execution::ProjectOnly,
+        Level::Edits if grant.access == Access::Edit => Execution::ProjectOnly,
+        _ => Execution::Unconfined,
+    }
 }
 
 /// `with_handoffs`, with `starter` for the door that the work is begun through, where it is not `doors` itself.
@@ -543,13 +571,16 @@ struct Conversation {
 
 /// What the window keeps of the handoffs of its assistants.
 pub(super) struct Delegate {
+    pub(super) open_offer: Option<PathBuf>,
     pub(super) stores: Stores,
     run: String,
     extras: HashMap<String, Extra>,
     seen: RefCell<Seen>,
     pub(super) task_revision: std::cell::Cell<u64>,
     /// A yes that was given by a person just now and could become a rule, by the Thread of the assistant.
-    keeps: Vec<(PaneId, GrantId)>,
+    keeps: Vec<(PaneId, GrantId, RuleOffer)>,
+    recaps: Vec<recap::Pending>,
+    tracking: recap::Tracking,
     /// The tasks that a start is being made for, so that a card that was pressed does not stand again while it is made.
     beginning: Vec<String>,
     starting: Vec<Starting>,
@@ -588,12 +619,15 @@ pub(super) struct Delegate {
 impl Delegate {
     pub(super) fn new(people: People) -> Delegate {
         Delegate {
+            open_offer: None,
             stores: Stores::here(people),
             run: crate::assistant_tasks::id::run_token(),
             extras: HashMap::new(),
             seen: RefCell::default(),
             task_revision: std::cell::Cell::new(0),
             keeps: Vec::new(),
+            recaps: Vec::new(),
+            tracking: recap::Tracking::default(),
             beginning: Vec::new(),
             starting: Vec::new(),
             begun: Vec::new(),
@@ -854,6 +888,7 @@ impl Workspace {
         let tasks = self.delegate.stores.tasks.read();
         let mut made: HashMap<PaneId, Delegation> = HashMap::new();
         for grant in grants.grants() {
+            if self.delegate.keeps.iter().any(|(_, id, _)| id == &grant.id) { continue }
             if !matches!(grant.state, GrantState::Offered | GrantState::Given) || self.delegate.beginning.contains(&grant.operation.to_string()) {
                 continue;
             }
@@ -865,7 +900,7 @@ impl Workspace {
             let Some(offer) = self.delegate_offer_of(grant, task.note.clone()) else { continue };
             made.entry(pane).or_default().offers.push(offer);
         }
-        for (pane, id) in &self.delegate.keeps {
+        for (pane, id, _) in &self.delegate.keeps {
             if let Some(grant) = grants.grant(id)
                 && let Some(task) = tasks.get(&grant.operation)
                 && self.delegate_parent_from(&task.caller, &people, cx) == Some(*pane)
@@ -1128,6 +1163,8 @@ impl Workspace {
             let waiting = OperationId::try_from(op.clone()).ok().and_then(|id| self.delegate.stores.tasks.read().get(&id).map(|task| matches!(task.phase, Phase::Proposed | Phase::Waiting))).unwrap_or(true);
             return Ok(if waiting { Proposed::Asked { op } } else { Proposed::Begun { op } });
         }
+        self.remember_request(pane, &op, cx);
+        self.delegate_watch(window, cx);
         self.delegate.extras.insert(op.clone(), extra);
         cx.notify();
         if made.by_rule && !proposal.spoken && !review {
@@ -1182,7 +1219,7 @@ impl Workspace {
             DelegateAct::Approve { op, .. } | DelegateAct::Decline { op, .. } => here.offers.iter().any(|offer| &offer.op == op),
             DelegateAct::Topic { op, .. } => here.offers.iter().any(|offer| &offer.op == op),
             DelegateAct::Choose { key, .. } | DelegateAct::Note { key, .. } => here.offers.iter().any(|offer| &offer.key == key),
-            DelegateAct::Keep { grant } => here.keep.as_ref().is_some_and(|keep| &keep.grant == grant),
+            DelegateAct::Keep { grant } | DelegateAct::SkipKeep { grant } => here.keep.as_ref().is_some_and(|keep| &keep.grant == grant),
             DelegateAct::Revoke { rule } => here.rules.iter().any(|one| &one.id == rule),
         };
         if !current {
@@ -1192,7 +1229,8 @@ impl Workspace {
             DelegateAct::Approve { op, digest, .. } => self.delegate_approve(pane, &op, &digest, window, cx),
             DelegateAct::Decline { op, .. } => self.delegate_decline(&op, cx),
             DelegateAct::Choose { key, piece, out } => self.delegate_choose(&key, &piece, out, cx),
-            DelegateAct::Keep { grant } => self.delegate_keep(&grant, cx),
+            DelegateAct::Keep { grant } => self.delegate_keep(pane, &grant, true, window, cx),
+            DelegateAct::SkipKeep { grant } => self.delegate_keep(pane, &grant, false, window, cx),
             DelegateAct::Revoke { rule } => self.delegate_revoke(&rule, cx),
             DelegateAct::Topic { op, snapshot, add } => self.delegate_topic(&op, &snapshot, add, cx),
             DelegateAct::Note { key, id, revision, add } => self.delegate_note(&key, &id, revision, add, cx),
@@ -1213,8 +1251,15 @@ impl Workspace {
             Ok(approved) => {
                 // The person's own yes may become a rule, asked of apart and never together with the yes. A task that took the assistant's decisions along is asked for each time, so it is not asked of.
                 let by_person = self.delegate.stores.grants.read().grant(&approved.id).is_some_and(|grant| grant.by == Some(crate::assistant_grants::record::By::Person) && grant.material <= crate::assistant_grants::scope::Material::Files);
-                if by_person && approved.fresh && !self.delegate.keeps.iter().any(|(_, kept)| *kept == approved.id) {
-                    self.delegate.keeps.push((pane, approved.id));
+                if by_person && approved.fresh
+                    && let Ok(offer) = rule_door(&self.delegate.stores, |door| {
+                        super::assistant_rules::prepare(door, &approved.id, keep_bounds(), rule_execution(self, door, &approved.id))
+                    })
+                {
+                    self.delegate.keeps.push((pane, approved.id, offer));
+                    self.delegate.forget();
+                    cx.notify();
+                    return;
                 }
                 self.delegate_begin(op, window, cx);
             }
@@ -1488,16 +1533,25 @@ impl Workspace {
         cx.notify();
     }
 
-    fn delegate_keep(&mut self, grant: &str, cx: &mut Context<Self>) {
+    fn delegate_keep(&mut self, pane: PaneId, grant: &str, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = GrantId::parse(grant) else { return };
-        let bounds = Bounds { uses: KEEP_USES, seconds: u64::from(KEEP_DAYS) * 24 * 60 * 60 };
-        let said = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.remember(&id, bounds));
-        self.delegate.keeps.retain(|(_, kept)| *kept != id);
+        let Some(index) = self.delegate.keeps.iter().position(|(at, kept, _)| *at == pane && *kept == id) else { return };
+        let (_, _, offer) = self.delegate.keeps.remove(index);
         self.delegate.forget();
-        match said {
-            Ok(_) => self.say_plain_here(tr!("Kept as a rule: you can take it back in the list of agents").to_string(), cx),
-            Err(refused) => self.say_here(refused_words(&refused), true, cx),
+        let grants = self.delegate.stores.grants.read();
+        let Some(source) = grants.grant(&id) else { return };
+        let Some(tie) = self.tie_of_pane(pane, &self.delegate.stores.people.read(), cx) else { return };
+        if source.owner != tie.assistant || source.project != tie.project || source.state != GrantState::Given { return }
+        if keep {
+            let said = rule_door(&self.delegate.stores, |door| {
+                super::assistant_rules::press(door, offer, &id, &tie.assistant, &tie.project, keep_bounds(), rule_execution(self, door, &id))
+            });
+            match said {
+                Ok(_) => self.say_plain_here(tr!("Kept as a rule: you can take it back in the list of agents").to_string(), cx),
+                Err(_) => self.say_here(tr!("The rule could not be saved").to_string(), true, cx),
+            }
         }
+        self.delegate_begin(source.operation.as_str(), window, cx);
         cx.notify();
     }
 
@@ -1616,6 +1670,7 @@ impl Workspace {
                     this.say_here(refused_words(&refused), true, cx);
                 } else if let Some(job) = this.delegate.stores.tasks.read().get(&target).and_then(stopped_job) {
                     let _ = this.delegate_tell_here(&job, cx);
+                    if let Some(task) = this.notice_tasks().get(&target) { this.settle_recap(task, window, cx); }
                 }
                 cx.notify();
             })
@@ -1628,6 +1683,9 @@ impl Workspace {
     /// What a worker asked of the window.
     fn delegate_serve(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
         match job {
+            Job::Cancel(owner, project, pending, back) => {
+                let _ = back.send(self.cancel_pending(&owner, &project, pending, cx));
+            }
             Job::Follow(id, key, native, message, back) => {
                 let Some(start) = self.queued_turn(id, key, native, message, back.clone(), cx) else {
                     let _ = back.send(Err(Failed::Nothing(tr!("This task is unavailable").to_string())));
@@ -1796,6 +1854,7 @@ impl Workspace {
         if !terminal.update(cx, |terminal, _| terminal.send_chat(&chat::Input::Cancel)) {
             return Err(Failed::Nothing(tr!("The Thread could not receive the stop request").to_string()));
         }
+        for worker in self.delegate.live.iter_mut().filter(|one| one.op == job.id) { worker.ended = true; }
         self.delegate.stopped.insert(job.key.clone(), job.clone());
         Ok(())
     }
@@ -1953,6 +2012,8 @@ impl Workspace {
                 }
             }
         }
+        self.check_worker_waits(cx);
+        self.poll_recaps(cx);
         let mut events: Vec<(Link, DelegateEvent)> = Vec::new();
         for one in self.delegate.live.iter_mut().filter(|one| !one.ended) {
             let Some(terminal) = self.panes.get(&one.pane).map(|pane| pane.terminal.read(cx)).filter(|terminal| {
@@ -2007,7 +2068,7 @@ impl Workspace {
             self.delegate_report(events, window, cx);
         }
         self.delegate_settle_results(cx);
-        let more = !self.delegate.starting.is_empty() || self.delegate.live.iter().any(|one| !one.ended) || !self.delegate.settling.is_empty();
+        let more = !self.delegate.recaps.is_empty() || self.waiting_for_check() || !self.delegate.starting.is_empty() || self.delegate.live.iter().any(|one| !one.ended) || !self.delegate.settling.is_empty();
         if !more {
             self.delegate.watching = false;
         }
@@ -2086,6 +2147,7 @@ impl Workspace {
                     for (route, posting) in notices {
                         let Some(task) = tasks.get(&route.id).filter(|task| task.round == route.round) else { continue };
                         this.record_task_notice(task, route.event, Some(route.resume(posting)), window, cx);
+                        if task.phase == Phase::Ended { this.settle_recap(task, window, cx); }
                         this.wake_worker(task, window, cx);
                     }
                 }
@@ -2124,12 +2186,12 @@ impl Workspace {
             return;
         }
         let tasks = self.delegate.stores.tasks.read();
-        let mut watch = false;
+        let mut watch = tasks.all().iter().any(|task| task.phase == Phase::Waiting);
         if !known {
             let child = tasks.child_of_thread("", provider, &session).is_some();
             self.delegate.told.insert(entity, Conversation { session: session.clone(), provider, child });
             self.delegate.forget();
-            watch = self.delegate_relink(&tasks, &session, pane, cx);
+            watch |= self.delegate_relink(&tasks, &session, pane, cx);
             self.restore_task_notices(tasks.all(), &session, window, cx);
         }
         watch |= self.delegate_restore_later(pane, cx);
@@ -2452,16 +2514,20 @@ mod recap;
 mod stop_all;
 
 impl Workspace {
-    pub(super) fn stop_assistant_tasks(&mut self, owner: crate::assistants::id::AssistantId, project: crate::assistants::id::ProjectId, rows: Vec<String>,
+    fn run_stop_plan(&mut self, owner: AssistantId, project: ProjectId, plan: stop_all::ConfirmStopAll,
         window: &mut Window, cx: &mut Context<Self>) {
+        let pending = self.pending_work(&owner, &project, cx);
         let doors = self.delegate_doors(window, cx);
+        let bridge = self.delegate.bridge.clone();
         let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
         let work = cx.background_executor().spawn(async move {
             let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).reporting_to(&*doors);
-            let Some(plan) = stop_all::ConfirmStopAll::from_rows(&dispatcher, &owner, &project, &rows) else { return None };
-            let mut pending = crate::assistant_tasks::stop_all::PendingWork::default();
-            let (_, results) = plan.answer(true, &dispatcher, &mut pending, |_| ()).ok()??;
-            Some(results.iter().all(|r| r.reply.is_ok() && r.recorded.is_ok()))
+            let mut pending = pending.ok()?;
+            let (cancelled, results) = plan.answer(true, &dispatcher, &mut pending, |work| {
+                if work.turns.is_empty() && work.recaps.is_empty() { return true }
+                bridge.is_some_and(|bridge| matches!(bridge.ask(WINDOW_WAIT, |back| Job::Cancel(owner, project, work, back)), Some(Ok(true))))
+            }).ok()??;
+            Some(cancelled && results.iter().all(|r| r.reply.is_ok() && r.recorded.is_ok()))
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
@@ -2567,5 +2633,99 @@ impl Workspace {
             this.recheck_executor(&task.owner, &task.executor)
         };
         Some(Starting { id, key, agent, pane, after, brief: delivery::Brief::new(message), check: Box::new(check), back, since: Instant::now() })
+    }
+}
+
+/// A synchronous door cannot wait on the window's normal job pump. Service
+/// only the stop claim for this request, on the window that received it.
+struct DirectStop(std::sync::mpsc::Sender<(StopJob, SyncSender<Result<(), Failed>>)>);
+
+impl Starter for DirectStop {
+    fn computer(&self) -> &str { "" }
+    fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> { Idle.start(request) }
+    fn stop(&self, request: &StopRequest<'_>) -> Result<(), Failed> {
+        let (back, reply) = sync_channel(1);
+        let job = StopJob { id: request.id.clone(), key: request.key.into(), host: request.host.into(),
+            account: request.account.into(), agent: request.agent.into(), native: request.native.into() };
+        self.0.send((job, back)).map_err(|_| Failed::Nothing(tr!("The window is closed").to_string()))?;
+        reply.recv().unwrap_or_else(|_| Err(Failed::Unknown(tr!("The window is closed").to_string())))
+    }
+}
+
+impl Workspace {
+    pub(crate) fn answer_assistant_extra(&mut self, body: &str, window: &mut Window, cx: &mut Context<Self>) -> String {
+        use crate::assistant_cmd::extra::{Action, Envelope};
+        use crate::assistant_memory::store::Memory;
+        use super::assistant_offer_card::Card;
+        let denied = tr!("This task is unavailable");
+        let result = (|| -> Result<serde_json::Value, String> {
+            let envelope: Envelope = serde_json::from_str(body).map_err(|_| denied)?;
+            let live = self.hand_scope(envelope.pane, cx).ok_or(denied)?;
+            let (owner, caller) = self.delegate_caller(envelope.pane, cx)?;
+            if owner != live.assistant { return Err(denied.into()) }
+            let stores = self.delegate.stores.clone();
+            let run = self.delegate.run.clone();
+            let place = self.delegate_where(&owner);
+            let cover = crate::assistant_grants::authority::Covering { grants: &stores.grants, people: &stores.people };
+            let memory = Memory::here();
+            let mut answer = if matches!(envelope.action, Action::Stop { .. }) {
+                std::thread::scope(|scope| {
+                    let (send, receive) = std::sync::mpsc::channel();
+                    let args = (&stores, &run, &cover, &envelope, &live, &caller, &place, &memory);
+                    let worker = scope.spawn(move || {
+                        let (stores, run, cover, envelope, live, caller, place, memory) = args;
+                        let starter = DirectStop(send);
+                        let door = Dispatcher::new(&stores.tasks, &stores.people, &starter, &Idle, run).granting(cover);
+                        envelope.handle(live, caller, &door, &place.here(), memory, |_, _, _| Err(denied.into()))
+                    });
+                    for (job, back) in receive {
+                        let _ = back.send(self.delegate_stop_here(&job, cx));
+                    }
+                    worker.join().map_err(|_| denied)?
+                })?
+            } else {
+                let door = Dispatcher::new(&stores.tasks, &stores.people, &Idle, &Idle, &run).granting(&cover);
+                envelope.handle(&live, &caller, &door, &place.here(), &memory, |target, project, offer| {
+                    let card = Card::present(&crate::config::data_dir(), target, project, offer)?;
+                    let receipt = card.receipt();
+                    self.show_assistant_offer(envelope.pane, card, window, cx)?;
+                    Ok(receipt)
+                })?
+            };
+            self.delegate.forget();
+            if let Action::Follow { task, .. } | Action::Stop { task } = &envelope.action
+                && let Some(op) = stores.tasks.read().get(task)
+            {
+                if let Some(route) = self.route_task_path(op) {
+                    answer["route"] = serde_json::json!(route);
+                }
+                if matches!(envelope.action, Action::Follow { .. }) { self.wake_worker(op, window, cx); }
+                else { self.settle_recap(op, window, cx); }
+                self.delegate_watch(window, cx);
+            }
+            cx.notify();
+            Ok(answer)
+        })();
+        serde_json::to_string(&result).unwrap_or_else(|_| String::from(r#"{"Err":"invalid_response"}"#)) + "\n"
+    }
+
+    /// Keep a bound call on its original Thread. File ownership is a hint only.
+    fn route_task_path(&self, task: &crate::assistant_tasks::record::Operation) -> Option<AssistantId> {
+        use crate::assistants::routing::{Candidate, route_for_path};
+        let grants = self.delegate.stores.grants.read();
+        let grant = grants.grant(&GrantId::parse(task.grant.as_deref()?)?)?;
+        if grant.operation != task.id || grant.project != task.project || grant.owner != task.owner { return None }
+        let path = grant.shown.as_ref().and_then(|preview| preview.files().first()).map(|file| file.path.as_str())
+            .or_else(|| self.delegate.extras.get(task.id.as_str())?.items.iter()
+                .find(|item| !item.out && matches!(item.kind, DelegateKind::File)).map(|item| item.label.as_str()))?;
+        let people = self.delegate.stores.people.read();
+        let eligible: Vec<_> = people.active().filter(|one| one.host.is_empty()
+            && one.allowed.iter().any(|a| a.project == task.project)).collect();
+        let patterns: Vec<_> = eligible.iter().map(|one| one.other.get("paths")
+            .map(|value| serde_json::from_value::<Vec<String>>(value.clone()).unwrap_or_else(|_| vec![String::new()]))).collect();
+        let candidates: Vec<_> = eligible.iter().zip(&patterns).map(|(one, paths)| Candidate {
+            owner: &one.id, paths: paths.as_deref(),
+        }).collect();
+        route_for_path(path, &candidates).cloned()
     }
 }

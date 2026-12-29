@@ -102,3 +102,58 @@ impl Card {
         self.transition(data, State::Creating, saved.map_or(State::Pending, State::Saved)).map(drop)
     }
 }
+
+use super::{PaneId, Workspace};
+use gpui_kit::{Context, PromptButton, PromptLevel, Window};
+
+impl Workspace {
+    pub(super) fn show_assistant_offer(&mut self, pane: PaneId, mut card: Card, window: &mut Window,
+        cx: &mut Context<Self>) -> Result<(), String>
+    {
+        use crate::assistants::sheet::{self, Fields, Form, Reach};
+        if card.state() != &State::Pending { return Ok(()) }
+        let data = crate::config::data_dir();
+        let key = card.path(&data);
+        if let Some(active) = &self.delegate.open_offer {
+            return if *active == key { Ok(()) } else { Err(tr!("Review the current offer first").to_string()) };
+        }
+        let store = self.delegate.stores.people.clone();
+        let people = store.inspect();
+        let denied = tr!("This task is unavailable").to_string();
+        let parent = people.get(&card.target.assistant).cloned().ok_or_else(|| denied.clone())?;
+        let allowed = parent.allowed.iter().find(|a| a.project == card.project).cloned().ok_or_else(|| denied.clone())?;
+        let mut fields = Fields::empty(Reach::Project, Some(PathBuf::from(&allowed.root)));
+        fields.agent.clone_from(&parent.talks.agent);
+        fields.model = parent.talks.model.clone().unwrap_or_default();
+        fields.name.clone_from(&card.offer().name);
+        fields.conversation_rules = card.offer().instructions.lines().map(str::trim).collect::<Vec<_>>().join(" ").replace('\t', " ");
+        if fields.invalid_text().is_some() { return Err(tr!("Check the assistant instructions").to_string()) }
+        let title = tr_f!("Create assistant {name}?", name = fields.name);
+        let detail = format!("{} · {}\n{}\n\n{}", parent.name, fields.agent, allowed.root, fields.conversation_rules);
+        let answer = window.prompt(PromptLevel::Info, &title, Some(&detail),
+            &[PromptButton::cancel(tr!("Dismiss")), PromptButton::new(tr!("Create"))], cx);
+        self.delegate.open_offer = Some(key);
+        cx.spawn_in(window, async move |this, cx| {
+            let accept = matches!(answer.await, Ok(1));
+            let _ = this.update_in(cx, |this, _, cx| {
+                this.delegate.open_offer = None;
+                let result = if accept {
+                    let live = this.hand_scope(pane, cx);
+                    let same = live.is_some_and(|scope| scope.assistant == card.target.assistant && scope.project == card.project
+                        && scope.binding.as_ref() == Some(&card.target.binding) && scope.offered.iter().any(|v| v == "assistant_offer_create"))
+                        && store.inspect().get(&parent.id) == Some(&parent)
+                        && store.clear(&parent.id, "", Path::new(&allowed.root)).is_ok_and(|at| at.project == card.project);
+                    if !same { Err(denied) } else {
+                        card.accept(&data, |_| sheet::save(&store, &Form::New, &fields, "").map_err(|why| why.to_string()))
+                    }
+                } else {
+                    card.dismiss(&data).map(drop)
+                };
+                if let Err(why) = result { this.say_here(why, true, cx); }
+                this.delegate.forget();
+                cx.notify();
+            });
+        }).detach();
+        Ok(())
+    }
+}
