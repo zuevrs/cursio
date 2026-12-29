@@ -13548,9 +13548,9 @@ Delivery to {name} uncertain. Check their Thread.	Доставка для {name}
 Waiting to send to {name}	Ожидает отправки для {name}
 {name} is answering · {next} next	Отвечает {name} · далее {next}
 {name} is answering	Отвечает {name}
-Pick at least two	Выберите хотя бы двух
-Add two bots.	Добавьте двух ботов.
-Add another bot.	Добавьте ещё одного бота.
+Select 2+ bots	Выберите хотя бы двух ботов
+{selected} of {total}	{selected} из {total}
+{n} bot · Room lives in Cursio	{n} бот · Комната в Cursio	{n} бота · Комната в Cursio	{n} ботов · Комната в Cursio
 Deselect unavailable bots.	Снимите выбор с недоступных ботов.
 Create room	Создать комнату
 Reopen the room and try again	Откройте комнату заново и повторите попытку

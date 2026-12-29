@@ -1,4 +1,4 @@
-//! Project rooms keep their own drafts and serialise deliveries, even behind another tab.
+//! Rooms keep their own drafts and serialise deliveries, even behind another tab.
 use super::*;
 use super::assistants::Act;
 use crate::assistant_rooms::{
@@ -14,6 +14,7 @@ pub(super) struct Host {
     index: RefCell<HashMap<ProjectId, Vec<Summary>>>,
     live: HashMap<RoomId, Live>,
     open: HashMap<PaneId, Open>,
+    creating: HashMap<PaneId, Open>,
 }
 
 struct Open {
@@ -21,6 +22,7 @@ struct Open {
     id: Option<RoomId>,
     field: Entity<Field>,
     editing: Option<Vec<AssistantId>>,
+    returning: Cell<bool>,
     managing: bool,
     more: bool,
     selection: usize,
@@ -45,12 +47,13 @@ struct Summary {
     id: RoomId,
     title: String,
     count: usize,
+    faces: Vec<AssistantId>,
     archived: bool,
     unread: u64,
 }
 
 fn folder(project: &ProjectId) -> PathBuf {
-    crate::config::data_dir().join("assistant_rooms").join(project.as_str())
+    RoomStore::folder(&crate::config::data_dir(), project)
 }
 
 fn path(project: &ProjectId, id: &RoomId) -> PathBuf {
@@ -72,12 +75,30 @@ fn list(project: &ProjectId) -> Vec<Summary> {
             let Some(id) = file.file_stem().and_then(|s| s.to_str()).and_then(RoomId::parse) else { continue };
             if let Ok(store) = load(project, &id) {
                 let room = store.room();
-                rooms.push(Summary { id, title: room.title.clone(), count: room.members.len(), archived: room.archived, unread: room.unread() });
+                rooms.push(Summary {
+                    id, title: room.title.clone(), count: room.members.len(), archived: room.archived, unread: room.unread(),
+                    faces: room.members.iter().take(2).cloned().collect(),
+                });
             }
         }
     }
-    rooms.sort_by_key(|r| (r.archived, r.title.to_lowercase()));
     rooms
+}
+
+impl Host {
+    fn summaries<T>(&self, project: &ProjectId, map: impl Fn(&Summary) -> T) -> Vec<T> {
+        let mut index = self.index.borrow_mut();
+        for key in [project, Room::home_project()] {
+            index.entry(key.clone()).or_insert_with(|| list(key));
+        }
+        let mut rows = index[project].iter().chain(&index[Room::home_project()]).collect::<Vec<_>>();
+        rows.sort_by_cached_key(|row| (row.archived, row.title.to_lowercase()));
+        rows.into_iter().map(map).collect()
+    }
+}
+
+fn visible(project: &ProjectId, here: &ProjectId) -> bool {
+    project == here || project == Room::home_project()
 }
 
 fn now() -> u64 {
@@ -136,34 +157,39 @@ impl Workspace {
     pub(super) fn room_unread(&self, cx: &gpui_kit::App) -> Vec<u64> {
         let Some(project) = self.room_project(cx) else { return Vec::new() };
         let host = &self.projects.rooms;
-        let index = host.index.borrow();
-        index.get(&project).into_iter().flatten().map(|row| {
+        host.summaries(&project, |row| {
             host.live.get(&row.id).map_or(row.unread, |live| live.store.room().unread())
-        }).collect()
+        })
     }
 
     /// Only a saved room visible over the focused pane owns a sidebar selection.
     pub(super) fn focused_room(&self, cx: &gpui_kit::App) -> Option<&RoomId> {
         let open = self.projects.rooms.open.get(&self.tabs.get(self.active)?.focused)?;
         let id = open.id.as_ref()?;
-        (open.project == self.room_project(cx)?).then_some(id)
+        visible(&open.project, &self.room_project(cx)?).then_some(id)
     }
 
     pub(super) fn room_summaries(&self, cx: &gpui_kit::App) -> Vec<(RoomId, String, usize, &'static str, bool)> {
         let Some(project) = self.room_project(cx) else { return Vec::new() };
         let focused = self.focused_room(cx);
         let host = &self.projects.rooms;
-        let mut index = host.index.borrow_mut();
-        let rows = index.entry(project.clone()).or_insert_with(|| list(&project));
-        rows.iter().map(|row| {
+        host.summaries(&project, |row| {
             let busy = host.live.get(&row.id).is_some_and(|r| r.turns.active().is_some());
             let status = if row.archived { tr!("Archived") } else if busy { tr!("Working") } else { tr!("Idle") };
             (row.id.clone(), row.title.clone(), row.count, status, focused == Some(&row.id))
-        }).collect()
+        })
+    }
+
+    /// The sidebar needs only the two identities already read for the index.
+    pub(super) fn room_faces(&self, id: &RoomId, cx: &gpui_kit::App) -> Vec<AssistantId> {
+        let Some(project) = self.room_project(cx) else { return Vec::new() };
+        let index = self.projects.rooms.index.borrow();
+        [Room::home_project(), &project].into_iter().filter_map(|key| index.get(key))
+            .flatten().find(|row| &row.id == id).map(|row| row.faces.clone()).unwrap_or_default()
     }
 
     pub(super) fn open_room(&mut self, id: Option<RoomId>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = self.room_project(cx) else {
+        let Some(mut project) = self.room_project(cx) else {
             self.say_here(tr!("No Project yet: open a folder first").to_owned(), true, cx);
             return;
         };
@@ -171,12 +197,20 @@ impl Workspace {
         let mut resume = None;
         let host = &mut self.projects.rooms;
         host.open.retain(|pane, _| self.panes.contains_key(pane));
+        host.creating.retain(|pane, _| self.panes.contains_key(pane));
         let field = if let Some(key) = &id {
-            let Ok(store) = load(&project, key) else {
+            // Only a missing file permits a fallback. Never shadow a damaged room.
+            let store = match load(Room::home_project(), key) {
+                Err(StoreError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => load(&project, key),
+                result => result,
+            };
+            let Ok(store) = store else {
+                host.index.borrow_mut().remove(Room::home_project());
                 host.index.borrow_mut().remove(&project);
                 self.say_here(tr!("Reopen the room and try again").to_owned(), true, cx);
                 return;
             };
+            project = store.room().project_id.clone();
             let live = host.live.entry(key.clone()).or_insert_with(|| {
                 let draft = cx.new(|cx| Field::new(tr!("Message the room — @ to address"), self.theme, crate::chat_ui::THREAD_ROW, window, cx));
                 cx.subscribe(&draft, |ws, field, _: &crate::field::FieldEvent, cx| {
@@ -214,8 +248,14 @@ impl Workspace {
             title
         };
         field.read(cx).focus.clone().focus(window, cx);
-        host.open.insert(pane, Open { project, managing: false, more: false, selection: 0, dismissed: false,
-            read_error: None, editing: id.is_none().then(Vec::new), id, field, deleting: false, error: None });
+        let open = Open { project, managing: false, more: false, selection: 0, dismissed: false, returning: Cell::new(false),
+            read_error: None, editing: id.is_none().then(Vec::new), id, field, deleting: false, error: None };
+        if open.id.is_some() {
+            host.creating.remove(&pane);
+            host.open.insert(pane, open);
+        } else {
+            host.creating.insert(pane, open);
+        }
         if let Some(id) = resume && let Err(message) = self.resume_room(&id, false, window, cx)
             && let Some(live) = self.projects.rooms.live.get_mut(&id)
         {
@@ -225,9 +265,16 @@ impl Workspace {
     }
 
     pub(super) fn room_layer(&self, panes: &[(PaneId, Rect)], focused: PaneId, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let open = self.projects.rooms.open.get(&focused)?;
-        if open.project != self.room_project(cx)? { return None; }
         let rect = panes.iter().find(|(id, _)| *id == focused)?.1;
+        if self.assistants.sheet.is_none() && self.projects.rooms.creating.contains_key(&focused) {
+            return Some(NewRoom { workspace: cx.entity(), focused, rect }.into_any_element());
+        }
+        self.saved_room_layer(focused, rect, cx)
+    }
+
+    fn saved_room_layer(&self, focused: PaneId, rect: Rect, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let open = self.projects.rooms.open.get(&focused)?;
+        if !visible(&open.project, &self.room_project(cx)?) { return None; }
         if let Some(id) = open.id.clone()
             && open.read_error.is_none()
             && self.projects.rooms.live.get(&id).is_some_and(|live| live.store.room().unread() != 0)
@@ -249,7 +296,7 @@ impl Workspace {
         }
         let shape = self.card_shape(focused);
         let skin = shape.skin().over_the_border(gpui_kit::px(1.0));
-        let content = self.room_panel(focused, rect, cx)?;
+        let content = self.room_panel(open, focused, rect, None, cx);
         let held = sheet_look::rounded_by(div().size_full().overflow_hidden(), sheet_look::inside_the_border(shape.radii));
         let mut card = sheet_look::rounded_by(div().border_1(), shape.radii)
             .child(skin.fill(self.theme.card_on_ground()).element()).child(held.child(content));
@@ -257,15 +304,14 @@ impl Workspace {
         Some(card.absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).into_any_element())
     }
 
-    fn room_panel(&self, focused: PaneId, rect: Rect, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    fn room_panel(&self, open: &Open, focused: PaneId, rect: Rect, dialog: Option<&Window>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let people = self.assistants_seen().snapshot;
         let host = &self.projects.rooms;
-        let open = host.open.get(&focused)?;
         let live = open.id.as_ref().and_then(|id| host.live.get(id));
         let mut choices = Vec::new();
         let mut eligible = 0;
         if let Some(selected) = open.editing.as_ref().or_else(|| live.filter(|_| open.managing).map(|r| &r.store.room().members)) {
-            choices.extend(people.active().filter(|one| Room::candidate(one, &open.project).is_some()).map(|one| one.id.clone()));
+            choices.extend(people.active().map(|one| one.id.clone()));
             // Stale picks stay visible for removal, but cannot enable creation.
             eligible = choices.len();
             for id in selected {
@@ -273,28 +319,36 @@ impl Workspace {
             }
         }
         let scroll = ScrollHandle::new();
-        let pulses = self.assistant_pulses(&people, cx);
+        let pulses = if live.is_some() { self.assistant_pulses(&people, cx) } else { HashMap::new() };
         let panel = Panel {
+            dialog: dialog.map(|window| {
+                let trap = self.assistants.stop_of("room-dialog", cx);
+                (trap, open.field.read(cx).focus.is_focused(window))
+            }),
             pulses: &pulses, managing: open.managing, more: open.more,
             selection: open.selection, dismissed: open.dismissed,
             paused: live.is_some_and(|r| r.owner.is_none() && r.turns.pending() != 0),
-            width: rect.w, height: rect.h, reserved: self.head_under_the_group(focused, rect),
-            button: head_row::THREAD_BUTTON,
+            width: rect.w, height: rect.h,
+            reserved: if dialog.is_some() { 0.0 } else { self.head_under_the_group(focused, rect) },
+            button: if dialog.is_some() { controls::CONTROL } else { head_row::THREAD_BUTTON },
             theme: self.theme, people: &people, project: &open.project, choices: &choices, eligible, editing: open.editing.as_deref(),
             field: open.field.clone(), room: live.map(|r| &r.turns), deleting: open.deleting,
             scroll: live.map_or(&scroll, |r| &r.scroll),
             error: open.error.as_deref().or(open.read_error.as_deref()).or_else(|| live.and_then(|r| r.error.as_deref())),
         };
-        Some(probe::named(div().size_full().child(panel.draw(cx)), || "assistant-room".into()).into_any_element())
+        if open.editing.is_some() { return panel.draw(cx); }
+        probe::named(div().size_full().child(panel.draw(cx)), || "assistant-room".into()).into_any_element()
     }
 
     pub(crate) fn room_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         let Some(pane) = self.tabs.get(self.active).map(|t| t.focused) else { return };
-        let Some(mut open) = self.projects.rooms.open.remove(&pane) else { return };
-        if self.room_project(cx).as_ref() != Some(&open.project) { return; }
+        let host = &mut self.projects.rooms;
+        let Some(mut open) = host.creating.remove(&pane).or_else(|| host.open.remove(&pane)) else { return };
+        if open.id.is_some() && !self.room_project(cx).is_some_and(|here| visible(&open.project, &here)) { return; }
         open.error = None;
         open.read_error = None;
+        let saving = matches!(action, Action::Save);
         let result = match action {
             Action::DismissMenu => { open.managing = false; open.more = false; Ok(()) }
             Action::Edit => { open.managing = !open.managing; open.more = false; Ok(()) }
@@ -303,7 +357,19 @@ impl Workspace {
             Action::Dismiss => { open.dismissed = true; Ok(()) }
             Action::Retry => open.id.as_ref().map_or(Ok(()), |id| self.resume_room(id, true, window, cx)),
             Action::StopAll => open.id.as_ref().map_or(Ok(()), |id| self.stop_room(id, cx)),
-            Action::Close => { self.focus_current(window, cx); return; }
+            Action::Close => {
+                if let Some(previous) = self.projects.rooms.open.get(&pane) {
+                    previous.field.read(cx).focus.clone().focus(window, cx);
+                } else {
+                    self.focus_current(window, cx);
+                }
+                return;
+            }
+            Action::NewBot => {
+                open.returning.set(true);
+                self.open_assistant_sheet(None, window, cx);
+                Ok(())
+            }
             Action::Toggle(id) if open.managing => self.toggle_room_member(&open, id),
             Action::Toggle(id) => {
                 if let Some(ids) = &mut open.editing {
@@ -334,7 +400,11 @@ impl Workspace {
             other => self.change_room(&mut open, other, window, cx),
         };
         if let Err(message) = result { open.error = Some(message); }
-        if open.id.as_ref().is_none_or(|id| self.projects.rooms.live.contains_key(id)) {
+        if open.editing.is_some() {
+            if open.error.is_some() || !saving {
+                self.projects.rooms.creating.insert(pane, open);
+            }
+        } else if open.id.as_ref().is_some_and(|id| self.projects.rooms.live.contains_key(id)) {
             self.projects.rooms.open.entry(pane).or_insert(open);
         }
     }
@@ -367,13 +437,18 @@ impl Workspace {
         let revision = open.id.as_ref().and_then(|id| host.live.get(id)).map_or(0, |r| r.store.room().revision);
         if matches!(action, Action::Save) {
             let members = open.editing.clone().unwrap_or_default();
+            if self.machine.is_some() { return Err(problem(StoreError::Conflict)); }
             let people = self.assistants.store.read();
             let title = open.field.read(cx).text().trim();
             let id = RoomId::fresh().ok_or_else(|| problem(StoreError::Invalid))?;
             let room = Room::from_selection(id.clone(), title, open.project.clone(), members, &people)
                 .ok_or_else(|| tr!("Check the room members").to_owned())?;
-            RoomStore::create(path(&open.project, &id), room).map_err(problem)?;
-            host.index.borrow_mut().remove(&open.project);
+            let project = room.project_id.clone();
+            if project != *Room::home_project() && self.room_project(cx).as_ref() != Some(&project) {
+                return Err(problem(StoreError::Conflict));
+            }
+            RoomStore::create(path(&project, &id), room).map_err(problem)?;
+            self.projects.rooms.index.borrow_mut().remove(&project);
             self.open_room(Some(id), window, cx);
             return Ok(());
         } else if let Some(id) = &open.id {
@@ -402,6 +477,35 @@ impl Workspace {
         }
         host.index.borrow_mut().remove(&open.project);
         Ok(())
+    }
+}
+
+/// The pane host only receives the pane bounds. Resolve the real viewport
+/// here so a split, sidebar or resize never offsets or clips the dialog.
+#[derive(IntoElement)]
+struct NewRoom {
+    workspace: Entity<Workspace>,
+    focused: PaneId,
+    rect: Rect,
+}
+
+impl gpui_kit::RenderOnce for NewRoom {
+    fn render(self, window: &mut Window, cx: &mut gpui_kit::App) -> impl IntoElement {
+        let Self { workspace, focused, rect } = self;
+        workspace.update(cx, |ws, cx| {
+            let behind = ws.saved_room_layer(focused, rect, cx).unwrap_or_else(|| {
+                if ws.is_browser_pane(focused) { ws.render_browser_pane(focused, rect, true, window, cx) }
+                else { ws.render_pane(focused, rect, true, cx).into_any_element() }
+            });
+            let Some(open) = ws.projects.rooms.creating.get(&focused) else { return behind };
+            if open.returning.replace(false) { open.field.read(cx).focus.clone().focus(window, cx); }
+            let size = crate::scale::viewport(window);
+            let area = Rect::new(0.0, 0.0, f32::from(size.width), f32::from(size.height));
+            let sheet = ws.room_panel(open, focused, area, Some(window), cx);
+            let overlay = gpui_kit::anchored().position(Default::default()).child(sheet);
+            div().absolute().inset_0().child(behind)
+                .child(gpui_kit::deferred(overlay).with_priority(crate::layers::Layer::Sheet.level())).into_any_element()
+        })
     }
 }
 

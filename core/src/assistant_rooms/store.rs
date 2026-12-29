@@ -30,6 +30,11 @@ pub struct RoomStore {
 }
 
 impl RoomStore {
+    pub fn folder(data: &std::path::Path, project: &crate::assistants::id::ProjectId) -> PathBuf {
+        if project == Room::home_project() { data.join("rooms") }
+        else { data.join("assistant_rooms").join(project.as_str()) }
+    }
+
     fn read(path: &std::path::Path) -> Result<Room, StoreError> {
         let mut bytes = Vec::new();
         File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
@@ -140,7 +145,7 @@ impl RoomStore {
                 turn.remaining.retain(|id| members.contains(id));
                 if turn.remaining.is_empty() { room.turn = None; }
             }
-            room.personal.retain(|id, _| members.contains(id));
+            room.scopes.retain(|id, _| members.contains(id));
             room.members = members;
         })
     }
@@ -164,7 +169,7 @@ impl RoomStore {
     pub fn add_selected(&mut self, revision: u64, one: &crate::assistants::record::Assistant) -> Result<&Room, StoreError> {
         let project = Room::candidate(one, &self.current.project_id).ok_or(StoreError::Invalid)?.clone();
         self.commit(revision, |room| {
-            if project != room.project_id { room.personal.insert(one.id.clone(), project); }
+            if project != room.project_id { room.scopes.insert(one.id.clone(), project); }
             room.members.push(one.id.clone());
         })
     }
@@ -220,7 +225,10 @@ mod tests {
         let snapshot = people.read();
         let room = Room::from_selection(RoomId::fresh().unwrap(), "", first.clone(), selected.clone(), &snapshot).unwrap();
         assert!(room.title.contains("aaa") && room.title.contains("ммм"));
-        let path = crate::testkit::scratch::fresh("room-homes").join("room.json");
+        assert_eq!(&room.project_id, Room::home_project());
+        let data = crate::testkit::scratch::fresh("room-homes");
+        let path = RoomStore::folder(&data, &room.project_id).join(room.id.as_str()).with_extension("json");
+        assert_eq!(path.parent().unwrap(), data.join("rooms"));
         let mut store = RoomStore::create(path.clone(), room).unwrap();
         let mut turns = RoomCoordinator::new(store.room().clone());
         let lease = turns.address(&selected, "request", "review", 1).unwrap();
@@ -239,14 +247,64 @@ mod tests {
         assert!(room.member_project(&people.read(), &b).is_none());
     }
 
+    // A bot from another Project can now join. Its own grant must survive
+    // reopening without conferring either Project on the other bot.
     #[test]
-    fn a_foreign_project_is_not_a_personal_folder() {
+    fn separate_projects_use_cursio_home_and_revalidate_each_scope() {
         use crate::assistants::fixtures::{empty, of_project};
         let mut people = empty();
-        let id = people.create(of_project("River", "/work/other"), 1).unwrap();
-        let one = people.get(&id).unwrap();
-        assert!(Room::candidate(one, &ProjectId::of("", std::path::Path::new("/work/here"))).is_none());
-        assert_eq!(Room::candidate(one, &one.allowed[0].project), Some(&one.allowed[0].project));
+        let a = people.create(of_project("River", "/work/here"), 1).unwrap();
+        let b = people.create(of_project("Sky", "/work/other"), 1).unwrap();
+        let here = people.get(&a).unwrap().allowed[0].project.clone();
+        let other = people.get(&b).unwrap().allowed[0].project.clone();
+        let members = vec![a.clone(), b.clone()];
+        let room = Room::from_selection(RoomId::fresh().unwrap(), "Review", here.clone(), members.clone(), &people).unwrap();
+        assert_eq!(&room.project_id, Room::home_project());
+        let data = crate::testkit::scratch::fresh("room-projects");
+        let path = RoomStore::folder(&data, &room.project_id).join("room.json");
+        RoomStore::create(path.clone(), room).unwrap();
+        let store = RoomStore::open(path).unwrap();
+        assert_eq!(store.room().member_project(&people, &a), Some(&here));
+        assert_eq!(store.room().member_project(&people, &b), Some(&other));
+        let revision = people.get(&b).unwrap().revision;
+        people.archive(&b, revision, 2).unwrap();
+        assert_eq!(store.room().member_project(&people, &b), None);
+        assert!(Room::from_selection(RoomId::fresh().unwrap(), "", here, members, &people).is_none());
+    }
+
+    #[test]
+    fn a_revoked_folder_cannot_be_replaced_on_retry_by_a_different_grant() {
+        use crate::assistants::fixtures::{allowed, empty, of_project, personal};
+        let mut people = empty();
+        let a = people.create(of_project("River", "/work/here"), 1).unwrap();
+        let b = people.create(personal("Mira"), 1).unwrap();
+        let here = people.get(&a).unwrap().allowed[0].project.clone();
+        let other = allowed("/work/other");
+        people.grant(&b, people.get(&b).unwrap().revision, other.clone(), 2).unwrap();
+        let room = Room::from_selection(RoomId::fresh().unwrap(), "", here.clone(), vec![a, b.clone()], &people).unwrap();
+        assert_eq!(room.member_project(&people, &b), Some(&other.project));
+        people.revoke(&b, people.get(&b).unwrap().revision, &other.project, 3).unwrap();
+        people.grant(&b, people.get(&b).unwrap().revision, allowed("/work/here"), 4).unwrap();
+        assert_eq!(Room::candidate(people.get(&b).unwrap(), &here), Some(&here));
+        assert_eq!(room.member_project(&people, &b), None);
+    }
+
+    #[test]
+    fn only_a_shared_local_project_uses_the_project_index() {
+        use crate::assistants::fixtures::{empty, of_project, personal};
+        let mut people = empty();
+        let a = people.create(of_project("River", "/work/here"), 1).unwrap();
+        let b = people.create(of_project("Sky", "/work/here"), 1).unwrap();
+        let c = people.create(personal("Mira"), 1).unwrap();
+        let here = people.get(&a).unwrap().allowed[0].project.clone();
+        let select = |members| Room::from_selection(RoomId::fresh().unwrap(), "", here.clone(), members, &people);
+        assert!(select(vec![a.clone()]).is_none());
+        assert!(select(vec![a.clone(), a.clone()]).is_none());
+        assert_eq!(select(vec![a.clone(), b.clone()]).unwrap().project_id, here);
+        let room = select(vec![a.clone(), b, c.clone()]).unwrap();
+        assert_eq!(&room.project_id, Room::home_project());
+        assert_eq!(room.member_project(&people, &a), Some(&here));
+        assert_eq!(room.member_project(&people, &c), None);
     }
 
     #[test]

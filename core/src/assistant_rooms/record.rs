@@ -1,7 +1,7 @@
 //! Stable room identity and the path taken by one request.
 
 use crate::assistants::id::{AssistantId, ProjectId};
-use crate::assistants::{record::Assistant, snapshot::Snapshot, store::owner_of_home};
+use crate::assistants::{record::Assistant, snapshot::Snapshot, store::is_home};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -31,10 +31,10 @@ pub struct Room {
     pub title: String,
     pub project_id: ProjectId,
     pub members: Vec<AssistantId>,
-    // Absence means the room Project, including on older records. A personal
-    // grant is pinned when picked so a retry cannot switch working folders.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(super) personal: BTreeMap<AssistantId, ProjectId>,
+    // Keep the original wire name. Project rooms default to their Project.
+    // In a Cursio room only an explicitly pinned member can run a turn.
+    #[serde(default, rename = "personal", skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) scopes: BTreeMap<AssistantId, ProjectId>,
     pub revision: u64,
     pub archived: bool,
     #[serde(default)]
@@ -52,7 +52,7 @@ impl Room {
             title: crate::graphemes::head(title.trim(), 120).to_owned(),
             project_id,
             members,
-            personal: BTreeMap::new(),
+            scopes: BTreeMap::new(),
             revision: 0,
             archived: false,
             last_read_seq: 0,
@@ -61,12 +61,20 @@ impl Room {
         }
     }
 
-    /// The only alternative to the room Project is this assistant's own home.
+    /// A storage namespace, never a local folder grant. Keep it stable if
+    /// the user moves the Cursio data directory to another machine.
+    pub fn home_project() -> &'static ProjectId {
+        static HOME: std::sync::OnceLock<ProjectId> = std::sync::OnceLock::new();
+        HOME.get_or_init(|| ProjectId::of("cursio", std::path::Path::new("rooms")))
+    }
+
+    /// Show the same folder the bot would open on its own. Never pick an
+    /// arbitrary grant for a bot with several Projects and no conversation.
     pub fn candidate<'a>(one: &'a Assistant, project: &'a ProjectId) -> Option<&'a ProjectId> {
         if one.opening_folder(Some(project), None).is_some() { return Some(project); }
-        let home = one.allowed.iter().find(|place| owner_of_home(&place.root).as_ref() == Some(&one.id))?;
-        one.opening_folder(Some(&home.project), None)?;
-        Some(&home.project)
+        let root = one.opening_folder(None, None)
+            .or_else(|| one.opening_folder(None, crate::assistants::opening::last_folder(one)))?;
+        one.allowed.iter().find(|place| std::path::Path::new(&place.root) == root).map(|place| &place.project)
     }
 
     pub fn from_selection(id: RoomId, title: &str, project: ProjectId, members: Vec<AssistantId>, people: &Snapshot) -> Option<Self> {
@@ -77,9 +85,22 @@ impl Room {
             &names
         } else { title };
         let mut room = Self::new(id, title, project, members);
+        let mut shared = true;
         for id in &room.members {
-            let scope = Self::candidate(people.get(id)?, &room.project_id)?;
-            if scope != &room.project_id { room.personal.insert(id.clone(), scope.clone()); }
+            let one = people.get(id).filter(|one| one.is_active())?;
+            if let Some(scope) = Self::candidate(one, &room.project_id) {
+                shared &= scope == &room.project_id && !is_home(&one.bound_folder(scope)?.root);
+                room.scopes.insert(id.clone(), scope.clone());
+            } else {
+                // Membership grants no access. A bot without a usable folder
+                // can join but cannot receive a request until explicitly rebound.
+                shared = false;
+            }
+        }
+        if shared {
+            room.scopes.clear();
+        } else {
+            room.project_id = Self::home_project().clone();
         }
         room.valid().then_some(room)
     }
@@ -88,9 +109,9 @@ impl Room {
     pub fn member_project(&self, people: &Snapshot, id: &AssistantId) -> Option<&ProjectId> {
         if !self.members.contains(id) { return None; }
         let one = people.get(id)?;
-        let project = self.personal.get(id).unwrap_or(&self.project_id);
-        let folder = one.opening_folder(Some(project), None)?;
-        if project != &self.project_id && owner_of_home(folder.to_str()?).as_ref() != Some(id) { return None; }
+        let project = self.scopes.get(id).unwrap_or(&self.project_id);
+        if project == Self::home_project() { return None; }
+        one.opening_folder(Some(project), None)?;
         Some(project)
     }
 
@@ -101,7 +122,7 @@ impl Room {
     pub(super) fn valid(&self) -> bool {
         RoomId::parse(self.id.as_str()).is_some()
             && !self.members.is_empty()
-            && self.personal.iter().all(|(id, scope)| self.members.contains(id) && scope != &self.project_id)
+            && self.scopes.iter().all(|(id, scope)| self.members.contains(id) && scope != &self.project_id)
             && self.last_read_seq <= self.history.reply_seq
             && self.history.valid()
             && self.turn.as_ref().is_none_or(|turn| turn.valid(self))

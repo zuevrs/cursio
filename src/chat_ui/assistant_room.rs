@@ -4,12 +4,14 @@ use super::foot_card::{FootCard, Sign, Way};
 use super::{THREAD_META, THREAD_ROW, THREAD_SMALL, column_cap, field, glyph, in_column, send_colours, user_box};
 use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, record::Room, transcript::{DisplayRow, Sender, TopicDivider}};
 use crate::assistants::{id::AssistantId, lines::Pulse, snapshot::Snapshot};
-use crate::design::{self, Form, Shaped, Tone, MD, SM, XS};
+use crate::design::{self, Form, Shaped, Tone, LG, MD, SM, XS};
 use crate::field::Field;
 use crate::scale::px;
 use crate::theme::Theme;
 use crate::workspace::{Workspace, assistant_identity};
 use crate::{assets, controls, probe, widgets};
+use gpui_kit::base::FocusTrapElement as _;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::{AnyElement, ClickEvent, Context, Div, Entity, Hsla, InteractiveElement, IntoElement, KeyDownEvent,
     MouseButton, ParentElement, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, div};
 
@@ -33,7 +35,7 @@ impl RoomViewModel {
 #[derive(Clone)]
 pub(crate) enum Action {
     Close, Edit, Save, Archive, Restore, Delete, Send, Toggle(AssistantId), Mention(String),
-    More, DismissMenu, Select(usize), Dismiss, Retry, StopAll,
+    More, DismissMenu, Select(usize), Dismiss, Retry, StopAll, NewBot,
 }
 
 pub(crate) struct Panel<'a> {
@@ -43,6 +45,7 @@ pub(crate) struct Panel<'a> {
     pub project: &'a crate::assistants::id::ProjectId,
     pub choices: &'a [AssistantId],
     pub eligible: usize,
+    pub dialog: Option<(gpui_kit::FocusHandle, bool)>,
     pub editing: Option<&'a [AssistantId]>,
     pub field: Entity<Field>,
     pub scroll: &'a ScrollHandle,
@@ -61,13 +64,8 @@ pub(crate) struct Panel<'a> {
 }
 
 fn room_pick_hint(eligible: usize, choices: usize, selected: usize) -> Option<&'static str> {
-    match eligible {
-        0 => Some(tr!("Add two bots.")),
-        1 => Some(tr!("Add another bot.")),
-        _ if choices > eligible => Some(tr!("Deselect unavailable bots.")),
-        _ if selected < 2 => Some(tr!("Pick at least two")),
-        _ => None,
-    }
+    if choices > eligible { return Some(tr!("Deselect unavailable bots.")); }
+    (selected < 2).then(|| tr!("Select 2+ bots"))
 }
 
 fn picker_key(key: &str, at: usize, names: &[String]) -> Option<Action> {
@@ -99,16 +97,17 @@ impl Panel<'_> {
         self.people.get(id).map(|one| one.name.clone()).unwrap_or_else(|| id.as_str().to_owned())
     }
 
-    fn member_scope(&self, id: &AssistantId) -> &'static str {
-        let Some(one) = self.people.get(id) else { return tr!("Unavailable") };
+    fn member_scope(&self, id: &AssistantId) -> String {
+        let Some(one) = self.people.get(id) else { return tr!("Unavailable").into() };
         let project = match self.room.map(RoomCoordinator::room) {
             Some(room) if room.members.contains(id) => room.member_project(self.people, id),
             _ => Room::candidate(one, self.project),
         };
         match project.and_then(|scope| one.bound_folder(scope)) {
-            Some(place) if crate::assistants::store::is_home(&place.root) => tr!("Its own folder"),
-            Some(_) => tr!("This Project"),
-            None => tr!("Unavailable"),
+            Some(place) if crate::assistants::store::is_home(&place.root) => tr!("Personal").into(),
+            Some(place) => std::path::Path::new(&place.root).file_name().and_then(|name| name.to_str())
+                .unwrap_or(&place.root).to_owned(),
+            None => tr!("Unavailable").into(),
         }
     }
 
@@ -131,7 +130,8 @@ impl Panel<'_> {
     fn face(&self, id: &AssistantId) -> Div {
         let name = self.name(id);
         let face = assistant_identity::face(assistant_identity::avatar(id.as_str()).unwrap_or_default(), &name);
-        let tile = widgets::disc(FACE, crate::mark::auto_rgb(&name), face, None, self.theme);
+        let place = widgets::Place { corner: Form::Round.corner(), ..widgets::Place::square(FACE) };
+        let tile = widgets::brand_card_in(place, crate::mark::auto_rgb(&name), face, None, true, self.theme);
         if self.speaking(id) { tile.border_2().border_color(self.theme.text) } else { tile }
     }
 
@@ -161,28 +161,24 @@ impl Panel<'_> {
         probe::named(button, || key.into()).into_any_element()
     }
 
-    fn header(&self, cx: &Context<Workspace>) -> Div {
+    fn header(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> Div {
         let style = design::pane_head();
         let mut head = div().h(px(style.height)).flex().flex_none().items_center().gap(px(style.gap))
             .pl(px(style.left)).pr(px(style.right + self.reserved));
         let title = div().min_w_0().flex_1().truncate().font_weight(crate::theme::medium());
-        if let Some(turns) = self.room {
-            let room = turns.room();
-            if self.width - self.reserved > 240.0 { head = head.child(self.stack(&room.members)); }
-            head = head.child(title.child(room.title.clone()))
-                .child(div().text_color(self.theme.text_dim).child(format!("· {}", room.members.len())));
-            if !room.archived {
-                head = head.child(self.icon("room-members", assets::BOT, tr!("Members"), Action::Edit, self.managing, cx));
-            }
-            head.child(self.icon("room-more", assets::MORE, tr!("More"), Action::More, self.more, cx))
-        } else {
-            head.child(title.child(tr!("New room"))).child(self.icon("room-close", assets::CLOSE, tr!("Close"), Action::Close, false, cx))
+        let room = turns.room();
+        if self.width - self.reserved > 240.0 { head = head.child(self.stack(&room.members)); }
+        head = head.child(title.child(room.title.clone()))
+            .child(div().text_color(self.theme.text_dim).child(format!("· {}", room.members.len())));
+        if !room.archived {
+            head = head.child(self.icon("room-members", assets::BOT, tr!("Members"), Action::Edit, self.managing, cx));
         }
+        head.child(self.icon("room-more", assets::MORE, tr!("More"), Action::More, self.more, cx))
     }
 
-    fn row(&self, key: String, label: String, hint: Option<&'static str>, lead: Option<Div>, selected: bool,
+    fn row(&self, key: String, label: String, hint: Option<SharedString>, lead: Option<Div>, selected: bool,
         action: Action, cx: &Context<Workspace>) -> AnyElement {
-        let row = widgets::menu_row(SharedString::from(key.clone()), label, hint.map(SharedString::from),
+        let row = widgets::menu_row(SharedString::from(key.clone()), label, hint,
             lead.map(IntoElement::into_any_element), true, selected, self.theme).h(px(design::card::ROW)).flex_none()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
@@ -210,7 +206,7 @@ impl Panel<'_> {
                     }
                     let mark = if member { assets::CHECK } else { assets::PLUS };
                     let lead = div().flex().gap(px(SM)).items_center().child(glyph(mark, controls::ICON_SMALL, theme.text_dim)).child(self.face(id));
-                    rows = rows.child(self.row(format!("room-{}", id.as_str()), self.name(id), Some(self.member_scope(id)),
+                    rows = rows.child(self.row(format!("room-{}", id.as_str()), self.name(id), Some(self.member_scope(id).into()),
                         Some(lead), false, Action::Toggle(id.clone()), cx));
                 }
             }
@@ -339,7 +335,7 @@ impl Panel<'_> {
                 Some(id) => (id.as_str(), self.status(id).1, Some(self.face(id))),
                 None => ("all", tr!("Everyone in room"), None),
             };
-            list = list.child(self.row(format!("room-suggest-{key}"), format!("@{name}"), Some(hint), face,
+            list = list.child(self.row(format!("room-suggest-{key}"), format!("@{name}"), Some(hint.into()), face,
                 i == at, Action::Mention(name.clone()), cx));
         }
         Some((list.into_any_element(), choices.into_iter().map(|(_, name)| name).collect(), at))
@@ -368,61 +364,141 @@ impl Panel<'_> {
         Some(line.child(widgets::spinner(12.0, self.theme.text, "room-speaking")).child(div().min_w_0().truncate().child(message)))
     }
 
+    fn pick_row(&self, member: Option<&AssistantId>, selected: &[AssistantId], cx: &Context<Workspace>) -> AnyElement {
+        let theme = self.theme;
+        let (key, name, action) = match member {
+            Some(id) => (format!("room-{}", id.as_str()), self.name(id), Action::Toggle(id.clone())),
+            None => ("room-new-bot".to_owned(), tr!("New bot").to_owned(), Action::NewBot),
+        };
+        let row = div().id(SharedString::from(key.clone())).flex().items_center().gap(px(SM)).px(px(SM))
+            .flex_none().shaped(Form::Control).cursor_pointer().focusable().tab_stop(true)
+            .role(gpui_kit::Role::Button).aria_label(SharedString::from(name.clone()))
+            .focus_visible(move |style| style.shadow(design::focus_ring(&theme)));
+        let mut row = controls::fade_fill(row, design::hover(&theme, Tone::Floating));
+        if let Some(id) = member {
+            let picked = selected.contains(id);
+            let mut label = div().flex_1().min_w_0().flex().items_center().gap(px(XS))
+                .child(div().min_w_0().max_w_full().truncate().child(name));
+            if let Some(one) = self.people.get(id).filter(|one| !one.role.trim().is_empty()) {
+                label = label.child(div().flex_1().min_w_0().truncate().text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
+                    .child(format!("· {}", one.role)));
+            }
+            let check = div().size(px(LG)).flex_none().flex().items_center().justify_center().shaped(Form::Round);
+            let check = if picked {
+                check.bg(theme.accent).child(glyph(assets::CHECK, 11.0, theme.on_fill))
+            } else {
+                check.border(px(1.5)).border_color(theme.text.opacity(0.22))
+            };
+            let folder = self.member_scope(id);
+            let pill = div().max_w(px(104.0)).truncate().shaped(Form::Round).bg(design::selected(&theme, Tone::Floating))
+                .px(px(7.0)).py(px(2.0)).text_size(px(11.0)).text_color(theme.text_dim).child(folder.clone());
+            row = row.h(px(40.0)).aria_selected(picked).aria_description(SharedString::from(folder))
+                .child(self.face(id)).child(label).child(pill).child(check);
+        } else {
+            row = row.h(px(36.0)).text_color(theme.text_dim)
+                .child(div().size(px(FACE)).flex_none().flex().items_center().justify_center()
+                    .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_dim)))
+                .child(name);
+        }
+        let row = row.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                ws.room_action(action.clone(), window, cx);
+            }));
+        probe::named(row, || key).into_any_element()
+    }
+
+    fn new_room(&self, selected: &[AssistantId], trap: &gpui_kit::FocusHandle, focused: bool, cx: &Context<Workspace>) -> AnyElement {
+        let theme = self.theme;
+        let hint = room_pick_hint(self.eligible, self.choices.len(), selected.len());
+        let ready = hint.is_none();
+        let hint = hint.map(str::to_owned).unwrap_or_else(|| {
+            tr_n!(selected.len(), "{n} bot · Room lives in Cursio", "{n} bots · Room lives in Cursio")
+        });
+        let count = tr_f!("{selected} of {total}", selected = selected.len(), total = self.eligible);
+        let head = div().flex().flex_none().h(px(46.0)).items_center().pl(px(LG)).pr(px(SM))
+            .child(div().flex_1().text_size(px(14.0)).font_weight(crate::theme::medium()).child(tr!("New room")))
+            .child(self.icon("room-close", assets::CLOSE, tr!("Close"), Action::Close, false, cx));
+        let state = if focused { controls::FieldState::Focused } else { controls::FieldState::Rest };
+        let input = controls::field_well(&theme, state).h(px(32.0)).mx(px(LG)).flex_none().child(self.field.clone());
+        let members = div().flex().flex_none().items_center().mt(px(LG)).mb(px(XS)).px(px(LG))
+            .text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
+            .child(div().flex_1().child(tr!("Members"))).child(count);
+        let list = div().id("room-stream").min_h_0().overflow_y_scroll().mx(px(SM))
+            .children(self.choices.iter().map(|id| self.pick_row(Some(id), selected, cx)));
+        let cancel = widgets::button("room-cancel", tr!("Cancel"), widgets::Kind::Quiet, theme).px(px(SM))
+            .on_click(cx.listener(|ws, _: &ClickEvent, window, cx| ws.room_action(Action::Close, window, cx)));
+        let create = widgets::button("room-save", tr!("Create room"), widgets::Kind::Primary, theme).px(px(MD))
+            .disabled(!ready).on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                if ready { ws.room_action(Action::Save, window, cx); }
+            }));
+        let footer = div().flex().flex_none().items_center().gap(px(XS)).pl(px(LG)).pr(px(MD)).py(px(10.0))
+            .child(div().flex_1().min_w_0().text_size(px(THREAD_SMALL)).line_height(px(LG)).text_color(theme.text_dim).child(hint))
+            .child(probe::named(cancel, || "room-cancel".into())).child(probe::named(create, || "room-save".into()));
+        let field = self.field.read(cx).focus.clone();
+        let sheet = widgets::card_of(theme, design::SHEET).w(px(400.0)).max_w_full().max_h_full()
+            .text_size(px(THREAD_META)).text_color(theme.text)
+            .child(head).child(probe::named(input, || "room-name".into())).child(members).child(list)
+            .child(div().mx(px(SM)).mb(px(XS)).flex_none().child(self.pick_row(None, selected, cx)))
+            .children(self.error.map(|message| div().px(px(LG)).pb(px(XS)).text_color(theme.warn).child(message.to_owned())))
+            .child(design::divider(&theme, Tone::Floating)).child(footer)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        let scrim = div().id("room-scrim").w(px(self.width)).h(px(self.height)).occlude().bg(theme.scrim)
+            .flex().items_center().justify_center().p(px(SM))
+            .capture_key_down(cx.listener(move |ws, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.modifiers.modified() { return; }
+                let action = match event.keystroke.key.as_str() {
+                    "escape" => Action::Close,
+                    "enter" if ready && field.is_focused(window) => Action::Save,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                window.prevent_default();
+                ws.room_action(action, window, cx);
+            }))
+            .on_mouse_down(MouseButton::Left, cx.listener(|ws, _, window, cx| {
+                cx.stop_propagation();
+                window.prevent_default();
+                ws.room_action(Action::Close, window, cx);
+            }))
+            .child(probe::named(sheet, || "assistant-room".into()));
+        probe::named(scrim, || "room-scrim".into()).focus_trap("room-trap", trap).into_any_element()
+    }
+
     pub(super) fn content(&self, model: Option<RoomViewModel>, cx: &mut Context<Workspace>) -> AnyElement {
+        if let (Some(selected), Some((trap, focused))) = (self.editing, &self.dialog) {
+            return self.new_room(selected, trap, *focused, cx);
+        }
+        let (Some(turns), Some(model)) = (self.room, model) else { return div().into_any_element() };
         let theme = self.theme;
         let mut body = div().relative().flex().flex_col().size_full().text_size(px(THREAD_META)).text_color(theme.text)
-            .child(self.header(cx)).child(design::divider(&theme, Tone::Raised));
+            .child(self.header(turns, cx)).child(design::divider(&theme, Tone::Raised));
         let mut foot = div().relative().flex().flex_col().gap(px(XS));
         let mut submit = None;
         let mut picker = None;
         let mut menu = None;
         let mut warning = self.error.map(str::to_owned);
-        if let Some(selected) = self.editing {
-            let hint = room_pick_hint(self.eligible, self.choices.len(), selected.len());
-            let ready = hint.is_none();
-            let mut tiles = div().flex().flex_wrap().gap(px(SM));
-            for id in self.choices {
-                let picked = selected.contains(id);
-                let mut lead = div().flex().items_center().gap(px(XS)).child(self.face(id));
-                if picked { lead = lead.child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text)); }
-                tiles = tiles.child(div().w(px(180.0)).child(self.row(format!("room-{}", id.as_str()), self.name(id),
-                    Some(self.member_scope(id)), Some(lead), picked, Action::Toggle(id.clone()), cx)));
-            }
-            body = body.child(div().id("room-stream").flex_1().min_h_0().overflow_y_scroll().px(px(MD))
-                .child(in_column(div().flex().flex_col().gap(px(MD)).py(px(MD))
-                    .child(div().shaped(Form::Control).bg(design::block_fill(&theme)).p(px(SM)).child(self.field.clone()))
-                    .child(tiles))));
-            let mut create = controls::chip("room-save", tr!("Create room"), theme).selected(ready);
-            if ready {
-                submit = Some(Action::Save);
-                create = create.on_click(cx.listener(|ws, _: &ClickEvent, window, cx| ws.room_action(Action::Save, window, cx)));
-            }
-            foot = foot.child(div().flex().items_center().justify_end().gap(px(SM))
-                .children(hint.map(|text| div().min_w_0().text_color(theme.text_dim).child(text)))
-                .child(probe::named(create, || "room-save".into())));
-        } else if let (Some(turns), Some(model)) = (self.room, model) {
-            body = body.child(self.messages(turns));
-            if self.more || self.managing { menu = Some(self.menu(turns, model.can_stop_all, cx)); }
-            if turns.room().archived {
-                body = body.track_focus(&self.field.read(cx).focus);
-                foot = foot.child(self.archived(cx));
-            } else {
-                let draft = self.field.read(cx);
-                let names = turns.room().members.iter().map(|id| (id.clone(), self.name(id))).collect::<Vec<_>>();
-                let before = draft.text().get(..draft.caret(cx)).unwrap_or_default();
-                let too_long = draft.text().len() > 16384;
-                let new_topic = !too_long && TopicDivider::command_title(draft.text()).is_some();
-                let suggestions = if too_long || new_topic { None } else { self.mentions(&names, before, cx) };
-                let invalid = if too_long { Some(tr!("Shorten the room message").to_owned()) }
-                    else if new_topic { None } else { invalid_address(draft.text(), &names) };
-                let ready = invalid.is_none() && !draft.text().trim().is_empty();
-                if suggestions.is_none() { warning = warning.or(invalid); }
-                if ready && !model.can_stop_all { submit = Some(Action::Send); }
-                foot = foot.children(self.progress(turns, cx)).child(self.composer(&model, ready, cx));
-                if let Some((list, choices, at)) = suggestions {
-                    foot = foot.child(list);
-                    picker = Some((choices, at));
-                }
+        body = body.child(self.messages(turns));
+        if self.more || self.managing { menu = Some(self.menu(turns, model.can_stop_all, cx)); }
+        if turns.room().archived {
+            body = body.track_focus(&self.field.read(cx).focus);
+            foot = foot.child(self.archived(cx));
+        } else {
+            let draft = self.field.read(cx);
+            let names = turns.room().members.iter().map(|id| (id.clone(), self.name(id))).collect::<Vec<_>>();
+            let before = draft.text().get(..draft.caret(cx)).unwrap_or_default();
+            let too_long = draft.text().len() > 16384;
+            let new_topic = !too_long && TopicDivider::command_title(draft.text()).is_some();
+            let suggestions = if too_long || new_topic { None } else { self.mentions(&names, before, cx) };
+            let invalid = if too_long { Some(tr!("Shorten the room message").to_owned()) }
+                else if new_topic { None } else { invalid_address(draft.text(), &names) };
+            let ready = invalid.is_none() && !draft.text().trim().is_empty();
+            if suggestions.is_none() { warning = warning.or(invalid); }
+            if ready && !model.can_stop_all { submit = Some(Action::Send); }
+            foot = foot.children(self.progress(turns, cx)).child(self.composer(&model, ready, cx));
+            if let Some((list, choices, at)) = suggestions {
+                foot = foot.child(list);
+                picker = Some((choices, at));
             }
         }
         if let Some(message) = warning {
@@ -460,13 +536,16 @@ mod tests {
     use crate::assistants::id::ProjectId;
     use crate::theme::Appearance;
 
+    // Every active bot counts, whether its folder is personal or in a Project.
     #[test]
-    fn room_picks_need_two_eligible_members_and_no_stale_selection() {
+    fn room_picks_need_any_two_active_bots_and_no_stale_selection() {
         assert!(room_pick_hint(0, 0, 0).is_some());
         assert!(room_pick_hint(1, 2, 2).is_some());
         assert!(room_pick_hint(2, 3, 2).is_some());
         assert!(room_pick_hint(2, 2, 1).is_some());
         assert!(room_pick_hint(2, 2, 2).is_none());
+        assert!(room_pick_hint(4, 4, 2).is_none());
+        assert!(room_pick_hint(4, 4, 4).is_none());
     }
 
     #[test]
