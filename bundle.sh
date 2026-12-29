@@ -76,11 +76,9 @@ features=""
 if [ "${CURSIO_NATIVE_BROWSER:-1}" != "0" ]; then
     features="--features native-browser"
 fi
-# The program that recognizes speech on this computer, for an app that a person builds for themselves. CURSIO_SPEECH_PROGRAM names the `transcribe-cli` that
-# tools/speech_compare/pins.json approves, and release/speech_package.sh looks at it here, before the long build, and puts it in the app below, before the signature.
-# It refuses any other file and never runs one, and it refuses a Mac whose macOS is older than the program was linked for or is not known (the app holds the program to
-# that system as well, src/speech/local/pins.rs); without the variable (or with it empty) nothing is looked at, nothing is put in the app, and the app is made as it
-# always was. A release does not carry it: the signature and the notarization of a program inside the app are not made (docs/RELEASE.md, "The speech program").
+# Local arm64 trials share the approved helper with the main checkout, even in a detached worktree.
+# An explicit path takes precedence. Set CURSIO_SPEECH_PROGRAM="" to build a trial without it.
+# Releases never carry the helper (docs/RELEASE.md, "The speech program").
 speech_program="${CURSIO_SPEECH_PROGRAM:-}"
 if [ -n "$speech_program" ]; then
     if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
@@ -91,6 +89,15 @@ if [ -n "$speech_program" ]; then
         echo "bundle.sh: the speech program that CURSIO_SPEECH_PROGRAM names cannot go into an app made here, so nothing was built" >&2
         exit 1
     }
+elif [ "${CURSIO_FAST:-0}" = 1 ] && [ -z "${CURSIO_RELEASE_REPO:-}" ] && [ -z "${CURSIO_SPEECH_PROGRAM+x}" ] &&
+    [ "${arch:-$(uname -m)}" = arm64 ]; then
+    common=$(git rev-parse --git-common-dir 2>/dev/null || true)
+    if [ -n "$common" ]; then
+        cached="$(dirname "$common")/../.par/scratch/transcribe-build/bin/transcribe-cli"
+        if [ -f "$cached" ] && sh release/speech_package.sh check "$cached"; then
+            speech_program="$cached"
+        fi
+    fi
 fi
 styles=$(python3 tools/textarea/build.py prepare)
 cargo build --release --locked $features ${cargo_target:+--target "$cargo_target"} --features kit-styles --config "$styles"
@@ -126,7 +133,7 @@ if [ "$link_sdk" != "0" ]; then
         echo "note: there is no vtool, so the program says the SDK that it was linked with"
     fi
 fi
-# The speech program that CURSIO_SPEECH_PROGRAM names, with its licence texts, in the folder `speech` beside the program of Cursio, where src/speech/local/pins.rs looks for it.
+# Stage the approved helper and licence texts before signing, where src/speech/local/pins.rs looks for them.
 # It is looked at again once it is there, and the signature at the end of this script covers it. Whether the app uses it is `pins::program`'s to say, not this script's.
 if [ -n "$speech_program" ]; then
     sh release/speech_package.sh put "$speech_program" "$app" || {

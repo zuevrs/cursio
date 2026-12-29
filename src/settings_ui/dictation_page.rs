@@ -182,7 +182,12 @@ impl SettingsView {
             (tr_const!("Push-to-talk"), config::CallMode::Hold)], voice.call_mode, Pick::CallMode, cx);
         let mode = self.calm_row(calm::Row::new(CALL_MODE_TITLE).words(CALL_MODE_WORDS), call);
         if typed { rows.push(mode); } else { items.push(mode); }
-        items.extend(calm::drawn(self.access_row(cx).into_iter().collect()));
+        if let Some(mut access) = self.access_row(cx) {
+            if matches!(self.access, Access::Undecided) && let Item::Row(row) = &mut access {
+                row.detail = Some((tr!("Allow now or when you first dictate.").into(), self.theme.text_dim));
+            }
+            items.push(calm::drawn_if(access, true));
+        }
         #[cfg(target_os = "macos")]
         items.push(self.voice_pack_grid(cx));
 

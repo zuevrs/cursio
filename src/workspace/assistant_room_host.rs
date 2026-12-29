@@ -143,16 +143,23 @@ impl Workspace {
         }).collect()
     }
 
+    /// Only a saved room visible over the focused pane owns a sidebar selection.
+    pub(super) fn focused_room(&self, cx: &gpui_kit::App) -> Option<&RoomId> {
+        let open = self.projects.rooms.open.get(&self.tabs.get(self.active)?.focused)?;
+        let id = open.id.as_ref()?;
+        (open.project == self.room_project(cx)?).then_some(id)
+    }
+
     pub(super) fn room_summaries(&self, cx: &gpui_kit::App) -> Vec<(RoomId, String, usize, &'static str, bool)> {
         let Some(project) = self.room_project(cx) else { return Vec::new() };
+        let focused = self.focused_room(cx);
         let host = &self.projects.rooms;
         let mut index = host.index.borrow_mut();
         let rows = index.entry(project.clone()).or_insert_with(|| list(&project));
         rows.iter().map(|row| {
             let busy = host.live.get(&row.id).is_some_and(|r| r.turns.active().is_some());
             let status = if row.archived { tr!("Archived") } else if busy { tr!("Working") } else { tr!("Idle") };
-            (row.id.clone(), row.title.clone(), row.count, status,
-                self.tabs.get(self.active).and_then(|tab| host.open.get(&tab.focused)).and_then(|o| o.id.as_ref()) == Some(&row.id))
+            (row.id.clone(), row.title.clone(), row.count, status, focused == Some(&row.id))
         }).collect()
     }
 
@@ -257,8 +264,11 @@ impl Workspace {
         let open = host.open.get(&focused)?;
         let live = open.id.as_ref().and_then(|id| host.live.get(id));
         let mut choices = Vec::new();
+        let mut eligible = 0;
         if let Some(selected) = open.editing.as_ref().or_else(|| live.filter(|_| open.managing).map(|r| &r.store.room().members)) {
             choices.extend(people.active().filter(|one| allowed(&people, &open.project, &one.id)).map(|one| one.id.clone()));
+            // Stale picks stay visible for removal, but cannot enable creation.
+            eligible = choices.len();
             for id in selected {
                 if !choices.contains(id) { choices.push(id.clone()); }
             }
@@ -271,7 +281,7 @@ impl Workspace {
             paused: live.is_some_and(|r| r.owner.is_none() && r.turns.pending() != 0),
             width: rect.w, height: rect.h, reserved: self.head_under_the_group(focused, rect),
             button: head_row::THREAD_BUTTON,
-            theme: self.theme, people: &people, choices: &choices, editing: open.editing.as_deref(),
+            theme: self.theme, people: &people, choices: &choices, eligible, editing: open.editing.as_deref(),
             field: open.field.clone(), room: live.map(|r| &r.turns), deleting: open.deleting,
             scroll: live.map_or(&scroll, |r| &r.scroll),
             error: open.error.as_deref().or(open.read_error.as_deref()).or_else(|| live.and_then(|r| r.error.as_deref())),

@@ -19,7 +19,7 @@
 //! - the CARD, under the bar at the right, which comes ONCE for a version of each thing (what it was drawn for is kept in `update.json`,
 //!   so a restart does not bring it again): one row says its own words (`Claude Code 2.1.9 is out`), several say how many and name them
 //!   (`2 updates are out`) with `Review`, which opens the list. `Later` and `Update` put it away; neither takes the mark away.
-//! - the MARK opens that list. The sidebar always uses one download arrow with the total.
+//! - the MARK opens that list. The sidebar shows up to three agent marks and the total in one button.
 //!   The top bar can name the products when the sidebar is hidden.
 //! - the LIST, a popover that the mark opens: a row for each newer thing, with its button, and one line of when it was looked.
 //!
@@ -139,9 +139,20 @@ pub(super) fn form_by_width(window_width: f32) -> Shown {
     }
 }
 
-/// The footer reserves one control regardless of the filter, Board or number of updates.
-pub(super) fn foot_shown(_count: usize, _column: f32, _board_count: bool) -> Shown {
-    Shown::Dot
+const STACK_STEP: f32 = 14.0;
+const BADGE_SIZE: f32 = 10.0;
+
+fn badge_width(count: usize) -> f32 {
+    let digits = crate::rail::words_width(&count.to_string(), f64::from(BADGE_SIZE)).ceil() as f32;
+    (digits + 2.0 * SIGN_GAP).max(controls::ICON_SMALL)
+}
+
+/// Leave room for the funnel, Board count, menu and plus. Drop a mark before crowding the count.
+pub(super) fn foot_shown(count: usize, column: f32, board_count: bool) -> Shown {
+    let kept = 2.0 * super::sidebar::FOOT_SIDE + 3.0 * controls::CONTROL + 3.0 * design::rhythm::BETWEEN_BUTTONS
+        + if board_count { super::sidebar::FUNNEL_COUNT_ROOM } else { 0.0 };
+    (1..=count.min(MOST_MARKS)).rev().map(Shown::Stack)
+        .find(|shown| chip_width(count, *shown) <= column - kept).unwrap_or(Shown::Dot)
 }
 
 #[cfg(test)]
@@ -165,6 +176,7 @@ pub(super) fn mark_room_of(count: usize, shown: Shown) -> f32 {
 pub(super) fn marks_drawn(count: usize, shown: Shown) -> usize {
     match shown {
         Shown::Dot => count.min(1),
+        Shown::Stack(limit) => count.min(limit),
         Shown::Count => count.min(MOST_MARKS).saturating_sub(1).max(1).min(count),
         _ => count.min(MOST_MARKS),
     }
@@ -174,6 +186,7 @@ pub(super) fn marks_drawn(count: usize, shown: Shown) -> usize {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Shown {
     Dot,
+    Stack(usize),
     Count,
     Word,
 }
@@ -183,7 +196,7 @@ pub(super) enum Shown {
 pub(super) fn tail_text(count: usize, shown: Shown) -> String {
     match shown {
         Shown::Word => tr_f!("Update ({count})", count = count),
-        Shown::Count => count.to_string(),
+        Shown::Count | Shown::Stack(_) => count.to_string(),
         Shown::Dot => String::new(),
     }
 }
@@ -206,6 +219,9 @@ pub(super) fn chip_width(count: usize, shown: Shown) -> f32 {
         return crate::design::rhythm::CONTROL;
     }
     let drawn = marks_drawn(count, shown);
+    if matches!(shown, Shown::Stack(_)) {
+        return MARK_SIZE + (drawn - 1) as f32 * STACK_STEP + 3.0 * SIGN_GAP + badge_width(count);
+    }
     CHIP_PAD + MARK_SIZE + (drawn - 1) as f32 * MARK_STEP + controls::SM + tail_room(count, shown) + CHIP_PAD
 }
 
@@ -730,18 +746,28 @@ impl Notice {
     }
 }
 
-/// The mark of one thing that has a newer version, for the chip: an agent's own, in the look the person chose (`agent_icons`: `plain` the quiet tile with the logo in the colour of the text, `colour`
-/// the logo in its own colours, as every mark of an agent is drawn), told by its card's key; Cursio's own is the download arrow, a picture as every other mark is (its two letters on a tile were
-/// a text among pictures, of another size and another weight). The picture alone, with no plate and no line under it: every other button of the foot is a bare glyph (his A1085e, Rex Beta's foot), so the
-/// marks are bare pictures too, at the size a picture has on a tile of `MARK_SIZE` (12), centred in a box of that width that each stands a step on from the one before. They were cards of a stack with a
-/// hairline rim each.
-fn row_mark(row: &Newer, theme: Theme) -> gpui_kit::Div {
+/// Prefer agents over the app's arrow. An app-only update still has its own mark.
+fn footer_rows(rows: &[Newer], limit: usize) -> &[Newer] {
+    // The app, when present, is always the first row.
+    let agents = match rows {
+        [first, rest @ ..] if first.action.agent().is_none() && !rest.is_empty() => rest,
+        _ => rows,
+    };
+    &agents[..agents.len().min(limit)]
+}
+
+/// The bar has bare logos. In the footer each overlapping card needs its own opaque ground and rim.
+fn row_mark(row: &Newer, theme: Theme, depth: Option<usize>) -> gpui_kit::Div {
     let title = row.action.agent().unwrap_or(row.name.as_str());
     let face = match crate::mark::auto_logo(title) {
         Some(path) => widgets::Face::Logo(path),
         None => widgets::Face::Glyph(assets::ARROW_DOWN),
     };
     let place = widgets::Place { lifted: false, ..widgets::Place::square(MARK_SIZE) };
+    if let Some(depth) = depth {
+        let place = widgets::Place { in_stack: true, depth, ..place };
+        return widgets::brand_card_in(place, crate::mark::auto_rgb(title), face, None, true, theme);
+    }
     let paint = widgets::card_painted(place, crate::mark::auto_rgb(title).into(), &face, true, theme);
     widgets::tile_card(place, widgets::Painted { plate: gpui_kit::transparent_black(), shaded: false, card: None, ..paint }, face, None)
 }
@@ -1042,7 +1068,6 @@ impl Workspace {
             return None;
         }
         let theme = self.theme;
-        let shown = if in_bar { shown } else { Shown::Dot };
         let alone = shown == Shown::Dot;
         let pill = in_bar && !alone;
         let (height, form) = if pill { (self.capsule_height(), Form::Press) } else { (crate::design::rhythm::CONTROL, Form::Tile) };
@@ -1060,25 +1085,31 @@ impl Workspace {
             .justify_center()
             .shaped(form)
             .cursor_pointer()
-            .when(alone, |this| this.w(px(crate::design::rhythm::CONTROL)))
-            .when(!alone, |this| this.px(px(CHIP_PAD)))
+            .when(!in_bar || alone, |this| this.w(px(chip_width(count, shown))))
+            .when(pill, |this| this.px(px(CHIP_PAD)))
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
         let button = controls::lit_on(button, ElementId::from("update-mark"), open, if pill { form.corner() } else { Form::Control.corner() }, Tone::Ground, &theme, window, cx);
         let button = if !in_bar {
-            let arrow = div().absolute().left(px(design::XS)).bottom(px(design::XS))
-                .child(glyph(assets::ARROW_DOWN, controls::ICON, if open { theme.text } else { theme.text_dim }));
-            let badge = div().absolute().top_0().right_0().min_w(px(controls::ICON_SMALL))
-                .px(px(SIGN_GAP)).rounded_full().text_center().whitespace_nowrap()
-                .text_size(px(10.0)).line_height(px(controls::ICON_SMALL)).font_weight(crate::theme::medium())
-                .bg(theme.accent).text_color(theme.on_fill).child(count.to_string());
-            let mark = button.relative()
-                .child(probe::named(arrow, || "update-mark-sign".to_string()))
+            let offers = footer_rows(rows, marks_drawn(count, shown));
+            let marks = div().relative().flex_none().h(px(MARK_SIZE))
+                .w(px(MARK_SIZE + (offers.len() - 1) as f32 * STACK_STEP))
+                .children(offers.iter().enumerate().map(|(at, row)| {
+                    let tile = row_mark(row, theme, Some(offers.len() - 1 - at))
+                        .absolute().top_0().left(px(at as f32 * STACK_STEP));
+                    probe::named(tile, || format!("update-mark-{}", row.action.key()))
+                }));
+            let badge = div().flex_none().w(px(badge_width(count))).rounded_full().text_center().whitespace_nowrap()
+                .text_size(px(BADGE_SIZE)).line_height(px(controls::ICON_SMALL)).font_weight(crate::theme::medium())
+                .bg(theme.accent).text_color(theme.on_fill).child(count.to_string())
+                .when(alone, |badge| badge.absolute().top_0().right_0());
+            let mark = button.relative().gap(px(SIGN_GAP))
+                .child(probe::named(marks, || "update-mark-sign".to_string()))
                 .child(probe::named(badge, || "update-mark-count".to_string()));
             probe::named(mark, || "side-update-list".to_string())
         } else {
             let drawn = marks_drawn(count, shown);
             let marks = div().relative().flex_none().w(px(MARK_SIZE + (drawn - 1) as f32 * MARK_STEP)).h(px(MARK_SIZE)).children(rows.iter().take(drawn).enumerate().map(|(at, row)| {
-                probe::named(row_mark(row, theme).absolute().top_0().left(px(at as f32 * MARK_STEP)), {
+                probe::named(row_mark(row, theme, None).absolute().top_0().left(px(at as f32 * MARK_STEP)), {
                     let key = row.action.key();
                     move || format!("update-mark-{key}")
                 })
@@ -1915,18 +1946,21 @@ mod room_tests {
         assert_eq!(mark_room_of(3, Shown::Dot), MARK_DOT_ROOM);
     }
 
-    // More offers now change only the badge. No width or Board state requests a product stack.
+    // The footer now previews agents in list order, while the badge counts every offer including the app.
     #[test]
-    fn the_footer_uses_one_control_for_every_nonempty_offer_list() {
-        for board in [false, true] {
-            for column in [crate::sidebar::LEAST, crate::sidebar::WIDTH, crate::sidebar::MOST] {
-                for count in [0, 1, 2, 8, 12, 40] {
-                    let shown = foot_shown(count, column, board);
-                    assert_eq!(shown, Shown::Dot);
-                    assert_eq!(marks_drawn(count, shown), usize::from(count > 0));
-                }
-            }
-        }
+    fn the_footer_prefers_agents_and_falls_back_to_the_app() {
+        let row = |action| Newer { name: String::new(), installed: String::new(), newest: String::new(), action };
+        let offers = [row(Action::InWindow), row(Action::Told { key: "claude" }), row(Action::Told { key: "codex" }),
+            row(Action::Told { key: "gemini" }), row(Action::Told { key: "opencode" })];
+        let shown = foot_shown(offers.len(), crate::sidebar::WIDTH, false);
+        let keys = |rows: &[Newer]| footer_rows(rows, marks_drawn(rows.len(), shown)).iter()
+            .map(|row| row.action.key()).collect::<Vec<_>>();
+        assert_eq!(keys(&offers), ["claude", "codex", "gemini"]);
+        assert_eq!(keys(&offers[1..]), ["claude", "codex", "gemini"]);
+        assert_eq!(keys(&offers[..2]), ["claude"]);
+        assert_eq!(keys(&offers[..1]), ["app"]);
+        assert!(keys(&[]).is_empty());
+        assert_eq!(tail_text(offers.len(), shown), offers.len().to_string());
     }
 
     /// The count alone has the sign of an update before it and, from the second thing on, no room more than it had: the sign has a room of its own in the words' box, and the chip that has it is no wider than the

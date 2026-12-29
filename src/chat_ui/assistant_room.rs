@@ -41,6 +41,7 @@ pub(crate) struct Panel<'a> {
     pub pulses: &'a std::collections::HashMap<AssistantId, Pulse>,
     pub people: &'a Snapshot,
     pub choices: &'a [AssistantId],
+    pub eligible: usize,
     pub editing: Option<&'a [AssistantId]>,
     pub field: Entity<Field>,
     pub scroll: &'a ScrollHandle,
@@ -56,6 +57,16 @@ pub(crate) struct Panel<'a> {
     pub deleting: bool,
     pub error: Option<&'a str>,
     pub theme: Theme,
+}
+
+fn room_pick_hint(eligible: usize, choices: usize, selected: usize) -> Option<&'static str> {
+    match eligible {
+        0 => Some(tr!("Add two bots to this Project.")),
+        1 => Some(tr!("Add another bot to this Project.")),
+        _ if choices > eligible => Some(tr!("Deselect unavailable bots.")),
+        _ if selected < 2 => Some(tr!("Pick at least two")),
+        _ => None,
+    }
 }
 
 fn picker_key(key: &str, at: usize, names: &[String]) -> Option<Action> {
@@ -336,7 +347,8 @@ impl Panel<'_> {
         let mut menu = None;
         let mut warning = self.error.map(str::to_owned);
         if let Some(selected) = self.editing {
-            let ready = selected.len() >= 2 && !self.field.read(cx).text().trim().is_empty();
+            let hint = room_pick_hint(self.eligible, self.choices.len(), selected.len());
+            let ready = hint.is_none() && !self.field.read(cx).text().trim().is_empty();
             let mut tiles = div().flex().flex_wrap().gap(px(SM));
             for id in self.choices {
                 let picked = selected.contains(id);
@@ -355,7 +367,7 @@ impl Panel<'_> {
                 create = create.on_click(cx.listener(|ws, _: &ClickEvent, window, cx| ws.room_action(Action::Save, window, cx)));
             }
             foot = foot.child(div().flex().items_center().justify_end().gap(px(SM))
-                .children((selected.len() < 2).then(|| div().text_color(theme.text_dim).child(tr!("Pick at least two"))))
+                .children(hint.map(|text| div().min_w_0().text_color(theme.text_dim).child(text)))
                 .child(probe::named(create, || "room-save".into())));
         } else if let (Some(turns), Some(model)) = (self.room, model) {
             body = body.child(self.messages(turns));
@@ -414,6 +426,15 @@ mod tests {
     use crate::assistant_rooms::record::{Room, RoomId};
     use crate::assistants::id::ProjectId;
     use crate::theme::Appearance;
+
+    #[test]
+    fn room_picks_need_two_current_project_members_and_no_stale_selection() {
+        assert!(room_pick_hint(0, 0, 0).is_some());
+        assert!(room_pick_hint(1, 2, 2).is_some());
+        assert!(room_pick_hint(2, 3, 2).is_some());
+        assert!(room_pick_hint(2, 2, 1).is_some());
+        assert!(room_pick_hint(2, 2, 2).is_none());
+    }
 
     #[test]
     fn stop_all_replaces_send_until_the_last_recipient_is_cancelled() {
