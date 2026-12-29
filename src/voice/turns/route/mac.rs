@@ -1,5 +1,6 @@
-//! The Mac's own answer to where the voice goes: the default output and input as CoreAudio names them. It opens no device and reads no sound.
+//! Read the Mac's input devices and output route without changing system preferences.
 
+use crate::speech::mic_priority::{MacInput, MicDevice, MicKind};
 use super::{Port, Source, Transport, classify};
 use crate::voice::turns::barge::Route;
 use core_foundation::base::TCFType;
@@ -28,6 +29,8 @@ unsafe extern "C" {
         size: *mut u32,
         data: *mut c_void,
     ) -> Status;
+    fn AudioObjectGetPropertyDataSize(object: ObjectId, address: *const Address, qualifier_size: u32,
+        qualifier: *const c_void, size: *mut u32) -> Status;
     fn AudioObjectHasProperty(object: ObjectId, address: *const Address) -> u8;
 }
 
@@ -62,9 +65,8 @@ fn number(object: ObjectId, selector: u32, scope: u32) -> Option<u32> {
     (status == 0 && size as usize == size_of::<u32>()).then_some(value)
 }
 
-/// The system's stable name of a device.
-fn uid(object: ObjectId) -> Option<String> {
-    let address = address(UID, GLOBAL);
+fn string(object: ObjectId, selector: u32) -> Option<String> {
+    let address = address(selector, GLOBAL);
     if unsafe { AudioObjectHasProperty(object, &address) } == 0 {
         return None;
     }
@@ -101,7 +103,7 @@ fn source_of(value: Option<u32>) -> Source {
 
 /// What the system says of a device in one direction. The source is asked in that direction: a built-in output names what it goes out of in its output scope.
 fn port(device: ObjectId, scope: u32) -> Port {
-    let uid = uid(device).unwrap_or_default();
+    let uid = string(device, UID).unwrap_or_default();
     let base = uid.strip_suffix(":input").or_else(|| uid.strip_suffix(":output")).unwrap_or(&uid).to_string();
     Port {
         device,
@@ -115,17 +117,80 @@ fn default_device(selector: u32) -> Option<ObjectId> {
     number(SYSTEM, selector, GLOBAL).filter(|device| *device != 0)
 }
 
-/// Compare the whole input UID and source, even when both routes classify alike.
-pub(super) fn input_id() -> Option<(String, Option<u32>)> {
-    let device = default_device(DEFAULT_INPUT)?;
-    let name = uid(device).filter(|name| !name.is_empty())?;
-    let source = number(device, SOURCE, INPUT);
-    // The default can move between the three property reads. A reattached
-    // device can also retain its UID while the original stream is dead.
-    if default_device(DEFAULT_INPUT)? != device {
-        return None;
+fn bytes(object: ObjectId, property: &Address) -> Option<u32> {
+    let mut size = 0;
+    // SAFETY: CoreAudio writes the byte count to a live UInt32.
+    let status = unsafe { AudioObjectGetPropertyDataSize(object, property, 0, std::ptr::null(), &mut size) };
+    (status == 0).then_some(size)
+}
+
+impl MacInput {
+    pub(crate) fn live(device: ObjectId) -> Option<Self> {
+        if device == 0 || number(device, code(b"livn"), GLOBAL) != Some(1)
+            || bytes(device, &address(code(b"stm#"), INPUT))? == 0 { return None }
+        let uid = string(device, UID).filter(|uid| !uid.is_empty())?;
+        Some(Self { device, uid, source: number(device, SOURCE, INPUT) })
     }
-    Some((format!("{device}:{name}"), source))
+
+    fn lookup(uid: &str) -> Option<Self> {
+        // kAudioHardwarePropertyTranslateUIDToDevice returns zero for an absent UID.
+        let key = CFString::new(uid);
+        let qualifier = key.as_concrete_TypeRef();
+        let mut device = 0u32;
+        let mut size = size_of::<ObjectId>() as u32;
+        // SAFETY: the retained CFString lives through this synchronous lookup.
+        let status = unsafe {
+            AudioObjectGetPropertyData(SYSTEM, &address(code(b"uidd"), GLOBAL), size_of::<CFStringRef>() as u32,
+                std::ptr::from_ref(&qualifier).cast(), &mut size, std::ptr::from_mut(&mut device).cast())
+        };
+        if status != 0 || size as usize != size_of::<ObjectId>() { return None }
+        Self::live(device)
+    }
+
+    pub(crate) fn current(order: &[String]) -> Option<Self> {
+        Self::resolve(order, Self::lookup, || {
+            let input = Self::live(default_device(DEFAULT_INPUT)?)?;
+            (default_device(DEFAULT_INPUT)? == input.device).then_some(input)
+        })
+    }
+
+    pub(crate) fn still_connected(&self) -> bool {
+        Self::live(self.device).as_ref() == Some(self)
+    }
+
+    pub(crate) fn name(&self) -> String {
+        string(self.device, code(b"lnam")).unwrap_or_else(|| self.uid.clone())
+    }
+
+    pub(crate) fn devices() -> Vec<MicDevice> {
+        let property = address(code(b"dev#"), GLOBAL);
+        let Some(mut size) = bytes(SYSTEM, &property) else { return Vec::new() };
+        let mut ids = vec![0u32; size as usize / size_of::<ObjectId>()];
+        if ids.is_empty() || size as usize != std::mem::size_of_val(&ids[..]) { return Vec::new() }
+        // SAFETY: the slice has exactly the advertised capacity. A shrinking
+        // device list returns only the bytes actually filled.
+        let status = unsafe {
+            AudioObjectGetPropertyData(SYSTEM, &property, 0, std::ptr::null(), &mut size, ids.as_mut_ptr().cast())
+        };
+        if status != 0 { return Vec::new() }
+        ids.truncate(size as usize / size_of::<ObjectId>());
+        ids.into_iter().filter_map(Self::live).filter(|input| {
+            !input.uid.starts_with("CADefaultDeviceAggregate") && number(input.device, code(b"hidn"), GLOBAL) != Some(1)
+        }).map(|input| {
+            let kind = match number(input.device, TRANSPORT, GLOBAL).map(transport_of) {
+                Some(Transport::BuiltIn) => MicKind::BuiltIn,
+                Some(Transport::Usb) => MicKind::Usb,
+                Some(Transport::Bluetooth) => MicKind::Bluetooth,
+                _ => MicKind::Other,
+            };
+            MicDevice { name: input.name(), id: input.uid, kind, connected: true }
+        }).collect()
+    }
+}
+
+pub(super) fn input_id(order: &[String]) -> Option<(String, Option<u32>)> {
+    let input = MacInput::current(order)?;
+    Some((format!("{}:{}", input.device, input.uid), input.source))
 }
 
 /// The jack can switch without changing the device id.
@@ -134,10 +199,25 @@ pub(in crate::voice::turns) fn playback_device() -> Option<(u32, Option<u32>)> {
     Some((device, number(device, SOURCE, OUTPUT)))
 }
 
-/// The route now: asks the system which are the default output and input and how they are joined. Opens nothing and reads no sound.
+/// Keep headset and echo classification on the same input as the call.
+#[derive(Clone, Default)]
+pub(super) struct InputRoutes {
+    pub(super) order: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+}
+
+impl super::Routes for InputRoutes {
+    fn route(&mut self) -> Route {
+        read_with(&self.order.borrow())
+    }
+}
+
 pub fn read() -> Route {
+    read_with(&[])
+}
+
+fn read_with(order: &[String]) -> Route {
     let output = default_device(DEFAULT_OUTPUT).map(|device| port(device, OUTPUT));
-    let input = default_device(DEFAULT_INPUT).map(|device| port(device, INPUT));
+    let input = MacInput::current(order).map(|input| port(input.device, INPUT));
     classify(output.as_ref(), input.as_ref())
 }
 

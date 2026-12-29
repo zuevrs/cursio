@@ -167,7 +167,9 @@ impl SettingsView {
     }
 }
 
-use crate::speech::mic_priority::{LoopbackBuffer, MicDevice, MicKind, resolve_priority};
+use crate::speech::mic_priority::{LoopbackBuffer, MicDevice, resolve_priority};
+#[cfg(any(test, windows))]
+use crate::speech::mic_priority::MicKind;
 use crate::config_edit::{Change, Setting};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant};
@@ -372,6 +374,9 @@ impl SettingsView {
         }
         #[cfg(any(target_os = "macos", windows))]
         {
+            #[cfg(target_os = "macos")]
+            let selected = self.config.voice.mic_priority.clone();
+            #[cfg(windows)]
             let selected = preferred_id(&self.config.voice.mic_priority, &self.voice_models.2.devices);
             let cancel = Arc::new(AtomicBool::new(false));
             self.voice_models.2.test = Some(cancel.clone());
@@ -380,7 +385,11 @@ impl SettingsView {
             let (send, capture) = futures::channel::oneshot::channel();
             // The native capture waits on a device. Leave GPUI's executor free for other work.
             if std::thread::Builder::new().name("microphone-test".into()).spawn(move || {
-                let _ = send.send(native_mic::record(selected, &worker));
+                #[cfg(target_os = "macos")]
+                let result = native_mic::record(selected, &worker);
+                #[cfg(windows)]
+                let result = native_mic::record(selected, &worker).ok_or_else(|| tr!("Check mic").to_owned());
+                let _ = send.send(result);
             }).is_err() {
                 self.voice_models.stop_mic_test();
                 self.problem = Some(tr!("Check mic").into());
@@ -388,16 +397,22 @@ impl SettingsView {
                 return;
             }
             cx.spawn(async move |view, cx| {
-                let result = capture.await.ok().flatten();
+                let result = capture.await.unwrap_or_else(|_| Err(tr!("Check mic").to_owned()));
                 let _ = view.update(cx, |view, cx| {
                     if cancel.load(Ordering::Acquire) || view.page != Page::Dictation { return }
                     view.voice_models.stop_mic_test();
-                    if let Some(audio) = result {
-                        let (a, b) = audio.samples();
-                        let wav = if a.is_empty() { crate::speech::local::audio::wav::encode(b) }
-                            else { crate::speech::local::audio::wav::encode(&[a, b].concat()) };
-                        native_mic::play(wav, cx);
-                    } else { view.problem = Some(tr!("Check mic").into()); }
+                    let audio = match result {
+                        Err(why) => {
+                            view.problem = Some(why);
+                            cx.notify();
+                            return;
+                        }
+                        Ok(audio) => audio,
+                    };
+                    let (a, b) = audio.samples();
+                    let wav = if a.is_empty() { crate::speech::local::audio::wav::encode(b) }
+                        else { crate::speech::local::audio::wav::encode(&[a, b].concat()) };
+                    native_mic::play(wav, cx);
                     cx.notify();
                 });
             }).detach();
@@ -410,19 +425,11 @@ impl SettingsView {
 mod native_mic {
     use super::*;
     use std::{ffi::c_void, ptr, sync::Mutex};
-    use objc2_av_foundation::{AVCaptureDevice, AVMediaTypeAudio};
+    use crate::speech::mic_priority::MacInput;
     use objc2_foundation::NSString;
 
-    #[allow(deprecated)]
     pub(super) fn devices() -> Vec<MicDevice> {
-        // SAFETY: AVFoundation owns the constant and the returned array retains its devices.
-        unsafe {
-            let Some(audio) = AVMediaTypeAudio else { return Vec::new() };
-            AVCaptureDevice::devicesWithMediaType(audio).iter().map(|device| MicDevice {
-                id: device.uniqueID().to_string(), name: device.localizedName().to_string(),
-                kind: MicKind::Other, connected: true,
-            }).collect()
-        }
+        MacInput::devices()
     }
 
     #[repr(C)]
@@ -471,8 +478,10 @@ mod native_mic {
         if let Ok(mut audio) = audio.lock() { audio.push(samples); }
     }
 
-    pub(super) fn record(selected: Option<String>, cancel: &AtomicBool) -> Option<LoopbackBuffer> {
-        if cancel.load(Ordering::Acquire) { return None }
+    pub(super) fn record(order: Vec<String>, cancel: &AtomicBool) -> Result<LoopbackBuffer, String> {
+        let input = MacInput::current(&order).ok_or_else(|| tr!("Check mic").to_owned())?;
+        let failed = || tr!("Check mic").to_owned();
+        if cancel.load(Ordering::Acquire) { return Err(failed()) }
         let audio = Box::new(Mutex::new(LoopbackBuffer::default()));
         let format = Format { rate: 16_000.0, format: u32::from_be_bytes(*b"lpcm"), flags: 12, packet_bytes: 2,
             packet_frames: 1, frame_bytes: 2, channels: 1, bits: 16, reserved: 0 };
@@ -480,27 +489,29 @@ mod native_mic {
         let context = ptr::from_ref(&*audio).cast_mut().cast();
         // SAFETY: the queue is disposed on every exit. Each buffer is queued once, limiting capture to ten seconds.
         let capture = unsafe {
-            if AudioQueueNewInput(&format, receive, context, ptr::null(), ptr::null(), 0, &mut queue) != 0 { return None }
+            if AudioQueueNewInput(&format, receive, context, ptr::null(), ptr::null(), 0, &mut queue) != 0 { return Err(failed()) }
             let capture = Capture(queue);
-            if let Some(id) = selected {
-                let uid = NSString::from_str(&id);
-                let value = ptr::from_ref(&*uid);
-                if AudioQueueSetProperty(queue, u32::from_be_bytes(*b"aqcd"), ptr::from_ref(&value).cast(),
-                    std::mem::size_of_val(&value) as u32) != 0 { return None }
-            }
+            let uid = NSString::from_str(&input.uid);
+            let value = ptr::from_ref(&*uid);
+            if AudioQueueSetProperty(queue, u32::from_be_bytes(*b"aqcd"), ptr::from_ref(&value).cast(),
+                std::mem::size_of_val(&value) as u32) != 0 { return Err(failed()) }
             for _ in 0..20 {
                 let mut block = ptr::null_mut();
                 if AudioQueueAllocateBuffer(queue, 16_000, &mut block) != 0
-                    || AudioQueueEnqueueBuffer(queue, block, 0, ptr::null()) != 0 { return None }
+                    || AudioQueueEnqueueBuffer(queue, block, 0, ptr::null()) != 0 { return Err(failed()) }
             }
-            if AudioQueueStart(queue, ptr::null()) != 0 { return None }
+            if AudioQueueStart(queue, ptr::null()) != 0 { return Err(failed()) }
             capture
         };
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(11) {
-            if cancel.load(Ordering::Acquire) || crate::speech::listening() != 0 { return None }
+            if cancel.load(Ordering::Acquire) || crate::speech::listening() != 0 { return Err(failed()) }
+            if !input.still_connected() {
+                // Synchronous disposal stops callbacks before Drop wipes the ring.
+                return Err(tr!(crate::speech::MIC_GONE).to_owned());
+            }
             let complete = {
-                let held = audio.lock().ok()?;
+                let held = audio.lock().map_err(|_| failed())?;
                 let (a, b) = held.samples();
                 a.len() + b.len() == 160_000
             };
@@ -508,9 +519,12 @@ mod native_mic {
             std::thread::sleep(Duration::from_millis(40));
         }
         drop(capture);
-        let audio = audio.into_inner().ok()?;
+        let mut audio = audio.into_inner().map_err(|_| failed())?;
+        if !audio.validate(&input, MacInput::live(input.device).as_ref()) {
+            return Err(tr!(crate::speech::MIC_GONE).to_owned());
+        }
         let (a, b) = audio.samples();
-        (a.len() + b.len() == 160_000).then_some(audio)
+        (a.len() + b.len() == 160_000).then_some(audio).ok_or_else(failed)
     }
 
     pub(super) fn play(wav: Vec<u8>, _: &mut Context<SettingsView>) { crate::macos::play_tone(&wav); }

@@ -25,6 +25,36 @@ pub fn resolve_priority<'a>(priority_order: &[String], available: &'a [MicDevice
     })
 }
 
+/// A UID survives a reconnect. The numeric handle and jack source belong to
+/// just this connection, so a new stream must resolve the UID again.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MacInput {
+    pub device: u32,
+    pub uid: String,
+    pub source: Option<u32>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl MacInput {
+    pub(crate) fn resolve(order: &[String], mut lookup: impl FnMut(&str) -> Option<Self>,
+        default: impl FnOnce() -> Option<Self>) -> Option<Self> {
+        order.iter().filter(|uid| !uid.is_empty()).find_map(|uid| {
+            lookup(uid).filter(|input| input.device != 0 && input.uid == *uid)
+        }).or_else(default)
+    }
+
+    /// Never authorize capture on an input the unit silently substituted.
+    pub(crate) fn bind(&self, set: impl FnOnce(u32) -> bool, verify: impl FnOnce() -> bool) -> bool {
+        set(self.device) && verify()
+    }
+
+    /// Check the device the unit actually opened, including after engine startup.
+    pub(crate) fn matches(&self, actual: Option<u32>, live: Option<&Self>) -> bool {
+        actual == Some(self.device) && live == Some(self)
+    }
+}
+
 const CAPACITY: usize = 10 * 16_000;
 
 /// Signed 16-bit mono at 16 kHz. Playback borrows the two halves in time order.
@@ -72,6 +102,15 @@ impl LoopbackBuffer {
     /// Highest block RMS since the test began.
     pub fn peak_db(&self) -> f32 {
         self.peak
+    }
+
+    /// Revalidate after the queue stops. A new handle for the same UID
+    /// starts with an empty recording, even if the old ring was already full.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn validate(&mut self, opened: &MacInput, live: Option<&MacInput>) -> bool {
+        if live == Some(opened) { return true }
+        self.clear();
+        false
     }
 
     pub fn clear(&mut self) {
@@ -175,6 +214,48 @@ mod tests {
         assert_eq!(resolve_priority(&order, &devices), Some(&devices[1]));
         assert_eq!(resolve_priority(&[], &devices), None);
         assert_eq!(resolve_priority(&["missing".into()], &devices), None);
+    }
+
+    #[test]
+    fn saved_usb_beats_default_and_reconnect_resolves_a_new_handle() {
+        let input = |uid: &str, device| MacInput { uid: uid.into(), device, source: None };
+        let laptop = input("built-in", 4);
+        let order = ["missing".into(), "usb".into(), "desk".into()];
+        let choose = |devices: &[MacInput]| MacInput::resolve(&order,
+            |uid| devices.iter().find(|candidate| candidate.uid == uid).cloned(), || Some(laptop.clone())).unwrap();
+        let desk = input("desk", 8);
+        let usb = input("usb", 11);
+        let active = choose(&[desk.clone(), usb.clone()]);
+        assert_eq!(active, usb);
+        let unit = std::cell::Cell::new(laptop.device);
+        assert!(active.bind(|id| { unit.set(id); true }, || active.matches(Some(unit.get()), Some(&usb))));
+        assert_eq!(unit.get(), 11);
+        assert!(!active.bind(|_| false, || panic!("a failed setter cannot authorize a stream")));
+        assert!(!active.bind(|_| true, || active.matches(Some(laptop.device), Some(&usb))));
+        assert!(!active.matches(Some(laptop.device), Some(&usb)));
+        assert!(!active.matches(Some(11), None));
+        assert_eq!(choose(&[input("usb", 0), desk.clone()]), desk);
+        assert_eq!(choose(&[]), laptop);
+        let returned = choose(&[input("usb", 35)]);
+        assert!(!active.matches(Some(11), Some(&returned)));
+        assert!(returned.matches(Some(35), Some(&returned)));
+        assert_eq!(MacInput::resolve(&order, |_| Some(input("reused", 11)), || None), None);
+    }
+
+    #[test]
+    fn unplug_and_fast_reconnect_discard_all_loopback_samples() {
+        let usb = MacInput { uid: "usb".into(), device: 12, source: None };
+        let reconnected = MacInput { device: 31, ..usb.clone() };
+        for replacement in [None, Some(&reconnected)] {
+            let mut ring = LoopbackBuffer::default();
+            ring.push(&vec![123; CAPACITY]);
+            ring.push(&[456]);
+            assert!(!ring.validate(&usb, replacement));
+            assert!(ring.pcm.iter().all(|&sample| sample == 0));
+            ring.push(&[789]);
+            assert!(ring.validate(&reconnected, Some(&reconnected)));
+            assert_eq!(ring.samples(), (&[][..], &[789][..]));
+        }
     }
 
     #[test]

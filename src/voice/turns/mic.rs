@@ -48,45 +48,28 @@ pub(super) fn gone() -> String {
 }
 
 impl super::Turns {
-    /// A failed check also invalidates the old stream before its next poll.
-    pub(crate) fn input_changed(&mut self) -> bool {
-        !self.input.check()
+    #[cfg(target_os = "macos")]
+    pub(crate) fn with_microphones(mut self, order: &[String]) -> Self {
+        self.microphone_order(order);
+        match self.input.routes() {
+            Some(routes) => self.with_routes(routes),
+            None => self,
+        }
     }
 
-    /// The recognizers open the OS default. Never silently reopen a different
-    /// microphone while a preferred one is connected.
-    pub(crate) fn replacement_ready(&mut self, priority: &[String]) -> bool {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn microphone_order(&mut self, order: &[String]) {
+        self.input.set_priority(order);
+    }
+
+    pub(crate) fn replacement_ready(&mut self) -> bool {
         self.input.select();
-        if !self.input.check() {
-            return false;
-        }
-        #[cfg(target_os = "macos")]
-        if !priority.is_empty() && !cfg!(any(test, feature = "offscreen")) {
-            return preferred_is_default(priority);
-        }
-        let _ = priority;
-        true
+        self.input.check()
     }
 
     #[cfg(test)]
     pub(crate) fn simulate_input(&mut self, read: fn() -> Option<(String, Option<u32>)>) {
         self.input = super::route::Selection::new(read);
-    }
-}
-
-#[cfg(target_os = "macos")]
-#[allow(deprecated)]
-fn preferred_is_default(priority: &[String]) -> bool {
-    use crate::speech::mic_priority::{MicDevice, MicKind, resolve_priority};
-    use objc2_av_foundation::{AVCaptureDevice, AVMediaTypeAudio};
-    // SAFETY: AVFoundation owns the media type and retains the enumerated devices.
-    unsafe {
-        let Some(audio) = AVMediaTypeAudio else { return false };
-        let Some(default) = AVCaptureDevice::defaultDeviceWithMediaType(audio) else { return false };
-        let devices: Vec<_> = AVCaptureDevice::devicesWithMediaType(audio).iter().map(|device| MicDevice {
-            id: device.uniqueID().to_string(), name: String::new(), kind: MicKind::Other, connected: true,
-        }).collect();
-        resolve_priority(priority, &devices).is_none_or(|mic| mic.id == default.uniqueID().to_string())
     }
 }
 
@@ -108,7 +91,10 @@ pub(super) fn poll_selected(
         events.retain(|event| matches!(event, MicEvent::Access(_)));
         events.push(MicEvent::Lost(id, gone()));
     } else if events.iter().any(|event| matches!(event, MicEvent::Lost(capture, _) if *capture == id)) {
+        // The driver can detect a dead unit even when the UID and handle
+        // already look healthy again. Reject its queued transcript as well.
         input.disconnect();
+        events.retain(|event| matches!(event, MicEvent::Access(_) | MicEvent::Lost(..)));
     }
     events
 }

@@ -1,32 +1,54 @@
-//! The default can change even while the output and the acoustic route stay identical.
-//! Keep the selection across automatic reopens. Only a person can retire a lost selection.
+//! The selected input can change independently of the output. A lost
+//! connection stays invalid until the driver explicitly selects a new one.
 type Endpoint = (String, Option<u32>);
 
 #[derive(Default)]
 pub(in crate::voice::turns) struct Selection {
-    read: Option<fn() -> Option<Endpoint>>,
+    read: Option<Box<dyn Fn() -> Option<Endpoint>>>,
+    #[cfg(target_os = "macos")]
+    routes: Option<super::mac::InputRoutes>,
     selected: Option<Endpoint>,
 }
 
 impl Selection {
     pub fn system() -> Self {
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(target_os = "macos")]
+        if !cfg!(feature = "offscreen") {
+            let routes = super::mac::InputRoutes::default();
+            let order = routes.order.clone();
+            let read = Box::new(move || super::input_id(&order.borrow()));
+            return Self { read: Some(read), routes: Some(routes), selected: None };
+        }
+        #[cfg(windows)]
         if !cfg!(feature = "offscreen") {
             return Self::new(super::input_id);
         }
         Self::default()
     }
 
+    #[cfg(any(windows, test))]
     pub fn new(read: fn() -> Option<Endpoint>) -> Self {
-        Self { read: Some(read), ..Self::default() }
+        Self { read: Some(Box::new(read)), ..Self::default() }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn routes(&self) -> Option<Box<dyn super::Routes>> {
+        Some(Box::new(self.routes.clone()?))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn set_priority(&mut self, order: &[String]) {
+        let Some(routes) = &self.routes else { return };
+        let mut saved = routes.order.borrow_mut();
+        if saved.as_slice() != order { *saved = order.to_vec(); }
     }
 
     pub fn select(&mut self) {
-        self.selected = self.read.and_then(|read| read());
+        self.selected = self.read.as_ref().and_then(|read| read());
     }
 
     pub fn check(&mut self) -> bool {
-        let Some(read) = self.read else { return true };
+        let Some(read) = &self.read else { return true };
         let Some(selected) = &self.selected else { return false };
         if read().as_ref() == Some(selected) {
             return true;
@@ -54,6 +76,33 @@ mod tests {
 
     fn current() -> Option<Endpoint> {
         DEVICE.with(|device| device.borrow().clone())
+    }
+
+    #[test]
+    fn a_ready_fallback_and_returning_usb_each_require_a_fresh_capture() {
+        use crate::voice::turns::Notice;
+        let mut rig = Rig::new(AGENTS[0], hands_free_config());
+        DEVICE.replace(Some(("11:usb".into(), None)));
+        rig.turns.input = Selection::new(current);
+        rig.turns.listen(rig.at(0));
+        for (ms, device) in [(100, "4:laptop"), (400, "35:usb")] {
+            let old = rig.mic.borrow().last();
+            DEVICE.replace(Some((device.into(), None)));
+            rig.mic.borrow_mut().events.push(MicEvent::Heard(old, Heard::Said("old".into())));
+            assert!(rig.turns.tick(rig.at(ms)).is_none());
+            let paused = rig.snap(ms);
+            assert_eq!(paused.phase, Phase::Paused(Pause::Device));
+            assert_eq!(paused.notice, Some(Notice::Failed(crate::voice::turns::mic::gone())));
+            assert!(paused.kept.is_none());
+            assert_eq!(rig.mic.borrow().last(), old);
+            assert!(rig.turns.replacement_ready());
+            rig.turns.resume(rig.at(ms + 100));
+            rig.turns.tick(rig.at(ms + 150));
+            assert_ne!(rig.mic.borrow().last(), old);
+            assert_eq!(rig.snap(ms + 150).phase, Phase::Listening);
+            assert_eq!(rig.turns.input.selected, current());
+        }
+        rig.turns.end(rig.at(800));
     }
 
     #[test]

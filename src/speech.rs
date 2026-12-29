@@ -277,7 +277,7 @@ pub fn path(language: &str, on_device: bool) -> Path {
     system::path(language, on_device)
 }
 
-/// The name of the input that the Mac listens to, where it says: a read of which device is the default, which asks nothing of the person.
+/// The name of the input a new recording would use, without opening it.
 pub fn input_name() -> Option<String> {
     if pretend().is_some() || cfg!(feature = "offscreen") {
         return None;
@@ -737,6 +737,7 @@ mod system {
         SFSpeechAudioBufferRecognitionRequest, SFSpeechRecognitionResult, SFSpeechRecognitionTask,
         SFSpeechRecognitionTaskHint, SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus, SFTranscription,
     };
+    use super::mic_priority::MacInput;
     use super::preroll::Preroll;
     use super::restart::{self, Answer};
     use std::cell::{Cell, RefCell};
@@ -975,13 +976,8 @@ mod system {
         }
     }
 
-    /// The name of the default input.
     pub fn input_name() -> Option<String> {
-        // SAFETY: the constant is the system's; the call reads which device is the default and what it is called, and shows nothing to the person.
-        unsafe {
-            let audio = AVMediaTypeAudio?;
-            AVCaptureDevice::defaultDeviceWithMediaType(audio).map(|device| device.localizedName().to_string())
-        }
+        MacInput::current(&crate::config::Config::load().0.voice.mic_priority).map(|input| input.name())
     }
 
     pub fn report(language: &str) -> String {
@@ -1042,7 +1038,7 @@ mod system {
 
     /// The microphone that feeds the recognizer on this computer: closed when it is told to and when it is let go of.
     struct Open {
-        engine: Retained<AVAudioEngine>,
+        capture: Capture,
         _tap: RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)>,
         /// The tap, which runs on another thread, is told that the microphone is closed, so that it hands nothing more on.
         closed: Cell<bool>,
@@ -1051,10 +1047,11 @@ mod system {
 
     impl super::local::live::Mic for Open {
         fn lost(&self) -> Option<String> {
-            // SAFETY: reads the running flag while this handle owns the engine.
-            if self.closed.get() || unsafe { self.engine.isRunning() } {
+            if self.closed.get() || self.capture.live() {
                 return None;
             }
+            self.close();
+            self.capture.discard_recording();
             Some(tr!(MIC_GONE).to_string())
         }
 
@@ -1063,11 +1060,7 @@ mod system {
                 return;
             }
             self.over.store(true, Ordering::SeqCst);
-            // SAFETY: the engine and its input are live; the tap is the one that was installed.
-            unsafe {
-                self.engine.stop();
-                self.engine.inputNode().removeTapOnBus(0);
-            }
+            self.capture.close();
         }
     }
 
@@ -1086,8 +1079,9 @@ mod system {
         if microphone_status() != AVAuthorizationStatus::Authorized {
             return Err(tr!(MICROPHONE_OFF).to_string());
         }
-        let over = Arc::new(AtomicBool::new(false));
+        let over = Arc::new(AtomicBool::new(true));
         let finished = over.clone();
+        let recording = keep.clone();
         let tap = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {
             if finished.load(Ordering::SeqCst) {
                 return;
@@ -1103,8 +1097,8 @@ mod system {
                 }
             });
         });
-        let engine = start_capture(true, &tap)?;
-        Ok(Box::new(Open { engine, _tap: tap, closed: Cell::new(false), over }))
+        let capture = start_capture(true, &tap, &over, recording)?;
+        Ok(Box::new(Open { capture, _tap: tap, closed: Cell::new(false), over }))
     }
 
     /// The system's recognizer for one talk, as the talk asks it: it begins requests, hands them sound and has them end. What a request says goes back to the talk by the epoch that it was begun with.
@@ -1338,7 +1332,7 @@ mod system {
 
     pub struct Listening {
         audio: Arc<std::sync::OnceLock<crate::voice::turns::realtime::Tap>>,
-        engine: Retained<AVAudioEngine>,
+        capture: Capture,
         /// The talk, which goes on over a new request where the recognizer ends one by itself (`restart`).
         talk: Arc<Talking>,
         _tap: RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)>,
@@ -1355,12 +1349,7 @@ mod system {
                 return false;
             }
             self.over.store(true, Ordering::SeqCst);
-            // SAFETY: the engine and its input are live; the tap is the one
-            // that was installed.
-            unsafe {
-                self.engine.stop();
-                self.engine.inputNode().removeTapOnBus(0);
-            }
+            self.capture.close();
             true
         }
     }
@@ -1371,7 +1360,7 @@ mod system {
         }
 
         fn voice_processing(&self) -> Option<bool> {
-            processing_of(&self.engine)
+            processing_of(&self.capture.engine)
         }
 
         fn stop(&self) {
@@ -1392,10 +1381,11 @@ mod system {
             if self.closed.get() {
                 return None;
             }
-            // SAFETY: reads a flag of a live engine.
-            if unsafe { self.engine.isRunning() } {
+            if self.capture.live() {
                 return None;
             }
+            self.close();
+            self.capture.discard_recording();
             self.talk.lost();
             Some(tr!(MIC_GONE).to_string())
         }
@@ -1408,42 +1398,135 @@ mod system {
         }
     }
 
-    /// Configure processing before reading the format. Some devices accept the mode
-    /// but refuse to start. Release that engine before retrying with a plain one.
-    fn start_capture(processing: bool, tap: &RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)>) -> Result<Retained<AVAudioEngine>, String> {
-        // SAFETY: each attempt owns a stopped engine. The caller retains the block
-        // until removal, and a failed start removes its tap here before retrying.
-        unsafe {
-            let engine = AVAudioEngine::new();
-            let input = engine.inputNode();
-            let result = (|| {
+    // AVAudioIONode.audioUnit is gated behind an optional binding feature.
+    // The node owns this opaque pointer, which never leaves the control thread.
+    #[repr(C)]
+    struct OpaqueAudioComponentInstance { _private: [u8; 0] }
+    // SAFETY: AudioUnit is a pointer to this opaque struct in AudioComponent.h.
+    unsafe impl objc2::encode::RefEncode for OpaqueAudioComponentInstance {
+        const ENCODING_REF: objc2::encode::Encoding = objc2::encode::Encoding::Pointer(
+            &objc2::encode::Encoding::Struct(stringify!(OpaqueAudioComponentInstance), &[]));
+    }
+    type AudioUnit = *mut OpaqueAudioComponentInstance;
+    const CURRENT_DEVICE: u32 = 2000; // kAudioOutputUnitProperty_CurrentDevice
+    const GLOBAL_SCOPE: u32 = 0;
+
+    #[link(name = "AudioToolbox", kind = "framework")]
+    unsafe extern "C" {
+        fn AudioUnitSetProperty(unit: AudioUnit, property: u32, scope: u32, element: u32,
+            data: *const u32, size: u32) -> i32;
+        fn AudioUnitGetProperty(unit: AudioUnit, property: u32, scope: u32, element: u32,
+            data: *mut u32, size: *mut u32) -> i32;
+    }
+
+    struct Capture {
+        engine: Retained<AVAudioEngine>,
+        input: MacInput,
+        pinned: bool,
+        recording: Option<crate::dictation::keep::Tap>,
+    }
+
+    impl Capture {
+        fn unit(&self) -> Option<AudioUnit> {
+            // SAFETY: the engine retains its input node and underlying AudioUnit.
+            let unit: AudioUnit = unsafe { objc2::msg_send![&*self.engine.inputNode(), audioUnit] };
+            (!unit.is_null()).then_some(unit)
+        }
+
+        fn bind(&self) -> bool {
+            if !self.pinned { return self.connected() }
+            let Some(unit) = self.unit() else { return false };
+            // SAFETY: this stopped engine owns the unit. Only the unit's input
+            // changes. The system default is never written.
+            self.input.bind(|device| unsafe {
+                AudioUnitSetProperty(unit, CURRENT_DEVICE, GLOBAL_SCOPE, 0, &device, size_of::<u32>() as u32) == 0
+            }, || self.connected())
+        }
+
+        fn connected(&self) -> bool {
+            if !self.pinned {
+                // Voice processing can present an aggregate unit for the OS default.
+                return MacInput::current(&[]).as_ref() == Some(&self.input);
+            }
+            let Some(unit) = self.unit() else { return false };
+            let mut device = 0;
+            let mut size = size_of::<u32>() as u32;
+            // SAFETY: the property is one AudioDeviceID. Check its size and
+            // recheck the UID in case CoreAudio has recycled the numeric handle.
+            let status = unsafe { AudioUnitGetProperty(unit, CURRENT_DEVICE, GLOBAL_SCOPE, 0, &mut device, &mut size) };
+            let actual = (status == 0 && size as usize == size_of::<u32>()).then_some(device);
+            self.input.matches(actual, MacInput::live(self.input.device).as_ref())
+        }
+
+        fn live(&self) -> bool {
+            // SAFETY: reads the running flag on the owning thread.
+            unsafe { self.engine.isRunning() && self.connected() }
+        }
+
+        fn close(&self) {
+            // SAFETY: the owner closes a successfully installed tap once.
+            unsafe {
+                self.engine.stop();
+                self.engine.inputNode().removeTapOnBus(0);
+            }
+        }
+
+        fn discard_recording(&self) {
+            if let Some(recording) = &self.recording { drop(recording.take()); }
+        }
+    }
+
+    type AudioTap = RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)>;
+
+    fn start_capture(processing: bool, tap: &AudioTap, closed: &AtomicBool,
+        recording: Option<crate::dictation::keep::Tap>) -> Result<Capture, String> {
+        let order = crate::config::Config::load().0.voice.mic_priority;
+        let input = MacInput::current(&order).ok_or_else(|| tr!("There is no microphone to listen to").to_string())?;
+        let pinned = order.contains(&input.uid);
+        let attempt = |processing| {
+            // SAFETY: creates a private, stopped engine on the controlling thread.
+            let engine = unsafe { AVAudioEngine::new() };
+            let capture = Capture { engine, input: input.clone(), pinned, recording: recording.clone() };
+            // SAFETY: each attempt owns a stopped engine. Processing may replace
+            // the unit, so bind afterwards and before negotiating the tap format.
+            unsafe {
+                let node = capture.engine.inputNode();
                 if processing {
-                    input.setVoiceProcessingEnabled_error(true)
+                    node.setVoiceProcessingEnabled_error(true)
                         .map_err(|error| tr_f!("The microphone would not open: {why}", why = error.localizedDescription()))?;
-                    input.setVoiceProcessingAGCEnabled(false);
+                    node.setVoiceProcessingAGCEnabled(false);
                 }
-                let format = input.outputFormatForBus(0);
+                if !capture.bind() { return Err(tr!(MIC_GONE).to_string()) }
+                // A switched unit's output format can still carry the previous rate.
+                let hardware = node.inputFormatForBus(0);
+                let format = if pinned && hardware.sampleRate() > 0.0 && hardware.channelCount() > 0 {
+                    hardware
+                } else { node.outputFormatForBus(0) };
                 if format.sampleRate() <= 0.0 || format.channelCount() == 0 {
                     return Err(tr!("There is no microphone to listen to").to_string());
                 }
                 let block: *const DynBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = &**tap;
-                input.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), block.cast_mut());
-                engine.prepare();
-                engine.startAndReturnError().map_err(|error| {
-                    input.removeTapOnBus(0);
+                node.installTapOnBus_bufferSize_format_block(0, 1024, Some(&format), block.cast_mut());
+                capture.engine.prepare();
+                capture.engine.startAndReturnError().map_err(|error| {
+                    node.removeTapOnBus(0);
                     tr_f!("The microphone would not open: {why}", why = error.localizedDescription())
-                })
-            })();
-            match result {
-                Ok(_) => Ok(engine),
-                Err(_) if processing => {
-                    info!("voice microphone: retrying without voice processing");
-                    drop(input);
-                    drop(engine);
-                    start_capture(false, tap)
-                }
-                Err(why) => Err(why),
+                })?;
             }
+            if !capture.live() {
+                capture.close();
+                return Err(tr!(MIC_GONE).to_string());
+            }
+            // Reject callbacks during startup, including from a failed first attempt.
+            closed.store(false, Ordering::SeqCst);
+            Ok(capture)
+        };
+        match attempt(processing) {
+            Err(_) if processing => {
+                info!("voice microphone: retrying the same input without voice processing");
+                attempt(false)
+            }
+            result => result,
         }
     }
 
@@ -1472,7 +1555,7 @@ mod system {
         let attached = audio.clone();
         let count = AtomicU32::new(0);
         let dropped = AtomicU32::new(0);
-        let over = Arc::new(AtomicBool::new(false));
+        let over = Arc::new(AtomicBool::new(true));
         let finished = over.clone();
         let tap = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {
             if finished.load(Ordering::SeqCst) {
@@ -1499,8 +1582,8 @@ mod system {
                 let _ = levels.unbounded_send(Heard::Level(loudness(buffer)));
             }
         });
-        let engine = start_capture(processing, &tap).inspect_err(|_| talk.cancel())?;
-        Ok(Listening { audio, engine, talk, _tap: tap, closed: Cell::new(false), over })
+        let capture = start_capture(processing, &tap, &over, settings.keep.clone()).inspect_err(|_| talk.cancel())?;
+        Ok(Listening { audio, capture, talk, _tap: tap, closed: Cell::new(false), over })
     }
 
     /// How much of the last of the sound a watch holds: more than a talk that begins in it asks for (`Onset` asks for two seconds at most).
@@ -1522,7 +1605,7 @@ mod system {
 
     /// The open microphone that a watch holds and that the talk it becomes takes over.
     struct Mic {
-        engine: Retained<AVAudioEngine>,
+        capture: Capture,
         tap: RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)>,
         taps: Arc<Mutex<Taps>>,
         /// Tells the tap, which runs on another thread, to take nothing more.
@@ -1533,11 +1616,7 @@ mod system {
         /// Closes the microphone: the tap is told to take nothing more, the engine is stopped and the tap is taken off the input.
         fn close(&self) {
             self.over.store(true, Ordering::SeqCst);
-            // SAFETY: the engine and its input are live; the tap is the one that was installed.
-            unsafe {
-                self.engine.stop();
-                self.engine.inputNode().removeTapOnBus(0);
-            }
+            self.capture.close();
         }
     }
 
@@ -1548,7 +1627,7 @@ mod system {
 
     impl Ear for Watching {
         fn voice_processing(&self) -> Option<bool> {
-            processing_of(&self.mic.borrow().as_ref()?.engine)
+            processing_of(&self.mic.borrow().as_ref()?.capture.engine)
         }
 
         fn stop(&self) {
@@ -1564,12 +1643,11 @@ mod system {
 
         /// As a talk's: an engine that was not closed here and is not running any more was stopped by the system. It is never started again from here.
         fn lost(&self) -> Option<String> {
-            let mic = self.mic.borrow();
-            let mic = mic.as_ref()?;
-            // SAFETY: reads a flag of a live engine.
-            if unsafe { mic.engine.isRunning() } {
+            if self.mic.borrow().as_ref()?.capture.live() {
                 return None;
             }
+            // Drop the watch and all its preroll before any possible adoption.
+            self.cancel();
             Some(tr!(MIC_GONE).to_string())
         }
     }
@@ -1587,8 +1665,7 @@ mod system {
                 return Err(tr!(MIC_GONE).to_string());
             };
             // A microphone that the system took away is not one to begin a talk on.
-            // SAFETY: reads a flag of a live engine.
-            if !unsafe { mic.engine.isRunning() } {
+            if !mic.capture.live() {
                 mic.close();
                 return Err(tr!(MIC_GONE).to_string());
             }
@@ -1614,8 +1691,7 @@ mod system {
                 return Err(why);
             }
             // Device changes during recognizer startup invalidate this adoption.
-            // SAFETY: the watch still owns the live engine.
-            if !unsafe { mic.engine.isRunning() } {
+            if !mic.capture.live() {
                 mic.close();
                 talk.cancel();
                 return Err(tr!(MIC_GONE).to_string());
@@ -1634,7 +1710,7 @@ mod system {
                 taps.sound = Tapped::Fed(talk.clone());
                 taps.levels = sink;
             });
-            Ok(Box::new(Listening { audio: Default::default(), engine: mic.engine, talk, _tap: mic.tap, closed: Cell::new(false), over: mic.over }))
+            Ok(Box::new(Listening { audio: Default::default(), capture: mic.capture, talk, _tap: mic.tap, closed: Cell::new(false), over: mic.over }))
         }
     }
 
@@ -1746,7 +1822,7 @@ mod system {
             return Err(tr!(MICROPHONE_OFF).to_string());
         }
         let taps = Arc::new(Mutex::new(Taps { sound: Tapped::Held(Preroll::new(KEPT)), levels: sink }));
-        let over = Arc::new(AtomicBool::new(false));
+        let over = Arc::new(AtomicBool::new(true));
         let (shared, finished) = (taps.clone(), over.clone());
         let tap = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {
             if finished.load(Ordering::SeqCst) {
@@ -1769,8 +1845,8 @@ mod system {
             }
             let _ = taps.levels.unbounded_send(Heard::Level(loudness(buffer)));
         });
-        let engine = start_capture(true, &tap)?;
-        Ok(Watching { mic: RefCell::new(Some(Mic { engine, tap, taps, over })) })
+        let capture = start_capture(true, &tap, &over, None)?;
+        Ok(Watching { mic: RefCell::new(Some(Mic { capture, tap, taps, over })) })
     }
 }
 

@@ -347,7 +347,8 @@ impl Shell {
         if let Some((access, limits)) = &self.talk.mac {
             return Some((crate::voice::turns::ready_on_a_mac(access, limits, language, on_device), limits.input.clone()));
         }
-        let (access, limits) = crate::voice::turns::mac_says(language)?;
+        let (access, mut limits) = crate::voice::turns::mac_says(language)?;
+        limits.input = crate::speech::mic_priority::MacInput::current(&self.config.voice.mic_priority).map(|mic| mic.name());
         Some((crate::voice::turns::ready_on_a_mac(&access, &limits, language, on_device), limits.input))
     }
 
@@ -535,6 +536,8 @@ impl Shell {
             Some(turns) => turns,
             None => self.call_devices(),
         };
+        #[cfg(target_os = "macos")]
+        let turns = turns.with_microphones(&self.config.voice.mic_priority);
         let mut turns = turns;
         let provider = self.call_provider();
         if let Provider::External(id) = provider
@@ -1115,23 +1118,28 @@ impl Shell {
             }
         }
         if let Some(turns) = self.talk.turns.as_mut() {
+            #[cfg(target_os = "macos")]
+            turns.microphone_order(&self.config.voice.mic_priority);
             let before = turns.snapshot(now);
-            if before.as_ref().is_some_and(|s| s.listening && s.armed && !s.muted && s.words.is_empty()
-                && s.mode == Mode::HandsFree && s.phase == Phase::Listening)
-                && turns.input_changed()
-            {
-                self.talk.reconnect = Some(now);
-            }
+            let idle_input = before.as_ref().is_some_and(|s| s.listening && s.armed && !s.muted && s.words.is_empty()
+                && s.mode == Mode::HandsFree && s.phase == Phase::Listening);
             let prior = before.and_then(|state| state.kept);
-            // Let the driver cancel the old capture and reject its entire callback batch first.
+            // Publish the device pause and flush the old capture for at least one
+            // beat, even when a fallback is already connected.
             submissions.extend(turns.tick(now));
-            if let Some(since) = self.talk.reconnect {
-                let can_resume = here && !dictating && self.talk.seat.as_ref().is_some_and(|seat| seat.focus == Some(true))
-                    && turns.snapshot(now).is_some_and(|s| s.phase == Phase::Paused(crate::voice::turns::Pause::Device)
-                        && s.mode == Mode::HandsFree && !s.muted && s.kept.is_none() && !s.ask_waits);
-                if !can_resume || now.saturating_duration_since(since) > Duration::from_secs(5) {
+            let paused = turns.snapshot(now).filter(|s| s.phase == Phase::Paused(crate::voice::turns::Pause::Device));
+            let can_resume = here && !dictating && self.talk.seat.as_ref().is_some_and(|seat| seat.focus == Some(true))
+                && paused.as_ref().is_some_and(|s| s.mode == Mode::HandsFree && !s.muted && s.kept.is_none() && !s.ask_waits);
+            if !can_resume {
+                self.talk.reconnect = None;
+            } else if idle_input && paused.as_ref().is_some_and(|s| {
+                matches!(&s.notice, Some(crate::voice::turns::Notice::Failed(why)) if why == tr!(crate::speech::MIC_GONE))
+            }) {
+                self.talk.reconnect = Some(now);
+            } else if let Some(since) = self.talk.reconnect {
+                if now.saturating_duration_since(since) > Duration::from_secs(5) {
                     self.talk.reconnect = None;
-                } else if turns.replacement_ready(&self.config.voice.mic_priority) {
+                } else if now > since && turns.replacement_ready() {
                     self.talk.reconnect = None;
                     submissions.extend(turns.resume(now));
                 }
