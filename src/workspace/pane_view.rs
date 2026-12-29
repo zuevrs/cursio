@@ -235,6 +235,20 @@ pub(super) enum HeaderMenuDo {
     SceneAmbience,
 }
 
+/// Keep the bot's identity separate from the part that may be shortened or omitted.
+fn thread_subject<'a>(bot: Option<&crate::chat_ui::Addressee>, heading: &'a str) -> Option<&'a str> {
+    match bot {
+        Some(bot) if heading.trim().is_empty() || heading.trim() == bot.name.trim() => None,
+        _ => Some(heading),
+    }
+}
+
+fn heading_letters(bot: Option<&crate::chat_ui::Addressee>, heading: &str) -> usize {
+    let subject = thread_subject(bot, heading);
+    let prefix = bot.map_or(0, |bot| bot.name.chars().count() + if subject.is_some() { 3 } else { 0 });
+    prefix + subject.map_or(0, |text| text.chars().count())
+}
+
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the pages that read the
 /// files of the other agents are `agent-settings`.
 pub(super) fn settings_row_key(label: &str) -> &'static str {
@@ -1023,6 +1037,123 @@ impl Workspace {
         self.layout.panes.iter().any(|(pane, rect)| rect.y <= design::GLASS_GUTTER + 0.5 && self.head_has_menu(*pane))
     }
 
+    /// The window button and the pane ellipsis have different actions. A bot adds the same leading
+    /// group to either menu, with the full bot menu still available for organizing it and visiting work.
+    fn open_header_actions(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window_menu: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use super::menus::{LineDo, PaneMenuKind, PaneMenuLines};
+        use crate::chat_ui::SpaceAct;
+        let tie = self.panes.get(&id).filter(|pane| pane.shows_chat() && !pane.page).and_then(|_| self.space_tie(id, cx));
+        let Some(tie) = tie else {
+            if window_menu {
+                self.open_window_menu(id, at, window, cx);
+            } else {
+                self.open_head_menu(id, at, window, cx);
+            }
+            return;
+        };
+        self.note_focus(id, cx);
+        let lines = if window_menu {
+            PaneMenuLines { groups: self.window_groups_of(id, cx) }
+        } else {
+            // pane_facts supplies header_menu_rows. Retain the selection before the menu takes focus.
+            let mut lines = super::menus::pane_menu_lines(PaneMenuKind::Head, self.pane_facts(id, PaneMenuKind::Head, cx));
+            if let Some(words) = self.selected_in(id, cx) {
+                for line in lines.groups.iter_mut().flatten() {
+                    if let LineDo::Pane(act @ (PaneDo::Copy | PaneDo::Ask | PaneDo::AskWhich)) = line.what {
+                        line.what = LineDo::Words(act, words.clone());
+                    }
+                }
+            }
+            lines
+        };
+        enum BotAction {
+            Thread,
+            Duplicate,
+            PutAway(u64),
+            Space(SpaceAct),
+        }
+        let Some(revision) = self.assistants_seen().snapshot.get(&tie.assistant).map(|bot| bot.revision) else { return };
+        let actions = [
+            (0, tr!("Open Thread"), assets::CHAT, "assistant-menu-new-thread", BotAction::Thread),
+            (0, tr!("Edit…"), assets::PENCIL, "assistant-menu-edit", BotAction::Space(SpaceAct::Edit)),
+            (0, tr!("Memory"), assets::BOOK, "assistant-menu-decisions", BotAction::Space(SpaceAct::Open(crate::assistant_space::Go::Decisions))),
+            (1, tr!("Duplicate…"), assets::COPY, "assistant-menu-like", BotAction::Duplicate),
+            (1, tr!("Share template…"), assets::LINK, "assistant-menu-share", BotAction::Space(SpaceAct::ShareRole)),
+            (1, tr!("More options"), assets::BOT, "chat-addressee-more", BotAction::Space(SpaceAct::Menu(at))),
+            (2, tr!("Put away"), assets::ARCHIVE, "assistant-menu-put-away", BotAction::PutAway(revision)),
+        ];
+        let says = format!("{}, {}", actions.iter().map(|row| row.1).collect::<Vec<_>>().join(", "), lines.says());
+        let theme = self.theme;
+        let owner = cx.entity().downgrade();
+        let popup = controls::build_menu(window, cx, None, move |menu, _, _| {
+            let items = actions.into_iter().map(|(group, label, icon, key, act)| {
+                let (owner, tie) = (owner.clone(), tie.clone());
+                let item = controls::menu_item(move |_, _| {
+                    let look = controls::MenuLook { icon: Some(icon), ..Default::default() };
+                    probe::named(controls::menu_line(label, look, true, theme), || key.to_string())
+                }).on_click(move |_, window, cx| {
+                    owner.update(cx, |this, cx| {
+                        this.close_pane_menu(window, cx);
+                        if this.space_tie(id, cx).as_ref() != Some(&tie) {
+                            this.say_here(tr!("Assistant unavailable. Try again.").to_string(), true, cx);
+                            return;
+                        }
+                        match &act {
+                            BotAction::Thread => {
+                                this.space_conversation(id, &tie.assistant, cx);
+                                this.focus_pane(id, window, cx);
+                            }
+                            BotAction::Duplicate => this.open_assistant_sheet_like(tie.assistant.clone(), window, cx),
+                            BotAction::PutAway(revision) => this.archive_assistant(&tie.assistant, *revision, cx),
+                            BotAction::Space(act) => this.assistant_space_acted(id, act.clone(), window, cx),
+                        }
+                    }).ok();
+                });
+                (group, item)
+            }).collect();
+            let mut menu = controls::grouped(menu.min_w(px(268.0)), items);
+            for group in lines.groups {
+                menu = menu.separator();
+                for line in group {
+                    let owner = owner.clone();
+                    let enabled = line.enabled;
+                    let what = line.what;
+                    let opens = matches!(what, LineDo::Tabs);
+                    let item = controls::menu_item(move |_, _| {
+                        let look = controls::MenuLook {
+                            icon: line.icon.or(Some(assets::BLANK)),
+                            keys: (!line.shortcut.is_empty()).then(|| line.shortcut.into()),
+                            note: (!line.note.is_empty()).then(|| line.note.into()),
+                            destructive: line.destructive,
+                        };
+                        let row = controls::menu_line(line.label.clone(), look, enabled, theme)
+                            .id(SharedString::from(line.key.clone()))
+                            .when(opens, |row| row.child(glyph(assets::CHEVRON_RIGHT, controls::ICON_SMALL, theme.text_dim)))
+                            .when(line.checked, |row| row.child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text)))
+                            .when_some(line.why_not, |row, why| {
+                                if line.why_title.is_empty() { row.tooltip(widgets::tip_of(why.to_string(), None, theme)) }
+                                else { row.tooltip(widgets::tip_with(line.why_title.to_string(), why.to_string(), theme)) }
+                            });
+                        probe::named(row, || format!("pane-menu-{}", line.key))
+                    }).disabled(!enabled).on_click(move |_, window, cx| {
+                        owner.update(cx, |this, cx| this.line_do(what.clone(), id, at, window, cx)).ok();
+                    });
+                    menu = menu.item(item);
+                }
+            }
+            menu
+        });
+        self.remember_menu_return_focus(window, cx);
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_pane_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        Self::focus_popup_menu_first_item(&focus, window, cx);
+        self.pane_menu_focus = Some(focus);
+        self.pane_menu = Some(PaneMenu { pane: id, at: (f32::from(at.x), f32::from(at.y)), says, door: None, popup, _let_go: let_go });
+        self.files_menu = None;
+        self.mark_menu = None;
+        cx.notify();
+    }
+
     /// The lines the pane's menu gets: what the header does not carry (the services of the project, what runs in the pane), and the
     /// chips of the header that had no room in a narrow pane.
     pub(super) fn header_menu_rows(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, HeaderMenuDo, bool)> {
@@ -1033,6 +1164,7 @@ impl Workspace {
             return Vec::new();
         };
         let shows_chat = pane.shows_chat();
+        let bot = shows_chat.then(|| self.addressee_of(id, cx)).flatten();
         let switch_to = self.form_to_switch_to(id, cx);
         // The same as the head says (`render_pane`): a pane that is switched has its control until the other form has drawn.
         let has_form_switch = forms::shows_form_switch(switch_to) || pane.held().is_some() || self.flight_of(id, cx).is_some();
@@ -1089,7 +1221,7 @@ impl Workspace {
         let says_where = self.head_says_where(shows_chat);
         let quiet = quiet_words(
             ended_words(exited, lost, reconnecting, wait.as_ref().map(|(words, _)| words.as_str()), self.machine.as_deref()).or_else(|| self.replay_words(id, cx)),
-            place_beside(&heading, dir.filter(|_| says_where)),
+            place_beside(&heading, dir.filter(|_| says_where && bot.is_none())),
             branch.filter(|_| says_where),
             sentence,
         );
@@ -1124,7 +1256,7 @@ impl Workspace {
         let fit = header_fit_with(
             width,
             HeaderChips {
-                heading_chars: heading.chars().count(),
+                heading_chars: heading_letters(bot.as_ref(), &heading),
                 zoomed: zoom == Some(true),
                 form: has_form_switch,
                 state_chars: state.as_ref().map(|chip| letters(&chip.text)),
@@ -1582,6 +1714,7 @@ impl Workspace {
         let theme = self.theme;
         let pane = &self.panes[&id];
         let shows_chat = pane.shows_chat();
+        let bot = shows_chat.then(|| self.addressee_of(id, cx)).flatten();
         // The form it would be switched to, when the agent in the pane has both.
         let switch_to = self.form_to_switch_to(id, cx);
         // A pane that is being switched keeps its control, which goes back to the form the pane came from while the other form opens (it is
@@ -1690,13 +1823,13 @@ impl Workspace {
         let thread = pane.chat.as_ref().filter(|_| shows_chat);
         let (call, share) = thread.map(|view| view.update(cx, |chat, cx| chat.header_media(cx))).unwrap_or_default();
         let live_media = call == Some(true) || share == Some(true);
-        let held_open = self.head_held_open(id) || self.head_pointed_at(id) || live_media;
+        let held_open = self.head_held_open(id) || self.head_pointed_at(id);
         // The head of a card at the window's top that lies in the row of the window's own buttons comes and goes with that row, as one thing (his A1374: the buttons came for a pointer in the band and
         // the head's name and tools for a pointer on the head, so one was up while the other waited, and the menu of the head lost the buttons): while the row is in, wholly or on its way, the head is drawn
         // whole and its buttons wait for no group, as they do for a head that a menu holds (`top_room.rs` says how far in it is; the pointer's place is the row's, `reveal.rs`).
         let top_room = self.top_room_of(id);
         let row_is_in = top_room.released && top_room.reveal > 0.0;
-        let whole = held_open || row_is_in;
+        let whole = held_open || row_is_in || live_media;
         // A head that the pointer's place does not light (`heads_still.rs`) has no group: its buttons wait for the name that no group has, so that the pointer on one of them brings it no face.
         let buttons = if whole {
             SharedString::from(controls::NO_GROUP)
@@ -1726,7 +1859,7 @@ impl Workspace {
         let says_where = self.head_says_where(shows_chat);
         let mut words = quiet_words(
             ended.or_else(|| waiting.as_ref().map(|wait| wait.words.clone())).or(replay_said),
-            place_beside(&heading, dir.filter(|_| says_where)),
+            place_beside(&heading, dir.filter(|_| says_where && bot.is_none())),
             branch.clone().filter(|_| says_where),
             said_message.clone(),
         );
@@ -1764,7 +1897,7 @@ impl Workspace {
             notices: unseen_notices,
             ended: ended_is_said,
             switching: waiting.is_some(),
-            open: held_open,
+            open: held_open || live_media,
         };
         let asking = AtRest::of(asks);
         let asking = AtRest { who: asking.who || helpers_ask || replaying, words: asking.words || replaying, ..asking };
@@ -1782,7 +1915,15 @@ impl Workspace {
         let head_hidden = head_hidden || (top_room.released && top_room.reveal <= 0.0 && !head_asks && !held_open);
         // `pane_buttons_at_rest` (b3452): the head's tools stay in sight, faint, while the pointer is elsewhere, and come whole with the pointer on the head. Their pictures then wait for
         // no group, and the box that holds them (`controls`, below) is what is faint.
-        let rests = tools_rest(self.config.pane_buttons_at_rest, whole, head_hidden);
+        let rests = tools_rest(self.config.pane_buttons_at_rest, held_open || row_is_in, head_hidden);
+        // An active pill keeps the header visible. Fade its idle neighbours separately so it stays legible.
+        let thread_tool = |button: gpui_kit::AnyElement, live: bool| {
+            if rests && live_media && !live {
+                tools_at_rest(div().flex_none().child(button), &head_group).into_any_element()
+            } else {
+                button
+            }
+        };
         let buttons = if rests { SharedString::from(controls::NO_GROUP) } else { buttons };
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
         // What plugins put in the head: icons before its own buttons, as many as the head has room for (else the pane's menu has them).
@@ -1819,7 +1960,7 @@ impl Workspace {
         let fit = header_fit_with(
             width - media_width,
             HeaderChips {
-                heading_chars: heading.chars().count(),
+                heading_chars: heading_letters(bot.as_ref(), &heading),
                 zoomed: zoom == Some(true),
                 form: has_form_switch,
                 state_chars: state.as_ref().map(|chip| letters(&chip.text)),
@@ -1952,14 +2093,12 @@ impl Workspace {
         // in the group but for the door to Files and Changes (`files_door`; before the sign of Find), and the `...` of every head is the pane's menu (his A949k: one sign, one menu). It stands where the bar's `bar-more` stood and is
         // known to scripts by that name: the bar is not drawn in such a window, so the name is the head's alone.
         let window_door = self.window_door_drawn(id).then(|| {
-            // What is live (a run that needs the person, an update, a problem nobody has looked at) is why the door is drawn at all, so it does not wait for the pointer: it stays in sight with its dot, as the `...` does for a notice.
-            let live = self.window_menu_is_live();
-            let door_group = if live { SharedString::from(controls::NO_GROUP) } else { buttons.clone() };
+            // Thread controls share the opacity of the tools box. Only a Terminal can hide this icon separately.
             let (asking, update, unseen) = (self.runs_asking(), self.update_mark_count() > 0, self.notices_unseen());
             let door = probe::named(
                 controls::icon_button(("bar-more", id), assets::LIST, theme)
                     .chrome()
-                    .shown_with(door_group.clone())
+                    .when(thread.is_none() && !self.window_menu_is_live(), |btn| btn.shown_with(buttons.clone()))
                     .opens_list(menu_open)
                     // The dot that the door wears says what it is in the line under its label, since the one row has no chip for it. A run that needs the person is named first, as its dot is (`window_door_dot`).
                     .when(!menu_open && asking == 0 && (update || unseen == 0), |btn| {
@@ -1973,12 +2112,12 @@ impl Workspace {
                         cx.stop_propagation();
                         // Under the door and clear of it (`opens_from.rs`), and not at the pointer, which is on the door's own lower half.
                         let at = this.head_menu_at(id, event.position());
-                        this.open_window_menu(id, at, window, cx);
+                        this.open_header_actions(id, at, true, window, cx);
                     })),
                 || "bar-more".to_string(),
             );
             // While a line of the menu is live the door wears a quiet dot: the one row has no bar to hold the update mark, and the first line of the door's menu opens its list.
-            match self.window_door_dot(id, &door_group) {
+            match self.window_door_dot(id, &SharedString::from(controls::NO_GROUP)) {
                 Some(dot) => div().relative().flex_none().child(door).child(dot).into_any_element(),
                 None => door.into_any_element(),
             }
@@ -1989,7 +2128,7 @@ impl Workspace {
         let call_button = thread.filter(|_| call_width > 0.0).map(|view| ChatView::header_button(view, true, call_width, head_row::THREAD_BUTTON));
         let share_button = thread.filter(|_| share_width > 0.0).map(|view| ChatView::header_button(view, false, share_width, head_row::THREAD_BUTTON));
         let inspector = thread.filter(|_| inspector_width > 0.0).map(|view| {
-            let open = if self.space_tie(id, cx).is_some() { view.read(cx).space_is_up() } else { self.files.open };
+            let open = if bot.is_some() { view.read(cx).space_is_up() } else { self.files.open };
             let key = crate::keymap::live::chord_or("⌘I", "ctrl-i");
             let button = controls::icon_button(("pane-inspector", id), assets::PANEL_RIGHT, theme)
                 .chrome().boxed(inspector_width).selected(open)
@@ -2005,9 +2144,12 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
-            .when(rests, |tools| probe::named(tools_at_rest(tools, &head_group), move || format!("pane-tools-rest-{id}")))
+            .when(rests, |tools| {
+                let tools = tools.when(!live_media, |tools| tools_at_rest(tools, &head_group));
+                probe::named(tools, move || format!("pane-tools-rest-{id}"))
+            })
             .children(files_door)
-            .children(window_door)
+            .children(window_door.map(|door| thread_tool(door, false)))
             .children(to_tab_button)
             .children(find_sign)
             .children(sound_sign)
@@ -2096,10 +2238,10 @@ impl Workspace {
                 ))
             })
             .children(switch_button)
-            .children(call_button)
-            .children(share_button)
-            .children(inspector)
-            .child(probe::named(
+            .children(call_button.map(|button| thread_tool(button, call == Some(true))))
+            .children(share_button.map(|button| thread_tool(button, share == Some(true))))
+            .children(inspector.map(|button| thread_tool(button.into_any_element(), false)))
+            .child(thread_tool(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .chrome()
                     // The `...` of a pane that has a problem in the list of the notices stays where it is without the pointer, and wears a quiet dot (`notices_list.rs`).
@@ -2121,10 +2263,10 @@ impl Workspace {
                         // The pane's menu on every head, the one that carries the window's lines too (his A949k): the right button on a head opens the same menu, and the window's
                         // lines have their own door (`window_door`). It stands under the `...` and clear of it (`opens_from.rs`); the right button's own menu stays at the pointer.
                         let at = this.head_menu_at(id, event.position());
-                        this.open_head_menu(id, at, window, cx);
+                        this.open_header_actions(id, at, false, window, cx);
                     })),
                 move || format!("pane-move-{id}"),
-            ))
+            ).into_any_element(), false))
             // The last of the head, and in it at every width: a pane is not closed by two clicks and a search through a menu. The head at the right end of the row has the Board's cross in its place
             // while the Board is in front (`board_closes_here`): the one cross of the window.
             .child(if self.board_closes_here(id) {
@@ -2195,6 +2337,15 @@ impl Workspace {
         };
         // A Thread with its live line up tells its work by that line, and the loader on its head's tile stands still (A829).
         let line_up = self.pane_line_up(id, cx);
+        let place = widgets::Place::square(tabs::DISC);
+        let (place, tint, face) = match &bot {
+            Some(bot) => (
+                widgets::Place { corner: design::Form::Round.corner(), ..place },
+                widgets::Tint { rgb: mark::auto_rgb(&bot.name), chosen: true },
+                super::assistant_identity::face(bot.avatar, &bot.name),
+            ),
+            None => (place, tile.tint, tile.face),
+        };
         // The height, the padding and the gap of the head are the style's (`pane_style`, `design::pane_head`).
         let head_style = crate::design::pane_head();
         let header = div()
@@ -2227,7 +2378,7 @@ impl Workspace {
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_head_menu(id, event.position, window, cx);
+                    this.open_header_actions(id, event.position, false, window, cx);
                 }),
             )
             // The corner of a window in one row: the room of the window's buttons takes the window by, then the way back for the list and Sessions, before the
@@ -2251,7 +2402,7 @@ impl Workspace {
                         })
                         // While the pane's other form is on its way the mark breathes (`switch_wait`), and the tile, the name and the words stay drawn meanwhile.
                         .when_some(waiting.as_ref().and_then(switch_wait::Wait::mark), |this, strength| this.opacity(strength))
-                        .child(pane_ring::tile(widgets::Place::square(tabs::DISC), tile.tint, tile.face, tile_status, theme, true, line_up, ("pane-head-mark", id))),
+                        .child(pane_ring::tile(place, tint, face, tile_status, theme, true, line_up, ("pane-head-mark", id))),
                     move || format!("pane-head-tile-{id}"),
                 ),
                 &head_group,
@@ -2279,9 +2430,9 @@ impl Workspace {
                             .h(px(controls::HIT))
                             .flex()
                             .items_center()
-                            .when(door, |name| name.gap(px(2.0)))
+                            .when(door && bot.is_none(), |name| name.gap(px(2.0)))
                             .cursor_grab()
-                            .when_some(program_path.filter(|_| !door && !menu_open), |name, path| name.tooltip(widgets::tip_of(path, None, theme)))
+                            .when_some(program_path.filter(|_| bot.is_none() && !door && !menu_open), |name, path| name.tooltip(widgets::tip_of(path, None, theme)))
                             // The name of an agent that another agent could take the session from is the door of a hand-off: a click opens it
                             // under the head, and a small quiet caret after the words says so at rest (inside the name's own room, so the
                             // ellipsis leaves room for it).
@@ -2299,23 +2450,48 @@ impl Workspace {
                                 move |carried, _, _, cx| park::ghost::take_up(&this, carried, theme, cx)
                             })
                             .when(name_drawn, |name| {
-                                name.child(
-                                    div()
-                                        .min_w_0()
+                                let has_subject = thread_subject(bot.as_ref(), &heading).is_some();
+                                let name = name.when_some(bot.as_ref(), |name, bot| {
+                                    // The title and caret keep the pane's drag and hand-off actions.
+                                    let button = div()
+                                        .id(("chat-addressee-page", id))
+                                        .flex_none()
                                         .max_w(px(text_max))
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
+                                        .truncate()
                                         .text_size(px(13.0))
                                         .font_weight(crate::theme::medium())
-                                        .text_color(if focused { theme.text } else { theme.text_dim })
-                                        .child(SharedString::from(heading)),
-                                )
+                                        .text_color(theme.text)
+                                        .cursor_pointer()
+                                        .role(gpui_kit::Role::Button)
+                                        .aria_label(SharedString::from(bot.name.clone()))
+                                        .child(SharedString::from(bot.name.clone()))
+                                        .when(!menu_open, |button| {
+                                            let facts = bot.role.iter().chain(&bot.project).cloned().collect();
+                                            button.hoverable_tooltip(widgets::tip_stack_of(vec![(bot.name.clone().into(), None)], facts, None, theme))
+                                        })
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                            cx.stop_propagation();
+                                            this.toggle_thread_inspector(id, window, cx);
+                                        }));
+                                    name.child(probe::named(button, || "chat-addressee-name".to_string()))
+                                });
+                                name.when(has_subject, |name| {
+                                    let title = if bot.is_some() { format!(" / {heading}") } else { heading };
+                                    name.child(div()
+                                        .min_w_0()
+                                        .max_w(px(text_max))
+                                        .truncate()
+                                        .text_size(px(13.0))
+                                        .font_weight(crate::theme::medium())
+                                        .text_color(if focused && bot.is_none() { theme.text } else { theme.text_dim })
+                                        .child(SharedString::from(title)))
+                                })
                             })
                             .when(door, |name| {
                                 name.child(probe::named(
                                     div()
                                         .flex_none()
+                                        .when(bot.is_some(), |caret| caret.ml(px(2.0)))
                                         .flex()
                                         .items_center()
                                         .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_dim)),
@@ -2688,6 +2864,7 @@ impl Workspace {
             ),
             move || format!("pane-head-{id}"),
         );
+        let header = header.when(bot.is_some(), |head| probe::named(head, || "chat-addressee".to_string()));
         let body = self.pane_body(id, rect, focused, top_room.released, cx);
         // A pane that is not in front is faded when the settings say so (`pane_fade`): its frame, head and tone by `surface` here, what it holds by
         // `content` in `pane_body`. A pane that is not faded, which is every pane by default, is drawn as it always was: the same colours, no layer.
@@ -3098,6 +3275,15 @@ fn link_words(machine: &str, link: &crate::session::Condition) -> Option<(String
 mod tests {
     use super::*;
     use crate::session::Condition;
+
+    #[test]
+    fn a_bot_header_keeps_the_subject_only_when_it_adds_to_the_name() {
+        let bot = crate::chat_ui::Addressee { name: "Ada".into(), role: None, project: None, avatar: "" };
+        assert_eq!(thread_subject(None, "Ada"), Some("Ada"));
+        assert_eq!(thread_subject(Some(&bot), "Ada"), None);
+        assert_eq!(thread_subject(Some(&bot), " "), None);
+        assert_eq!(thread_subject(Some(&bot), "Release"), Some("Release"));
+    }
 
     #[test]
     fn a_connection_that_is_up_says_nothing_and_one_that_dropped_says_what_it_does() {

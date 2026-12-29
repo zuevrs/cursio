@@ -11593,6 +11593,7 @@ The agent's own choice	Выбор самого агента
 Choose the agent it talks with	Выберите агента, с которым он говорит
 {name} is changed	{name} изменён
 Starts from the role and agents of {name}. Nothing else comes along: no Threads, Projects, access or memory	Начинается с роли и агентов ассистента {name}. Больше ничего не переносится: ни Тредов, ни Проектов, ни доступа, ни памяти
+Make another like it…	Создать такого же…
 Duplicate…	Дублировать…
 The role is proposed from the {n} message you picked. Change it as you like: nothing is made until you press Create	Роль предложена по {n} выбранному сообщению. Измените её как хотите: ничего не создаётся, пока вы не нажмёте «Создать»	Роль предложена по {n} выбранным сообщениям. Измените её как хотите: ничего не создаётся, пока вы не нажмёте «Создать»	Роль предложена по {n} выбранным сообщениям. Измените её как хотите: ничего не создаётся, пока вы не нажмёте «Создать»
 Found here. Its sign-in is checked when its Thread starts	Найден здесь. Вход проверится при запуске его Треда
