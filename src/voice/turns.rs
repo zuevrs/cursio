@@ -21,10 +21,9 @@
 //!   (`Delivery`, `Input::Queue`, `Input::Steer`); where it says nothing the words stay for the person to send when the turn is over.
 //! - Of the agent's turn only its last visible reply is read (`reply`, `clean`): no thought, no call of a tool, no log, no code, nothing told
 //!   twice, nothing told again from the history. A question of the agent that waits on the screen is never answered by voice.
-//! - Where the agent's words come as a stream, the first whole phrase of them is said before the turn is over (`Seen::Early`), once the stream has gone far enough for it to stand: a message that is
-//!   long enough, in several pieces, with no thought, no open call and no question behind it. The rest is said once, in its order, when the turn is over, and the phrase is not said again. What the
-//!   agent does after it (a tool, a thought, a question, another message) takes it back and the voice stops; a stop or a failure of the turn, or the person's own stop, says nothing more. Words that
-//!   come whole in one piece, as Codex tells a message, and an answer that is short are read in full when the turn is over: nothing says that such words are the last.
+//! - In a live call, completed sentences queue as the Thread streams them. A tool, thought, question or replacement message
+//!   withdraws provisional speech. The final reply supplies only the unread remainder. Outside live calls the conservative
+//!   first-phrase rule still applies.
 //! - One thing speaks or listens at a time: the microphone is shut while a reply is said and for a moment after, and what it hears after that
 //!   is looked at for the voice's own words. Stopping the voice stops the voice and nothing else; the agent is stopped from the Thread.
 //! - The one exception is a wish of the person's (`Config::interrupt_by_voice`, `barge`), off where they set nothing and no way was tried on real equipment.
@@ -40,6 +39,11 @@
 mod barge;
 mod clean;
 mod driver;
+mod engine;
+pub use engine::VoiceEngine;
+mod stream;
+#[cfg(target_os = "macos")]
+pub(crate) use stream::SentenceQueue;
 #[cfg(target_os = "macos")]
 mod pcm_out;
 #[cfg(windows)]
@@ -95,6 +99,8 @@ pub use route::{NoRoutes, SystemRoutes};
 pub use state::{
     AtWork, Config, Delivery, End, Facts, How, Kept, KeptWays, KeptWhy, Last, Look, Mode, NoVoice, Notice, Pause, Phase, Refusal, Snapshot, Spoke, Submitted, Timing,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use thread::live_delivery;
 pub use thread::{is_command_like, listen_verdict, offered, verdict, verdict_by};
 
 // What the cleaning of a reply and the Mac's voice do that knows nothing of a conversation, for what else reads a reply aloud (`voice::reader`).

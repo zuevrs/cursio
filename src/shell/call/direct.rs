@@ -9,7 +9,7 @@ use crate::codex_bridge::subscription::assignment::{Request, Status};
 use crate::voice::turns::{Call, Delivery, ReplyTap, SpeechId};
 use std::sync::mpsc;
 
-use playback::{ReadingReply, WindowTurn};
+use playback::WindowTurn;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 struct Job {
@@ -17,7 +17,7 @@ struct Job {
     last_event: Instant,
     cancelled: Arc<AtomicBool>,
     muted: Arc<AtomicBool>,
-    reading: Option<ReadingReply>,
+    speech: playback::ThreadSpeech,
     pending: Option<Status>,
     tap: ReplyTap,
     attempt: Attempt,
@@ -29,7 +29,7 @@ struct Tasks {
     control: Option<WindowTurn>,
     incoming: Option<mpsc::Receiver<Request>>,
     window: Option<mpsc::Receiver<Request>>,
-    waiting: Option<Request>,
+    waiting: Option<(Request, bool)>,
     running: Option<Job>,
     count: u32,
 }
@@ -48,7 +48,7 @@ impl Tasks {
         for inbox in [self.incoming.as_ref(), self.window.as_ref()].into_iter().flatten() {
             if let Ok(request) = inbox.try_recv() { request.cancelled.store(true, Ordering::Release); }
         }
-        if let Some(request) = self.waiting.take() { request.cancelled.store(true, Ordering::Release); }
+        if let Some((request, _)) = self.waiting.take() { request.cancelled.store(true, Ordering::Release); }
         if let Some(job) = self.running.take() {
             job.cancelled.store(true, Ordering::Release);
             drop(job);
@@ -71,8 +71,8 @@ impl Tasks {
         if let Some(job) = self.running.as_mut() {
             let status = if let Some(result) = job.pending.take_if(|status| *status != Status::Approval) {
                 Some(result)
-            } else if let Some(reading) = job.reading.as_mut() {
-                reading.step(&job.muted, &job.cancelled, &config.language)
+            } else if job.speech.finished {
+                job.speech.step(config, &job.muted, &job.cancelled, Call(seat.number), &mut self.count)
             } else {
                 let events = space.update(cx, |ws, cx| ws.voice_events(pane, cx));
                 let outcome = space.read(cx).voice_outcome(pane, job.attempt, cx);
@@ -87,21 +87,10 @@ impl Tasks {
                     let facts = chat.read(cx).voice_facts(cx);
                     facts.link_up && !facts.over && (facts.working || facts.ask_waits)
                 }), delivery::Response::Read);
-                match response {
-                    delivery::Response::Wait => None,
-                    delivery::Response::Signal(status) => Some(status),
-                    delivery::Response::Read(text) => {
-                        let line = delivery::line(&text);
-                        let mut speaker = crate::voice::turns::system_voice();
-                        speaker.call_voice(config);
-                        speaker.prepare();
-                        job.reading = Some(ReadingReply {
-                            speaker, id: SpeechId::in_reading(Call(seat.number), self.count),
-                            line: Some(line), since: Instant::now(),
-                        });
-                        Some(Status::Local)
-                    }
-                }
+                // Keep draining the tap during playback. A new tool or an
+                // approval can withdraw the entire queued prefix on this beat.
+                job.speech.observe(response).or_else(||
+                    job.speech.step(config, &job.muted, &job.cancelled, Call(seat.number), &mut self.count))
             };
             if job.cancelled.load(Ordering::Acquire) {
                 self.running = None;
@@ -109,7 +98,7 @@ impl Tasks {
                 return;
             }
             if let Some(result) = status {
-                if result != Status::Approval {
+                if !matches!(result, Status::Approval | Status::Local) {
                     job.screen_turn = None;
                 }
                 job.pending = recovery::pending(&job.notify, result);
@@ -123,10 +112,12 @@ impl Tasks {
         // These tasks belong to one confirmed Thread or window. Losing the grant drops
         // the inbox and any waiting phrase. Never continue under a new grant.
         let first = self.waiting.is_none();
-        let Some(request) = self.waiting.take().or_else(|| delivery::next(self.incoming.as_ref(), self.window.as_ref())) else { return };
+        let Some((request, stopping)) = self.waiting.take().or_else(||
+            delivery::next(self.incoming.as_ref(), self.window.as_ref()).map(|r| (r, false))) else { return };
         if !request.current(Instant::now()) { return }
         let Some((chat, false)) = space.read(cx).voice_chat_to_say(pane, cx) else { return };
         if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread { return }
+        let ru = request.words.contains(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'Ё' | 'ё'));
         // A window-scoped handoff must never inherit the ordinary agent's
         // terminal, files or speech tools. Disconnection is not a fallback.
         if self.window.is_some() || window.is_some() {
@@ -147,7 +138,7 @@ impl Tasks {
             self.control = Some(WindowTurn {
                 cancelled: request.cancelled.clone(), grant: request.muted.clone(), result,
                 notify: request.answer.clone(), reading: None, settled: false,
-                ru: request.words.contains(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'Ё' | 'ё')),
+                ru, prepared: Some(playback::prepare(config)),
             });
             cx.background_executor().spawn(async move {
                 // The worker can start after Pause or after a new voice grant
@@ -196,18 +187,29 @@ impl Tasks {
             delivery::Admission::Retire => return,
             delivery::Admission::Wait => {
                 if first && tools_pending { crate::codex_bridge::subscription::assignment::trace_delivery(false); }
-                self.waiting = Some(request);
+                self.waiting = Some((request, stopping));
                 return;
             }
             delivery::Admission::Send => {}
         }
         let facts = chat.read(cx).voice_facts(cx);
-        if facts.working && !facts.at_work.steers {
-            if first && !facts.ask_waits {
-                chat.update(cx, |chat, cx| chat.stop_for_voice(cx));
+        // Decide on the actual transcript before wrapping it for the agent.
+        // Waiting for tools must not consume the one interrupt of a busy turn.
+        match delivery::place(&facts, &request.words, stopping) {
+            delivery::Place::Refuse => {
+                let _ = request.answer.try_send(Status::Refused);
+                return;
             }
-            self.waiting = Some(request);
-            return;
+            delivery::Place::Stop => {
+                chat.update(cx, |chat, cx| chat.stop_for_voice(cx));
+                self.waiting = Some((request, true));
+                return;
+            }
+            delivery::Place::Wait => {
+                self.waiting = Some((request, stopping));
+                return;
+            }
+            delivery::Place::Send => {}
         }
         let call = Call(seat.number);
         space.update(cx, |ws, cx| ws.voice_tap(pane, true, cx));
@@ -244,13 +246,16 @@ impl Tasks {
         let mut tap = ReplyTap::new();
         self.count += 1;
         tap.arm(TurnId::for_direct(call, self.count), &words);
-        self.running = Some(Job { screen_turn, last_event: Instant::now(), cancelled: request.cancelled, muted: request.muted, reading: None, pending: None, tap, attempt, notify: request.answer });
+        self.running = Some(Job {
+            screen_turn, last_event: Instant::now(), cancelled: request.cancelled, muted: request.muted,
+            speech: playback::ThreadSpeech::new(config, ru), pending: None, tap, attempt, notify: request.answer,
+        });
     }
 }
 
 use crate::codex_bridge::ConfirmedThread;
 use crate::codex_bridge::subscription::{Preview, Stage, WindowPress};
-use crate::voice::turns::{Agent, Binding};
+use crate::voice::turns::{Agent, Binding, VoiceEngine};
 
 use crate::screen::attended_ui as share;
 use crate::screen::attended_host::station;
@@ -312,19 +317,16 @@ impl Direct {
             turn.settled = turn.notify.try_send(Status::WindowFinished).is_ok();
             self.tasks.control = None;
         }
-        if let Some(job) = &mut self.tasks.running && job.reading.take().is_some() {
+        if let Some(job) = &mut self.tasks.running && job.speech.stop() {
             job.pending = Some(Status::Replied);
         }
     }
 
     pub(super) fn offer(target: &call::Target) -> Option<Self> {
         let b = &target.binding;
-        if !target.facts.link_up || b.agent != Agent::Codex || !b.host.is_empty() || !b.account.is_empty()
-            || crate::flavour::scripted()
-            || !crate::speech::providers::bridge_installed("codex-v3") {
-            return None;
-        }
-        Some(Self::new(b.clone()))
+        let engine = VoiceEngine::select(b, target.facts.link_up, !crate::flavour::scripted(),
+            || crate::speech::providers::bridge_installed("codex-v3"));
+        (engine == VoiceEngine::Realtime).then(|| Self::new(b.clone()))
     }
 
     pub(super) fn new(owner: Binding) -> Self {

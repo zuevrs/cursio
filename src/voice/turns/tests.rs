@@ -34,6 +34,7 @@ mod evidence;
 pub(crate) mod fixtures;
 mod conversation;
 mod grace;
+mod live;
 mod hands_free_call;
 mod hang_up_with_words_kept;
 mod input_lost;

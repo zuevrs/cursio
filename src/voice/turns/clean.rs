@@ -81,6 +81,23 @@ pub fn speakable(reply: &str, most: usize) -> Speakable {
     Speakable { text, cut, left_out, shown: None, press_result: false }
 }
 
+/// A live stream may end on raw punctuation. Never count the period
+/// synthesized by with_stop for an unfinished line as an endpoint.
+pub(super) fn completed(partial: &str, most: usize) -> Option<String> {
+    let reply = speakable(partial, most);
+    let spoken = &reply.text;
+    let bare = partial.trim_end();
+    let closed = !reply.cut && bare.ends_with(['.', '!', '?']) && spoken.ends_with(['.', '!', '?'])
+        && !bare.ends_with("..") && !reply.left_out.any()
+        && !(spoken.ends_with('.') && is_abbreviation(spoken.split_whitespace().last()?))
+        && !bare.strip_suffix('.').is_some_and(|s| s.ends_with(char::is_numeric) && !partial.ends_with(char::is_whitespace));
+    if closed {
+        return Some(reply.text);
+    }
+    let end = *sentence_ends(spoken).last()?;
+    Some(spoken[..end].to_owned())
+}
+
 /// How many characters the first phrase of a reply that is still told has at the least: a bare "Sure." or a heading is no phrase to say alone, and the sentence after it goes with it.
 const MIN_PHRASE: usize = 24;
 /// How many characters the first phrase and the sentence after it have between them at the least before the phrase is said ahead of the end of the turn: what an agent says before it calls
@@ -153,7 +170,7 @@ pub(super) fn brief_click(reply: &mut Speakable) {
 }
 
 /// Where each sentence of `spoken` ends that has words after it: just after its mark, and after the quote or the bracket that closes with it. The last sentence, which may still be told, has no end here.
-fn sentence_ends(spoken: &str) -> Vec<usize> {
+pub(super) fn sentence_ends(spoken: &str) -> Vec<usize> {
     let mut ends = Vec::new();
     for (at, mark) in spoken.char_indices() {
         if !matches!(mark, '.' | '!' | '?' | '\u{2026}') {

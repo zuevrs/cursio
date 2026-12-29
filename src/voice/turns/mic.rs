@@ -123,9 +123,8 @@ const RELEASE_TAIL: Duration = Duration::from_millis(250);
 /// the ask, and the recognizer needs most of it.
 const MOST_TAIL: Duration = Duration::from_millis(700);
 
-/// How long a talk has to have stood still, in its words and in its sound, for its last words to be asked for the moment that it is asked to stop. The tail is there for the end of a word, and a talk
-/// whose words have not changed and in which no voice has been heard for this long has none: a phrase that a hands-free call ends after its quiet is such a talk, and it is not made to wait a quarter
-/// of a second more with a microphone that is open on nothing. It is longer than the most that a tail waits and than a pause between two words, and shorter than that quiet (`Timing::grace`).
+/// A key release can precede the end of a word. Keep the longer stability
+/// check for manual input and use the measured live endpoint for calls.
 const SETTLED: Duration = Duration::from_millis(1500);
 
 pub struct SenseMic {
@@ -521,8 +520,9 @@ impl Microphone for SenseMic {
     fn stop(&mut self, id: CaptureId) { self.finish_capture(id, SETTLED) }
 
     fn stop_question(&mut self, id: CaptureId) {
-        // A conversational question has already waited out its 850 ms grace.
-        self.finish_capture(id, Duration::from_millis(800))
+        // The live endpoint already waited for quiet. Recheck both the
+        // transcript and fresh levels before omitting the key-release tail.
+        self.finish_capture(id, super::state::LIVE_QUIET)
     }
 
     fn cancel(&mut self, id: CaptureId) {
@@ -675,10 +675,14 @@ mod tests {
         assert!(RELEASE_TAIL < MOST_TAIL && MOST_TAIL * 3 < finalize, "{RELEASE_TAIL:?} {MOST_TAIL:?} {finalize:?}");
     }
 
+    // Live calls now finish on the endpoint. Manual input still needs
+    // longer stability than the maximum key-release tail.
     #[test]
-    fn a_phrase_that_a_hands_free_call_ends_after_its_quiet_has_stood_still_for_longer_than_it_takes_to_be_settled() {
-        // The call ends a phrase when its grace is out, counted from the last words and the last sound: the talk is settled by then, and a pause between two words is not.
-        let grace = Timing::default().grace;
-        assert!(MOST_TAIL < SETTLED && SETTLED < grace, "{MOST_TAIL:?} {SETTLED:?} {grace:?}");
+    fn live_quiet_covers_the_endpoint_without_shortening_manual_input() {
+        use super::super::state::{Config, LIVE_QUIET};
+        let timing = Config { hands_free: true, ..Default::default() }.for_system_call().timing;
+        assert_eq!(LIVE_QUIET, timing.end_of_speech);
+        assert_eq!(LIVE_QUIET, timing.grace);
+        assert!(LIVE_QUIET < MOST_TAIL && MOST_TAIL < SETTLED);
     }
 }

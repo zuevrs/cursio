@@ -95,6 +95,9 @@ impl Machine {
             && let Some(old) = self.watch.take()
         {
             fx.push(Effect::Unwatch(old.id));
+            // Processing was measured on the old speaker input. Retire
+            // that graph before judging the new route on the next beat.
+            if self.cfg.platform == Platform::Mac && old.route == Route::Speakers { return }
         }
         let wanted = self.phase == Phase::Speaking && self.can_listen() && (self.decision().is_ok() || self.can_measure_processing());
         match (self.watch.is_some(), wanted) {

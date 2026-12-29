@@ -286,8 +286,7 @@ struct Talk {
 /// the reply is said by itself after it, and where it was said and the turn ends otherwise (stopped, failed) nothing more is said at all.
 struct Early {
     turn: TurnId,
-    /// The words as they were said.
-    said: String,
+    queue: super::stream::SentenceQueue,
     /// The speech that said them.
     speech: SpeechId,
     /// The person cut it short, or the voice never said that it was done: the rest of the reply is on the screen.
@@ -1258,7 +1257,11 @@ impl Machine {
             Phase::Listening => {
                 if cap.last.is_some() {
                     let grace = if quick { self.cfg.timing.grace.min(Duration::from_millis(850)) } else { self.cfg.timing.grace };
-                    cap.grace = Some((cap.goes_at(now, grace), cap.words.clone()));
+                    let due = cap.goes_at(now, grace);
+                    if due == now && self.conversation.enabled && !cap.crossed_handoff && cap.lent_from.is_none() {
+                        return self.finished(now, fx);
+                    }
+                    cap.grace = Some((due, cap.words.clone()));
                     self.phase = Phase::Pending;
                     if !own.is_empty() {
                         self.goes_on(now, fx);
@@ -1709,7 +1712,8 @@ impl Machine {
                     if speakable.text.is_empty() {
                         // All of it was said before the end of the turn, or the person cut it short and asked for no more: nothing is read now, and the conversation stands where it is once nothing is said.
                         if !matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) && self.talk.is_none() && self.cap.is_none() {
-                            self.rest(now, self.cfg.timing.after_speech);
+                            let wait = if self.live_call() { Duration::ZERO } else { self.cfg.timing.after_speech };
+                            self.rest(now, wait);
                         }
                         return;
                     }
@@ -1743,7 +1747,8 @@ impl Machine {
                 self.early = None;
             }
             Seen::Early { ref text, .. } if self.conversation.interrupted == Some(turn) || self.already_reported(turn, text) => {}
-            Seen::Early { .. } if self.ask_waits || self.sent.as_ref().is_some_and(|s| s.progress.defer_stream()) => {}
+            Seen::Early { .. } if self.ask_waits || self.early.as_ref().is_some_and(|e| e.cut)
+                || self.sent.as_ref().is_some_and(|s| s.progress.defer_stream()) => {}
             Seen::Early { text, .. } => {
                 self.take_floor(now, fx);
                 self.say_first_phrase(turn, text, now, fx);
@@ -1757,17 +1762,43 @@ impl Machine {
         }
     }
 
-    /// The first whole phrase of the reply is told while the turn is at work. It is said at once where the conversation only waits for the reply with nothing else going on, and not otherwise: the
-    /// voice is never over the microphone, over itself or over a pause, and what is not said now is read with the reply as it always was, once the turn is over.
+    pub(super) fn stream_limit(&self) -> Option<usize> {
+        (self.conversation.enabled && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none()))
+            .then_some(self.cfg.most_spoken)
+    }
+
     fn say_first_phrase(&mut self, turn: TurnId, phrase: String, now: Instant, fx: &mut Vec<Effect>) {
-        let quiet = self.phase == Phase::Waiting && self.cap.is_none() && self.talk.is_none() && self.held.is_none() && self.edit.is_none() && self.early.is_none();
-        if !quiet || !self.is_ours() || phrase.is_empty() || phrase.chars().count() > self.cfg.most_spoken {
+        if !self.is_ours() || phrase.is_empty() || phrase.chars().count() > self.cfg.most_spoken { return }
+        if let Some(early) = &mut self.early {
+            if early.turn == turn && !early.cut { early.queue.update(phrase); }
             return;
         }
-        self.say(phrase.clone(), Saying::Reply, now, fx);
-        if let Some(speech) = self.talk.as_ref().map(|talk| talk.id) {
-            self.early = Some(Early { turn, said: phrase, speech, cut: false });
+        if self.phase != Phase::Waiting || self.cap.is_some() || self.talk.is_some() || self.held.is_some() || self.edit.is_some() {
+            return;
         }
+        let (queue, line) = if self.stream_limit().is_some() {
+            let mut queue = super::stream::SentenceQueue::default();
+            queue.update(phrase);
+            let Some(line) = queue.next() else { return };
+            (queue, line)
+        } else {
+            (super::stream::SentenceQueue::whole_phrase(&phrase), phrase)
+        };
+        self.say(line, Saying::Reply, now, fx);
+        if let Some(speech) = self.talk.as_ref().map(|talk| talk.id) {
+            self.early = Some(Early { turn, queue, speech, cut: false });
+        }
+    }
+
+    fn continue_reply(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.phase != Phase::Waiting || self.talk.is_some() || self.cap.is_some() || self.ask_waits
+            || self.held.is_some() || self.edit.is_some() || !self.is_ours() { return }
+        let Some(early) = &mut self.early else { return };
+        if early.cut || self.sent.as_ref().is_none_or(|s| s.id != early.turn || s.progress.defer_stream()) { return }
+        let Some(line) = early.queue.next() else { return };
+        let shown = early.queue.spoken().to_owned();
+        self.say_shown(line, Some(shown), Saying::Reply, false, now, fx);
+        if let (Some(early), Some(talk)) = (&mut self.early, &self.talk) { early.speech = talk.id; }
     }
 
     /// What was said of the reply ahead of the end of the turn is no longer to be said: what is still said of it stops, and the conversation stands where it was.
@@ -1785,7 +1816,7 @@ impl Machine {
         let whole = reply.shown.clone().unwrap_or_else(|| reply.text.clone());
         if early.cut {
             reply.text.clear();
-        } else if let Some(rest) = reply.text.strip_prefix(early.said.as_str()) {
+        } else if let Some(rest) = reply.text.strip_prefix(early.queue.spoken()) {
             reply.text = rest.trim_start().to_string();
             reply.shown = Some(whole.clone());
         } else if self.talk.as_ref().is_some_and(|talk| talk.id == early.speech) {
@@ -1843,13 +1874,15 @@ impl Machine {
         let until = now + t.per_char * text.chars().count() as u32 + t.speech_slack;
         self.spoken = Some(Spoken { text: text.clone(), until: None, press_result, sample: kind == Saying::Sample });
         if kind == Saying::Reply {
-            self.note_answer(&text);
+            self.note_answer(shown.as_deref().unwrap_or(&text));
         }
         if kind == Saying::Reply
             && let Some(latest) = self.latest.as_mut()
         {
             latest.reply = Some(shown.unwrap_or_else(|| text.clone()));
         }
+        // The duplex recognizer's echo reference belongs to one utterance.
+        if let Some(watch) = self.watch.take() { fx.push(Effect::Unwatch(watch.id)); }
         fx.push(Effect::Speak { id, text: text.clone() });
         self.talk = Some(Talk { id, text, until, kind });
         self.phase = Phase::Speaking;
@@ -1912,15 +1945,21 @@ impl Machine {
         };
         self.talk = None;
         self.heard_over(now);
-        if let Spoke::Failed(why) = how {
+        if !matches!(how, Spoke::Finished)
+            && let Some(early) = self.early.as_mut().filter(|e| e.speech == id) {
+            early.cut = true;
+        }
+        if let Spoke::Failed(why) = &how {
             // A sentence that could not be said gave the room nothing to give back.
             if let Some(spoken) = &mut self.spoken {
                 spoken.sample = false;
             }
-            self.tell(Notice::NoVoice(why), now);
+            self.tell(Notice::NoVoice(why.clone()), now);
         }
-        let wait = if self.is_conversation() && kind == Saying::Announce {
-            self.cfg.timing.after_cut.min(self.cfg.timing.after_speech)
+        // The driver's next input is Tick. A completed live reply can
+        // listen on that same beat, after the old watch has been retired.
+        let wait = if self.live_call() && kind != Saying::Sample && matches!(how, Spoke::Finished) {
+            Duration::ZERO
         } else {
             self.cfg.timing.after_speech
         };
@@ -2139,6 +2178,7 @@ impl Machine {
             // Keep the tap on the original turn for native steering. Interrupt-and-send
             // replaces it with a new tracked turn, so late replies cannot take the floor.
             if !look.facts.at_work.steers && self.sent.take().is_some() {
+                self.early = None;
                 fx.push(Effect::Disarm);
             }
             self.held = None;
@@ -2258,6 +2298,7 @@ impl Machine {
                 self.read(held, now, fx);
             }
         }
+        if self.early.is_some() { self.continue_reply(now, fx); }
         self.speak_news(now, fx);
     }
 
@@ -2313,7 +2354,11 @@ impl Machine {
                     // The quiet that ended the phrase is inside its grace period, which is counted from the last words (`Cap::goes_at`).
                     let grace = if quick { t.grace.min(Duration::from_millis(850)) } else { t.grace };
                     if let Some(cap) = self.cap.as_mut() {
-                        cap.grace = Some((cap.goes_at(now, grace), cap.words.clone()));
+                        let due = cap.goes_at(now, grace);
+                        if due == now && self.conversation.enabled && !cap.crossed_handoff && cap.lent_from.is_none() {
+                            return self.finalize(now, fx);
+                        }
+                        cap.grace = Some((due, cap.words.clone()));
                     }
                     self.phase = Phase::Pending;
                 } else if !spoke && self.listening_since.is_some_and(|since| now.saturating_duration_since(since) >= t.silence_limit) {

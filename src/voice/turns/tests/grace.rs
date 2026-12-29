@@ -12,21 +12,20 @@ fn left(b: &Bench, ms: u64) -> Option<Duration> {
     b.snap(ms).grace_left
 }
 
-// Live speech now reaches the endpoint after 550 ms. An early final has
+// The live endpoint and the grace deadline now share a single beat. An early final has
 // its own shorter continuation window, counted from the last words.
 #[test]
 fn live_calls_finish_quickly_and_keep_listening_outside_the_window() {
-    let mut b = Bench::new(hands_free_config());
+    let mut b = Bench::new(hands_free_config().for_system_call());
     b.m.conversation(0, "");
     b.at(0, Input::Listen);
     let id = b.id();
     b.at(500, words(id, "why did the build fail"));
     assert!(b.at(600, Input::Focus(false)).is_empty());
-    b.at(1049, Input::Tick);
+    b.at(849, Input::Tick);
     assert_eq!(b.phase(), Phase::Listening);
-    b.at(1050, Input::Tick);
-    assert_eq!(b.phase(), Phase::Pending);
-    assert_eq!(b.at(1051, Input::Tick), vec![Effect::Stop(id)]);
+    assert_eq!(b.at(850, Input::Tick), vec![Effect::Stop(id)]);
+    assert_eq!(b.phase(), Phase::Finalizing);
     assert!(matches!(b.at(1060, said(id, "Why did the build fail?")).as_slice(), [Effect::Submit { .. }]));
     assert!(b.snap(1060).armed);
 }

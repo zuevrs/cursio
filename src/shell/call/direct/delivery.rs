@@ -24,6 +24,20 @@ pub(super) fn admit(current: bool, tools_pending: bool, working: Option<bool>) -
     }
 }
 
+#[derive(Debug, PartialEq)]
+pub(super) enum Place { Send, Stop, Wait, Refuse }
+
+pub(super) fn place(facts: &crate::voice::turns::Facts, words: &str, stopping: bool) -> Place {
+    use crate::voice::turns::{Delivery, Refusal, live_delivery};
+    match live_delivery(facts, words) {
+        Err(Refusal::NotReady) if !facts.over && !facts.ask_waits => Place::Wait,
+        Err(_) => Place::Refuse,
+        Ok(Delivery::Steer) if stopping => Place::Wait,
+        Ok(Delivery::Steer) if !facts.at_work.steers => Place::Stop,
+        Ok(_) => Place::Send,
+    }
+}
+
 /// Bound the reply subscription even if the worker vanishes without an end
 /// event. Expiry releases the reader, never retries the accepted operation.
 pub(super) fn stale(sent: Instant, now: Instant) -> bool {
@@ -38,6 +52,8 @@ use crate::voice::turns::{How, Seen};
 pub(super) enum Response {
     Wait,
     Signal(Status),
+    Stream(String),
+    Withdraw,
     Read(String),
 }
 
@@ -90,9 +106,12 @@ fn decide(outcome: Option<Outcome>, events: impl Iterator<Item = Seen>, expired:
     }
     // A broken write acknowledgement is inconclusive. The matching turn
     // can still arrive on the event stream. Never submit the request again.
+    let mut speech = Response::Wait;
     for event in events {
         match event {
             Seen::Asks { open, .. } => approval = open,
+            Seen::Early { text, .. } => speech = Response::Stream(text),
+            Seen::Withdrawn { .. } => speech = Response::Withdraw,
             Seen::Replied { text, .. } => return Response::Read(text),
             Seen::Ended { how, .. } => return terminal(how),
             Seen::Lost { .. } => return Response::Signal(Status::Check),
@@ -104,7 +123,7 @@ fn decide(outcome: Option<Outcome>, events: impl Iterator<Item = Seen>, expired:
     } else if approval {
         Response::Signal(Status::Approval)
     } else {
-        Response::Wait
+        speech
     }
 }
 
@@ -145,6 +164,36 @@ mod tests {
 
     fn closed(id: &str, ok: bool) -> Event {
         Event::ToolEnded { id: id.into(), title: String::new(), ok, stopped: false, details: Vec::new() }
+    }
+
+    #[test]
+    fn ordinary_assignments_do_not_wait_for_a_window_or_answer_an_approval() {
+        use crate::voice::turns::Facts;
+        let task = "Create a file and check it";
+        let mut facts = Facts::open();
+        assert_eq!(place(&facts, task, false), Place::Send);
+        facts.ready = false;
+        assert_eq!(place(&facts, task, false), Place::Wait);
+        facts.ready = true;
+        facts.working = true;
+        assert_eq!(place(&facts, task, false), Place::Stop);
+        assert_eq!(place(&facts, task, true), Place::Wait);
+        facts.working = false;
+        assert_eq!(place(&facts, task, true), Place::Send);
+        facts.ask_waits = true;
+        assert_eq!(place(&facts, "yes", false), Place::Refuse);
+        facts.ask_waits = false;
+        assert_eq!(place(&facts, "!delete", false), Place::Refuse);
+    }
+
+    #[test]
+    fn native_stream_can_start_and_be_withdrawn_before_done() {
+        let mut tap = listener(5, "check");
+        let mut last = Instant::now();
+        let start = [user("check"), said("Checked", true), said(" twice.", false)];
+        assert_eq!(batch(&mut tap, &start, None, &mut last, Instant::now(), false, || false),
+            Response::Stream("Checked twice.".into()));
+        assert_eq!(batch(&mut tap, &[tool("read")], None, &mut last, Instant::now(), false, || false), Response::Withdraw);
     }
 
     #[test]

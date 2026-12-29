@@ -342,6 +342,10 @@ pub struct Timing {
     pub speech_slack: Duration,
 }
 
+/// Live endpoint and recognizer share the same quiet interval. Neither
+/// should add another delay after stable words and measured silence.
+pub(super) const LIVE_QUIET: Duration = Duration::from_millis(350);
+
 impl Default for Timing {
     fn default() -> Self {
         Timing {
@@ -349,7 +353,7 @@ impl Default for Timing {
             longest: Duration::from_secs(55),
             finalize: Duration::from_secs(5),
             end_of_speech: Duration::from_millis(550),
-            grace: Duration::from_millis(350),
+            grace: LIVE_QUIET,
             order_grace: Duration::from_millis(1600),
             order_sound_wait: Duration::from_millis(1500),
             silence_limit: Duration::from_secs(30),
@@ -392,6 +396,7 @@ impl Config {
     pub(crate) fn for_system_call(mut self) -> Self {
         if self.hands_free {
             self.interrupt_by_voice = offered(self.platform, self.proven);
+            self.timing.end_of_speech = self.timing.end_of_speech.min(LIVE_QUIET);
         }
         self
     }

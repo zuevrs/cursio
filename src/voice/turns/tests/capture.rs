@@ -1285,9 +1285,10 @@ fn a_talk_that_has_stood_still_in_its_words_and_its_sound_is_asked_for_its_last_
     assert_eq!(room.borrow().opens[0].stops, 1, "and it is asked once");
 }
 
+// The live endpoint now also covers a task whose words have been stable for half a second.
 #[test]
-fn only_a_stable_conversational_question_can_skip_the_extra_tail() {
-    for (last, expected) in [(1100, Some(2000)), (1700, None)] {
+fn only_a_stable_conversational_phrase_can_skip_the_extra_tail() {
+    for (last, expected) in [(1100, Some(2000)), (1500, Some(2000)), (1700, None)] {
         let (mut mic, id, room) = adapter();
         let levels = speaking_in(300, 1000);
         run(&mut mic, &room, 0, last, &levels);

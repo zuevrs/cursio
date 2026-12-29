@@ -415,7 +415,10 @@ impl Turns {
         if machine.binding().thread != thread {
             return None;
         }
-        let seen = self.tap.observe(event);
+        let seen = match machine.stream_limit() {
+            Some(most) => self.tap.observe_live(event, most),
+            None => self.tap.observe(event),
+        };
         if matches!(event, Event::Said { .. }) {
             self.pace.told(now);
         }

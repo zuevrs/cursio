@@ -213,12 +213,13 @@ fn a_final_reply_after_playback_uses_the_conversation_window_but_a_partial_can_c
     let capture = m.open_capture().unwrap();
     let words = "−17";
     m.step(Input::Heard { capture, heard: Heard::Words(words.into()) }, at);
-    let quiet = at + Duration::from_millis(700);
+    // A natural final now commits on the grace deadline, without
+    // opening a continuation recognizer after that deadline.
+    let by = at + m.cfg.timing.grace;
+    let quiet = by - Duration::from_millis(1);
     assert!(m.step(Input::Tick, quiet).is_empty());
     assert_eq!(m.phase(), Phase::Listening);
-    m.step(Input::Heard { capture, heard: Heard::Said(words.into()) }, quiet);
-    let by = at + Duration::from_millis(850);
-    let fx = m.step(Input::Tick, by);
+    let fx = m.step(Input::Heard { capture, heard: Heard::Said(words.into()) }, by);
     assert!(fx.iter().any(|e| matches!(e, Effect::Submit { text, .. } if text == words)), "{fx:?}");
     assert!(m.step(Input::Tick, by + m.cfg.timing.grace).is_empty());
 }
@@ -292,13 +293,13 @@ fn a_local_partial_needs_measured_quiet_and_a_final_before_delivery() {
             assert!(fx.is_empty());
             assert_eq!(m.phase(), Phase::Listening);
         } else {
-            assert_eq!(m.phase(), Phase::Pending);
-            let deadline = by + m.snapshot(by).grace_left.unwrap();
-            assert!(deadline < last + m.cfg.timing.end_of_speech);
-            assert!(m.step(Input::Tick, deadline).contains(&Effect::Stop(capture)));
+            // Measured quiet already consumed the grace interval.
+            // Stop on this beat and wait only for the corrected final.
+            assert_eq!(m.phase(), Phase::Finalizing);
+            assert_eq!(fx, [Effect::Stop(capture)]);
             assert!(m.sent.is_none());
             let corrected = "Δy";
-            let fx = m.step(Input::Heard { capture, heard: Heard::Said(corrected.into()) }, deadline);
+            let fx = m.step(Input::Heard { capture, heard: Heard::Said(corrected.into()) }, by);
             assert!(fx.iter().any(|e| matches!(e, Effect::Submit { text, .. } if text == corrected)));
         }
     }

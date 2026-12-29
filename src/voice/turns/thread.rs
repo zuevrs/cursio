@@ -7,7 +7,7 @@
 use super::state::{AtWork, Delivery, Facts, Refusal};
 
 /// Validate an interrupting utterance without treating the running turn itself as a refusal.
-pub(super) fn live_delivery(facts: &Facts, text: &str) -> Result<Delivery, Refusal> {
+pub(crate) fn live_delivery(facts: &Facts, text: &str) -> Result<Delivery, Refusal> {
     if !facts.working {
         return verdict(facts, text).map(|_| Delivery::Turn);
     }

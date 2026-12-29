@@ -13,7 +13,7 @@
 //! - words that come with no message of ours before them (a turn that the agent begins by itself, a replay of the history) are no reply to us;
 //! - a turn that was stopped or failed has no reply to read.
 //!
-//! Where the words come as a stream that has gone far enough, the first whole phrase of them is told before the turn is over (`Seen::Early`) and taken back
+//! Outside live calls, where the words come as a stream that has gone far enough, the first whole phrase of them is told before the turn is over (`Seen::Early`) and taken back
 //! (`Seen::Withdrawn`) if what follows shows that it was a step of the agent's work and no answer: a thought, a tool that is open, a message that begins, a question. It is never told for
 //! words that came whole in one piece (Codex tells a message so, and again as the end of the turn): there nothing says that the message is the last, and the reply is read when the turn is over.
 //!
@@ -39,8 +39,7 @@ pub enum Seen {
     Ended { turn: TurnId, how: How },
     /// What was waited for can no longer be told.
     Lost { turn: TurnId, why: Lost },
-    /// The first whole phrase of what the agent is saying, as it is said aloud, told before the turn is over: the words are a stream that has gone far enough for the phrase to stand, and
-    /// nothing of the agent's own work is open. It is told once for a message, and what follows it in the reply is told with the end of the turn (`Replied`).
+    /// The stable spoken prefix. Live calls extend it at each sentence boundary.
     Early { turn: TurnId, text: String },
     /// What was told as `Early` is no longer the beginning of the reply: the agent went on to a thought, a tool, a question or a message of another kind.
     Withdrawn { turn: TurnId },
@@ -156,6 +155,36 @@ impl Said {
         }
     }
 
+    fn streaming(&mut self, turn: TurnId, event: &Event, most: usize, blocked: bool) -> Option<Seen> {
+        if blocked || self.thought || !self.tools.is_empty() || self.reply().is_empty() {
+            return self.offered.take().map(|_| Seen::Withdrawn { turn });
+        }
+        let Event::Said { text, fresh } = event else { return None };
+        // Most token deltas cannot complete a sentence. Bound the work on
+        // long messages independently of the size of the transcript buffer.
+        if !fresh {
+            let previous = self.text.strip_suffix(text).unwrap_or_default();
+            if self.text.len() > most.saturating_mul(8).max(2048)
+                || (!text.contains(['.', '!', '?', '\n']) && !previous.trim_end().ends_with(['.', '!', '?'])) {
+                return None;
+            }
+        }
+        let prefix = clean::completed(self.reply(), most);
+        if let Some(old) = &self.offered {
+            if prefix.as_ref() == Some(old) { return None }
+            if !prefix.as_ref().is_some_and(|new| new.starts_with(old))
+                && !clean::speakable(self.reply(), most).text.starts_with(old)
+            {
+                self.offered = None;
+                return Some(Seen::Withdrawn { turn });
+            }
+        }
+        let text = prefix?;
+        if self.offered.as_ref().is_some_and(|old| text.len() <= old.len()) { return None }
+        self.offered = Some(text.clone());
+        Some(Seen::Early { turn, text })
+    }
+
     /// What one more event of the turn means for the first phrase of the reply. The phrase is told once the words have come as a stream that has gone far enough for it to stand (`clean::first_phrase`)
     /// and the agent has done nothing else since it began them, and is taken back at the first event after which the reply no longer begins with it. A piece that goes on from the words that were
     /// there changes nothing that was told, and is not looked at for that.
@@ -208,16 +237,19 @@ impl ReplyTap {
 
     /// What one more event of the Thread means for the turn that is waited for.
     pub fn observe(&mut self, event: &Event) -> Vec<Seen> {
-        self.follow(event, false)
+        self.follow(event, false, None)
     }
 
-    /// The direct reader cannot retract a phrase. It sends a new turn only
-    /// into an idle Thread and must never attach to another queued message.
+    pub(super) fn observe_live(&mut self, event: &Event, most: usize) -> Vec<Seen> {
+        self.follow(event, false, Some(most))
+    }
+
+    /// The native call must never attach to an unrelated queued message.
     pub(crate) fn observe_direct(&mut self, event: &Event) -> Vec<Seen> {
-        self.follow(event, true)
+        self.follow(event, true, Some(180))
     }
 
-    fn follow(&mut self, event: &Event, direct: bool) -> Vec<Seen> {
+    fn follow(&mut self, event: &Event, direct: bool, stream: Option<usize>) -> Vec<Seen> {
         // A Thread that is told again from the beginning, cut, begun again or over has no turn that can be followed through it.
         if let Some(why) = lost_by(event) {
             return self.lose(why);
@@ -310,7 +342,9 @@ impl ReplyTap {
                     }
                     _ => {}
                 }
-                if !direct {
+                if let Some(most) = stream {
+                    seen.extend(said.streaming(turn, event, most, !asks.is_empty()));
+                } else {
                     seen.extend(said.early(turn, event, goes_on));
                 }
             }

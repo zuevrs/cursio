@@ -69,7 +69,7 @@ impl Machine {
     // Only the waiting state may open a second capture. The agent still owns the original turn.
     pub(super) fn listen_during_work(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         if self.is_conversation() && self.phase == Phase::Waiting && self.talk.is_none() && self.held.is_none()
-            && self.early.is_none() && self.side.is_none() && self.reopen_at.is_none_or(|at| now >= at)
+            && self.side.is_none() && self.reopen_at.is_none_or(|at| now >= at)
             && self.sent.as_ref().is_some_and(|s| s.began && s.press.is_none() && now.saturating_duration_since(s.at) >= Duration::from_millis(100))
         {
             self.open(false, now, fx);
@@ -133,7 +133,8 @@ impl Machine {
 
     pub(crate) fn settled_question(&self, id: CaptureId) -> bool {
         self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none())
-            && self.cap.as_ref().is_some_and(|c| c.id == id && !c.held && self.quick_conversation(&c.words))
+            && self.cap.as_ref().is_some_and(|c| c.id == id && !c.held && !c.crossed_handoff && c.lent_from.is_none()
+                && !c.words.is_empty() && self.is_conversation())
     }
 
     pub(super) fn quick_conversation(&self, words: &str) -> bool {

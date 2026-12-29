@@ -3,6 +3,15 @@ use std::time::{Duration, Instant};
 use crate::voice::turns::{SpeechId, Speaker, Spoke};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
+// Discover the voice while the Thread or the selected window is working.
+// No audio is sent until the dispatcher grants this particular request.
+pub(super) fn prepare(config: &crate::config::VoiceConfig) -> Box<dyn Speaker> {
+    let mut speaker = crate::voice::turns::system_voice();
+    speaker.call_voice(config);
+    speaker.prepare();
+    speaker
+}
+
 pub(super) struct ReadingReply {
     pub(super) speaker: Box<dyn Speaker>,
     pub(super) id: SpeechId,
@@ -43,6 +52,89 @@ impl ReadingReply {
     }
 }
 
+// A single grant spans the sentences of a Thread reply. The bridge keeps
+// listening for barge-in. Only the terminal status releases the request.
+#[derive(Default)]
+pub(super) struct ThreadSpeech {
+    queue: crate::voice::turns::SentenceQueue,
+    reading: Option<ReadingReply>,
+    requested: bool,
+    ru: bool,
+    prepared: Option<Box<dyn Speaker>>,
+    pub(super) finished: bool,
+}
+
+impl ThreadSpeech {
+    pub(super) fn new(config: &crate::config::VoiceConfig, ru: bool) -> Self {
+        Self { ru, prepared: Some(prepare(config)), ..Self::default() }
+    }
+
+    pub(super) fn stop(&mut self) -> bool {
+        self.queue = Default::default();
+        self.reading.take().is_some() || self.requested
+    }
+
+    pub(super) fn observe(&mut self, response: super::delivery::Response) -> Option<Status> {
+        use super::delivery::{Response, line};
+        let prefix = match response {
+            Response::Wait => return None,
+            // The dispatcher silences remote announcements during a local
+            // grant. Use this same output for the on-screen permission cue.
+            Response::Signal(Status::Approval) if self.requested => {
+                self.stop();
+                Status::Approval.speech(self.ru)
+            }
+            Response::Signal(status) => {
+                self.stop();
+                return Some(status);
+            }
+            Response::Withdraw => {
+                self.stop();
+                return None;
+            }
+            Response::Stream(text) => text,
+            Response::Read(text) => {
+                self.finished = true;
+                line(&text)
+            }
+        };
+        if !prefix.starts_with(self.queue.spoken()) { self.stop(); }
+        self.queue.update(prefix);
+        None
+    }
+
+    pub(super) fn step(&mut self, config: &crate::config::VoiceConfig, granted: &AtomicBool, cancelled: &AtomicBool,
+        call: Call, count: &mut u32) -> Option<Status> {
+        if cancelled.load(Ordering::Acquire) { return None }
+        if let Some(reader) = &mut self.reading {
+            let result = reader.step(granted, cancelled, &config.language)?;
+            if result != Status::Spoken { return Some(result) }
+        }
+        let Some(line) = self.queue.next() else {
+            self.reading = None;
+            return self.finished.then_some(Status::Spoken);
+        };
+        *count += 1;
+        let id = SpeechId::in_reading(call, *count);
+        let reader = self.reading.get_or_insert_with(|| {
+            let speaker = self.prepared.take().unwrap_or_else(|| prepare(config));
+            ReadingReply { speaker, id, line: None, since: Instant::now() }
+        });
+        reader.id = id;
+        reader.line = Some(line);
+        reader.since = Instant::now();
+        if !self.requested {
+            self.requested = true;
+            return Some(Status::Local);
+        }
+        // No extra UI beat between sentences on an already granted output.
+        match reader.step(granted, cancelled, &config.language) {
+            Some(Status::Spoken) => { self.reading = None; None }
+            other => other,
+        }
+    }
+}
+
 // A realtime speech acknowledgement only says the server queued the
 // text. Use the call's local reader for the window receipt, without also
 // sending the result to the remote speaker. Only fixed statuses cross over.
@@ -52,6 +144,7 @@ pub(super) struct WindowTurn {
     pub(super) result: mpsc::Receiver<Status>,
     pub(super) notify: mpsc::SyncSender<Status>,
     pub(super) reading: Option<(ReadingReply, Status)>,
+    pub(super) prepared: Option<Box<dyn Speaker>>,
     pub(super) ru: bool,
     pub(super) settled: bool,
 }
@@ -75,9 +168,7 @@ impl WindowTurn {
         };
         if self.notify.try_send(Status::WindowReading).is_err() { return true }
         if self.cancelled.load(Ordering::Acquire) { return true }
-        let mut speaker = crate::voice::turns::system_voice();
-        speaker.call_voice(config);
-        speaker.prepare();
+        let speaker = self.prepared.take().unwrap_or_else(|| prepare(config));
         self.reading = Some((ReadingReply {
             speaker, id, line: Some(status.speech(self.ru)), since: Instant::now(),
         }, status));
@@ -130,8 +221,47 @@ mod tests {
         };
         (WindowTurn {
             cancelled: Arc::default(), grant: Arc::default(), result, notify,
-            reading: Some((reader, Status::Window(None))), ru: false, settled: false,
+            reading: Some((reader, Status::Window(None))), prepared: None, ru: false, settled: false,
         }, notices)
+    }
+
+    #[test]
+    fn one_playback_grant_drains_the_stream_once_and_releases_the_call() {
+        use super::super::delivery::Response;
+        let output = Arc::new(Mutex::new(Output::default()));
+        let mut speech = ThreadSpeech { prepared: Some(Box::new(Sink(output.clone()))), ..Default::default() };
+        let config = crate::config::VoiceConfig::default();
+        let call = Call(71);
+        let mut count = 0;
+        let grant = AtomicBool::new(false);
+        let cancelled = AtomicBool::new(false);
+        speech.observe(Response::Stream("First.".into()));
+        let first = SpeechId::in_reading(call, 1);
+        assert_eq!(speech.step(&config, &grant, &cancelled, call, &mut count), Some(Status::Local));
+        assert_eq!(speech.step(&config, &grant, &cancelled, call, &mut count), None);
+        assert!(output.lock().unwrap().started.is_empty());
+        grant.store(true, Ordering::Release);
+        assert_eq!(speech.step(&config, &grant, &cancelled, call, &mut count), None);
+        speech.observe(Response::Stream("First. Second.".into()));
+        output.lock().unwrap().events.push((first, Spoke::Finished));
+        assert_eq!(speech.step(&config, &grant, &cancelled, call, &mut count), None);
+        let second = SpeechId::in_reading(call, 2);
+        assert_eq!(output.lock().unwrap().started, [first, second]);
+        speech.observe(Response::Read("First. Second.".into()));
+        output.lock().unwrap().events.push((second, Spoke::Finished));
+        assert_eq!(speech.step(&config, &grant, &cancelled, call, &mut count), Some(Status::Spoken));
+        assert!(!cancelled.load(Ordering::Acquire));
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn an_approval_after_the_first_sentence_is_announced_without_finishing_the_job() {
+        use super::super::delivery::Response;
+        let mut speech = ThreadSpeech { requested: true, ..Default::default() };
+        speech.observe(Response::Stream("A provisional answer.".into()));
+        assert_eq!(speech.observe(Response::Signal(Status::Approval)), None);
+        assert_eq!(speech.queue.next(), Some(Status::Approval.speech(false)));
+        assert!(!speech.finished);
     }
 
     #[test]

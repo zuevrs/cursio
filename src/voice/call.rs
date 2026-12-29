@@ -4,7 +4,23 @@
 //! whether a pane can have one (and why not, in no worse words than the truth), the one place that the target's identity is read from, and what the main button of the strip does at
 //! each stage.
 
-use super::turns::{Binding, Facts, Fix, Look, Mode, Pause, Phase, Snapshot};
+use super::turns::{Binding, Facts, Fix, Look, Mode, Pause, Phase, Snapshot, VoiceEngine};
+
+// Read the actual lane, including after a fallback. The agent name in the
+// panel belongs to the Thread, even when several agents share a reply profile.
+impl crate::call_panel::Model {
+    pub fn voice_engine(&self) -> VoiceEngine {
+        match &self.what {
+            #[cfg(target_os = "macos")]
+            crate::call_panel::What::Direct { .. } => VoiceEngine::Realtime,
+            _ => VoiceEngine::Local,
+        }
+    }
+
+    pub fn voice_label(&self) -> String {
+        self.voice_engine().label(&self.agent)
+    }
+}
 
 /// Why a conversation cannot be begun with a pane. None of them is worked round: what cannot be held is not offered as if it could.
 #[derive(Clone, Debug, PartialEq, Eq)]
