@@ -140,6 +140,7 @@ impl RoomStore {
                 turn.remaining.retain(|id| members.contains(id));
                 if turn.remaining.is_empty() { room.turn = None; }
             }
+            room.personal.retain(|id, _| members.contains(id));
             room.members = members;
         })
     }
@@ -158,6 +159,14 @@ impl RoomStore {
         let mut members = self.current.members.clone();
         members.push(member);
         self.set_members(revision, members)
+    }
+
+    pub fn add_selected(&mut self, revision: u64, one: &crate::assistants::record::Assistant) -> Result<&Room, StoreError> {
+        let project = Room::candidate(one, &self.current.project_id).ok_or(StoreError::Invalid)?.clone();
+        self.commit(revision, |room| {
+            if project != room.project_id { room.personal.insert(one.id.clone(), project); }
+            room.members.push(one.id.clone());
+        })
     }
 
     pub fn remove_member(&mut self, revision: u64, member: &AssistantId) -> Result<&Room, StoreError> {
@@ -191,6 +200,73 @@ mod tests {
         let project = ProjectId::of("", path.parent().unwrap());
         let room = Room::new(RoomId::fresh().unwrap(), "Review", project, vec![AssistantId::fresh(|_| false).unwrap()]);
         RoomStore::create(path, room).unwrap()
+    }
+
+    #[test]
+    fn personal_members_run_in_separate_folders_even_after_reopening() {
+        use crate::assistants::fixtures::{personal, place, store_at};
+        let people = store_at(&place("two-homes"));
+        let make = |name| {
+            let id = people.create(personal(name)).unwrap();
+            let home = people.home_of(&id, name);
+            std::fs::create_dir_all(&home).unwrap();
+            let grant = people.allow_folder(&id, people.read().get(&id).unwrap().revision, &home).unwrap();
+            (id, grant.project)
+        };
+        let (a, first) = make("aaa");
+        let (b, second) = make("ммм");
+        assert_ne!(first, second);
+        let selected = vec![a.clone(), b.clone()];
+        let snapshot = people.read();
+        let room = Room::from_selection(RoomId::fresh().unwrap(), "", first.clone(), selected.clone(), &snapshot).unwrap();
+        assert!(room.title.contains("aaa") && room.title.contains("ммм"));
+        let path = crate::testkit::scratch::fresh("room-homes").join("room.json");
+        let mut store = RoomStore::create(path.clone(), room).unwrap();
+        let mut turns = RoomCoordinator::new(store.room().clone());
+        let lease = turns.address(&selected, "request", "review", 1).unwrap();
+        assert_eq!(turns.room().member_project(&snapshot, &lease.speaker), Some(&first));
+        turns.finish(&lease, "first answer", 2).unwrap();
+        store.save_turns(&turns, false).unwrap();
+        let mut store = RoomStore::open(path).unwrap();
+        let mut turns = RoomCoordinator::new(store.room().clone());
+        let next = turns.next_turn(3).unwrap();
+        assert_eq!(next.speaker, b);
+        assert_eq!(turns.room().member_project(&snapshot, &next.speaker), Some(&second));
+        turns.finish(&next, "second answer", 4).unwrap();
+        let room = store.save_turns(&turns, false).unwrap();
+        assert_eq!(room.history.entries().len(), 3);
+        people.archive(&b, snapshot.get(&b).unwrap().revision).unwrap();
+        assert!(room.member_project(&people.read(), &b).is_none());
+    }
+
+    #[test]
+    fn a_foreign_project_is_not_a_personal_folder() {
+        use crate::assistants::fixtures::{empty, of_project};
+        let mut people = empty();
+        let id = people.create(of_project("River", "/work/other"), 1).unwrap();
+        let one = people.get(&id).unwrap();
+        assert!(Room::candidate(one, &ProjectId::of("", std::path::Path::new("/work/here"))).is_none());
+        assert_eq!(Room::candidate(one, &one.allowed[0].project), Some(&one.allowed[0].project));
+    }
+
+    #[test]
+    fn room_commands_leave_a_visible_boundary_without_sending_the_recap() {
+        use super::super::transcript::{DisplayRow, TopicDivider};
+        let mut store = create("room-divider");
+        let members = store.room().members.clone();
+        let mut turns = RoomCoordinator::new(store.room().clone());
+        let lease = turns.address(&members, "one", "old request", 1).unwrap();
+        turns.finish(&lease, "old reply", 2).unwrap();
+        for command in ["/new @plan", "/new"] {
+            turns.new_topic(TopicDivider::from_command(command, None, 3).unwrap()).unwrap();
+        }
+        store.save_turns(&turns, false).unwrap();
+        let restored = RoomStore::open(store.path).unwrap();
+        let turns = RoomCoordinator::new(restored.room().clone());
+        assert!(turns.request().is_none() && turns.history().context(&members[0]).is_empty());
+        assert!(matches!(turns.history().recent().as_slice(),
+            [DisplayRow::Message(_), DisplayRow::Message(_), DisplayRow::Topic(first, Some(last)), DisplayRow::Topic(second, None)]
+            if first.title == "@plan" && last.text == "old reply" && second.title.is_empty()));
     }
 
     #[test]

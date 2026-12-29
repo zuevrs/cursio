@@ -556,6 +556,27 @@ struct Live {
     ended: bool,
 }
 
+impl Live {
+    fn tracks_peer(&self, id: &OperationId, round: u32, link: &Link) -> bool {
+        !self.ended && &self.op == id && &self.link == link && self.report_key == id.report_key(round)
+    }
+}
+
+#[test]
+fn a_peer_action_never_moves_to_a_sibling_or_a_later_round() {
+    let op = OperationId::fresh(|_| false).unwrap();
+    let sibling = OperationId::fresh(|_| false).unwrap();
+    let link = Link { host: String::new(), agent: "codex".into(), thread: "worker".into() };
+    let mut worker = Live { report_key: op.report_key(1), op: op.clone(), pane: 1, link: link.clone(),
+        worked: true, asked: questions::Watch::started(), ended: false };
+    assert!(worker.tracks_peer(&op, 1, &link));
+    assert!(!worker.tracks_peer(&sibling, 1, &link));
+    assert!(!worker.tracks_peer(&op, 2, &link));
+    assert!(!worker.tracks_peer(&op, 1, &Link { thread: "other".into(), ..link.clone() }));
+    worker.ended = true;
+    assert!(!worker.tracks_peer(&op, 1, &link));
+}
+
 /// A Thread that was begun in this run, by what the start was made with: a start again with the same key is this Thread, and a look for it by the key finds it.
 struct Begun {
     id: OperationId,
@@ -918,7 +939,16 @@ impl Workspace {
             let Some(peer) = people.get(&task.owner).filter(|one| one.is_active()) else { continue };
             if task.replaced_by.is_some() || !super::assistant_space::source_is_current(&people, &task.owner, &task.project, &task.caller)
                 || !self.tie_of_pane(parent, &people, cx).is_some_and(|tie| tie.project == task.project) { continue }
-            made.entry(parent).or_default().add_peer(task, &peer.name, scope);
+            let roster = made.entry(parent).or_default();
+            roster.add_peer(task, &peer.name, scope);
+            if task.phase == Phase::Running && let Some(pane) = self.live_peer(&tasks, task, cx)
+                && let Some(log) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).chat())
+                && let Some(working) = &log.working
+                && let Some(step) = log.progress().and_then(|plan| plan.doing)
+                    .or_else(|| log.doing().act_words()).or_else(|| working.doing.clone())
+            {
+                roster.set_peer_step(task.id.as_str(), &step);
+            }
         }
         for grant in grants.grants() {
             if self.delegate.keeps.iter().any(|(_, id, _)| id == &grant.id) { continue }
@@ -1758,13 +1788,39 @@ impl Workspace {
         self.delegate_watch(window, cx);
     }
 
+    fn live_peer(&self, tasks: &crate::assistant_tasks::book::Book, task: &crate::assistant_tasks::record::Operation,
+        cx: &gpui_kit::App) -> Option<PaneId>
+    {
+        if !matches!(task.phase, Phase::Running | Phase::NeedsAnswer) || task.replaced_by.is_some() { return None; }
+        let link = tasks.checked_worker(task).ok()?;
+        let worker = self.delegate.live.iter().find(|one| one.tracks_peer(&task.id, task.round, &link))?;
+        self.assistant_task_destination(task, false, cx).filter(|pane| *pane == worker.pane)
+    }
+
+    /// The sender sees the roster, but the receiving assistant owns the worker.
+    /// Check both ends again before using that assistant's single-task stop.
+    pub(super) fn stop_peer(&mut self, sender: PaneId, op: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = OperationId::parse(op) else { return };
+        if !self.delegate_look(cx).by_pane.get(&sender).is_some_and(|view| view.has_peer(op)) { return; }
+        let tasks = self.delegate.stores.tasks.read();
+        let Some(task) = tasks.get(&id) else { return };
+        let Some(pane) = self.live_peer(&tasks, task, cx) else { return };
+        let Some(parent) = self.question_parent(task, &self.delegate.stores.people.read(), cx) else { return };
+        self.stop_worker(parent, pane, Some(&id), window, cx);
+    }
+
     /// `Stop` on the row of a Thread that was begun for a task, pressed in the bar over the field of `parent`: the task is stopped through the records, which cancel the work of that Thread and no other,
     /// and what it wrote stays where it is. Where the bar is the one of the Thread that handed the task out the stop is that Thread's, and else it is the person's. False where the pane is no task's,
     /// so that its Stop is the one that every helper has.
     pub(super) fn delegate_stop(&mut self, parent: PaneId, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.stop_worker(parent, pane, None, window, cx)
+    }
+
+    fn stop_worker(&mut self, parent: PaneId, pane: PaneId, expected: Option<&OperationId>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.is_a_task_thread(pane) && !self.family_target(parent, pane, false, cx) { return true }
         let by = self.delegate_caller(parent, cx).ok().map(|(_, caller)| caller);
-        let Some(one) = self.delegate.live.iter_mut().find(|one| one.pane == pane && !one.ended) else { return false };
+        let Some(one) = self.delegate.live.iter_mut().find(|one| one.pane == pane && !one.ended
+            && expected.is_none_or(|id| &one.op == id)) else { return false };
         // What the Thread says of itself from here on is not the end of the task: a person ended it.
         one.ended = true;
         let id = one.op.clone();

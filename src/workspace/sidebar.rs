@@ -2939,7 +2939,7 @@ impl Workspace {
                 self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window).into_iter().map(|(place, number)| (model::Stop::Own(place), number)).collect()
             };
             // Claim verified conversations without drawing another Thread row.
-            // Split, pinned and expanded tabs keep their Project controls.
+            // Move complete helper families when their Project controls are not needed.
             let mut moved = std::collections::HashSet::new();
             let mut snapshot = None;
             assistants = self.assistant_strip_with(&assistant_lines, cx, &mut |claim, branch, cx| {
@@ -3042,6 +3042,18 @@ impl Workspace {
                 }
                 Some(())
             });
+            // Ownership survives focus changes, splitting on either side and folded bot groups.
+            // Keep the full row array for indices and detach any helpers left in the Project.
+            if !assistant_lines.is_empty() {
+                let seen = snapshot.get_or_insert_with(|| self.assistants_seen().snapshot);
+                for (at, row) in rows.iter().enumerate() {
+                    if !moved.contains(&at) && self.tabs[row.place].root.leaves().into_iter()
+                        .any(|pane| self.assistant_of_pane(pane, seen, cx).is_some())
+                    {
+                        moved.insert(at);
+                    }
+                }
+            }
             if !moved.is_empty() {
                 for section in &mut sections {
                     for group in &mut section.groups {

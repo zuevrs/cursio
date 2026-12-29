@@ -26,11 +26,14 @@ pub struct TopicDivider {
 }
 
 impl TopicDivider {
+    pub fn command_title(text: &str) -> Option<&str> {
+        let rest = text.trim().strip_prefix("/new")?;
+        (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim())
+    }
+
     /// Only a human command starts a topic. Preserve the previous request and replies verbatim.
     pub fn from_command(text: &str, carry_summary: Option<String>, now: u64) -> Option<Self> {
-        let rest = text.trim().strip_prefix("/new")?;
-        if !rest.is_empty() && !rest.starts_with(char::is_whitespace) { return None }
-        Some(Self { title: rest.trim().to_owned(), carry_summary, created_at_ms: now })
+        Some(Self { title: Self::command_title(text)?.to_owned(), carry_summary, created_at_ms: now })
     }
 }
 
@@ -105,7 +108,32 @@ fn the_room_envelope_is_not_part_of_the_speakers_message() {
     assert_eq!(visible(words), words);
 }
 
+pub enum DisplayRow<'a> {
+    Message(&'a RoomEntry),
+    Topic(&'a TopicDivider, Option<&'a RoomEntry>),
+}
+
 impl Transcript {
+    /// Keep the previous exchange and its divider in the scrollback. The recap
+    /// is for display only and never becomes context for the next speaker.
+    pub fn recent(&self) -> Vec<DisplayRow<'_>> {
+        let mut rows = Vec::new();
+        let mut messages = self.past.iter().chain(&self.entries).rev();
+        let mut count = self.past.len() + self.entries.len();
+        let mut topics = self.dividers.iter().rev().peekable();
+        while rows.len() < 128 {
+            if let Some((at, topic)) = topics.next_if(|(at, _)| *at == count) {
+                let start = topics.peek().map_or(0, |(offset, _)| *offset);
+                rows.push(DisplayRow::Topic(topic, self.past[start..*at].last()));
+            } else if let Some(entry) = messages.next() {
+                rows.push(DisplayRow::Message(entry));
+                count -= 1;
+            } else { break; }
+        }
+        rows.reverse();
+        rows
+    }
+
     // A long broadcast can push its question out of the context window.
     // Never recover from an earlier topic or a different human request.
     fn latest(&self) -> impl Iterator<Item = &RoomEntry> {

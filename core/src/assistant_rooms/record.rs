@@ -1,8 +1,9 @@
 //! Stable room identity and the path taken by one request.
 
 use crate::assistants::id::{AssistantId, ProjectId};
+use crate::assistants::{record::Assistant, snapshot::Snapshot, store::owner_of_home};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -30,6 +31,10 @@ pub struct Room {
     pub title: String,
     pub project_id: ProjectId,
     pub members: Vec<AssistantId>,
+    // Absence means the room Project, including on older records. A personal
+    // grant is pinned when picked so a retry cannot switch working folders.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) personal: BTreeMap<AssistantId, ProjectId>,
     pub revision: u64,
     pub archived: bool,
     #[serde(default)]
@@ -47,12 +52,46 @@ impl Room {
             title: crate::graphemes::head(title.trim(), 120).to_owned(),
             project_id,
             members,
+            personal: BTreeMap::new(),
             revision: 0,
             archived: false,
             last_read_seq: 0,
             history: Default::default(),
             turn: None,
         }
+    }
+
+    /// The only alternative to the room Project is this assistant's own home.
+    pub fn candidate<'a>(one: &'a Assistant, project: &'a ProjectId) -> Option<&'a ProjectId> {
+        if one.opening_folder(Some(project), None).is_some() { return Some(project); }
+        let home = one.allowed.iter().find(|place| owner_of_home(&place.root).as_ref() == Some(&one.id))?;
+        one.opening_folder(Some(&home.project), None)?;
+        Some(&home.project)
+    }
+
+    pub fn from_selection(id: RoomId, title: &str, project: ProjectId, members: Vec<AssistantId>, people: &Snapshot) -> Option<Self> {
+        if members.len() < 2 { return None; }
+        let names;
+        let title = if title.trim().is_empty() {
+            names = members.iter().map(|id| Some(people.get(id)?.name.as_str())).collect::<Option<Vec<_>>>()?.join(", ");
+            &names
+        } else { title };
+        let mut room = Self::new(id, title, project, members);
+        for id in &room.members {
+            let scope = Self::candidate(people.get(id)?, &room.project_id)?;
+            if scope != &room.project_id { room.personal.insert(id.clone(), scope.clone()); }
+        }
+        room.valid().then_some(room)
+    }
+
+    /// The stored scope is a selection, never a grant. Revalidate it at dispatch.
+    pub fn member_project(&self, people: &Snapshot, id: &AssistantId) -> Option<&ProjectId> {
+        if !self.members.contains(id) { return None; }
+        let one = people.get(id)?;
+        let project = self.personal.get(id).unwrap_or(&self.project_id);
+        let folder = one.opening_folder(Some(project), None)?;
+        if project != &self.project_id && owner_of_home(folder.to_str()?).as_ref() != Some(id) { return None; }
+        Some(project)
     }
 
     pub fn unread(&self) -> u64 {
@@ -62,6 +101,7 @@ impl Room {
     pub(super) fn valid(&self) -> bool {
         RoomId::parse(self.id.as_str()).is_some()
             && !self.members.is_empty()
+            && self.personal.iter().all(|(id, scope)| self.members.contains(id) && scope != &self.project_id)
             && self.last_read_seq <= self.history.reply_seq
             && self.history.valid()
             && self.turn.as_ref().is_none_or(|turn| turn.valid(self))

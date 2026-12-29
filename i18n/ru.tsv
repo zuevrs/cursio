@@ -13534,10 +13534,8 @@ Open the assistant’s Thread in this Project to review the trial.	Открой�
 Room	Комната
 New room	Новая комната
 Members	Участники
-Choose at least two assistants in this Project	Выберите хотя бы двух ассистентов в этом Проекте
 Delete room permanently	Удалить комнату навсегда
 Room name	Название комнаты
-Enter a room name	Введите название комнаты
 Message the room — @ to address	Сообщение в комнату — @ для обращения
 No member named @{name}	Нет участника с именем @{name}
 In room	В комнате
@@ -13551,8 +13549,8 @@ Waiting to send to {name}	Ожидает отправки для {name}
 {name} is answering · {next} next	Отвечает {name} · далее {next}
 {name} is answering	Отвечает {name}
 Pick at least two	Выберите хотя бы двух
-Add two bots to this Project.	Добавьте двух ботов в этот Проект.
-Add another bot to this Project.	Добавьте ещё одного бота в этот Проект.
+Add two bots.	Добавьте двух ботов.
+Add another bot.	Добавьте ещё одного бота.
 Deselect unavailable bots.	Снимите выбор с недоступных ботов.
 Create room	Создать комнату
 Reopen the room and try again	Откройте комнату заново и повторите попытку

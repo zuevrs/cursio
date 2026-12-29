@@ -2,7 +2,7 @@
 
 use super::foot_card::{FootCard, Sign, Way};
 use super::{THREAD_META, THREAD_ROW, THREAD_SMALL, column_cap, field, glyph, in_column, send_colours, user_box};
-use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, transcript::Sender};
+use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, record::Room, transcript::{DisplayRow, Sender, TopicDivider}};
 use crate::assistants::{id::AssistantId, lines::Pulse, snapshot::Snapshot};
 use crate::design::{self, Form, Shaped, Tone, MD, SM, XS};
 use crate::field::Field;
@@ -40,6 +40,7 @@ pub(crate) struct Panel<'a> {
     pub room: Option<&'a RoomCoordinator>,
     pub pulses: &'a std::collections::HashMap<AssistantId, Pulse>,
     pub people: &'a Snapshot,
+    pub project: &'a crate::assistants::id::ProjectId,
     pub choices: &'a [AssistantId],
     pub eligible: usize,
     pub editing: Option<&'a [AssistantId]>,
@@ -61,8 +62,8 @@ pub(crate) struct Panel<'a> {
 
 fn room_pick_hint(eligible: usize, choices: usize, selected: usize) -> Option<&'static str> {
     match eligible {
-        0 => Some(tr!("Add two bots to this Project.")),
-        1 => Some(tr!("Add another bot to this Project.")),
+        0 => Some(tr!("Add two bots.")),
+        1 => Some(tr!("Add another bot.")),
         _ if choices > eligible => Some(tr!("Deselect unavailable bots.")),
         _ if selected < 2 => Some(tr!("Pick at least two")),
         _ => None,
@@ -96,6 +97,19 @@ fn invalid_address(text: &str, names: &[(AssistantId, String)]) -> Option<String
 impl Panel<'_> {
     fn name(&self, id: &AssistantId) -> String {
         self.people.get(id).map(|one| one.name.clone()).unwrap_or_else(|| id.as_str().to_owned())
+    }
+
+    fn member_scope(&self, id: &AssistantId) -> &'static str {
+        let Some(one) = self.people.get(id) else { return tr!("Unavailable") };
+        let project = match self.room.map(RoomCoordinator::room) {
+            Some(room) if room.members.contains(id) => room.member_project(self.people, id),
+            _ => Room::candidate(one, self.project),
+        };
+        match project.and_then(|scope| one.bound_folder(scope)) {
+            Some(place) if crate::assistants::store::is_home(&place.root) => tr!("Its own folder"),
+            Some(_) => tr!("This Project"),
+            None => tr!("Unavailable"),
+        }
     }
 
     fn speaking(&self, id: &AssistantId) -> bool {
@@ -196,7 +210,7 @@ impl Panel<'_> {
                     }
                     let mark = if member { assets::CHECK } else { assets::PLUS };
                     let lead = div().flex().gap(px(SM)).items_center().child(glyph(mark, controls::ICON_SMALL, theme.text_dim)).child(self.face(id));
-                    rows = rows.child(self.row(format!("room-{}", id.as_str()), self.name(id), Some(self.status(id).1),
+                    rows = rows.child(self.row(format!("room-{}", id.as_str()), self.name(id), Some(self.member_scope(id)),
                         Some(lead), false, Action::Toggle(id.clone()), cx));
                 }
             }
@@ -218,7 +232,24 @@ impl Panel<'_> {
         let mut stream = div().id("room-stream").flex_1().min_h_0().overflow_y_scroll().track_scroll(self.scroll).px(px(MD));
         let mut previous = None;
         let now = super::running_card::now_secs();
-        for entry in turns.history().entries() {
+        for item in turns.history().recent() {
+            let entry = match item {
+                DisplayRow::Message(entry) => entry,
+                DisplayRow::Topic(topic, last) => {
+                    let title = if topic.title.is_empty() { tr!("New topic") } else { topic.title.as_str() };
+                    let mut boundary = div().flex().flex_col().gap(px(XS)).py(px(SM)).text_color(theme.text_dim);
+                    if let Some(last) = last {
+                        let excerpt = crate::graphemes::head(&last.text, 160);
+                        boundary = boundary.child(div().truncate().text_size(px(THREAD_SMALL))
+                            .child(format!("{} · {excerpt}", tr!("Summary"))));
+                    }
+                    boundary = boundary.child(design::divider(&theme, Tone::Raised))
+                        .child(div().truncate().font_weight(crate::theme::medium()).child(title.to_owned()));
+                    stream = stream.child(in_column(boundary));
+                    previous = None;
+                    continue;
+                }
+            };
             let text = div().min_w_0().text_size(px(THREAD_ROW)).line_height(px(field::LINE)).child(entry.text.clone());
             let mut row = div().flex().py(px(SM));
             match &entry.sender {
@@ -348,14 +379,14 @@ impl Panel<'_> {
         let mut warning = self.error.map(str::to_owned);
         if let Some(selected) = self.editing {
             let hint = room_pick_hint(self.eligible, self.choices.len(), selected.len());
-            let ready = hint.is_none() && !self.field.read(cx).text().trim().is_empty();
+            let ready = hint.is_none();
             let mut tiles = div().flex().flex_wrap().gap(px(SM));
             for id in self.choices {
                 let picked = selected.contains(id);
                 let mut lead = div().flex().items_center().gap(px(XS)).child(self.face(id));
                 if picked { lead = lead.child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text)); }
                 tiles = tiles.child(div().w(px(180.0)).child(self.row(format!("room-{}", id.as_str()), self.name(id),
-                    None, Some(lead), picked, Action::Toggle(id.clone()), cx)));
+                    Some(self.member_scope(id)), Some(lead), picked, Action::Toggle(id.clone()), cx)));
             }
             body = body.child(div().id("room-stream").flex_1().min_h_0().overflow_y_scroll().px(px(MD))
                 .child(in_column(div().flex().flex_col().gap(px(MD)).py(px(MD))
@@ -380,8 +411,10 @@ impl Panel<'_> {
                 let names = turns.room().members.iter().map(|id| (id.clone(), self.name(id))).collect::<Vec<_>>();
                 let before = draft.text().get(..draft.caret(cx)).unwrap_or_default();
                 let too_long = draft.text().len() > 16384;
-                let suggestions = if too_long { None } else { self.mentions(&names, before, cx) };
-                let invalid = if too_long { Some(tr!("Shorten the room message").to_owned()) } else { invalid_address(draft.text(), &names) };
+                let new_topic = !too_long && TopicDivider::command_title(draft.text()).is_some();
+                let suggestions = if too_long || new_topic { None } else { self.mentions(&names, before, cx) };
+                let invalid = if too_long { Some(tr!("Shorten the room message").to_owned()) }
+                    else if new_topic { None } else { invalid_address(draft.text(), &names) };
                 let ready = invalid.is_none() && !draft.text().trim().is_empty();
                 if suggestions.is_none() { warning = warning.or(invalid); }
                 if ready && !model.can_stop_all { submit = Some(Action::Send); }
@@ -428,7 +461,7 @@ mod tests {
     use crate::theme::Appearance;
 
     #[test]
-    fn room_picks_need_two_current_project_members_and_no_stale_selection() {
+    fn room_picks_need_two_eligible_members_and_no_stale_selection() {
         assert!(room_pick_hint(0, 0, 0).is_some());
         assert!(room_pick_hint(1, 2, 2).is_some());
         assert!(room_pick_hint(2, 3, 2).is_some());

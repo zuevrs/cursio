@@ -255,6 +255,10 @@ impl Workspace {
                     });
                     Some(crate::chat_ui::StandingNote { profile: Some(made.profile), words: made.note, sent })
                 }));
+                let peer_owner = delegation_here.clone();
+                chat.set_peer_stop(move |op, window, cx| {
+                    let _ = peer_owner.update(cx, |ws, cx| ws.stop_peer(id, op, window, cx));
+                });
                 chat.set_delegate_source(std::rc::Rc::new(move |cx: &gpui_kit::App| delegation_here.upgrade().map(|workspace| workspace.read(cx).delegation_of(id, cx)).unwrap_or_default()));
                 chat.set_evidence_source(std::rc::Rc::new(move |cx: &gpui_kit::App| evidence_here.upgrade().map(|workspace| workspace.read(cx).delegate_evidences(id)).unwrap_or_default()));
                 chat.set_branch_ways_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branching.upgrade()?.read(cx).branch_facts(id, cx)));

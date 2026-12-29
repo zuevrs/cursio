@@ -151,12 +151,14 @@ pub fn user_source(one: &Decision) -> bool {
 /// The chooser and the locked write must agree, including after another
 /// window corrects a suggestion while this window still shows its old words.
 pub fn recorded(book: &super::book::Book, owner: &AssistantId, project: &ProjectId, text: &str) -> Option<u64> {
-    let key = super::words::key(text);
-    let digest = fingerprint(&key);
+    // A later capture batch should agree with the in-batch and dismissal checks.
+    // Keep the original fingerprint format for records written by older versions.
+    let key = super::journal::normalized(text);
+    let digest = fingerprint(&super::words::key(text));
     book.of(owner, project).find(|one| {
-        super::words::key(&one.text) == key || (one.source.is_some() && (
+        super::journal::normalized(&one.text) == key || (one.source.is_some() && (
             one.other.get(ORIGINAL_KEY).and_then(serde_json::Value::as_str) == Some(digest.as_str())
-                || one.before.iter().any(|old| super::words::key(&old.text) == key)
+                || one.before.iter().any(|old| super::journal::normalized(&old.text) == key)
         ))
     }).map(|one| one.revision)
 }

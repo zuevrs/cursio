@@ -45,12 +45,36 @@ impl CandidateNote {
     }
 }
 
-fn cue(text: &str) -> bool {
-    let line = words::key(text);
-    let line = line.strip_prefix("please ").unwrap_or(&line);
-    ["remember ", "i prefer ", "i always prefer ", "from now on ", "from now on,",
-        "always ", "never ", "запомни ", "запомни,", "я предпочитаю ", "всегда ", "никогда "]
-        .iter().any(|prefix| line.starts_with(*prefix))
+// Keep a verbatim source span. Never mine a room envelope, code block or
+// pasted transcript for instructions on subsequent lines.
+fn explicit_quote(text: &str) -> Option<&str> {
+    let line = text.trim();
+    let key = words::key(line);
+    let start = key.strip_prefix("please ").unwrap_or(&key);
+    if ["remember ", "from now on ", "from now on,", "запомни ", "запомни,"]
+        .iter().any(|prefix| start.starts_with(prefix))
+    {
+        return Some(line);
+    }
+    if line.contains(['\n', '\r', '`']) { return None; }
+    let mut rest = line;
+    while !rest.is_empty() {
+        let end = rest.match_indices(['.', '!', '?']).find_map(|(i, _)| {
+            rest[i + 1..].starts_with(char::is_whitespace).then_some(i + 1)
+        }).unwrap_or(rest.len());
+        let sentence = &rest[..end];
+        rest = rest[end..].trim_start();
+        if sentence.ends_with('?') { continue; }
+        let key = words::key(sentence);
+        let key = key.strip_prefix("please ").or_else(|| key.strip_prefix("пожалуйста, ")).unwrap_or(&key);
+        if ["always ", "never ", "prefer ", "i prefer ", "i always prefer ", "всегда ", "никогда ",
+            "предпочитаю ", "я предпочитаю "].iter().any(|prefix| key.strip_prefix(prefix)
+                .is_some_and(|body| body.contains(char::is_alphanumeric)))
+        {
+            return Some(sentence);
+        }
+    }
+    None
 }
 
 pub struct CaptureCursor(PathBuf);
@@ -64,8 +88,8 @@ impl CaptureCursor {
     }
 
     /// The selector may identify an implicit preference in a batch. It sees only
-    /// safe turns and must return the user's own wording. Explicit cues default
-    /// to the full message. Recheck enabled again before putting proposals forward.
+    /// safe turns and must return the user's own wording. Without a selector
+    /// we can still propose a direct request or a stated preference for review.
     pub fn scan(
         &self, window: CaptureWindow<'_>, enabled: impl Fn() -> bool,
         mut select: impl FnMut(&str) -> Option<&str>,
@@ -93,12 +117,12 @@ impl CaptureCursor {
             if !enabled() {
                 return Ok(Vec::new());
             }
-            if !turn.declined && !turn.text.trim().is_empty() && !words::sensitive(turn.text) {
-                safe.push((turn, cue(turn.text)));
+            if !turn.declined && turn.text.len() <= 8192 && !turn.text.trim().is_empty() && !words::sensitive(turn.text) {
+                safe.push((turn, explicit_quote(turn.text)));
             }
         }
         let quiet = window.now_ms.saturating_sub(window.last_activity_ms) >= 120_000;
-        if !safe.is_empty() && safe.len() < 6 && !(quiet && safe.len() >= 3) && !safe.iter().any(|(_, explicit)| *explicit) {
+        if !safe.is_empty() && safe.len() < 6 && !(quiet && safe.len() >= 3) && !safe.iter().any(|(_, explicit)| explicit.is_some()) {
             return Ok(Vec::new());
         }
         if !enabled() {
@@ -113,11 +137,12 @@ impl CaptureCursor {
             if !enabled() {
                 return Ok(Vec::new());
             }
-            if let Some(quote) = select(turn.text).or_else(|| explicit.then_some(turn.text))
+            if let Some(quote) = select(turn.text).or(explicit)
                 && let Some(note) = CandidateNote::from_turn(turn, quote)
                 && seen.insert(journal::normalized(note.text()))
             {
                 notes.push(note);
+                if notes.len() == 8 { break; }
             }
         }
         if !enabled() { notes.clear(); }
@@ -165,6 +190,54 @@ mod tests {
         assert_eq!(notes[0].message(), 0);
         assert!(open("one").scan(window(&turns, 120_000), || true, whole).unwrap().is_empty());
         assert_eq!(open("two").scan(window(&turns, 0), || true, whole).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn preferences_are_quoted_once_without_an_extractor_or_idle_timer() {
+        let turns = [turn(1, "Thanks. Prefer short replies. Check the build."),
+            turn(2, "PREFER  short replies!"), turn(3, "Предпочитаю отчёты в PDF."),
+            turn(4, "Always use UTC."), turn(5, "Never push tags."), turn(6, "Всегда пиши кратко."),
+            turn(7, "Никогда не удаляй черновики.")];
+        let scan = cursor();
+        let notes = scan.scan(window(&turns, 0), || true, |_| None).unwrap();
+        assert_eq!(notes.iter().map(CandidateNote::message).collect::<Vec<_>>(), [1, 3, 4, 5, 6, 7]);
+        assert_eq!(notes[0].quote(), "Prefer short replies.");
+        assert!(scan.scan(window(&turns, 0), || true, |_| None).unwrap().is_empty());
+        for text in ["Prefer short replies?", "Nevermind that", "Example:\nAlways publish",
+            "Room request example.\n\nNever touch this", "Say `always do this`", "He prefers PDF."] {
+            assert!(explicit_quote(text).is_none());
+        }
+        let pending = [turn(1, "предпочитаю короткие ответы")];
+        assert_eq!(cursor().scan(window(&pending, 0), || true, |_| None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn repeated_preferences_remain_a_single_proposal_until_approved() {
+        use crate::assistant_memory::{fixtures::empty, record::State, source::recorded};
+        let people = people();
+        let anchor = people.anchor(&people.ola, &people.app);
+        let mut book = empty();
+        let scan = cursor();
+        for (i, text) in ["Prefer short replies.", "PREFER  SHORT REPLIES!"].into_iter().enumerate() {
+            let turns = [turn(i as u32 + 1, text)];
+            let notes = scan.scan(window(&turns, 0), || true, |_| None).unwrap();
+            assert_eq!(notes.len(), 1);
+            let note = &notes[0];
+            if recorded(&book, &people.ola, &people.app, note.quote()).is_none() {
+                book.put_forward(&anchor, note.text(), None, 1).unwrap();
+            }
+        }
+        let rows = book.of(&people.ola, &people.app).collect::<Vec<_>>();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].state, State::Proposed);
+        assert!(recorded(&book, &people.ola, &people.other_app, "Prefer short replies.").is_none());
+    }
+
+    #[test]
+    fn automatic_review_batches_are_bounded() {
+        let words = (0..20).map(|i| format!("Prefer option {i}")).collect::<Vec<_>>();
+        let turns = words.iter().enumerate().map(|(i, text)| turn(i as u32, text)).collect::<Vec<_>>();
+        assert_eq!(cursor().scan(window(&turns, 0), || true, |_| None).unwrap().len(), 8);
     }
 
     #[test]

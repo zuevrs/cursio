@@ -849,6 +849,15 @@ impl Workspace {
         {
             return Act::Back;
         }
+        // The extra pane has the keyboard after a split. Return to the conversation
+        // beside it even if a different binding is the default in this Project.
+        if selected.is_none() && let Some(tab) = self.tabs.get(self.active)
+            && let Some(pane) = tab.root.leaves().into_iter().find(|&pane| pane != tab.focused
+                && self.assistant_of_pane(pane, &snapshot, cx).as_ref() == Some(&id)
+                && !self.stopped_before_session(pane, cx))
+        {
+            return Act::Front(pane);
+        }
         let Some(one) = snapshot.get(&id).cloned() else {
             return Act::Refuse(refused_words(&Refused::Assistant(opening::missing_owner(&snapshot, &id)), "", ""));
         };
@@ -1089,7 +1098,7 @@ impl Workspace {
     /// is the Thread of an assistant, which was opened on purpose even when nothing has been said in it yet: the next assistant's Thread opens beside it.
     fn blank_tab_in_front(&self, cx: &gpui_kit::App) -> Option<u64> {
         let pane = self.tabs.get(self.active)?.focused;
-        if self.assistant_of_pane(pane, &self.assistants_seen().snapshot, cx).is_some() {
+        if self.focused_room(cx).is_some() || self.assistant_of_pane(pane, &self.assistants_seen().snapshot, cx).is_some() {
             return None;
         }
         let ix = self.untouched_tab_of(pane, cx)?;
@@ -1389,6 +1398,47 @@ mod resume_tests {
     use crate::testkit::assistants::of_project;
     use crate::wire::AgentState;
     use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn splitting_a_bot_never_adds_a_no_project_thread(cx: &mut TestAppContext) {
+        use super::super::assistants_tests::{boxes, changed, found_agents};
+        let (opened, store) = scene(cx, "bot-split", &[(71281, "bot"), (71282, "ordinary")]);
+        let (_guard, handle, ws, _clock) = opened;
+        found_agents(cx, &ws, &["claude"]);
+        let root = project_folder("bot-split");
+        let owner = store.create(of_project("aaa", &root.to_string_lossy())).unwrap();
+        tie(&store, &owner, &root, "claude", "bot-split");
+        claude_thread(cx, &ws, 71281, &root, "bot-split", AgentState::Done);
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.chat_changed(71281, window, cx);
+            ws.select_tab_at(0, window, cx);
+        });
+        changed(cx, &ws);
+        let check = |cx: &mut TestAppContext| {
+            let rows = boxes(cx, handle, &ws);
+            assert!(rows.contains_key("side-assistant-aaa"));
+            assert!(!rows.contains_key("side-tab-0"));
+            assert!(rows.contains_key("side-tab-1"));
+        };
+        check(cx);
+        let extra = with(cx, handle, &ws, |ws, window, cx| {
+            ws.split(Axis::Columns, window, cx);
+            ws.session.unregister(ws.tabs[0].focused);
+            assert_eq!(ws.tabs[0].root.leaves().len(), 2);
+            ws.tabs[0].focused
+        });
+        assert_ne!(extra, 71281);
+        check(cx);
+        with(cx, handle, &ws, |ws, window, cx| {
+            let act = ws.assistant_act(owner.as_str(), cx);
+            assert!(matches!(act, Act::Front(71281)));
+            ws.assistant_do(act, window, cx);
+            assert_eq!(ws.tabs[0].focused, 71281);
+            ws.close_pane_by_id(extra, window, cx);
+            assert_eq!(ws.tabs[0].root.leaves(), [71281]);
+        });
+        check(cx);
+    }
 
     #[gpui_kit::test]
     fn replacement_waits_for_the_source_and_preserves_history_on_a_fresh_start(cx: &mut TestAppContext) {
