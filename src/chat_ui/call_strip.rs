@@ -143,9 +143,12 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
                 }
                 direct::Action::Cancel => tr!("Working"),
                 direct::Action::Offer { .. } if !scoped => tr!("Checking…"),
-                direct::Action::Offer { .. } => {
+                direct::Action::Offer { window, .. } => {
                     note = tr!("Codex receives audio. Allow control also lets this Thread operate the selected window and share task status.").into();
                     ways.push(action("call-codex", tr!("Audio only"), CallPanelEvent::Direct));
+                    if window {
+                        ways.push(Pressing { main: true, ..action("call-codex-window", tr!("Allow control and talk"), CallPanelEvent::DirectWindow) });
+                    }
                     end = CallPanelEvent::Close;
                     tr!("Voice call")
                 }
@@ -207,6 +210,20 @@ fn accepts_press(displayed: Option<DirectStamp>, current: Option<DirectStamp>, e
 mod direct_presses {
     use super::*;
     use crate::codex_bridge::subscription::Stage;
+
+    #[test]
+    fn only_a_bound_window_offer_can_start_a_control_call() {
+        for window in [false, true] {
+            let model = Model {
+                agent: "Codex".into(), thread: String::new(), computer: String::new(), key: String::new(),
+                toggles: false, elapsed: None,
+                what: What::Direct { call: 9, stage: Stage::Offer, mic: Default::default(), history: false, window, scoped: true },
+            };
+            let choices = plan(&model, 640.0).ways;
+            assert!(choices.iter().any(|way| way.event == Some(CallPanelEvent::Direct)));
+            assert_eq!(choices.iter().any(|way| way.event == Some(CallPanelEvent::DirectWindow)), window);
+        }
+    }
 
     #[test]
     fn end_follows_connection_but_cannot_cross_a_retry_or_change_consent() {

@@ -13108,6 +13108,7 @@ Switch folder…	Сменить папку…
 Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access.	Личность общая для всех Проектов. В этом Проекте действуют только сохранённые решения. Память не даёт прав доступа.
 Could not verify the active build on {host}. Check Settings, Computers before reconnecting. Roll back if needed.	Не удалось проверить активную сборку на {host}. Перед повторным подключением проверьте компьютер в настройках. При необходимости откатите обновление.
 No voice for {language}. Choose another installed voice or change Language, then try again.	Нет голоса для языка {language}. Выберите другой установленный голос или смените язык и повторите попытку.
+Allow control and talk	Разрешить управление и начать разговор
 Audio only	Только аудио
 Mute microphone	Выключить микрофон
 Unmute microphone	Включить микрофон
