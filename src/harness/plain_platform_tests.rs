@@ -8,7 +8,7 @@ use super::*;
 
 /// The methods of `impl gpui_kit::Platform for ScriptedPlatform`: the name of each and its text up to the next.
 fn methods() -> Vec<(String, String)> {
-    let source = include_str!("../harness.rs");
+    let source = crate::testkit::tree::read("src/harness.rs");
     let platform = source.split("impl gpui_kit::Platform for ScriptedPlatform {").nth(1).expect("the scripted platform is in the file");
     let platform = platform.split("\n}\n").next().expect("the scripted platform ends");
     platform

@@ -9,7 +9,9 @@ use super::*;
 use std::collections::BTreeSet;
 
 /// A verb, and the text of the file in which one `Args::read(` call is the whole of its parser.
-const PARSERS: &[(&str, &str)] = &[("sessions", include_str!("../sessions/cli.rs"))];
+fn parsers_text() -> [(&'static str, &'static str); 1] {
+    [("sessions", crate::testkit::tree::read("src/sessions/cli.rs"))]
+}
 
 /// What the completions offer that no parser reads: `--machine NAME` is taken off by the command line before a command sees its words (`control::take_machine`),
 /// and a command answers `--help` before it reads them.
@@ -26,7 +28,7 @@ fn read_by<'a>(verb: &str, source: &'a str) -> BTreeSet<&'a str> {
 
 #[test]
 fn the_flags_the_completions_offer_after_a_verb_are_the_ones_its_parser_takes() {
-    for (name, source) in PARSERS {
+    for (name, source) in &parsers_text() {
         let verb = VERBS.iter().find(|verb| verb.name == *name).unwrap_or_else(|| panic!("no verb {name}"));
         let offered: BTreeSet<&str> = verb.flags.iter().copied().filter(|flag| !NOT_READ_BY_A_PARSER.contains(flag)).collect();
         let taken = read_by(name, source);

@@ -57,7 +57,7 @@ fn the_mark_is_a_drawing_of_the_set_on_the_grid_of_the_others() {
 
 #[test]
 fn a_key_box_a_cap_and_an_aside_draw_their_chords_with_the_one_function() {
-    let source = include_str!("../controls.rs");
+    let source = crate::testkit::tree::read("src/controls.rs");
     for name in ["key_well", "key_cap_over", "aside_over"] {
         let from = source.find(&format!("pub fn {name}(")).unwrap_or_else(|| panic!("{name} is in controls.rs"));
         let body = source[from..].split("\n}\n").next().expect("the end of the function");

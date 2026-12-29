@@ -7,8 +7,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use crate::testkit::small::{lines_of as keys};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_top_unless_the_file_says_bottom_and_each_word_reads_back() {
     assert_eq!(Config::default().strip_at, StripAt::Top);
@@ -123,7 +121,7 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_the_key_does_and_does_not_do() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `strip_at` |")).expect("the table has a row for strip_at");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `strip_at` |")).expect("the table has a row for strip_at");
     for word in [
         "`top` or `bottom`",
         "`\"top\"`",

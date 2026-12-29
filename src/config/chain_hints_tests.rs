@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_hints_are_on_unless_the_file_says_false() {
     assert!(Config::default().chain_hints, "on in a config that was never written");
@@ -57,7 +55,7 @@ fn the_template_and_the_reference_name_the_key_at_its_default() {
     assert!(Config::parse(&line[2..]).unwrap().chain_hints, "the template's own line says what the default is");
     let at = TEMPLATE.lines().position(|template| template == line).unwrap();
     assert!(at < TEMPLATE.lines().position(|template| template == "# [font]").unwrap(), "it is a key of the top, not of a table");
-    let row = REFERENCE.lines().find(|row| row.starts_with("| `chain_hints` |")).expect("the table has a row for chain_hints");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|row| row.starts_with("| `chain_hints` |")).expect("the table has a row for chain_hints");
     for word in ["`true`", "`keymap_prefix`", "`false` draws no card", "next key still runs its command", "`Key sequence hints`"] {
         assert!(row.contains(word), "the row of chain_hints in REFERENCE.md does not say {word}");
     }

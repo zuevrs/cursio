@@ -137,7 +137,7 @@ fn nothing_that_names_a_place_a_program_or_a_secret_is_in_the_list() {
 /// a row's own are named here: the two looks are the two lines of the row `Color schemes`, and the side and the edge of the tabs are the four places of the row `Tab position`.
 #[test]
 fn the_titles_are_the_titles_of_rows_of_settings_but_four() {
-    let rows = include_str!("../settings_ui/rows.tsv");
+    let rows = crate::testkit::tree::read("src/settings_ui/rows.tsv");
     let titles: Vec<&str> = rows.lines().filter(|line| !line.starts_with('#')).filter_map(|line| line.split('\t').nth(2)).collect();
     let strangers: Vec<&str> = FIELDS.iter().map(|field| field.title).filter(|title| !titles.contains(title)).collect();
     assert_eq!(strangers, ["Light theme", "Dark theme", "Tab list side", "Tab strip edge"]);

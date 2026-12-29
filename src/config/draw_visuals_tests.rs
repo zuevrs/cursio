@@ -5,8 +5,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load, template_line};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn visuals_are_not_drawn_until_the_person_turns_them_on() {
     assert!(!Config::default().draw_visuals, "off by default");
@@ -46,7 +44,7 @@ fn the_pick_of_draw_visuals_writes_one_key_at_the_top_whatever_the_file_has() {
 #[test]
 fn the_reference_tells_draw_visuals() {
     let start = "| `draw_visuals` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for draw_visuals");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for draw_visuals");
     for word in ["`false`", "`visual`", "no network", "no files", "no clipboard", "no cookies", "640 points", "256 KB", "stops answering", "Claude Code and Codex", "`client_prompt`", "Draw visuals"] {
         assert!(row.contains(word), "the row of draw_visuals does not say {word}: {row}");
     }

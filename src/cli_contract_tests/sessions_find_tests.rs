@@ -20,7 +20,7 @@ fn the_completions_offer_find_after_sessions() {
 /// The row of `cursio sessions` in the reference says what `--find` does and what goes with it.
 #[test]
 fn the_row_of_sessions_in_the_reference_says_what_find_does() {
-    let page = include_str!("../../docs/REFERENCE.md");
+    let page = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = page.lines().find(|line| line.starts_with("| `cursio sessions` |")).expect("docs/REFERENCE.md has a row for cursio sessions");
     for needle in ["`--find WORDS`", "three letters or more", "the search of the window", "`--product`", "`--root`"] {
         assert!(row.contains(needle), "the row of cursio sessions does not say {needle}: {row}");
@@ -33,7 +33,7 @@ fn the_row_of_sessions_in_the_reference_says_what_find_does() {
 /// by one at every cut and made a new mend of the same fact each time; what each version has to say is held as it was.
 #[test]
 fn the_changelog_has_a_line_for_the_edge_block_the_find_and_the_clock_of_a_limit() {
-    let text: &'static str = include_str!("../../CHANGELOG.md");
+    let text: &'static str = crate::testkit::tree::read("CHANGELOG.md");
     let group = |version: &str, name: &str| -> &'static str {
         let heading = format!("{version} - ");
         let top: &'static str = text.split("\n## ").find(|section| section.starts_with(&heading)).unwrap_or_else(|| panic!("no version {version} in CHANGELOG.md"));

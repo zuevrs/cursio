@@ -34,7 +34,7 @@ fn the_template_and_the_reference_name_the_key_and_the_line_of_the_template_is_v
     // The line as a person turns it on: the `# ` taken off.
     let config = Config::parse(&format!("{}\n", &line[2..])).unwrap();
     assert_eq!(config.closed_tab_keep_secs, CLOSED_TAB_KEEP_SECS, "{line}");
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `closed_tab_keep_secs` |")).expect("a row of docs/REFERENCE.md");
     assert!(row.contains("| `600` |"), "the row says the default: {row}");
 }

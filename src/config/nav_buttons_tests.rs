@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// How many lines of the file are the key itself (a line of the template that is commented out is not).
 fn keys(text: &str) -> usize {
     text.lines().filter(|line| line.trim_start().starts_with("nav_buttons")).count()
@@ -71,7 +69,7 @@ fn the_template_names_it_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_has_a_row_that_says_its_default_and_where_it_is_in_settings() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `nav_buttons` |")).expect("the table has a row for nav_buttons");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `nav_buttons` |")).expect("the table has a row for nav_buttons");
     for word in ["`false`", "`Back and forward`", "`Show back and forward buttons`", "held"] {
         assert!(row.contains(word), "the row of nav_buttons in REFERENCE.md does not say {word}");
     }

@@ -187,7 +187,7 @@ fn the_old_scaffold_is_what_the_check_refuses() {
 
 #[test]
 fn the_scaffold_is_in_the_edition_of_the_crate_that_carries_the_sdk() {
-    let own: toml::Value = toml::from_str(include_str!("../Cargo.toml")).expect("Cursio's own Cargo.toml is TOML");
+    let own: toml::Value = toml::from_str(crate::testkit::tree::read("Cargo.toml")).expect("Cursio's own Cargo.toml is TOML");
     assert_eq!(
         own["package"]["edition"].as_str(),
         Some(SCAFFOLD_EDITION),

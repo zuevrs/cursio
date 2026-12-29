@@ -5,7 +5,7 @@ use crate::plugin_proto::{MAX_BACKGROUNDS, MAX_BACKGROUND_LAYERS};
 
 /// The head of `plugin_host.rs` (its `//!` lines) as one run of words, so that a sentence that wraps to the next line is found as it is read.
 fn head() -> String {
-    let lines: Vec<&str> = include_str!("../plugin_host.rs").lines().take_while(|line| line.starts_with("//!")).map(|line| line.trim_start_matches("//!")).collect();
+    let lines: Vec<&str> = crate::testkit::tree::read("src/plugin_host.rs").lines().take_while(|line| line.starts_with("//!")).map(|line| line.trim_start_matches("//!")).collect();
     lines.join(" ").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

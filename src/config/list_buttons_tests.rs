@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_that_says_nothing_has_the_buttons_in_the_order_they_always_stood() {
     for text in ["", "theme = \"dark\"\n", "tabs = \"vertical\"\ntabs_side = \"right\"\n", TEMPLATE] {
@@ -64,7 +62,7 @@ fn the_template_and_the_reference_carry_the_key_at_its_default() {
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
     assert!(at("# list_rows") < at("# list_buttons"), "it follows the keys of the tabs that stand at the top");
     assert!(at("# list_buttons") < at("# [terminal]"), "and it is a key of the top, not of a table");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `list_buttons` |")).expect("the table has a row for list_buttons");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `list_buttons` |")).expect("the table has a row for list_buttons");
     assert!(row.contains("| `\"standard\"` |"), "the default is written in the row");
     assert!(row.contains("`standard`") && row.contains("`reversed`"), "and so are its two words");
 }

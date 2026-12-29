@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 /// The verbs the command line takes: the words in the heads of the arms of `match verb.as_str()` in `gitops/cli.rs`. An arm is a line indented
 /// by eight spaces, `"status" => {` or `verb @ ("stage" | "unstage") => {`; what an arm does is indented further, so a word there is not read.
 fn taken() -> BTreeSet<String> {
-    let source = include_str!("../gitops/cli.rs");
+    let source = crate::testkit::tree::read("src/gitops/cli.rs");
     let from = source.find("match verb.as_str() {").expect("the match on the verb is gone from gitops/cli.rs: read the verbs from where they are now");
     let arms = &source[from..];
     let to = arms.find("other => Err(Told::Usage(").expect("the last arm of the command line is gone from gitops/cli.rs: read the verbs from where they are now");

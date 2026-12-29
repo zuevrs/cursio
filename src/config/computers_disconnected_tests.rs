@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 const TWO: &str = "computers_disconnected = [\"studio\", \"lab\"]\n\n[[machine]]\nname = \"studio\"\nhost = \"me@studio.example\"\n\n[[machine]]\nname = \"lab\"\nhost = \"me@lab.example\"\n";
 
 #[test]
@@ -86,7 +84,7 @@ fn the_template_names_the_key_empty_among_the_keys_at_the_top_and_the_reference_
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap_or_else(|| panic!("the template has no line that begins {key}"));
     assert_eq!(TEMPLATE.lines().filter(|line| *line == "# computers_disconnected = []").count(), 1);
     assert!(at("# computers_shown") < at("# computers_disconnected") && at("# computers_disconnected") < at("# [font]"), "it stands after the key it is read beside, at the top");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `computers_disconnected` |")).expect("the table has a row for computers_disconnected");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `computers_disconnected` |")).expect("the table has a row for computers_disconnected");
     for word in ["`[]`", "entry stays", "carries on", "not opened", "`Disconnected`", "`Connect`", "Settings, Computers", "palette"] {
         assert!(row.contains(word), "the row of computers_disconnected in REFERENCE.md does not say {word}");
     }

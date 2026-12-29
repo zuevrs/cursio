@@ -129,7 +129,7 @@ fn the_template_and_the_reference_name_the_word_and_tell_the_older_three_in_a_co
     assert_eq!(font(&line[2..]).stroke_weight, Some(StrokeWeight::Normal));
     let table = TEMPLATE.find("[font]").expect("the template has the table");
     assert!(TEMPLATE.find(line).unwrap() > table, "the key is in the [font] table");
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `[font]` |")).expect("the [font] row of docs/REFERENCE.md");
     for word in ["`stroke_weight`", "`thinner`", "`normal`", "`thicker`", "`weight`", "`thicken`", "`thin`"] {
         assert!(row.contains(word), "docs/REFERENCE.md says {word}: {row}");

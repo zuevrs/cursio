@@ -7,8 +7,6 @@ use super::picture::{name_with_scale, picture_path, region_pixels};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const HARNESS: &str = include_str!("../harness.rs");
-
 const WORKS: &str = "works";
 const POINT: &str = "pointing at the screen is for the Mac: the frame is refused on Windows, so there is none to drive or to draw";
 const VOICE: &str = "Dictation is a Mac's alone: the step runs, and the window does nothing with the words";
@@ -211,7 +209,7 @@ fn root() -> &'static Path {
 fn header_steps() -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut inside = false;
-    for line in HARNESS.lines() {
+    for line in crate::testkit::tree::read("src/harness.rs").lines() {
         let Some(body) = line.strip_prefix("//!") else { break };
         match body.trim() {
             "```text" => inside = true,
@@ -259,7 +257,7 @@ fn names_of_arm(line: &str) -> Option<Vec<String>> {
 
 /// Each arm of the big `match command {`: its names, and whether a Windows build has it (an arm under `#[cfg(not(windows))]` or `#[cfg(target_os = "macos")]` has not).
 fn arms() -> Vec<(Vec<String>, bool)> {
-    let lines: Vec<&str> = HARNESS.lines().collect();
+    let lines: Vec<&str> = crate::testkit::tree::read("src/harness.rs").lines().collect();
     let start = lines.iter().position(|line| line.trim() == "match command {").expect("the harness has a `match command {`");
     let indent = |line: &str| line.len() - line.trim_start().len();
     let arm_indent = indent(lines[start + 1]);
@@ -380,11 +378,11 @@ fn a_step_that_does_not_work_on_windows_says_why_in_words() {
 fn a_picture_step_writes_through_the_one_picture_path_so_that_its_scale_is_in_its_name_on_windows() {
     // Each of these steps writes a picture of a window; the name it is given goes through `picture::picture_path` before it is written.
     for step in ["\"render\" =>", "\"strip\" =>", "\"motionstrip\" =>", "\"railshot\" =>", "\"pointshot\" =>", "\"quickshot\" =>"] {
-        assert!(HARNESS.contains(step), "the harness has no arm {step}");
+        assert!(crate::testkit::tree::read("src/harness.rs").contains(step), "the harness has no arm {step}");
     }
-    let used = HARNESS.matches("picture::picture_path(").count();
+    let used = crate::testkit::tree::read("src/harness.rs").matches("picture::picture_path(").count();
     assert!(used >= 6, "{used} places give a picture's name to `picture::picture_path`; render, shot, shotr, strip, motionstrip and the three panel pictures need one each");
-    let writes = HARNESS.matches(".save(").count();
+    let writes = crate::testkit::tree::read("src/harness.rs").matches(".save(").count();
     assert!(writes <= used, "{writes} places write a picture and {used} name it with its scale: a new picture step has to go through `picture::picture_path` too");
 }
 

@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn neither_side_is_said_unless_the_file_says_it() {
     for config in [Config::default(), Config::parse("").unwrap(), Config::parse("theme = \"auto\"\n").unwrap()] {
@@ -104,7 +102,7 @@ fn a_pick_writes_its_one_key_keeps_the_words_around_it_and_auto_takes_it_out_aga
 
 #[test]
 fn the_reference_has_the_row_and_says_what_each_case_does() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `theme_light`, `theme_dark` |")).expect("REFERENCE.md has the row");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `theme_light`, `theme_dark` |")).expect("REFERENCE.md has the row");
     for word in ["not set", "`theme = \"auto\"`", "follows the system", "no restart", "Cursio's own", "`imported-`", "named `theme`"] {
         assert!(row.contains(word), "the row does not say {word}: {row}");
     }

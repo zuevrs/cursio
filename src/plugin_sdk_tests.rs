@@ -81,7 +81,7 @@ impl sdk::Plugin for TestPlugin {
 
 #[test]
 fn sdk_header_matches_doctor_version_check() {
-    let raw = include_str!("../extensions/cursio_plugin.rs");
+    let raw = crate::testkit::tree::read("extensions/cursio_plugin.rs");
     let first_line = raw.lines().next().expect("non-empty SDK file");
     // Mended to the new fact: the stamp is `1.1` since the method `agents_deny` (it was `1`, which reads as `1.0`); `ADDED_BY` says what each stamp added.
     assert_eq!(first_line, "// cursio-plugin-sdk: 1.1");
@@ -91,12 +91,14 @@ fn sdk_header_matches_doctor_version_check() {
 }
 
 /// The four copies of the SDK: the one that Cursio embeds, and the ones that the plugins of the repository carry.
-const COPIES: [(&str, &str); 4] = [
-    ("extensions/cursio_plugin.rs", include_str!("../extensions/cursio_plugin.rs")),
-    ("plugins/open-prs/src/cursio_plugin.rs", include_str!("../plugins/open-prs/src/cursio_plugin.rs")),
-    ("plugins/reviewer/src/cursio_plugin.rs", include_str!("../plugins/reviewer/src/cursio_plugin.rs")),
-    ("plugins/test-watch/src/cursio_plugin.rs", include_str!("../plugins/test-watch/src/cursio_plugin.rs")),
-];
+fn copies_text() -> [(&'static str, &'static str); 4] {
+    [
+        ("extensions/cursio_plugin.rs", crate::testkit::tree::read("extensions/cursio_plugin.rs")),
+        ("plugins/open-prs/src/cursio_plugin.rs", crate::testkit::tree::read("plugins/open-prs/src/cursio_plugin.rs")),
+        ("plugins/reviewer/src/cursio_plugin.rs", crate::testkit::tree::read("plugins/reviewer/src/cursio_plugin.rs")),
+        ("plugins/test-watch/src/cursio_plugin.rs", crate::testkit::tree::read("plugins/test-watch/src/cursio_plugin.rs")),
+    ]
+}
 
 /// The methods of `Ctx` (its `pub fn`) that each stamp of the SDK added, the oldest stamp first. `1.0` is the stamp that the SDK had when it began to be read, and
 /// all that it had until the first bump.
@@ -144,7 +146,7 @@ fn methods_of(copy: &str) -> Vec<&str> {
 
 #[test]
 fn a_method_in_a_copy_that_the_stamp_does_not_know_is_owed_a_bump() {
-    for (name, copy) in COPIES {
+    for (name, copy) in copies_text() {
         let stamp = stamp_of(copy);
         let known: Vec<&str> = ADDED_BY.iter().filter(|(at, _)| *at <= stamp).flat_map(|(_, methods)| methods.iter().copied()).collect();
         let methods = methods_of(copy);
@@ -169,9 +171,9 @@ fn a_method_in_a_copy_that_the_stamp_does_not_know_is_owed_a_bump() {
 
 #[test]
 fn the_copies_of_the_sdk_in_the_plugins_are_the_sdk_but_for_the_note_on_the_first_line() {
-    let (_, sdk_text) = COPIES[0];
+    let (_, sdk_text) = copies_text()[0];
     let (_, body) = sdk_text.split_once('\n').expect("lines");
-    for (name, copy) in &COPIES[1..] {
+    for (name, copy) in &copies_text()[1..] {
         assert_eq!(stamp_of(copy), stamp_of(sdk_text), "{name}: its stamp is not the SDK's");
         let (_, copy_body) = copy.split_once('\n').expect("lines");
         assert!(copy_body == body, "{name} is not the SDK below its first line: a change of the SDK is made in the four copies");
@@ -824,7 +826,6 @@ fn serve_handles_refused_host_call_malformed_line_and_panic_in_command() {
         .expect_err("malformed line should return error");
     assert_eq!(bad_err.code, sdk::ERR_BAD_PARAMS);
 }
-
 
 #[test]
 fn an_open_is_read_as_the_host_writes_it_and_answered_with_a_document_and_words_for_the_composer_go_as_the_request_the_host_reads() {

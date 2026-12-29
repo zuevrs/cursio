@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_that_says_nothing_begins_a_conversation_hands_free() {
     for config in [Config::parse("").unwrap(), Config::default(), Config::parse(TEMPLATE).unwrap()] {
@@ -50,5 +48,5 @@ fn the_template_says_the_key_at_its_default_and_the_reference_names_it() {
     let line = crate::testkit::small::template_line("call_mode");
     let read = Config::parse(&format!("[voice]\n{line}")).unwrap();
     assert_eq!(read.voice.call_mode, CallMode::default(), "the template's line is the default");
-    assert!(REFERENCE.contains("`call_mode`"), "call_mode is in the reference");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("`call_mode`"), "call_mode is in the reference");
 }

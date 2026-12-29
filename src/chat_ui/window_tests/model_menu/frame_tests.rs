@@ -48,7 +48,7 @@ fn the_frame_of_the_first_menu_is_the_pop_step_of_a_list_with_the_one_ring_and_n
 /// the second frame that a menu of Cursio has had since it began.
 #[test]
 fn the_first_menu_does_not_ask_the_library_for_a_frame_and_the_list_beside_it_is_wrapped_in_the_step_of_what_pops() {
-    let source = include_str!("../../model_menu.rs");
+    let source = crate::testkit::tree::read("src/chat_ui/model_menu.rs");
     assert!(!source.contains("popover_style"), "the first menu's root says its frame with `frame`, not with the library's `popover_style`");
     assert!(source.contains("frame(&theme)"), "the root is the frame of the step");
     assert!(source.contains("controls::pop_wrapper("), "the list that the library draws has the wrapper that every library menu has");

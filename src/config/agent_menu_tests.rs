@@ -6,8 +6,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use crate::testkit::small::{lines_of, strings as ids};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_with_no_table_says_nothing_of_the_menu() {
     for config in [Config::default(), Config::parse("").unwrap(), Config::parse(TEMPLATE).unwrap()] {
@@ -102,7 +100,7 @@ fn the_template_shows_the_table_and_the_reference_tells_it() {
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
     assert!(at("# [small_job_model]") < at("# [agent_menu]") && at("# [agent_menu]") < at("# [plugins]"));
     // A table of the file, so the reference tells it among the tables of their own, with the line that is written in it.
-    let tables = REFERENCE.split("The rest are in tables of their own").nth(1).expect("the part of docs/REFERENCE.md about the tables of their own");
+    let tables = crate::testkit::tree::read("docs/REFERENCE.md").split("The rest are in tables of their own").nth(1).expect("the part of docs/REFERENCE.md about the tables of their own");
     let row = tables.lines().find(|row| row.starts_with("| `[agent_menu]` |")).expect("docs/REFERENCE.md has no row for `[agent_menu]` among the tables");
     assert!(row.contains("hidden = [\"gemini-cli\"]") && row.contains("`order`") && row.contains("Not set is how it was"), "{row}");
 }

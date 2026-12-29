@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_empty_unless_the_file_says_it() {
     for config in [Config::default(), Config::parse("").unwrap(), Config::parse("new_tab = \"terminal\"\n").unwrap()] {
@@ -64,7 +62,7 @@ fn a_name_with_quotes_and_a_backslash_is_written_so_that_it_reads_back_whole() {
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("| `this_mac_name` |"), "docs/REFERENCE.md has a row for this_mac_name");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `this_mac_name` |"), "docs/REFERENCE.md has a row for this_mac_name");
     assert!(TEMPLATE.contains("# this_mac_name = "), "the template has the key, commented out");
     let uncommented: String = TEMPLATE
         .lines()

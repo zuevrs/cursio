@@ -103,7 +103,7 @@ fn lacking(list: &str) -> Vec<String> {
 
 /// The part of `omp_rpc.rs` that is the bridge and not its tests.
 fn bridge() -> &'static str {
-    let source = include_str!("../omp_rpc.rs");
+    let source = crate::testkit::tree::read("src/acp/omp_rpc.rs");
     source.split("\n#[cfg(test)]").next().expect("split gives a first part")
 }
 
@@ -222,7 +222,7 @@ fn the_cards_list_of_events_with_no_words_is_the_rows_that_say_so() {
 
 #[test]
 fn the_header_of_the_bridge_says_the_numbers_of_this_audit() {
-    let source = include_str!("../omp_rpc.rs");
+    let source = crate::testkit::tree::read("src/acp/omp_rpc.rs");
     let header: String = source.lines().take_while(|line| line.starts_with("//!")).collect::<Vec<_>>().join("\n");
     for part in ["142 frame types", "35 of them", "src/acp/tests/omp_frames.rs"] {
         assert!(header.contains(part), "the header of omp_rpc.rs says `{part}`");

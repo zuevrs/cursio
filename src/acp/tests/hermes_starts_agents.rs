@@ -21,7 +21,7 @@ fn frames_of(recording: &str) -> Vec<Value> {
 
 /// The two recordings of the real Hermes Agent 0.23.2 that name its own tools: the call of Cursio's `pane_list`, and the turn in which it searched for a question tool.
 fn recorded() -> [Vec<Value>; 2] {
-    [frames_of(include_str!("../../vendors/traces/hermes/hermes_tools.jsonl")), frames_of(include_str!("../../vendors/traces/hermes/hermes_question.jsonl"))]
+    [frames_of(include_str!("../../vendors/traces/hermes/hermes_tools.jsonl")), frames_of(crate::testkit::tree::read("src/vendors/traces/hermes/hermes_question.jsonl"))]
 }
 
 /// What the agent is sent as the first turn of a Thread of Hermes Agent whose tools are at the level `tools`, as the window starts it, after the handshake that the real one gave: one text.

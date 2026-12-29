@@ -16,7 +16,7 @@ fn a_script_may_wait_for_what_the_tabs_know_about_themselves() {
 /// the paragraph of the doc at the top of the file that names them to the person who writes a script, are one list.
 #[test]
 fn the_reports_of_a_wait_are_the_arms_of_report_of_and_the_words_of_its_doc() {
-    let source = include_str!("../harness.rs");
+    let source = crate::testkit::tree::read("src/harness.rs");
     let body = source.split("fn report_of(").nth(1).and_then(|rest| rest.split("\n}\n").next()).expect("report_of is in the file");
     let mut arms: Vec<&str> = body
         .lines()

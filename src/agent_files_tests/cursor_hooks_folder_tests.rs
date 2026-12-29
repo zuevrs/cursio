@@ -5,7 +5,7 @@
 
 /// The paragraphs of the page about the agents, which the blank lines divide.
 fn paragraphs() -> Vec<String> {
-    include_str!("../../docs/agents.md").replace("\r\n", "\n").split("\n\n").map(str::to_string).collect()
+    crate::testkit::tree::read("docs/agents.md").replace("\r\n", "\n").split("\n\n").map(str::to_string).collect()
 }
 
 #[test]

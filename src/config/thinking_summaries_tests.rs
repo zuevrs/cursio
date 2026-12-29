@@ -5,8 +5,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load, template_line};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn summaries_are_not_asked_for_until_the_person_turns_the_switch_on() {
     assert!(!Config::default().thinking_summaries, "off by default");
@@ -46,7 +44,7 @@ fn the_pick_of_thinking_summaries_writes_one_key_at_the_top_whatever_the_file_ha
 #[test]
 fn the_reference_tells_thinking_summaries() {
     let start = "| `thinking_summaries` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for thinking_summaries");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for thinking_summaries");
     for word in ["`false`", "Claude Code", "`MAX_THINKING_TOKENS`", "`CLAUDE_CODE_THINKING_DISPLAY`", "next Thread", "Thinking summaries"] {
         assert!(row.contains(word), "the row of thinking_summaries does not say {word}: {row}");
     }

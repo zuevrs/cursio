@@ -5,8 +5,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load, template_line};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// A flat key stands among the keys before the first table of the template, where a line that is uncommented is a key of the file and
 /// not one of a table.
 fn before_the_first_table(key: &str) {
@@ -18,7 +16,7 @@ fn before_the_first_table(key: &str) {
 /// The row of the top table of the reference that is the key's own.
 fn reference_row(key: &str) -> &'static str {
     let start = format!("| `{key}` |");
-    REFERENCE.lines().find(|line| line.starts_with(&start)).unwrap_or_else(|| panic!("REFERENCE.md has no row for {key}"))
+    crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(&start)).unwrap_or_else(|| panic!("REFERENCE.md has no row for {key}"))
 }
 
 /// A pick of a flat switch writes one key at the top of the file, on the template, on a file with tables above, on one that has the

@@ -6,8 +6,6 @@ use super::*;
 use crate::atomic_file::kit;
 use crate::config_edit::{Change, Pick, Setting, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// `text` as the config file of a folder of its own, read the way the window reads it.
 fn load(name: &str, text: &str) -> (Config, Option<String>) {
     let dir = kit::folder(name);
@@ -73,7 +71,7 @@ fn the_template_and_the_reference_name_the_fourth_word() {
     let before: Vec<&str> = TEMPLATE.lines().take(at).collect();
     let paragraph: Vec<&str> = before.iter().rev().take_while(|line| !line.is_empty()).copied().collect();
     assert!(paragraph.iter().any(|line| line.contains("ink")), "the paragraph over the key names the word: {paragraph:?}");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `shell_icons` |")).expect("docs/REFERENCE.md has a row for shell_icons");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `shell_icons` |")).expect("docs/REFERENCE.md has a row for shell_icons");
     for word in ["`\"drawn\"`", "`plain`", "`themed`", "`ink`", "Settings, Appearance"] {
         assert!(row.contains(word), "the row of shell_icons does not say {word}: {row}");
     }

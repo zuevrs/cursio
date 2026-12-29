@@ -18,7 +18,7 @@ const NOT_READ: &[(&str, &str)] = &[
 
 /// The names of the fields of `Config`, in the order of the struct.
 fn fields() -> Vec<String> {
-    let source = include_str!("../config.rs");
+    let source = crate::testkit::tree::read("src/config.rs");
     let body = source.split("pub struct Config {\n").nth(1).expect("the struct Config is in config.rs");
     let body = body.split("\n}\n").next().expect("the struct ends");
     body.lines().filter_map(|line| line.strip_prefix("    pub ")).filter_map(|rest| rest.split_once(':')).map(|(name, _)| name.trim().to_string()).collect()

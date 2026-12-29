@@ -7,8 +7,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use crate::testkit::scratch::Scratch;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// The three words of a file's text as a window reads them: where the tabs are, which look, and what the buttons do while the list is away (read now, for the window that is held).
 fn read(text: &str) -> (TabsLayout, InterfaceStyle, bool, ChromeShows) {
     let config = Config::parse(text).unwrap();
@@ -137,7 +135,7 @@ fn the_template_names_the_word_a_persons_own_window_has_for_each_of_the_three_ke
 
 #[test]
 fn the_reference_names_the_same_words_and_says_where_each_one_holds() {
-    let row = |key: &str| REFERENCE.lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("the table has a row for {key}"));
+    let row = |key: &str| crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("the table has a row for {key}"));
     let (tabs, style, glass) = (row("tabs"), row("interface_style"), row("glass"));
     assert!(tabs.starts_with(&format!("| `tabs` | `\"{}\"` |", word_of(TabsLayout::UNTIL_SAID))), "{}", &tabs[..40]);
     assert!(style.starts_with(&format!("| `interface_style` | `\"{}\"` |", InterfaceStyle::UNTIL_SAID.word())), "{}", &style[..40]);

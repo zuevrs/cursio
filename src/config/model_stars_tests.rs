@@ -7,8 +7,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use crate::testkit::small::{lines_of, strings};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_with_neither_table_has_no_star_and_no_model_for_small_jobs() {
     for config in [Config::default(), Config::parse("").unwrap(), Config::parse(TEMPLATE).unwrap()] {
@@ -112,7 +110,7 @@ fn the_template_shows_both_tables_at_their_defaults_and_the_reference_tells_them
     assert!(at("# [prompts]") < at("# [model_stars]") && at("# [model_stars]") < at("# [small_job_model]") && at("# [small_job_model]") < at("# [plugins]"));
     // Both are tables of the file, so the reference tells them in its part about the tables of their own (not in the top table of keys, whose rows
     // have a line in the new file), each with the line that is written in it.
-    let tables = REFERENCE.split("The rest are in tables of their own").nth(1).expect("the part of docs/REFERENCE.md about the tables of their own");
+    let tables = crate::testkit::tree::read("docs/REFERENCE.md").split("The rest are in tables of their own").nth(1).expect("the part of docs/REFERENCE.md about the tables of their own");
     for (section, line) in [("[model_stars]", "claude = [\"sonnet\", \"haiku\"]"), ("[small_job_model]", "claude = \"haiku\"")] {
         let row = tables.lines().find(|row| row.starts_with(&format!("| `{section}` |"))).unwrap_or_else(|| panic!("docs/REFERENCE.md has no row for `{section}` among the tables"));
         assert!(row.contains(line), "the row shows the line that is written in the table: {row}");

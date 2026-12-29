@@ -3,8 +3,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
     let line = "# trackpad_gestures = true";
@@ -16,7 +14,7 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_the_switch_gates_and_what_it_leaves_alone() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `trackpad_gestures` |")).expect("the table has a row for trackpad_gestures");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `trackpad_gestures` |")).expect("the table has a row for trackpad_gestures");
     for word in ["`true`", "pinch", "swipe", "`sidebar_swipe`"] {
         assert!(row.contains(word), "the row does not say {word}: {row}");
     }

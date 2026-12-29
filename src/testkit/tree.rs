@@ -21,6 +21,20 @@ pub fn root() -> &'static Path {
     ROOT.get_or_init(|| chosen(std::env::var_os(VARIABLE), super::repo::repo_root()))
 }
 
+/// Keep one copy per fixture for the lifetime of the test process. Many tests borrow slices of the same reference or source file.
+pub fn read(relative: &'static str) -> &'static str {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+
+    static FILES: LazyLock<Mutex<HashMap<&'static str, &'static str>>> = LazyLock::new(Default::default);
+    if let Some(&text) = FILES.lock().unwrap().get(relative) {
+        return text;
+    }
+    let path = root().join(relative);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    FILES.lock().unwrap().entry(relative).or_insert_with(|| text.leak())
+}
+
 /// The choice itself, apart from the process's own variables so that a test can try each case without setting one that other tests read: the variable first
 /// when it names something (a variable that is set to nothing is the same as none, as a shell leaves it), the checkout that `repo_root` found second.
 fn chosen(variable: Option<OsString>, found: &Path) -> PathBuf {
@@ -34,6 +48,13 @@ fn chosen(variable: Option<OsString>, found: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::testkit::scratch::Scratch;
+
+    #[test]
+    fn repeated_reads_share_the_same_fixture() {
+        let first = read("Cargo.toml");
+        assert_eq!(first, std::fs::read_to_string(root().join("Cargo.toml")).unwrap());
+        assert!(std::ptr::eq(first, read("Cargo.toml")));
+    }
 
     #[test]
     fn the_variable_comes_first_and_the_checkout_that_was_found_second_and_an_empty_variable_is_none() {

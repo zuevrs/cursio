@@ -202,7 +202,7 @@ fn the_screen_of_droid_has_no_flag_for_a_model_and_goes_back_to_a_session_by_the
 
 #[test]
 fn the_header_says_which_facts_are_seen_on_1_17_0_and_which_are_from_pages_and_names_the_switch_for_no_account() {
-    let source = include_str!("droid.rs");
+    let source = crate::testkit::tree::read("src/vendors/droid.rs");
     let header: String = source.lines().take_while(|line| line.starts_with("//!")).map(|line| line.trim_start_matches("//!").trim()).collect::<Vec<_>>().join(" ");
     for said in ["SEEN", "PAGES", "1.17.0", "1.14.0", "FACTORY_HOME_OVERRIDE", "FACTORY_AIRGAP_ENABLED", "airgapped-user", "Authentication required", "never sets it", "droid exec"] {
         assert!(header.contains(said), "the header of the card does not say {said}");

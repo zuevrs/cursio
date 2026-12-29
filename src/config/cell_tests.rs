@@ -109,6 +109,6 @@ fn the_template_and_the_reference_name_both_keys_and_the_lines_of_the_template_a
         let font = Config::parse(&text).unwrap().font;
         assert_eq!((font.cell_width, font.thicken), (CellWidth::Percent(100.0), Thicken::Off), "{line}");
     }
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     assert!(reference.contains("`cell_width`") && reference.contains("`stroke_weight`"), "docs/REFERENCE.md names both keys");
 }

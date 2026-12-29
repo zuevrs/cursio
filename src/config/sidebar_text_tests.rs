@@ -6,8 +6,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, apply};
 use crate::testkit::small::template_line;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn there_is_no_size_until_the_file_says_one() {
     assert_eq!(Config::parse("").unwrap().sidebar_text_size, None);
@@ -68,7 +66,7 @@ fn a_size_past_the_ends_is_written_as_the_nearest_end() {
 #[test]
 fn the_reference_tells_sidebar_text_size() {
     let start = "| `sidebar_text_size` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for sidebar_text_size");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for sidebar_text_size");
     for word in ["11 to 15", "nearest end", "Sidebar icon size", "12, 13 or 14 points", "keep their height", "Sidebar text size"] {
         assert!(row.contains(word), "the row of sidebar_text_size does not say {word}: {row}");
     }

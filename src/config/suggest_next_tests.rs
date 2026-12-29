@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_prediction_is_on_unless_the_file_says_it_is_off_and_a_default_is_not_written_out() {
     assert!(Config::default().suggest_next());
@@ -52,5 +50,5 @@ fn the_key_beside_it_keeps_its_own_word_and_the_reference_has_a_row_for_the_key(
     let config = Config::parse("suggest_next = false\nwrap_code = true").unwrap();
     assert!(!config.suggest_next());
     assert!(config.wrap_code());
-    assert!(REFERENCE.contains("| `suggest_next` |"), "docs/REFERENCE.md has a row for suggest_next");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `suggest_next` |"), "docs/REFERENCE.md has a row for suggest_next");
 }

@@ -62,7 +62,7 @@ fn the_folder_of_devin_is_one_thing_on_a_pc_for_the_card_the_slice_and_what_read
 
 #[test]
 fn the_page_for_the_people_who_write_the_code_says_that_devin_has_a_build_for_windows_and_that_no_pc_has_run_it() {
-    let page = include_str!("../../docs/WINDOWS.md").replace("\r\n", "\n");
+    let page = crate::testkit::tree::read("docs/WINDOWS.md").replace("\r\n", "\n");
     let line = page.lines().find(|line| line.starts_with("- Devin CLI has a build for Windows")).expect("a line of the page says that Devin has a build for Windows");
     assert!(line.contains("`bin\\devin.exe`") && line.contains("no PC has run it") && line.contains("WSL 2"), "{line}");
 }

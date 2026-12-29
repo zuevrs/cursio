@@ -4,8 +4,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_that_says_nothing_of_the_language_is_english_and_the_other_two_words_are_still_read() {
     assert_eq!(Config::default().language, Language::En);
@@ -21,6 +19,6 @@ fn a_file_that_says_nothing_of_the_language_is_english_and_the_other_two_words_a
 fn the_template_and_the_reference_name_english_as_the_default() {
     assert_eq!(TEMPLATE.lines().filter(|line| *line == "# language = \"en\"").count(), 1, "the template has the key at its default, once");
     assert!(!TEMPLATE.lines().any(|line| line == "# language = \"auto\""), "and no longer at auto");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `language` |")).expect("the table has a row for language");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `language` |")).expect("the table has a row for language");
     assert!(row.starts_with("| `language` | `\"en\"` |"), "the default of the row is English: {row}");
 }

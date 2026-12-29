@@ -344,7 +344,7 @@ fn computers_that_are_saved_stay_listed_and_can_be_dealt_with_while_every_check_
 
 #[test]
 fn nothing_in_the_check_turns_the_trust_of_a_host_key_off_or_runs_a_program_of_its_own() {
-    let text = include_str!("../computers_check.rs");
+    let text = crate::testkit::tree::read("src/settings_ui/computers_check.rs");
     for line in text.lines().filter(|line| !line.trim_start().starts_with("//")) {
         assert!(!line.contains("StrictHostKeyChecking") && !line.contains("accept-new") && !line.contains("Command::new"), "{line}");
     }

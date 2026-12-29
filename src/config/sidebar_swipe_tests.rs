@@ -5,8 +5,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_off_unless_the_file_says_a_word_and_each_word_reads_back() {
     assert_eq!(Config::default().sidebar_swipe, SidebarSwipe::Off);
@@ -49,7 +47,7 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_the_gesture_does_and_does_not_do() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `sidebar_swipe` |")).expect("the table has a row for sidebar_swipe");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `sidebar_swipe` |")).expect("the table has a row for sidebar_swipe");
     for word in [
         "`off`, `option` or `always`",
         "two fingers",

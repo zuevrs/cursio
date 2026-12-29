@@ -70,6 +70,6 @@ fn the_template_tells_the_key_in_a_comment_and_the_reference_names_it() {
     // MENDED to the new fact (his A1163d): the template has no line of `thin` to turn on, and tells it in the comment of `stroke_weight`.
     assert!(!TEMPLATE.lines().any(|line| line.starts_with("# thin = ")), "the template has no line for the older key");
     assert!(TEMPLATE.lines().any(|line| line.starts_with('#') && line.contains("thicken and thin")), "the template tells the older key in a comment");
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     assert!(reference.contains("`thin`"), "docs/REFERENCE.md names the key");
 }

@@ -83,6 +83,6 @@ fn the_template_and_the_reference_say_the_key_at_its_default() {
     let at = template.lines().position(|line| line.starts_with("# dock_badge_counts = ")).expect("the line is there");
     let sibling = template.lines().position(|line| line.starts_with("# dock_badge = ")).expect("the sibling is there");
     assert!(sibling < at && at - sibling < 8, "the key stands right under `dock_badge`, which it is about");
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     assert!(reference.lines().any(|line| line.starts_with("| `dock_badge_counts` | `\"waiting\"` |")), "docs/REFERENCE.md has the row");
 }

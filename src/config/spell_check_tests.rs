@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_check_is_off_unless_the_file_says_it_is_on_and_a_default_is_not_written_out() {
     let default = Config::default();
@@ -55,5 +53,5 @@ fn the_pick_of_the_settings_writes_the_key_once_and_it_is_read_back_and_the_choi
 
 #[test]
 fn the_reference_has_a_row_for_the_key() {
-    assert!(REFERENCE.contains("| `spell_check` |"), "docs/REFERENCE.md has a row for spell_check");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `spell_check` |"), "docs/REFERENCE.md has a row for spell_check");
 }

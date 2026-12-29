@@ -140,7 +140,7 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
     // Mended to the new fact again (the calls of a loaded session): a ninth word is the card's, `replayed_call`, which tells a call that `session/load` named by its tool alone (`ReadFile`, `Shell`) as the live window
     // said it, from the chat file that the program keeps of the session (`gemini_replayed_tests` holds it). Nothing of it is in this turn: it is told live, and the hook is asked of a replay only, so the rows told below are
     // the same words as before.
-    let card = include_str!("../../vendors/gemini.rs");
+    let card = crate::testkit::tree::read("src/vendors/gemini.rs");
     assert!(!card.contains("acp_quirks: &super::NO_QUIRKS") && card.contains("acp_quirks: &ACP_QUIRKS"), "the card names the quirks of its replay");
     let overridden: Vec<&str> = card
         .split("impl VendorAcpQuirks for GeminiQuirks {")

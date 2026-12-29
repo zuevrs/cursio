@@ -5,7 +5,7 @@
 
 #[test]
 fn the_header_names_the_step_that_types_into_the_form_of_an_automation_with_each_field_it_takes() {
-    let source = include_str!("../harness.rs");
+    let source = crate::testkit::tree::read("src/harness.rs");
     let line = source
         .lines()
         .take_while(|line| line.starts_with("//!"))

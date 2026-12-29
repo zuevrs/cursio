@@ -86,7 +86,7 @@ fn a_page_that_is_left_forgets_the_news_and_the_first_look_judges_nothing(cx: &m
 
 #[test]
 fn the_page_that_walks_through_the_steps_runs_nothing_and_changes_nothing_of_this_pc() {
-    for (name, text) in [("pc_setup_page.rs", include_str!("../pc_setup_page.rs")), ("walk.rs", include_str!("../pc_setup_page/walk.rs"))] {
+    for (name, text) in [("pc_setup_page.rs", crate::testkit::tree::read("src/settings_ui/pc_setup_page.rs")), ("walk.rs", include_str!("../pc_setup_page/walk.rs"))] {
         for line in text.lines().filter(|line| !line.trim_start().starts_with("//")) {
             assert!(!line.contains("Command::new") && !line.contains("std::process") && !line.contains("Stdio"), "{name}: the page runs no program: {line}");
         }

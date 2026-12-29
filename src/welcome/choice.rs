@@ -23,8 +23,7 @@
 use super::Agent;
 use super::plan::{self, Plan};
 use crate::firstrun::Row;
-#[cfg(feature = "gui")]
-use crate::settings_ui::agents_page::{self, Places, PutIn};
+use crate::host::SetupPreview;
 
 /// Who the first run is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,9 +77,8 @@ impl Choice {
 }
 
 /// What Continue would change for one agent of a plan, with nothing written.
-#[cfg(feature = "gui")]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Changes {
+pub(crate) struct Changes<PutIn> {
     pub agent: Agent,
     /// What is put into the agent's folders, and what would fail.
     pub put: PutIn,
@@ -92,13 +90,12 @@ pub(crate) struct Changes {
 
 /// What Continue would change for this plan: one `Changes` for each agent of it, in its order, found with nothing written. The plan is the one that `Choice::plan` made, which is the one that
 /// `write` and the fetch go by, so an agent that is not in it is not in this either, and the entries are what a press would then do.
-#[cfg(feature = "gui")]
-pub(crate) fn changes(plan: &Plan, places: &Places) -> Vec<Changes> {
+pub(crate) fn changes<P: SetupPreview>(plan: &Plan, places: &P) -> Vec<Changes<P::Output>> {
     plan.gets()
         .iter()
         .map(|gets| Changes {
             agent: gets.agent,
-            put: agents_page::would_put_in(places, gets.agent),
+            put: places.would_put_in(gets.agent),
             note: gets.note,
             adapter: plan.only(&[gets.agent]).adapters().first().copied(),
         })

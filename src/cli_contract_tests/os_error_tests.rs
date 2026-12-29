@@ -95,7 +95,7 @@ fn a_plugin_whose_manifest_cannot_be_read_says_why_in_words() {
 #[test]
 fn the_two_modes_that_a_window_on_another_computer_runs_over_ssh_say_why_a_stream_failed_in_words() {
     // `cursio --stdio` and `cursio --far` end with the error of their stream: a pipe that closed said `Broken pipe (os error 32)` before.
-    let main = include_str!("../main.rs");
+    let main = crate::testkit::tree::read("src/main.rs");
     for mode in ["stdio::run()", "far::run()"] {
         let at = main.find(mode).unwrap_or_else(|| panic!("main.rs no longer runs {mode}"));
         let arm = &main[at..at + 160];

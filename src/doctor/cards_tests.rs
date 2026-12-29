@@ -270,21 +270,23 @@ fn doctor_says_the_version_each_adapter_is_pinned_at_in_the_line_that_starts_its
 }
 
 /// The source of each card, to read the methods it overrides: a file that moves or is split is told here, and the table in `cards.rs` follows it.
-const SOURCES: [(VendorId, &str); 13] = [
-    (VendorId::Claude, include_str!("../vendors/claude.rs")),
-    (VendorId::Codex, include_str!("../vendors/codex.rs")),
-    (VendorId::Omp, include_str!("../vendors/omp.rs")),
-    (VendorId::Pi, include_str!("../vendors/pi.rs")),
-    (VendorId::Cursor, include_str!("../vendors/cursor.rs")),
-    (VendorId::OpenCode, include_str!("../vendors/opencode.rs")),
-    (VendorId::Gemini, include_str!("../vendors/gemini.rs")),
-    (VendorId::Grok, include_str!("../vendors/grok.rs")),
-    (VendorId::Dsh, include_str!("../vendors/dsh.rs")),
-    (VendorId::Droid, include_str!("../vendors/droid.rs")),
-    (VendorId::Hermes, include_str!("../vendors/hermes.rs")),
-    (VendorId::Antigravity, include_str!("../vendors/antigravity.rs")),
-    (VendorId::Devin, include_str!("../vendors/devin.rs")),
-];
+fn sources_text() -> [(VendorId, &'static str); 13] {
+    [
+        (VendorId::Claude, crate::testkit::tree::read("src/vendors/claude.rs")),
+        (VendorId::Codex, crate::testkit::tree::read("src/vendors/codex.rs")),
+        (VendorId::Omp, crate::testkit::tree::read("src/vendors/omp.rs")),
+        (VendorId::Pi, crate::testkit::tree::read("src/vendors/pi.rs")),
+        (VendorId::Cursor, crate::testkit::tree::read("src/vendors/cursor.rs")),
+        (VendorId::OpenCode, crate::testkit::tree::read("src/vendors/opencode.rs")),
+        (VendorId::Gemini, crate::testkit::tree::read("src/vendors/gemini.rs")),
+        (VendorId::Grok, crate::testkit::tree::read("src/vendors/grok.rs")),
+        (VendorId::Dsh, crate::testkit::tree::read("src/vendors/dsh.rs")),
+        (VendorId::Droid, crate::testkit::tree::read("src/vendors/droid.rs")),
+        (VendorId::Hermes, crate::testkit::tree::read("src/vendors/hermes.rs")),
+        (VendorId::Antigravity, crate::testkit::tree::read("src/vendors/antigravity.rs")),
+        (VendorId::Devin, crate::testkit::tree::read("src/vendors/devin.rs")),
+    ]
+}
 
 /// The names of the methods inside the `impl VendorAcpQuirks for ...` block of a card's source: the lines that open with four spaces and `fn`,
 /// from the line that opens the block to the first line that is only a closing brace (the cards write their impls so).
@@ -308,7 +310,7 @@ fn overridden(source: &str) -> BTreeSet<String> {
 
 #[test]
 fn the_quirks_that_the_document_names_are_the_methods_that_each_card_overrides() {
-    for ((agent, (id, source)), want) in agents().iter().zip(SOURCES).zip(VendorId::ALL) {
+    for ((agent, (id, source)), want) in agents().iter().zip(sources_text()).zip(VendorId::ALL) {
         assert_eq!(id, want, "the sources are in the order of the cards");
         let said: BTreeSet<String> = agent["acp_quirks"]["on"].as_array().unwrap().iter().map(|name| name.as_str().unwrap().to_string()).collect();
         assert_eq!(

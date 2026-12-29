@@ -5,8 +5,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn no_kind_of_file_has_an_editor_of_its_own_until_the_file_names_one() {
     assert!(Config::default().editor_kinds.is_empty(), "nothing is named by default: every file opens in the one editor");
@@ -72,7 +70,7 @@ fn the_template_and_the_reference_tell_the_editor_for_a_kind_of_file() {
     assert_eq!(lines.len(), 1, "the template has one line for the table of the kinds");
     let table = "[editor_kinds]\nrust = \"zed\"\nmarkdown = \"vscode\"\n";
     assert!(Config::parse(table).unwrap().editor_kinds.word("rust").is_some(), "the lines that the template shows are lines that read");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[editor_kinds]` |")).expect("REFERENCE.md has a row for the table editor_kinds, among the tables of their own");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[editor_kinds]` |")).expect("REFERENCE.md has a row for the table editor_kinds, among the tables of their own");
     for word in ["`rust`", "`markdown`", "`editor`", "Editor for a kind of file", "folder"] {
         assert!(row.contains(word), "the row of editor_kinds does not say {word}: {row}");
     }

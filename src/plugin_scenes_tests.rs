@@ -375,6 +375,6 @@ fn nothing_of_a_scene_goes_over_the_wire_the_summary_of_a_plugin_that_gives_scen
     assert_eq!(keys_of("with-scenes"), keys_of("without"), "a summary says the same things of a plugin that gives scenes, and carries none of them");
     assert!(keys_of("with-scenes").iter().all(|key| !key.contains("scene") && !key.contains("background")));
 
-    let wire = include_str!("wire.rs").to_lowercase();
+    let wire = crate::testkit::tree::read("src/wire.rs").to_lowercase();
     assert!(!wire.contains("scene") && !wire.contains("backgrounds"), "the wire's own file names no scene: a scene is read where the window is");
 }

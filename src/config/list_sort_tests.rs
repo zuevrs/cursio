@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_the_order_of_the_tabs_unless_the_file_names_a_sort_and_each_word_reads_back() {
     assert_eq!(Config::default().list_sort, ListSort::Tabs);
@@ -68,7 +66,7 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_the_sort_does_and_does_not_do() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `list_sort` |")).expect("the table has a row for list_sort");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `list_sort` |")).expect("the table has a row for list_sort");
     for word in ["`tabs`", "`updated`", "`created`", "`title`", "`Sort by`", "`Manual`", "pinned", "with the funnel lit"] {
         assert!(row.contains(word), "the row of list_sort in REFERENCE.md does not say {word}");
     }

@@ -61,7 +61,7 @@ fn a_window_that_attaches_with_a_size_of_more_than_a_screen_can_be_is_given_the_
 /// that is asked to be too large: what is looked at is the text of the start.
 #[test]
 fn a_pane_is_started_at_a_size_that_is_held_to_the_most_there_is() {
-    let source = include_str!("server.rs");
+    let source = crate::testkit::tree::read("src/server.rs");
     let from = source.find("fn start_carrying(").expect("the start of a pane is in the server");
     let rest = &source[from..];
     let start = &rest[..rest.find("\n    }\n").expect("the start ends")];

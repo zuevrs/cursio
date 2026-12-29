@@ -5,16 +5,18 @@
 use super::{Foot, spec_of};
 use crate::chat::{self, Ask, AskKind};
 
-const CAPTURES: [(&str, &str); 8] = [
-    ("antigravity_tools", include_str!("../../vendors/traces/antigravity/antigravity_tools.jsonl")),
-    ("gemini_tools", include_str!("../../vendors/traces/gemini/gemini_tools.jsonl")),
-    ("gemini_question", include_str!("../../vendors/traces/gemini/gemini_question.jsonl")),
-    ("gemini_question_stop", include_str!("../../vendors/traces/gemini/gemini_question_stop.jsonl")),
-    ("grok_tools", include_str!("../../vendors/traces/grok/grok_tools.jsonl")),
-    ("grok_helper", include_str!("../../vendors/traces/grok/grok_helper.jsonl")),
-    ("grok_loop_fire", include_str!("../../vendors/traces/grok/grok_loop_fire.jsonl")),
-    ("grok_question", include_str!("../../vendors/traces/grok/grok_question.jsonl")),
-];
+fn captures() -> [(&'static str, &'static str); 8] {
+    [
+        ("antigravity_tools", crate::testkit::tree::read("src/vendors/traces/antigravity/antigravity_tools.jsonl")),
+        ("gemini_tools", crate::testkit::tree::read("src/vendors/traces/gemini/gemini_tools.jsonl")),
+        ("gemini_question", crate::testkit::tree::read("src/vendors/traces/gemini/gemini_question.jsonl")),
+        ("gemini_question_stop", crate::testkit::tree::read("src/vendors/traces/gemini/gemini_question_stop.jsonl")),
+        ("grok_tools", crate::testkit::tree::read("src/vendors/traces/grok/grok_tools.jsonl")),
+        ("grok_helper", crate::testkit::tree::read("src/vendors/traces/grok/grok_helper.jsonl")),
+        ("grok_loop_fire", crate::testkit::tree::read("src/vendors/traces/grok/grok_loop_fire.jsonl")),
+        ("grok_question", crate::testkit::tree::read("src/vendors/traces/grok/grok_question.jsonl")),
+    ]
+}
 
 /// The asks that a capture holds, as the Thread tells them: the options in the agent's words and order, each with the protocol's kind of it.
 fn asks_in(capture: &str) -> Vec<Ask> {
@@ -40,7 +42,7 @@ fn asks_in(capture: &str) -> Vec<Ask> {
 
 #[test]
 fn every_option_of_a_captured_ask_is_on_its_card_and_each_button_sends_the_option_that_does_what_it_says() {
-    for (name, capture) in CAPTURES {
+    for (name, capture) in captures() {
         let asks = asks_in(capture);
         assert!(!asks.is_empty(), "{name} holds no ask");
         for ask in asks {
@@ -74,7 +76,7 @@ fn every_option_of_a_captured_ask_is_on_its_card_and_each_button_sends_the_optio
 #[test]
 fn an_agent_that_offers_no_option_that_allows_for_good_gets_no_always_allow_of_the_agents_to_say() {
     // Antigravity's captured ask has `Allow` and `Deny` and nothing else.
-    let asks = asks_in(CAPTURES[0].1);
+    let asks = asks_in(captures()[0].1);
     let spec = spec_of(&asks[0], "other", None, None);
     let Foot::Permit { allow, reject, always } = &spec.foot else { panic!("two buttons: {:?}", spec.foot) };
     assert_eq!((allow.offer, reject.as_ref().map(|verb| verb.offer)), (0, Some(1)));

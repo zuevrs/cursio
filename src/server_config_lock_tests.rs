@@ -16,7 +16,7 @@ fn method<'a>(source: &'a str, name: &str) -> &'a str {
 
 #[test]
 fn no_line_of_the_server_reads_the_settings_and_takes_a_lock_in_the_same_breath() {
-    let source = include_str!("server.rs");
+    let source = crate::testkit::tree::read("src/server.rs");
     let reads = source.lines().filter(|line| line.contains("Config::load()")).count();
     assert!(reads > 0, "the server reads the settings, and this test looks at where");
     let together: Vec<String> = source
@@ -30,7 +30,8 @@ fn no_line_of_the_server_reads_the_settings_and_takes_a_lock_in_the_same_breath(
 
 #[test]
 fn the_typing_guard_reads_the_settings_before_it_locks_the_pane_that_it_looks_at() {
-    let guard = method(include_str!("server.rs"), "gate_input");
+    // gate_input now forwards to gate_input_checked, which reads the settings and takes the pane locks.
+    let guard = method(crate::testkit::tree::read("src/server.rs"), "gate_input_checked");
     let lines: Vec<&str> = guard.lines().collect();
     let reads: Vec<usize> = (0..lines.len()).filter(|at| lines[*at].contains("Config::load()")).collect();
     assert!(!reads.is_empty(), "the guard reads the settings, and this test looks at where");

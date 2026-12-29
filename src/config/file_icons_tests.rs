@@ -6,8 +6,6 @@ use super::*;
 use crate::atomic_file::kit;
 use crate::config_edit::{Change, Pick, Setting, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_that_says_nothing_or_a_word_that_is_not_one_has_the_calm_icons() {
     assert_eq!(Config::default().file_icons, FileIcons::Calm);
@@ -69,7 +67,7 @@ fn the_template_names_the_key_at_its_default_before_the_first_table_and_it_parse
 
 #[test]
 fn the_reference_says_what_the_key_does_and_what_its_default_is() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `file_icons` |")).expect("REFERENCE.md has a row for file_icons");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `file_icons` |")).expect("REFERENCE.md has a row for file_icons");
     assert!(row.contains("| `\"calm\"` |"), "the default: {row}");
     for word in ["`colour`", "`src`, `docs`, `tests` or `assets`", "3 to 1", "before its name", "File icons", "Use color file icons"] {
         assert!(row.contains(word), "the row of file_icons does not say {word}: {row}");

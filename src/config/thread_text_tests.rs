@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_words_are_normal_unless_the_file_says_a_step_and_a_default_is_not_written_out() {
     assert_eq!(Config::default().thread_text(), ThreadText::Normal);
@@ -54,5 +52,5 @@ fn the_keys_beside_it_keep_their_own_words_and_the_reference_has_a_row_for_the_k
     assert_eq!(config.thread_text(), ThreadText::Large);
     assert_eq!(config.thread_width(), ThreadWidth::Wide);
     assert!(config.wrap_code());
-    assert!(REFERENCE.contains("| `thread_text` |"), "docs/REFERENCE.md has a row for thread_text");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `thread_text` |"), "docs/REFERENCE.md has a row for thread_text");
 }

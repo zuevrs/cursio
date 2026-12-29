@@ -6,8 +6,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_not_set_unless_the_file_says_it_and_blanks_are_no_path() {
     for config in [Config::default(), Config::parse("").unwrap(), Config::parse("browser_panel = \"manual\"\n").unwrap()] {
@@ -69,7 +67,7 @@ fn a_path_with_backslashes_quotes_and_accents_is_written_so_that_it_reads_back_w
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("| `browser_path` |"), "docs/REFERENCE.md has a row for browser_path");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `browser_path` |"), "docs/REFERENCE.md has a row for browser_path");
     assert!(TEMPLATE.contains("# browser_path = "), "the template has the key, commented out");
     let uncommented: String = TEMPLATE
         .lines()

@@ -5,8 +5,6 @@
 //! and the code does not, is seen here; a key that is renamed in `config.rs` and in no other place is not.
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// The key; where its line starts (the row of the top table that is its own, or the row of its section); what that row has to say.
 const LINES: &[(&str, &str, &[&str])] = &[
     ("reduce_motion", "| `reduce_motion` |", &["`auto`", "`on`", "`off`", "Reduce motion"]),
@@ -47,7 +45,7 @@ const LINES: &[(&str, &str, &[&str])] = &[
 ];
 
 fn row(start: &str) -> &'static str {
-    REFERENCE.lines().find(|line| line.starts_with(start)).unwrap_or_else(|| panic!("REFERENCE.md has no row that starts with {start}"))
+    crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).unwrap_or_else(|| panic!("REFERENCE.md has no row that starts with {start}"))
 }
 
 #[test]

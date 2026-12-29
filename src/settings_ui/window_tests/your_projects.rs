@@ -229,7 +229,7 @@ fn the_branch_is_read_from_the_head_of_the_folder_or_of_the_worktree_it_points_t
 
 #[test]
 fn the_reference_names_the_list_of_the_keys() {
-    let reference = include_str!("../../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     // The keys of a project's table are the row of that table among the tables of their own (the top table is for the keys of the top of the file).
     let row = reference.lines().find(|line| line.starts_with("| `[projects.\"/folder\"]` |")).expect("REFERENCE.md has a row for the table of a project");
     for key in ["`name`", "`logo`"] {

@@ -71,6 +71,6 @@ fn a_name_in_russian_letters_in_a_refused_zip_is_told_in_its_letters_and_not_as_
 /// four letters of a first name came out as four marks) is a place that reads the ANSI page as UTF-8 again.
 #[test]
 fn what_tar_wrote_is_turned_into_text_in_one_place_only() {
-    let source = include_str!("unzip.rs");
+    let source = crate::testkit::tree::read("src/win_install/unzip.rs");
     assert_eq!(source.matches("String::from_utf8_lossy(").count(), 1, "read what `tar` wrote with `tar_text`, which knows the ANSI page");
 }

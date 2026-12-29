@@ -74,7 +74,7 @@ fn a_project_that_is_out_is_listed_under_the_projects_with_its_way_back_and_open
 
 #[test]
 fn the_reference_names_the_list_of_the_key_that_takes_a_project_out() {
-    let reference = include_str!("../../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `[projects.\"/folder\"]` |")).expect("REFERENCE.md has a row for the table of a project");
     assert!(row.contains("`removed`"), "the row of the table of a project does not name the key removed: {row}");
     assert!(row.contains("Your projects"), "the row of the table says where the key is set in Settings: {row}");

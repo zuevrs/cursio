@@ -7,8 +7,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_run_of_calls_is_one_line_for_a_person_unless_the_file_says_every() {
     assert_eq!(ThreadCalls::unsaid(false), ThreadCalls::Grouped);
@@ -63,7 +61,7 @@ fn the_choice_of_settings_writes_the_key_once_and_it_is_read_back() {
 #[test]
 fn the_reference_says_what_each_word_does_and_what_the_default_is() {
     let start = "| `thread_calls` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for thread_calls");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for thread_calls");
     for word in ["| `\"grouped\"` |", "`grouped`", "`every`", "one line", "CURSIO_SCRIPT"] {
         assert!(row.contains(word), "the row of thread_calls does not say {word}: {row}");
     }

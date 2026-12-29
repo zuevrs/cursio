@@ -116,7 +116,7 @@ fn a_prefix_that_git_would_refuse_is_told_and_nothing_is_picked(cx: &mut TestApp
 
 #[test]
 fn the_reference_names_the_block_of_the_key() {
-    let reference = include_str!("../../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `worktree_branch_prefix` |")).expect("REFERENCE.md has a row for worktree_branch_prefix");
     assert!(row.contains("Branch prefix"), "the row of the key says where it is set in Settings: {row}");
 }

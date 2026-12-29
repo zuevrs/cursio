@@ -7,8 +7,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use std::time::Duration;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 const WORDS: [(&str, HelpersClose, Option<u64>); 4] = [
     ("never", HelpersClose::Never, None),
     ("5m", HelpersClose::After5, Some(5 * 60)),
@@ -83,7 +81,7 @@ fn the_pick_of_the_settings_writes_the_key_once_in_the_table_and_it_is_read_back
 
 #[test]
 fn the_reference_says_what_each_word_does_and_what_is_never_closed() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[orchestration]` |")).expect("the table has a row for the limits");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[orchestration]` |")).expect("the table has a row for the limits");
     for word in ["`helpers_close`", "`\"never\"` (the default)", "`\"5m\"`", "`\"30m\"`", "`\"1h\"`", "pinned", "in front", "unsent"] {
         assert!(row.contains(word), "the row of [orchestration] in REFERENCE.md does not say {word}");
     }

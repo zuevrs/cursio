@@ -4,8 +4,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_new_tab_is_a_thread_unless_the_file_says_terminal() {
     assert_eq!(NewTabOpens::unsaid(false), NewTabOpens::Thread);
@@ -49,13 +47,13 @@ fn the_template_names_the_key_at_its_default_beside_chat_tools_and_it_parses() {
 
 #[test]
 fn the_reference_says_what_the_key_does_and_what_its_default_is() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `new_tab` |")).expect("REFERENCE.md has a row for new_tab");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `new_tab` |")).expect("REFERENCE.md has a row for new_tab");
     for word in ["| `\"thread\"` |", "`thread`", "`terminal`", "\u{2325}\u{2318}T", "\u{2325}\u{2318}N", "CURSIO_SCRIPT"] {
         assert!(row.contains(word), "the row of new_tab does not say {word}: {row}");
     }
     // Mended to the new fact: since the keys of bf1e15dc8 a new Thread has a second way, Command-N, and the table says it.
     for keys in ["| New Thread | \u{2325}\u{2318}N or \u{2318}N |", "| New Terminal | \u{2325}\u{2318}T |"] {
-        assert!(REFERENCE.lines().any(|line| line == keys), "the shortcuts table has no line {keys}");
+        assert!(crate::testkit::tree::read("docs/REFERENCE.md").lines().any(|line| line == keys), "the shortcuts table has no line {keys}");
     }
 }
 

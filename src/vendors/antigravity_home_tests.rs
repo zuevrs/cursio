@@ -18,7 +18,7 @@ fn its_folder_is_its_state_root_and_the_root_beside_it_is_named_as_a_place_of_it
     assert_eq!(card.default_home_rel, ".gemini/antigravity-cli", "the STATE root, where its settings page reads `settings.json`");
     assert_eq!(card.own_places, [".gemini/config"], "the CUSTOMIZATION root beside it is the second place under the home that the agent keeps files of its own in");
     assert!(card.config_env_var.is_none() && card.config_env_vars.is_empty(), "SEEN on 1.5.11: only HOME moves either root, and no variable of its own does");
-    let source = include_str!("antigravity.rs");
+    let source = crate::testkit::tree::read("src/vendors/antigravity.rs");
     assert!(source.contains("only `HOME` moves either root"), "the card says what moves the roots");
     assert!(!source.contains("No page names a variable that moves its folder."), "the old line, which said no page named one, is gone: a run has");
     let home = std::path::Path::new("/h/person");

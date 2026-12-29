@@ -4,8 +4,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_that_says_nothing_opens_a_web_link_in_the_browser_of_the_system() {
     assert_eq!(Config::default().terminal.web_links, WebLinks::System);
@@ -56,7 +54,7 @@ fn the_template_names_the_key_at_its_default_in_the_terminal_table_and_it_reads_
 
 #[test]
 fn the_reference_says_what_the_key_does_in_the_row_of_the_terminal_table() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the table has a row for [terminal]");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the table has a row for [terminal]");
     for word in ["`web_links` (`system` unless the file says otherwise)", "`cursio`", "a tab of Cursio's Browser", "`localhost`"] {
         assert!(row.contains(word), "the row of [terminal] in REFERENCE.md does not say {word}");
     }

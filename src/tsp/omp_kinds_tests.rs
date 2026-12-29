@@ -19,7 +19,7 @@ fn kinds_of(list: &str) -> Vec<&str> {
 
 /// The doc of `KINDS`, as one line of words (a wrapped line does not hide a number from a test).
 fn doc_of_kinds() -> String {
-    let doc: Vec<&str> = include_str!("../tsp.rs").lines().filter_map(|line| line.strip_prefix("///")).collect();
+    let doc: Vec<&str> = crate::testkit::tree::read("src/tsp.rs").lines().filter_map(|line| line.strip_prefix("///")).collect();
     doc.join(" ").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

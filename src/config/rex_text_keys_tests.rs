@@ -6,11 +6,9 @@ use super::*;
 use crate::config_edit::{self, Pick};
 use crate::testkit::small::{load_config as load};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// The row of the `[terminal]` section of the reference, where each key of this pack is told.
 fn terminal_row() -> &'static str {
-    REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of the [terminal] section")
+    crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of the [terminal] section")
 }
 
 fn terminal(text: &str) -> TerminalConfig {
@@ -214,7 +212,7 @@ fn the_three_words_ask_for_the_numbers_they_always_asked_for_and_a_number_is_rea
 
 #[test]
 fn the_reference_says_the_weight_as_a_number_and_the_template_tells_it_in_a_comment() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[font]` |")).expect("REFERENCE.md has the row of [font]");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[font]` |")).expect("REFERENCE.md has the row of [font]");
     // MENDED to the new fact (his A1163d): the row no longer says that Settings has a `Custom` step, for Settings has no row of its own for the weight; it says it is read while `stroke_weight` is not said.
     for word in ["`weight` is `\"light\"`", "100 to 900", "steps of 10", "nearest step", "while `stroke_weight` is not said"] {
         assert!(row.contains(word), "the row of [font] does not say {word}");
@@ -280,7 +278,7 @@ fn the_time_the_settings_write_is_read_back_and_a_press_of_it_takes_the_older_wo
 
 #[test]
 fn the_reference_and_the_template_say_the_two_blink_keys_and_their_defaults() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of [terminal]");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of [terminal]");
     for word in ["`cursor_blink_speed`", "`cursor_blink_interval`", "100 to 2000", "530 ms lit", "slow is 800 ms and fast 300 ms", "stays lit"] {
         assert!(row.contains(word), "the row of [terminal] does not say {word}");
     }
@@ -311,7 +309,7 @@ fn the_flash_of_a_copy_is_on_until_the_file_says_not() {
 
 #[test]
 fn the_reference_and_the_template_say_the_copy_flash() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of [terminal]");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of [terminal]");
     for word in ["`copy_flash` (on unless turned off)", "0.7 s"] {
         assert!(row.contains(word), "the row of [terminal] does not say {word}");
     }
@@ -339,7 +337,7 @@ fn a_tab_goes_by_the_title_the_program_sets_until_the_file_says_generated() {
 
 #[test]
 fn the_reference_and_the_template_say_the_tab_title_and_what_still_wins() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of [terminal]");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of [terminal]");
     for word in ["`tab_title`", "`\"shell\"`", "`\"generated\"`", "`cursio name`"] {
         assert!(row.contains(word), "the row of [terminal] does not say {word}");
     }

@@ -284,7 +284,7 @@ fn a_row_that_is_a_spelling_of_another_is_quiet_but_stays_a_row_with_its_second_
 
 #[test]
 fn the_files_that_draw_the_list_name_no_agent_and_ask_the_card() {
-    for (file, source) in [("model_menu.rs", include_str!("../model_menu.rs")), ("repeats.rs", include_str!("repeats.rs"))] {
+    for (file, source) in [("model_menu.rs", crate::testkit::tree::read("src/chat_ui/model_menu.rs")), ("repeats.rs", crate::testkit::tree::read("src/chat_ui/model_menu/repeats.rs"))] {
         assert!(!source.to_lowercase().contains("deepseek"), "{file} names an agent: a fact of one agent is its card's");
     }
 }

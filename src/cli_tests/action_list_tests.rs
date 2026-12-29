@@ -154,7 +154,7 @@ fn an_argument_that_is_not_known_is_refused_with_2_and_nothing_is_listed() {
 
 #[test]
 fn the_docs_and_the_built_in_skill_say_that_the_list_exists() {
-    let docs = include_str!("../../docs/agents.md");
+    let docs = crate::testkit::tree::read("docs/agents.md");
     assert!(docs.contains("cursio actions --json"), "docs/agents.md does not say that `cursio actions --json` lists what an agent can run");
     let skill = crate::library::builtin_cursio_skill_md();
     assert!(skill.contains("cursio actions"), "the built-in skill does not say that `cursio actions` lists every verb and tool");

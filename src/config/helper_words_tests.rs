@@ -29,7 +29,7 @@ fn a_config_file_that_is_made_afresh_says_helpers_and_not_children_or_orchestrat
 fn the_doc_comments_of_the_config_say_helpers_where_they_said_child_panes() {
     // The source of this file, read as text: every comment of it, `//`, `///` and `//!`. The words of the test files are not read here, so this file
     // may name the old ones.
-    let source = include_str!("../config.rs");
+    let source = crate::testkit::tree::read("src/config.rs");
     for (at, line) in source.lines().enumerate().filter(|(_, line)| line.trim_start().starts_with("//")) {
         let lower = line.to_lowercase();
         for old in ["child pane", "orchestration cap", "orchestration limit"] {

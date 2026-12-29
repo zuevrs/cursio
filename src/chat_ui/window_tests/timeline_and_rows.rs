@@ -431,7 +431,7 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
     .unwrap();
 
     // Audit `Config::load()` calls in window-reachable GUI modules: `ChatView::new` must not call `Config::load()` in tests.
-    let chat_ui_src = include_str!("../../chat_ui.rs");
+    let chat_ui_src = crate::testkit::tree::read("src/chat_ui.rs");
     let unguarded: Vec<&str> = chat_ui_src
         .lines()
         .filter(|line| line.contains("Config::load()") && !line.trim_start().starts_with("//"))

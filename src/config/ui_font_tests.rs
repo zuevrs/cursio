@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_that_says_nothing_draws_the_window_in_the_family_of_the_system() {
     for text in ["", "theme = \"dark\"\n", "[font]\nfamily = \"Fira Code\"\n", TEMPLATE] {
@@ -55,7 +53,7 @@ fn the_setting_writes_one_key_at_the_top_and_nothing_else_moves() {
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("| `ui_font` | `\"\"` |"), "docs/REFERENCE.md has a row for ui_font with its default");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `ui_font` | `\"\"` |"), "docs/REFERENCE.md has a row for ui_font with its default");
     let line = TEMPLATE.lines().find(|line| line.starts_with("# ui_font = ")).expect("the template has the key, commented out");
     assert_eq!(Config::parse(&line[2..]).unwrap().ui_font, "", "the line as a person turns it on is today's value");
 }

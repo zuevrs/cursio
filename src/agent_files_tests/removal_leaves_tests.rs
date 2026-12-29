@@ -31,9 +31,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The page, as it is in this build.
-const PAGE: &str = include_str!("../../docs/INSTALL.md");
-
 /// The status line that the person has before Cursio's limits are turned on: Cursio sets it aside and puts it back.
 const OWN_LINE: &str = "~/bin/mystatus.sh --short";
 
@@ -496,7 +493,7 @@ fn the_steps(flow: Flow) {
     }
     let found = leftovers(&world.home, &person, &world.project);
     let table = rows();
-    let wrong = faults(&found, &table, PAGE, flow);
+    let wrong = faults(&found, &table, crate::testkit::tree::read("docs/INSTALL.md"), flow);
     assert!(wrong.is_empty(), "{}\n\nwhat was left:\n{}", wrong.join("\n"), found.join("\n"));
     for hint in HINTS {
         assert!(uninstall::PLACES.iter().any(|row| row.key == hint.key), "the hint `{}` is for a row that is not in the table", hint.place);
@@ -532,7 +529,7 @@ fn the_steps(flow: Flow) {
         }
         let mut fewer = rows();
         let gone = fewer.remove(at);
-        let wrong = faults(&found, &fewer, PAGE, flow);
+        let wrong = faults(&found, &fewer, crate::testkit::tree::read("docs/INSTALL.md"), flow);
         assert!(!wrong.is_empty(), "the row `{}` can be taken out and the test is still green", gone.row.key);
     }
 }

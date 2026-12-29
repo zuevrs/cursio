@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// The lines of a file that are the key itself (a line of the template that is commented out is not).
 fn lines_of(text: &str) -> usize {
     text.lines().filter(|line| line.trim_start().starts_with("tab_words")).count()
@@ -64,7 +62,7 @@ fn the_template_has_one_line_for_the_key_before_its_first_table_and_it_is_the_de
 #[test]
 fn the_reference_tells_what_the_words_on_tabs_are() {
     let start = "| `tab_words` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for tab_words");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for tab_words");
     for word in ["`true`", "not in front", "starts to wait", "five seconds", "in the place of", "thirty seconds", "a window that a script drives", "Settings, Appearance", "`Tab status`"] {
         assert!(row.contains(word), "the row of tab_words does not say {word}: {row}");
     }

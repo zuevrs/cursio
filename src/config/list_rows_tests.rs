@@ -6,8 +6,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_title_unless_the_file_says_with_model_and_each_word_reads_back() {
     assert_eq!(Config::default().list_rows, ListRows::Title);
@@ -74,7 +72,7 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_the_line_is_and_where_it_is_not() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `list_rows` |")).expect("the table has a row for list_rows");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `list_rows` |")).expect("the table has a row for list_rows");
     for word in [
         "`title` or `with_model`",
         "the list of the vertical tabs",

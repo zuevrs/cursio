@@ -269,7 +269,7 @@ fn the_widths_that_a_list_cannot_have_are_the_bounds_and_the_foot_fits_the_least
 /// The funnel wears the filter's sign and no longer the eye's: the foot's button is built with `assets::FILTER`, the sign of the `...` menu's line and of the Sessions panel's filter.
 #[test]
 fn the_funnel_wears_the_filter_sign() {
-    let foot = include_str!("sidebar.rs");
+    let foot = crate::testkit::tree::read("src/workspace/sidebar.rs");
     assert!(foot.contains(r#"controls::bar_button("side-eye", assets::FILTER, theme)"#), "the foot's button wears the funnel");
     assert!(!foot.contains(r#"controls::bar_button("side-eye", assets::EYE, theme)"#), "and not the eye");
 }

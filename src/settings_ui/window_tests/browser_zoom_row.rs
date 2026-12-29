@@ -82,7 +82,7 @@ fn a_search_finds_the_row_in_the_browsers_card_by_the_words_a_person_has_for_it(
 
 #[test]
 fn the_reference_names_the_row_of_the_key() {
-    let reference = include_str!("../../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `browser_zoom` |")).expect("REFERENCE.md has a row for browser_zoom");
     assert!(row.contains("Default zoom"), "the row of the key says where it is set in Settings: {row}");
 }

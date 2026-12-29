@@ -362,7 +362,7 @@ pub(crate) fn clock() -> (i64, i64) {
     if let Some(now) = CLOCK_IN_TEST.with(std::cell::Cell::get) {
         return (now, 0);
     }
-    clock_for(crate::motion_flags::deterministic_clock())
+    clock_for(crate::host::deterministic_clock())
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -406,8 +406,7 @@ pub fn now() -> i64 {
 /// How far the user's clock is ahead of UTC at a moment (Unix seconds). It is not what it is now for a moment after the clock changes (summer time): a reset that comes after the night it
 /// goes forward is said on the clock of its own day (`reset_clock_by`, b4927). A scripted run has the fixed clock of `clock`.
 pub(crate) fn offset_at(at: i64) -> i64 {
-    #[cfg(feature = "offscreen")]
-    if crate::widgets::deterministic_clock() {
+    if crate::host::deterministic_clock() {
         return clock().1;
     }
     match u64::try_from(at) {

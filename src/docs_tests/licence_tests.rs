@@ -3,8 +3,6 @@
 //! travels with the font. `NOTICES.md` holds each text whole; here the text is pinned by its length and a checksum, so that a licence that
 //! is shortened, reworded or dropped fails, and so does a folder of `assets/` that has a notice and no licence text.
 
-
-const NOTICES: &str = include_str!("../../NOTICES.md");
 const FONT_NOTICE: &str = include_str!("../../assets/fonts/NOTICE");
 
 /// The licences, as `assets/fonts/NOTICE` says each of them, the heading of its block in `NOTICES.md`, and what the block is: its lines, its
@@ -22,7 +20,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 /// The lines of the code block that follows the heading `### NAME` in `NOTICES.md`, each with its line end, or none when the heading or
 /// the block is not there.
 fn block_after(heading: &str) -> Option<String> {
-    let mut lines = NOTICES.lines();
+    let mut lines = crate::testkit::tree::read("NOTICES.md").lines();
     lines.find(|line| *line == format!("### {heading}"))?;
     lines.find(|line| *line == "```text")?;
     let mut block = String::new();
@@ -76,7 +74,7 @@ fn a_folder_of_assets_that_has_a_notice_has_the_text_of_its_licence_and_is_named
         let name = entry.file_name().to_string_lossy().to_string();
         let licence = std::fs::read_to_string(folder.join("LICENSE")).unwrap_or_default();
         assert!(licence.trim().len() > 200, "assets/{name} has a NOTICE and no licence text: its LICENSE is missing or empty");
-        assert!(NOTICES.contains(&format!("assets/{name}/")) || NOTICES.contains(&format!("`assets/{name}`")), "NOTICES.md does not name assets/{name}");
+        assert!(crate::testkit::tree::read("NOTICES.md").contains(&format!("assets/{name}/")) || crate::testkit::tree::read("NOTICES.md").contains(&format!("`assets/{name}`")), "NOTICES.md does not name assets/{name}");
         checked += 1;
     }
     assert!(checked >= 2, "the folders of the logos and of the font are both looked at, not {checked}");

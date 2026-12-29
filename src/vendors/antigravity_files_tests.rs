@@ -55,7 +55,7 @@ fn entry<'a>(list: &'a Customize, kind: Kind, name: &str) -> &'a Entry {
 #[test]
 fn its_version_is_asked_with_a_flag_because_the_word_is_an_error() {
     assert_eq!(card().version_args, Some(&["--version"][..]), "SEEN: `agy --version` prints `1.5.11`, one line");
-    let source = include_str!("antigravity.rs");
+    let source = crate::testkit::tree::read("src/vendors/antigravity.rs");
     assert!(source.contains("`agy version` is an ERROR (`unexpected argument \"version\"`)"), "the card says why it is not the word: `agy version` is an error");
     // The first-run check asks a card with no words `--version` anyway (`firstrun.rs`): the card now says the word itself, as a fact of the real program and not as a default.
 }
@@ -82,7 +82,7 @@ fn the_sheet_shows_the_provider_a_real_file_held_and_counts_the_folders_it_trust
     let told = format!("{facts:?}");
     assert!(!told.contains("/work/one"), "the folders a person trusts are not shown: {told}");
     // Only those two keys were seen in a real file; the sheet's other keys are its page's table.
-    let source = include_str!("antigravity.rs");
+    let source = crate::testkit::tree::read("src/vendors/antigravity.rs");
     assert!(source.contains("`trustedWorkspaces`") && source.contains("`modelProvider`") && source.contains("and no other"), "the card says that these two keys were seen");
 }
 
@@ -252,7 +252,7 @@ fn cursios_own_tools_are_put_on_its_list_by_its_own_command_and_the_card_says_wh
     assert_eq!(cli.add_prefix, ["mcp", "add", "cursio", "--"], "flags go before the name, and `--` ends them before the program");
     assert_eq!(cli.remove_args, ["mcp", "remove", "cursio"]);
     assert!(crate::mcp_setup::Agent::try_from(VendorId::Antigravity).is_ok());
-    let source = include_str!("antigravity.rs");
+    let source = crate::testkit::tree::read("src/vendors/antigravity.rs");
     assert!(source.contains("`agy mcp add cursio -- PROGRAM mcp`") && source.contains("SEEN, 2026-11-22"), "the card says what was run");
     // Mended to the new fact (two real runs of 1.5.14 and 1.5.17, 2026-11-26): whether `agy acp` takes `--tools` was NOT seen. A `session/new` with one stdio entry was taken and a turn called its tool, so the
     // card says that was seen and, beside it, that the answer of the tool reaching the model was not proved.

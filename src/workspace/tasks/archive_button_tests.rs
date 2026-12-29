@@ -86,7 +86,7 @@ fn every_state_of_the_question_has_a_button_that_says_what_it_does_and_the_line_
 #[test]
 fn no_button_of_the_question_is_worded_by_itself_and_so_none_can_fall_back_to_a_plain_archive() {
     // The code of the sheet, without its tests and its comments: the words of the way on are `archive_button`'s alone.
-    let code = include_str!("sheet.rs").split("#[cfg(test)]\nmod tests").next().expect("the code of the sheet");
+    let code = crate::testkit::tree::read("src/workspace/tasks/sheet.rs").split("#[cfg(test)]\nmod tests").next().expect("the code of the sheet");
     let code: String = code.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
     for old in ["\"Archive\"", "\"Archive anyway\"", "\"Archiving\\u{2026}\"", "\"Archiving...\""] {
         assert!(!code.contains(old), "the sheet words a button of the question by itself: {old}; it is `archive_button`'s to say");

@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_tips_are_on_unless_the_file_says_false() {
     assert!(Config::default().show_tips, "on in a config that was never written");
@@ -55,7 +53,7 @@ fn the_template_and_the_reference_name_the_key_at_its_default() {
     let line = "# show_tips = true";
     assert_eq!(TEMPLATE.lines().filter(|template| *template == line).count(), 1, "{line}");
     assert!(Config::parse(&line[2..]).unwrap().show_tips, "the template's own line says what the default is");
-    let row = REFERENCE.lines().find(|row| row.starts_with("| `show_tips` |")).expect("the table has a row for show_tips");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|row| row.starts_with("| `show_tips` |")).expect("the table has a row for show_tips");
     for word in ["`true`", "`false` leaves the field alone", "cross", "less motion", "`Show tips`"] {
         assert!(row.contains(word), "the row of show_tips in REFERENCE.md does not say {word}");
     }

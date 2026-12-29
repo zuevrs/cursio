@@ -42,7 +42,7 @@ fn it_is_started_as_its_own_pages_say() {
     // Mended reason (the same value): one real run timed `initialize` at 0.1 s, `session/new` at 0.0 s, the first answer at 5.9 s and a turn that read a file at 30 s, on one machine's route to its
     // model. That is one run and no table of starts, so the default stays.
     assert_eq!(spec.typical_start_secs, super::DEFAULT_TYPICAL_START_SECS, "one run is no table of starts: `initialize` 0.1 s, `session/new` 0.0 s, first answer 5.9 s, a turn that read a file 30 s");
-    assert!(include_str!("antigravity.rs").contains("The default stays: one real run of 1.5.11 answered `initialize` in 0.1 s"), "the card gives the numbers and the reason");
+    assert!(crate::testkit::tree::read("src/vendors/antigravity.rs").contains("The default stays: one real run of 1.5.11 answered `initialize` in 0.1 s"), "the card gives the numbers and the reason");
     assert!(!spec.client_terminal, "false in every card until a real turn has been looked at");
 }
 
@@ -54,7 +54,7 @@ fn a_start_that_may_be_slow_is_given_the_wait_of_one_and_its_typical_start_stays
     assert_eq!(spec.initialize_within_secs, Some(60), "twice the 30 s that three loaded starts overran; no start was timed past 30 s");
     assert!(spec.initialize_within_secs.is_some_and(|secs| secs > 30), "a number that is not past the 30 s that every program is given changes no wait");
     assert_eq!(spec.typical_start_secs, super::DEFAULT_TYPICAL_START_SECS, "its common start is a few seconds: the default stays, so the count of its start begins at six seconds");
-    assert!(include_str!("antigravity.rs").contains("three of six starts on a Mac at a load of 36 to 50"), "the card gives the numbers and the reason");
+    assert!(crate::testkit::tree::read("src/vendors/antigravity.rs").contains("three of six starts on a Mac at a load of 36 to 50"), "the card gives the numbers and the reason");
 }
 
 #[test]

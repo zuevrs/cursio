@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_that_says_nothing_names_no_computer_which_is_every_computer() {
     assert!(Config::parse("").unwrap().computers_shown.is_empty());
@@ -53,7 +51,7 @@ fn the_template_names_the_key_empty_among_the_keys_at_the_top_and_the_reference_
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap_or_else(|| panic!("the template has no line that begins {key}"));
     assert_eq!(TEMPLATE.lines().filter(|line| *line == "# computers_shown = []").count(), 1);
     assert!(at("# computers_only_online") < at("# computers_shown") && at("# computers_shown") < at("# [font]"), "it stands after the switch it holds together with, at the top");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `computers_shown` |")).expect("the table has a row for computers_shown");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `computers_shown` |")).expect("the table has a row for computers_shown");
     for word in ["`[]`", "every computer", "this Mac is always listed", "`computers_only_online`", "quiet line", "funnel", "`All computers`"] {
         assert!(row.contains(word), "the row of computers_shown in REFERENCE.md does not say {word}");
     }

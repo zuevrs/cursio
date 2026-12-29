@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_the_systems_own_unless_the_file_says_antialiased() {
     assert_eq!(Config::default().font_smoothing, FontSmoothing::System);
@@ -54,6 +52,6 @@ fn the_setting_writes_one_key_at_the_top_and_nothing_else_moves() {
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("| `font_smoothing` | `\"system\"` |"), "docs/REFERENCE.md has a row for font_smoothing with its default");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `font_smoothing` | `\"system\"` |"), "docs/REFERENCE.md has a row for font_smoothing with its default");
     assert!(TEMPLATE.contains("# font_smoothing = \"system\""), "the template has the key, commented out, with today's word");
 }

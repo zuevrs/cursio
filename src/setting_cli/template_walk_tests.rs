@@ -68,7 +68,7 @@ fn template_shows(name: &str) -> bool {
 /// Whether the reference has a row of its tables for the key or the table of that name.
 fn reference_shows(name: &str) -> bool {
     let rows = [format!("| `{name}` |"), format!("| `[{name}]` |"), format!("| `[[{name}]]` |")];
-    include_str!("../../docs/REFERENCE.md").lines().any(|line| rows.iter().any(|row| line.starts_with(row.as_str())))
+    crate::testkit::tree::read("docs/REFERENCE.md").lines().any(|line| rows.iter().any(|row| line.starts_with(row.as_str())))
 }
 
 fn keys_at_the_top() -> Vec<&'static str> {

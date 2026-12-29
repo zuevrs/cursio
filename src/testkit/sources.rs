@@ -14,13 +14,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// How many files of the tree this test program has read, in all.
 static READ: AtomicUsize = AtomicUsize::new(0);
 
-/// Every `.rs` file under `src`, by its path from the crate's folder (`/` between the parts) and its text. A file that is not text is left out.
+/// Every `.rs` file under the workspace source folders, by its path from the crate's folder (`/` between the parts) and its text. A file that is not text is left out.
 pub fn rust_files() -> &'static BTreeMap<String, String> {
     static TREE: OnceLock<BTreeMap<String, String>> = OnceLock::new();
     TREE.get_or_init(|| {
         let root = crate::testkit::tree::root();
         let mut into = BTreeMap::new();
-        walk(&root.join("src"), root, &mut into);
+        for path in ["src", "core/src", "testkit/src"] {
+            walk(&root.join(path), root, &mut into);
+        }
+        if let Ok(crates) = std::fs::read_dir(root.join("crates")) {
+            for member in crates.flatten() {
+                walk(&member.path().join("src"), root, &mut into);
+            }
+        }
         into
     })
 }

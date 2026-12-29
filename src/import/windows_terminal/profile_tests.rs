@@ -437,7 +437,7 @@ fn a_program_that_is_not_there_and_a_variable_that_is_not_set_are_said_as_writte
 
 #[test]
 fn the_reader_is_a_function_of_the_text_and_asks_the_computer_nothing() {
-    let source = include_str!("../windows_terminal.rs");
+    let source = crate::testkit::tree::read("src/import/windows_terminal.rs");
     for word in [
         "std::fs",
         "std::env",

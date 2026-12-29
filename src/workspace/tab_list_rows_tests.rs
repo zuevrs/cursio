@@ -265,7 +265,7 @@ fn a_row_is_lit_by_one_flat_step_and_nothing_else_in_every_scheme() {
 
 /// The program text of the file that draws the rows of the list: what is left when the tests are taken out.
 fn the_rows_program() -> String {
-    let text = include_str!("sidebar.rs");
+    let text = crate::testkit::tree::read("src/workspace/sidebar.rs");
     text.split("\n#[cfg(test)]").next().expect("the program comes first").to_string()
 }
 

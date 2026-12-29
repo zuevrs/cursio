@@ -10,8 +10,6 @@ use crate::config::TEMPLATE;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// The keys of the top table of the reference that the commented file of a new config has no line `# key = value` for. The list only
 /// shrinks: a key that is given its line there leaves it, and a key that is put in the table with no line there has to be added with a reason.
 const NO_LINE_IN_THE_NEW_FILE: &[&str] = &[
@@ -85,7 +83,7 @@ fn backticked(cell: &str) -> Vec<String> {
 /// The rows of the top table of the settings in the reference: what is in backticks in the first cell (the keys) and in the second (the
 /// defaults, or words that say how the default comes about).
 fn top_rows() -> Vec<(Vec<String>, Vec<String>)> {
-    let table = REFERENCE
+    let table = crate::testkit::tree::read("docs/REFERENCE.md")
         .split("## Settings")
         .nth(1)
         .and_then(|rest| rest.split("The rest are in tables of their own").next())
@@ -367,7 +365,7 @@ fn is_a_key(token: &str) -> bool {
 #[test]
 fn the_keys_of_the_table_of_shortcuts_are_bound_in_the_code() {
     let bound = bound_keys();
-    let section = REFERENCE.split("## Shortcuts").nth(1).and_then(|rest| rest.split("## Working on the code").next()).expect("the shortcuts of the reference");
+    let section = crate::testkit::tree::read("docs/REFERENCE.md").split("## Shortcuts").nth(1).and_then(|rest| rest.split("## Working on the code").next()).expect("the shortcuts of the reference");
     let mut checked = 0;
     let mut unbound = Vec::new();
     // The keys of "In a change you are reading" are letters that the view of a change takes itself, and the keys of "In a Thread's field" are the

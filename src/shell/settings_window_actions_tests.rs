@@ -165,7 +165,7 @@ fn arm_of(source: &str, name: &str) -> String {
 
 #[test]
 fn the_arms_that_show_something_in_the_first_window_bring_it_forward_first() {
-    let source = include_str!("../shell.rs");
+    let source = crate::testkit::tree::read("src/shell.rs");
     for name in [
         "ChooseScene",
         "PointAtScreen",
@@ -192,7 +192,7 @@ fn the_arms_that_show_something_in_the_first_window_bring_it_forward_first() {
 /// two arms end in the one function, once the row has drawn.
 #[test]
 fn the_arms_that_answer_a_row_leave_the_front_with_the_settings_window() {
-    let source = include_str!("../shell.rs");
+    let source = crate::testkit::tree::read("src/shell.rs");
     for (name, how) in [("QuitAndEnd", "EndAsked::Answered"), ("EndAndOpenAgain", "EndAsked::AnsweredToOpenAgain")] {
         let arm = arm_of(source, name);
         assert!(!arm.contains("show_in_main") && !arm.contains("activate_window"), "`{name}` is answered where the row is: the settings window keeps the front: {arm}");
@@ -204,14 +204,14 @@ fn the_arms_that_answer_a_row_leave_the_front_with_the_settings_window() {
 /// the Terminal's way (the row says that the update needs the person) shows a tab, so only there does the first window come forward.
 #[test]
 fn the_update_arm_brings_the_first_window_forward_only_for_the_terminal_way() {
-    let arm = arm_of(include_str!("../shell.rs"), "UpdateAgent");
+    let arm = arm_of(crate::testkit::tree::read("src/shell.rs"), "UpdateAgent");
     let at = |needle: &str| arm.find(needle).unwrap_or_else(|| panic!("the `UpdateAgent` arm has no `{needle}`: {arm}"));
     assert!(at("agent_update_opens_a_tab") < at("show_in_main(from_sheet"), "the first window comes forward only after the arm has asked whether a tab is to be shown: {arm}");
 }
 
 #[test]
 fn an_arm_that_changes_the_settings_only_does_not_take_the_front_from_the_settings_window() {
-    let source = include_str!("../shell.rs");
+    let source = crate::testkit::tree::read("src/shell.rs");
     for name in [
         "OpenFile",
         "Pick",

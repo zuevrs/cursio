@@ -119,7 +119,7 @@ fn a_sentence_of_a_level_is_one_line_of_a_calm_hint_on_a_mac_and_on_a_pc() {
 fn the_russian_sentence_of_a_level_is_one_line_of_a_calm_hint_too() {
     // A translation is longer than the English, so the row of each sentence is read from the table that the window reads: a longer one than a hint may be would be cut on a Russian window's page and come back
     // with the next translation. A sentence of a PC that has no row of its own is shown in English (the test above holds it); the ones that have are held here.
-    let table = include_str!("../../../i18n/ru.tsv");
+    let table = crate::testkit::tree::read("i18n/ru.tsv");
     let mut held = 0;
     for level in &LEVELS {
         for windows in [false, true] {

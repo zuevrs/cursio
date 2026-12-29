@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_thread_goes_on_by_itself_only_where_the_file_says_so_and_the_value_is_a_yes_or_a_no() {
     assert!(!Config::default().limit_go_on);
@@ -64,7 +62,7 @@ fn the_template_names_the_key_at_its_default_before_the_first_table_and_it_parse
 
 #[test]
 fn the_reference_says_what_the_key_does_what_cancels_it_and_what_its_default_is() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `limit_go_on` |")).expect("REFERENCE.md has a row for limit_go_on");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `limit_go_on` |")).expect("REFERENCE.md has a row for limit_go_on");
     assert!(row.contains("| `false` |"), "the default: {row}");
     for word in ["`continue`", "exactly when", "everything without asking", "Stop", "another account", "closing the window", "at most six times", "`[notifications] limit_reset`"] {
         assert!(row.contains(word), "the row of limit_go_on does not say {word}: {row}");

@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// A text with every shape that a TOML string must carry through: new lines, quotes of both kinds and three of them in a row, a backslash, a letter of two parts and a family.
 const HOSTILE: &str = "Answer in French.\n\nUse \"double\" and 'single' quotes, and ''' or \"\"\" as well.\r\nA path: C:\\Users\\me\\notes\\new\nLine with a tab:\tend\n\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} caf\u{e9} \u{1F1F7}\u{1F1FA}";
 
@@ -94,8 +92,8 @@ fn the_setting_never_writes_more_than_the_most() {
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("| `custom_instructions` |"), "docs/REFERENCE.md has a row for custom_instructions");
-    assert!(REFERENCE.contains("4,000"), "and the row says the most");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `custom_instructions` |"), "docs/REFERENCE.md has a row for custom_instructions");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("4,000"), "and the row says the most");
     assert!(TEMPLATE.contains("# custom_instructions = "), "the template has the key, commented out");
     let uncommented: String = TEMPLATE
         .lines()

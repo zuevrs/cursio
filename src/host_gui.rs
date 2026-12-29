@@ -6,10 +6,19 @@ use std::fmt::Arguments;
 use std::io::Read;
 
 use crate::host::{Hooks, Level, Listening};
+use crate::settings_ui::agents_page;
+
+impl crate::host::SetupPreview for agents_page::Places {
+    type Output = agents_page::PutIn;
+
+    fn would_put_in(&self, agent: crate::welcome::Agent) -> Self::Output {
+        agents_page::would_put_in(self, agent)
+    }
+}
 
 /// What this program has of each.
 pub fn hooks() -> Hooks {
-    Hooks { say: Some(say), languages: Some(languages), matches: Some(matches), decoder: decoder(), plugin_watch: Some(plugin_watch), window_note: Some(window_note), window_log: Some(crate::window_log::note), squeeze: Some(squeeze), strict: strict() }
+    Hooks { deterministic_clock: Some(crate::motion_flags::deterministic_clock), say: Some(say), languages: Some(languages), matches: Some(matches), decoder: decoder(), plugin_watch: Some(plugin_watch), window_note: Some(window_note), window_log: Some(crate::window_log::note), squeeze: Some(squeeze), strict: strict() }
 }
 
 fn say(level: Level, target: &str, words: Arguments<'_>) {

@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 fn parsed(text: &str) -> Config {
     Config::parse(text).expect("the text is a config")
 }
@@ -38,7 +36,7 @@ fn the_line_is_trimmed_and_a_line_that_is_empty_or_has_two_lines_or_is_too_long_
 #[test]
 fn the_template_and_the_reference_tell_the_table() {
     assert!(TEMPLATE.contains("# [agent_program]\n# gemini = \""), "the template shows the table commented out");
-    assert!(REFERENCE.contains("| `[agent_program]` |"), "the reference has a row for the table");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `[agent_program]` |"), "the reference has a row for the table");
 }
 
 #[test]

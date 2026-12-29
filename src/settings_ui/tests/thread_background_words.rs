@@ -4,12 +4,6 @@
 
 use super::*;
 
-/// The lines of the table of doors, which names every row of a page by its title (`rows.tsv`).
-const DOORS: &str = include_str!("../rows.tsv");
-
-/// The manifest of the plugin that comes with the app (its description is what Settings, Plugins says of it).
-const GROUNDS: &str = include_str!("../../../plugins/open-scenes/plugin.toml");
-
 #[test]
 fn the_sentence_of_the_row_names_the_scene_behind_the_whole_thread_in_the_pages_one_line() {
     let about = terminal_page::THREAD_BACKGROUND_ABOUT;
@@ -30,7 +24,7 @@ fn the_row_is_found_by_its_new_title_and_by_the_old_one_and_by_the_scene_and_the
 
 #[test]
 fn the_table_of_doors_names_the_row_thread_background_and_no_row_empty_thread_background() {
-    let rows: Vec<&str> = DOORS.lines().filter(|line| !line.starts_with('#')).collect();
+    let rows: Vec<&str> = crate::testkit::tree::read("src/settings_ui/rows.tsv").lines().filter(|line| !line.starts_with('#')).collect();
     // Mended to the new fact (the page in the calm shape): the row is one that a person sets once, so its door names the fold that it stands behind. Mended again (fewer rows): the folds of the page
     // have names of their own now (`appearance_folds.rs`), and this row is in the one of the window.
     assert!(rows.contains(&"appearance\tappearance-window\tThread background"), "the door is the row's new title: {rows:?}");
@@ -39,7 +33,7 @@ fn the_table_of_doors_names_the_row_thread_background_and_no_row_empty_thread_ba
 
 #[test]
 fn the_plugin_that_comes_with_the_app_does_not_say_that_its_scenes_are_for_the_empty_thread() {
-    let line = GROUNDS.lines().find(|line| line.starts_with("description")).expect("the manifest has a description");
+    let line = crate::testkit::tree::read("plugins/open-scenes/plugin.toml").lines().find(|line| line.starts_with("description")).expect("the manifest has a description");
     assert!(!line.to_lowercase().contains("empty thread"), "its scenes stand behind the conversation too: {line}");
     assert!(line.contains("scenes") && line.contains("Thread"), "it says what it gives and where: {line}");
 }

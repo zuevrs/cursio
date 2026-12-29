@@ -120,7 +120,7 @@ fn an_answered_end_asks_nothing_whatever_the_panes_hold(cx: &mut TestAppContext)
 
 #[test]
 fn the_question_of_the_quick_terminal_is_said_by_the_same_voice_as_the_others() {
-    let source = include_str!("../shell.rs");
+    let source = crate::testkit::tree::read("src/shell.rs");
     let body = source.split("fn quit_waits_for_the_panel(").nth(1).and_then(|rest| rest.split("\n    }\n").next()).expect("the shell has the question of the panel");
     assert!(body.contains("put_question("), "the question of the panel is said by `put_question`, with the others:\n{body}");
     assert!(!body.contains("say_here("), "and not with a mark of success:\n{body}");

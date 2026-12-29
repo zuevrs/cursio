@@ -5,8 +5,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load, template_line};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn ignored_files_are_listed_in_the_files_panel_until_the_person_turns_them_off() {
     assert!(Config::default().show_ignored_files, "on by default (mended: it was off)");
@@ -46,7 +44,7 @@ fn the_pick_of_show_ignored_files_writes_one_key_at_the_top_whatever_the_file_ha
 #[test]
 fn the_reference_tells_show_ignored_files() {
     let start = "| `show_ignored_files` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for show_ignored_files");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for show_ignored_files");
     for word in ["`false`", "Files panel", "`.gitignore`", "`node_modules`", "Show ignored files"] {
         assert!(row.contains(word), "the row of show_ignored_files does not say {word}: {row}");
     }

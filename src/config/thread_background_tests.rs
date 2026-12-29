@@ -5,8 +5,6 @@ use crate::atomic_file::kit;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::template_line;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// `text` as the config file of a folder of its own, read the way the window reads it.
 fn load(name: &str, text: &str) -> (Config, Option<String>) {
     let dir = kit::folder(name);
@@ -85,7 +83,7 @@ fn the_pick_of_thread_background_writes_one_key_at_the_top_whatever_the_file_has
 #[test]
 fn the_reference_tells_thread_background() {
     let start = "| `thread_background` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for thread_background");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for thread_background");
     for word in [
         "`\"glyphs\"`",
         "`off`",

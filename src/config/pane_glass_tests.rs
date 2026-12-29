@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// How many lines of the file are the key itself (a line of the template that is commented out is not).
 fn lines_of(text: &str) -> usize {
     text.lines().filter(|line| line.trim_start().starts_with("pane_glass")).count()
@@ -65,6 +63,6 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_has_a_row_for_the_key_with_its_default() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `pane_glass` |")).expect("the table has a row for pane_glass");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `pane_glass` |")).expect("the table has a row for pane_glass");
     assert!(row.contains("`false`"), "{row}");
 }

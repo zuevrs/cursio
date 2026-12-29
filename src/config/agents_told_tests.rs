@@ -4,8 +4,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::template_line;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// The words of the line that asks for a name, as the briefing says them on an agent's own screen (they were `hint::NAME_LINE`).
 fn name_words() -> String {
     crate::briefing::fact_words(crate::briefing::Fact::Name, crate::briefing::Surface::Terminal)
@@ -22,7 +20,7 @@ fn before_the_first_table(key: &str) {
 /// The row of the top table of the reference that is the key's own.
 fn reference_row(key: &str) -> &'static str {
     let start = format!("| `{key}` |");
-    REFERENCE.lines().find(|line| line.starts_with(&start)).unwrap_or_else(|| panic!("REFERENCE.md has no row for {key}"))
+    crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(&start)).unwrap_or_else(|| panic!("REFERENCE.md has no row for {key}"))
 }
 
 /// A pick of a flat switch writes one key at the top of the file, on the template, on a file with tables above, on one that has the

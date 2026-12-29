@@ -79,7 +79,7 @@ pub(super) const UI_METHODS: [(&str, &str, &str); 13] = [
 
 /// The `type` of every command that `RpcCommand::kind_name` gives, read from the source of `omp_rpc.rs` (a variant cannot be listed without being made).
 fn named_in_the_code() -> BTreeSet<String> {
-    let source = include_str!("../omp_rpc.rs");
+    let source = crate::testkit::tree::read("src/acp/omp_rpc.rs");
     let start = source.find("pub fn kind_name(&self)").expect("kind_name is in omp_rpc.rs");
     let body = &source[start..];
     let body = &body[..body.find("pub fn into_frame").expect("into_frame follows kind_name")];
@@ -100,7 +100,7 @@ fn the_bridge_names_exactly_the_commands_it_was_audited_for() {
     assert_eq!(code, spoken, "RpcCommand and this table say the same: a variant is added here, with its reason, when it is made");
 
     // The header of the file is held to the same numbers, so that it cannot go on saying the audit of an older omp.
-    let source = include_str!("../omp_rpc.rs");
+    let source = crate::testkit::tree::read("src/acp/omp_rpc.rs");
     let header: String = source.lines().take_while(|line| line.starts_with("//!")).collect::<Vec<_>>().join("\n");
     for part in ["omp 19.4.8", "78 commands", "13 host UI methods"] {
         assert!(header.contains(part), "the header of omp_rpc.rs says `{part}`");
@@ -137,7 +137,7 @@ fn what_omp_19_3_0_added_has_its_verdict() {
 
 #[test]
 fn every_host_ui_method_of_omp_is_named_by_the_bridge_and_has_a_verdict() {
-    let source = include_str!("../omp_rpc.rs");
+    let source = crate::testkit::tree::read("src/acp/omp_rpc.rs");
     assert_eq!(UI_METHODS.len(), 13, "omp 19.4.8 has 13 host UI methods, as 19.1.0 had (18.16.0 had 12: `form` is new)");
     let unique: BTreeSet<&str> = UI_METHODS.iter().map(|(method, ..)| *method).collect();
     assert_eq!(unique.len(), UI_METHODS.len(), "no method is listed twice");

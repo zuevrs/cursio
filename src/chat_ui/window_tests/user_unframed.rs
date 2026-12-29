@@ -274,7 +274,7 @@ fn the_row_of_a_message_says_a_fill_and_no_edge_for_its_words_and_neither_for_th
     // Mended to the new fact (his A930b): it said that a past message names neither the box's tone nor its edge. The words have the box's fill again and still no edge. The edge of a
     // box is a shadow, which the platform does not paint into what a test reads, so the source of the row is read for it (`edit_row`, the box that edits, and the pinned prompt are
     // the cards that have the edge). A row of pictures that stands alone is no card: it names no fill at all.
-    let source = include_str!("../rows.rs");
+    let source = crate::testkit::tree::read("src/chat_ui/rows.rs");
     let from = source.find("pub(super) fn user_row(").expect("the row of a message of his");
     let to = from + source[from..].find("\n/// Where a press of the pointer began").expect("what comes after it");
     let row = &source[from..to];

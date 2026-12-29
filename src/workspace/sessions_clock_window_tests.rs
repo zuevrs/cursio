@@ -180,7 +180,7 @@ fn the_menu_of_the_scopes_chip_hangs_at_the_chip_and_not_under_the_clock(cx: &mu
 /// `Hide Sessions` as the panel is shut or open, with the keys of the command `focus-sessions`, and the clock's own sign (the panel's sign is the hide button's).
 #[test]
 fn the_clock_wears_the_history_sign_and_its_tooltip_says_show_and_hide_with_the_keys_of_the_sessions() {
-    let source = include_str!("bar.rs");
+    let source = crate::testkit::tree::read("src/workspace/bar.rs");
     let head = "pub(super) fn sessions_toggle";
     let start = source.find(head).expect("the bar has the button that opens the Sessions");
     let body = &source[start..];

@@ -141,7 +141,7 @@ fn the_mark_of_a_cut_folder_is_the_separator_that_its_own_text_uses() {
 /// rest (the lints of the look read the drawing; this reads the source that draws).
 #[test]
 fn the_file_of_the_card_has_no_number_of_its_own_in_a_measure() {
-    let source = include_str!("../thread_card.rs");
+    let source = crate::testkit::tree::read("src/chat_ui/thread_card.rs");
     for (n, line) in source.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with("//")) {
         assert!(!line.contains(".border_1()") && !line.contains(".shadow(") && !line.contains(".accent"), "line {}: a card has the one edge and no accent: {line}", n + 1);
         let code = line.split("//").next().unwrap_or("");

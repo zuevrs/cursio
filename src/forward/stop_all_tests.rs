@@ -66,7 +66,7 @@ fn a_forward_that_has_ended_is_not_waited_for() {
 /// where the app ends, whatever ends it.
 #[test]
 fn whatever_ends_the_app_lets_the_forwards_go_first() {
-    let app = include_str!("../app.rs");
+    let app = crate::testkit::tree::read("src/app.rs");
     let wired = app.match_indices("on_app_quit(").any(|(at, _)| app[at..].chars().take(200).collect::<String>().contains("forward::stop_all()"));
     assert!(wired, "no `on_app_quit` of src/app.rs calls `forward::stop_all()`: an ssh that forwards a port outlives the window that is closed");
 }

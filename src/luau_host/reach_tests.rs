@@ -3,18 +3,20 @@
 //! that it starts is listed in the tests of `outbound_tests`).
 
 /// The host's files that are not tests.
-const FILES: [(&str, &str); 10] = [
-    ("luau_host.rs", include_str!("../luau_host.rs")),
-    ("convert.rs", include_str!("convert.rs")),
-    ("modules.rs", include_str!("modules.rs")),
-    ("sandbox.rs", include_str!("sandbox.rs")),
-    ("vm_thread.rs", include_str!("vm_thread.rs")),
-    ("api.rs", include_str!("api.rs")),
-    ("document.rs", include_str!("document.rs")),
-    ("runner.rs", include_str!("runner.rs")),
-    ("told.rs", include_str!("told.rs")),
-    ("ui.rs", include_str!("ui.rs")),
-];
+fn files_text() -> [(&'static str, &'static str); 10] {
+    [
+        ("luau_host.rs", crate::testkit::tree::read("src/luau_host.rs")),
+        ("convert.rs", crate::testkit::tree::read("src/luau_host/convert.rs")),
+        ("modules.rs", include_str!("modules.rs")),
+        ("sandbox.rs", include_str!("sandbox.rs")),
+        ("vm_thread.rs", include_str!("vm_thread.rs")),
+        ("api.rs", include_str!("api.rs")),
+        ("document.rs", include_str!("document.rs")),
+        ("runner.rs", crate::testkit::tree::read("src/luau_host/runner.rs")),
+        ("told.rs", include_str!("told.rs")),
+        ("ui.rs", include_str!("ui.rs")),
+    ]
+}
 
 /// The lines of `text` that are code, not comment, with their numbers.
 fn code(text: &str) -> impl Iterator<Item = (usize, &str)> {
@@ -24,7 +26,7 @@ fn code(text: &str) -> impl Iterator<Item = (usize, &str)> {
 /// Where the code of the files (but those in `except`) names any of `tokens`.
 fn naming(tokens: &[&str], except: &[&str]) -> Vec<String> {
     let mut found = Vec::new();
-    for (file, text) in FILES.iter().filter(|(file, _)| !except.contains(file)) {
+    for (file, text) in files_text().iter().filter(|(file, _)| !except.contains(file)) {
         for (number, line) in code(text) {
             if let Some(token) = tokens.iter().find(|token| line.contains(**token)) {
                 found.push(format!("{file}:{number}: {token}"));
@@ -49,7 +51,7 @@ fn the_host_opens_no_connection_starts_no_program_and_reads_no_environment() {
 fn only_the_loader_of_modules_touches_the_disk() {
     let found = naming(&["std::fs", "File::", "OpenOptions", "read_dir", "canonicalize", "metadata("], &["modules.rs"]);
     assert!(found.is_empty(), "a file other than modules.rs touches the disk: {found:?}");
-    let modules = FILES.iter().find(|(file, _)| *file == "modules.rs").expect("the loader").1;
+    let modules = files_text().iter().find(|(file, _)| *file == "modules.rs").expect("the loader").1;
     assert!(code(modules).any(|(_, line)| line.contains("canonicalize")), "the loader no longer resolves a path before it reads it");
 }
 

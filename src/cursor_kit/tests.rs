@@ -137,7 +137,7 @@ fn a_cursor_shape_that_is_no_shape_is_auto_and_does_not_stop_the_file() {
 
 #[test]
 fn the_reference_and_the_template_name_the_shape() {
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
     assert!(row.contains("`cursor_shape`"), "{row}");
     assert!(crate::config::TEMPLATE.contains("# cursor_shape = \"auto\""));
@@ -271,7 +271,7 @@ fn a_blink_that_is_no_setting_is_off_and_does_not_stop_the_file() {
 
 #[test]
 fn the_reference_and_the_template_name_the_blink() {
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
     assert!(row.contains("`cursor_blink`"), "{row}");
     assert!(crate::config::TEMPLATE.contains("# cursor_blink = \"off\""));
@@ -293,7 +293,7 @@ fn the_cursor_fades_unless_the_file_says_it_does_not() {
 
 #[test]
 fn the_reference_and_the_template_name_the_fade() {
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
     assert!(row.contains("`cursor_fade`"), "{row}");
     assert!(crate::config::TEMPLATE.contains("# cursor_fade = true"));

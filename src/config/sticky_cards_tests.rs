@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn both_cards_stick_unless_the_file_says_each_is_off_and_a_default_is_not_written_out() {
     let default = Config::default();
@@ -68,6 +66,6 @@ fn the_picks_of_the_settings_write_their_keys_once_and_they_are_read_back() {
 fn the_reference_has_a_row_for_each_key() {
     for key in ["sticky_prompt", "sticky_todos"] {
         let row = format!("| `{key}` |");
-        assert!(REFERENCE.contains(row.as_str()), "docs/REFERENCE.md has a row for {key}");
+        assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains(row.as_str()), "docs/REFERENCE.md has a row for {key}");
     }
 }

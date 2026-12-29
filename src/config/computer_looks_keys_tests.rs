@@ -6,8 +6,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use crate::testkit::small::lines_of;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_lists_are_empty_unless_the_file_names_entries() {
     let none = Config::default();
@@ -75,7 +73,7 @@ fn the_template_names_each_key_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_each_does() {
-    let row = |key: &str| REFERENCE.lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("the table has a row for {key}")).to_string();
+    let row = |key: &str| crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("the table has a row for {key}")).to_string();
     for word in ["`NAME=picture`", "`[[machine]]`", "`server`", "`laptop`", "`terminal`", "`globe`", "`bot`", "`zap`", "the first"] {
         assert!(row("computer_icons").contains(word), "the row of computer_icons in REFERENCE.md does not say {word}");
     }

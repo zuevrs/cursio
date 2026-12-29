@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 fn parsed(text: &str) -> Config {
     Config::parse(text).expect("the text is a config")
 }
@@ -42,7 +40,7 @@ fn a_text_that_cannot_be_a_command_is_left_out_and_a_script_of_two_lines_is_kept
 fn the_template_and_the_reference_tell_both_keys() {
     for key in ["worktree_made_command", "worktree_removed_command"] {
         assert!(TEMPLATE.contains(&format!("\n# {key} = \"")), "the template shows {key} commented out");
-        assert!(REFERENCE.contains(&format!("| `{key}` | not set |")), "the reference has a row for {key}");
+        assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains(&format!("| `{key}` | not set |")), "the reference has a row for {key}");
     }
 }
 

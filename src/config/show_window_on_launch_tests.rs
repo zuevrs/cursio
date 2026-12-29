@@ -3,8 +3,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
     let line = "# show_window_on_launch = true";
@@ -18,7 +16,7 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_off_does_and_that_the_first_start_and_a_pc_open_the_window_anyway() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `show_window_on_launch` |")).expect("the table has a row for show_window_on_launch");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `show_window_on_launch` |")).expect("the table has a row for show_window_on_launch");
     for word in ["`true`", "background", "welcome", "PC"] {
         assert!(row.contains(word), "the row does not say {word}: {row}");
     }

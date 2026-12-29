@@ -6,8 +6,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load, template_line};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_page_opens_at_its_own_size_until_the_file_says_another_zoom_and_the_number_is_kept_between_the_two_ends() {
     assert_eq!(Config::default().browser_zoom, 100, "a page as it is");
@@ -54,7 +52,7 @@ fn the_pick_of_the_zoom_writes_one_whole_number_at_the_top_whatever_the_file_has
 #[test]
 fn the_reference_tells_browser_zoom() {
     let start = "| `browser_zoom` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for browser_zoom");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for browser_zoom");
     for word in ["`100`", "percent", "`50`", "`300`", "Actual size", "Default zoom"] {
         assert!(row.contains(word), "the row of browser_zoom does not say {word}: {row}");
     }

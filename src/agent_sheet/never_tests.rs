@@ -63,7 +63,7 @@ const WRITERS: &[&str] = &[
 #[test]
 fn the_modules_of_the_sheet_have_no_call_that_writes_makes_moves_or_starts() {
     let modules = [
-        ("src/agent_sheet.rs", include_str!("../agent_sheet.rs")),
+        ("src/agent_sheet.rs", crate::testkit::tree::read("src/agent_sheet.rs")),
         ("src/vendors/settings_sheet.rs", include_str!("../vendors/settings_sheet.rs")),
     ];
     let mut found = String::new();

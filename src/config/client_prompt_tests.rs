@@ -6,8 +6,6 @@ use crate::atomic_file::kit;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::template_line;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// `text` as the config file of a folder of its own, read the way the window reads it.
 fn load(name: &str, text: &str) -> (Config, Option<String>) {
     let dir = kit::folder(name);
@@ -79,7 +77,7 @@ fn the_pick_of_client_prompt_writes_one_key_at_the_top_whatever_the_file_has() {
 #[test]
 fn the_reference_tells_client_prompt() {
     let start = "| `client_prompt` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for client_prompt");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for client_prompt");
     // MENDED to the new fact (the one briefing, `pack_agents_one_briefing`): the row said "no other agent is sent anything", and every other agent is now told the same words as a note before the first message.
     for word in ["`\"on\"`", "`off`", "system prompt", "Claude Code and Codex", "`chat_tools`", "replaces nothing", "every other agent is given the same words", "gone back to", "Thread briefing"] {
         assert!(row.contains(word), "the row of client_prompt does not say {word}: {row}");

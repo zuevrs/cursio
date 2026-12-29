@@ -6,8 +6,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_session_unless_the_file_says_needs_you_and_each_word_reads_back() {
     // Mended to the new fact (his b4160): `session` is what a window that a script drives and a unit test give; a person's own window has `needs_you` until the file says (`activity_default_tests`).
@@ -78,7 +76,7 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_the_ordering_does_and_does_not_do() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `eye_group` |")).expect("the table has a row for eye_group");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `eye_group` |")).expect("the table has a row for eye_group");
     // Mended to the new fact by design36 (his A762, rule 8): the button that the row names is a funnel at the foot of the vertical tabs, not an eye at the top of them, and it is
     // "not lit" and no longer "off".
     for word in [

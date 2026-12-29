@@ -6,8 +6,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 const WORDS: [ShowAppIcon; 3] = [ShowAppIcon::DockAndMenuBar, ShowAppIcon::DockOnly, ShowAppIcon::MenuBarOnly];
 
 /// How many lines of the text are the key itself, at the start of a line (a commented line of the template is not).
@@ -96,6 +94,6 @@ fn the_template_names_the_dock_at_its_default_and_the_reference_says_what_it_doe
     let read = Config::parse(&format!("[menubar]\n{}\n", &line[2..])).unwrap();
     assert!(read.menubar.dock, "the template names it at its default: {line}");
     assert_eq!(Config::parse(TEMPLATE).unwrap().menubar, MenubarConfig::default(), "and nothing is written until the choice is pressed");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[menubar]`")).expect("the reference has a row for [menubar]");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[menubar]`")).expect("the reference has a row for [menubar]");
     assert!(row.contains("`icon`") && row.contains("`dock`"), "the reference names both keys: {row}");
 }

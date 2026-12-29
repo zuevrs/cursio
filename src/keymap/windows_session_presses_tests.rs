@@ -302,7 +302,7 @@ fn the_session_is_read_with_no_layout_loaded_unloaded_or_switched_to_and_no_key_
     }
     // What this file calls of the system is the three questions above and `GetKeyboardLayout`: it names no function that loads, unloads or switches a layout, sets a hook, sends a key or changes the keyboard's state.
     // The names are put together here, so that the check does not find itself.
-    let source = include_str!("windows_session_presses_tests.rs");
+    let source = crate::testkit::tree::read("src/keymap/windows_session_presses_tests.rs");
     for (head, tail) in [
         ("Load", "KeyboardLayout"),
         ("Unload", "KeyboardLayout"),

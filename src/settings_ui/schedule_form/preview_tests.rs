@@ -190,7 +190,7 @@ fn asking_for_the_card_changes_nothing_and_runs_nothing() {
     assert_eq!(first, card_of(&entry_of(&typed, Some(&old)), &[], &[machine("box")], now()));
     assert_eq!(old, before);
     // And the code of it has no way to start, ask, arm or write anything.
-    let source = include_str!("preview.rs");
+    let source = crate::testkit::tree::read("src/settings_ui/schedule_form/preview.rs");
     for line in source.lines().filter(|line| !line.trim_start().starts_with("//")) {
         for word in ["Command::new", "ask_to_run", "RunSchedule", "write_armed", "atomic_file", "fs::write", "Pick::", "SettingsEvent"] {
             assert!(!line.contains(word), "{word}: {line}");

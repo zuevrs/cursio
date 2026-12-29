@@ -235,10 +235,10 @@ fn function<'a>(source: &'a str, name: &str) -> &'a str {
 
 #[test]
 fn the_standalone_server_is_started_through_this_module_and_asks_the_same_of_itself() {
-    let started = function(include_str!("../server.rs"), "start_daemon");
+    let started = function(crate::testkit::tree::read("src/server.rs"), "start_daemon");
     assert!(started.contains("os_token::start_detached("), "`start_daemon` starts the server by the start that reduces the token of an elevated program");
     assert!(!started.contains("os_process::spawn_detached"), "and not by the one that gives it the token of whoever is running");
-    let main = include_str!("../main.rs");
+    let main = crate::testkit::tree::read("src/main.rs");
     let arm = &main[main.find("Some(\"--daemon\") => {").expect("the arm of `--daemon`")..];
     let arm = &arm[..arm.find("Some(\"--stdio\")").expect("the arm that follows it")];
     assert!(arm.contains("os_token::refuse_elevated(os_token::is_elevated())"), "`cursio --daemon` ends before it takes the folder if its own token is elevated");

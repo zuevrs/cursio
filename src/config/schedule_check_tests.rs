@@ -4,8 +4,6 @@ use super::*;
 use crate::config_edit::{Change, ScheduleFields, apply};
 use crate::testkit::small::template_line;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// An Automation called `tests` with `more` lines in its entry.
 fn entry(more: &str) -> String {
     format!("[[schedule]]\nname = \"tests\"\nwhen = \"every 30m\"\ncommand = \"cargo test\"\n{more}\n")
@@ -83,7 +81,7 @@ fn the_template_and_the_reference_tell_the_two_keys() {
         let line = template_line(key);
         assert!(line.starts_with(&format!("{key} = \"")), "{line}");
     }
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[[schedule]]` |")).expect("the reference has a row for [[schedule]]");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[[schedule]]` |")).expect("the reference has a row for [[schedule]]");
     assert!(row.contains("`only_if`") && row.contains("`about`"), "the row lists the keys");
     assert!(row.contains("prints something") && row.contains("quiet"), "and says what the check does");
 }

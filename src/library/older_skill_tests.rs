@@ -16,7 +16,7 @@ pub(super) struct Block {
 
 fn blocks() -> Vec<Block> {
     let mut blocks: Vec<Block> = Vec::new();
-    for line in include_str!("older_skill_texts.txt").split_inclusive('\n') {
+    for line in crate::testkit::tree::read("src/library/older_skill_texts.txt").split_inclusive('\n') {
         if let Some(label) = line.strip_prefix("%%%% ") {
             let label = label.trim_end().to_string();
             blocks.push(Block { named: label.ends_with("with the line that asks for a name"), label, text: String::new() });

@@ -62,7 +62,7 @@ fn the_key_is_one_the_hotkey_reader_knows_and_no_other_default_has_it() {
 
 #[test]
 fn the_reference_has_a_row_for_the_table() {
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `[capture]` |")).expect("REFERENCE.md has a row for [capture]");
     assert!(row.contains("`enabled`, `key`, `text`"), "{row}");
     assert!(row.contains("Nothing is sent") && row.contains("off until"), "{row}");

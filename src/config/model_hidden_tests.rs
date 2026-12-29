@@ -6,8 +6,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use crate::testkit::small::{lines_of, strings};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_with_no_table_leaves_no_model_out_of_any_list() {
     for config in [Config::default(), Config::parse("").unwrap(), Config::parse(TEMPLATE).unwrap()] {
@@ -76,7 +74,7 @@ fn the_template_shows_the_table_at_its_default_and_the_reference_tells_it() {
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
     assert!(at("# [model_stars]") < at("# [model_hidden]") && at("# [model_hidden]") < at("# [small_job_model]"), "it stands with its siblings, the stars and the model for small jobs");
     // A table of the file: the reference tells it in its part about the tables of their own, with the line that is written in it.
-    let tables = REFERENCE.split("The rest are in tables of their own").nth(1).expect("the part of docs/REFERENCE.md about the tables of their own");
+    let tables = crate::testkit::tree::read("docs/REFERENCE.md").split("The rest are in tables of their own").nth(1).expect("the part of docs/REFERENCE.md about the tables of their own");
     let row = tables.lines().find(|row| row.starts_with("| `[model_hidden]` |")).expect("docs/REFERENCE.md has a row for `[model_hidden]` among the tables");
     assert!(row.contains("claude = [\"haiku\"]"), "the row shows the line that is written in the table: {row}");
     assert!(row.contains("Not set is how it was") && row.contains("model in use"), "and says what not set is and that the model in use stays: {row}");

@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 fn style_of(text: &str) -> TrailStyle {
     Config::parse(&format!("[terminal]\ncursor_trail_style = {text}\n")).unwrap().terminal.cursor_trail_style
 }
@@ -61,7 +59,7 @@ fn the_template_names_the_key_at_the_cells_in_the_terminal_table_and_the_referen
     let on = TEMPLATE.lines().find(|line| line.starts_with("# cursor_trail_style = ")).expect("the line");
     let config = Config::parse(&format!("[terminal]\n{}\n", &on[2..])).unwrap();
     assert_eq!(config.terminal.cursor_trail_style, TrailStyle::Cells, "{on}");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
     assert!(row.contains("`cursor_trail_style`"), "{row}");
     for style in TrailStyle::ALL {
         assert!(row.contains(style.word()), "the reference names the look {}", style.word());

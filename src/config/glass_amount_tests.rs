@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_nothing_unless_the_file_says_a_number() {
     assert_eq!(Config::default().glass_amount, GlassAmount(0));
@@ -67,6 +65,6 @@ fn the_setting_writes_one_key_at_the_top_and_nothing_else_moves() {
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("| `glass_amount` | `0` |"), "docs/REFERENCE.md has a row for glass_amount with its default");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `glass_amount` | `0` |"), "docs/REFERENCE.md has a row for glass_amount with its default");
     assert!(TEMPLATE.contains("# glass_amount = 0"), "the template has the key, commented out, with today's number");
 }

@@ -5,8 +5,6 @@ use super::*;
 use crate::atomic_file::kit;
 use crate::config_edit::{Change, Pick, Setting, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// `text` as the config file of a folder of its own, read the way the window reads it.
 fn load(name: &str, text: &str) -> (Config, Option<String>) {
     let dir = kit::folder(name);
@@ -92,7 +90,7 @@ fn the_template_and_the_reference_say_the_key_with_its_default() {
     assert_eq!(Config::parse(&lines[0][2..]).unwrap().tab_icon_count, TabIconCount::default(), "the template's line is the default");
     let first_table = TEMPLATE.lines().position(|line| line.starts_with("# [")).unwrap();
     assert!(TEMPLATE.lines().position(|line| line.starts_with("# tab_icon_count = ")).unwrap() < first_table, "the key stands before the first table of the template");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `tab_icon_count` |")).expect("docs/REFERENCE.md has a row for tab_icon_count");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `tab_icon_count` |")).expect("docs/REFERENCE.md has a row for tab_icon_count");
     assert!(row.starts_with("| `tab_icon_count` | `3` |"), "the row has the default: {row}");
     for word in ["from `1` to `5`", "list", "strip", "Settings, Appearance"] {
         assert!(row.contains(word), "the row does not say {word:?}: {row}");

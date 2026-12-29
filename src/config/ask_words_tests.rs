@@ -3,8 +3,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_words_are_trimmed_keep_their_lines_and_are_cut_at_the_most_at_a_whole_letter() {
     assert_eq!(ask_words_of("  Commit {branch}.  "), "Commit {branch}.");
@@ -59,6 +57,6 @@ fn an_empty_text_takes_the_key_out_and_no_key_is_ever_written_empty() {
 
 #[test]
 fn the_reference_says_that_the_settings_write_the_two_keys() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[prompts]` |")).expect("docs/REFERENCE.md has a row for the table [prompts]");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[prompts]` |")).expect("docs/REFERENCE.md has a row for the table [prompts]");
     assert!(row.contains("Commit and pull request asks") && row.contains("git_commit") && row.contains("git_pull_request"), "{row}");
 }

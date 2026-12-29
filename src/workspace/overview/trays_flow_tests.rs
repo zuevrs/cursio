@@ -84,7 +84,7 @@ fn the_quiet_acts_of_a_foot_and_stop_keep_their_faint_box_and_the_act_to_do_is_t
 #[test]
 fn a_card_has_no_line_across_it_and_is_its_parts_with_a_foot_as_high_as_a_button() {
     // The part of the file that draws the Board is what comes before its tests.
-    let source = include_str!("trays.rs");
+    let source = crate::testkit::tree::read("src/workspace/overview/trays.rs");
     let drawn = source.split("#[cfg(test)]\nmod tests {").next().expect("the file has a part before its tests");
     assert!(!drawn.contains("design::divider("), "the cards of the Board have no line across them: the parts are told apart by the air between");
     // The card is its padding, its title, ONE line of words and a foot as high as a button, with the air between, and nothing grows under

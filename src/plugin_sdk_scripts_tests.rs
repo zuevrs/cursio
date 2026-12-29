@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 const TRANSCRIPT: &str = include_str!("plugin_sdk_scripts/transcript.jsonl");
 const PROBE_PY: &str = include_str!("plugin_sdk_scripts/probe.py");
 const PROBE_MJS: &str = include_str!("plugin_sdk_scripts/probe.mjs");
-const SDK_RS: &str = include_str!("../extensions/cursio_plugin.rs");
+
 const SDK_PY: &str = include_str!("../extensions/cursio_plugin.py");
 const SDK_MJS: &str = include_str!("../extensions/cursio_plugin.mjs");
 
@@ -392,7 +392,6 @@ this is not json
 
 const BOOM_PY: &str = r#"from cursio_plugin import HostError, InitReply, Plugin, run
 
-
 class Boom(Plugin):
     def init(self, ctx, init):
         return InitReply(events=["agent_state"])
@@ -413,7 +412,6 @@ class Boom(Plugin):
 
     def tool(self, ctx, name, args):
         raise KeyError("missing")
-
 
 run(Boom())
 "#;
@@ -598,7 +596,7 @@ fn camel(snake: &str) -> String {
 
 #[test]
 fn the_three_sdks_give_a_plugin_the_same_methods_to_call_the_host_with() {
-    let rust = rust_methods_of_ctx(SDK_RS);
+    let rust = rust_methods_of_ctx(crate::testkit::tree::read("extensions/cursio_plugin.rs"));
     for request in REQUESTS {
         assert!(rust.contains(&request.replace('.', "_")), "the Rust `Ctx` has no method for the request `{request}`");
     }
@@ -620,7 +618,7 @@ fn constant_in(text: &str, name: &str) -> Option<u32> {
 fn the_three_sdks_have_one_number_on_their_first_line_and_in_their_constants() {
     let stamp = |text: &str| text.lines().next().and_then(|line| line.split_once("cursio-plugin-sdk:")).map(|(_, rest)| rest.trim().to_string());
     let number = format!("{}.{}", sdk::SDK_VERSION, sdk::SDK_MINOR);
-    for (language, text) in [("Rust", SDK_RS), ("Python", SDK_PY), ("Node", SDK_MJS)] {
+    for (language, text) in [("Rust", crate::testkit::tree::read("extensions/cursio_plugin.rs")), ("Python", SDK_PY), ("Node", SDK_MJS)] {
         assert_eq!(stamp(text).as_deref(), Some(number.as_str()), "the first line of the {language} SDK is the number of the Rust one");
         assert_eq!(
             (constant_in(text, "SDK_VERSION"), constant_in(text, "SDK_MINOR")),

@@ -6,8 +6,6 @@ use crate::atomic_file::kit;
 use crate::config_edit::{self, Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load, template_line};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn no_request_is_answered_for_the_person_until_the_switch_is_turned_on() {
     assert!(!Config::default().agents_may_switch_mode, "off by default");
@@ -67,7 +65,7 @@ fn the_key_is_written_to_the_file_on_the_disk_and_read_back_from_it() {
 #[test]
 fn the_reference_tells_agents_may_switch_mode() {
     let start = "| `agents_may_switch_mode` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for agents_may_switch_mode");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for agents_may_switch_mode");
     for word in ["`false`", "Plan mode", "`EnterPlanMode`", "Switched to Plan mode", "no more than", "Plan without asking"] {
         assert!(row.contains(word), "the row of agents_may_switch_mode does not say {word}: {row}");
     }

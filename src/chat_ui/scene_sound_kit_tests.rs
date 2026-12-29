@@ -72,7 +72,7 @@ fn the_level_is_set_once_so_that_the_loudest_cue_peaks_at_its_level_and_the_rest
 
 #[test]
 fn every_program_of_the_tables_is_found_by_its_name_and_is_in_the_plugin() {
-    let manifest = include_str!("../../plugins/open-scenes/plugin.toml");
+    let manifest = crate::testkit::tree::read("plugins/open-scenes/plugin.toml");
     for name in tables::PROGRAMS {
         assert_eq!(tables::program_named(name), Some(name));
         assert!(tables::of_program(name).is_some(), "{name} has a sound");

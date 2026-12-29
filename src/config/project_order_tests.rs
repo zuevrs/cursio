@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_order_is_by_hand_unless_the_file_says_another_word() {
     assert_eq!(Config::default().project_order, ProjectOrder::Hand);
@@ -53,5 +51,5 @@ fn the_keys_beside_it_keep_their_own_words_and_the_reference_has_a_row_for_the_k
     assert_eq!(config.project_order, ProjectOrder::Created);
     assert_eq!(config.list_rows, ListRows::WithModel);
     assert_eq!(config.eye_group, EyeGroup::NeedsYou);
-    assert!(REFERENCE.contains("| `project_order` |"), "docs/REFERENCE.md has a row for project_order");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `project_order` |"), "docs/REFERENCE.md has a row for project_order");
 }

@@ -5,8 +5,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load, template_line};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_address_field_searches_with_duckduckgo_until_the_file_says_another_engine() {
     assert_eq!(Config::default().browser_search, SearchEngine::DuckDuckGo, "the engine that was always there");
@@ -53,7 +51,7 @@ fn the_pick_of_the_engine_writes_one_key_at_the_top_whatever_the_file_has() {
 #[test]
 fn the_reference_tells_browser_search() {
     let start = "| `browser_search` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for browser_search");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for browser_search");
     for word in ["`duckduckgo`", "`google`", "`bing`", "`brave`", "address", "never search", "Search engine"] {
         assert!(row.contains(word), "the row of browser_search does not say {word}: {row}");
     }

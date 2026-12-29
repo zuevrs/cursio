@@ -4,8 +4,6 @@
 use super::*;
 use crate::testkit::small::template_line;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_switch_waits_for_the_person_until_the_file_asks_for_the_old_way() {
     assert!(!Config::default().handoff_starts_at_once);
@@ -28,7 +26,7 @@ fn the_template_has_the_line_of_the_key_before_the_first_table_and_it_parses_as_
 
 #[test]
 fn the_reference_has_the_row_of_the_key_with_its_default_and_what_the_old_way_is() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `handoff_starts_at_once` |")).expect("REFERENCE.md has the row");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `handoff_starts_at_once` |")).expect("REFERENCE.md has the row");
     for word in ["| `false` |", "first part of your next message", "`true` brings back the old way", "a limit, an error, a stop"] {
         assert!(row.contains(word), "the row does not say {word}: {row}");
     }

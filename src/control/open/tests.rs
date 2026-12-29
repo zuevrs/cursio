@@ -508,7 +508,7 @@ fn the_new_verbs_are_the_command_lines_own_and_no_tool_of_the_mcp_server() {
     // MENDED to the new fact (`pack_agents_one_briefing_1128`): the MCP server has ONE tool that runs `open`, the door of an agent to a folder or an earlier Thread that the person
     // has (the command itself judges what an agent may open: `open_here`, `open_link_behind`), and none that runs `-e`, which brings a file to a person. The tools of the server are
     // a list of their own (`mcp_roster_tests` pins it).
-    let mcp = include_str!("../../mcp.rs");
+    let mcp = crate::testkit::tree::read("src/mcp.rs");
     assert_eq!(mcp.matches("Argv::of(&[\"open\"").count(), 1, "one tool, and only one, runs the verb that opens a tab: the door of an agent");
     assert!(!mcp.contains("Argv::of(&[\"-e\""), "an MCP tool runs a verb that opens a file for a person");
 }

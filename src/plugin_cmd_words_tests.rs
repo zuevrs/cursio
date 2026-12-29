@@ -170,10 +170,10 @@ fn the_words_of_the_plugin_commands_and_the_docs_spell_it_catalog() {
             .collect()
     };
     for (name, text) in [
-        ("src/plugin_install.rs", include_str!("plugin_install.rs")),
-        ("src/plugin_cmd.rs", include_str!("plugin_cmd.rs")),
-        ("src/plugin_scaffold.rs", include_str!("plugin_scaffold.rs")),
-        ("src/plugin_host.rs", include_str!("plugin_host.rs")),
+        ("src/plugin_install.rs", crate::testkit::tree::read("src/plugin_install.rs")),
+        ("src/plugin_cmd.rs", crate::testkit::tree::read("src/plugin_cmd.rs")),
+        ("src/plugin_scaffold.rs", crate::testkit::tree::read("src/plugin_scaffold.rs")),
+        ("src/plugin_host.rs", crate::testkit::tree::read("src/plugin_host.rs")),
     ] {
         assert_eq!(spoken(text), Vec::<String>::new(), "{name} says `catalogue` in a sentence");
     }

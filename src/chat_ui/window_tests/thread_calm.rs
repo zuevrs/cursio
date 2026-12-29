@@ -516,7 +516,7 @@ fn the_working_pill_does_not_say_esc_to_stop(cx: &mut TestAppContext) {
         assert!(boxes.contains_key("chat-stop"), "the way to stop it is the button");
     })
     .unwrap();
-    for source in [include_str!("../view_strips.rs"), include_str!("../render.rs"), include_str!("../cursor.rs")] {
+    for source in [crate::testkit::tree::read("src/chat_ui/view_strips.rs"), crate::testkit::tree::read("src/chat_ui/render.rs"), crate::testkit::tree::read("src/chat_ui/cursor.rs")] {
         assert!(!source.to_lowercase().contains("esc to stop"), "no place of the window tells the keys of the stop in a line of words");
     }
 }

@@ -6,8 +6,6 @@ use super::grid::{self, Dock, Held, STATES, Standing, State, WAYS, Way, fires, f
 use super::{Config, DockCounts, NotificationConfig};
 use crate::config_edit::{self, Pick};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// What each cell is when the file says nothing, row by row (working, needs, error, done) and column by column (mark, banner, badge, sound).
 const TODAY: [[bool; 4]; 4] = [
     [true, false, false, false],
@@ -160,11 +158,11 @@ fn the_cells_are_in_the_template_at_their_defaults_and_in_the_reference_by_name(
         for (column, way) in WAYS.into_iter().enumerate() {
             let key = grid::key(state, way);
             assert!(super::TEMPLATE.contains(&format!("# {key} = {}\n", TODAY[row][column])), "the sample has no line for {key}");
-            assert!(REFERENCE.contains(&format!("`{key}`")), "docs/REFERENCE.md has no word for `{key}`");
+            assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains(&format!("`{key}`")), "docs/REFERENCE.md has no word for `{key}`");
         }
     }
     // The master of the badge cells is told in its own row, with the cells.
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `dock_badge` |")).expect("a row for dock_badge");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `dock_badge` |")).expect("a row for dock_badge");
     assert!(row.contains("master") && row.contains("badge"), "{row}");
 }
 

@@ -4,8 +4,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_that_says_nothing_has_no_glide() {
     assert!(!Config::default().terminal.cursor_glide);
@@ -37,7 +35,7 @@ fn the_template_names_the_key_off_in_the_terminal_table_and_the_reference_names_
     assert!(line > table, "the key is in the [terminal] table");
     assert!(!template.contains("\ncursor_glide ="), "and is a comment, not a setting that was made");
     assert!(!Config::parse(template).unwrap().terminal.cursor_glide, "the template as it is leaves the glide off");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
     assert!(row.contains("`cursor_glide`"), "the reference names the key: {row}");
 }
 

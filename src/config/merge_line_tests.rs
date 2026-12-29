@@ -5,8 +5,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load, template_line};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_merge_keeps_the_agents_line_until_the_person_turns_the_key_on() {
     assert!(!Config::default().merge_drop_agent_line, "off by default");
@@ -46,7 +44,7 @@ fn the_pick_of_merge_drop_agent_line_writes_one_key_at_the_top_whatever_the_file
 #[test]
 fn the_reference_tells_merge_drop_agent_line() {
     let start = "| `merge_drop_agent_line` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for merge_drop_agent_line");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for merge_drop_agent_line");
     for word in ["`false`", "Co-Authored-By", "squash", "Drop agent credit"] {
         assert!(row.contains(word), "the row of merge_drop_agent_line does not say {word}: {row}");
     }

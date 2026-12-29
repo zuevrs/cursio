@@ -68,6 +68,25 @@ fn a_chosen_agent_is_the_only_one_planned_whoever_else_is_ready() {
 }
 
 #[test]
+fn the_host_previews_only_the_chosen_agent() {
+    struct Preview;
+    impl crate::host::SetupPreview for Preview {
+        type Output = Agent;
+
+        fn would_put_in(&self, agent: Agent) -> Agent {
+            agent
+        }
+    }
+
+    let rows = some_here();
+    let plan = Choice::Agent(Agent::Codex).plan(&rows, true);
+    let preview = choice::changes(&plan, &Preview);
+    assert_eq!(preview.len(), 1);
+    assert_eq!(preview[0].put, Agent::Codex);
+    assert!(choice::changes(&Choice::Nobody.plan(&rows, true), &Preview).is_empty());
+}
+
+#[test]
 fn whichever_agent_is_chosen_the_plan_has_that_agent_and_no_other() {
     let rows: Vec<Row> = Agent::all().iter().copied().map(ready).collect();
     let everyone = plan::plan(&rows, true).agents();

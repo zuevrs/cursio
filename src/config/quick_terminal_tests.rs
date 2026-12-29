@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_off_with_no_key_and_the_middle_of_the_display_until_the_file_says_otherwise() {
     let from_nothing = QuickTerminalConfig::default();
@@ -142,9 +140,9 @@ fn the_template_names_the_table_at_its_defaults_and_the_reference_says_what_each
     assert_eq!(Config::parse(TEMPLATE).unwrap().quick_terminal, QuickTerminalConfig::default(), "what the template names is what there is");
     for key in ["enabled", "key", "display", "edge", "width", "height", "hide_on_blur", "hide_during_sharing"] {
         assert!(TEMPLATE.contains(&format!("# {key} =")), "the template names `{key}`");
-        assert!(REFERENCE.contains(key), "the reference says `{key}`");
+        assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains(key), "the reference says `{key}`");
     }
-    let row = REFERENCE.lines().find(|line| line.contains("`[quick_terminal]`")).expect("the reference has a row for the table");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.contains("`[quick_terminal]`")).expect("the reference has a row for the table");
     for word in ["off", "key", "edge", "display"] {
         assert!(row.contains(word), "the row says `{word}`: {row}");
     }

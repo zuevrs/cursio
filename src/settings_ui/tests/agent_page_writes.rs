@@ -45,7 +45,7 @@ fn the_cards_let_the_sheet_write_the_four_keys_of_codex_and_the_keys_that_were_n
 
 #[test]
 fn the_page_calls_the_writer_from_three_functions_and_nothing_but_a_press_reaches_them() {
-    let source = include_str!("../agent_page/starts.rs");
+    let source = crate::testkit::tree::read("src/settings_ui/agent_page/starts.rs");
     let (mut inside, mut calls) = (String::new(), Vec::new());
     for line in source.lines() {
         if line.starts_with("#[cfg(test)]") {
@@ -76,7 +76,7 @@ fn the_page_calls_the_writer_from_three_functions_and_nothing_but_a_press_reache
     // Those are reached from one place each: a press on an entry of a menu and a press on a switch (the switch is a file beside this one), a press on `Remove` at a rule (which stands in the
     // frame of the rules, a file beside this one too) and a press on Undo.
     let reaches = |name: &str| {
-        [source, include_str!("../agent_page/allowed.rs"), include_str!("../agent_page/key_rows.rs")]
+        [source, crate::testkit::tree::read("src/settings_ui/agent_page/allowed.rs"), include_str!("../agent_page/key_rows.rs")]
             .iter()
             .flat_map(|text| text.lines())
             .filter(|line| line.split("//").next().unwrap_or_default().contains(&format!(".{name}(")))
@@ -91,15 +91,15 @@ fn the_page_calls_the_writer_from_three_functions_and_nothing_but_a_press_reache
 #[test]
 fn the_page_has_no_other_call_that_writes_makes_moves_or_starts() {
     for (path, text) in [
-        ("src/settings_ui/agent_page.rs", include_str!("../agent_page.rs")),
-        ("src/settings_ui/agent_page/starts.rs", include_str!("../agent_page/starts.rs")),
-        ("src/settings_ui/agent_page/cursio.rs", include_str!("../agent_page/cursio.rs")),
-        ("src/settings_ui/agent_page/allowed.rs", include_str!("../agent_page/allowed.rs")),
-        ("src/settings_ui/agent_page/more.rs", include_str!("../agent_page/more.rs")),
+        ("src/settings_ui/agent_page.rs", crate::testkit::tree::read("src/settings_ui/agent_page.rs")),
+        ("src/settings_ui/agent_page/starts.rs", crate::testkit::tree::read("src/settings_ui/agent_page/starts.rs")),
+        ("src/settings_ui/agent_page/cursio.rs", crate::testkit::tree::read("src/settings_ui/agent_page/cursio.rs")),
+        ("src/settings_ui/agent_page/allowed.rs", crate::testkit::tree::read("src/settings_ui/agent_page/allowed.rs")),
+        ("src/settings_ui/agent_page/more.rs", crate::testkit::tree::read("src/settings_ui/agent_page/more.rs")),
         ("src/settings_ui/agent_page/key_rows.rs", include_str!("../agent_page/key_rows.rs")),
-        ("src/agent_page.rs", include_str!("../../agent_page.rs")),
+        ("src/agent_page.rs", crate::testkit::tree::read("src/agent_page.rs")),
         ("src/agent_page/file_keys.rs", include_str!("../../agent_page/file_keys.rs")),
-        ("src/agent_page/starts.rs", include_str!("../../agent_page/starts.rs")),
+        ("src/agent_page/starts.rs", crate::testkit::tree::read("src/agent_page/starts.rs")),
         ("src/agent_page/cursio.rs", include_str!("../../agent_page/cursio.rs")),
     ] {
         for (number, line) in text.lines().enumerate() {

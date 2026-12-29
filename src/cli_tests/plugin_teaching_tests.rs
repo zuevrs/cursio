@@ -141,7 +141,7 @@ fn plugin_subs() -> Vec<&'static str> {
 }
 
 fn parsers() -> String {
-    format!("{}\n{}", include_str!("../plugin_cmd.rs"), include_str!("../control.rs"))
+    format!("{}\n{}", crate::testkit::tree::read("src/plugin_cmd.rs"), crate::testkit::tree::read("src/control.rs"))
 }
 
 #[test]
@@ -244,7 +244,7 @@ fn the_skill_and_the_guide_name_the_rust_and_the_edition_that_the_scaffold_needs
         assert!(text.contains("build.log"), "{place} does not say that doctor names the log of a build that failed");
     }
     // What doctor says is what the code says: the words of the texts are the code's.
-    let code = include_str!("../plugin_cmd.rs");
+    let code = crate::testkit::tree::read("src/plugin_cmd.rs");
     assert!(code.contains("fix the source and run cursio plugin build"), "doctor no longer says it: mend the texts with it");
     for text in [skill.as_str(), guide] {
         assert!(text.contains("fix the source"), "a text does not say what doctor tells of a build that failed");

@@ -6,8 +6,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_file_says_one_of_three_words_and_each_reads_back() {
     for (word, way) in [("always", ChromeShows::Always), ("hover", ChromeShows::Hover), ("hidden", ChromeShows::Hidden)] {
@@ -127,7 +125,7 @@ fn the_row_of_the_tabs_that_hide_is_the_stronger_of_the_two_words() {
 
 #[test]
 fn the_reference_says_what_the_three_words_do() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `chrome` |")).expect("the table has a row for chrome");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `chrome` |")).expect("the table has a row for chrome");
     for word in [
         "`always`, `hover` or `hidden`",
         "traffic lights",

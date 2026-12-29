@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_comfortable_unless_the_file_says_compact_and_the_rows_are_the_other_keys() {
     assert_eq!(Config::default().pane_style, PaneStyle::Comfortable);
@@ -53,6 +51,6 @@ fn the_setting_writes_one_key_at_the_top_and_nothing_else_moves() {
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("| `pane_style` |"), "docs/REFERENCE.md has a row for pane_style");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `pane_style` |"), "docs/REFERENCE.md has a row for pane_style");
     assert!(TEMPLATE.contains("# pane_style = \"comfortable\""), "the template has the key, commented out, with today's word");
 }

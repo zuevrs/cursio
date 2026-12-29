@@ -161,7 +161,7 @@ fn a_pane_leaves_alt_f4_alt_space_alt_escape_and_control_escape_to_windows_and_w
     as_a_pc(|| assert!(left_to_the_system("f4", &held(false, true, false, false)), "the answer follows the system the window is on"));
     // The pane asks before it writes anything: nothing in its key handler sends a key, takes the press or leaves the handler before the question. What stands before it only writes down that the press came
     // (`taken_presses`, `text_keys`).
-    let view = include_str!("../view.rs");
+    let view = crate::testkit::tree::read("src/view.rs");
     let handler = &view[view.find("fn key_down_read").expect("the pane's key handler")..];
     let asks = handler.find("left_to_the_system(").expect("the question");
     let before: Vec<&str> = handler[..asks].lines().filter(|line| !line.trim_start().starts_with("//")).collect();

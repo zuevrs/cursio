@@ -66,10 +66,10 @@ fn no_word_of_the_thread_that_means_going_back_is_still_called_revert() {
     // The four files that wrote the words of the arrow and of the question under it. A string with a capital `Revert` in one of them is a
     // word of the window that the owner took out; the lower-case `revert` of a probe name is not a word and may stay.
     let files = [
-        ("src/chat_ui/cards.rs", include_str!("../cards.rs")),
-        ("src/chat_ui/view_edit.rs", include_str!("../view_edit.rs")),
-        ("src/chat_msgs.rs", include_str!("../../chat_msgs.rs")),
-        ("src/chat_checkpoint.rs", include_str!("../../chat_checkpoint.rs")),
+        ("src/chat_ui/cards.rs", crate::testkit::tree::read("src/chat_ui/cards.rs")),
+        ("src/chat_ui/view_edit.rs", crate::testkit::tree::read("src/chat_ui/view_edit.rs")),
+        ("src/chat_msgs.rs", crate::testkit::tree::read("src/chat_msgs.rs")),
+        ("src/chat_checkpoint.rs", crate::testkit::tree::read("src/chat_checkpoint.rs")),
     ];
     for (name, source) in files {
         let literals = literals_of(source);

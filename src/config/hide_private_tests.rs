@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_off_unless_the_file_says_true() {
     assert!(!Config::default().hide_private);
@@ -48,6 +46,6 @@ fn the_setting_writes_one_key_and_nothing_else_moves() {
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("| `hide_private` | `false` |"), "docs/REFERENCE.md has a row for hide_private with its default");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `hide_private` | `false` |"), "docs/REFERENCE.md has a row for hide_private with its default");
     assert!(TEMPLATE.contains("# hide_private = false"), "the template has the key, commented out, with today's value");
 }

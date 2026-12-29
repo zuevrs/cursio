@@ -308,8 +308,8 @@ fn the_key_is_not_in_what_a_door_or_a_key_says_of_itself() {
 fn sources() -> Vec<(&'static str, &'static str)> {
     vec![
         ("access.rs", include_str!("../access.rs")),
-        ("door.rs", include_str!("../door.rs")),
-        ("wire.rs", include_str!("../wire.rs")),
+        ("door.rs", crate::testkit::tree::read("src/mcp_http/door.rs")),
+        ("wire.rs", crate::testkit::tree::read("src/mcp_http/wire.rs")),
         ("../mcp_http.rs", include_str!("../../mcp_http.rs")),
     ]
 }

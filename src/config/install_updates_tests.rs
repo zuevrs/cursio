@@ -6,8 +6,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn an_update_goes_on_by_itself_unless_the_file_says_false() {
     assert!(Config::default().install_updates, "on in a config that was never written");
@@ -85,12 +83,12 @@ fn the_template_and_the_reference_name_the_key_at_its_default() {
     let comment = &TEMPLATE[..at(line)];
     let comment = comment[comment.rfind("\n\n").map_or(0, |end| end + 2)..].replace("\n# ", " ");
     assert!(comment.contains("three minutes"), "the comment over the key does not say how long the person must have been away: {comment}");
-    let row = REFERENCE.lines().find(|row| row.starts_with("| `install_updates` |")).expect("the table has a row for install_updates");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|row| row.starts_with("| `install_updates` |")).expect("the table has a row for install_updates");
     assert!(row.starts_with("| `install_updates` | `true` |"), "the row of install_updates in REFERENCE.md does not give `true` as the default: {row}");
     for word in ["`false`", "Windows"] {
         assert!(row.contains(word), "the row of install_updates in REFERENCE.md does not say {word}");
     }
     // The other row of the updates names the exception, so that a reader of it does not think nothing starts by itself.
-    let download = REFERENCE.lines().find(|row| row.starts_with("| `download_updates` |")).expect("the table has a row for download_updates");
+    let download = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|row| row.starts_with("| `download_updates` |")).expect("the table has a row for download_updates");
     assert!(download.contains("`install_updates`"), "the row of download_updates does not name install_updates");
 }

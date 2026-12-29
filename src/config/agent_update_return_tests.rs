@@ -5,8 +5,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use crate::update_check::follow;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn return_is_not_pressed_unless_the_file_says_true_and_a_default_is_not_written_out() {
     assert!(!Config::default().agent_update_return());
@@ -59,7 +57,7 @@ fn the_pick_of_the_settings_writes_its_key_once_and_it_is_read_back() {
 
 #[test]
 fn the_reference_has_a_row_of_its_own_for_the_key_with_its_default_and_the_words_the_row_of_an_update_says() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `agent_update_return` |")).expect("the key has a row of its own in the top table of the reference");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `agent_update_return` |")).expect("the key has a row of its own in the top table of the reference");
     assert!(row.starts_with("| `agent_update_return` | `false` |"), "the default is false and is written so: {row}");
     // The sentences that the row of an update says are the code's own words, so a change of one is seen here and the page is mended to it.
     let said = [

@@ -10,7 +10,7 @@ use crate::sessions::Product;
 
 /// The text of the card, with the comment marks and the breaks of its lines taken out: a phrase that the card says across two lines is one phrase here.
 fn prose() -> String {
-    include_str!("antigravity.rs")
+    crate::testkit::tree::read("src/vendors/antigravity.rs")
         .lines()
         .map(|line| line.trim_start().trim_start_matches("//!").trim_start_matches("///").trim_start_matches("//").trim())
         .collect::<Vec<_>>()

@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_on_unless_the_file_says_false_and_each_value_reads_back() {
     assert!(Config::default().tab_status);
@@ -45,7 +43,7 @@ fn the_setting_writes_one_key_at_the_top_and_nothing_else_moves() {
 fn the_template_and_the_reference_say_the_key_with_its_default() {
     assert!(TEMPLATE.contains("# tab_status = true"), "the template has the key, commented out, with what a tab has always done");
     assert_eq!(Config::parse("tab_status = true").unwrap().tab_status, Config::default().tab_status, "the template's line is the default");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `tab_status` |")).expect("docs/REFERENCE.md has a row for tab_status");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `tab_status` |")).expect("docs/REFERENCE.md has a row for tab_status");
     assert!(row.starts_with("| `tab_status` | `true` |"), "the row has the default: {row}");
     for word in ["Show activity in tabs", "Hide activity in tabs", "dot"] {
         assert!(row.contains(word), "the row does not say {word:?}: {row}");

@@ -58,7 +58,7 @@ fn a_search_finds_the_row_by_the_words_a_person_looks_for_it_by(cx: &mut TestApp
 
 #[test]
 fn the_reference_names_the_row_of_the_key() {
-    let reference = include_str!("../../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `show_ignored_files` |")).expect("REFERENCE.md has a row for show_ignored_files");
     assert!(row.contains("Show ignored files"), "the row of the key says where it is set in Settings: {row}");
 }

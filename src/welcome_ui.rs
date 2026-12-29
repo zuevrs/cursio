@@ -421,7 +421,7 @@ pub struct WelcomeView {
     by_person: bool,
     /// What Continue would change for the choice and the switch as they stand, read from the dry runs of the writers when the choice, the switch or the rows move and not in each frame
     /// (`choosing::refresh_plan`).
-    planned: Vec<choice::Changes>,
+    planned: Vec<choice::Changes<agents_page::PutIn>>,
     /// The file metadata for the last dry run, including edits that leave its line counts unchanged.
     reviewed_files: Vec<Option<(u64, std::time::SystemTime)>>,
     /// The marks as stops of the Tab key, one for each row in the order of the rows.

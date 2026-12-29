@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_standard_unless_the_file_says_another_word() {
     assert_eq!(Config::default().diff_colours, DiffColours::Standard);
@@ -56,6 +54,6 @@ fn the_setting_writes_one_key_at_the_top_and_nothing_else_moves() {
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("| `diff_colours` | `\"standard\"` |"), "docs/REFERENCE.md has a row for diff_colours with its default");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `diff_colours` | `\"standard\"` |"), "docs/REFERENCE.md has a row for diff_colours with its default");
     assert!(TEMPLATE.contains("# diff_colours = \"standard\""), "the template has the key, commented out, with today's word");
 }

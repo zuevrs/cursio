@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_normal_unless_the_file_says_higher() {
     assert_eq!(Config::default().text_contrast, TextContrast::Normal);
@@ -53,6 +51,6 @@ fn the_setting_writes_one_key_at_the_top_and_nothing_else_moves() {
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    assert!(REFERENCE.contains("| `text_contrast` | `\"normal\"` |"), "docs/REFERENCE.md has a row for text_contrast with its default");
+    assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains("| `text_contrast` | `\"normal\"` |"), "docs/REFERENCE.md has a row for text_contrast with its default");
     assert!(TEMPLATE.contains("# text_contrast = \"normal\""), "the template has the key, commented out, with today's word");
 }

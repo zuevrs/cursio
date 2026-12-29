@@ -134,7 +134,7 @@ fn the_verbs_of_the_sweep_are_the_verbs_that_the_dispatcher_hands_to_another_com
 fn the_dispatcher_hands_a_verb_to_another_computer_only_by_the_one_list() {
     // A verb is handed over by `on_machine`, and the verbs that are handed over are read from `FAR_VERBS` and nowhere else: an arm of the
     // dispatcher that names its own verb for it would be a verb that no list here knows of.
-    let main = include_str!("../main.rs");
+    let main = crate::testkit::tree::read("src/main.rs");
     let stray: Vec<String> =
         main.lines().enumerate().filter(|(_, line)| line.contains("on_machine(\"")).map(|(at, line)| format!("main.rs:{}: {}", at + 1, line.trim())).collect();
     assert!(stray.is_empty(), "a verb is handed to another computer outside `FAR_VERBS`: {stray:#?}");

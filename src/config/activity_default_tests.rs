@@ -7,8 +7,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use crate::testkit::scratch::Scratch;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// What a file's text gives for the two keys, as the window that is held reads it: how the list is put in order, and whether a tab has a line for each process.
 fn read(text: &str) -> (EyeGroup, bool) {
     let config = Config::parse(text).unwrap();
@@ -120,7 +118,7 @@ fn the_template_names_the_word_a_persons_own_window_has_for_each_of_the_two_keys
 
 #[test]
 fn the_reference_names_the_same_words_and_says_where_each_one_holds() {
-    let row = |key: &str| REFERENCE.lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("the table has a row for {key}"));
+    let row = |key: &str| crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("the table has a row for {key}"));
     let (order, each) = (row("eye_group"), row("activity_each_process"));
     assert!(order.starts_with(&format!("| `eye_group` | `\"{}\"` |", EyeGroup::UNTIL_SAID.word())), "{}", &order[..40]);
     assert!(each.starts_with(&format!("| `activity_each_process` | `{EACH_PROCESS_UNTIL_SAID}` |")), "{}", &each[..50]);

@@ -9,8 +9,8 @@ fn declared(text: &str, name: &str) -> usize {
 
 #[test]
 fn the_two_bounds_of_a_pane_s_size_are_one_value_written_in_the_file_of_the_server_and_read_by_the_window() {
-    let window = include_str!("session.rs");
-    let server = include_str!("server_sizes.rs");
+    let window = crate::testkit::tree::read("src/session.rs");
+    let server = crate::testkit::tree::read("src/server_sizes.rs");
     for name in ["MOST_COLS", "MOST_ROWS"] {
         assert_eq!(declared(server, name), 1, "the file of the server writes {name} once");
         assert_eq!(declared(window, name), 0, "the window writes {name} as well: two numbers where there should be one, and one of them is read in the other's place");

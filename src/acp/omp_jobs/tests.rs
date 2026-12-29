@@ -78,7 +78,7 @@ fn a_long_command_is_cut_at_a_whole_letter() {
 
 /// The commands that the saved wire of omp 18.13.3 lists in its answer to `get_available_commands`.
 fn recorded_commands() -> Vec<Value> {
-    let wire = include_str!("../tests/wires/omp-18.13.3-rpc-pong.jsonl");
+    let wire = crate::testkit::tree::read("src/acp/tests/wires/omp-18.13.3-rpc-pong.jsonl");
     for line in wire.lines() {
         let Ok(entry) = serde_json::from_str::<Value>(line) else { continue };
         let Some(frame) = entry.get("line").and_then(Value::as_str).and_then(|text| serde_json::from_str::<Value>(text).ok()) else { continue };

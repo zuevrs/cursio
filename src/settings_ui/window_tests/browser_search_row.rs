@@ -72,7 +72,7 @@ fn the_window_shows_the_engine_the_file_names_and_the_dump_and_the_search_say_it
 
 #[test]
 fn the_reference_names_the_row_of_the_key() {
-    let reference = include_str!("../../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `browser_search` |")).expect("REFERENCE.md has a row for browser_search");
     assert!(row.contains("Search engine"), "the row of the key says where it is set in Settings: {row}");
 }

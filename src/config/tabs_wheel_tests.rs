@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// How many lines of the file are the key itself (a line of the template that is commented out is not).
 fn lines_of(text: &str) -> usize {
     text.lines().filter(|line| line.trim_start().starts_with("tabs_wheel")).count()
@@ -71,7 +69,7 @@ fn the_template_names_it_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_has_a_row_that_says_its_default_and_where_it_is_in_settings() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `tabs_wheel` |")).expect("the table has a row for tabs_wheel");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `tabs_wheel` |")).expect("the table has a row for tabs_wheel");
     for word in ["`false`", "`Wheel switches tabs`"] {
         assert!(row.contains(word), "the row of tabs_wheel in REFERENCE.md does not say {word}");
     }

@@ -10,9 +10,6 @@ use crate::testkit::test_files::is_test_file;
 use crate::testkit::words::{literals, without_test_items};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The table of Russian words, as the program has it.
-const RU: &str = include_str!("../../../i18n/ru.tsv");
-
 /// The labels that one Russian text is told by on purpose, each group with why it is no fault: no page of Settings and no list of the palette shows them together, or Russian has one word for what
 /// the two English words say. A group that the table no longer tells alike leaves this list (`every_listed_group_is_still_told_alike_and_says_why`).
 const LISTED: &[(&[&str], &str)] = &[
@@ -124,7 +121,7 @@ fn no_two_labels_that_a_person_can_meet_are_told_by_one_russian_text_but_the_gro
         keys.len(),
         titles.len()
     );
-    let unlisted: Vec<String> = clashes(RU, &labels())
+    let unlisted: Vec<String> = clashes(crate::testkit::tree::read("i18n/ru.tsv"), &labels())
         .into_iter()
         .filter(|(_, group)| !LISTED.iter().any(|(listed, _)| group.iter().all(|label| listed.contains(&label.as_str()))))
         .map(|(russian, group)| format!("{russian:?} is the words of {group:?}"))
@@ -143,7 +140,7 @@ fn every_listed_group_is_still_told_alike_and_says_why() {
         assert!(group.len() >= 2 && why.len() > 20, "{group:?} is listed with no reason");
         assert!(group.iter().all(|label| labels.contains(*label)), "{group:?} names a label that no page and no command has any more: take the group out of LISTED");
         let own: BTreeSet<String> = group.iter().map(|label| label.to_string()).collect();
-        let told = clashes(RU, &own);
+        let told = clashes(crate::testkit::tree::read("i18n/ru.tsv"), &own);
         assert_eq!(told.len(), 1, "{group:?} is listed as told alike, and the table tells the labels apart now: take the group out of LISTED");
         assert_eq!(told[0].1.len(), group.len(), "{group:?} is listed as one group, and the table tells a part of it alike: {told:?}");
     }

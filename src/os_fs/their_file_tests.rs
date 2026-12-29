@@ -126,16 +126,16 @@ const OWN: &[(&str, &str)] = &[
 #[test]
 fn the_files_that_read_what_other_programs_saved_read_it_with_the_reader_that_refuses_a_pipe() {
     let sources = [
-        ("install.rs", include_str!("../install.rs")),
-        ("library_mcp.rs", include_str!("../library_mcp.rs")),
+        ("install.rs", crate::testkit::tree::read("src/install.rs")),
+        ("library_mcp.rs", crate::testkit::tree::read("src/library_mcp.rs")),
         ("library_mcp/switch.rs", include_str!("../library_mcp/switch.rs")),
-        ("mcp_setup.rs", include_str!("../mcp_setup.rs")),
-        ("dotenv.rs", include_str!("../dotenv.rs")),
-        ("plugins.rs", include_str!("../plugins.rs")),
-        ("completions.rs", include_str!("../completions.rs")),
-        ("completions/uninstall.rs", include_str!("../completions/uninstall.rs")),
-        ("vendors/grok.rs", include_str!("../vendors/grok.rs")),
-        ("acp/omp_rpc.rs", include_str!("../acp/omp_rpc.rs")),
+        ("mcp_setup.rs", crate::testkit::tree::read("src/mcp_setup.rs")),
+        ("dotenv.rs", crate::testkit::tree::read("src/dotenv.rs")),
+        ("plugins.rs", crate::testkit::tree::read("src/plugins.rs")),
+        ("completions.rs", crate::testkit::tree::read("src/completions.rs")),
+        ("completions/uninstall.rs", crate::testkit::tree::read("src/completions/uninstall.rs")),
+        ("vendors/grok.rs", crate::testkit::tree::read("src/vendors/grok.rs")),
+        ("acp/omp_rpc.rs", crate::testkit::tree::read("src/acp/omp_rpc.rs")),
     ];
     let mut plain = Vec::new();
     for (name, source) in sources {

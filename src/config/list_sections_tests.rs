@@ -5,8 +5,6 @@
 use super::*;
 use serde_json::json;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 fn layout() -> serde_json::Value {
     json!({ "server_id": 7, "active": 0, "tabs": [] })
 }
@@ -51,7 +49,7 @@ fn the_names_are_the_persons_memory_and_the_marks_are_the_layout() {
 
 #[test]
 fn the_reference_says_how_a_section_is_made_named_moved_and_taken_away() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `list_sort` |")).expect("the table has a row for list_sort");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `list_sort` |")).expect("the table has a row for list_sort");
     for word in ["`New section\u{2026}`", "`Rename section`", "`Move section up`", "`Move section down`", "`Delete section`", "two presses", "layout file"] {
         assert!(row.contains(word), "the row of list_sort in REFERENCE.md does not say {word}");
     }

@@ -6,8 +6,6 @@ use crate::config::grid::{STATES, State};
 use crate::config_edit::{Pick, apply};
 use crate::testkit::small::{lines_of as keys};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// The pick of Settings that writes the key of this state.
 fn pick_of(state: State, tone: SoundTone) -> Pick {
     match state {
@@ -92,11 +90,11 @@ fn the_setting_writes_one_key_in_the_notifications_table_and_nothing_else_moves(
 fn the_reference_and_the_template_say_the_keys_with_the_same_defaults() {
     for state in STATES {
         let key = grid::tone_key(state);
-        assert!(REFERENCE.contains(&format!("`{key}`")), "docs/REFERENCE.md names {key}");
+        assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains(&format!("`{key}`")), "docs/REFERENCE.md names {key}");
         let line = format!("# {key} = \"{}\"", SoundTone::default_of(state).word());
         assert!(TEMPLATE.contains(&line), "the template has the key, commented out, with today's word: {line}");
     }
     for tone in SoundTone::ALL {
-        assert!(REFERENCE.contains(&format!("\"{}\"", tone.word())), "the reference names the word {}", tone.word());
+        assert!(crate::testkit::tree::read("docs/REFERENCE.md").contains(&format!("\"{}\"", tone.word())), "the reference names the word {}", tone.word());
     }
 }

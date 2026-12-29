@@ -169,7 +169,7 @@ fn the_chords_a_command_shows_are_the_pcs_on_a_pc_and_the_macs_everywhere_else()
 
 /// The ids that `docs/REFERENCE.md` lists for `[keys]`, as the words between backticks in its list of them (`tab-1` to `tab-9` is a range).
 fn ids_in_the_reference() -> Vec<String> {
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let start = reference.find("**The ids of the commands**").expect("the reference lists the ids");
     let end = start + reference[start..].find("A key is written as GPUI writes it").expect("and says how a key is written after them");
     let mut ids: Vec<String> = Vec::new();
@@ -186,7 +186,7 @@ fn ids_in_the_reference() -> Vec<String> {
 #[test]
 fn the_reference_lists_every_command_the_keys_table_takes_and_nothing_that_is_not_one() {
     let mut listed = ids_in_the_reference();
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     assert!(reference.contains("`tab-1` to `tab-9`"), "the range of the numbered tabs");
     listed.sort();
     // Words of the first line of the list (the ones in brackets there are not ids) are dropped above; what is left is the ids and nothing else.
@@ -200,7 +200,7 @@ fn the_reference_lists_every_command_the_keys_table_takes_and_nothing_that_is_no
 
 #[test]
 fn the_reference_says_which_commands_the_page_shows_and_does_not_change() {
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     for row in ROWS.iter().filter(|row| !row.rebindable) {
         let line = reference.lines().find(|line| line.contains("are shown on the page and are not changed there")).expect("the sentence");
         assert!(line.contains(&format!("`{}`", row.id)), "{} is a command that is not changed, and the reference says so", row.id);

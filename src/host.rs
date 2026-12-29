@@ -53,9 +53,16 @@ pub trait Strict: Sync {
     fn on_refuse(&self, id: &Value, code: i64, message: &str);
 }
 
-/// What a program has of the nine; none of them in the session server.
+/// The host owns the setup locations and the details of a preview. The plan only chooses which agents to ask about.
+pub(crate) trait SetupPreview {
+    type Output;
+    fn would_put_in(&self, agent: crate::welcome::Agent) -> Self::Output;
+}
+
+/// The optional services of the host. The session server supplies none.
 #[derive(Clone, Copy, Default)]
 pub struct Hooks {
+    pub deterministic_clock: Option<fn() -> bool>,
     pub say: Option<Say>,
     pub languages: Option<Languages>,
     pub matches: Option<Matches>,
@@ -76,6 +83,11 @@ pub fn set(hooks: Hooks) {
 
 fn told() -> Hooks {
     TOLD.get().copied().unwrap_or_else(untold)
+}
+
+/// Only a scripted host can request fixed times and a fixed time zone.
+pub fn deterministic_clock() -> bool {
+    told().deterministic_clock.is_some_and(|fixed| fixed())
 }
 
 /// A word for the log of the window, loud (`target` is the module that says it); nowhere in a program that has none.
@@ -203,12 +215,14 @@ mod tests {
     #[test]
     fn a_program_that_was_told_nothing_has_no_language_no_pattern_and_no_listening() {
         let plain = Hooks::default();
+        assert!(plain.deterministic_clock.is_none());
         assert!(plain.say.is_none() && plain.languages.is_none() && plain.matches.is_none() && plain.decoder.is_none() && plain.plugin_watch.is_none() && plain.window_note.is_none() && plain.window_log.is_none() && plain.squeeze.is_none() && plain.strict.is_none());
     }
 
     #[test]
     fn a_test_finds_what_its_own_build_has() {
         let found = untold();
+        assert_eq!(found.deterministic_clock.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.say.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.languages.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.matches.is_some(), cfg!(feature = "gui"));

@@ -11,7 +11,7 @@ fn written_in(text: &str) -> usize {
 
 #[test]
 fn the_seconds_of_the_words_of_a_reset_are_counted_by_one_function_that_the_card_and_the_line_over_the_field_both_call() {
-    let card = include_str!("../limits_card.rs");
+    let card = crate::testkit::tree::read("src/controls/limits_card.rs");
     let strip = include_str!("../../chat_ui/limit_ahead.rs");
     assert_eq!(written_in(card), 1, "the card counts the words of a reset in one function");
     assert_eq!(written_in(strip), 0, "the line over the field of a new Thread has a copy of it, which is a second place to be moved on its own");

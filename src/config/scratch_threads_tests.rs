@@ -4,8 +4,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn what_the_file_does_not_say_is_on_in_a_persons_window_and_off_in_a_script_and_what_it_says_is_what_it_says() {
     assert_eq!(Config::default().scratch_threads, None, "the file's own words are the only thing that is stored");
@@ -38,7 +36,7 @@ fn the_template_names_the_key_among_the_keys_at_the_top_and_the_reference_says_w
     assert!(Config::parse(&line[2..]).unwrap().scratch_threads == Some(true));
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
     assert!(at("# scratch_threads") < at("# [terminal]"), "it is a key of the top, not of a table");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `scratch_threads` |")).expect("the table has a row for scratch_threads");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `scratch_threads` |")).expect("the table has a row for scratch_threads");
     for word in ["home folder", "Turn into project", "scratch", "nothing is written in it", "a window that a script drives"] {
         assert!(row.contains(word), "the row of scratch_threads in REFERENCE.md does not say {word}");
     }

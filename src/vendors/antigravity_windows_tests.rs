@@ -31,7 +31,7 @@ fn the_mode_auto_needs_a_newer_program_on_windows_than_elsewhere_and_the_card_an
     for why in [word.why, row.why] {
         assert!(why.contains("v1.3.5+ on macOS and Linux") && why.contains("v1.4.4+ on Windows"), "the version that each system needs: {why}");
     }
-    let page = include_str!("../../docs/WINDOWS.md");
+    let page = crate::testkit::tree::read("docs/WINDOWS.md");
     let line = page.lines().find(|line| line.contains("Antigravity's `--mode auto`")).expect("the page for Windows has a line for it");
     assert!(line.contains("v1.4.4") && line.contains("v1.3.5") && line.contains("sandbox"), "{line}");
 }

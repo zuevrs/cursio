@@ -78,7 +78,7 @@ fn statements(source: &str) -> Vec<(usize, &str)> {
 
 #[test]
 fn no_statement_of_the_server_holds_the_list_of_panes_and_asks_for_the_lock_of_a_pane() {
-    let together: Vec<String> = statements(include_str!("server.rs"))
+    let together: Vec<String> = statements(crate::testkit::tree::read("src/server.rs"))
         .into_iter()
         .filter(|(_, statement)| ["lock(&self.panes)", "lock(&server.panes)"].iter().any(|list| statement.contains(list)) && statement.contains(".inner)"))
         .map(|(at, statement)| format!("line {at}: {}", statement.trim().lines().next().unwrap_or_default().trim()))

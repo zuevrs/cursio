@@ -63,7 +63,7 @@ fn the_template_and_the_reference_name_the_keys_and_the_lines_of_the_template_ar
         // The line as a person turns it on: the `# ` taken off.
         assert!(Config::parse(&format!("[terminal]\n{}\n", &line[2..])).is_ok(), "{line}");
     }
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
     for key in ["resize_anchors_bottom", "resize_slides_rows", "resize_rewrap"] {
         assert!(row.contains(&format!("`{key}`")), "docs/REFERENCE.md names {key}");

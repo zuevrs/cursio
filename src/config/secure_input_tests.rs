@@ -54,7 +54,7 @@ fn the_template_says_each_key_at_its_default_before_its_first_table() {
 
 #[test]
 fn the_reference_has_a_row_for_each_key_at_its_default() {
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     for (key, default) in [("secure_keyboard_entry", "`false`"), ("auto_secure_input", "`true`"), ("secure_input_indication", "`true`")] {
         let row = reference
             .lines()

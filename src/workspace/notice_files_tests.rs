@@ -3,12 +3,14 @@
 //! card of a sign-in that has no other agent to go on with. The files that `os_words::tests` reads are the first of them; these are the rest.
 
 /// The files of these notices, each as the program has it.
-const FILES: [(&str, &str); 4] = [
-    ("src/workspace/thread_link.rs", include_str!("thread_link.rs")),
-    ("src/workspace/recent_path_list.rs", include_str!("recent_path_list.rs")),
-    ("src/workspace/go_to_directory.rs", include_str!("go_to_directory.rs")),
-    ("src/chat_ui/ask_card.rs", include_str!("../chat_ui/ask_card.rs")),
-];
+fn files_text() -> [(&'static str, &'static str); 4] {
+    [
+        ("src/workspace/thread_link.rs", include_str!("thread_link.rs")),
+        ("src/workspace/recent_path_list.rs", crate::testkit::tree::read("src/workspace/recent_path_list.rs")),
+        ("src/workspace/go_to_directory.rs", include_str!("go_to_directory.rs")),
+        ("src/chat_ui/ask_card.rs", crate::testkit::tree::read("src/chat_ui/ask_card.rs")),
+    ]
+}
 
 /// A notice of these files that says `this Mac` says it through `this_computer` (`in_a_sentence`, and `in_a_list` where the word begins a sentence), and no line of them types the
 /// Mac's word. The tests of these files are in files of their own, so the whole of each is what the program says; a comment is not what a notice says, and each file says the
@@ -16,7 +18,7 @@ const FILES: [(&str, &str); 4] = [
 #[test]
 fn the_notices_of_these_files_that_name_this_computer_say_it_through_the_one_word_and_type_no_mac_of_their_own() {
     let mut problems = Vec::new();
-    for (name, text) in FILES {
+    for (name, text) in files_text() {
         let mut through_the_word = 0;
         for (at, line) in text.lines().enumerate() {
             let line = line.trim_start();

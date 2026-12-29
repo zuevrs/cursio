@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_palette_opens_empty_unless_the_file_says_true() {
     assert!(!Config::default().palette_keeps_text, "off in a config that was never written");
@@ -56,7 +54,7 @@ fn the_template_and_the_reference_name_the_key_at_its_default() {
     assert!(!Config::parse(&line[2..]).unwrap().palette_keeps_text, "the template's own line says what the default is");
     let at = TEMPLATE.lines().position(|template| template == line).unwrap();
     assert!(at < TEMPLATE.lines().position(|template| template == "# [font]").unwrap(), "it is a key of the top, not of a table");
-    let row = REFERENCE.lines().find(|row| row.starts_with("| `palette_keeps_text` |")).expect("the table has a row for palette_keeps_text");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|row| row.starts_with("| `palette_keeps_text` |")).expect("the table has a row for palette_keeps_text");
     for word in ["`false`", "last typed", "selected", "Settings, Keyboard"] {
         assert!(row.contains(word), "the row of palette_keeps_text in REFERENCE.md does not say {word}");
     }

@@ -9,8 +9,6 @@ use crate::browser::native::width::PageWidth;
 use crate::config::{BrowserView, PageLook};
 use gpui_kit::TestAppContext;
 
-const THE_PANE: &str = include_str!("../native_pane.rs");
-
 /// The web view ends, as the arm that hears `Event::Down` has it: the pages it held are kept, the web view is let go of, and the window keeps its pictures for the rest of its life.
 fn ends(cx: &mut TestAppContext, ws: &Entity<Workspace>) {
     cx.update(|cx| {
@@ -121,7 +119,7 @@ fn a_web_view_that_is_made_after_the_end_of_one_holds_what_it_holds_and_not_the_
 
 #[test]
 fn the_arm_that_hears_the_end_keeps_the_pages_before_it_lets_the_web_view_go() {
-    let down = THE_PANE.split("web::Event::Down { why } => {\n").nth(1).expect("the end of the web view is heard").split("\n            }\n").next().expect("the arm ends");
+    let down = crate::testkit::tree::read("src/workspace/browser_view/native_pane.rs").split("web::Event::Down { why } => {\n").nth(1).expect("the end of the web view is heard").split("\n            }\n").next().expect("the arm ends");
     let kept = down.find("self.native_pages_went_down();").expect("the arm keeps the pages that the web view held");
     let stopped = down.find("self.native_stop(cx);").expect("and lets the web view go");
     assert!(kept < stopped, "the pages are kept while the web view still has them: {down}");

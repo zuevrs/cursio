@@ -7,8 +7,6 @@ use crate::config_edit::{Pick, apply};
 use crate::ssh_agent::Choice;
 use crate::testkit::small::lines_of;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_choice_is_the_systems_unless_the_file_says_another_word_and_the_path_is_empty_unless_it_names_one() {
     let none = Config::default();
@@ -71,7 +69,7 @@ fn the_template_names_both_keys_among_the_keys_at_the_top_each_at_its_default() 
 
 #[test]
 fn the_reference_says_what_each_does_and_what_it_does_not_reach() {
-    let row = |key: &str| REFERENCE.lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("the table has a row for {key}")).to_string();
+    let row = |key: &str| crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("the table has a row for {key}")).to_string();
     for word in ["`\"system\"`", "`system`", "`mac`", "`custom`", "`SSH_AUTH_SOCK`", "`ssh_agent_path`", "forwards", "no ssh that you type in a pane", "`SSH agent`"] {
         assert!(row("ssh_agent").contains(word), "the row of ssh_agent in REFERENCE.md does not say {word}");
     }

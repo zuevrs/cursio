@@ -71,7 +71,7 @@ fn a_count_that_was_cut_says_at_least_and_a_whole_one_has_its_thousands_told_apa
 #[test]
 fn the_plus_of_a_count_that_was_cut_is_written_by_the_one_helper_and_not_again_by_the_branch_view() {
     let mut strays = Vec::new();
-    for (file, code) in [("branch_view.rs", include_str!("branch_view.rs")), ("branch_block.rs", include_str!("branch_block.rs"))] {
+    for (file, code) in [("branch_view.rs", crate::testkit::tree::read("src/workspace/card/branch_view.rs")), ("branch_block.rs", crate::testkit::tree::read("src/workspace/card/branch_block.rs"))] {
         for (at, line) in code.lines().enumerate() {
             let said = line.trim_start();
             // A comment may name the plus; only code writes it. A prefix that opens a sentence (`+500 earlier`) is no plus of a cut count.

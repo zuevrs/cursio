@@ -6,8 +6,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use crate::testkit::small::lines_of;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// One key of the table: its name, how it is read from a config, and the choice that Settings writes for it (a named type, so that clippy's `type_complexity` has nothing to say).
 type KeyRow = (&'static str, fn(&Config) -> bool, fn(bool) -> Pick);
 
@@ -92,7 +90,7 @@ fn the_template_names_each_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_each_does_and_does_not_do() {
-    let row = |key: &str| REFERENCE.lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("the table has a row for {key}")).to_string();
+    let row = |key: &str| crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(&format!("| `{key}` |"))).unwrap_or_else(|| panic!("the table has a row for {key}")).to_string();
     for word in [
         "`false`",
         "never asked for less than 480 points",

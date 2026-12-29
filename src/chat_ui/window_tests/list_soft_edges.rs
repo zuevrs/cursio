@@ -41,7 +41,7 @@ fn the_soft_edge_is_a_picture_that_holds_no_hitbox_and_hears_nothing() {
     // ground that blocks the pointer and lets the wheel through) stands over the whole of it and takes that press, which the older `thread_foot` tests pin. So what is pinned here
     // is how the band is made, and it is the same at the top: an element with no id, no listener and no `occlude`, which the library gives no hitbox, so a press, a drag, a
     // selection and the wheel reach the row under it.
-    let source = include_str!("../scroller.rs");
+    let source = crate::testkit::tree::read("src/chat_ui/scroller.rs");
     let from = source.find("\nfn soft_edge(").expect("the band is made by `soft_edge` in scroller.rs");
     let body = &source[from..];
     let body = &body[..body.find("\n}\n").expect("the function ends at a closing brace on a line of its own")];

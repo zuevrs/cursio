@@ -11,7 +11,7 @@ use super::*;
 
 /// The body of `prevent_idle_sleep` in `impl gpui_kit::Platform for ScriptedPlatform`, as the file has it.
 fn the_door() -> String {
-    let source = include_str!("../harness.rs");
+    let source = crate::testkit::tree::read("src/harness.rs");
     let platform = source.split("impl gpui_kit::Platform for ScriptedPlatform {").nth(1).expect("the scripted platform is in the file");
     let from = platform.split("fn prevent_idle_sleep(").nth(1).expect("the scripted platform has the door");
     from.split("\n    }\n").next().expect("the door ends").to_string()

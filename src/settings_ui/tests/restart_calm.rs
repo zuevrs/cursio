@@ -16,7 +16,7 @@ fn rows() -> Vec<Restart> {
 
 /// The Russian row of an English text, as the window reads it from the table.
 fn russian(english: &str) -> Option<String> {
-    include_str!("../../../i18n/ru.tsv")
+    crate::testkit::tree::read("i18n/ru.tsv")
         .lines()
         .filter_map(|line| line.split_once('\t'))
         .find(|(said, _)| *said == english)

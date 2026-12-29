@@ -431,11 +431,11 @@ fn a_reading_does_not_move_the_list_or_take_the_keyboard_from_the_field(cx: &mut
 fn the_files_of_a_reading_name_no_microphone_no_model_and_no_network() {
     let files = [
         ("voice/reader.rs", include_str!("../../voice/reader.rs")),
-        ("voice/reader/passage.rs", include_str!("../../voice/reader/passage.rs")),
-        ("voice/reader/reading.rs", include_str!("../../voice/reader/reading.rs")),
-        ("voice/reader/floor.rs", include_str!("../../voice/reader/floor.rs")),
+        ("voice/reader/passage.rs", crate::testkit::tree::read("src/voice/reader/passage.rs")),
+        ("voice/reader/reading.rs", crate::testkit::tree::read("src/voice/reader/reading.rs")),
+        ("voice/reader/floor.rs", crate::testkit::tree::read("src/voice/reader/floor.rs")),
         ("voice/reader/output.rs", include_str!("../../voice/reader/output.rs")),
-        ("chat_ui/read_aloud.rs", include_str!("../read_aloud.rs")),
+        ("chat_ui/read_aloud.rs", crate::testkit::tree::read("src/chat_ui/read_aloud.rs")),
     ];
     let forbidden = [
         "Microphone",

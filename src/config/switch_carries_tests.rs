@@ -7,8 +7,6 @@ use super::*;
 use crate::config_edit::{Pick, apply};
 use crate::handoff::HandoffMode;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_switch_carries_all_of_the_thread_unless_the_file_says_a_smaller_level() {
     assert_eq!(Config::default().switch_carries, None, "not said is not a choice");
@@ -62,7 +60,7 @@ fn the_choice_of_settings_writes_the_key_once_and_it_is_read_back() {
 #[test]
 fn the_reference_says_what_each_word_does_and_what_the_default_is() {
     let start = "| `switch_carries` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for switch_carries");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for switch_carries");
     for word in ["| `\"everything\"` |", "`everything`", "`summary`", "`plan`", "hand-off", "line at its foot"] {
         assert!(row.contains(word), "the row of switch_carries does not say {word}: {row}");
     }

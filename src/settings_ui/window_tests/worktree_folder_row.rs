@@ -104,7 +104,7 @@ fn choose_writes_the_folder_the_picker_answered_whole_and_reset_takes_the_key_ou
 
 #[test]
 fn the_reference_names_the_row_of_the_key() {
-    let reference = include_str!("../../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `worktree_dir` |")).expect("REFERENCE.md has a row for worktree_dir");
     assert!(row.contains("Worktree folder"), "the row of the key says where it is set in Settings: {row}");
 }

@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// How many lines of the file are the key itself (a line of the template that is commented out is not).
 fn lines_of(text: &str) -> Vec<&str> {
     text.lines().filter(|line| line.trim_start().starts_with("log_level")).collect()
@@ -63,7 +61,7 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_is_kept_and_what_is_left_out() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `log_level` |")).expect("the table has a row for log_level");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `log_level` |")).expect("the table has a row for log_level");
     for word in ["`\"off\"`", "`error`", "`warn`", "`info`", "window.log", "256 KB"] {
         assert!(row.contains(word), "the row does not say {word}: {row}");
     }

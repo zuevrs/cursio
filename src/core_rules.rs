@@ -145,7 +145,6 @@ const MACROS: &str = "a macro that is exported is a path into the engine's own r
 const NATIVE: &str = "the native web view is a module of the window";
 const ACP_FOR_THE_WINDOW: &str = "strict mode is built into the test builds and the scripted app only, so that the app that is shipped holds none of it (the strict mode of the ACP client); `keeping` (the Delete and the rename of a Sessions row) and the words of the sign-in question are asked for by the window only, so a build with no window leaves them out";
 const WINDOW_ASKS: &str = "only the window asks for it, so a build with no window leaves it out and holds no function that nothing calls: it moves to the window's side when the engine is cut out";
-const CLOCK: &str = "the scripted app has a fixed clock (`widgets::deterministic_clock`), which is read where a time is said";
 const MEMORY: &str = "the verdict of the Mac's memory (`memory::pressure`) is read by the window and by the tests only, so it is built for them";
 const SCRIPTED_HOME: &str = "the layout of the folders of the agents in a home of its own (`Folders::under`) is asked for by the tests and by the scripted app (built with `offscreen`), which gives Settings, Agents such a home, and never by the app that is shipped";
 const TASK_DOORS: &str = "what an assistant may do with work that it handed out, beyond the start and the look at it (more words to a Thread that exists, an answer to its question, the reading back of the book), is asked for by the tests and the session server's commands only, until the window offers it";
@@ -201,15 +200,11 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/library.rs",                 Kind::Gate,       1, SCRIPTED_HOME),
     // A NEW row, the fact of a deliberate change: the press of a switch for a server in an agent's own list is Settings', so the re-export of `switch_server` carries one `allow` that only the build with no window needs.
     ("src/library_mcp.rs",             Kind::Gate,       1, WINDOW_ASKS),
-    ("src/limits.rs",                  Kind::Window,     1, CLOCK),
-    ("src/limits.rs",                  Kind::Gate,       1, CLOCK),
     ("src/memory/pressure.rs",         Kind::Gate,      19, MEMORY), // six more since the verdict for Linux and Windows came (idle tabs sleep sooner); the window-side items of that file would need ONE gate on a module to leave the table again
     // A NEW row, the fact of a deliberate change: the module that finds the messages next to a hit, its two names and the ring of periods are the palette's alone, so three gates, which go when that module moves to the window's side.
     ("src/session_index.rs",          Kind::Gate,       3, PALETTE_ONLY),
     ("src/small_jobs.rs",             Kind::Gate,       2, WINDOW_ASKS), // MENDED to the new fact (a new Thread starts at the level a person picked last): `picked` and the two names it gives are asked for by the window only, and the row goes when that module moves to the window's side
     ("src/vendors/mod.rs",            Kind::Gate,       1, WINDOW_ASKS), // the table of what each vendor calls its servers (`vendors::service`), read by the words of a failed connection (`thread_states::reach`), which a build with a window and the tests hold
-    ("src/welcome/choice.rs",         Kind::Window,     1, WINDOW_ASKS), // what Continue would change for the chosen agent is read from the dry run of Settings, Agents, which the first screen says it by
-    ("src/welcome/choice.rs",         Kind::Gate,       3, WINDOW_ASKS),
 ];
 
 /// One place that says something the engine may not: the file (as `src/...`), the line, the kind and the words of the line.

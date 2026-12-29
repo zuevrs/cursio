@@ -18,11 +18,11 @@ fn the_strip_the_list_and_the_overview_ask_one_rule_for_the_colour_of_a_tab_and_
     // Mended again to the new fact (b1457): the Board's card draws the same stack and asks the colour of each card by its own pane, which is `stack_colours` of `tab_stack.rs` (the one
     // place that asks `tab_in_colour` for a stack), so `overview.rs` must ask that and no longer calls `tab_in_colour` itself; the rule that it never reads the config is as it was.
     let places = [
-        ("the strip", code_of(include_str!("bar.rs")), None),
-        ("the strip's stack", code_of(include_str!("tab_stack.rs")), Some("tab_in_colour(")),
-        ("the list", code_of(include_str!("sidebar.rs")), Some("tab_in_colour(")),
-        ("the list's fan", code_of(include_str!("tab_fan.rs")), None),
-        ("the overview", code_of(include_str!("overview.rs")), Some("self.stack_colours(")),
+        ("the strip", code_of(crate::testkit::tree::read("src/workspace/bar.rs")), None),
+        ("the strip's stack", code_of(crate::testkit::tree::read("src/workspace/tab_stack.rs")), Some("tab_in_colour(")),
+        ("the list", code_of(crate::testkit::tree::read("src/workspace/sidebar.rs")), Some("tab_in_colour(")),
+        ("the list's fan", code_of(crate::testkit::tree::read("src/workspace/tab_fan.rs")), None),
+        ("the overview", code_of(crate::testkit::tree::read("src/workspace/overview.rs")), Some("self.stack_colours(")),
     ];
     for (place, code, asks) in &places {
         assert!(!code.contains("colour_shows("), "{place} asks `mark::colour_shows` itself: it asks `tab_in_colour`, the one place that does");
@@ -37,7 +37,7 @@ fn the_strip_the_list_and_the_overview_ask_one_rule_for_the_colour_of_a_tab_and_
 /// with the keyboard where a page beside a Thread has it. The strip's stack and the Board's card draw a stack; the list draws a card for each pane and asks by that pane (`badge.pane == tab.focused`), and the fan that draws them takes the answer from the row.
 #[test]
 fn the_strip_and_the_boards_card_ask_the_colour_of_each_card_by_its_own_pane_and_not_by_its_place_in_the_stack() {
-    for (place, code) in [("the strip's stack", code_of(include_str!("tab_stack.rs"))), ("the overview", code_of(include_str!("overview.rs")))] {
+    for (place, code) in [("the strip's stack", code_of(crate::testkit::tree::read("src/workspace/tab_stack.rs"))), ("the overview", code_of(crate::testkit::tree::read("src/workspace/overview.rs")))] {
         assert!(code.contains("self.stack_colours("), "{place} draws a stack and asks `stack_colours` whether each card shows its colour");
         assert!(!code.contains("tab_in_colour(ix, true)"), "{place} says that the card in front is the pane with the keyboard: it asks `stack_colours`, which asks by the card's own pane");
         assert!(!code.contains("tab_in_colour(ix, false)"), "{place} says that a card behind has no keyboard: it asks `stack_colours`, which asks by the card's own pane");
@@ -47,7 +47,7 @@ fn the_strip_and_the_boards_card_ask_the_colour_of_each_card_by_its_own_pane_and
 // Mended to the new fact (his A1089a, rule 8): the group `Earlier` and its file are gone, and the same is true of the past rows that stand where it stood.
 #[test]
 fn the_past_rows_are_drawn_from_the_sessions_alone_and_no_eye_is_asked_in_them() {
-    let code = code_of(include_str!("card/past_rows.rs"));
+    let code = code_of(crate::testkit::tree::read("src/workspace/card/past_rows.rs"));
     assert!(!code.contains("activity"), "`past_rows.rs` reads the eye's mode: the past rows are the same in both modes of the list");
 }
 

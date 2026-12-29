@@ -257,7 +257,7 @@ fn a_window_that_a_script_asks_for_is_none_and_is_counted_as_a_refused_window() 
 /// a system that has neither switch makes no view, and a view that is let go of has its process ended where the view answers to the message that does it.
 #[test]
 fn the_host_shuts_the_network_of_each_view_before_it_loads_the_page_and_makes_none_where_it_cannot() {
-    let host = include_str!("web_view.rs");
+    let host = crate::testkit::tree::read("src/chat_ui/visual/web_view.rs");
     let shut = host.find("Self::shut_network(&configuration)?").expect("make shuts the network of a view");
     let load = host.find("loadHTMLString").expect("make loads the page");
     assert!(shut < load, "the network is shut before the page is loaded");

@@ -5,8 +5,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_never_unless_the_file_says_auto_or_hidden_and_each_word_reads_back() {
     assert_eq!(Config::default().tabs_hide, TabsHide::Never);
@@ -89,7 +87,7 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_the_hiding_does_and_does_not_do() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `tabs_hide` |")).expect("the table has a row for tabs_hide");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `tabs_hide` |")).expect("the table has a row for tabs_hide");
     for word in [
         // MENDED to the new fact (his A1046b): the key has a third word, `hidden`, and the row names the three where it named two (`never` or `auto`).
         "`never`, `auto` or `hidden`",

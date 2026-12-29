@@ -166,7 +166,7 @@ fn the_words_under_the_row_are_chosen_by_how_the_server_stands() {
 /// the only place that ends the panes, and the command's own doors still go through it as the command (`EndAsked::ByCommand`), which asks first.
 #[test]
 fn the_window_answers_the_yes_with_the_one_function_of_the_command_and_writes_no_second_path() {
-    let shell = include_str!("../../shell.rs");
+    let shell = crate::testkit::tree::read("src/shell.rs");
     for (event, how) in [("SettingsEvent::EndAndOpenAgain", "EndAsked::AnsweredToOpenAgain"), ("SettingsEvent::QuitAndEnd", "EndAsked::Answered")] {
         let arm = shell.split(&format!("{event} =>")).nth(1).and_then(|rest| rest.split('\n').next()).unwrap_or_else(|| panic!("src/shell.rs has no arm for `{event}`"));
         assert!(arm.contains(&format!("self.end_once_the_row_drew({how}, window, cx)")), "the yes of a row does not end in `end_once_the_row_drew` with `{how}`: {arm}");
@@ -259,7 +259,7 @@ fn the_row_of_the_session_server_says_what_quit_leaves_only_while_panes_run_in_a
 fn quit_asks_nothing_and_the_row_only_says_what_it_leaves() {
     // The owner chose a line in the window and no dialog at Cmd-Q (b2275): `Shell::quit_now` writes the layout, lets the notices go and quits, and asks nothing. MENDED to the new fact: `Shell::quit`
     // first looks whether the Quick Terminal's shell runs a program that the end would hang up on (`quit_waits_for_the_panel`: a line in the window, never a dialog) and then ends in `quit_now`.
-    let shell = include_str!("../../shell.rs");
+    let shell = crate::testkit::tree::read("src/shell.rs");
     let body_of = |head: &str| -> String {
         shell.split(head).nth(1).and_then(|rest| rest.split("\n    }\n").next()).unwrap_or_else(|| panic!("src/shell.rs has no `{head}`")).to_string()
     };

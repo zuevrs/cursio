@@ -4,11 +4,9 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 fn row_of(key: &str) -> &'static str {
     let start = format!("| `{key}` |");
-    REFERENCE.lines().find(|line| line.starts_with(&start)).unwrap_or_else(|| panic!("REFERENCE.md has no row for `{key}`"))
+    crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(&start)).unwrap_or_else(|| panic!("REFERENCE.md has no row for `{key}`"))
 }
 
 #[test]

@@ -309,6 +309,6 @@ fn a_folder_that_tar_cannot_be_started_in_is_a_refusal_that_writes_nothing_anywh
 
 #[test]
 fn tar_is_started_in_one_place_only_which_is_where_a_place_that_a_word_cannot_say_is_given_another_way() {
-    let source = include_str!("../unzip.rs");
+    let source = crate::testkit::tree::read("src/win_install/unzip.rs");
     assert_eq!(source.matches("os_exec::command(").count(), 1, "start `tar` with `run`, which tells a place by a word only where the page of the computer holds it");
 }

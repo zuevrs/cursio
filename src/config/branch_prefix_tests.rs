@@ -5,8 +5,6 @@ use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load, template_line};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_prefix_is_cursio_until_the_file_says_another_and_an_empty_one_is_kept_as_no_prefix() {
     assert_eq!(Config::default().worktree_branch_prefix, None, "not set by default");
@@ -69,7 +67,7 @@ fn the_pick_of_the_prefix_writes_one_key_at_the_top_and_none_takes_it_out_again(
 #[test]
 fn the_reference_tells_the_prefix() {
     let start = "| `worktree_branch_prefix` |";
-    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for worktree_branch_prefix");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for worktree_branch_prefix");
     for word in ["`cursio/`", "`\"\"`", "no prefix", "Branch prefix"] {
         assert!(row.contains(word), "the row of worktree_branch_prefix does not say {word}: {row}");
     }

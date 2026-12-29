@@ -6,8 +6,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_left_unless_the_file_says_right_and_each_word_reads_back() {
     assert_eq!(Config::default().tabs_side, TabsSide::Left);
@@ -73,7 +71,7 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 
 #[test]
 fn the_reference_says_what_the_edge_does_and_does_not_do() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `tabs_side` |")).expect("the table has a row for tabs_side");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `tabs_side` |")).expect("the table has a row for tabs_side");
     for word in [
         "`left` or `right`",
         "right edge",

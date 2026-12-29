@@ -306,7 +306,7 @@ fn what_the_server_says_of_a_run_is_told_of_the_automation_that_was_asked_and_of
 
 #[test]
 fn a_row_and_the_form_run_nothing_themselves_and_the_page_never_reads_the_disk_on_the_window_thread() {
-    let source = include_str!("../schedules.rs");
+    let source = crate::testkit::tree::read("src/settings_ui/schedules.rs");
     let page = source.split("#[cfg(test)]").next().unwrap_or(source);
     for line in page.lines().filter(|line| !line.trim_start().starts_with("//")) {
         assert!(!line.contains("Command::new") && !line.contains("fs::read") && !line.contains("is_dir()") || line.contains("fn folders_found") || line.contains("dir.is_dir()"), "{line}");

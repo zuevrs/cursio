@@ -50,6 +50,12 @@ fn main() {
     // And when a commit is made or another one is checked out: git is asked where it keeps that, because in a worktree `.git` is a file and has no
     // `HEAD` or `refs` in it. An id that the environment gives is not git's, so nothing of git is watched then.
     if said.is_none() {
+        // Missing paths would make every build dirty before the workspace split.
+        for folder in ["core", "testkit", "crates"] {
+            if root.join(folder).is_dir() {
+                println!("cargo:rerun-if-changed={folder}");
+            }
+        }
         for path in stamp::watched(&root) {
             println!("cargo:rerun-if-changed={}", path.display());
         }

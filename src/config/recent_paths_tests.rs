@@ -43,7 +43,7 @@ fn the_template_and_the_reference_name_the_key_and_the_line_of_the_template_is_v
     // The line as a person turns it on: the `# ` taken off.
     let terminal = Config::parse(&format!("[terminal]\n{}\n", &line[2..])).unwrap().terminal;
     assert!(terminal.recent_paths, "{line}");
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
     assert!(row.contains("`recent_paths`"), "docs/REFERENCE.md names the key: {row}");
 }

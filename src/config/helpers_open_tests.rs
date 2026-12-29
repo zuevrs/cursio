@@ -5,8 +5,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn it_is_a_tab_unless_the_file_says_beside_and_each_word_reads_back() {
     assert_eq!(OrchestrationConfig::default().helpers_open, HelpersOpen::Tab);
@@ -54,7 +52,7 @@ fn the_template_names_the_key_at_its_default_inside_the_table_of_the_limits() {
 
 #[test]
 fn the_reference_says_what_each_word_does() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[orchestration]` |")).expect("the table has a row for the limits");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[orchestration]` |")).expect("the table has a row for the limits");
     for word in ["`helpers_open`", "`\"tab\"` (the default)", "listed under its Manager's row", "`\"beside\"`", "the second under it", "320 by 140"] {
         assert!(row.contains(word), "the row of [orchestration] in REFERENCE.md does not say {word}");
     }

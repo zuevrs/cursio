@@ -5,9 +5,6 @@ use super::*;
 use crate::i18n::{self, Lang, Row};
 use std::collections::HashMap;
 
-/// The table of Russian, as the window reads it.
-const RU: &str = include_str!("../../i18n/ru.tsv");
-
 /// Texts of the window that stand alone in the table, each told by a Russian text that no other English text is told by (a text that two are told by cannot be given back).
 const WORDS: [&str; 4] = ["Waiting for the agent", "Starting", "Not sent", "Reading"];
 
@@ -38,7 +35,7 @@ fn a_text_that_the_table_does_not_tell_is_a_name_as_it_stands_in_a_russian_windo
 /// The rows that give one English text one Russian text, as `(English, Russian)`, and how many rows (of words and of counted nouns) each Russian text stands in.
 fn the_table() -> (Vec<(String, String)>, HashMap<String, usize>) {
     let (mut rows, mut told_by) = (Vec::new(), HashMap::new());
-    for (_, row) in i18n::rows(RU) {
+    for (_, row) in i18n::rows(crate::testkit::tree::read("i18n/ru.tsv")) {
         match row {
             Row::Words { key, words } => {
                 let words = i18n::unescape(words);

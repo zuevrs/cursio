@@ -4,8 +4,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 fn families(text: &str) -> (bool, bool) {
     let config = Config::parse(text).unwrap();
     (config.terminal.extended_palette_for(true), config.terminal.extended_palette_for(false))
@@ -62,7 +60,7 @@ fn the_template_names_both_keys_at_their_defaults_under_the_old_one_and_they_rea
 
 #[test]
 fn the_reference_says_what_the_two_keys_do_in_the_row_of_the_terminal_table() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the table has a row for [terminal]");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the table has a row for [terminal]");
     for word in ["`extended_palette_dark`", "`extended_palette_light`", "follows `extended_palette`", "the look in use", "`Enable extended palette`"] {
         assert!(row.contains(word), "the row of [terminal] in REFERENCE.md does not say {word}");
     }

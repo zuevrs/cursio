@@ -127,7 +127,7 @@ fn the_calm_head_has_no_lone_switch_at_any_width_and_a_shown_one_stands_in_the_t
 /// pointer is, is read in `pane_view_rest_tests.rs`).
 #[test]
 fn the_switch_is_shown_with_the_pane_as_its_neighbours_are_and_does_not_stand_alone_at_rest() {
-    let source = include_str!("pane_view.rs");
+    let source = crate::testkit::tree::read("src/workspace/pane_view.rs");
     let at = source.find("controls::icon_button((\"pane-form\", id)").expect("the switch is built in pane_view.rs");
     let built = &source[at..at + 420];
     // Mended to the new fact (fix401): the buttons come with the head's own band (`buttons`, which is the group `pane-head-N`, or none while a menu of the head is

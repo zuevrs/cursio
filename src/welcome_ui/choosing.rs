@@ -9,8 +9,9 @@
 
 use super::*;
 use crate::settings_ui::agents_page::PutKind;
-use crate::welcome::choice::Changes;
 use std::path::Path;
+
+type Changes = crate::welcome::choice::Changes<crate::settings_ui::agents_page::PutIn>;
 
 /// What stands under the marks once the programs have answered: one thing, whichever way the marks stand.
 #[derive(Clone, Debug, PartialEq, Eq)]

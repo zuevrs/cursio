@@ -539,7 +539,7 @@ fn method<'a>(source: &'a str, name: &str) -> &'a str {
 
 #[test]
 fn the_handlers_of_the_engine_never_sleep_or_wait_for_the_disk_but_the_one_of_a_program_that_ends() {
-    let keep = include_str!("../engine/keep.rs");
+    let keep = crate::testkit::tree::read("src/acp/engine/keep.rs");
     let keep = &keep[..keep.find("#[cfg(test)]\nmod tests").or_else(|| keep.find("#[cfg(test)]\n#[allow")).unwrap_or(keep.len())];
     // What a handler does of the snapshots is in these methods: they start a thread, look at what it left, hold things back and let go. None waits.
     // b2160 (the NEW names; the prompt is no more held, so `keep_hold`, `keep_press` and `keep_unsent` are gone): what is held is the agent's asks for a tool
@@ -557,11 +557,11 @@ fn the_handlers_of_the_engine_never_sleep_or_wait_for_the_disk_but_the_one_of_a_
     // The one wait is `keep_settle`, and it is the exit's: only `leave` calls it, and `leave` is where the program ends.
     assert_eq!(keep.matches(".settle(").count(), 1, "the one place that waits for the disk");
     assert!(method(keep, "keep_settle").contains(".settle("), "...is keep_settle");
-    let engine = include_str!("../engine.rs");
+    let engine = crate::testkit::tree::read("src/acp/engine.rs");
     assert_eq!(engine.matches("keep_settle(").count(), 1, "only one caller");
     assert!(method(engine, "leave").contains("keep_settle("), "...and it is `leave`");
     // Nor does the code of the turns, where a turn begins and ends, sleep or wait on a thread.
-    let turns = include_str!("../engine/turns.rs");
+    let turns = crate::testkit::tree::read("src/acp/engine/turns.rs");
     let turns = &turns[..turns.find("#[cfg(test)]").expect("its tests")];
     for waiting in ["thread::sleep", "recv_timeout", ".recv()", ".join()"] {
         assert!(!turns.contains(waiting), "the turns of the engine wait with `{waiting}`");

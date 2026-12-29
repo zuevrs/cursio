@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{self, Pick};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_tone_is_quiet_in_a_focus_unless_the_file_says_not_and_the_rest_of_the_table_is_what_it_was() {
     assert!(Config::parse("").unwrap().notifications.focus_mute);
@@ -24,7 +22,7 @@ fn the_sample_file_and_the_reference_say_the_key_as_it_stands() {
     assert!(TEMPLATE.contains("# focus_mute = true\n"));
     let sample = TEMPLATE.replace("# [notifications]", "[notifications]").replace("# focus_mute = true", "focus_mute = true");
     assert!(Config::parse(&sample).unwrap().notifications.focus_mute);
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[notifications]` |")).expect("the row of [notifications]");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[notifications]` |")).expect("the row of [notifications]");
     assert!(row.contains("`focus_mute`") && row.contains("Focus"), "docs/REFERENCE.md has no word for `focus_mute`");
 }
 

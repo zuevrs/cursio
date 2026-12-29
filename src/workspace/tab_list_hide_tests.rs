@@ -307,28 +307,28 @@ fn body_of<'a>(source: &'a str, head: &str) -> &'a str {
 fn the_panel_sign_is_the_hide_button_and_the_sessions_button_wears_the_clock() {
     // The Sessions button was gone from the bar, the corner and the drawer (`build311_horizontal_project_chip`, his A912a and A914c): the clock was the sign of a line of the menu only.
     // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the strip's bar has the button again, and it wears the clock; the corner and the drawer still have none.
-    let sessions = body_of(include_str!("bar.rs"), "pub(super) fn sessions_toggle");
+    let sessions = body_of(crate::testkit::tree::read("src/workspace/bar.rs"), "pub(super) fn sessions_toggle");
     assert!(sessions.contains("assets::HISTORY") && !sessions.contains("assets::PANEL_LEFT"), "{sessions}");
     // A list at the right (`tabs_side`, build187) wears the panel at ITS edge: the two buttons ask `panel_sign`, which holds both signs, the left edge's panel for a list at the
     // left (the one a window draws for its sidebar, as it always was) and the right edge's for a list at the right.
-    let sign = body_of(include_str!("sidebar_hide.rs"), "pub(super) fn panel_sign");
+    let sign = body_of(crate::testkit::tree::read("src/workspace/sidebar_hide.rs"), "pub(super) fn panel_sign");
     assert!(sign.contains("assets::PANEL_LEFT") && sign.contains("assets::PANEL_RIGHT"), "{sign}");
     // MENDED to the new fact (his A1212c, rule 8): `hide_toggle` is gone. The list's hide button, the bar's and the pin are ONE function (`tabs_control`, `strip_hide.rs`) that asks the one rule and writes no word;
     // the corner's `show_toggle` stays as it was.
-    let show = body_of(include_str!("sidebar_hide.rs"), "pub(super) fn show_toggle");
+    let show = body_of(crate::testkit::tree::read("src/workspace/sidebar_hide.rs"), "pub(super) fn show_toggle");
     assert!(show.contains("self.panel_sign()"), "{show}");
     // One rule for the putting away and the bringing back (`sidebar_swipe.rs`): the buttons only ask it.
     for own in ["Command::", "Pick::", "config", "TabsLayout"] {
         assert!(!show.contains(own), "show_toggle has a rule of its own ({own}): {show}");
     }
-    let control = body_of(include_str!("strip_hide.rs"), "pub(super) fn tabs_control(");
+    let control = body_of(crate::testkit::tree::read("src/workspace/strip_hide.rs"), "pub(super) fn tabs_control(");
     assert!(control.contains("self.tabs_sign()") && !control.contains("Pick::") && !control.contains("config"), "one control for the bar and the list asks the rule and writes nothing: {control}");
-    let press = body_of(include_str!("strip_hide.rs"), "pub(super) fn press_the_tabs_control(");
+    let press = body_of(crate::testkit::tree::read("src/workspace/strip_hide.rs"), "pub(super) fn press_the_tabs_control(");
     assert!(!press.contains("Pick::") && !press.contains("RailPick"), "and a press never asks the shell for a word: {press}");
     // MENDED to the new fact (his A1234d, rule 8): the list's head has no clock of its own any more, so there is no second door of the Sessions to compare with the bar's.
-    assert!(!include_str!("bar.rs").contains("fn sessions_head_toggle"), "the clock of the list's head is gone");
+    assert!(!crate::testkit::tree::read("src/workspace/bar.rs").contains("fn sessions_head_toggle"), "the clock of the list's head is gone");
     // The menu line of the same button in the bar's menu wears the same sign.
-    assert!(include_str!("bar_menu.rs").contains("\"sessions\" => assets::HISTORY"));
+    assert!(crate::testkit::tree::read("src/workspace/bar_menu.rs").contains("\"sessions\" => assets::HISTORY"));
 }
 
 // ---- his A1179a, mended to the new fact by his A1212c: the pin in the drawer of a list that hides itself -----------------------------------------------

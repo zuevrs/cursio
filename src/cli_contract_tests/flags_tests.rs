@@ -9,7 +9,7 @@ use crate::testkit::small::{strings as words};
 
 /// The source of `control.rs` without its tests.
 fn control_source() -> &'static str {
-    let source = include_str!("../control.rs");
+    let source = crate::testkit::tree::read("src/control.rs");
     &source[..source.find("#[cfg(test)]\nmod tests {").expect("control.rs has its tests at the end")]
 }
 
@@ -52,9 +52,9 @@ struct Parser {
 fn parsers() -> Vec<Parser> {
     vec![
         Parser { file: "control.rs", text: control_source(), verb: Verb::OfFunction, own_usage: None },
-        Parser { file: "control/arrange_verb.rs", text: without_tests(include_str!("../control/arrange_verb.rs")), verb: Verb::Always("pane"), own_usage: None },
-        Parser { file: "control/events_verb.rs", text: without_tests(include_str!("../control/events_verb.rs")), verb: Verb::Always("events"), own_usage: None },
-        Parser { file: "control/run_verb.rs", text: without_tests(include_str!("../control/run_verb.rs")), verb: Verb::Always("run"), own_usage: None },
+        Parser { file: "control/arrange_verb.rs", text: without_tests(crate::testkit::tree::read("src/control/arrange_verb.rs")), verb: Verb::Always("pane"), own_usage: None },
+        Parser { file: "control/events_verb.rs", text: without_tests(crate::testkit::tree::read("src/control/events_verb.rs")), verb: Verb::Always("events"), own_usage: None },
+        Parser { file: "control/run_verb.rs", text: without_tests(crate::testkit::tree::read("src/control/run_verb.rs")), verb: Verb::Always("run"), own_usage: None },
         Parser { file: "control/workflow_verb.rs", text: without_tests(include_str!("../control/workflow_verb.rs")), verb: Verb::Always("workflow"), own_usage: None },
         // `control/anywhere.rs` reads the flags of `cursio agent start --anywhere` (called by `agent_start`) and of `cursio agent dispatch`, all of them of the verb `agent`.
         Parser {
@@ -65,7 +65,7 @@ fn parsers() -> Vec<Parser> {
         },
         Parser {
             file: "control/open.rs",
-            text: without_tests(include_str!("../control/open.rs")),
+            text: without_tests(crate::testkit::tree::read("src/control/open.rs")),
             verb: Verb::ByFunction(&[("open", "open"), ("run_in_tab", "-e")]),
             own_usage: None,
         },
@@ -76,13 +76,13 @@ fn parsers() -> Vec<Parser> {
 /// last in a `mod tests` or in files of their own, so `code_before_tests` cuts them.
 fn others() -> Vec<Parser> {
     let (accounts, plugin, project, schedule) =
-        (include_str!("../accounts.rs"), include_str!("../plugin_cmd.rs"), include_str!("../project.rs"), include_str!("../schedule_cmd.rs"));
-    let (screen, sessions) = (include_str!("../screen.rs"), include_str!("../sessions/cli.rs"));
+        (crate::testkit::tree::read("src/accounts.rs"), crate::testkit::tree::read("src/plugin_cmd.rs"), crate::testkit::tree::read("src/project.rs"), crate::testkit::tree::read("src/schedule_cmd.rs"));
+    let (screen, sessions) = (crate::testkit::tree::read("src/screen.rs"), crate::testkit::tree::read("src/sessions/cli.rs"));
     vec![
         // `cursio automation` is `cursio schedule`: its `add` and `edit` read their flags in `schedule_make.rs` and say them in `schedule_cmd.rs`.
         Parser { file: "schedule_cmd.rs", text: code_before_tests(schedule), verb: Verb::Always("schedule"), own_usage: Some(schedule) },
-        Parser { file: "schedule_make.rs", text: code_before_tests(include_str!("../schedule_make.rs")), verb: Verb::Always("schedule"), own_usage: Some(schedule) },
-        Parser { file: "server_cmd.rs", text: code_before_tests(include_str!("../server_cmd.rs")), verb: Verb::Always("server"), own_usage: None },
+        Parser { file: "schedule_make.rs", text: code_before_tests(crate::testkit::tree::read("src/schedule_make.rs")), verb: Verb::Always("schedule"), own_usage: Some(schedule) },
+        Parser { file: "server_cmd.rs", text: code_before_tests(crate::testkit::tree::read("src/server_cmd.rs")), verb: Verb::Always("server"), own_usage: None },
         Parser { file: "accounts.rs", text: code_before_tests(accounts), verb: Verb::Always("account"), own_usage: Some(accounts) },
         Parser { file: "screen.rs", text: code_before_tests(screen), verb: Verb::Always("screen"), own_usage: Some(screen) },
         Parser { file: "sessions/cli.rs", text: code_before_tests(sessions), verb: Verb::Always("sessions"), own_usage: Some(sessions) },
@@ -91,7 +91,7 @@ fn others() -> Vec<Parser> {
         // `cursio plugin theme` reads its flags in `thread_theme/cli.rs` and says them in `plugin_cmd.rs`, as `cursio plugin` says all the others.
         Parser { file: "thread_theme/cli.rs", text: code_before_tests(include_str!("../thread_theme/cli.rs")), verb: Verb::Always("plugin"), own_usage: Some(plugin) },
         // The usage of `cursio worktree` is `worktree::USAGE`, and the main help prints it whole.
-        Parser { file: "worktree.rs", text: code_before_tests(include_str!("../worktree.rs")), verb: Verb::Always("worktree"), own_usage: None },
+        Parser { file: "worktree.rs", text: code_before_tests(crate::testkit::tree::read("src/worktree.rs")), verb: Verb::Always("worktree"), own_usage: None },
     ]
 }
 
@@ -474,7 +474,7 @@ fn mcp_status_takes_no_option() {
 
 #[test]
 fn the_options_that_cursio_mcp_parses_are_all_in_its_usage_text_and_only_the_two_old_aliases_are_not() {
-    let source = include_str!("../mcp.rs");
+    let source = crate::testkit::tree::read("src/mcp.rs");
     let from = source.find("pub fn parse(args").expect("mcp.rs has `Options::parse`");
     let parse = &source[from..from + source[from..].find("pub fn from_scope").expect("and `from_scope` after it")];
     let named = options_named(crate::mcp::USAGE);
@@ -495,7 +495,7 @@ fn the_options_that_cursio_mcp_parses_are_all_in_its_usage_text_and_only_the_two
 #[test]
 fn the_flags_that_cursio_git_reads_are_all_in_its_usage_text() {
     // The parser reads each flag by asking for it (`line.flag("--yes")`, `line.value("-F")`, `line.values("-m")`), so the asks are the list.
-    let source = include_str!("../gitops/cli.rs");
+    let source = crate::testkit::tree::read("src/gitops/cli.rs");
     let source = &source[..source.find("#[cfg(test)]").unwrap_or(source.len())];
     let (code, usage, _) = crate::gitops::answer(&["--help".to_string()]);
     assert_eq!(code, 0, "{usage}");

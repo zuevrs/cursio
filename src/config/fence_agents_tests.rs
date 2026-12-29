@@ -4,8 +4,6 @@
 use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn the_agents_are_fenced_only_where_the_file_says_so_and_the_value_is_a_yes_or_a_no() {
     assert!(!Config::default().fence_agents);
@@ -58,7 +56,7 @@ fn the_template_names_the_key_at_its_default_before_the_first_table_and_it_parse
 
 #[test]
 fn the_reference_says_who_is_fenced_what_is_let_through_and_what_its_default_is() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `fence_agents` |")).expect("REFERENCE.md has a row for fence_agents");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `fence_agents` |")).expect("REFERENCE.md has a row for fence_agents");
     assert!(row.contains("| `false` |"), "the default: {row}");
     for word in ["OpenCode, omp and Pi", "network", "~/.ssh", "ssh"] {
         assert!(row.contains(word), "the row of fence_agents does not say {word}: {row}");

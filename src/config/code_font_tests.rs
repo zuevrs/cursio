@@ -80,6 +80,6 @@ fn the_template_and_the_reference_name_the_keys_and_their_lines_are_valid_when_t
     // The lines as a person turns them on: the `# ` taken off.
     let font = font_of(&format!("{}\n{}", &line("code_family")[2..], &line("code_size")[2..]));
     assert_eq!((font.code_family.as_str(), font.code_size), ("", 100.0));
-    let reference = include_str!("../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     assert!(reference.contains("`code_family`") && reference.contains("`code_size`"), "docs/REFERENCE.md names both keys");
 }

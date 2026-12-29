@@ -60,7 +60,7 @@ fn a_search_finds_the_row_by_the_words_a_person_looks_for_it_by(cx: &mut TestApp
 
 #[test]
 fn the_reference_names_the_row_of_the_key() {
-    let reference = include_str!("../../../docs/REFERENCE.md");
+    let reference = crate::testkit::tree::read("docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `merge_drop_agent_line` |")).expect("REFERENCE.md has a row for merge_drop_agent_line");
     assert!(row.contains("Drop agent credit"), "the row of the key says where it is set in Settings: {row}");
 }

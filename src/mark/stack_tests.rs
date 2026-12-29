@@ -161,13 +161,13 @@ enum Kind {
 fn every_place_that_draws_a_tabs_marks_is_named_with_its_kind_and_the_stack_is_one_component() {
     // (the place, the source that draws it, the line of it that asks `mark::stack`, its kind)
     let places: [(&str, &str, &str, Kind); 5] = [
-        ("the strip", include_str!("../workspace/tab_stack.rs"), "stack::stack(shape, panes,", Kind::Stack),
-        ("the compact chip of a pinned tab", include_str!("../workspace/tab_stack.rs"), "stack::width(stack::STRIP,", Kind::Stack),
+        ("the strip", crate::testkit::tree::read("src/workspace/tab_stack.rs"), "stack::stack(shape, panes,", Kind::Stack),
+        ("the compact chip of a pinned tab", crate::testkit::tree::read("src/workspace/tab_stack.rs"), "stack::width(stack::STRIP,", Kind::Stack),
         // MENDED to the new fact: the list's marks are the fan of the row (`sidebar::fan`), drawn in `tab_fan.rs`, and no longer a pile of `mark::stack`.
-        ("the list at the side", include_str!("../workspace/tab_fan.rs"), "fan::shown(&marks, fan::cards(", Kind::Stack),
+        ("the list at the side", crate::testkit::tree::read("src/workspace/tab_fan.rs"), "fan::shown(&marks, fan::cards(", Kind::Stack),
         // MENDED to the new fact: the Board's card has a stack of its own square shape, no longer the strip's.
-        ("the corner of an overview card", include_str!("../workspace/overview.rs"), "mark::stack::stack(mark::stack::BOARD,", Kind::Stack),
-        ("the picture of a tab that is going", include_str!("../workspace/sidebar.rs"), "mark::stack::front(mark::stack::STRIP)", Kind::Front),
+        ("the corner of an overview card", crate::testkit::tree::read("src/workspace/overview.rs"), "mark::stack::stack(mark::stack::BOARD,", Kind::Stack),
+        ("the picture of a tab that is going", crate::testkit::tree::read("src/workspace/sidebar.rs"), "mark::stack::front(mark::stack::STRIP)", Kind::Front),
     ];
     for (place, source, asks, kind) in places {
         assert!(source.contains(asks), "{place} ({kind:?}) draws with `{asks}`");
@@ -180,7 +180,7 @@ fn every_place_that_draws_a_tabs_marks_is_named_with_its_kind_and_the_stack_is_o
     assert_eq!((card.w, card.h), (STRIP.w, STRIP.h));
     // No place keeps a pile of its own, and none asks the look (mended to the NEW fact, m2 of A681: the stack is every look's, so the sidebar's old bands and the
     // question `mark::stacked()` that chose between them are gone).
-    for (place, source) in [("the list at the side", include_str!("../workspace/sidebar.rs")), ("the strip", include_str!("../workspace/bar.rs")), ("the overview", include_str!("../workspace/overview.rs"))] {
+    for (place, source) in [("the list at the side", crate::testkit::tree::read("src/workspace/sidebar.rs")), ("the strip", crate::testkit::tree::read("src/workspace/bar.rs")), ("the overview", crate::testkit::tree::read("src/workspace/overview.rs"))] {
         for gone in ["STACK_RISE", "STACK_INSET", "stack_ink", "stacked()"] {
             assert!(!source.contains(gone), "{place} no longer draws a pile of its own or asks the look: `{gone}`");
         }

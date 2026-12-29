@@ -53,7 +53,7 @@ fn alt_enter_and_f11_are_typed_to_the_program_as_they_are() {
 /// of that name: the first and the second column of each row are read from the file, so a row cannot say what the encoder does not.
 #[test]
 fn the_rows_of_the_console_test_that_name_a_key_are_what_the_encoder_writes_for_it() {
-    let text = include_str!("../os_conpty/keys_tests.rs").replace("\r\n", "\n");
+    let text = crate::testkit::tree::read("src/os_conpty/keys_tests.rs").replace("\r\n", "\n");
     let from = text.find("const AS_WRITTEN").expect("the console test has its table of what the window writes");
     let rows: Vec<(String, String)> = text[from..]
         .lines()

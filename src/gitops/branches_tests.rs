@@ -630,6 +630,6 @@ fn an_agent_has_no_tool_that_deletes_a_branch() {
         assert!(!said.contains("delete a branch") && !said.contains("branches delete") && !said.contains("branch -d"), "{}", tool.name);
     }
     // And no source of the agent's side names the verb.
-    let text = include_str!("../mcp.rs");
+    let text = crate::testkit::tree::read("src/mcp.rs");
     assert!(!text.contains("branches\", \"delete") && !text.contains("\"delete\", \"--merged\"") && !text.contains("branches::delete"), "mcp.rs names a branch delete");
 }

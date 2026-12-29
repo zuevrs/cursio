@@ -4,8 +4,6 @@
 
 use super::*;
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 #[test]
 fn a_file_that_says_nothing_leaves_no_trail() {
     assert!(!Config::default().terminal.cursor_trail);
@@ -27,7 +25,7 @@ fn the_template_names_the_key_off_in_the_terminal_table_and_the_reference_says_w
     assert!(line > table, "the key is in the [terminal] table");
     assert!(!template.contains("\ncursor_trail ="), "and is a comment, not a setting that was made");
     assert!(!Config::parse(template).unwrap().terminal.cursor_trail, "the template as it is leaves the trail off");
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `[terminal]` |")).expect("the [terminal] row of docs/REFERENCE.md");
     assert!(row.contains("`cursor_trail` (off unless asked for)"), "{row}");
     assert!(row.contains("160 ms") && row.contains("another row, or more than three cells"), "the row says when it jumps and how long it is seen");
 }

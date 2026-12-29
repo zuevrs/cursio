@@ -6,8 +6,6 @@
 use super::*;
 use crate::config_edit::{Pick, apply};
 
-const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
-
 /// How many lines of the file are the key itself (a line of the template that is commented out is not).
 fn keys(text: &str, key: &str) -> usize {
     text.lines().filter(|line| line.trim_start().starts_with(key) && line.contains('=')).count()
@@ -131,7 +129,7 @@ fn a_file_the_older_build_wrote_is_still_read_and_the_next_pick_makes_it_agree()
 
 #[test]
 fn the_reference_and_the_template_say_the_key() {
-    let row = REFERENCE.lines().find(|line| line.starts_with("| `interface_style` |")).expect("REFERENCE.md has a row for interface_style");
+    let row = crate::testkit::tree::read("docs/REFERENCE.md").lines().find(|line| line.starts_with("| `interface_style` |")).expect("REFERENCE.md has a row for interface_style");
     for word in ["`classic`", "`glass`", "Reduce transparency", "Increase contrast", "equal"] {
         assert!(row.contains(word), "the row of interface_style does not say {word}: {row}");
     }
