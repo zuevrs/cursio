@@ -2,7 +2,7 @@ use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SurfaceError {
-    InvalidPoint, InvalidBounds, InvalidScale, InvalidFrame, InvalidScroll, InvalidAnnotation, TooManyShapes,
+    InvalidKeyboard, InvalidPoint, InvalidBounds, InvalidScale, InvalidFrame, InvalidScroll, InvalidAnnotation, TooManyShapes,
     CursioOwnWindow, PasswordFieldActive, OptInRequired, WindowGone, WindowMismatch, GenerationMismatch,
     FrameStale, DisplayChanged, ScaleChanged, BoundsMoved, NotForeground, TakeoverDetected, NotCalm,
     ReviewMismatch, ApprovalRequired, ReviewExpired, ReviewClosed, DriverUnavailable, TakeoverAfterDispatch,
@@ -81,18 +81,73 @@ impl SurfaceAnchor {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum VisualAction {
     Click { at: NormPoint },
     DoubleClick { at: NormPoint },
     Drag { from: NormPoint, to: NormPoint },
     Scroll { at: NormPoint, delta_y: i32 },
+    TypeText { text: String },
+    Key { key: String, #[serde(default)] modifiers: Vec<String> },
+}
+
+impl std::fmt::Debug for VisualAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Click { .. } => "Click",
+            Self::DoubleClick { .. } => "DoubleClick",
+            Self::Drag { .. } => "Drag",
+            Self::Scroll { .. } => "Scroll",
+            Self::TypeText { .. } => "TypeText",
+            Self::Key { .. } => "Key",
+        })
+    }
+}
+
+pub(super) const NAMED_KEYS: &[&str] = &[
+    "enter", "tab", "escape", "backspace", "delete", "space", "left", "right", "up", "down",
+    "home", "end", "pageup", "pagedown", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+];
+pub(super) const MODIFIERS: &[&str] = &["cmd", "ctrl", "alt", "shift"];
+
+pub(super) fn check_text(text: &str) -> Result<(), SurfaceError> {
+    if text.is_empty() || text.chars().count() > 500 || text.chars().any(char::is_control) {
+        return Err(InvalidKeyboard);
+    }
+    Ok(())
+}
+
+pub(super) fn check_key(key: &str, modifiers: &[String]) -> Result<(), SurfaceError> {
+    if !NAMED_KEYS.contains(&key) && !(key.len() == 1 && (key.as_bytes()[0].is_ascii_lowercase() || key.as_bytes()[0].is_ascii_digit())) {
+        return Err(InvalidKeyboard);
+    }
+    if modifiers.len() > MODIFIERS.len() || modifiers.iter().enumerate().any(|(i, m)|
+        !MODIFIERS.contains(&m.as_str()) || modifiers[..i].contains(m)) {
+        return Err(InvalidKeyboard);
+    }
+    let has = |name: &str| modifiers.iter().any(|m| m == name);
+    if (has("cmd") && matches!(key, "q" | "l" | "r" | "tab" | "space" | "escape" | "d" | "x"))
+        || (has("alt") && matches!(key, "f4" | "tab" | "escape" | "space"))
+        || (has("ctrl") && (key == "escape" || (has("alt") && matches!(key, "delete" | "backspace")))) {
+        return Err(InvalidKeyboard);
+    }
+    Ok(())
 }
 
 impl VisualAction {
-    pub fn checked(self) -> Result<Self, SurfaceError> {
+    pub fn checked(mut self) -> Result<Self, SurfaceError> {
         match self {
+            Self::TypeText { ref text } => check_text(text)?,
+            Self::Key { ref mut key, ref mut modifiers } => {
+                key.make_ascii_lowercase();
+                if matches!(key.as_str(), "arrowleft" | "arrowright" | "arrowup" | "arrowdown") {
+                    key.replace_range(..5, "");
+                }
+                for m in modifiers.iter_mut() { m.make_ascii_lowercase(); }
+                check_key(key, modifiers)?;
+                modifiers.sort_by_key(|m| MODIFIERS.iter().position(|name| *name == m.as_str()));
+            }
             Self::Drag { from, to } => {
                 from.check()?;
                 to.check()?;
@@ -107,8 +162,10 @@ impl VisualAction {
         Ok(self)
     }
 
-    pub fn points(self, anchor: &SurfaceAnchor) -> Result<(Point, Option<Point>), SurfaceError> {
-        match self {
+    pub fn points(&self, anchor: &SurfaceAnchor) -> Result<(Point, Option<Point>), SurfaceError> {
+        match *self {
+            // Keyboard reviews describe the whole window. No pointer motion is dispatched.
+            Self::TypeText { .. } | Self::Key { .. } => Ok((resolve_point(anchor, NormPoint { u: 0.5, v: 0.5 })?, None)),
             Self::Drag { from, to } => Ok((resolve_point(anchor, from)?, Some(resolve_point(anchor, to)?))),
             Self::Click { at } | Self::DoubleClick { at } | Self::Scroll { at, .. } => Ok((resolve_point(anchor, at)?, None)),
         }

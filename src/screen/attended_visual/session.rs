@@ -105,7 +105,7 @@ impl VisualSession {
         if self.review(now_ms).is_some() { return Err(ReviewMismatch); }
         let review = proposal.prepare(self.anchor.clone().ok_or(FrameStale)?, summary)?;
         if review.is_expired(now_ms) { return Err(ReviewExpired); }
-        if self.repeat.blocks(review.action()) { return Err(NotCalm); }
+        if self.repeat.blocks(review.payload()) { return Err(NotCalm); }
         self.review = Some(review);
         Ok(())
     }
@@ -169,7 +169,8 @@ impl VisualSession {
         validate_anchor(&anchor, live)?;
         let token = review.token();
         let action = review.action();
-        let result = executor.execute(&mut review, token, &anchor, action);
+        let payload = review.payload().clone();
+        let result = executor.execute(&mut review, token, &anchor, payload);
         let digest = self.state_hash.take().unwrap_or(anchor.frame_sha256);
         if result.is_ok() { self.delivered(action, &digest); }
         if matches!(result, Err(TakeoverDetected | TakeoverAfterDispatch)) { self.on_takeover(); }

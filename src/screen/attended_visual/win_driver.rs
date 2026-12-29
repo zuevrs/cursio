@@ -1,4 +1,4 @@
-//! Pointer delivery for an approved surface. The host resolves the ticket to a native window.
+//! Pointer and keyboard delivery for an approved surface. The host resolves the ticket to a native window.
 use super::plan::{Point, SurfaceAnchor, SurfaceError};
 
 pub(crate) const OWN_INPUT_EXTRA_INFO: usize = 0x4355_5253_494F_u64 as usize;
@@ -57,7 +57,7 @@ pub(crate) use native::WinSurfaceDriver;
 #[cfg(all(windows, feature = "windows-automation"))]
 mod native {
     use super::*;
-    use super::super::{delivery::SurfaceDriver, plan::LiveSurface};
+    use super::super::{delivery::{Held, SurfaceDriver}, plan::{LiveSurface, check_key, check_text}};
     use std::{ffi::c_void, mem::{size_of, size_of_val}, time::Duration};
     use windows::Win32::{
         Foundation::{HWND, POINT, RECT},
@@ -95,33 +95,99 @@ mod native {
         }
     }
 
-    fn send(flags: MOUSE_EVENT_FLAGS, (dx, dy): Pixel, data: u32) -> Result<(), SurfaceError> {
+    fn mouse(flags: MOUSE_EVENT_FLAGS, (dx, dy): Pixel, data: u32) -> INPUT {
         let mouse = MOUSEINPUT { dx, dy, mouseData: data, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT_EXTRA_INFO };
-        let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: mouse } };
-        // SAFETY: the initialized union member matches the type and the slice contains one complete input.
-        if unsafe { SendInput(&[input], size_of::<INPUT>() as i32) } == 1 { Ok(()) }
-        else { Err(SurfaceError::DriverUnavailable) }
+        INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: mouse } }
     }
 
-    struct HeldLeft;
-
-    impl Drop for HeldLeft {
-        fn drop(&mut self) {
-            let _ = send(MOUSEEVENTF_LEFTUP, (0, 0), 0);
-        }
+    fn submit(events: &[INPUT]) -> usize {
+        // SAFETY: each constructor sets the union member corresponding to the input type.
+        unsafe { SendInput(events, size_of::<INPUT>() as i32) as usize }
     }
 
-    impl HeldLeft {
-        fn press() -> Result<Self, SurfaceError> {
-            send(MOUSEEVENTF_LEFTDOWN, (0, 0), 0)?;
-            Ok(Self)
-        }
+    fn single(event: &INPUT) -> Result<(), SurfaceError> {
+        if submit(std::slice::from_ref(event)) == 1 { Ok(()) } else { Err(SurfaceError::DriverUnavailable) }
+    }
 
-        fn release(self) -> Result<(), SurfaceError> {
-            send(MOUSEEVENTF_LEFTUP, (0, 0), 0)?;
-            std::mem::forget(self);
-            Ok(())
+    fn send(flags: MOUSE_EVENT_FLAGS, at: Pixel, data: u32) -> Result<(), SurfaceError> {
+        single(&mouse(flags, at, data))
+    }
+
+    fn press() -> Result<Held<INPUT>, SurfaceError> {
+        let mut held = Held::new(single);
+        send(MOUSEEVENTF_LEFTDOWN, (0, 0), 0)?;
+        held.ups.push(mouse(MOUSEEVENTF_LEFTUP, (0, 0), 0));
+        Ok(held)
+    }
+
+    fn keyboard(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        let key = KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT_EXTRA_INFO };
+        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: key } }
+    }
+
+    fn virtual_key(key: &str) -> Option<VIRTUAL_KEY> {
+        Some(match key {
+            "cmd" => VK_LWIN, "ctrl" => VK_CONTROL, "alt" => VK_MENU, "shift" => VK_SHIFT,
+            "enter" => VK_RETURN, "tab" => VK_TAB, "escape" => VK_ESCAPE, "backspace" => VK_BACK,
+            "delete" => VK_DELETE, "space" => VK_SPACE, "left" => VK_LEFT, "right" => VK_RIGHT,
+            "up" => VK_UP, "down" => VK_DOWN, "home" => VK_HOME, "end" => VK_END,
+            "pageup" => VK_PRIOR, "pagedown" => VK_NEXT,
+            _ if key.len() == 1 && key.as_bytes()[0].is_ascii_alphanumeric() =>
+                VIRTUAL_KEY(u16::from(key.as_bytes()[0].to_ascii_uppercase())),
+            _ => {
+                let number = key.strip_prefix('f')?.parse::<u16>().ok()?;
+                if !(1..=12).contains(&number) { return None; }
+                VIRTUAL_KEY(VK_F1.0 + number - 1)
+            }
+        })
+    }
+
+    fn chord(key: &str, modifiers: &[String]) -> Result<Vec<INPUT>, SurfaceError> {
+        check_key(key, modifiers)?;
+        let mut events = Vec::with_capacity(2 * (modifiers.len() + 1));
+        for name in modifiers.iter().map(String::as_str).chain(std::iter::once(key)) {
+            let vk = virtual_key(name).ok_or(SurfaceError::InvalidKeyboard)?;
+            let extended = matches!(vk, VK_LWIN | VK_PRIOR | VK_NEXT | VK_END | VK_HOME | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE);
+            events.push(keyboard(vk, 0, if extended { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) }));
         }
+        for i in (0..events.len()).rev() {
+            // SAFETY: all entries above are keyboard downs.
+            let mut up = events[i];
+            unsafe { up.Anonymous.ki.dwFlags |= KEYEVENTF_KEYUP; }
+            events.push(up);
+        }
+        Ok(events)
+    }
+
+    fn unicode(c: char) -> Vec<INPUT> {
+        let mut events = Vec::with_capacity(4);
+        for &unit in c.encode_utf16(&mut [0; 2]).iter() {
+            events.push(keyboard(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE));
+            events.push(keyboard(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+        }
+        events
+    }
+
+    /// Both chords and Unicode pairs are nested. Only accepted downs without
+    /// matching ups need cleanup. Never submit the unsent tail.
+    fn batch(events: &[INPUT], send: fn(&[INPUT]) -> usize, release: fn(&INPUT) -> Result<(), SurfaceError>)
+        -> Result<(), SurfaceError>
+    {
+        let mut held = Held::new(release);
+        let sent = send(events);
+        if sent == events.len() { return Ok(()); }
+        for mut event in events.iter().copied().take(sent) {
+            // SAFETY: only keyboard batches enter this function.
+            unsafe {
+                if event.Anonymous.ki.dwFlags.contains(KEYEVENTF_KEYUP) {
+                    held.ups.pop();
+                } else {
+                    event.Anonymous.ki.dwFlags |= KEYEVENTF_KEYUP;
+                    held.ups.push(event);
+                }
+            }
+        }
+        Err(SurfaceError::DriverUnavailable)
     }
 
     pub(crate) struct WinSurfaceDriver<'a> {
@@ -147,6 +213,21 @@ mod native {
             (self.interrupted)() || (1..=254).any(|key| {
                 !(dragging && key == i32::from(VK_LBUTTON.0)) && unsafe { GetAsyncKeyState(key) < 0 }
             })
+        }
+
+        fn keyboard_ready(&self) -> Result<(), SurfaceError> {
+            if self.anchor.is_none() { return Err(SurfaceError::WindowGone); }
+            if !default_desktop() { return Err(SurfaceError::PasswordFieldActive); }
+            let mut pid = 0;
+            // SAFETY: the borrowed handle is checked against the foreground window and its owner.
+            unsafe {
+                if GetForegroundWindow() != self.hwnd { return Err(SurfaceError::NotForeground); }
+                if GetWindowThreadProcessId(self.hwnd, Some(&mut pid)) == 0 || pid != self.pid {
+                    return Err(SurfaceError::WindowMismatch);
+                }
+            }
+            if self.busy(false) { return Err(SurfaceError::TakeoverDetected); }
+            Ok(())
         }
 
         fn pixel(&self, at: Point) -> Result<Pixel, SurfaceError> {
@@ -195,7 +276,7 @@ mod native {
 
         fn tap(&self, at: Pixel) -> Result<(), SurfaceError> {
             self.check(at, false, true)?;
-            HeldLeft::press()?.release()
+            press()?.finish()
         }
     }
 
@@ -208,6 +289,22 @@ mod native {
         }
 
         fn takeover(&mut self) -> bool { self.busy(false) }
+
+        fn type_text(&mut self, text: &str) -> Result<(), SurfaceError> {
+            check_text(text)?;
+            for c in text.chars() {
+                let events = unicode(c);
+                self.keyboard_ready()?;
+                batch(&events, submit, single)?;
+            }
+            Ok(())
+        }
+
+        fn press_key(&mut self, key: &str, modifiers: &[String]) -> Result<(), SurfaceError> {
+            let events = chord(key, modifiers)?;
+            self.keyboard_ready()?;
+            batch(&events, submit, single)
+        }
 
         fn click(&mut self, at: Point) -> Result<(), SurfaceError> {
             let at = self.pixel(at)?;
@@ -226,13 +323,13 @@ mod native {
             to_absolute_input(self.layout, end.0, end.1)?;
             self.move_to(start, false)?;
             self.check(start, false, true)?;
-            let held = HeldLeft::press()?;
+            let mut held = press()?;
             for next in drag_points(start, end, 24).skip(1) {
                 std::thread::sleep(Duration::from_millis(8));
                 self.move_to(next, true)?;
             }
             self.check(end, true, true)?;
-            held.release()
+            held.finish()
         }
 
         fn scroll(&mut self, at: Point, delta_y: i32) -> Result<(), SurfaceError> {
@@ -241,6 +338,54 @@ mod native {
             self.move_to(at, false)?;
             self.check(at, false, true)?;
             send(MOUSEEVENTF_WHEEL, (0, 0), delta_y as u32)
+        }
+    }
+
+    #[cfg(test)]
+    mod keyboard_tests {
+        use super::*;
+        use std::cell::RefCell;
+
+        thread_local! { static RELEASED: RefCell<Vec<(u16, u16)>> = const { RefCell::new(Vec::new()) }; }
+
+        fn record(event: &INPUT) -> Result<(), SurfaceError> {
+            assert_eq!(event.r#type, INPUT_KEYBOARD);
+            // SAFETY: the discriminator above identifies a keyboard event.
+            let key = unsafe { event.Anonymous.ki };
+            assert!(key.dwFlags.contains(KEYEVENTF_KEYUP));
+            assert_eq!(key.dwExtraInfo, OWN_INPUT_EXTRA_INFO);
+            RELEASED.with_borrow_mut(|v| v.push((key.wVk.0, key.wScan)));
+            Ok(())
+        }
+
+        #[test]
+        fn partial_chord_releases_only_outstanding_keys_in_reverse_order() {
+            let events = chord("a", &["ctrl".into(), "shift".into()]).unwrap();
+            assert!(batch(&events, |_| 4, record).is_err());
+            assert_eq!(RELEASED.take(), [(VK_SHIFT.0, 0), (VK_CONTROL.0, 0)]);
+            assert!(batch(&events, |_| 0, record).is_err());
+            assert!(batch(&events, |e| e.len(), record).is_ok());
+            assert!(RELEASED.take().is_empty());
+            for key in crate::screen::attended_visual::plan::NAMED_KEYS { assert!(virtual_key(key).is_some()); }
+            assert_eq!(virtual_key("a"), Some(VK_A));
+            assert_eq!(virtual_key("f12"), Some(VK_F12));
+        }
+
+        #[test]
+        fn unicode_settles_each_surrogate_independently() {
+            let events = unicode('𐐷');
+            assert_eq!(events.len(), 4);
+            for (i, event) in events.iter().enumerate() {
+                assert_eq!(event.r#type, INPUT_KEYBOARD);
+                // SAFETY: the discriminator above identifies a keyboard event.
+                let key = unsafe { event.Anonymous.ki };
+                assert_eq!(key.dwExtraInfo, OWN_INPUT_EXTRA_INFO);
+                assert_eq!(key.wScan, [0xd801, 0xdc37][i / 2]);
+                assert!(key.dwFlags.contains(KEYEVENTF_UNICODE));
+                assert_eq!(key.dwFlags.contains(KEYEVENTF_KEYUP), i % 2 == 1);
+            }
+            assert!(batch(&events, |_| 3, record).is_err());
+            assert_eq!(RELEASED.take(), [(0, 0xdc37)]);
         }
     }
 }

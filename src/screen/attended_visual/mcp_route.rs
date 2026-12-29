@@ -35,12 +35,20 @@ pub(crate) fn visual_tool_schema() -> Value {
     let segment = |kind: &str| json!({"type":"object","additionalProperties":false,"required":["kind","from","to"],
         "properties":{"kind":{"const":kind},"from":point,"to":point}});
     let frame = json!({"type":"string","pattern":"^[a-fA-F0-9]{64}$"});
+    let mut keys: Vec<String> = super::plan::NAMED_KEYS.iter().map(|s| s.to_string()).collect();
+    keys.extend(('a'..='z').chain('0'..='9').map(|c| c.to_string()));
     let action = json!({"oneOf":[
         {"type":"object","additionalProperties":false,"required":["kind","at"],
          "properties":{"kind":{"enum":["click","double_click"]},"at":point}},
         segment("drag"),
         {"type":"object","additionalProperties":false,"required":["kind","at","delta_y"],
-         "properties":{"kind":{"const":"scroll"},"at":point,"delta_y":{"type":"integer","not":{"const":0}}}}
+         "properties":{"kind":{"const":"scroll"},"at":point,"delta_y":{"type":"integer","not":{"const":0}}}},
+        {"type":"object","additionalProperties":false,"required":["kind","text"],
+         "properties":{"kind":{"const":"type_text"},"text":{"type":"string","minLength":1,"maxLength":500,
+            "description":"Printable text only. Never include secrets."}}},
+        {"type":"object","additionalProperties":false,"required":["kind","key"],
+         "properties":{"kind":{"const":"key"},"key":{"enum":keys},
+            "modifiers":{"type":"array","maxItems":4,"uniqueItems":true,"items":{"enum":super::plan::MODIFIERS}}}}
     ]});
     let shape = json!({"oneOf":[
         segment("box"),segment("arrow"),
@@ -52,7 +60,7 @@ pub(crate) fn visual_tool_schema() -> Value {
     ]});
     json!({
         "name":TOOL,
-        "description":"Inspect status, zoom a retained frame in original pixels, annotate or propose one action for human approval. Use normalized window points for actions.",
+        "description":"Inspect status, zoom a retained frame in original pixels, annotate or propose one action for human approval. Use normalized window points for pointer actions. Keyboard actions use the current focus.",
         "inputSchema":{"type":"object","additionalProperties":false,
             "properties":{"op":{"enum":["status","propose","annotate","zoom"]},"frame_sha256":frame,
                           "x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},

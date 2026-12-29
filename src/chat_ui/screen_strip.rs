@@ -452,7 +452,7 @@ fn visual_ask_card(review: ReviewSnapshot, theme: Theme, cx: &mut Context<Strip>
         || "screen-visual-approve".to_owned());
     named(widgets::card(theme).p(px(12.0)).flex().flex_col().gap(px(6.0))
         .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text)
-            .child(super::call_screen::visual_title(review.action)))
+            .child(super::call_screen::visual_title(&review.action)))
         .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.warn)
             .child(SharedString::from(review.summary.replace(['\r', '\n', '\t'], " "))))
         .child(div().flex().justify_end().gap(px(8.0)).child(reject).child(approve)),
@@ -532,7 +532,9 @@ fn overlay<R>(ui: &share::Ui, read: impl FnOnce(Option<share::Rect>, Option<&sha
     if live.paused.is_some() || !matches!(live.scope, share::Scope::Window { .. }) { return None; }
     station::the_app()?.overlay(ui.owner()?, |place, session| {
         let now = now_ms();
-        let badge = session.review(now).and_then(|review| share::visual::badge(review, now));
+        use crate::screen::attended_visual::plan::VisualAction;
+        let badge = session.review(now).and_then(|review| share::visual::badge(review, now))
+            .filter(|badge| !matches!(badge.action, VisualAction::TypeText { .. } | VisualAction::Key { .. }));
         read(place, badge.as_ref(), session.annotations())
     })
 }

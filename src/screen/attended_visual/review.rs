@@ -42,16 +42,30 @@ impl VisualReview {
             width: (x.max(ex) + 80.0).min(bounds.right()) - left,
             height: (y.max(ey) + 60.0).min(bounds.bottom()) - top,
         };
+        let (summary, crop) = match &action {
+            VisualAction::TypeText { text } => (format!("{} · {}", tr!("Characters"), text.chars().count()), bounds),
+            VisualAction::Key { key, modifiers } => {
+                let chord = modifiers.iter().chain(std::iter::once(key)).cloned().collect::<Vec<_>>().join("+");
+                (chord, bounds)
+            }
+            _ => (crate::graphemes::head(summary, 120).to_owned(), crop),
+        };
         crop.check()?;
         Ok(Self {
             token: Token(NEXT.fetch_add(1, Ordering::Relaxed)), state: State::Pending, anchor, action,
-            summary: crate::graphemes::head(summary, 120).to_owned(), target_point, end_point, crop,
+            summary, target_point, end_point, crop,
             deadline_ms: now_ms() + 30_000,
         })
     }
 
     pub fn token(&self) -> Token { self.token }
-    pub fn action(&self) -> VisualAction { self.action }
+    pub fn action(&self) -> VisualAction {
+        match &self.action {
+            VisualAction::TypeText { .. } => VisualAction::TypeText { text: String::new() },
+            action => action.clone(),
+        }
+    }
+    pub(super) fn payload(&self) -> &VisualAction { &self.action }
     pub fn summary(&self) -> &str { &self.summary }
     pub fn target_point(&self) -> Point { self.target_point }
     pub fn end_point(&self) -> Option<Point> { self.end_point }
@@ -83,14 +97,14 @@ impl VisualReview {
         Ok(())
     }
 
-    pub(super) fn consume_approved(&mut self, token: Token, anchor: &SurfaceAnchor, action: VisualAction, now_ms: u64)
+    pub(super) fn consume_approved(&mut self, token: Token, anchor: &SurfaceAnchor, action: &VisualAction, now_ms: u64)
         -> Result<(), SurfaceError>
     {
         self.check(token)?;
         if self.state != State::Approved { return Err(SurfaceError::ApprovalRequired); }
         self.state = State::Closed;
         if self.is_expired(now_ms) { return Err(SurfaceError::ReviewExpired); }
-        if *anchor != self.anchor || action != self.action { return Err(SurfaceError::ReviewMismatch); }
+        if *anchor != self.anchor || action != &self.action { return Err(SurfaceError::ReviewMismatch); }
         Ok(())
     }
 }

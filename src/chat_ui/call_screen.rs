@@ -55,12 +55,14 @@ fn single_line(text: &str) -> String {
     line
 }
 
-pub(super) fn visual_title(action: crate::screen::attended_visual::plan::VisualAction) -> &'static str {
+pub(super) fn visual_title(action: &crate::screen::attended_visual::plan::VisualAction) -> &'static str {
     use crate::screen::attended_visual::plan::VisualAction;
     match action {
         VisualAction::Click { .. } => tr!("Visual click review"),
         VisualAction::DoubleClick { .. } => tr!("Visual double-click review"),
         VisualAction::Drag { .. } => tr!("Visual drag review"),
+        VisualAction::TypeText { .. } => tr!("Insert text"),
+        VisualAction::Key { .. } => tr!("Keys"),
         VisualAction::Scroll { .. } => tr!("Visual scroll review"),
     }
 }

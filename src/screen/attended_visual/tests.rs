@@ -99,8 +99,8 @@ fn approval_expires_and_cannot_be_transferred_or_reused() {
         let token = r.token();
         r.approve(token, now_ms()).expect("approve");
         let time = if expired { r.deadline_ms() } else { now_ms() };
-        assert_eq!(r.consume_approved(token, &a, action, time), Err(error));
-        assert_eq!(r.consume_approved(token, &anchor(), CLICK, time), Err(ReviewClosed));
+        assert_eq!(r.consume_approved(token, &a, &action, time), Err(error));
+        assert_eq!(r.consume_approved(token, &anchor(), &CLICK, time), Err(ReviewClosed));
     }
 }
 
@@ -198,4 +198,102 @@ fn agent_can_propose_only_normalized_actions_on_the_named_frame() {
         *bad.pointer_mut(path).expect("field") = json!(1.1);
         assert!(parse(&bad.to_string()).is_err());
     }
+}
+
+
+#[test]
+fn keyboard_proposals_reject_shortcuts_bad_shapes_and_control_text() {
+    let accepts = |action| parse(&json!({"frame_sha256":anchor().frame_sha256,"action":action}).to_string()).is_ok();
+    assert!(accepts(json!({"kind":"type_text","text":"𐐷".repeat(500)})));
+    for text in ["".into(), "𐐷".repeat(501), "one\ntwo".into(), "a\tb".into()] {
+        assert!(!accepts(json!({"kind":"type_text","text":text})));
+    }
+    for key in NAMED_KEYS { assert!(accepts(json!({"kind":"key","key":key}))); }
+    for key in ('a'..='z').chain('0'..='9') { assert!(accepts(json!({"kind":"key","key":key}))); }
+    for (key, modifiers) in [
+        ("Q", vec!["Shift", "Cmd"]), ("F4", vec!["alt"]), ("Delete", vec!["CTRL", "Alt"]),
+        ("tab", vec!["alt"]), ("Escape", vec!["cmd","alt"]), ("r", vec!["cmd"]),
+        ("a", vec!["ctrl","CTRL"]), ("a", vec!["fn"]), ("f13", vec![]), ("ab", vec![]),
+    ] {
+        assert!(!accepts(json!({"kind":"key","key":key,"modifiers":modifiers})));
+    }
+    assert!(!accepts(json!({"kind":"key","key":"a","text":"x"})));
+    assert!(!accepts(json!({"kind":"type_text","text":"x","at":{"u":0,"v":0}})));
+}
+
+struct Keyboard {
+    live: LiveSurface,
+    calls: Vec<VisualAction>,
+}
+
+impl SurfaceDriver for &mut Keyboard {
+    fn observe(&mut self) -> Result<LiveSurface, SurfaceError> { Ok(std::mem::replace(&mut self.live, live())) }
+    fn takeover(&mut self) -> bool { false }
+    fn type_text(&mut self, text: &str) -> Outcome { self.calls.push(TypeText { text: text.into() }); Ok(()) }
+    fn press_key(&mut self, key: &str, modifiers: &[String]) -> Outcome {
+        self.calls.push(Key { key: key.into(), modifiers: modifiers.to_vec() });
+        Ok(())
+    }
+    fn click(&mut self, _: Point) -> Outcome { unreachable!() }
+    fn double_click(&mut self, _: Point) -> Outcome { unreachable!() }
+    fn drag(&mut self, _: Point, _: Point) -> Outcome { unreachable!() }
+    fn scroll(&mut self, _: Point, _: i32) -> Outcome { unreachable!() }
+}
+
+#[test]
+fn only_the_approved_payload_reaches_keyboard_delivery() {
+    use super::mcp_route::{route_visual_call, visual_tool_schema};
+    let schema = visual_tool_schema();
+    let choices = schema["inputSchema"]["properties"]["action"]["oneOf"].as_array().unwrap();
+    let private = "private 𐐷";
+    for (action, expected) in [
+        (json!({"kind":"type_text","text":private}), TypeText { text: private.into() }),
+        (json!({"kind":"key","key":"Tab"}), Key { key:"tab".into(), modifiers:vec![] }),
+        (json!({"kind":"key","key":"ArrowLeft","modifiers":["Shift","Ctrl"]}),
+            Key { key:"left".into(), modifiers:vec!["ctrl".into(),"shift".into()] }),
+    ] {
+        assert!(choices.iter().any(|v| v["properties"]["kind"]["const"] == action["kind"]));
+        for (sample, result) in [
+            (LiveSurface { secure_input:true, ..live() }, Err(PasswordFieldActive)),
+            (LiveSurface { has_password_field:true, ..live() }, Err(PasswordFieldActive)),
+            (live(), Ok(())),
+        ] {
+            let mut session = super::session::tests::ready();
+            let request = json!({"op":"propose","frame_sha256":anchor().frame_sha256,"action":action,"summary":private});
+            let reply = route_visual_call(&mut session, &request, now_ms());
+            assert_eq!(reply["pending"], true);
+            assert!(!reply.to_string().contains(private));
+            let review = session.review(now_ms()).unwrap();
+            assert!(!review.summary().contains(private));
+            assert!(!format!("{:?}", review.payload()).contains(private));
+            if let TypeText { text } = review.action() { assert!(text.is_empty()); }
+            let token = review.token();
+            session.approve_pending(token, now_ms()).unwrap();
+            let mut driver = Keyboard { live:sample, calls:vec![] };
+            assert_eq!(session.dispatch_approved(&mut VisualExecutor::new(&mut driver), &live(), now_ms()), result);
+            assert!(session.review(now_ms()).is_none());
+            if result.is_ok() { assert_eq!(driver.calls.as_slice(), std::slice::from_ref(&expected)); }
+            else { assert!(driver.calls.is_empty()); }
+        }
+    }
+}
+
+#[test]
+fn interrupted_holds_release_in_reverse_and_retry_only_failed_ups() {
+    use std::cell::RefCell;
+    thread_local! { static RELEASES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) }; }
+    fn release(key: &u8) -> Outcome {
+        RELEASES.with_borrow_mut(|seen| {
+            let first = seen.is_empty();
+            seen.push(*key);
+            if first { Err(DriverUnavailable) } else { Ok(()) }
+        })
+    }
+    fn interrupt() -> Outcome {
+        let mut held = Held::new(release);
+        held.ups.extend([1, 2, 3]);
+        Err(TakeoverDetected)
+    }
+    assert_eq!(interrupt(), Err(TakeoverDetected));
+    assert_eq!(RELEASES.take(), [3, 2, 1, 3]);
 }

@@ -19,8 +19,8 @@ pub(crate) fn eased_steps(from: Point, to: Point, steps: usize) -> Vec<Point> {
 }
 
 fn permission(secure: bool, allowed: bool, takeover: bool, release: bool) -> Result<(), SurfaceError> {
-    if secure { return Err(SurfaceError::PasswordFieldActive); }
-    if !allowed { return Err(SurfaceError::DriverUnavailable); }
+    if secure && !release { return Err(SurfaceError::PasswordFieldActive); }
+    if !allowed && !release { return Err(SurfaceError::DriverUnavailable); }
     if takeover && !release { return Err(SurfaceError::TakeoverDetected); }
     Ok(())
 }
@@ -33,9 +33,9 @@ pub(crate) use native::{display, MacSurfaceDriver, SurfaceFacts, sample_live_sur
 mod native {
     use super::{eased_steps, permission};
     use crate::screen::{self, Program, attended_mac};
-    use crate::screen::attended_visual::{delivery::SurfaceDriver, plan::*};
+    use crate::screen::attended_visual::{delivery::{Held, SurfaceDriver}, plan::*};
     use core_graphics::display::CGDisplay;
-    use core_graphics::event::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, EventField, ScrollEventUnit};
+    use core_graphics::event::{CGEvent, CGEventFlags as Flags, CGEventTapLocation, CGEventType, CGMouseButton, EventField, ScrollEventUnit};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     use core_graphics::geometry::CGPoint;
     use std::{thread, time::Duration};
@@ -128,12 +128,49 @@ mod native {
         Ok(event)
     }
 
-    /// Only a balancing up may pass a takeover. Secure input and denied access block even cleanup.
+    /// Only a balancing up may pass a takeover. The OS can still refuse a posted release.
     fn post(event: &CGEvent, release: bool) -> Outcome {
         event.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, attended_mac::OWN_INPUT_MARK);
         check(release)?;
         event.post(CGEventTapLocation::HID);
         Ok(())
+    }
+
+    pub(super) fn code(key: &str) -> Option<u16> {
+        // ANSI hardware positions. Text uses Unicode events independently of the layout.
+        const LETTERS: [u16; 26] = [0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6];
+        const DIGITS: [u16; 10] = [29,18,19,20,21,23,22,26,28,25];
+        match key.as_bytes() {
+            [c @ b'a'..=b'z'] => Some(LETTERS[usize::from(*c - b'a')]),
+            [c @ b'0'..=b'9'] => Some(DIGITS[usize::from(*c - b'0')]),
+            _ => Some(match key {
+                "enter" => 36, "tab" => 48, "escape" => 53, "backspace" => 51, "delete" => 117, "space" => 49,
+                "left" => 123, "right" => 124, "up" => 126, "down" => 125, "home" => 115, "end" => 119,
+                "pageup" => 116, "pagedown" => 121, "f1" => 122, "f2" => 120, "f3" => 99, "f4" => 118,
+                "f5" => 96, "f6" => 97, "f7" => 98, "f8" => 100, "f9" => 101, "f10" => 109, "f11" => 103,
+                "f12" => 111, _ => return None,
+            }),
+        }
+    }
+
+    fn release(event: &CGEvent) -> Outcome { post(event, true) }
+
+    fn hold(held: &mut Held<CGEvent>, down: CGEvent, up: CGEvent) -> Outcome {
+        check(false)?;
+        held.ups.push(up);
+        down.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, attended_mac::OWN_INPUT_MARK);
+        down.post(CGEventTapLocation::HID);
+        Ok(())
+    }
+
+    fn key_down(source: &CGEventSource, held: &mut Held<CGEvent>, code: u16, before: Flags, after: Flags, text: &[u16]) -> Outcome {
+        let event = |down, flags| {
+            let event = CGEvent::new_keyboard_event(source.clone(), code, down).map_err(|_| SurfaceError::DriverUnavailable)?;
+            event.set_flags(flags);
+            if !text.is_empty() { event.set_string_from_utf16_unchecked(text); }
+            Ok::<_, SurfaceError>(event)
+        };
+        hold(held, event(true, after)?, event(false, before)?)
     }
 
     fn path(from: Point, to: Point) -> Result<Vec<Point>, SurfaceError> {
@@ -146,6 +183,14 @@ mod native {
     impl<'a> MacSurfaceDriver<'a> {
         pub(crate) fn new(anchor: &'a SurfaceAnchor, owner: Program, facts: &'a dyn Fn() -> Result<SurfaceFacts, SurfaceError>) -> Self {
             Self { anchor, owner, facts }
+        }
+
+        fn keyboard_focus(&self) -> Outcome {
+            check(false)?;
+            let windows = screen::windows_on_screen().map_err(|_| SurfaceError::DriverUnavailable)?;
+            let front = windows.iter().find(|w| w.is_app_window()).ok_or(SurfaceError::NotForeground)?;
+            if front.id != self.anchor.window_id || front.pid != self.owner.pid { return Err(SurfaceError::NotForeground); }
+            Ok(())
         }
 
         fn hit(&self, point: Point) -> Outcome {
@@ -174,7 +219,8 @@ mod native {
         fn press(&self, source: &CGEventSource, at: Point, count: i64, drag: &[Point]) -> Outcome {
             // Reserve the release before pressing so construction failure cannot strand a drag.
             let up = mouse(source, CGEventType::LeftMouseUp, at, count)?;
-            post(&mouse(source, CGEventType::LeftMouseDown, at, count)?, false)?;
+            let mut held = Held::new(release);
+            hold(&mut held, mouse(source, CGEventType::LeftMouseDown, at, count)?, up)?;
             let mut last = at;
             let motion = (|| {
                 for &point in drag {
@@ -189,8 +235,8 @@ mod native {
             let location = if taken() {
                 CGEvent::new(source.clone()).ok().map(|event| event.location())
             } else { None };
-            up.set_location(location.unwrap_or_else(|| CGPoint::new(last.0, last.1)));
-            post(&up, true)?;
+            held.ups[0].set_location(location.unwrap_or_else(|| CGPoint::new(last.0, last.1)));
+            held.finish()?;
             motion
         }
     }
@@ -201,6 +247,40 @@ mod native {
         }
 
         fn takeover(&mut self) -> bool { taken() }
+
+        fn type_text(&mut self, text: &str) -> Outcome {
+            check_text(text)?;
+            let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| SurfaceError::DriverUnavailable)?;
+            let mut held = Held::new(release);
+            for c in text.chars() {
+                self.keyboard_focus()?;
+                key_down(&source, &mut held, 0, Flags::empty(), Flags::empty(), c.encode_utf16(&mut [0; 2]))?;
+                held.finish()?;
+            }
+            Ok(())
+        }
+
+        fn press_key(&mut self, key: &str, modifiers: &[String]) -> Outcome {
+            check_key(key, modifiers)?;
+            let key = code(key).ok_or(SurfaceError::InvalidKeyboard)?;
+            let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| SurfaceError::DriverUnavailable)?;
+            let mut held = Held::new(release);
+            let mut flags = Flags::empty();
+            for modifier in modifiers {
+                let (code, flag) = match modifier.as_str() {
+                    "cmd" => (55, Flags::CGEventFlagCommand),
+                    "ctrl" => (59, Flags::CGEventFlagControl),
+                    "alt" => (58, Flags::CGEventFlagAlternate),
+                    "shift" => (56, Flags::CGEventFlagShift),
+                    _ => return Err(SurfaceError::InvalidKeyboard),
+                };
+                key_down(&source, &mut held, code, flags, flags | flag, &[])?;
+                flags |= flag;
+            }
+            self.keyboard_focus()?;
+            key_down(&source, &mut held, key, flags, flags, &[])?;
+            held.finish()
+        }
 
         fn click(&mut self, at: Point) -> Outcome {
             let source = self.approach(at)?;
@@ -260,12 +340,23 @@ mod tests {
         }
     }
 
+    // A secure-input transition must still allow the release of a previously posted down.
     #[test]
-    fn posting_requires_all_three_checks() {
-        assert_eq!(permission(true, true, true, true), Err(SurfaceError::PasswordFieldActive));
-        assert_eq!(permission(false, false, true, true), Err(SurfaceError::DriverUnavailable));
+    fn only_balancing_releases_survive_interruption() {
+        assert_eq!(permission(true, true, true, false), Err(SurfaceError::PasswordFieldActive));
+        assert_eq!(permission(false, false, true, false), Err(SurfaceError::DriverUnavailable));
         assert_eq!(permission(false, true, true, false), Err(SurfaceError::TakeoverDetected));
         assert_eq!(permission(false, true, false, false), Ok(()));
         assert_eq!(permission(false, true, true, true), Ok(()));
+        assert_eq!(permission(true, false, true, true), Ok(()));
+    }
+
+    #[test]
+    fn quartz_maps_every_approved_key() {
+        for key in super::super::plan::NAMED_KEYS { assert!(native::code(key).is_some()); }
+        assert_eq!(native::code("a"), Some(0));
+        assert_eq!(native::code("9"), Some(25));
+        assert_eq!(native::code("f12"), Some(111));
+        assert_eq!(native::code("unknown"), None);
     }
 }

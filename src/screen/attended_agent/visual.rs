@@ -33,7 +33,8 @@ pub(crate) fn guidance() -> Value {
     json!({
         "mode": "non_ax",
         "requires": ["visual_opt_in", "frame_sha256", "host_review"],
-        "action": {"kind": ["click", "double_click", "drag", "scroll"],
+        "action": {"kind": ["click", "double_click", "drag", "scroll", "type_text", "key"],
+                   "type_text": "text", "key": ["key", "modifiers"],
                    "point": ["u", "v"], "range": [0, 1], "drag": ["from", "to"],
                    "target": "at", "scroll": "delta_y"},
         "on_refusal": "request_fresh_frame_and_review",
