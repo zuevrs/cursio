@@ -1,7 +1,6 @@
-//! The named looks of the window. The first two are what Cursio was before there were names (written out by hand,
-//! in `Theme::dark` and `Theme::light`); every other one is twenty numbers, from a published palette: sixteen ANSI
-//! colours, the background, the text, the cursor, the selection and an accent. The window's colours are worked out from
-//! them (`Theme::from_scheme`).
+//! The built-in schemes and their terminal palettes. The first two use Cursio's original colours.
+//! The others specify the sixteen ANSI colours, background, text, cursor, selection and accent
+//! from which the window derives its own colours.
 //!
 //! Where a published palette gives the same colour twice (its bright row repeats the normal one), the bright one here
 //! is that colour made a little lighter (a little darker on a light background), so that the sixteen are all different
@@ -9,8 +8,209 @@
 //! (Solarized's bright black on its dark ground), or one that is hardly there (Nord's, Tokyo Night's), the colour is
 //! moved until it can be read: it is the one that shells and editors write their hints and comments in.
 
-use super::{Appearance, Chrome, Scheme, TermPalette, c, to_hsla};
+use alacritty_terminal::term::color::Colors;
+use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
+pub use cursio_core::appearance::Appearance;
+use cursio_core::tr;
+use gpui_kit::{Hsla, rgb, rgba};
 use std::sync::OnceLock;
+
+#[path = "extended.rs"]
+pub mod extended;
+
+/// One named look of the whole window: how a terminal is coloured, and what the frame round it is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scheme {
+    /// What the config file calls it: `theme = "nord"`.
+    pub id: &'static str,
+    /// What the picker calls it.
+    pub name: &'static str,
+    /// Light or dark: what `Appearance` says of the window while this is in use.
+    pub family: Appearance,
+    pub term: TermPalette,
+    pub chrome: Chrome,
+}
+
+/// Where a scheme's colours for the window (not the terminal) come from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Chrome {
+    /// The original dark and light schemes have hand-picked window colours.
+    Hand,
+    /// Worked out from the terminal's background and text and this accent.
+    Derived { accent: Rgb },
+}
+
+/// How text is coloured inside a terminal pane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TermPalette {
+    pub fg: Rgb,
+    /// What the pane's background looks like, for programs that ask
+    /// (vim and friends pick a light or dark scheme from it).
+    pub bg: Rgb,
+    pub cursor: Rgb,
+    /// The letter under the block of the cursor: the background, unless the scheme says another colour (`cursor_letter_tests`).
+    pub cursor_text: Rgb,
+    pub selection: Hsla,
+    /// The colour of the letters in a selection, where the scheme says one: none, and the letters keep their own colours. A person's `selection_fg` wins over it
+    /// (`selection_look::verdict`).
+    pub selection_text: Option<Hsla>,
+    pub ansi: [Rgb; 16],
+    /// Colours 16 to 255 as the look makes them (`extended_palette`, build118 t3); none is xterm's own cube and greys, as they always were. The table is
+    /// made once, when the window is dressed (`with_extended`), and one table is shared by every theme of the same colours, so a frame never makes one
+    /// and a theme stays a small value that is copied.
+    pub extended: Option<&'static extended::Table>,
+}
+
+pub const fn rgb_from_hex(hex: u32) -> Rgb {
+    Rgb {
+        r: (hex >> 16) as u8,
+        g: (hex >> 8) as u8,
+        b: hex as u8,
+    }
+}
+
+pub fn to_hsla(color: Rgb) -> Hsla {
+    rgb(u32::from(color.r) << 16 | u32::from(color.g) << 8 | u32::from(color.b)).into()
+}
+
+/// How bright a colour is, as the web counts it (its alpha is not looked at).
+pub fn luminance(color: Hsla) -> f32 {
+    let rgb = color.to_rgb();
+    let line = |part: f32| if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) };
+    0.2126 * line(rgb.r) + 0.7152 * line(rgb.g) + 0.0722 * line(rgb.b)
+}
+
+/// How far apart two colours are to the eye, as the web counts it: 1 for one colour, 21 for black on white. Both are
+/// taken as solid: lay a see-through one on what is behind it first (`over`).
+pub fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// What `top` looks like laid on the solid `base`.
+pub fn over(top: Hsla, base: Hsla) -> Hsla {
+    mix(Hsla { a: 1.0, ..base }, Hsla { a: 1.0, ..top }, top.a)
+}
+
+/// How much of the pane's text the outline of its cursor is while the pane does not have the keyboard: about 45 % over its background,
+/// and more in a look whose text is quiet itself, until the outline reads `HOLLOW_LEAST` to 1.
+pub const HOLLOW_CURSOR: f32 = 0.45;
+pub const HOLLOW_LEAST: f32 = 2.0;
+
+impl TermPalette {
+    pub fn light_default() -> Self {
+        Self {
+            fg: rgb_from_hex(0x1f2328),
+            bg: rgb_from_hex(0xffffff),
+            cursor: rgb_from_hex(0x0a84ff),
+            cursor_text: rgb_from_hex(0xffffff),
+            selection: rgba(0x0a84ff57).into(),
+            selection_text: None,
+            extended: None,
+            ansi: [
+                0x24292f, 0xcf222e, 0x1a7f37, 0x9a6700, 0x0969da, 0x8250df, 0x1b7c83, 0x6e7781,
+                0x57606a, 0xa40e26, 0x2da44e, 0xbf8700, 0x218bff, 0xa475f9, 0x3192aa, 0x8c959f,
+            ].map(rgb_from_hex),
+        }
+    }
+
+    pub fn dark_default() -> Self {
+        Self {
+            fg: rgb_from_hex(0xe4e4e4),
+            bg: rgb_from_hex(0x191919),
+            // A block of the accent, and not of the text's own colour, as the cursor of the focused pane is.
+            cursor: rgb_from_hex(0x8fbfff),
+            cursor_text: rgb_from_hex(0x191919),
+            selection: rgba(0x8fbfff50).into(),
+            selection_text: None,
+            extended: None,
+            // Red, green, yellow and blue are Cursor Dark's, and each bright one is a step lighter; the other entries are as they were.
+            ansi: [
+                0x151515, 0xff7f7a, 0x73d697, 0xf9b25a, 0x8fbfff, 0xbb9af7, 0x7dcfff, 0xc4c4c4,
+                0x666666, 0xff918d, 0x87dca6, 0xfabd71, 0x9fc8ff, 0xc9a8ff, 0xa4daff, 0xf2f2f2,
+            ].map(rgb_from_hex),
+        }
+    }
+
+    /// This palette with colours 16 to 255 made from its own ground, text and ANSI colours (`extended`). What is given to the generator is what the
+    /// window shows, so a look that was made legible (`legible`) makes its table from the colours that are legible. A palette that cannot have a table
+    /// (the program already keeps `extended::MOST_KEPT` of them) is left as it is: xterm's colours are the safe answer, and nothing breaks.
+    pub fn with_extended(self) -> TermPalette {
+        TermPalette { extended: extended::shared(self.bg, self.fg, &self.ansi), ..self }
+    }
+
+    /// The outline of the block that stands where the cursor is while the pane does not have the keyboard: the terminal's own text at
+    /// about 45 % over its background, solid, and no quieter than 2 to 1 (Solarized Light's text is itself soft, so its outline takes a few
+    /// steps more). The block of the pane that has the keyboard is the accent (`cursor`: "type here"); one that has lost it only keeps its
+    /// place, quietly, and does not shout from behind a sheet (the question of an archive shows it).
+    pub fn hollow_cursor(&self) -> Hsla {
+        let (ground, text) = (to_hsla(self.bg), to_hsla(self.fg));
+        (0..=22)
+            .map(|step| mix(ground, text, HOLLOW_CURSOR + step as f32 * 0.025))
+            .find(|outline| contrast(*outline, ground) >= HOLLOW_LEAST)
+            .unwrap_or(text)
+    }
+
+    /// The colour of a palette slot: 0..16 are the ANSI colours, 16..232 the
+    /// 6x6x6 cube, 232..256 the grey ramp. With `extended` (the setting `extended_palette`) the cube and the greys are the look's own table.
+    pub fn indexed(&self, index: usize) -> Rgb {
+        if let (16..=255, Some(table)) = (index, self.extended) {
+            return table[index - 16];
+        }
+        match index {
+            0..=15 => self.ansi[index],
+            16..=231 => {
+                let i = index - 16;
+                let level = |n: usize| if n == 0 { 0 } else { (55 + 40 * n) as u8 };
+                Rgb {
+                    r: level(i / 36),
+                    g: level(i / 6 % 6),
+                    b: level(i % 6),
+                }
+            }
+            232..=255 => {
+                let v = (8 + 10 * (index - 232)) as u8;
+                Rgb { r: v, g: v, b: v }
+            }
+            256 | 267 => self.fg,
+            257 | 268 => self.bg,
+            258 => self.cursor,
+            259..=266 => dim(self.ansi[index - 259]),
+            _ => self.fg,
+        }
+    }
+
+    pub fn named(&self, color: NamedColor) -> Rgb {
+        self.indexed(color as usize)
+    }
+
+    /// Resolves a cell colour, honouring whatever the program has set itself
+    /// with OSC 4/10/11 escape sequences.
+    pub fn resolve(&self, color: Color, overrides: &Colors) -> Rgb {
+        match color {
+            Color::Spec(rgb) => rgb,
+            Color::Named(name) => overrides[name].unwrap_or_else(|| self.named(name)),
+            Color::Indexed(i) => overrides[i as usize].unwrap_or_else(|| self.indexed(i as usize)),
+        }
+    }
+}
+
+/// A colour with some of another in it: `amount` (0 to 1) of `towards`.
+pub fn mix(base: Hsla, towards: Hsla, amount: f32) -> Hsla {
+    let (from, to) = (base.to_rgb(), towards.to_rgb());
+    let amount = amount.clamp(0.0, 1.0);
+    let part = |from: f32, to: f32| from + (to - from) * amount;
+    gpui_kit::Rgba { r: part(from.r, to.r), g: part(from.g, to.g), b: part(from.b, to.b), a: part(from.a, to.a) }.into()
+}
+
+fn dim(color: Rgb) -> Rgb {
+    let f = |v: u8| (f32::from(v) * 0.66) as u8;
+    Rgb {
+        r: f(color.r),
+        g: f(color.g),
+        b: f(color.b),
+    }
+}
 
 /// The id of the look a window has when nothing else is said, by family.
 pub const CURSIO_DARK: &str = "dark";
@@ -72,27 +272,26 @@ fn scheme_with(id: &'static str, name: &'static str, family: Appearance, n: Numb
         name,
         family,
         term: TermPalette {
-            fg: c(n.fg),
-            bg: c(n.bg),
-            cursor: c(n.cursor),
-            cursor_text: c(letters.cursor_text.unwrap_or(n.bg)),
+            fg: rgb_from_hex(n.fg),
+            bg: rgb_from_hex(n.bg),
+            cursor: rgb_from_hex(n.cursor),
+            cursor_text: rgb_from_hex(letters.cursor_text.unwrap_or(n.bg)),
             extended: None,
-            selection: to_hsla(c(n.selection)),
-            selection_text: letters.selection_text.map(|text| to_hsla(c(text))),
-            ansi: n.ansi.map(c),
+            selection: to_hsla(rgb_from_hex(n.selection)),
+            selection_text: letters.selection_text.map(|text| to_hsla(rgb_from_hex(text))),
+            ansi: n.ansi.map(rgb_from_hex),
         },
-        chrome: Chrome::Derived { accent: c(n.accent) },
+        chrome: Chrome::Derived { accent: rgb_from_hex(n.accent) },
     }
 }
 
-/// The two looks Cursio began with: their terminal colours are those of `Theme::dark` and `Theme::light`, and so are
-/// all the rest of their colours (`Chrome::Hand`).
+/// The two original schemes share their terminal palettes with the desktop defaults.
 fn cursio(id: &'static str, name: &'static str, family: Appearance) -> Scheme {
-    let hand = match family {
-        Appearance::Dark => super::Theme::dark(),
-        Appearance::Light => super::Theme::light(),
+    let term = match family {
+        Appearance::Dark => TermPalette::dark_default(),
+        Appearance::Light => TermPalette::light_default(),
     };
-    Scheme { id, name, family, term: hand.term, chrome: Chrome::Hand }
+    Scheme { id, name, family, term, chrome: Chrome::Hand }
 }
 
 fn build() -> Vec<Scheme> {
@@ -242,7 +441,7 @@ fn build() -> Vec<Scheme> {
         // Tokyo Night Day, the day style of folke's tokyonight.nvim (Apache-2.0), after enkia's Tokyo Night (MIT). The rest of
         // the bright row is the normal one a step deeper; bright black is the published 0xa1a6c5 (2.07 to 1 on this paper,
         // the colour that hints and comments are written in). Moved in lightness: the paper 0xe1e2e7 is 0xeeeef2. On the
-        // glass a card of 0xe1e2e7 over a black desktop is 0.365 bright, and `Theme::glassy` takes white for the words under
+        // glass a card of 0xe1e2e7 over a black desktop is 0.365 bright, and the glass window takes white for the words under
         // 0.4, so they read 1.2 to 1 on a white desktop and the outline, the tile and the box that is pointed at lost their
         // step; 0xededf1 still failed the picked tab's pill lit from above over a white desktop, and 0xeeeef2 passes both.
         // The accent 0x2e7de9 read 2.85 as a link on the sidebar, 4.02 under white and 2.6 on the Board's chip; 0x1459b9
@@ -391,7 +590,6 @@ fn build() -> Vec<Scheme> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::contrast;
     use std::collections::HashSet;
 
     #[test]
@@ -400,7 +598,7 @@ mod tests {
         let plain = scheme("test-plain", "Plain", Appearance::Dark, numbers());
         assert_eq!((plain.term.cursor_text, plain.term.selection_text), (plain.term.bg, None), "nothing said is the background, and the letters of a selection keep their own");
         let own = scheme_with("test-own", "Own", Appearance::Dark, numbers(), Letters { cursor_text: Some(0x000000), selection_text: Some(0xfff5d0) });
-        assert_eq!((own.term.cursor_text, own.term.selection_text), (c(0x000000), Some(to_hsla(c(0xfff5d0)))));
+        assert_eq!((own.term.cursor_text, own.term.selection_text), (rgb_from_hex(0x000000), Some(to_hsla(rgb_from_hex(0xfff5d0)))));
         assert_eq!((own.term.bg, own.term.cursor, own.term.selection), (plain.term.bg, plain.term.cursor, plain.term.selection), "the rest is as it was");
     }
 
@@ -425,61 +623,6 @@ mod tests {
         let ids: HashSet<&str> = all().iter().map(|scheme| scheme.id).collect();
         assert_eq!(ids.len(), all().len(), "an id is repeated");
         assert!(all().iter().filter(|scheme| scheme.family == Appearance::Light).count() >= 3);
-    }
-
-    /// The nine that build118 t2 added are the last nine, in this order, after the sixteen the picker had; each is of the family its name says;
-    /// every one of them is a look the file can name (`config::SCHEME_IDS`); and no look is another's ground and text under a new name. The
-    /// rules that follow (text read on the ground, what programs write quietly, the tones, the ring, and the pairs of `scheme_contrast`) walk
-    /// `all()`, so they walk these nine too: this is the one place that says which they are.
-    #[test]
-    fn the_nine_looks_that_were_added_stand_at_the_end_and_are_known_to_the_file() {
-        use Appearance::{Dark, Light};
-        let added = [
-            ("one-light", Light), ("rose-pine-dawn", Light), ("tokyo-night-day", Light), ("everforest-light", Light), ("kanagawa-lotus", Light),
-            ("ayu-light", Light), ("monokai", Dark), ("github-dark", Dark), ("material", Dark),
-        ];
-        let ids: Vec<&str> = all().iter().map(|scheme| scheme.id).collect();
-        // Mended to the new fact (b3359): eight looks of Cursio's own stand after these nine (`the_eight_looks_of_cursios_own_stand_after_the_nine_and_are_known_to_the_file`), so the nine are the slice 16 to 25.
-        assert_eq!(ids[16..25], added.map(|(id, _)| id), "the order of the older sixteen is kept and the nine come after them");
-        for (id, family) in added {
-            let scheme = find(id).unwrap();
-            assert_eq!(scheme.family, family, "{id}");
-            assert!(crate::config::SCHEME_IDS.contains(&id), "{id} is a look that the file can name");
-            let paper = crate::theme::luminance(to_hsla(scheme.term.bg)) > 0.4;
-            assert_eq!(paper, family == Light, "{id}: a look of the {family:?} family has the ground that says so");
-        }
-        let pairs: HashSet<([u8; 3], [u8; 3])> = all().iter().map(|scheme| ([scheme.term.bg.r, scheme.term.bg.g, scheme.term.bg.b], [scheme.term.fg.r, scheme.term.fg.g, scheme.term.fg.b])).collect();
-        assert_eq!(pairs.len(), all().len(), "no look is another's ground and text under a new name");
-    }
-
-    /// The eight of Cursio's own (b3359) are the last eight, in this order, after the nine; each is of the family its place in the list says, is a look that the file can name
-    /// (`config::SCHEME_IDS`), has the ground that says its family, and is no other look's ground and text under a new name. The rules that walk `all()` walk them too.
-    #[test]
-    fn the_eight_looks_of_cursios_own_stand_after_the_nine_and_are_known_to_the_file() {
-        use Appearance::{Dark, Light};
-        let own = [
-            ("ember", Dark), ("moss", Dark), ("graphite", Dark), ("amethyst", Dark), ("rosewood", Dark), ("lagoon", Light), ("wisteria", Light), ("pebble", Light),
-        ];
-        let ids: Vec<&str> = all().iter().map(|scheme| scheme.id).collect();
-        assert_eq!(ids[25..], own.map(|(id, _)| id), "the eight come after the twenty-five that were there");
-        for (id, family) in own {
-            let scheme = find(id).unwrap();
-            assert_eq!(scheme.family, family, "{id}");
-            assert!(crate::config::SCHEME_IDS.contains(&id), "{id} is a look that the file can name");
-            let paper = crate::theme::luminance(to_hsla(scheme.term.bg)) > 0.4;
-            assert_eq!(paper, family == Light, "{id}: a look of the {family:?} family has the ground that says so");
-        }
-    }
-
-    /// The look made from the Apache-2.0 palette of Material Theme is shown as `Slate`, and no look carries that name in its own (`NOTICES.md` says the
-    /// name is not used on purpose). Its id stays `material`, so that a file that says `theme = "material"` still names it (`config::SCHEME_IDS`).
-    #[test]
-    fn the_look_of_the_material_palette_is_shown_as_slate_and_no_look_is_named_material() {
-        for scheme in all() {
-            assert!(!scheme.name.to_ascii_lowercase().contains("material"), "{}: a look is not named for Material Theme", scheme.name);
-        }
-        assert_eq!(find("material").map(|scheme| scheme.name), Some("Slate"), "the id `material` is the look that is shown as Slate");
-        assert!(crate::config::SCHEME_IDS.contains(&"material"), "a file that says theme = \"material\" must still name a look");
     }
 
     #[test]
@@ -512,97 +655,6 @@ mod tests {
                 assert!(seen(7) >= 1.5 && seen(15) >= 1.5, "{}: white is {:.2}:1 and {:.2}:1", scheme.name, seen(7), seen(15));
             }
         }
-    }
-
-    /// What is written is read at 4.5 to 1 and what is drawn is seen at 3 to 1, on each of the four tones (not only on the pane of
-    /// the terminal): the text and the dim text, the icons at rest and lit, and the ring of the keyboard (`Theme::focus`).
-    /// A miss is mended by moving the scheme's tones (`Theme::from_scheme`), never by a special case.
-    #[test]
-    fn text_icons_and_the_focus_mark_read_on_every_tone_of_every_scheme() {
-        use crate::controls::{State, ink};
-        use crate::design::{Tone, fill};
-        use crate::theme::{Theme, over};
-        use gpui_kit::Hsla;
-        let mut misses = String::new();
-        for scheme in all() {
-            let theme = Theme::from_scheme(scheme);
-            let mut worst = [f32::MAX; 4];
-            for tone in Tone::LADDER {
-                let on = Hsla { a: 1.0, ..fill(&theme, tone) };
-                let drawn = [
-                    ("text", theme.text, 4.5),
-                    ("dim text", theme.text_dim, 4.5),
-                    ("icon at rest", ink(State::Rest, &theme), 3.0),
-                    ("focus mark", theme.focus, 3.0),
-                ];
-                for (at, (what, colour, least)) in drawn.into_iter().enumerate() {
-                    let got = contrast(over(colour, on), on);
-                    worst[at] = worst[at].min(got);
-                    if got < least {
-                        misses.push_str(&format!("{:<18} {tone:?}: {what} is {got:.2}:1 (least {least})\n", scheme.name));
-                    }
-                }
-                // Icons that are lit are the text's own colour, which is held to more already; named so that a change of `ink` is seen.
-                let lit = contrast(over(ink(State::Active, &theme), on), on);
-                if lit < 4.5 {
-                    misses.push_str(&format!("{:<18} {tone:?}: icon lit is {lit:.2}:1 (least 4.5)\n", scheme.name));
-                }
-            }
-            println!("{:<18} worst: text {:.2}, dim text {:.2}, icon {:.2}, focus mark {:.2}", scheme.name, worst[0], worst[1], worst[2], worst[3]);
-        }
-        assert!(misses.is_empty(), "what cannot be read or seen (scheme, tone, what, contrast):\n{misses}");
-    }
-
-    /// The ring of the keyboard is the scheme's own text, as strong as it needs to be to be seen: `Theme::focus` laid over each of the five
-    /// surfaces a field lies on (the four tones of the ladder and the composer's own fill, which is lighter than all of them on a dark scheme)
-    /// reads at least 3 to 1, and over the worst desktop behind a glass window it does too. It is not the accent: its colour is the text's,
-    /// only its alpha is its own (so a scheme with a soft or a warm text has a soft or a warm ring, and no ring has the accent's hue). The
-    /// accent is for what you can press (the calm rules of the design, rule 5). The lowest reading is named, as the test of the focus mark names its own.
-    #[test]
-    fn the_ring_of_the_keyboard_is_the_schemes_own_grey_and_reads_3_to_1_on_every_surface() {
-        use crate::design::{Tone, fill};
-        use crate::theme::{FOCUS_LEAST, Theme, over};
-        use gpui_kit::{Hsla, black, white};
-        let saturation = |colour: Hsla| {
-            let rgb = colour.to_rgb();
-            let (top, bottom) = (rgb.r.max(rgb.g).max(rgb.b), rgb.r.min(rgb.g).min(rgb.b));
-            if top <= 0.0 { 0.0 } else { (top - bottom) / top }
-        };
-        let mut misses = String::new();
-        let mut lowest = (f32::MAX, "", "", "");
-        let mut warmest = (0.0_f32, "");
-        for scheme in all() {
-            let flat = Theme::from_scheme(scheme);
-            let text = flat.text;
-            let own = saturation(Hsla { a: 1.0, ..text });
-            if own > warmest.0 {
-                warmest = (own, scheme.name);
-            }
-            let glass = flat.glassy();
-            let dark = scheme.family == Appearance::Dark;
-            // On glass the card lets the desktop through, and words are held to the worst there could be: white behind a dark card, black behind a light one.
-            let worst = over(glass.card, if dark { white() } else { black() });
-            let mut ladder: Vec<(&str, Hsla)> = Tone::LADDER.iter().map(|tone| ("a tone of the ladder", Hsla { a: 1.0, ..fill(&flat, *tone) })).collect();
-            ladder.push(("the composer's own fill", flat.field_ground()));
-            for (look, theme, surfaces) in [("flat", flat, ladder), ("glass", glass, vec![("the worst desktop", worst)])] {
-                assert_ne!(theme.focus, theme.accent, "{}: the ring of the keyboard is not the accent", scheme.name);
-                let colour = (theme.focus.h, theme.focus.s, theme.focus.l);
-                assert!(colour == (text.h, text.s, text.l) || colour == (theme.text.h, theme.text.s, theme.text.l), "{}: the ring of the keyboard is the scheme's own text, with an alpha of its own", scheme.name);
-                for (what, surface) in surfaces {
-                    let seen = over(theme.focus, surface);
-                    let got = contrast(seen, surface);
-                    if got < lowest.0 {
-                        lowest = (got, scheme.name, look, what);
-                    }
-                    if got < FOCUS_LEAST {
-                        misses.push_str(&format!("{:<18} {look}: on {what} the ring reads {got:.2}:1 (least {FOCUS_LEAST})\n", scheme.name));
-                    }
-                }
-            }
-        }
-        println!("lowest reading of the ring of the keyboard: {:.2}:1 ({}, {}, on {})", lowest.0, lowest.1, lowest.2, lowest.3);
-        println!("most colour in the ring of the keyboard: saturation {:.2} ({}: the text's own)", warmest.0, warmest.1);
-        assert!(misses.is_empty(), "what is not seen (scheme, surface, reading):\n{misses}");
     }
 
     #[test]
