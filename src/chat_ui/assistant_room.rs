@@ -2,7 +2,7 @@
 
 use super::foot_card::{FootCard, Sign, Way};
 use super::{THREAD_META, THREAD_ROW, THREAD_SMALL, column_cap, field, glyph, in_column, send_colours, user_box};
-use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, record::Room, transcript::{DisplayRow, Sender, TopicDivider}};
+use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, record::{Attachment, Room, RoomId, State}, transcript::{DisplayRow, Sender, TopicDivider}};
 use crate::assistants::{id::AssistantId, lines::Pulse, snapshot::Snapshot};
 use crate::design::{self, Form, Shaped, Tone, LG, MD, SM, XS};
 use crate::field::Field;
@@ -17,6 +17,22 @@ use gpui_kit::{AnyElement, ClickEvent, Context, Div, Entity, Hsla, InteractiveEl
 
 const FACE: f32 = 20.0;
 const MENU: f32 = 280.0;
+
+impl super::ChatView {
+    /// Stop can race with the deferred send. Recheck the lease and the exact draft
+    /// on the frame that dispatches it, before the Thread sees a user message.
+    pub(crate) fn send_room_after(&mut self, current: impl FnOnce(&gpui_kit::App) -> bool + 'static,
+        window: &gpui_kit::Window, cx: &mut Context<Self>)
+    {
+        let words = self.draft(cx);
+        let files = self.attached();
+        cx.defer_in(window, move |this, window, cx| {
+            if current(cx) && this.handover_matches(&words, &files, cx) && this.attached() == files {
+                this.send_reviewed(window, cx);
+            }
+        });
+    }
+}
 
 pub struct RoomViewModel {
     pub can_stop_all: bool,
@@ -35,7 +51,8 @@ impl RoomViewModel {
 #[derive(Clone)]
 pub(crate) enum Action {
     Close, Edit, Save, Archive, Restore, Delete, Send, Toggle(AssistantId), Mention(String),
-    More, DismissMenu, Select(usize), Dismiss, Retry, StopAll, NewBot,
+    More, DismissMenu, Select(usize), Dismiss, Retry(Option<String>), StopAll, NewBot,
+    Reply(AssistantId), Files(Vec<std::path::PathBuf>), Remove(RoomId),
 }
 
 pub(crate) struct Panel<'a> {
@@ -54,6 +71,7 @@ pub(crate) struct Panel<'a> {
     pub selection: usize,
     pub dismissed: bool,
     pub paused: bool,
+    pub files: &'a [Attachment],
     pub width: f32,
     pub height: f32,
     pub reserved: f32,
@@ -112,7 +130,7 @@ impl Panel<'_> {
     }
 
     fn speaking(&self, id: &AssistantId) -> bool {
-        self.room.and_then(RoomCoordinator::active).is_some_and(|lease| &lease.speaker == id)
+        self.room.is_some_and(|room| room.leases().any(|lease| &lease.speaker == id))
     }
 
     fn status(&self, id: &AssistantId) -> (u8, &'static str, Hsla) {
@@ -131,7 +149,8 @@ impl Panel<'_> {
         let name = self.name(id);
         let face = assistant_identity::face(assistant_identity::avatar(id.as_str()).unwrap_or_default(), &name);
         let place = widgets::Place { corner: Form::Round.corner(), ..widgets::Place::square(FACE) };
-        let tile = widgets::brand_card_in(place, crate::mark::auto_rgb(&name), face, None, true, self.theme);
+        let tint = widgets::Tint { rgb: Workspace::room_colour(id, &name), chosen: true };
+        let tile = widgets::brand_card_in(place, tint, face, None, true, self.theme);
         if self.speaking(id) { tile.border_2().border_color(self.theme.text) } else { tile }
     }
 
@@ -223,7 +242,16 @@ impl Panel<'_> {
         menu.on_mouse_down_out(cx.listener(|ws, _, window, cx| ws.room_action(Action::DismissMenu, window, cx))).into_any_element()
     }
 
-    fn messages(&self, turns: &RoomCoordinator) -> AnyElement {
+    fn answer(&self, key: &str, words: &str) -> AnyElement {
+        let safe = super::library_safe::shared(SharedString::from(words.to_owned()));
+        super::TextView::markdown(SharedString::from(format!("room-answer-{key}")), safe)
+            .style(super::code_blocks::prose_style(self.theme))
+            .on_link_click(|url, _, _, cx| {
+                if url.starts_with("https://") || url.starts_with("http://") { crate::links::clicked(url, cx); }
+            }).into_any_element()
+    }
+
+    fn messages(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> AnyElement {
         let theme = self.theme;
         let mut stream = div().id("room-stream").flex_1().min_h_0().overflow_y_scroll().track_scroll(self.scroll).px(px(MD));
         let mut previous = None;
@@ -231,11 +259,11 @@ impl Panel<'_> {
         for item in turns.history().recent() {
             let entry = match item {
                 DisplayRow::Message(entry) => entry,
-                DisplayRow::Topic(topic, last) => {
+                DisplayRow::Topic(topic, _) => {
                     let title = if topic.title.is_empty() { tr!("New topic") } else { topic.title.as_str() };
                     let mut boundary = div().flex().flex_col().gap(px(XS)).py(px(SM)).text_color(theme.text_dim);
-                    if let Some(last) = last {
-                        let excerpt = crate::graphemes::head(&last.text, 160);
+                    if let Some(summary) = &topic.carry_summary {
+                        let excerpt = crate::graphemes::head(summary, 160);
                         boundary = boundary.child(div().truncate().text_size(px(THREAD_SMALL))
                             .child(format!("{} · {excerpt}", tr!("Summary"))));
                     }
@@ -246,10 +274,10 @@ impl Panel<'_> {
                     continue;
                 }
             };
-            let text = div().min_w_0().text_size(px(THREAD_ROW)).line_height(px(field::LINE)).child(entry.text.clone());
             let mut row = div().flex().py(px(SM));
             match &entry.sender {
                 Sender::User => {
+                    let text = div().min_w_0().text_size(px(THREAD_ROW)).line_height(px(field::LINE)).child(entry.text.clone());
                     row = row.justify_end().child(text.max_w(gpui_kit::relative(0.9)).px(px(user_box::TEXT_IN))
                         .py(px(SM)).shaped(Form::Card).bg(user_box::ground(&theme)));
                     previous = None;
@@ -262,11 +290,53 @@ impl Panel<'_> {
                             .child(div().min_w_0().truncate().font_weight(crate::theme::medium()).child(self.name(id)))
                             .child(div().text_size(px(THREAD_SMALL)).text_color(theme.text_dim).child(age)));
                     }
-                    row = row.child(text);
+                    row = row.child(self.answer(&entry.turn_id, &entry.text));
+                    if !turns.room().archived && turns.room().members.contains(id) {
+                        let key = format!("room-reply-{}", entry.turn_id);
+                        let to = id.clone();
+                        let reply = controls::chip(SharedString::from(key.clone()), tr!("Reply"), theme)
+                            .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                                ws.room_action(Action::Reply(to.clone()), window, cx);
+                            }));
+                        row = row.child(div().flex().child(probe::named(reply, move || key)));
+                    }
                     previous = Some(id);
                 }
             }
             stream = stream.child(in_column(row));
+        }
+        let mut first_retry = true;
+        for delivery in turns.deliveries() {
+            let partial = turns.partial(&delivery.operation_id);
+            let name = self.name(&delivery.speaker);
+            let label = match (partial, delivery.state) {
+                (Some(_), _) => tr_f!("{name} is answering", name = name),
+                (_, State::Queued) => tr_f!("Waiting to send to {name}", name = name),
+                (_, State::Uncertain) => tr_f!("Delivery to {name} uncertain. Check their Thread.", name = name),
+                (_, State::Confirmed) => continue,
+                (_, State::NoReply) => format!("{name} · {}", tr!("No answer")),
+                (_, State::Skipped) => format!("{name} · {}", tr!("Skipped")),
+                (_, State::Failed) => format!("{name} · {}", tr!("Failed")),
+                (_, State::Stopped) => format!("{name} · {}", tr!("Stopped")),
+            };
+            let mut line = div().flex().items_center().gap(px(SM)).py(px(XS)).text_size(px(THREAD_SMALL))
+                .text_color(theme.text_dim).child(self.face(&delivery.speaker))
+                .child(div().min_w_0().flex_1().child(label));
+            if partial.is_none() && (delivery.state == State::Uncertain || (self.paused && delivery.state == State::Queued)) {
+                let retry = delivery.state == State::Uncertain;
+                let operation = retry.then(|| delivery.operation_id.clone());
+                let key = if first_retry { "room-retry".to_owned() } else { format!("room-retry-{}", delivery.operation_id) };
+                first_retry = false;
+                let button = controls::chip(SharedString::from(key.clone()), if retry { tr!("Retry") } else { tr!("Resume") }, theme)
+                    .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                        ws.room_action(Action::Retry(operation.clone()), window, cx);
+                    }));
+                line = line.child(probe::named(button, move || key));
+            }
+            stream = stream.child(in_column(line));
+            if let Some(words) = partial.filter(|text| !text.is_empty()) {
+                stream = stream.child(in_column(div().child(self.answer(&delivery.operation_id, words))));
+            }
         }
         stream.into_any_element()
     }
@@ -339,29 +409,6 @@ impl Panel<'_> {
                 i == at, Action::Mention(name.clone()), cx));
         }
         Some((list.into_any_element(), choices.into_iter().map(|(_, name)| name).collect(), at))
-    }
-
-    fn progress(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> Option<Div> {
-        let line = div().flex().items_center().gap(px(SM)).text_size(px(THREAD_SMALL)).text_color(self.theme.text_dim);
-        if self.paused {
-            let name = self.name(turns.next_speaker()?);
-            let (message, label) = if turns.needs_retry() {
-                (tr_f!("Delivery to {name} uncertain. Check their Thread.", name = name), tr!("Retry"))
-            } else {
-                (tr_f!("Waiting to send to {name}", name = name), tr!("Resume"))
-            };
-            let retry = controls::chip("room-retry", label, self.theme).on_click(cx.listener(|ws, _: &ClickEvent, window, cx| {
-                ws.room_action(Action::Retry, window, cx);
-            }));
-            return Some(line.child(div().min_w_0().flex_1().truncate().text_color(self.theme.warn).child(message))
-                .child(probe::named(retry, || "room-retry".into())));
-        }
-        let name = self.name(&turns.active()?.speaker);
-        let message = match turns.next_speaker() {
-            Some(id) => tr_f!("{name} is answering · {next} next", name = name, next = self.name(id)),
-            None => tr_f!("{name} is answering", name = name),
-        };
-        Some(line.child(widgets::spinner(12.0, self.theme.text, "room-speaking")).child(div().min_w_0().truncate().child(message)))
     }
 
     fn pick_row(&self, member: Option<&AssistantId>, selected: &[AssistantId], cx: &Context<Workspace>) -> AnyElement {
@@ -478,7 +525,7 @@ impl Panel<'_> {
         let mut picker = None;
         let mut menu = None;
         let mut warning = self.error.map(str::to_owned);
-        body = body.child(self.messages(turns));
+        body = body.child(self.messages(turns, cx));
         if self.more || self.managing { menu = Some(self.menu(turns, model.can_stop_all, cx)); }
         if turns.room().archived {
             body = body.track_focus(&self.field.read(cx).focus);
@@ -495,7 +542,25 @@ impl Panel<'_> {
             let ready = invalid.is_none() && !draft.text().trim().is_empty();
             if suggestions.is_none() { warning = warning.or(invalid); }
             if ready && !model.can_stop_all { submit = Some(Action::Send); }
-            foot = foot.children(self.progress(turns, cx)).child(self.composer(&model, ready, cx));
+            if new_topic {
+                foot = foot.child(div().text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
+                    .child(tr!("Add --summary followed by the text to keep.")));
+            }
+            for file in self.files {
+                let id = file.id.clone();
+                let key = format!("room-remove-{}", id.as_str());
+                let name = std::path::Path::new(&file.path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let remove = controls::chip(SharedString::from(key.clone()), tr!("Remove"), theme)
+                    .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                        ws.room_action(Action::Remove(id.clone()), window, cx);
+                    }));
+                foot = foot.child(div().flex().items_center().gap(px(SM)).child(div().truncate().child(name))
+                    .child(probe::named(remove, move || key)));
+            }
+            foot = foot.child(self.composer(&model, ready, cx))
+                .on_drop(cx.listener(|ws, paths: &gpui_kit::ExternalPaths, window, cx| {
+                    ws.room_action(Action::Files(paths.paths().to_vec()), window, cx);
+                }));
             if let Some((list, choices, at)) = suggestions {
                 foot = foot.child(list);
                 picker = Some((choices, at));

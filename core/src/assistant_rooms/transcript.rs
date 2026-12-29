@@ -31,6 +31,17 @@ impl TopicDivider {
         (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim())
     }
 
+    /// An optional, explicitly supplied recap is the only content carried into the new topic.
+    pub fn chosen(text: &str, now: u64) -> Option<Self> {
+        let rest = Self::command_title(text)?;
+        let (title, carry_summary) = match rest.split_once("--summary ") {
+            Some((title, summary)) if title.is_empty() || title.ends_with(char::is_whitespace) =>
+                (title.trim_end(), Some(crate::graphemes::head_bytes(summary.trim(), 4096).to_owned())),
+            _ => (rest, None),
+        };
+        Some(Self { title: title.into(), carry_summary, created_at_ms: now })
+    }
+
     /// Only a human command starts a topic. Preserve the previous request and replies verbatim.
     pub fn from_command(text: &str, carry_summary: Option<String>, now: u64) -> Option<Self> {
         Some(Self { title: Self::command_title(text)?.to_owned(), carry_summary, created_at_ms: now })
@@ -45,6 +56,8 @@ pub struct Transcript {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     dividers: Vec<(usize, TopicDivider)>,
     entries: VecDeque<RoomEntry>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    audiences: std::collections::BTreeMap<usize, Vec<AssistantId>>,
     // Only incoming replies advance the cursor. Older transcripts start read.
     #[serde(default)]
     pub(super) reply_seq: u64,
@@ -197,10 +210,37 @@ impl Transcript {
         self.entries.iter()
     }
 
+    pub(super) fn restrict(&mut self, targets: &[AssistantId]) {
+        self.audiences.insert(self.past.len() + self.entries.len() - 1, targets.to_vec());
+    }
+
     pub fn context(&self, recipient: &AssistantId) -> String {
+        self.render_context(recipient, None, None)
+    }
+
+    pub(super) fn snapshot(&self, recipient: &AssistantId, operation: &str, parent: Option<&str>) -> String {
+        self.render_context(recipient, Some(operation), parent)
+    }
+
+    fn render_context(&self, recipient: &AssistantId, operation: Option<&str>, parent: Option<&str>) -> String {
         let mut lines = Vec::new();
         let mut remaining = 65536;
-        for entry in self.entries.iter().rev() {
+        let mut after_request = operation.is_some();
+        let mut count = 0;
+        let end = self.past.len() + self.entries.len();
+        for (offset, entry) in self.latest().enumerate() {
+            let mut turn_id = entry.turn_id.as_str();
+            if after_request && entry.sender == Sender::User {
+                after_request = false;
+                turn_id = operation.unwrap_or(turn_id);
+            }
+            if after_request && parent != Some(&entry.turn_id) { continue; }
+            if count == 128 { break; }
+            count += 1;
+            let index = end - 1 - offset;
+            if self.audiences.range(..=index).next_back().is_some_and(|(_, ids)| !ids.contains(recipient)) {
+                continue;
+            }
             let (kind, sender) = match &entry.sender {
                 Sender::User => ("user_history", None),
                 Sender::Assistant(id) if id == recipient => ("own_history", Some(id)),
@@ -208,7 +248,7 @@ impl Transcript {
             };
             let line = serde_json::json!({
                 "kind": kind, "sender": sender, "timestamp": entry.timestamp,
-                "turn_id": clean(&entry.turn_id), "text": clean(&entry.text)
+                "turn_id": clean(turn_id), "text": clean(&entry.text)
             }).to_string();
             if line.len() + 1 > remaining {
                 break;

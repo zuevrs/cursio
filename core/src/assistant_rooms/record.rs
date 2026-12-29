@@ -40,6 +40,8 @@ pub struct Room {
     #[serde(default)]
     pub last_read_seq: u64,
     #[serde(default)]
+    pub(super) generation: u64,
+    #[serde(default)]
     pub history: super::transcript::Transcript,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) turn: Option<RoomTurn>,
@@ -56,6 +58,7 @@ impl Room {
             revision: 0,
             archived: false,
             last_read_seq: 0,
+            generation: 0,
             history: Default::default(),
             turn: None,
         }
@@ -119,6 +122,28 @@ impl Room {
         self.history.reply_seq.saturating_sub(self.last_read_seq)
     }
 
+    pub(super) fn session(&self, id: &AssistantId) -> String {
+        self.session_at(id, self.history.dividers().len())
+    }
+
+    pub(super) fn session_at(&self, id: &AssistantId, topic: usize) -> String {
+        let project = self.scopes.get(id).unwrap_or(&self.project_id);
+        format!("{}:{}:{}:{}", self.id.as_str(), topic, id, project)
+    }
+
+    pub(super) fn migrate(&mut self) {
+        let Some(mut turn) = self.turn.take() else { return };
+        if let Some(old) = turn.legacy.take() {
+            self.generation = old.generation;
+            for (index, speaker) in old.remaining.into_iter().enumerate() {
+                let mut row = Delivery::root(self, speaker, format!("{}:{index}", turn.request_id));
+                if index == 0 && old.uncertain { row.state = State::Uncertain; }
+                turn.deliveries.push(row);
+            }
+        }
+        self.turn = Some(turn);
+    }
+
     pub(super) fn valid(&self) -> bool {
         RoomId::parse(self.id.as_str()).is_some()
             && !self.members.is_empty()
@@ -132,25 +157,126 @@ impl Room {
     }
 }
 
-/// Serial delivery journal. Only the first outstanding recipient can have
-/// crossed the Thread boundary. The original words and receipts live in history.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum State {
+    Queued,
+    Uncertain,
+    Confirmed,
+    Skipped,
+    NoReply,
+    Failed,
+    Stopped,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Delivery {
+    pub speaker: AssistantId,
+    pub operation_id: String,
+    pub generation: u64,
+    pub session: String,
+    pub state: State,
+    pub(super) chain: HandoffChain,
+    pub(super) parent: Option<String>,
+}
+
+impl Delivery {
+    pub(super) fn root(room: &Room, speaker: AssistantId, operation_id: String) -> Self {
+        Self {
+            session: room.session(&speaker), chain: HandoffChain::start(speaker.clone()), speaker,
+            operation_id, generation: room.generation, state: State::Queued, parent: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Legacy {
+    generation: u64,
+    remaining: Vec<AssistantId>,
+    uncertain: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attachment {
+    pub id: RoomId,
+    pub path: String,
+    pub bytes: u64,
+    pub modified: std::time::SystemTime,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(from = "WireTurn")]
 pub(super) struct RoomTurn {
     pub request_id: String,
-    pub generation: u64,
-    pub remaining: Vec<AssistantId>,
-    pub uncertain: bool,
+    pub deliveries: Vec<Delivery>,
+    pub audience: Vec<AssistantId>,
+    pub attachments: Vec<Attachment>,
+    #[serde(skip)]
+    legacy: Option<Legacy>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum WireTurn {
+    Current(Current),
+    Old { request_id: String, #[serde(flatten)] legacy: Legacy },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Current {
+    request_id: String,
+    deliveries: Vec<Delivery>,
+    audience: Vec<AssistantId>,
+    attachments: Vec<Attachment>,
+}
+
+impl From<WireTurn> for RoomTurn {
+    fn from(value: WireTurn) -> Self {
+        match value {
+            WireTurn::Current(Current { request_id, deliveries, audience, attachments }) =>
+                Self { request_id, deliveries, audience, attachments, legacy: None },
+            WireTurn::Old { request_id, legacy } =>
+                Self { request_id, deliveries: vec![], audience: vec![], attachments: vec![], legacy: Some(legacy) },
+        }
+    }
 }
 
 impl RoomTurn {
+    pub(super) fn new(request_id: String, deliveries: Vec<Delivery>, audience: Vec<AssistantId>) -> Self {
+        Self { request_id, deliveries, audience, attachments: Vec::new(), legacy: None }
+    }
+
+    pub(super) fn retain(&mut self, members: &[AssistantId]) {
+        self.audience.retain(|id| members.contains(id));
+        self.deliveries.retain(|row| members.contains(&row.speaker));
+    }
+
     fn valid(&self, room: &Room) -> bool {
+        let mut operations = HashSet::new();
+        let mut roots = HashSet::new();
+        let mut handoffs = HashSet::new();
         !room.archived && !self.request_id.trim().is_empty() && self.request_id.len() <= 200
-            && self.generation < u64::MAX
-            && !self.remaining.is_empty()
-            && self.remaining.iter().collect::<HashSet<_>>().len() == self.remaining.len()
-            && self.remaining.iter().all(|id| room.members.contains(id))
-            && room.history.unanswered(&self.request_id, &self.remaining)
+            && room.generation < u64::MAX && !self.deliveries.is_empty()
+            && room.history.request(&self.request_id).is_some_and(|text| !text.trim().is_empty())
+            && self.audience.iter().all(|id| room.members.contains(id))
+            && self.attachments.len() <= 8 && self.attachments.iter().all(|file| RoomId::parse(file.id.as_str()).is_some())
+            && self.deliveries.iter().all(|row| {
+                let chain = &row.chain.0;
+                room.members.contains(&row.speaker) && row.session == room.session(&row.speaker)
+                    && row.generation <= room.generation && !row.operation_id.is_empty() && row.operation_id.len() <= 256
+                    && operations.insert(&row.operation_id) && chain.last() == Some(&row.speaker)
+                    && chain.len() <= 5 && chain.iter().collect::<HashSet<_>>().len() == chain.len()
+                    && if row.parent.is_some() {
+                        chain.len() > 1 && self.audience.contains(&row.speaker) && handoffs.insert(&row.speaker)
+                    } else {
+                        chain.len() == 1 && roots.insert(&row.speaker)
+                            && (!matches!(row.state, State::Queued | State::Uncertain)
+                                || room.history.unanswered(&self.request_id, std::slice::from_ref(&row.speaker)))
+                    }
+            })
     }
 }
 
@@ -159,10 +285,12 @@ pub struct TurnReservation {
     pub speaker: AssistantId,
     pub request_id: String,
     pub generation: u64,
+    pub operation_id: String,
+    pub session: String,
     pub expires_ms: u64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct HandoffChain(Vec<AssistantId>);
 
 #[derive(Debug, Eq, PartialEq)]

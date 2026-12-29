@@ -41,7 +41,8 @@ impl RoomStore {
         if bytes.len() as u64 > LIMIT {
             return Err(StoreError::Corrupt);
         }
-        let room: Room = serde_json::from_slice(&bytes).map_err(|_| StoreError::Corrupt)?;
+        let mut room: Room = serde_json::from_slice(&bytes).map_err(|_| StoreError::Corrupt)?;
+        room.migrate();
         if !room.valid() || room.revision == 0 {
             return Err(StoreError::Corrupt);
         }
@@ -125,12 +126,13 @@ impl RoomStore {
 
     /// Checkpoint before a Thread can observe a prompt and after each answer.
     /// The file lock and revision check also fence stale owners after a reopen.
-    pub fn save_turns(&mut self, turns: &super::delivery::RoomCoordinator, sending: bool) -> Result<&Room, StoreError> {
+    pub fn save_turns(&mut self, turns: &super::delivery::RoomCoordinator) -> Result<&Room, StoreError> {
         if turns.room() != &self.current { return Err(StoreError::Conflict); }
-        let turn = turns.checkpoint(sending).map_err(|_| StoreError::Invalid)?;
+        let turn = turns.checkpoint();
         self.commit(turns.room().revision, |room| {
             room.history = turns.history().clone();
             room.turn = turn;
+            room.generation = turns.generation();
         })
     }
 
@@ -141,9 +143,8 @@ impl RoomStore {
     pub fn set_members(&mut self, revision: u64, members: Vec<AssistantId>) -> Result<&Room, StoreError> {
         self.commit(revision, |room| {
             if let Some(turn) = &mut room.turn {
-                if !members.contains(&turn.remaining[0]) { turn.uncertain = false; }
-                turn.remaining.retain(|id| members.contains(id));
-                if turn.remaining.is_empty() { room.turn = None; }
+                turn.retain(&members);
+                if turn.deliveries.is_empty() { room.turn = None; }
             }
             room.scopes.retain(|id, _| members.contains(id));
             room.members = members;
@@ -234,14 +235,14 @@ mod tests {
         let lease = turns.address(&selected, "request", "review", 1).unwrap();
         assert_eq!(turns.room().member_project(&snapshot, &lease.speaker), Some(&first));
         turns.finish(&lease, "first answer", 2).unwrap();
-        store.save_turns(&turns, false).unwrap();
+        store.save_turns(&turns).unwrap();
         let mut store = RoomStore::open(path).unwrap();
         let mut turns = RoomCoordinator::new(store.room().clone());
         let next = turns.next_turn(3).unwrap();
         assert_eq!(next.speaker, b);
         assert_eq!(turns.room().member_project(&snapshot, &next.speaker), Some(&second));
         turns.finish(&next, "second answer", 4).unwrap();
-        let room = store.save_turns(&turns, false).unwrap();
+        let room = store.save_turns(&turns).unwrap();
         assert_eq!(room.history.entries().len(), 3);
         people.archive(&b, snapshot.get(&b).unwrap().revision).unwrap();
         assert!(room.member_project(&people.read(), &b).is_none());
@@ -318,7 +319,7 @@ mod tests {
         for command in ["/new @plan", "/new"] {
             turns.new_topic(TopicDivider::from_command(command, None, 3).unwrap()).unwrap();
         }
-        store.save_turns(&turns, false).unwrap();
+        store.save_turns(&turns).unwrap();
         let restored = RoomStore::open(store.path).unwrap();
         let turns = RoomCoordinator::new(restored.room().clone());
         assert!(turns.request().is_none() && turns.history().context(&members[0]).is_empty());
@@ -388,7 +389,11 @@ mod tests {
     }
 
     fn save(store: &mut RoomStore, turns: &mut RoomCoordinator, sending: bool) {
-        let saved = store.save_turns(turns, sending).unwrap();
+        if sending {
+            let lease = turns.active().unwrap().clone();
+            turns.sending(&lease).unwrap();
+        }
+        let saved = store.save_turns(turns).unwrap();
         turns.sync(saved).unwrap();
     }
 
@@ -412,14 +417,15 @@ mod tests {
         assert!(next.generation > first.generation);
         assert_eq!(recovered.finish(&first, "late", 500_001), Err(DeliveryError::Stale));
         save(&mut reopened, &mut recovered, true);
-        assert!(matches!(store.save_turns(&turns, false), Err(StoreError::Conflict)));
+        assert!(matches!(store.save_turns(&turns), Err(StoreError::Conflict)));
         recovered.finish(&next, "second answer", 500_002).unwrap();
         assert_eq!(recovered.finish(&next, "again", 500_003), Err(DeliveryError::Stale));
         save(&mut reopened, &mut recovered, false);
         let done = RoomStore::open(store.path).unwrap();
         assert_eq!(done.room().history.entries().map(|e| e.text.as_str()).collect::<Vec<_>>(),
             ["@all review", "first answer", "second answer"]);
-        assert!(done.room().turn.is_none());
+        // Keep receipts visible after reopening, with no pending recipients.
+        assert_eq!(RoomCoordinator::new(done.room().clone()).pending(), 0);
     }
 
     #[test]
@@ -431,7 +437,10 @@ mod tests {
         save(&mut store, &mut turns, true);
         let mut recovered = RoomCoordinator::new(RoomStore::open(store.path.clone()).unwrap().room().clone());
         assert!(recovered.needs_retry());
-        assert!(recovered.next_turn(1).is_none());
+        // The unsent sibling can proceed before the uncertain recipient is retried.
+        let safe = recovered.next_turn(1).unwrap();
+        assert_ne!(safe.speaker, original.speaker);
+        recovered.finish(&safe, "safe", 1).unwrap();
         let retry = recovered.retry(1).unwrap();
         assert_eq!(retry.speaker, original.speaker);
         assert!(recovered.delivery_uncertain());
@@ -441,7 +450,8 @@ mod tests {
         save(&mut store, &mut recovered, false);
         let mut done = RoomCoordinator::new(RoomStore::open(store.path).unwrap().room().clone());
         assert!(done.next_turn(4).is_none());
-        assert_eq!(done.history().entries().len(), 1);
+        // Stop preserves the sibling's confirmed reply.
+        assert_eq!(done.history().entries().len(), 2);
     }
 
     #[test]
