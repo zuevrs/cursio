@@ -106,6 +106,13 @@ pub(crate) struct Playback {
 }
 
 impl Playback {
+    /// The local window receipt is outside the WebRTC echo reference. During it,
+    /// use the peer's speech onset or transcript for interruption, never raw peaks
+    /// from our own speaker. Competing remote output still preempts immediately.
+    pub(crate) fn sample_call(&mut self, now: Instant, speaker: u64, mic: u64, reading: bool, window: bool) -> bool {
+        self.sample(now, speaker, if reading && window { 0 } else { mic }, reading)
+    }
+
     // Don't infer silence during a stalled inspection. Require consecutive
     // quiet samples before granting the local reader access to the speaker.
     pub(crate) fn sample(&mut self, now: Instant, speaker: u64, mic: u64, reading: bool) -> bool {
@@ -174,6 +181,18 @@ mod tests {
         }
         assert!(!reader.grant(true));
         for n in 1..=20 { assert!(room.active(at(3200 + n * 100), 900, true)); }
+    }
+
+    #[test]
+    fn window_reader_survives_its_own_peaks_but_yields_to_remote_audio() {
+        let start = Instant::now();
+        let mut reader = Playback::default();
+        for n in 0..=10 {
+            let reading = n > 4;
+            assert!(!reader.sample_call(start + Duration::from_millis(n*100), 0, 900, reading, true));
+        }
+        assert!(reader.grant(true));
+        assert!(reader.sample_call(start + Duration::from_millis(1100), 900, 0, true, true));
     }
 
     #[test]

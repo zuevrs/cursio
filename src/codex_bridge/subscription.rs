@@ -1017,7 +1017,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         let now = Instant::now();
         let reading = dispatch.muted.load(Ordering::Acquire) && dispatch.reading;
         let active = !manual && room.active(now, mic, reading);
-        if playback.sample(now, speaker, if active { mic } else { 0 }, reading) {
+        if playback.sample_call(now, speaker, if active { mic } else { 0 }, reading, dispatch.holding_window()) {
             input.barge_in.store(true, Ordering::Release);
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
