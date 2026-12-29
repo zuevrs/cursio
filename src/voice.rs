@@ -617,11 +617,19 @@ impl Voice {
         };
         #[cfg(target_os = "macos")]
         if !self.scripted {
-            if self.hud.is_none() {
-                self.hud = objc2::MainThreadMarker::new().map(crate::hud::Hud::new);
-            }
-            if let Some(hud) = &self.hud {
-                hud.show(&caption);
+            if let Some(mtm) = objc2::MainThreadMarker::new() {
+                if objc2_app_kit::NSApplication::sharedApplication(mtm).isActive() {
+                    if let Some(hud) = &self.hud {
+                        hud.hide();
+                    }
+                } else {
+                    if self.hud.is_none() {
+                        self.hud = Some(crate::hud::Hud::new(mtm));
+                    }
+                    if let Some(hud) = &self.hud {
+                        hud.show(&caption);
+                    }
+                }
             }
         }
         self.caption = Some(caption);

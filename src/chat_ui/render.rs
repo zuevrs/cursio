@@ -386,6 +386,9 @@ impl ChatView {
         } else {
             ("chat-screen", assets::DESKTOP, crate::keymap::live::chord_or("⌥⌘Y", "ctrl-alt-y"))
         };
+        if !call && let Some(pill) = self.live_share_pill(width, side, cx) {
+            return pill;
+        }
         let active = if call { self.in_conversation() } else { self.has_live_share(cx) };
         let pending = !call && !active && share::with(|ui| ui.is_of(&self.share_owner(cx))
             && matches!(ui.step(), share::Step::Preview(_) | share::Step::Starting(_)));

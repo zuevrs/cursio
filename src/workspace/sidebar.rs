@@ -1768,7 +1768,7 @@ impl Workspace {
                     unread,
                     machine: self.machine.clone(),
                     project: self.tab_group(tab).map(Path::to_path_buf),
-                    front: ix == self.active,
+                    front: ix == self.active && self.focused_room(cx).is_none(),
                     facts: self.tab_facts(ix, cx),
                     pinned: tab.pinned,
                     started_by: self.tab_started_by(ix, cx),
