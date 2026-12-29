@@ -2,7 +2,7 @@ use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SurfaceError {
-    InvalidKeyboard, InvalidPoint, InvalidBounds, InvalidScale, InvalidFrame, InvalidScroll, InvalidAnnotation, TooManyShapes,
+    InvalidBatch, DeadlineExceeded, InvalidKeyboard, InvalidPoint, InvalidBounds, InvalidScale, InvalidFrame, InvalidScroll, InvalidAnnotation, TooManyShapes,
     CursioOwnWindow, PasswordFieldActive, OptInRequired, WindowGone, WindowMismatch, GenerationMismatch,
     FrameStale, DisplayChanged, ScaleChanged, BoundsMoved, NotForeground, TakeoverDetected, NotCalm,
     ReviewMismatch, ApprovalRequired, ReviewExpired, ReviewClosed, DriverUnavailable, TakeoverAfterDispatch,
@@ -81,9 +81,71 @@ impl SurfaceAnchor {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ActionBatch {
+    pub actions: Vec<VisualAction>,
+    pub deadline_ms: u64,
+}
+
+impl ActionBatch {
+    pub const MAX_STEPS: usize = 20;
+    pub const DEFAULT_MS: u64 = 30_000;
+
+    pub fn checked(self) -> Result<Self, SurfaceError> {
+        if !(1..=Self::MAX_STEPS).contains(&self.actions.len()) || !(100..=120_000).contains(&self.deadline_ms) {
+            return Err(InvalidBatch);
+        }
+        let mut wait = 0;
+        let mut actions = Vec::with_capacity(self.actions.len());
+        for step in self.actions {
+            if matches!(step, VisualAction::Batch(_)) { return Err(InvalidBatch); }
+            let step = step.checked()?;
+            if let VisualAction::Wait { ms } = step {
+                wait += ms;
+                if wait > 8000 { return Err(InvalidBatch); }
+            }
+            actions.push(step);
+        }
+        Ok(Self { actions, deadline_ms: self.deadline_ms })
+    }
+
+    /// The badge has room for 120 characters. Never let a caller hide a step behind free text.
+    pub fn summary(&self) -> String {
+        let mut counts = [0; 7];
+        let mut wait = 0;
+        let mut chars = 0;
+        for action in &self.actions {
+            let index = match action {
+                VisualAction::Click { .. } => 0,
+                VisualAction::DoubleClick { .. } => 1,
+                VisualAction::Drag { .. } => 2,
+                VisualAction::Scroll { .. } => 3,
+                VisualAction::TypeText { text } => { chars += text.chars().count(); 4 }
+                VisualAction::Key { .. } => 5,
+                VisualAction::Wait { ms } => { wait += ms; 6 }
+                VisualAction::Batch(_) => unreachable!("checked batch"),
+            };
+            counts[index] += 1;
+        }
+        let labels = ["click", "double-click", "drag", "scroll", "type", "key", "wait"];
+        let mut parts = Vec::new();
+        for (i, count) in counts.into_iter().enumerate() {
+            if count == 0 { continue; }
+            let mut part = format!("{count}× {}", labels[i]);
+            if i == 4 { part.push_str(&format!(" ({chars} chars)")); }
+            if i == 6 { part.push_str(&format!(" ({wait} ms)")); }
+            parts.push(part);
+        }
+        format!("{} steps · {}", self.actions.len(), parts.join(", "))
+    }
+}
+
 #[derive(Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum VisualAction {
+    Batch(ActionBatch),
+    Wait { ms: u32 },
     Click { at: NormPoint },
     DoubleClick { at: NormPoint },
     Drag { from: NormPoint, to: NormPoint },
@@ -95,6 +157,8 @@ pub(crate) enum VisualAction {
 impl std::fmt::Debug for VisualAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::Batch(_) => "Batch",
+            Self::Wait { .. } => "Wait",
             Self::Click { .. } => "Click",
             Self::DoubleClick { .. } => "DoubleClick",
             Self::Drag { .. } => "Drag",
@@ -138,6 +202,8 @@ pub(super) fn check_key(key: &str, modifiers: &[String]) -> Result<(), SurfaceEr
 impl VisualAction {
     pub fn checked(mut self) -> Result<Self, SurfaceError> {
         match self {
+            Self::Batch(batch) => return batch.checked().map(Self::Batch),
+            Self::Wait { ms } => return Ok(Self::Wait { ms: ms.clamp(50, 3000) }),
             Self::TypeText { ref text } => check_text(text)?,
             Self::Key { ref mut key, ref mut modifiers } => {
                 key.make_ascii_lowercase();
@@ -164,7 +230,9 @@ impl VisualAction {
 
     pub fn points(&self, anchor: &SurfaceAnchor) -> Result<(Point, Option<Point>), SurfaceError> {
         match *self {
-            // Keyboard reviews describe the whole window. No pointer motion is dispatched.
+            Self::Batch(_) => Ok((resolve_point(anchor, NormPoint { u: 0.0, v: 0.0 })?,
+                                  Some(resolve_point(anchor, NormPoint { u: 1.0, v: 1.0 })?))),
+            Self::Wait { .. } |
             Self::TypeText { .. } | Self::Key { .. } => Ok((resolve_point(anchor, NormPoint { u: 0.5, v: 0.5 })?, None)),
             Self::Drag { from, to } => Ok((resolve_point(anchor, from)?, Some(resolve_point(anchor, to)?))),
             Self::Click { at } | Self::DoubleClick { at } | Self::Scroll { at, .. } => Ok((resolve_point(anchor, at)?, None)),
@@ -208,4 +276,24 @@ pub(crate) fn validate_anchor(expected: &SurfaceAnchor, live: &LiveSurface) -> R
     if live.takeover { return Err(TakeoverDetected); }
     if live.calm_ms < 300 { return Err(NotCalm); }
     Ok(())
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+    use VisualAction::Wait;
+
+    #[test]
+    fn step_and_wait_budgets_apply_after_clamping() {
+        let batch = |actions| ActionBatch { actions, deadline_ms: 30_000 }.checked();
+        for n in 0..=21 {
+            assert_eq!(batch(vec![Wait { ms: 1 }; n]).is_ok(), (1..=20).contains(&n));
+        }
+        let plan = batch(vec![Wait { ms: 0 }, Wait { ms: u32::MAX }, Wait { ms: 3000 }, Wait { ms: 1950 }]).unwrap();
+        assert_eq!(plan.actions, [Wait { ms: 50 }, Wait { ms: 3000 }, Wait { ms: 3000 }, Wait { ms: 1950 }]);
+        let mut too_long = plan.actions.clone();
+        too_long[3] = Wait { ms: 1951 };
+        assert_eq!(batch(too_long), Err(InvalidBatch));
+        assert_eq!(batch(vec![VisualAction::Batch(plan)]), Err(InvalidBatch));
+    }
 }

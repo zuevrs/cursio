@@ -125,6 +125,35 @@ fn current<'a>(desk: &'a Desk, thread: &str, id: &Arc<AtomicBool>, index: usize)
         && l.pause.is_none() && l.replaying.is_none())
 }
 
+const MAX_SUGGESTED_STEPS: usize = 10;
+
+/// Bind every target to the original observation before asking for the first approval.
+/// Each proposal is resolved again against its own fresh preview in suggest_steps.
+fn bind_sequence(steps: Vec<WindowChoice>, words: &str, used: &[Option<String>],
+                 targets: &[(&str, Target)], field: Option<&(String, Target)>)
+    -> Option<std::collections::VecDeque<block::Proposal>>
+{
+    if steps.is_empty() || steps.len() > MAX_SUGGESTED_STEPS.saturating_sub(used.len()) { return None }
+    let mut pressed: std::collections::HashSet<_> = used.iter().flatten().map(|name| name.to_lowercase()).collect();
+    let mut entered = false;
+    let mut queue = std::collections::VecDeque::with_capacity(steps.len());
+    for step in steps {
+        match &step {
+            WindowChoice::Press(n) => {
+                let (_, target) = targets.get(n.checked_sub(1)?)?;
+                if !pressed.insert(target.name.to_lowercase()) { return None }
+            }
+            WindowChoice::TypeText(_) if entered => return None,
+            WindowChoice::TypeText(_) => entered = true,
+            _ => {}
+        }
+        // The small-block binder verifies the action and its receiver. The turn-wide
+        // budget and duplicate checks above also apply across binding calls.
+        queue.extend(block::bind(vec![step], words, &[], targets, field)?);
+    }
+    Some(queue)
+}
+
 impl Controller {
     pub(super) fn suggest_steps(&self, thread: &str, id: &Arc<AtomicBool>, turn: &DelegatedTurn, words: &str,
         advise: &mut crate::screen::attended::Adviser<'_>, call: &mut impl FnMut(&Value) -> Value,
@@ -199,7 +228,7 @@ impl Controller {
                 completes = last;
                 if let WindowChoice::Block(steps) = choice {
                     if !can_type && steps.iter().any(|step| matches!(step, WindowChoice::TypeText(_))) { return stop() }
-                    let Some(queue) = block::bind(steps, words, &used, &targets, field.as_ref()) else { return stop() };
+                    let Some(queue) = bind_sequence(steps, words, &used, &targets, field.as_ref()) else { return stop() };
                     remaining = queue;
                     let Some(action) = remaining.pop_front()?.resolve(&targets, field.as_ref()) else { return stop() };
                     action
@@ -216,7 +245,7 @@ impl Controller {
                 if desk.slate.pending.is_some() || desk.slate.ticket.is_some() || !unchanged(live) { return stop() }
                 return Some(SpokenResult::Pressed(index as u8))
             }
-            if index >= WindowChoice::MAX_TURN { return stop() }
+            if index >= MAX_SUGGESTED_STEPS { return stop() }
             let (target, entry, args, title) = match choice {
                 WindowChoice::Press(n) if (1..=targets.len()).contains(&n) => {
                     let (key, target) = targets.swap_remove(n - 1);
@@ -451,7 +480,7 @@ fn one_inference_still_requires_a_new_decision_after_every_verified_change() {
     let owner = "operator";
     for interrupt in [true, false] {
         let mut app = Fake::new("Palette");
-        let titles = ["Amber", "Quartz", "Spruce"];
+        let titles = ["Amber", "Quartz", "Jade", "Violet", "Coral", "Sand", "Ivory", "Slate", "Ruby", "Spruce"];
         for title in titles { app = app.with_element(Element::new("button", title)); }
         let rig = Rig::over(app);
         let grant = rig.grant(owner, Authority::Do);
@@ -497,9 +526,24 @@ fn one_inference_still_requires_a_new_decision_after_every_verified_change() {
             assert_eq!(rig.fake.clicks(), ["Spruce"]);
             assert!(result.is_none());
         } else {
-            assert_eq!(previews, 3);
-            assert_eq!(rig.fake.clicks(), ["Spruce", "Quartz", "Amber"]);
-            assert_eq!(result, Some(SpokenResult::Pressed(3)));
+            assert_eq!(previews, titles.len());
+            assert_eq!(rig.fake.clicks(), titles.into_iter().rev().collect::<Vec<_>>());
+            assert_eq!(result, Some(SpokenResult::Pressed(10)));
         }
     }
+}
+
+#[test]
+fn the_whole_sequence_must_fit_before_review_starts() {
+    use WindowChoice::Press;
+    let targets: Vec<_> = (1..=11).map(|i| ("id", Target {
+        role: "Button".into(), name: i.to_string(), ..Target::default()
+    })).collect();
+    let bind = |steps, used: &[Option<String>]| bind_sequence(steps, "", used, &targets, None);
+    assert!(bind(vec![], &[]).is_none());
+    assert!(bind((1..=11).map(Press).collect(), &[]).is_none());
+    assert!(bind((1..=10).map(Press).collect(), &[None]).is_none());
+    assert!(bind((1..=9).map(Press).collect(), &[None]).is_some());
+    assert!(bind(vec![Press(1), Press(2), Press(3), Press(1)], &[]).is_none());
+    assert!(bind(vec![Press(1)], &[Some("1".into())]).is_none());
 }

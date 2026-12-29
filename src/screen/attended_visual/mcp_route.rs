@@ -1,6 +1,6 @@
 //! The agent may propose an action or mark a frame. Only the host can approve and dispatch.
 use super::canvas::AnnotationShape;
-use super::plan::{NormPoint, SurfaceAnchor, SurfaceError, SurfaceRect};
+use super::plan::{ActionBatch, VisualAction, NormPoint, SurfaceAnchor, SurfaceError, SurfaceRect};
 use super::session::VisualSession;
 use crate::screen::attended_agent::visual;
 use serde::Deserialize;
@@ -20,6 +20,8 @@ pub(crate) fn marks_schema() -> Value {
     input["properties"]["op"]["enum"] = json!(["status", "annotate"]);
     if let Some(props) = input["properties"].as_object_mut() {
         props.remove("action");
+        props.remove("actions");
+        props.remove("deadline_ms");
         props.remove("summary");
         for name in ["x", "y", "width", "height", "output_width"] { props.remove(name); }
     }
@@ -41,6 +43,9 @@ pub(crate) fn visual_tool_schema() -> Value {
         {"type":"object","additionalProperties":false,"required":["kind","at"],
          "properties":{"kind":{"enum":["click","double_click"]},"at":point}},
         segment("drag"),
+        {"type":"object","additionalProperties":false,"required":["kind","ms"],
+         "properties":{"kind":{"const":"wait"},"ms":{"type":"integer","minimum":0,"maximum":4294967295u64,
+            "description":"Clamped to 50–3000 ms. At most 8000 ms of waits per batch."}}},
         {"type":"object","additionalProperties":false,"required":["kind","at","delta_y"],
          "properties":{"kind":{"const":"scroll"},"at":point,"delta_y":{"type":"integer","not":{"const":0}}}},
         {"type":"object","additionalProperties":false,"required":["kind","text"],
@@ -60,19 +65,24 @@ pub(crate) fn visual_tool_schema() -> Value {
     ]});
     json!({
         "name":TOOL,
-        "description":"Inspect status, zoom a retained frame in original pixels, annotate or propose one action for human approval. Use normalized window points for pointer actions. Keyboard actions use the current focus.",
+        "description":"Inspect status, zoom a retained frame in original pixels, annotate or propose one action or up to 20 visual steps for human approval. Never mix accessibility references with visual steps. Use normalized window points for pointer actions. Keyboard actions use the current focus.",
         "inputSchema":{"type":"object","additionalProperties":false,
             "properties":{"op":{"enum":["status","propose","annotate","zoom"]},"frame_sha256":frame,
                           "x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},
                           "width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},
                           "output_width":{"type":"integer","minimum":1,"maximum":2048,"default":1024},
-                          "action":action,"summary":{"type":"string","maxLength":120},"shape":shape},
+                          "action":action,"actions":{"type":"array","minItems":1,"maxItems":ActionBatch::MAX_STEPS,"items":action},
+                          "deadline_ms":{"type":"integer","minimum":100,"maximum":120000,"default":ActionBatch::DEFAULT_MS},
+                          "summary":{"type":"string","maxLength":120},"shape":shape},
             "required":["op"],"oneOf":[
                 {"properties":{"op":{"const":"status"}},"maxProperties":1},
-                {"properties":{"op":{"const":"propose"}},"required":["frame_sha256","action"],"not":{"anyOf":[{"required":["shape"]},{"required":["x"]},{"required":["y"]},
+                {"properties":{"op":{"const":"propose"}},"required":["frame_sha256"],
+                 "oneOf":[{"required":["action"],"not":{"anyOf":[{"required":["actions"]},{"required":["deadline_ms"]}]}},
+                          {"required":["actions"],"not":{"required":["action"]}}],
+                 "not":{"anyOf":[{"required":["shape"]},{"required":["x"]},{"required":["y"]},
                     {"required":["width"]},{"required":["height"]},{"required":["output_width"]}]}},
                 {"properties":{"op":{"const":"zoom"}},"required":["frame_sha256","x","y","width","height"],
-                 "not":{"anyOf":[{"required":["shape"]},{"required":["action"]},{"required":["summary"]}]}},
+                 "not":{"anyOf":[{"required":["shape"]},{"required":["action"]},{"required":["actions"]},{"required":["deadline_ms"]},{"required":["summary"]}]}},
                 {"properties":{"op":{"const":"annotate"}},"required":["frame_sha256","shape"],"maxProperties":3}
             ]}
     })
@@ -83,7 +93,8 @@ pub(crate) fn visual_tool_schema() -> Value {
 enum Request {
     Status {},
     Zoom { frame_sha256: String, x: u32, y: u32, width: u32, height: u32, #[serde(default = "default_width")] output_width: u32 },
-    Propose { frame_sha256: String, action: Value, #[serde(default)] summary: String },
+    Propose { frame_sha256: String, #[serde(default)] action: Value, #[serde(default)] actions: Value,
+              #[serde(default = "default_deadline")] deadline_ms: u64, #[serde(default)] summary: String },
     Annotate { frame_sha256: String, shape: Shape },
 }
 
@@ -121,6 +132,8 @@ impl Shape {
         }))
     }
 }
+
+fn default_deadline() -> u64 { ActionBatch::DEFAULT_MS }
 
 fn default_width() -> u32 { 1024 }
 
@@ -160,15 +173,37 @@ fn route(session: &mut VisualSession, arguments: &Value, now_ms: u64) -> Result<
                 "approved":review.is_some_and(|r| !r.pending(now_ms)),
                 "annotations":session.annotations().shapes().len()}))
         }
-        Request::Propose { frame_sha256, action, summary } => {
+        Request::Propose { frame_sha256, action, actions, deadline_ms, mut summary } => {
             if summary.chars().count() > 120 || summary.chars().any(char::is_control) { return Err("invalid_summary"); }
+            let batch = arguments.get("actions").is_some();
+            if batch == arguments.get("action").is_some() { return Err("invalid_visual_request"); }
+            let action = if batch {
+                if !actions.as_array().is_some_and(|a| (1..=ActionBatch::MAX_STEPS).contains(&a.len())) {
+                    return Err("invalid_visual_batch");
+                }
+                json!({"kind":"batch","actions":actions,"deadline_ms":deadline_ms})
+            } else {
+                if arguments.get("deadline_ms").is_some() || action["kind"] == "batch" { return Err("invalid_visual_request"); }
+                action
+            };
             let proposal = visual::parse(&json!({"frame_sha256":frame_sha256,"action":action}).to_string())?;
             if session.review(now_ms).is_some() { return Err("review_in_progress"); }
+            if batch || action["kind"] == "wait" {
+                let checked = VisualAction::deserialize(&action).map_err(|_| "invalid_visual_request")?
+                    .checked().map_err(|_| "invalid_visual_action")?;
+                summary = match checked {
+                    VisualAction::Batch(plan) => plan.summary(),
+                    VisualAction::Wait { ms } => format!("Wait {ms} ms"),
+                    _ => return Err("invalid_visual_request"),
+                };
+            }
             session.propose(proposal, &summary, now_ms).map_err(|error| match error {
                 SurfaceError::NotCalm => "repeated_action",
                 _ => "fresh_frame_required",
             })?;
-            Ok(json!({"ok":true,"pending":true,"status":"awaiting_human_approval"}))
+            let mut reply = json!({"ok":true,"pending":true,"status":"awaiting_human_approval"});
+            if batch { reply["summary"] = json!(summary); }
+            Ok(reply)
         }
         Request::Annotate { frame_sha256, shape } => {
             let anchor = session.anchor().filter(|a| a.frame_sha256 == frame_sha256).ok_or("fresh_frame_required")?;
@@ -229,7 +264,9 @@ mod tests {
     fn marks_alone_never_advertise_pointer_input() {
         let schema = marks_schema();
         assert_eq!(schema["inputSchema"]["properties"]["op"]["enum"], json!(["status", "annotate"]));
-        assert!(schema["inputSchema"]["properties"].get("action").is_none());
+        for key in ["action", "actions", "deadline_ms"] {
+            assert!(schema["inputSchema"]["properties"].get(key).is_none());
+        }
         assert_eq!(schema["inputSchema"]["oneOf"].as_array().unwrap().len(), 2);
     }
 
@@ -274,6 +311,42 @@ mod tests {
         assert_eq!(status["pending"], true);
         session.approve_pending(token, now_ms()).unwrap();
         assert_eq!(call(&mut session, json!({"op":"status"}))["approved"], true);
+    }
+
+    #[test]
+    fn visual_batches_require_exactly_one_lane_and_one_payload() {
+        let mut session = ready();
+        let click = json!({"kind":"click","at":{"u":0.5,"v":0.5}});
+        let request = |actions: Value| json!({"op":"propose","frame_sha256":anchor().frame_sha256,"actions":actions});
+        for actions in [
+            json!([]), json!(vec![click.clone(); 21]), json!([click, {"kind":"press","ref":"a"}]),
+            json!([click, {"kind":"click","at":{"u":0,"v":0},"ref":"a"}]),
+            json!([click, {"kind":"batch","actions":[click],"deadline_ms":1000}]),
+            json!([click, {"kind":"key","key":"q","modifiers":["cmd"]}]),
+            json!(vec![json!({"kind":"wait","ms":3000}); 3]),
+        ] {
+            assert_eq!(call(&mut session, request(actions))["ok"], false);
+        }
+        for (key, value) in [("action", click.clone()), ("action", Value::Null),
+                             ("deadline_ms", json!(99)), ("deadline_ms", json!(120001))] {
+            let mut args = request(json!([click]));
+            args[key] = value;
+            assert_eq!(call(&mut session, args)["ok"], false);
+        }
+        assert!(session.review(now_ms()).is_none());
+        for n in [1, 20] {
+            let mut session = ready();
+            let mut args = request(json!(vec![click.clone(); n]));
+            args["summary"] = json!("untrusted");
+            args["actions"][0] = json!({"kind":"type_text","text":"private"});
+            let response = call(&mut session, args);
+            assert_eq!(response["pending"], true);
+            let review = session.review(now_ms()).unwrap();
+            assert_eq!(response["summary"], review.summary());
+            assert!(!review.summary().contains("private") && !review.summary().contains("untrusted"));
+            let VisualAction::Batch(plan) = review.payload() else { panic!() };
+            assert_eq!(plan.actions.len(), n);
+        }
     }
 
     #[test]
