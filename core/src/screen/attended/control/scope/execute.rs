@@ -12,6 +12,7 @@ struct Session<'a, F> {
     call: &'a mut F,
     origin: (String, String, String),
     seen: Option<Seen>,
+    page: Option<Vec<Control>>,
     count: usize,
 }
 
@@ -23,13 +24,39 @@ pub(super) fn follow(controller: &Controller, thread: &str, id: &Arc<AtomicBool>
         let lease = suggestion::current(&desk, thread, id, 0)?;
         (lease.id.clone(), lease.window.clone(), lease.generation.clone())
     };
-    let mut session = Session { controller, thread, id, turn, call, origin, seen: None, count: 0 };
+    let mut session = Session { controller, thread, id, turn, call, origin, seen: None, page: None, count: 0 };
     let answer = match goal::run(steps, stop, &mut session) {
         Ok(outcome) => Some(outcome),
         Err(reason) => reason,
     };
     if stop.load(std::sync::atomic::Ordering::Acquire) { return None }
     answer
+}
+
+// A question needs neither a delegated plan nor permission to send input.
+// Keep both projections bound to one live, unpaused window across the look.
+pub(super) fn inspect(controller: &Controller, thread: &str, mark: &str, stop: &AtomicBool,
+    call: &mut impl FnMut(&Value) -> Value,
+) -> Option<SpokenResult> {
+    let snapshot = || {
+        let mut desk = controller.desk.locked();
+        desk.expire(controller.now());
+        let live = desk.lease.as_ref()?;
+        if stop.load(std::sync::atomic::Ordering::Acquire) || live.thread != thread || live.scope != Scope::Window
+            || live.pause.is_some() || live.replaying.is_some() || desk.slate.pending.is_some() || desk.slate.ticket.is_some()
+            || desk.acting == Some(desk.epoch) || crate::screen::attended_agent::mcp::mark_of(&live.id) != mark {
+            return None;
+        }
+        Some(((desk.epoch, live.id.clone(), live.window.clone(), live.generation.clone()), live.used.clone(), live.seen.clone()))
+    };
+    let (origin, used, _) = snapshot()?;
+    let reply = call(&json!({"op":"preview"}));
+    let (current, now, seen) = snapshot()?;
+    if current != origin || used == now || reply["isError"] != false { return None }
+    let seen = seen?;
+    let root = suggestion::scoped_tree(&reply, &seen.frame, &origin.2, &origin.3)?;
+    let choices = controls(&seen.tree, &root)?;
+    match goal::enabled(&choices) { Ok(result) => Some(result), Err(reason) => reason }
 }
 
 fn controls(tree: &Value, public: &Value) -> Option<Vec<Control>> {
@@ -83,6 +110,11 @@ impl<F: FnMut(&Value) -> Value> Session<'_, F> {
 
 impl<F: FnMut(&Value) -> Value> Window for Session<'_, F> {
     fn preview(&mut self) -> Answer<Vec<Control>> {
+        if let Some(page) = self.page.take() {
+            let mut desk = self.controller.desk.locked();
+            if self.current(&mut desk)?.seen != self.seen { return Err(None) }
+            return Ok(page);
+        }
         let before = self.current(&mut self.controller.desk.locked())?.used.clone();
         let reply = (self.call)(&json!({"op":"preview"}));
         if changed_window(&reply, &self.origin.1) { return Err(Some(SpokenResult::NeedsNewWindow)) }
@@ -108,10 +140,13 @@ impl<F: FnMut(&Value) -> Value> Window for Session<'_, F> {
             desk.delegated.get_mut(self.thread).ok_or(None)?.bind_goal(control.name.to_lowercase(),
                 seen.frame.clone(), control.key.clone(), control.role.clone(), control.state);
         }
-        let reply = (self.call)(&json!({"op":"act","frame":seen.frame,"selector":{"id":control.key},"action":{"kind":"press"}}));
+        let mut request = json!({"op":"act","frame":seen.frame,"selector":{"id":control.key},"action":{"kind":"press"}});
+        if !control.toggle { request["return_observation"] = true.into(); }
+        let reply = (self.call)(&request);
         if changed_window(&reply, &self.origin.1) { return Err(Some(SpokenResult::NeedsNewWindow)) }
         if let Some(n) = self.turn.covered_after() { return Err(Some(SpokenResult::Covered(n as u8))) }
-        let verified = observed_change(&reply).is_some_and(|body| {
+        let change = observed_change(&reply);
+        let verified = change.as_ref().is_some_and(|body| {
             let effect = body["evidence"]["result"]["effect"].as_str();
             if control.toggle { effect == Some("toggled") } else {
                 matches!(effect, Some("disabled" | "replaced" | "selection_changed" | "page_changed"))
@@ -119,7 +154,16 @@ impl<F: FnMut(&Value) -> Value> Window for Session<'_, F> {
         });
         if !verified { return Err(Some(SpokenResult::Unverified(control.name.clone()))) }
         self.count += 1;
-        self.current(&mut self.controller.desk.locked())?;
+        let mut desk = self.controller.desk.locked();
+        let live = self.current(&mut desk)?;
+        // Resolve the next clause against the exact page the adapter confirmed.
+        // A later unrelated redraw must not supply a substitute target.
+        if change.is_some_and(|body| body["evidence"]["result"]["effect"] == "page_changed") {
+            let page = live.seen.as_ref().filter(|p| p.frame != seen.frame && live.frame.as_ref() == Some(&p.frame)).ok_or(None)?;
+            let root = suggestion::scoped_tree(&reply, &page.frame, &live.window, &live.generation).ok_or(None)?;
+            self.page = Some(controls(&page.tree, &root).ok_or(None)?);
+            self.seen = Some(page.clone());
+        }
         Ok(())
     }
 }

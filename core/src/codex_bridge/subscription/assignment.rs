@@ -156,7 +156,11 @@ impl Dispatch {
     }
 
     pub(super) fn route(&mut self, line: &str, window: Option<&WindowPress>, handoff: bool) -> bool {
-        if !handoff || !eligible(line) { return false }
+        // A standalone inspection stays on the selected window channel even
+        // if a handoff arrives. It must never start a general Thread task.
+        if intent::inspection(line) {
+            if window.is_none() { return false }
+        } else if !handoff || !eligible(line) { return false }
         let task = line.trim();
         let ru = line.contains(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'Ё' | 'ё'));
         let target = match window {
@@ -302,6 +306,40 @@ mod delivery;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_standalone_state_question_can_skip_a_window_handoff() {
+        use intent::{Intent, classify};
+        let (send, inbox) = mpsc::sync_channel(1);
+        let window = Some(WindowPress { used: vec![], parse: |_| None, apply: Box::new(|_,_| panic!()), task: Some(send) });
+        let mut d = Dispatch::default();
+        for line in ["what is currently enabled?", "Что сейчас включено?"] {
+            for handoff in [false, true] {
+                d.new_turn();
+                assert_eq!(classify(line, &window, handoff, false), Intent::Window);
+                assert_eq!(classify(line, &window, handoff, true), Intent::Conversation);
+                assert_eq!(classify(line, &None, handoff, false), Intent::Conversation);
+                assert!(!d.route(line, None, handoff));
+                assert!(d.route(line, window.as_ref(), handoff));
+                assert_eq!(inbox.try_recv().unwrap().words, line);
+            }
+        }
+        for line in ["Открой настройки и включи тёмный режим", "Откройте настройки и включите тёмный режим"] {
+            d.new_turn();
+            assert_eq!(classify(line, &window, false, false), Intent::Conversation);
+            assert!(!d.route(line, window.as_ref(), false));
+            assert_eq!(classify(line, &window, true, false), Intent::Window);
+            assert!(d.route(line, window.as_ref(), true));
+            assert_eq!(inbox.try_recv().unwrap().words, line);
+        }
+        for line in ["How would you fix this?", "Don't change anything", "Не открывайте настройки",
+            "What is currently enabled? Click Save", "Откройте настройки, если можно", "Enable Dark Mode?"] {
+            assert_eq!(classify(line, &window, true, false), Intent::Conversation);
+            assert!(!d.route(line, window.as_ref(), true));
+        }
+        assert!(!d.route("open Settings and check what is enabled", window.as_ref(), false));
+        assert!(inbox.try_recv().is_err());
+    }
 
     #[test]
     fn lost_result_after_approval_or_reading_requires_verification_and_allows_retry() {

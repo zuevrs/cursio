@@ -79,6 +79,9 @@ impl Controller {
         if LIST_TURN.with(|slot| slot.borrow().is_some()) { return None }
         // Do not give the title-list adapter any authority over a state goal.
         let steps = goal::parse(words);
+        if steps.as_deref().is_some_and(goal::inspection) {
+            return execute::inspect(self, thread, mark, &cancelled, &mut call);
+        }
         if steps.is_none() && goal::state_request(words) && super::delegation::orders(words).is_none() { return None }
         let turn = self.delegate_voice(thread, Some(mark), if steps.is_some() { "" } else { words }, cancelled.clone())?;
         let (id, guided) = {
@@ -408,3 +411,6 @@ fn unique(lease: &Lease, request: &Request, facts: &Value, expected: &str) -> bo
     }
     found
 }
+
+#[cfg(test)]
+mod observation_tests;

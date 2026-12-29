@@ -17,6 +17,11 @@ pub enum SpokenResult {
 }
 
 impl SpokenResult {
+    /// Only a whole, standalone inspection can bypass the work handoff.
+    pub fn is_inspection(words: &str) -> bool {
+        parse(words).is_some_and(|steps| inspection(&steps))
+    }
+
     /// Control names are for the local voice only. The bridge gets a fixed status.
     pub fn local_reply(self, ru: bool) -> Option<String> {
         use SpokenResult::*;
@@ -49,14 +54,18 @@ pub(super) struct Step {
     name: String,
 }
 
+pub(super) fn inspection(steps: &[Step]) -> bool {
+    matches!(steps, [Step { verb: Verb::Inspect, .. }])
+}
+
 fn verb(word: &str) -> Option<Verb> {
     Some(match word {
         "open" | "открой" | "откройте" => Verb::Open,
         "enable" | "включи" | "включите" => Verb::Set(true),
-        "disable" | "выключи" | "выключите" | "отключи" => Verb::Set(false),
+        "disable" | "выключи" | "выключите" | "отключи" | "отключите" => Verb::Set(false),
         "select" | "выбери" | "выберите" => Verb::Select,
         "click" | "нажми" | "нажмите" => Verb::Click,
-        "check" | "посмотри" | "проверь" => Verb::Inspect,
+        "check" | "посмотри" | "посмотрите" | "проверь" | "проверьте" => Verb::Inspect,
         _ => return None,
     })
 }
@@ -81,7 +90,8 @@ pub(super) fn parse(words: &str) -> Option<Vec<Step>> {
     loop {
         if steps.len() == 8 { return None }
         let question = rest.strip_suffix('?').unwrap_or(rest);
-        let question = ["check ", "посмотри, ", "посмотри ", "проверь, ", "проверь "]
+        let question = ["check ", "посмотри, ", "посмотри ", "проверь, ", "проверь ",
+            "посмотрите, ", "посмотрите ", "проверьте, ", "проверьте "]
             .into_iter().find_map(|s| question.strip_prefix(s)).unwrap_or(question);
         if matches!(question, "what is currently enabled" | "what is enabled" | "what's currently enabled" |
             "что сейчас включено" | "что включено" | "что включено сейчас") {
@@ -152,6 +162,15 @@ fn resolve<'a>(controls: &'a [Control], name: &str) -> Answer<&'a Control> {
     Ok(first)
 }
 
+pub(super) fn enabled(controls: &[Control]) -> Answer<SpokenResult> {
+    let mut names = Vec::new();
+    for c in controls.iter().filter(|c| c.available && c.toggle) {
+        resolve(controls, &c.name)?;
+        if c.state.ok_or_else(|| Some(SpokenResult::Unverified(c.name.clone())))? { names.push(c.name.clone()); }
+    }
+    Ok(SpokenResult::Enabled(names))
+}
+
 pub(super) fn run(steps: &[Step], stop: &AtomicBool, window: &mut impl Window) -> Answer<SpokenResult> {
     use SpokenResult::*;
     let current = || if stop.load(Ordering::Acquire) { Err(None) } else { Ok(()) };
@@ -162,12 +181,7 @@ pub(super) fn run(steps: &[Step], stop: &AtomicBool, window: &mut impl Window) -
         let controls = window.preview()?;
         current()?;
         if step.verb == Verb::Inspect {
-            let mut names = Vec::new();
-            for c in controls.iter().filter(|c| c.available && c.toggle) {
-                resolve(&controls, &c.name)?;
-                if c.state.ok_or_else(|| Some(Unverified(c.name.clone())))? { names.push(c.name.clone()); }
-            }
-            return Ok(Enabled(names));
+            return enabled(&controls);
         }
         // When the setting is already visible and correct, opening its
         // container would be the only (and unnecessary) input.

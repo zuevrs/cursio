@@ -9,11 +9,16 @@ pub(super) fn classify(line: &str, window: &Option<WindowPress>, delegated: bool
         Control::Pause => Intent::Pause, Control::Resume => Intent::Resume, Control::Cancel => Intent::Cancel,
     } }
     if paused { return Intent::Conversation }
+    if window.is_some() && inspection(line) { return Intent::Window }
     if let Some(w) = window && (spoken_title(line.trim(), window).is_some() || sequence::plan(line, w.parse).is_some()) {
         return Intent::Local
     }
     if !delegated || !assignment::eligible(line) { return Intent::Conversation }
     if window.is_some() { Intent::Window } else { Intent::Thread }
+}
+
+pub(super) fn inspection(line: &str) -> bool {
+    crate::screen::attended::SpokenResult::is_inspection(line)
 }
 
 // A handoff is a routing decision, never proof that the caller gave an
@@ -37,7 +42,8 @@ pub(super) fn explicit(task: &str) -> bool {
         "press" | "read" | "refactor" | "remove" | "rename" | "replace" | "report" | "review" | "run" | "save" |
         "scroll" | "search" | "select" | "set" | "show" | "sort" | "start" | "summarize" | "switch" | "test" |
         "toggle" | "trace" | "translate" | "turn" | "type" | "update" | "use" | "verify" | "write" |
-        "введи" | "включи" | "выбери" | "выполни" | "выключи" | "добавь" | "закрой" | "запусти" | "измени" |
+        "откройте" | "включите" | "выключите" | "отключи" | "отключите" | "нажмите" | "выберите" |
+        "проверьте" | "посмотрите" | "введи" | "включи" | "выбери" | "выполни" | "выключи" | "добавь" | "закрой" | "запусти" | "измени" |
         "исправь" | "найди" | "нажми" | "напиши" | "обнови" | "объясни" | "открой" | "отсортируй" | "перейди" |
         "переключи" | "покажи" | "поправь" | "посмотри" | "посчитай" | "посчитать" | "проверь" | "проанализируй" |
         "прокрути" | "прочитай" | "прочти" | "сделай" | "собери" | "создай" | "сохрани" | "сравни" | "удали"

@@ -194,7 +194,7 @@ pub(super) fn consistent(receipt: &Frame, fresh: &Frame, result: &Value) -> bool
     if matches!(result["effect"].as_str(), Some("page_changed" | "selection_changed")) {
         // A different page has no corresponding button to fall back on.
         // Require a second complete observation, including non-button roles.
-        let signature = |node: &Node| (node.parent, node.enabled, node.protected);
+        let signature = |node: &Node| (node.parent, node.enabled, node.protected, node.toggle);
         return fresh.nodes.len() == receipt.nodes.len() && receipt.nodes.iter().zip(&fresh.nodes)
             .all(|(a, b)| a.role == b.role && a.name == b.name && a.label == b.label && signature(a) == signature(b));
     }
@@ -288,7 +288,8 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
         let effect = press_effect(before, &after, node, &mut out);
         if effect == "unverified" && selection_changed(before, &after, node) {
             "selection_changed"
-        } else if effect == "unverified" && page_transition(before, &after, node) {
+        } else if effect == "unverified" && (page_transition(before, &after, node)
+            || request.return_observation && revealed_controls(before, &after, node)) {
             "page_changed"
         } else {
             effect
@@ -396,6 +397,33 @@ fn selection_changed(before: &Frame, after: &Frame, pressed: &Node) -> bool {
         } else if old.name != new.name { return false }
     }
     label && enabled
+}
+
+// A single navigation button can give way to a page of switches without
+// a heading. Require a complete replacement and readable states, then let
+// finish_step compare a second look. Only that look can supply the next id.
+fn revealed_controls(before: &Frame, after: &Frame, pressed: &Node) -> bool {
+    if !button(pressed) || !pressed.enabled || pressed.protected || pressed.name.trim().is_empty()
+        || before.partial || after.partial || before.superseded || after.superseded || before.id == after.id
+        || before.window != after.window || before.generation != after.generation || before.scope != after.scope {
+        return false;
+    }
+    let control = |n: &&Node| button(n) || toggle_role(&n.role);
+    let mut old = before.nodes.iter().filter(control);
+    if old.next() != Some(pressed) || old.next().is_some() { return false }
+    let mut names = std::collections::HashSet::new();
+    let mut found = false;
+    for new in after.nodes.iter().filter(control) {
+        if new.protected || !new.enabled || new.name.trim().is_empty() || same(&new.name, &pressed.name)
+            || !names.insert(new.name.trim().to_lowercase()) || !context(before, pressed).eq(context(after, new)) {
+            return false;
+        }
+        if toggle_role(&new.role) {
+            if checked(new).is_none() { return false }
+            found = true;
+        }
+    }
+    found
 }
 
 // A wizard can replace a whole set of alternatives. No old selector
