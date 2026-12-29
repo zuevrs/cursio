@@ -4,7 +4,7 @@
 use super::*;
 use crate::config::ChatTools;
 use crate::hint::{Kept, Line};
-use crate::screen::attended_agent::capabilities::{OFFERED_TO, offered_here};
+use crate::screen::attended_agent::capabilities::offered_here;
 use crate::vendors::VendorId;
 
 #[test]
@@ -24,14 +24,13 @@ fn told_of(tools: ChatTools) -> Vec<VendorId> {
 }
 
 #[test]
-fn only_the_agents_that_window_control_is_offered_to_are_told_of_it_and_the_list_is_the_hosts_and_stays_as_it_was() {
-    // The list belongs to the host that binds a Thread to an agent: telling an agent of the window adds none to it.
-    assert_eq!(OFFERED_TO, [VendorId::Claude, VendorId::Codex, VendorId::Omp]);
+fn every_agent_is_told_of_window_control_on_supported_desktops() {
     let told = told_of(ChatTools::Panes);
-    if cfg!(target_os = "macos") {
-        assert!(told.len() == OFFERED_TO.len() && OFFERED_TO.iter().all(|agent| told.contains(agent)), "a Mac tells the agents that it offers the window to: {told:?}");
+    // Window control now covers every coding agent on desktops with automation enabled.
+    if cfg!(any(target_os = "macos", all(target_os = "windows", feature = "windows-automation"))) {
+        assert_eq!(told, VendorId::ALL);
     } else {
-        assert!(told.is_empty(), "only a Mac has a window to lend: {told:?}");
+        assert!(told.is_empty(), "{told:?}");
     }
     for agent in VendorId::ALL {
         assert_eq!(told.contains(&agent), offered_here(agent), "{agent:?}: told exactly where it is offered");

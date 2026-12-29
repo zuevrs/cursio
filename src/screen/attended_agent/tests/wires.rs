@@ -1,6 +1,7 @@
 //! What each agent that attended actions are offered to can take, read from the starts that were recorded of the real ones (`src/acp/tests/wires`) and from stand-ins
 //! that say less. Nothing here starts an agent.
 
+use super::super::{Attended, Origin};
 use super::super::capabilities::{OFFERED_TO, discover};
 use crate::vendors::VendorId;
 use crate::vendors::thread_caps::tests::start_of;
@@ -64,9 +65,17 @@ fn an_agent_that_has_said_nothing_is_read_as_taking_nothing() {
 }
 
 #[test]
-fn an_agent_that_is_not_offered_the_tools_is_refused_with_a_sentence() {
-    for id in VendorId::ALL.into_iter().filter(|id| !OFFERED_TO.contains(id)) {
-        let said = discover(id, &json!({})).expect_err("not offered");
-        assert!(said.contains(id.spec().display_name), "{said}");
+fn window_control_binds_every_known_agent_and_refuses_invalid_names() {
+    let attended = Attended::new();
+    // Window control now accepts every registered agent, including those without a recorded start.
+    for &id in crate::vendors::all() {
+        let key = id.spec().key;
+        let caps = attended.bind("thread", key, &json!({}), Origin::Person).expect("known agent");
+        assert_eq!(caps.agent, key);
+    }
+    for name in ["unknown-agent", "", "   ", "codex/invalid"] {
+        let error = attended.bind("unbound", name, &json!({}), Origin::Person).expect_err("invalid agent");
+        assert!(!error.trim().is_empty(), "{name:?}");
+        assert!(attended.capabilities("unbound").is_none(), "{name:?}");
     }
 }

@@ -141,10 +141,14 @@ impl ChatView {
         if !self.local || !share::connected() { return None }
         let owner = self.share_owner(cx);
         let call = self.screen_call();
-        let hud = share::with(|ui| thread_hud(ui, &owner, call))?;
+        let (hud, asking) = share::with(|ui| Some((thread_hud(ui, &owner, call)?, ui.live()?.asking.is_some())))?;
         let sign = if hud.warn { Sign::Warn } else if hud.settling { Sign::Working } else { Sign::Info };
         let mut card = FootCard::new(self.theme, "chat-screen-hud", sign, hud.status).width(self.foot_width()).one_line();
         if !hud.hint.is_empty() { card = card.note(hud.hint); }
+        // The HUD owns the combined strip when the Thread question is appended to it.
+        if asking && self.voice_middle_state(cx).is_none() {
+            card = card.also_named("chat-screen-card-strip");
+        }
         Some(card)
     }
 
