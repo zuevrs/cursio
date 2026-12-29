@@ -60,8 +60,8 @@ fn a_card_under_the_pointer_grows_nothing_and_its_foot_is_a_row_of_buttons_over_
         let card = grown["overview-card-1"];
         assert!((word[1] + word[3] - (card[1] + card[3] - CARD_PAD)).abs() <= 0.5, "{name} ends `CARD_PAD` over the card's bottom: {word:?} in {card:?}");
     }
-    // Open comes first and Stop, the card's main act, after it, as they did.
-    assert!(grown["board-open-1"][0] < grown["board-stop-1"][0], "Open then Stop: {:?} {:?}", grown["board-open-1"], grown["board-stop-1"]);
+    // Open stays available as the pointer arrives. Stop only appears on hover.
+    assert!(at_rest.contains_key("board-open-1") && !at_rest.contains_key("board-stop-1"));
     assert_eq!(grown["board-open-1"][1], grown["board-stop-1"][1], "the two stand on one row");
 }
 

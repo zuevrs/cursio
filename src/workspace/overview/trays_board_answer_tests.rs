@@ -99,6 +99,8 @@ fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Said, gpui
 fn the_offers_of_a_terminal_agents_dialog_are_buttons_of_its_card_and_a_press_is_one_event_for_the_shell(cx: &mut TestAppContext) {
     let opened = board_with_a_dialog(cx, 360);
     let (said, _listening) = listen(cx, &opened.2);
+    // Answer reveals this question's choices without sending one.
+    popover_kit::click(cx, opened.1, "board-answer-", "board-answer-0");
     let drawn = popover_kit::spots(cx, opened.1, "board-choose-");
     assert_eq!(drawn.keys().map(String::as_str).collect::<Vec<_>>(), ["board-choose-0-0", "board-choose-0-1", "board-choose-0-2"], "one button for each offer of the dialog");
 

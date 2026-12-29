@@ -19,6 +19,50 @@ use crate::mark::Status;
 use crate::rail;
 use gpui_kit::{Bounds, Hsla, PathBuilder, Pixels, canvas, point};
 
+/// Tiles and the transient outline of an unseen finish use the same state colours.
+fn attention_colour(status: Status, theme: Theme) -> Hsla {
+    match status {
+        Status::Working => theme.text,
+        Status::Needs | Status::Limit => theme.waiting,
+        Status::Unseen => theme.done,
+        Status::Failed => theme.danger,
+    }
+}
+
+/// Draw the mark above the tile's rim. Keep the ring hollow even when motion is off
+/// or the Thread already has a moving live line.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn tile(
+    place: widgets::Place,
+    tint: widgets::Tint,
+    face: widgets::Face,
+    status: Option<Status>,
+    theme: Theme,
+    colour: bool,
+    live_line: bool,
+    id: impl Into<ElementId>,
+) -> gpui_kit::Div {
+    let card = widgets::brand_card_in(place, tint, face, None, colour, theme);
+    let Some(status) = status else { return card };
+    let ink = attention_colour(status, theme);
+    let mark = if status == Status::Working {
+        let size = crate::work_motion::Size::of_tile(place.w.min(place.h));
+        let id = id.into();
+        let turns = widgets::moves() && !live_line;
+        let ring = if turns && !widgets::step_mode() {
+            widgets::spinner(size.across(), ink, id.clone())
+        } else {
+            widgets::ring(100.0, size.across(), ink).into_any_element()
+        };
+        let motion = if turns { "turning" } else { "still" };
+        div().absolute().top(px(-size.out())).right(px(-size.out()))
+            .child(probe::named(div().flex_none().child(ring), move || format!("work-{motion}-{id}")))
+    } else {
+        widgets::status_dot(ink)
+    };
+    div().relative().flex_none().w(px(place.w)).h(px(place.h)).child(card).child(mark)
+}
+
 /// How long the ring takes to draw itself in, from the top left corner clockwise, and how it goes: Tern's `tnDoneDraw`.
 pub(super) const DRAW: Move = Move { time: ms(800), curve: glide::OUT };
 /// How long it takes to go when the pane is seen: the library's short fade.
@@ -296,7 +340,7 @@ impl Workspace {
                     return None;
                 }
                 let rect = panes.iter().find(|(id, _)| *id == shape.pane)?.1;
-                let colour = shape.status.colour(theme).opacity(shape.clear);
+                let colour = attention_colour(shape.status, theme).opacity(shape.clear);
                 let pane = shape.pane;
                 let radii = self.ring_radii(pane);
                 // No id and no listener: the ring has no hit box, and a press on it is a press on the pane.

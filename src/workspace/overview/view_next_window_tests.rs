@@ -168,6 +168,8 @@ fn the_keys_go_on_to_the_next_question_when_a_card_of_the_board_answers_the_one_
     let (_, asking) = walk(cx, &opened);
     put_cursor(cx, &opened, asking[0]);
     ChatView::forget_told();
+    popover_kit::click(cx, opened.1, "board-answer-", &format!("board-answer-{}", asking[0]));
+    assert!(ChatView::said_so().is_empty(), "opening the choices sends nothing");
     // The first card's own button lets its command, once: the Board stays up with the keys where they were, and the card still asks until its agent has taken the answer.
     popover_kit::click(cx, opened.1, "board-choose-", &format!("board-choose-{}-0", asking[0]));
     boxes(cx, &opened);

@@ -158,11 +158,12 @@ fn a_card_at_work_offers_a_stop_beside_open_in_the_board_and_no_other_card_offer
     assert_eq!(card_of(cx, &opened, 1).2, ["Open", "Answer"], "an agent that asks has its question to answer, and nothing to stop");
     assert_eq!(card_of(cx, &opened, 2).2, ["Open"], "an agent that is done has nothing to stop");
 
-    // Drawn: the card the pointer is on is open, and its foot has the two buttons, Stop to the right of Open and on the same line.
+    // Drawn: the card the pointer is on is open, and its foot has the two buttons, Stop beside Open on the same line.
     point_at(cx, &opened, 0);
     let board = popover_kit::spots(cx, opened.1, "board-");
     let (open_box, stop_box) = (board["board-open-0"], board["board-stop-0"]);
-    assert!(stop_box[0] > open_box[0] + open_box[2], "Stop stands after Open: {open_box:?} {stop_box:?}");
+    // Open is the persistent action. Revealing Stop must not cover it.
+    assert!(stop_box[0] + stop_box[2] <= open_box[0], "Stop must leave Open reachable: {open_box:?} {stop_box:?}");
     assert!((stop_box[1] - open_box[1]).abs() < 0.5 && (stop_box[3] - open_box[3]).abs() < 0.5, "on one line, as high as it: {open_box:?} {stop_box:?}");
     assert!(!board.contains_key("board-stop-1") && !board.contains_key("board-stop-2"), "no other card has one: {:?}", board.keys());
     // Both buttons are inside the card.

@@ -269,19 +269,21 @@ impl Workspace {
         let words = line.title.clone().unwrap_or_else(|| row.title.clone());
         let ink = title_ink(row, front, theme);
         let weight = if front { crate::theme::medium() } else { gpui_kit::FontWeight::NORMAL };
-        let title = crate::workspace::name_and_rest::name_and_rest(title_size, controls::SM, (SharedString::from(words.clone()), ink, weight), None, ("plugin-section-title", key));
+        let title_words = short_row(&words, if line.badge.is_some() { 7 } else { 10 });
+        let title = crate::workspace::name_and_rest::name_and_rest(title_size, controls::SM, (SharedString::from(title_words), ink, weight), None, ("plugin-section-title", key));
         let note = line.note.clone().map(|note| {
             let tone = if line.tone == WordTone::Neutral { crate::workspace::sidebar::row_line_ink(row, status, theme) } else { chip_ink(look_of(Some(line.tone)), &theme) };
             probe::named(
-                div().min_w_0().truncate().text_size(px(line_size)).line_height(px(model::morph::LINE)).text_color(tone).child(SharedString::from(note)),
+                div().min_w_0().truncate().text_size(px(line_size)).line_height(px(model::morph::LINE)).text_color(tone).child(short_row(&note, 10)),
                 move || format!("plugin-section-note-{key}"),
             )
         });
         let badge = line.badge.clone().map(|badge| {
             let ink = if line.tone == WordTone::Neutral { theme.text_faint } else { chip_ink(look_of(Some(line.tone)), &theme) };
-            probe::named(div().flex_none().text_size(px(SMALL)).text_color(ink).child(SharedString::from(badge)), move || format!("plugin-section-badge-{key}"))
+            probe::named(div().flex_none().text_size(px(SMALL)).text_color(ink).child(short_row(&badge, 3)), move || format!("plugin-section-badge-{key}"))
         });
-        let mark = probe::named(mark::tile(20.0, row.tint, row.face.clone(), status, theme, ("plugin-section-mark", tab)), move || format!("plugin-section-mark-{key}"));
+        let tile = pane_ring::tile(widgets::Place::square(20.0), row.tint, row.face.clone(), status, theme, true, false, ("plugin-section-mark", tab));
+        let mark = probe::named(tile, move || format!("plugin-section-mark-{key}"));
         let tip = match &line.note {
             Some(note) => format!("{words}\n{note}"),
             None => words.clone(),

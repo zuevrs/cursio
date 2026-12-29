@@ -39,8 +39,8 @@ impl Build<'_> {
 
 impl Face {
     /// What the height of this card is made of, in a card whose inside is `inner_w` wide.
-    pub(super) fn build(&self, inner_w: f32) -> Build<'_> {
-        Build { kid: self.kin == Kin::Kid, asked: self.asked.as_ref(), inner_w }
+    pub(super) fn build(&self, inner_w: f32, inbox: &Inbox) -> Build<'_> {
+        Build { kid: self.kin == Kin::Kid, asked: self.asked.as_ref().filter(|ask| inbox.expanded(self.pane, ask)), inner_w }
     }
 }
 
@@ -48,13 +48,17 @@ impl Workspace {
     /// What each card of the lanes asks, for the cards that ask with something to press, by tab: one reading for a frame, from which the
     /// height of each of those cards is counted (`card_rest_h`), the same words that the card is drawn from.
     pub(super) fn board_asks(&self, lanes: &[Vec<usize>; LANES], agents: &[rail::Agent], cx: &gpui_kit::App) -> HashMap<usize, Asked> {
+        let Some(inbox) = self.overview.as_ref().map(|view| &view.inbox).filter(|inbox| !inbox.expanded.is_empty()) else {
+            return HashMap::new();
+        };
         lanes
             .iter()
             .flatten()
             .filter_map(|&ix| {
                 let stand = self.card_stand(ix, agents);
                 let pane = stand.asks.then(|| self.card_pane(ix, &stand))?;
-                self.card_ask_of(pane, agents, cx).filter(Asked::decides).map(|asked| (ix, asked))
+                let shown = inbox.expanded.get(&pane)?;
+                self.card_ask_of(pane, agents, cx).filter(|ask| ask == shown && ask.decides()).map(|ask| (ix, ask))
             })
             .collect()
     }

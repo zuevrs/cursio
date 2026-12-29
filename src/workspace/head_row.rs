@@ -29,6 +29,49 @@ pub(super) const HEAD_LEAST: f32 = 160.0;
 
 pub(super) const THREAD_BUTTON: f32 = 28.0;
 
+/// The fit calculation and the rendered track must give both targets their full width.
+pub(super) const FORM_WIDTH: f32 = 2.0 * (controls::SEGMENT_TRACK + controls::SEGMENT_INSET);
+
+impl Workspace {
+    /// Each choice names an explicit destination. The existing switch handles a second
+    /// press during startup, including returning to the form the pane came from.
+    pub(super) fn form_switch(
+        &self,
+        id: PaneId,
+        shows_chat: bool,
+        still_opening: bool,
+        no_way_back: bool,
+        menu_open: bool,
+        cx: &Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let keys = Some(crate::keymap::live::shown("switch-form")).filter(|keys| !keys.is_empty());
+        let choices = [(false, tr!("Thread")), (true, tr!("Terminal"))].map(|(terminal, label)| {
+            let button = forms::switch_button(terminal);
+            let active = shows_chat != terminal;
+            let name = button.probe;
+            let to = button.to;
+            let hint = if still_opening { tr!(forms::STILL_OPENING_TIP) } else { label };
+            let choice = controls::segment((name, id), "", active, theme)
+                .px_0()
+                .w(px(controls::SEGMENT_TRACK))
+                .justify_center()
+                .child(glyph(button.picture, controls::ICON_SMALL, if active { theme.text } else { theme.text_dim }))
+                .when(!menu_open, |choice| choice.tooltip(widgets::tip(tr!("Switch Thread and Terminal"), Some(hint), keys.map(str::to_string), theme)))
+                .when(no_way_back && !active, |choice| choice.opacity(0.5))
+                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-switch", cx))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    if !active && !no_way_back {
+                        this.switch_form_with(id, Some(to), event.click_count() > 1, window, cx);
+                    }
+                }));
+            probe::named(controls::announce_choice(choice, label, active), move || format!("{name}-{id}"))
+        });
+        controls::segmented(theme).w(px(FORM_WIDTH)).children(choices).into_any_element()
+    }
+}
+
 /// Give the live controls priority in a split. Expand them only after the
 /// title, the pane menu and each available action have a place.
 pub(super) fn thread_tools(width: f32, call: Option<bool>, share: Option<bool>) -> ([f32; 3], f32) {

@@ -1100,12 +1100,23 @@ impl Workspace {
         let looks: Vec<(PaneId, rail::Look)> = badges.iter().map(|badge| (badge.pane, badge.look)).collect();
         let stands = trays::card_looks(&looks, self.failed_pane(ix, agents));
         let look = stands.map(|(look, _)| look);
-        // The tile has no ring: where the agent stands is said by the place of the card and by the words at its foot.
+        // A Board card keeps its agent's result even after the tab's unread mark has cleared.
+        let pane = stands.map_or_else(|| self.naming_pane(&self.tabs[ix]), |(_, pane)| pane);
+        let status = badges.iter().find(|badge| badge.pane == pane).and_then(|badge| {
+            let state = look.unwrap_or(badge.look);
+            if !badge.unseen && state == rail::Look::Done && self.card_agent(pane, agents).is_some_and(|agent| agent.rests().is_some()) {
+                return None;
+            }
+            crate::notify::marks::status_of_stop(state, true, badge.limit)
+        });
         // The mark of a tab is a stack of cards in every look (`build147`, t3; m2), the Board's own square one (`mark::stack::BOARD`), and the colour of each card follows the rule of `tab_icon_colour` for its own pane:
         // the one that has the keyboard, which is not always the card in front (`stack_colours`, b1457).
         let colours = self.stack_colours(ix, &badges);
         let disc = (!badges.is_empty()).then(|| {
             let cards = mark::stack::stack(mark::stack::BOARD, badges.len(), |slot| match badges.get(slot.depth) {
+                Some(badge) if slot.depth == 0 => pane_ring::tile(
+                    slot.place, badge.tint, badge.face.clone(), status, theme, colours[0], false, ("board-foot-work", self.tabs[ix].id),
+                ).into_any_element(),
                 Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], theme).into_any_element(),
                 None => div().into_any_element(),
             });

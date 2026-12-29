@@ -104,6 +104,8 @@ fn a_card_that_is_a_frame_old_does_not_let_the_next_call_and_a_card_drawn_for_it
 fn an_answer_pressed_in_the_card_leaves_the_board_open_with_the_keyboard_in_it(cx: &mut TestAppContext) {
     let opened = board_with_an_ask(cx, 370);
     ChatView::forget_told();
+    // Answer reveals this question's choices without sending one.
+    popover_kit::click(cx, opened.1, "board-answer-", "board-answer-0");
     popover_kit::click(cx, opened.1, "board-choose-", "board-choose-0-0");
     assert_eq!(ChatView::said_so(), [Input::Answer { ask: 1, choice: Some(0) }], "the card's button told the agent what the Thread's own Allow once tells it");
     // A frame asks whether the person has moved on: the keyboard is where the arrows and the keys of the Board are heard.

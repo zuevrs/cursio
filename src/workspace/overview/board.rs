@@ -150,6 +150,17 @@ pub(super) struct Offer {
 }
 
 impl Offer {
+    /// Keep the primary target still as the pointer arrives. Stop and Archive
+    /// should never replace Open under a click.
+    pub(super) fn card_actions(self, pointed: bool) -> (Option<Act>, Option<Act>) {
+        let (other, primary) = match (self.quiet, self.main) {
+            (Some(open), Some(other @ (Act::Stop | Act::Archive))) => (Some(other), Some(open)),
+            (other, Some(next)) => (other, Some(next)),
+            (only, None) => (None, only),
+        };
+        (other.filter(|_| pointed), primary)
+    }
+
     /// The buttons in the order they stand, the quiet one first.
     pub(super) fn acts(self) -> impl Iterator<Item = Act> {
         [self.quiet, self.main].into_iter().flatten()
@@ -233,6 +244,8 @@ pub(super) struct PrPill {
     pub(super) number: u64,
     pub(super) word: &'static str,
     pub(super) tone: Tone,
+    /// Passed and total reported checks, excluding jobs that were skipped.
+    pub(super) checks: Option<(usize, usize)>,
 }
 
 impl PrPill {
@@ -272,8 +285,13 @@ impl PrView {
             (PrState::Open, _) if pr.draft => (tr!("Draft"), Tone::Quiet),
             (PrState::Open, _) => (tr!("Open"), Tone::Quiet),
         };
+        let total = pr.checks.items.iter().filter(|check| check.state != CheckState::Skipped).count();
+        let checks = (open && total > 0).then(|| {
+            let passed = pr.checks.items.iter().filter(|check| check.state == CheckState::Passed).count();
+            (passed, total)
+        });
         PrView {
-            pill: PrPill { number: pr.number, word, tone },
+            pill: PrPill { number: pr.number, word, tone, checks },
             ci_failed: open && matches!(pr.checks.summary, Summary::Failing(_)),
             sent_back: open && pr.review == Some(Review::ChangesRequested),
             trouble: trouble_of(pr),
@@ -442,6 +460,8 @@ pub(super) struct Glance {
     pub(super) branch: Option<String>,
     pub(super) delta: Delta,
     pub(super) pill: Option<PrPill>,
+    /// What Ship will actually do with the current branch and working tree.
+    ship: Ship,
     pub(super) said: String,
     /// What `said` is when it is the agent's own words or what is the matter and not the filler of a card that has none: the line
     /// of a task (`told_line`).
@@ -503,12 +523,33 @@ impl Glance {
             branch: input.branch.map(|branch| facts::cut_middle(&branch.name, BRANCH_CHARS)),
             delta: delta_of(known, counted),
             pill: pr.map(|pr| pr.pill.clone()),
+            ship: ship_step(pr, files),
             // A Stop that is waited for, or that did not take, is what the card has to say: it is in the place of the rest, as a note is.
             said: input.stop.map_or_else(|| said_line(column, &words), |line| line.words.to_string()),
             told: told_line(column, &words),
             noted: input.note.is_some() || input.stop.is_some_and(|line| line.amber),
             offer: offer(column, standing),
             repo,
+        }
+    }
+
+    /// A clean, open pull request can be visited even when it cannot be merged.
+    /// Keep the existing confirmation sheet and all review and fix actions.
+    pub(super) fn visible_offer(&self, column: Column) -> Offer {
+        if column == Column::IdleDone && self.offer.main.is_none() && matches!(self.ship, Ship::Page(_)) {
+            Offer { main: Some(Act::Ship), ..self.offer }
+        } else {
+            self.offer
+        }
+    }
+
+    pub(super) fn button_label(&self, act: Act, busy: bool) -> String {
+        match (act, &self.ship, &self.pill) {
+            (Act::Merge, _, Some(pill)) => tr_f!("Merge PR #{number}", number = pill.number),
+            (Act::Ship, Ship::Page(_), _) => tr!("Open PR").to_string(),
+            (Act::Ship, Ship::Commit, _) => tr!("Commit").to_string(),
+            (Act::Ship, Ship::Sheet, _) => tr!("Create pull request").to_string(),
+            _ => act.said(busy).to_string(),
         }
     }
 
@@ -1412,6 +1453,27 @@ mod tests {
         assert_eq!(Act::FixCi.reading(), "Reading\u{2026}");
         assert_eq!(Act::Stop.reading(), "Stopping\u{2026}", "a Stop that waits for its agent says so");
         assert_eq!(Act::Answer.reading(), "Answer", "only the buttons that wait for something say another word");
+    }
+
+    #[test]
+    fn check_counts_keep_pending_and_failed_jobs_out_of_the_pass_count() {
+        let checks = [CheckState::Passed, CheckState::Skipped, CheckState::Failed, CheckState::Pending, CheckState::Cancelled, CheckState::Unknown];
+        let jobs = checks.into_iter().map(|state| check("job", state)).collect();
+        assert_eq!(PrView::of(&pr(PrState::Open, jobs)).pill.checks, Some((1, 5)));
+        assert_eq!(PrView::of(&pr(PrState::Open, vec![])).pill.checks, None);
+        assert_eq!(PrView::of(&pr(PrState::Merged, vec![check("job", CheckState::Passed)])).pill.checks, None);
+    }
+
+    #[test]
+    fn pointing_reveals_other_actions_without_replacing_the_primary_target() {
+        for other in [Act::Stop, Act::Archive] {
+            let offer = Offer { quiet: Some(Act::Resume), main: Some(other) };
+            assert_eq!(offer.card_actions(false), (None, Some(Act::Resume)));
+            assert_eq!(offer.card_actions(true), (Some(other), Some(Act::Resume)));
+        }
+        let offer = Offer { quiet: Some(Act::Resume), main: Some(Act::Answer) };
+        assert_eq!(offer.card_actions(false), (None, Some(Act::Answer)));
+        assert_eq!(offer.card_actions(true), (Some(Act::Resume), Some(Act::Answer)));
     }
 
     #[test]

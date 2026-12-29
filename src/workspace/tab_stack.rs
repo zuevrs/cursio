@@ -103,7 +103,7 @@ impl Workspace {
         let quiet_tile = asleep.is_some_and(mark::Sleep::quiets_the_name) && ix != self.active;
         // Each card says whether its colour shows by the rule for its own pane: the one that has the keyboard, which is the card in front unless a page or a float has it (`stack_colours`).
         let colours = self.stack_colours(ix, badges);
-        // What the program of each pane says of how far it has got (`progress.rs`): a ring on the card of a pane that says a number, and the working dots on the tab's mark for a program that works
+        // What the program of each pane says of how far it has got (`progress.rs`): a ring on the card of a pane that says a number, and the working ring on the tab's mark for a program that works
         // and cannot say how far, where nothing else tells that it works (Rex Beta's mark of a pane in a tab).
         let progress = self.stack_progress(badges, cx);
         let going = status.is_none() && progress.iter().flatten().any(|shown| shown.state == crate::progress::State::Indeterminate);
@@ -161,7 +161,9 @@ impl Workspace {
             Some(badge) if slot.depth == 0 => {
                 // The strip says a program's number with the ring on the card of the pane that says it (`ring_at`, b3328), so the sign at the corner of the front card stays the sign of the work
                 // and is not given the pie (`None`): the pie is the mark of that number in the list and in the head of a tab's card (b3330), where no ring stands on the card.
-                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, tiles, ("tab-mark", tab_id), colours[0], in_front, None)
+                let tile = pane_ring::tile(
+                    slot.place, badge.tint, badge.face.clone(), crate::notify::marks::keep_on_tab(status), tiles, colours[0], in_front, ("tab-mark", tab_id),
+                )
                     .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)))
                     .when_some(ring_at(0), |tile, ring| tile.child(ring));
                 // The corner is where the dot of what nobody has seen stands: that news keeps it, and the quiet tile is what says the rest.

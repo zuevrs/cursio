@@ -1,8 +1,7 @@
 //! The Board drawn. The Board is three soft lanes on the ground of the window (Needs you, Working, Done) and a card in
 //! the lane its tab belongs to, each lane scrolling by itself under its head (`lanes`). A card says what the agent is doing in a title,
-//! ONE line of what it said or asks, and a foot with the state's word and its age; the foot has a button only where there is something
-//! to do (`Answer` where the agent asks, `Open` where a card needs a look and offers nothing else), and the buttons of any other card
-//! come into the same foot when the pointer or the keys are on it. A card is as high at rest as it is under the pointer: nothing grows. A lane with nothing in it is folded into its
+//! one summary and a footer with one action. Hover and keyboard navigation reveal the secondary action.
+//! Only pressing Answer opens inline choices. A lane with nothing in it is folded into its
 //! head, which says `nothing`. A card never has a stroke: its lane is a well, the card is raised on it, and the place it stands in says
 //! what it needs.
 //!
@@ -188,6 +187,28 @@ fn foot_kind(act: Act, primary: bool) -> widgets::Kind {
     if primary && act != Act::Stop { widgets::Kind::Primary } else { widgets::Kind::Secondary }
 }
 
+/// Bound a rendered row without altering the underlying question or action.
+fn short_row(text: &str, budget: usize) -> String {
+    if budget == 0 {
+        return String::new();
+    }
+    // Preserve spaces inside quoted shell arguments and never divide a word or grapheme.
+    let mut left = budget;
+    let mut line = String::new();
+    for piece in text.trim().split_inclusive(char::is_whitespace) {
+        if !piece.trim().is_empty() {
+            if left == 0 {
+                line.truncate(line.trim_end().len());
+                line.push('…');
+                break;
+            }
+            left -= 1;
+        }
+        line.push_str(piece);
+    }
+    line
+}
+
 /// What a card says at its foot when nothing is known of how long its agent has been so (a shell in a tab has none to ask). A card that
 /// waits or works says so, an agent at work in the word of every list of agents; one that is idle or done has no sentence of its own for it, which would be the same under every shell.
 fn quiet_foot(column: Column) -> Option<&'static str> {
@@ -265,6 +286,7 @@ enum FootInk {
     /// The card of a run that stopped with an error, on the Board: the red that the chip of a failed agent has, moved as little as the
     /// words need to be read.
     Failed,
+    Done,
     /// Any other card: its words say it, and no colour does.
     Quiet,
     /// The card of a helper that has a remark to make (`Face::quiet`, `Remark`: `Quiet 15 min`, `Same file as NAME`): its words take `warn`, the colour
@@ -291,10 +313,15 @@ impl FootInk {
         }
     }
 
+    fn with_result(self, state: Option<rail::Look>, asleep: bool) -> Self {
+        if self == Self::Quiet && state == Some(rail::Look::Done) && !asleep { Self::Done } else { self }
+    }
+
     /// The word of it for a script (`describe`).
     fn word(self) -> &'static str {
         match self {
             FootInk::Asks => "asks",
+            FootInk::Done => "done",
             FootInk::Failed => "failed",
             FootInk::Quiet => "quiet",
             FootInk::Hush => "hush",
@@ -305,7 +332,8 @@ impl FootInk {
     /// The colour, the same at rest, under the pointer and picked by the keys.
     fn colour(self, theme: &Theme) -> Hsla {
         match self {
-            FootInk::Asks => readable_ink(theme, theme.waiting),
+            FootInk::Asks => readable_ink(theme, theme.warn),
+            FootInk::Done => theme.ok,
             FootInk::Failed => readable_ink(theme, theme.danger),
             FootInk::Quiet => theme.text_dim,
             FootInk::Hush | FootInk::Limit => theme.warn,
@@ -313,10 +341,7 @@ impl FootInk {
     }
 }
 
-/// The amber of "needs you" (`Theme::waiting`) or the red of `Theme::danger` as words and as a dot: that colour itself where it can be read
-/// on every ground that a foot stands on, and where it cannot (a light scheme's amber is a mark of 3 : 1 at best, and words need 4.5) its
-/// lightness moved, by as little as makes it so: deeper on a light ground, paler on a dark one. Its hue and its strength stay, so it is
-/// still an orange and not the brown that a mix with the text makes of it.
+/// Adjust state text only where the card's hover or selection fill reduces contrast.
 fn readable_ink(theme: &Theme, base: Hsla) -> Hsla {
     // The ink is made to read on the tone of a card (Raised) and on the window's Ground, each lit a step under the pointer and by the keys,
     // so that it holds wherever a foot is set.
@@ -415,6 +440,8 @@ fn foot_glyph_name(foot: Foot) -> &'static str {
 #[derive(Default)]
 pub(super) struct Inbox {
     pointed: Cell<Option<u64>>,
+    /// Opening a decision applies only to the exact question the person saw.
+    expanded: HashMap<PaneId, Asked>,
     /// The keys have moved the cursor, which is what opens its card where the pointer is on none.
     pub(super) keyed: Cell<bool>,
     /// How far each lane of the Board is scrolled: each scrolls by itself, so each has its own handle.
@@ -424,6 +451,10 @@ pub(super) struct Inbox {
 }
 
 impl Inbox {
+    fn expanded(&self, pane: Option<PaneId>, ask: &Asked) -> bool {
+        pane.and_then(|id| self.expanded.get(&id)) == Some(ask)
+    }
+
     /// The pointer came onto the card of tab `id`, or left it.
     fn point(&self, id: u64, on: bool) {
         if on {
@@ -813,7 +844,10 @@ impl Workspace {
         let stand = self.card_stand(ix, agents);
         let failed = stand.look == Some(rail::Look::Error);
         let limit = self.card_limit(ix, &stand, agents).is_some();
-        let ink = FootInk::of_card(stand.asks, failed, limit, self.card_remark(ix, &stand, agents).is_some());
+        let pane = self.card_pane(ix, &stand);
+        let asleep = self.card_agent(pane, agents).is_some_and(|agent| agent.rests().is_some());
+        let ink = FootInk::of_card(stand.asks, failed, limit, self.card_remark(ix, &stand, agents).is_some())
+            .with_result(stand.look.or(self.card_rest(ix, &stand, agents)), asleep);
         format!("{} {}", ink.word(), hex_of(over(ink.colour(&self.theme), design::fill(&self.theme, Tone::Raised))))
     }
 
@@ -827,35 +861,63 @@ impl Workspace {
             .or_else(|| self.tab_label(ix, cx).1)
     }
 
-    /// A button of a card: the one that is the thing to do is the primary, except Stop, which ends the work and is not the
-    /// next step of it: it is a quiet button (the faint box of the Board) with its word in the colour of what cannot be undone (`foot_kind`).
-    /// A button that waits says so in its `reading` words and is dimmed.
-    fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, keyed: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// Keep a permission decision inside the Board. A question with no inline
+    /// choices still goes to its own Thread or Terminal through board_do.
+    fn inbox_button(&self, face: &Face, act: Act, primary: bool, keyed: bool, compact: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let stop = act == Act::Stop;
-        let kind = foot_kind(act, primary);
-        let button = widgets::button((act.slug(), ix), act.said(busy), kind, theme)
-        // A card with the keys on it is lit as a picked thing is, which is the colour of a Secondary button: that one goes a step further (`widgets::on_picked`).
-        .when(keyed && kind == widgets::Kind::Secondary, |button| widgets::on_picked(button, theme, cx))
-        .when(stop, |button| button.text_color(theme.danger))
-        .when(busy, |button| button.opacity(0.5))
-        // The library's button is a stop of the Tab key; this gives it a name, for the step `keyboard` and `controls::stop_here`, the day a walk
-        // reaches the cards of the Board (it reaches none today, Open as little as Stop: `board_stop_gui.sh` writes the walk down).
-        .key_context(crate::controls::stop_context(format!("{}-{ix}", act.slug())))
-        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+        let ix = face.ix;
+        let busy = face.reading == Some(act);
+        let decision = face.pane.zip(face.asked.as_ref()).filter(|(_, ask)| act == Act::Answer && ask.decides());
+        let expanded = decision.is_some_and(|(pane, ask)| self.overview.as_ref().is_some_and(|view| view.inbox.expanded(Some(pane), ask)));
+        let kind = foot_kind(act, primary && !expanded);
+        let label = if expanded { tr!("Hide").to_string() } else { face.glance.button_label(act, busy) };
+        let decision = decision.map(|(pane, ask)| (pane, ask.clone()));
+        let press = cx.listener(move |this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();
-            this.board_do(act, ix, window, cx);
-        }));
-        probe::named(button, move || format!("{}-{ix}", act.slug())).into_any_element()
-    }
-
-    /// The buttons a card offers: the quiet one, then the one to do.
-    fn inbox_buttons(&self, face: &Face, keyed: bool, cx: &mut Context<Self>) -> Div {
-        let offer = face.glance.offer;
-        let quiet = offer.quiet.map(|act| self.inbox_button(face.ix, act, false, face.reading == Some(act), keyed, cx));
-        let main = offer.main.map(|act| self.inbox_button(face.ix, act, true, face.reading == Some(act), keyed, cx));
-        // The foot of a card: its actions at the bottom right, the main one last, `GAP` apart (`anatomy::foot`).
-        anatomy::foot(quiet.into_iter().chain(main)).flex_none()
+            if let Some((pane, ask)) = &decision {
+                if let Some(view) = this.overview.as_mut() {
+                    if expanded {
+                        view.inbox.expanded.remove(pane);
+                    } else {
+                        view.inbox.expanded.insert(*pane, ask.clone());
+                        let width = view.width;
+                        let agents = this.agents(cx);
+                        let laid = this.board_layout(&agents, cx);
+                        if let Some((slot, top, bottom, height)) = this.lane_place(ix, &lanes_of(&laid.by_col), &laid, &agents, width, cx)
+                            && let Some(view) = this.overview.as_ref()
+                        {
+                            view.reveal_in_lane(slot, top, bottom, height);
+                        }
+                    }
+                    cx.notify();
+                }
+            } else if !busy {
+                this.board_do(act, ix, window, cx);
+            }
+        });
+        let name = move || format!("{}-{ix}", act.slug());
+        if compact && !primary {
+            let icon = match act {
+                Act::Stop => assets::STOP,
+                Act::Archive => assets::ARCHIVE,
+                Act::Diff => assets::EYE,
+                _ => assets::OPEN,
+            };
+            let button = controls::icon_button((act.slug(), ix), icon, theme)
+                .tip(act.said(busy), None)
+                .when(act == Act::Stop, |button| button.ink(theme.danger))
+                .disabled(busy)
+                .on_click(press);
+            return probe::named(button, name).into_any_element();
+        }
+        let button = widgets::button((act.slug(), ix), label, kind, theme)
+            .when(compact, |button| button.px(px(design::SM)))
+            .when(keyed && kind == widgets::Kind::Secondary, |button| widgets::on_picked(button, theme, cx))
+            .when(act == Act::Stop, |button| button.text_color(theme.danger))
+            .when(busy, |button| button.opacity(0.5))
+            .key_context(crate::controls::stop_context(name()))
+            .on_click(press);
+        probe::named(button, name).into_any_element()
     }
 
     /// The click on a card, the middle click, and the pointer coming and going: how a card is reached.
@@ -882,25 +944,14 @@ impl Workspace {
 
     // ---- the Board -------------------------------------------------------------------------------------------------------
 
-    /// The buttons a card has right now: in its foot, or for a card under a head, which has no foot, at the end of its title. A card that
-    /// asks with offers has none, for its decision is its buttons. Under the pointer, or with the keys on it, a card has what its state
-    /// offers: the quiet one, then the one to do. At rest only a card of the lane that calls for the person has a button, and it is the
-    /// thing to do: `Answer` where the agent asks, the fix of a pull request that fails, and `Open` where a card needs a look and has
-    /// nothing else to offer. A card that works or is done has none at rest: there is nothing for the person to do with it.
-    fn card_buttons(&self, face: &Face, pointed: bool, decides: bool, keyed: bool, cx: &mut Context<Self>) -> Option<Div> {
-        if decides {
-            return None;
-        }
-        let offer = face.glance.offer;
-        if pointed {
-            return offer.acts().next().map(|_| self.inbox_buttons(face, keyed, cx));
-        }
-        if face.column != Column::NeedsInput || face.kin == Kin::Kid {
-            return None;
-        }
-        let act = offer.main.or(offer.quiet)?;
-        let button = self.inbox_button(face.ix, act, offer.main.is_some(), face.reading == Some(act), keyed, cx);
-        Some(anatomy::foot([button]).flex_none())
+    /// The secondary action enters on the left so the primary stays under the pointer.
+    fn card_buttons(&self, face: &Face, pointed: bool, keyed: bool, inner_w: f32, cx: &mut Context<Self>) -> Option<Div> {
+        let (other, primary) = face.glance.visible_offer(face.column).card_actions(pointed);
+        let compact = inner_w < FOOT_PROJECT_FROM + FOOT_SECOND_BUTTON || face.kin == Kin::Kid;
+        let primary = primary?;
+        let other = other.map(|act| self.inbox_button(face, act, false, keyed, compact, cx));
+        let button = self.inbox_button(face, primary, true, keyed, compact, cx);
+        Some(anatomy::foot(other.into_iter().chain([button])).flex_none())
     }
 
     /// One card of a tray, with its buttons when the pointer or the keys are `pointed` at it, `way` of the way to whole when it has just come in.
@@ -911,21 +962,41 @@ impl Workspace {
         // The keys are on it: it is lit as a picked thing is, and a quiet button on it goes a step further than that.
         let keyed = picked && overview.inbox.keyed.get();
         let kid = face.kin == Kin::Kid;
-        let ink = FootInk::of_card(face.asks, face.failed, face.limit, face.quiet).colour(&theme);
+        let ink = FootInk::of_card(face.asks, face.failed, face.limit, face.quiet).with_result(face.state, face.sleep.is_some()).colour(&theme);
         // The picture beside the words keeps what the state says: only the WORDS of a quiet helper take the amber of text.
         let picture_ink = FootInk::of_card(face.asks, face.failed, face.limit, false).colour(&theme);
         // How high it is, from the one place that says it: the same at rest, under the pointer and with the keys on it, except that a card
         // that asks with something to press has its decision under its foot.
         let (height, decides) = {
-            let build = face.build(inner_w);
+            let build = face.build(inner_w, &overview.inbox);
             (build.rest(), build.decides())
         };
         let noted = face.glance.noted;
         // What the card says of its agent is the row's (`Face::row`): the sentence under the title comes from it, as the family bar's rows say theirs.
         let row = face.row();
-        let buttons = self.card_buttons(&face, pointed, decides, keyed, cx);
+        let buttons = self.card_buttons(&face, pointed, keyed, inner_w, cx);
         let (title_buttons, foot_buttons) = if kid { (buttons, None) } else { (None, buttons) };
         let counts = card_counts(face.counts, column, face.glance.delta);
+        let offer = face.glance.visible_offer(column);
+        let (other, primary) = offer.card_actions(pointed);
+        let actions = [other, primary].into_iter().flatten()
+            .map(|act| face.glance.button_label(act, face.reading == Some(act)).split_whitespace().count())
+            .sum::<usize>();
+        let pill = face.glance.pill.as_ref().map(|pill| {
+            let ink = match pill.tone {
+                board::Tone::Good => theme.ok,
+                board::Tone::Bad => theme.danger,
+                board::Tone::Wait => theme.warn,
+                board::Tone::Quiet => theme.text_dim,
+            };
+            let label = match pill.checks {
+                Some((passed, total)) => tr_f!("{passed}/{total} checks", passed = passed, total = total),
+                None => pill.text(),
+            };
+            div().id(("board-checks", ix)).flex_none().px(px(design::SM)).shaped(Form::Chip)
+                .tone(&theme, Tone::Sunken).text_size(px(11.0)).text_color(ink)
+                .tooltip(widgets::tip_of(pill.text(), None, theme)).child(label)
+        });
         // A card whose tab sleeps recedes: its title and its sentence are a step quieter than the cards of what is up, as the name of a sleeping tab is in every list (`mark::Sleep`).
         let asleep = face.sleep.is_some_and(crate::mark::Sleep::quiets_the_name);
         let title = div()
@@ -944,7 +1015,9 @@ impl Workspace {
                     .text_size(px(if kid { 12.0 } else { 14.0 }))
                     .font_weight(crate::theme::medium())
                     .text_color(if asleep { theme.text_dim } else { theme.text })
-                    .child(SharedString::from(face.title)),
+                    .id(("board-title", ix))
+                    .tooltip(widgets::tip_of(face.title.clone(), None, theme))
+                    .child(short_row(&face.title, if kid { 10usize.saturating_sub(actions) } else if face.word.is_some() { 6 } else { 10 })),
             )
             // The crown of a Manager is the one mark that says what the card is, so it has the ink and the words of the same crown in the head of its pane
             // (`manager_badge`): the quiet ink of the foot made it hard to see in Light.
@@ -960,48 +1033,38 @@ impl Workspace {
             // A card that stands with its family says how it stands itself at the end of its title, in the words of every list of agents: its
             // tray is the family's most urgent member's and not its own, and a kid has no foot to say it in. Under the pointer the buttons of a
             // kid stand in its place.
-            .children(face.word.filter(|_| title_buttons.is_none()).map(|word| div().min_w_0().truncate().text_size(px(11.0)).text_color(ink).child(word)))
-            .children(title_buttons)
-            .when(face.asks, |row| row.child(widgets::dot(ink, 6.0)));
+            .children(face.word.filter(|_| title_buttons.is_none()).map(|word| div().min_w_0().truncate().text_size(px(11.0)).text_color(ink).child(short_row(&word, 4))))
+            .children(title_buttons);
+        let said = row.says.unwrap_or_default();
         let summary = div()
             .h(px(if kid { KID_SUMMARY_H } else { SUMMARY_H }))
-            .flex_none()
+            .flex_none().flex().items_center().gap(px(design::SM))
             .text_size(px(if kid { 11.5 } else { 13.0 }))
             .line_height(px(if kid { 16.0 } else { 18.0 }))
-            .text_color(if noted {
-                theme.warn
-            } else if asleep {
-                theme.text_faint
-            } else {
-                theme.text_dim
-            })
-            .line_clamp(1)
-            .text_ellipsis()
-            .child(SharedString::from(row.says.clone().unwrap_or_default()));
-        // What stands before the words: the sign of work for an agent at work, in the box of a picture and in the ink of the other pictures of the foot (it is beside quiet words, and a sign in the text's own
-        // colour drew the eye before them), else the picture of the state.
+            .text_color(if noted { theme.warn } else if asleep { theme.text_faint } else { theme.text_dim })
+            .child(div().id(("board-summary", ix)).flex_1().min_w_0().truncate()
+                .when(!said.is_empty() || counts.is_some(), |line| line.tooltip(widgets::tip_with(said.clone(), counts.unwrap_or_default(), theme)))
+                .child(short_row(&said, if pill.is_some() { 8 } else { 10 })))
+            .children(pill);
+        // The tile already carries the agent's mark. Only sleep, an idle shell and
+        // a separate family or review summary need another picture.
         let sign = match (face.sleep, foot_picture(column, face.asks, face.failed, face.state, face.family)) {
-            // A card that sleeps has the crescent where a card that is done has its check, in the ink of the other pictures of the foot.
-            (Some(_), _) => glyph(assets::MOON, controls::ICON_SMALL, picture_ink).into_any_element(),
-            (None, Foot::Work) => div()
-                .size(px(controls::ICON_SMALL))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(crate::work_motion::mark(crate::work_motion::Place::Elsewhere, crate::work_motion::Size::Row, false, picture_ink, crate::work_motion::Beat::own(("board-foot-work", id))))
-                .into_any_element(),
-            (None, Foot::Glyph(path)) => glyph(path, controls::ICON_SMALL, picture_ink).into_any_element(),
-        };
+            (Some(_), _) => Some(assets::MOON),
+            (None, Foot::Glyph(path)) if path == assets::MINUS || path == assets::EYE || face.family.asking + face.family.failed > 0 => Some(path),
+            _ => None,
+        }.map(|path| glyph(path, controls::ICON_SMALL, picture_ink));
         // A card at the least width, or one with two buttons under the pointer, has no room for what is quiet beside its state: the project and the Computer give way there, and the words take the room that is
         // left, so that it is the state that is read and not a name cut to `…` (`FOOT_PROJECT_FROM`, `FOOT_SECOND_BUTTON`).
-        let buttons_in_foot = match (foot_buttons.is_some(), pointed) {
-            (false, _) => 0,
-            (true, false) => 1,
-            (true, true) => face.glance.offer.acts().count(),
-        };
+        let buttons_in_foot = usize::from(primary.is_some()) + usize::from(other.is_some());
         let room_for_place = foot_has_room_for_place(inner_w, buttons_in_foot);
-        let words = div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone()));
+        let cost_words = face.cost.words().map_or(0, |cost| cost.split_whitespace().count());
+        let budget = 10usize.saturating_sub(actions + cost_words);
+        let extras = budget.saturating_sub(face.foot.split_whitespace().count());
+        let host = face.host.filter(|_| room_for_place && extras > 0);
+        let project = face.project.filter(|_| room_for_place && extras > usize::from(host.is_some()));
+        let words = div().id(("board-state", ix)).min_w_0().truncate().text_color(ink)
+            .when(!face.foot.is_empty(), |line| line.tooltip(widgets::tip_of(face.foot.clone(), None, theme)))
+            .child(short_row(&face.foot, budget));
         let foot = div()
             .h(px(FOOT_H))
             .flex_none()
@@ -1011,17 +1074,17 @@ impl Workspace {
             .text_size(px(12.0))
             // The project and the counts are quiet beside the picture and the words, which are the card's state and take its ink.
             .text_color(theme.text_faint)
-            .child(sign)
+            .children(sign)
             .child(if room_for_place { words } else { words.flex_1() })
             .when(room_for_place, |foot| foot.child(div().flex_1()))
-            .children(face.project.clone().filter(|_| room_for_place).map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
+            .children(project.map(|name| div().id(("board-project", ix)).max_w(px(96.0)).flex_shrink(2.0).truncate()
+                .tooltip(widgets::tip_of(name.clone(), None, theme)).child(short_row(&name, 1))))
             // The Computer that the tab runs on, in the same quiet words as the project and after it (`card_host`): a tab of this Mac says none.
-            .children(face.host.clone().filter(|_| room_for_place).map(|name| {
-                probe::named(div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name)), move || format!("overview-host-{ix}"))
+            .children(host.map(|name| {
+                let host = div().id(("board-host", ix)).max_w(px(96.0)).flex_shrink(2.0).truncate()
+                    .tooltip(widgets::tip_of(name.clone(), None, theme)).child(short_row(&name, 1));
+                probe::named(host, move || format!("overview-host-{ix}"))
             }))
-            // The counts give way to the buttons, which stand in the same row: the card is not higher for them. The project and the Computer
-            // stay, narrower when the buttons need the room, for they say where the thing to do is, until the card is too narrow for them to be read (`FOOT_PROJECT_FROM`); the sum stays too, it is a thing to point at.
-            .when(foot_buttons.is_none(), |foot| foot.children(counts.map(|counts| div().flex_none().child(SharedString::from(counts)))))
             .children(self.cost_chip(&face.cost, ix))
             .children(foot_buttons);
 
@@ -1299,6 +1362,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_preview_keeps_quoted_spaces_and_cuts_only_between_words() {
+        let text = "run  'a  b'  again";
+        assert_eq!(short_row(text, 4), text);
+        assert!(short_row(text, 3).starts_with("run  'a  b'"));
+        assert!(!short_row(text, 3).contains("again"));
+        assert!(short_row(text, 0).is_empty());
+    }
+
+    #[test]
     fn the_row_of_trays_fills_the_window_to_its_margins_and_stops_at_the_most_a_tray_is_let_be_and_is_centred_then() {
         // three lanes (build6_board_lanes): the row is three lanes of 220 to 460 points, where it was four trays of 200 to 380.
         // 1440: the three fill the window between its margins.
@@ -1460,25 +1532,6 @@ mod tests {
                     assert!(seen >= READABLE, "{}: the amber on {tone:?} {state} is {seen:.2} to 1", theme.scheme);
                 }
             }
-        }
-    }
-
-    #[test]
-    fn the_amber_of_a_foot_is_the_amber_of_the_tabs_where_it_reads_and_deeper_with_its_hue_and_strength_where_it_does_not() {
-        use crate::theme::schemes;
-        // Cursio Dark: the dots of the tabs and the foot of the card that asks are one colour.
-        let dark = Theme::from_scheme(schemes::default_for(Appearance::Dark));
-        assert_eq!(FootInk::Asks.colour(&dark), Hsla { a: 1.0, ..dark.waiting });
-        // Cursio Light: its amber is a mark (1.9 to 1 on its lit rows), so the words are a deeper orange of the same hue and strength.
-        let light = Theme::from_scheme(schemes::default_for(Appearance::Light));
-        let ink = FootInk::Asks.colour(&light);
-        assert!(contrast(light.waiting, design::selected(&light, Tone::Ground)) < READABLE, "the amber of the tabs is a mark and does not read as words");
-        assert!(ink.l < light.waiting.l, "deeper on a light ground: {} against {}", ink.l, light.waiting.l);
-        // The same in every scheme: the hue and the strength of the app's amber, and only its lightness moved.
-        for theme in every_theme() {
-            let ink = FootInk::Asks.colour(&theme);
-            assert!((ink.h - theme.waiting.h).abs() < 1e-4 && (ink.s - theme.waiting.s).abs() < 1e-4, "{}: {ink:?} is not {:?} made lighter or deeper", theme.scheme, theme.waiting);
-            assert_eq!(ink.a, 1.0, "{}: words are solid", theme.scheme);
         }
     }
 

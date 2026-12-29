@@ -55,6 +55,15 @@ fn buttons(glance: &Glance) -> Vec<&'static str> {
 }
 
 #[test]
+fn done_cards_open_unready_pulls_and_only_offer_merge_on_ready_tasks() {
+    let pending = with_checks(&[("build", CheckState::Pending)]);
+    let primary = |pr: &Pr, task| card(Some(pr), task).visible_offer(Column::IdleDone).card_actions(false).1;
+    assert_eq!(primary(&pending, true), Some(Act::Ship));
+    assert_eq!(primary(&ready(), false), Some(Act::Ship));
+    assert_eq!(primary(&ready(), true), Some(Act::Merge));
+}
+
+#[test]
 fn a_task_that_is_done_whose_pull_request_is_ready_has_merge_and_nothing_says_why_not() {
     let glance = card(Some(&ready()), true);
     assert_eq!(buttons(&glance), ["Open", "Merge"]);

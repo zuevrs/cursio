@@ -43,16 +43,20 @@ pub(super) fn ask_layout(asked: &Asked, inner_w: f32) -> Vec<Vec<usize>> {
     }
     let mut rows: Vec<Vec<usize>> = Vec::new();
     let mut used = 0.0;
+    let mut words = 0;
     for (at, choice) in asked.options.iter().enumerate() {
         let wide = button_w(&choice.label);
+        let count = choice.label.split_whitespace().count().min(10);
         match rows.last_mut() {
-            Some(row) if used + design::SM + wide <= inner_w => {
+            Some(row) if used + design::SM + wide <= inner_w && words + count <= 10 => {
+                words += count;
                 row.push(at);
                 used += design::SM + wide;
             }
             _ => {
                 rows.push(vec![at]);
                 used = wide;
+                words = count;
             }
         }
     }
@@ -84,15 +88,16 @@ impl Workspace {
                 .tone(&theme, Tone::Sunken)
                 .flex()
                 .flex_col()
-                .children(asked.body.iter().take(ASK_LINES).map(|line| {
-                    div()
+                .children(asked.body.iter().take(ASK_LINES).enumerate().map(|(index, line)| {
+                    div().id(("board-command", (ix as u64) << 32 | index as u64))
+                        .tooltip(widgets::tip_of(line.clone(), None, theme))
                         .h(px(ASK_LINE))
                         .flex_none()
                         .truncate()
                         .font_family(mono.clone())
                         .text_size(px(12.0))
                         .text_color(theme.text)
-                        .child(SharedString::from(line.clone()))
+                        .child(short_row(line, 10))
                 }))
         });
         let mut buttons: Vec<Option<gpui_kit::AnyElement>> = self.ask_buttons(ix, pane, asked, inner_w, keyed, cx).into_iter().map(Some).collect();
@@ -125,7 +130,7 @@ impl Workspace {
             .map(|(at, choice)| {
                 let kind = if Some(at) == primary { widgets::Kind::Primary } else { widgets::Kind::Secondary };
                 let pressed = Pressed { option: at, risk: choice.risk, label: choice.label.clone(), thread: asked.thread, ask: asked.number };
-                let label = SharedString::from(widgets::tip_words(&choice.label, OPTION_MOST));
+                let label = SharedString::from(widgets::tip_words(&short_row(&choice.label, 10), OPTION_MOST));
                 let button = widgets::button(choose_id(ix, at), label, kind, theme);
                 // A card with the keys on it is lit as a picked thing is, which is the colour of a Secondary button: that one goes a step further.
                 let button = if keyed && kind == widgets::Kind::Secondary { widgets::on_picked(button, theme, cx) } else { button };
@@ -133,7 +138,9 @@ impl Workspace {
                     cx.stop_propagation();
                     this.board_choose(ix, pane, &pressed, window, cx);
                 }));
-                probe::named(button, move || format!("board-choose-{ix}-{at}")).into_any_element()
+                let button = probe::named(button, move || format!("board-choose-{ix}-{at}"));
+                div().id(("board-choice-tip", choose_id(ix, at).1)).flex_none()
+                    .tooltip(widgets::tip_of(choice.label.clone(), None, theme)).child(button).into_any_element()
             })
             .collect()
     }

@@ -13701,3 +13701,4 @@ Engine	Движок
 Codex receives audio. Control shares window actions and task status.	Codex получает звук. Управление передаёт действия в окне и статус задачи.
 No tasks yet	Задач пока нет
 No memories yet	Записей пока нет
+{passed}/{total} checks	Проверки {passed}/{total}

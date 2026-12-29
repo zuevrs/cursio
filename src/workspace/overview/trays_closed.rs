@@ -290,6 +290,7 @@ impl Workspace {
             .enumerate()
             .map(|(n, row)| {
                 let button = row.way.is_ok().then(|| self.closed_button(head, n, row, cx));
+                let key = head * 100 + n;
                 let line = div()
                     .h(px(NAME_H))
                     .flex_none()
@@ -304,7 +305,9 @@ impl Workspace {
                             .text_size(px(12.5))
                             .font_weight(crate::theme::medium())
                             .text_color(theme.text)
-                            .child(SharedString::from(row.title.clone())),
+                            .id(("board-closed-title", key))
+                            .tooltip(widgets::tip_of(row.title.clone(), None, theme))
+                            .child(short_row(&row.title, if button.is_some() { 8 } else { 10 })),
                     )
                     .children(button);
                 let words = div()
@@ -314,7 +317,9 @@ impl Workspace {
                     .text_size(px(11.5))
                     .line_height(px(WORDS_H))
                     .text_color(theme.text_dim)
-                    .child(SharedString::from(row.words.clone()));
+                    .id(("board-closed-words", key))
+                    .tooltip(widgets::tip_of(row.words.clone(), None, theme))
+                    .child(short_row(&row.words, 10));
                 let why = row.way.err().map(|why| {
                     div().h(px(WORDS_H)).flex_none().truncate().text_size(px(11.5)).line_height(px(WORDS_H)).text_color(theme.text_faint).child(why)
                 });
@@ -332,7 +337,9 @@ impl Workspace {
                         .text_size(px(11.5))
                         .line_height(px(WORDS_H))
                         .text_color(theme.warn)
-                        .child(SharedString::from(note))
+                        .id(("board-closed-note", key))
+                        .tooltip(widgets::tip_of(note.clone(), None, theme))
+                        .child(short_row(&note, 10))
                 });
                 let row = div().w_full().h(px(row_h(row))).flex_none().flex().flex_col().child(line).child(words).children(why).children(queue).children(note);
                 probe::named(row, move || format!("board-closed-{head}-{n}")).into_any_element()

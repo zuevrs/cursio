@@ -25,6 +25,8 @@ fn board_with_an_ask(cx: &mut TestAppContext, pane: PaneId) -> Opened {
 /// What the Thread told its agent after the button `at` of the card of tab 0 was pressed, as a mouse presses it.
 fn pressed(cx: &mut TestAppContext, opened: &Opened, at: usize) -> Vec<Input> {
     ChatView::forget_told();
+    // Answer reveals this question's choices without sending one.
+    popover_kit::click(cx, opened.1, "board-answer-", "board-answer-0");
     popover_kit::click(cx, opened.1, "board-choose-", &format!("board-choose-0-{at}"));
     ChatView::said_so()
 }
