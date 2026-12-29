@@ -38,6 +38,8 @@ fn said_by_the_environment() -> Option<String> {
 }
 
 fn main() {
+    // The scripted binary and the engine's test library share the strict protocol checks.
+    println!("cargo:rustc-check-cfg=cfg(test_support)");
     println!("cargo:rerun-if-env-changed=CURSIO_BUILD");
     let root = std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from("."), PathBuf::from);
     // A Mac run straight from the checkout has no Resources folder. Never put the builder's path in a release.

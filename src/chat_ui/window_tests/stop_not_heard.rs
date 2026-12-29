@@ -99,7 +99,7 @@ fn a_stop_that_the_agent_does_not_hear_is_a_force_stop_after_ten_seconds_and_its
 /// window stands.
 #[test]
 fn the_wait_is_the_ten_seconds_of_the_engine_and_the_first_stop_begins_it() {
-    let engine = crate::testkit::tree::read("src/acp/engine.rs");
+    let engine = crate::testkit::tree::read("core/src/acp/engine.rs");
     assert!(engine.contains("const CANCEL_TAKES: Duration = Duration::from_secs(10);"), "the engine's wait moved: the Thread's moves with it");
     assert_eq!(STOP_WAIT, Duration::from_secs(10));
     let t0 = Instant::now();

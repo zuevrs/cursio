@@ -61,7 +61,7 @@ fn held(place: &Place) -> Option<&'static str> {
 }
 
 fn src() -> PathBuf {
-    crate::testkit::tree::root().join("src")
+    crate::testkit::tree::root().join("core/src")
 }
 
 fn read(file: &str) -> String {
@@ -130,6 +130,7 @@ fn each_place_holds_one_string_with_the_sum_it_was_given() {
 fn each_string_stands_once_in_the_source_and_in_the_file_of_its_place() {
     let mut all = Vec::new();
     sources(&src(), &mut all);
+    sources(&crate::testkit::tree::root().join("src"), &mut all);
     assert!(all.len() > 1000, "the source was not read: {} files", all.len());
     for place in places() {
         let text = held(&place).unwrap_or_else(|| panic!("{}: no string with the sum {}", place.file, place.sum));

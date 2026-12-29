@@ -120,18 +120,18 @@ const OUR_NAMES: &[&str] = &["cursio", "cursio-omp-rpc"];
 
 /// Every place of the product that sends a `clientInfo` name: the file and the name, how many times, and why.
 const CLIENT_NAMES: &[(&str, usize, &str)] = &[
-    ("acp/engine/session.rs cursio", 1, "the `initialize` of every Thread (`initialize_params`)"),
-    ("acp/models_read.rs cursio", 1, "the read of an agent's list of models, which stops at `initialize` or `session/new`"),
-    ("acp/list.rs cursio", 1, "`session/list`, the Earlier list of an agent's sessions"),
-    ("acp/sign_out.rs cursio", 1, "`Sign out` on Accounts: `initialize`, then the agent's own documented `logout` where it says it has one; nothing of a token is read or sent"),
-    ("acp/write.rs cursio", 1, "the one-off session that asks an agent for a short text"),
-    ("acp/keeping.rs cursio", 1, "`Delete…` and a rename on a Sessions row: `initialize`, then the agent's own documented `session/delete` or `session/set_title` where it says it has one; nothing of a token is read or sent"),
-    ("catalogue.rs cursio", 1, "the probe of Find an agent: `initialize` only, to learn what sign-in the program offers"),
-    ("limits/codex_ask.rs cursio", 1, "the one ask of `codex app-server` that the usage line makes on a press"),
+    ("core/src/acp/engine/session.rs cursio", 1, "the `initialize` of every Thread (`initialize_params`)"),
+    ("core/src/acp/models_read.rs cursio", 1, "the read of an agent's list of models, which stops at `initialize` or `session/new`"),
+    ("core/src/acp/list.rs cursio", 1, "`session/list`, the Earlier list of an agent's sessions"),
+    ("core/src/acp/sign_out.rs cursio", 1, "`Sign out` on Accounts: `initialize`, then the agent's own documented `logout` where it says it has one; nothing of a token is read or sent"),
+    ("core/src/acp/write.rs cursio", 1, "the one-off session that asks an agent for a short text"),
+    ("core/src/acp/keeping.rs cursio", 1, "`Delete…` and a rename on a Sessions row: `initialize`, then the agent's own documented `session/delete` or `session/set_title` where it says it has one; nothing of a token is read or sent"),
+    ("core/src/catalogue.rs cursio", 1, "the probe of Find an agent: `initialize` only, to learn what sign-in the program offers"),
+    ("core/src/limits/codex_ask.rs cursio", 1, "the one ask of `codex app-server` that the usage line makes on a press"),
     // The isolated voice probe identifies itself independently of the Thread adapter.
-    ("codex_bridge/subscription.rs cursio", 1, "the Mac voice check uses the official Codex app server"),
-    ("codex_bridge.rs cursio", 1, "`cursio codex-bridge`: joins a thread of the person's own Codex daemon through Codex's own proxy command"),
-    ("acp/omp_rpc.rs cursio-omp-rpc", 1, "the MCP `initialize` with a stdio server that the person configured for omp, a program of the person's own: not a vendor's service"),
+    ("core/src/codex_bridge/subscription.rs cursio", 1, "the Mac voice check uses the official Codex app server"),
+    ("core/src/codex_bridge.rs cursio", 1, "`cursio codex-bridge`: joins a thread of the person's own Codex daemon through Codex's own proxy command"),
+    ("core/src/acp/omp_rpc.rs cursio-omp-rpc", 1, "the MCP `initialize` with a stdio server that the person configured for omp, a program of the person's own: not a vendor's service"),
 ];
 
 /// The names that the text sends as `clientInfo`: for each `"clientInfo"` key, the string after the next `"name":` in the lines that follow it (`<not a string>` when it is not one).
@@ -305,15 +305,15 @@ const WINDOW: usize = 3;
 /// Every line of the product that names a file of a login, how many for each file, and why. Each only says that a file is there (the sign-in check of a card, which
 /// `firstrun::sign_in_file_there` answers with `fs::metadata` and never opens), or is a deny list that keeps such a file from being given to a model.
 const CREDENTIAL_NAME_LINES: &[(&str, usize, &str)] = &[
-    ("assistant_grants/refs.rs", 1, "a deny list in one line: a file with such a name is never named in what is handed to another agent, whatever it holds"),
-    ("plugin_customize/copy.rs", 1, "a deny list in one line: a file with such a name stays behind when a plugin is copied for an agent to change, whatever it holds"),
-    ("vendors/claude.rs", 1, "the sign-in check of the card: `~/.claude/.credentials.json`, asked as a file that is there"),
-    ("vendors/codex.rs", 1, "the sign-in check of the card: `~/.codex/auth.json`, asked as a file that is there"),
-    ("vendors/devin.rs", 1, "the sign-in check of the card: `~/.local/share/devin/credentials.toml`, asked as a file that is there"),
-    ("vendors/gemini.rs", 2, "`oauth_creds.json`: the sign-in check of the card, and one of the marks that a folder is Gemini CLI's own (`folder_is_its_own`), each asked as a file that is there"),
-    ("vendors/grok.rs", 1, "the sign-in check of the card: `~/.grok/auth.json`, the file that Grok's authentication guide names for a login, asked as a file that is there"),
-    ("vendors/opencode.rs", 1, "the sign-in check of the card: `~/.local/share/opencode/auth.json`, asked as a file that is there"),
-    ("vendors/pi.rs", 1, "the sign-in check of the card: `~/.pi/agent/auth.json`, asked as a file that is there"),
+    ("core/src/assistant_grants/refs.rs", 1, "a deny list in one line: a file with such a name is never named in what is handed to another agent, whatever it holds"),
+    ("core/src/plugin_customize/copy.rs", 1, "a deny list in one line: a file with such a name stays behind when a plugin is copied for an agent to change, whatever it holds"),
+    ("core/src/vendors/claude.rs", 1, "the sign-in check of the card: `~/.claude/.credentials.json`, asked as a file that is there"),
+    ("core/src/vendors/codex.rs", 1, "the sign-in check of the card: `~/.codex/auth.json`, asked as a file that is there"),
+    ("core/src/vendors/devin.rs", 1, "the sign-in check of the card: `~/.local/share/devin/credentials.toml`, asked as a file that is there"),
+    ("core/src/vendors/gemini.rs", 2, "`oauth_creds.json`: the sign-in check of the card, and one of the marks that a folder is Gemini CLI's own (`folder_is_its_own`), each asked as a file that is there"),
+    ("core/src/vendors/grok.rs", 1, "the sign-in check of the card: `~/.grok/auth.json`, the file that Grok's authentication guide names for a login, asked as a file that is there"),
+    ("core/src/vendors/opencode.rs", 1, "the sign-in check of the card: `~/.local/share/opencode/auth.json`, asked as a file that is there"),
+    ("core/src/vendors/pi.rs", 1, "the sign-in check of the card: `~/.pi/agent/auth.json`, asked as a file that is there"),
     ("workspace/ship_text.rs", 2, "a deny list in two lines (the plain names, and the names that a cloud's tools give a key file, `gcp-credentials.json`): a file with such a name is never given as text, whatever it holds"),
 ];
 
@@ -413,12 +413,12 @@ fn every_user_agent_that_cursio_says_is_cursio() {
     // The scan must still see that place, or it no longer reads the product.
     assert!(says.len() >= 3, "the scan sees only {} `--user-agent` words of `curl`: it no longer reads the product", says.len());
     assert!(
-        says.iter().any(|(rel, _, said)| rel == "update_check/transport.rs" && said == "{USER_AGENT}"),
+        says.iter().any(|(rel, _, said)| rel == "core/src/update_check/transport.rs" && said == "{USER_AGENT}"),
         "the scan no longer sees the `--user-agent` word of the update check's transport: it no longer reads the product"
     );
     let wrong: Vec<(String, usize, String)> = says.into_iter().filter(|(_, _, said)| said != "Cursio" && said != "{USER_AGENT}").collect();
     none_found("a `curl` says a user agent that is not Cursio", "every question that Cursio asks of a server says `--user-agent Cursio` and nothing else (no cookie, no login)", wrong);
-    let update = file_of("update_check.rs");
+    let update = file_of("core/src/update_check.rs");
     assert!(update.lines().any(|line| line.trim() == "const USER_AGENT: &str = \"Cursio\";"), "the constant `USER_AGENT` of `update_check.rs` is no longer `\"Cursio\"`");
     let other: Vec<(String, usize, String)> = everywhere(other_user_agents);
     check_table(
@@ -433,25 +433,25 @@ fn every_user_agent_that_cursio_says_is_cursio() {
 
 #[test]
 fn the_sign_in_check_and_the_asks_of_limits_read_no_file_and_name_no_host() {
-    for name in ["firstrun.rs", "limits/codex_ask.rs", "limits/antigravity_ask.rs"] {
+    for name in ["core/src/firstrun.rs", "core/src/limits/codex_ask.rs", "core/src/limits/antigravity_ask.rs"] {
         let text = file_of(name);
         for (rule, found) in [("opens a file", lines_with(text, READS)), ("names a file of a login", credential_names(text)), ("names a host", lines_with(text, &["://"]))] {
             assert!(found.is_empty(), "{name} {rule}: it asks a program, or asks that a file is there, and nothing more:\n{found:?}");
         }
     }
     assert!(
-        lines_with(file_of("firstrun.rs"), &["fs::metadata("]).len() == 1,
+        lines_with(file_of("core/src/firstrun.rs"), &["fs::metadata("]).len() == 1,
         "the sign-in check no longer asks that a file is there by `fs::metadata` alone (the one line of `sign_in_file_there`)"
     );
     // The press is the only way in: the two asks are `pub(crate)` entry points that a test never calls with a real program (the tests of the files give them a stand-in).
-    assert!(file_of("limits/antigravity_ask.rs").contains("\"/usage\""), "the Antigravity ask is no longer the program's own `/usage` command");
+    assert!(file_of("core/src/limits/antigravity_ask.rs").contains("\"/usage\""), "the Antigravity ask is no longer the program's own `/usage` command");
 }
 
 #[test]
 fn the_rules_read_the_whole_product() {
     let files = product();
     assert!(files.len() > 500, "the rules read only {} files: `programs::sources` no longer finds the product", files.len());
-    for name in ["acp/engine/session.rs", "firstrun.rs", "limits/codex_ask.rs", "limits/antigravity_ask.rs", "vendors/antigravity.rs", "accounts.rs", "update_check.rs"] {
+    for name in ["core/src/acp/engine/session.rs", "core/src/firstrun.rs", "core/src/limits/codex_ask.rs", "core/src/limits/antigravity_ask.rs", "core/src/vendors/antigravity.rs", "core/src/accounts.rs", "core/src/update_check.rs"] {
         assert!(files.iter().any(|(rel, _)| rel == name), "{name} is not among the files that the rules read");
     }
     for needles in [INTERNAL, KEYCHAIN, CREDENTIAL_NAMES, READS, OTHER_AGENT_WAYS, KEYCHAIN_CRATES] {

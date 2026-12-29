@@ -18,19 +18,19 @@ use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::Path;
 
-pub(super) const CLAUDE_WORDS: &str = include_str!("../vendors/fixtures/draft_claude_words.txt");
-const CLAUDE_WRAPPED: &str = include_str!("../vendors/fixtures/draft_claude_wrapped.txt");
-const CLAUDE_MENU: &str = include_str!("../vendors/fixtures/draft_claude_menu.txt");
-const CLAUDE_PERMISSION: &str = include_str!("../vendors/fixtures/draft_claude_permission.txt");
-const CLAUDE_WORKING: &str = include_str!("../vendors/fixtures/draft_claude_working.txt");
-const CLAUDE_PLACEHOLDER: &str = include_str!("../vendors/fixtures/draft_claude_placeholder.txt");
-const CLAUDE_PASTED: &str = include_str!("../vendors/fixtures/draft_claude_pasted.txt");
-const CODEX_WORDS: &str = include_str!("../vendors/fixtures/draft_codex_words.txt");
-const CODEX_WRAPPED: &str = include_str!("../vendors/fixtures/draft_codex_wrapped.txt");
-const CODEX_MENU: &str = include_str!("../vendors/fixtures/draft_codex_menu.txt");
-const CODEX_WORKING: &str = include_str!("../vendors/fixtures/draft_codex_working.txt");
-const CODEX_APPROVAL: &str = include_str!("../vendors/fixtures/draft_codex_approval.txt");
-const CODEX_PLACEHOLDER: &str = include_str!("../vendors/fixtures/draft_codex_placeholder.txt");
+pub(super) const CLAUDE_WORDS: &str = include_str!("../../core/src/vendors/fixtures/draft_claude_words.txt");
+const CLAUDE_WRAPPED: &str = include_str!("../../core/src/vendors/fixtures/draft_claude_wrapped.txt");
+const CLAUDE_MENU: &str = include_str!("../../core/src/vendors/fixtures/draft_claude_menu.txt");
+const CLAUDE_PERMISSION: &str = include_str!("../../core/src/vendors/fixtures/draft_claude_permission.txt");
+const CLAUDE_WORKING: &str = include_str!("../../core/src/vendors/fixtures/draft_claude_working.txt");
+const CLAUDE_PLACEHOLDER: &str = include_str!("../../core/src/vendors/fixtures/draft_claude_placeholder.txt");
+const CLAUDE_PASTED: &str = include_str!("../../core/src/vendors/fixtures/draft_claude_pasted.txt");
+const CODEX_WORDS: &str = include_str!("../../core/src/vendors/fixtures/draft_codex_words.txt");
+const CODEX_WRAPPED: &str = include_str!("../../core/src/vendors/fixtures/draft_codex_wrapped.txt");
+const CODEX_MENU: &str = include_str!("../../core/src/vendors/fixtures/draft_codex_menu.txt");
+const CODEX_WORKING: &str = include_str!("../../core/src/vendors/fixtures/draft_codex_working.txt");
+const CODEX_APPROVAL: &str = include_str!("../../core/src/vendors/fixtures/draft_codex_approval.txt");
+const CODEX_PLACEHOLDER: &str = include_str!("../../core/src/vendors/fixtures/draft_codex_placeholder.txt");
 
 /// What the box of `CLAUDE_WORDS` and `CODEX_WORDS` holds.
 pub(super) const SHORT: &str = "now fix the tokenizer so an empty input gives an empty list";

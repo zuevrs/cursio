@@ -124,7 +124,7 @@ fn the_by_hand_steps_for_windows_are_the_ones_the_zip_and_the_app_have() {
     assert!(line_of(&keys, "src/keymap/windows.rs", "keys(\"quit-and-end-sessions\"").contains("\"alt-shift-q\""), "Quit and end all panes is no longer Alt+Shift+Q");
     assert!(line_of(&keys, "src/keymap/windows.rs", "keys(\"quit\"").contains("\"ctrl-shift-q\""), "Quit is no longer Ctrl+Shift+Q");
     assert!(windows.contains(r"%APPDATA%\cursio\config.toml") && windows.contains(r"%LOCALAPPDATA%\cursio"), "the settings and the data folder of Windows");
-    assert!(read("src/os_paths.rs").contains(r"%APPDATA%\cursio\config.toml") && read("src/os_paths.rs").contains(r"%LOCALAPPDATA%\cursio"), "os_paths no longer spells the two folders so");
+    assert!(read("core/src/os_paths.rs").contains(r"%APPDATA%\cursio\config.toml") && read("core/src/os_paths.rs").contains(r"%LOCALAPPDATA%\cursio"), "os_paths no longer spells the two folders so");
 }
 
 /// The `Read me first.txt` of the Windows zip says in a few lines that the app is updated by hand (Cursio never replaces itself), that the new one REPLACEs the old, and what

@@ -50,7 +50,7 @@ const FILES: [&str; 36] = [
     "src/workspace/warm_watch.rs",
     "src/workspace/whats_new.rs",
     "src/workspace/zoom.rs",
-    "src/worktree.rs",
+    "core/src/worktree.rs",
 ];
 
 /// A name of one of the slice's files and the strings of its source that are no test's: what the lint reads.
@@ -89,8 +89,8 @@ const BARE: [(&str, &str); 10] = [
     ("src/workspace/ship/branch.rs", "CURSIO_SCRIPT"),
     ("src/workspace/warm_watch.rs", "CURSIO_SCRIPT"),
     ("src/workspace/tab_drop.rs", "CURSIO_FAKE_STRIP_DRAG"),
-    ("src/worktree.rs", "CLAUDECODE"),
-    ("src/worktree.rs", "HEAD"),
+    ("core/src/worktree.rs", "CLAUDECODE"),
+    ("core/src/worktree.rs", "HEAD"),
     ("src/workspace/tab_facts.rs", "HEAD"),
     ("src/workspace/ship.rs", "ready, the first push sets the upstream"),
     ("src/workspace/ship_text.rs", "(a path outside the folder)"),

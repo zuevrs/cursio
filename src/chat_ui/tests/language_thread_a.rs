@@ -94,8 +94,8 @@ fn the_notes_of_the_terminal_and_the_browser_are_asked_for_where_a_new_tab_is_ch
 const FILES: [&str; 48] = [
     "src/chat_checkpoint.rs",
     "src/chat_msgs.rs",
-    "src/chat_offer.rs",
-    "src/chat_tools.rs",
+    "core/src/chat_offer.rs",
+    "core/src/chat_tools.rs",
     "src/chat_ui.rs",
     "src/chat_ui/access.rs",
     "src/chat_ui/agent_list.rs",

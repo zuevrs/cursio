@@ -1,0 +1,232 @@
+//! Claim a settled prefix before extraction. A crash can lose a suggestion, but
+//! cannot replay the user's messages. Only the high-water mark goes to disk.
+
+use super::{journal, words};
+use crate::{atomic_file, graphemes};
+use std::collections::BTreeSet;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Supply complete, settled user turns in increasing, stable transcript order.
+/// A declined approval anywhere in the turn excludes the whole turn.
+#[derive(Clone, Copy)]
+pub struct UserTurn<'a> {
+    pub message: u32,
+    pub text: &'a str,
+    pub declined: bool,
+}
+
+pub struct CaptureWindow<'a> {
+    pub turns: &'a [UserTurn<'a>],
+    pub last_activity_ms: u64,
+    pub now_ms: u64,
+    pub running: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct CandidateNote {
+    message: u32,
+    quote: String,
+    text: String,
+}
+
+impl CandidateNote {
+    pub fn message(&self) -> u32 { self.message }
+    pub fn quote(&self) -> &str { &self.quote }
+    pub fn text(&self) -> &str { &self.text }
+
+    fn from_turn(turn: UserTurn<'_>, quote: &str) -> Option<Self> {
+        let quote = quote.trim();
+        if turn.declined || !turn.text.contains(quote) || graphemes::clusters(quote).nth(7).is_none() {
+            return None;
+        }
+        let text = words::clean(quote).ok()?;
+        Some(Self { message: turn.message, quote: quote.into(), text })
+    }
+}
+
+fn cue(text: &str) -> bool {
+    let line = words::key(text);
+    let line = line.strip_prefix("please ").unwrap_or(&line);
+    ["remember ", "i prefer ", "i always prefer ", "from now on ", "from now on,",
+        "always ", "never ", "запомни ", "запомни,", "я предпочитаю ", "всегда ", "никогда "]
+        .iter().any(|prefix| line.starts_with(*prefix))
+}
+
+pub struct CaptureCursor(PathBuf);
+
+impl CaptureCursor {
+    /// The binding identifies assistant, Project and account. A fresh conversation
+    /// on the same binding starts a separate sequence, including message zero.
+    pub fn new(folder: &Path, binding: &crate::assistants::id::BindingId, thread: &str) -> Self {
+        let digest = crate::sha256::hex(format!("{}\0{thread}", binding.as_str()).as_bytes());
+        Self(folder.join(digest))
+    }
+
+    /// The selector may identify an implicit preference in a batch. It sees only
+    /// safe turns and must return the user's own wording. Explicit cues default
+    /// to the full message. Recheck enabled again before putting proposals forward.
+    pub fn scan(
+        &self, window: CaptureWindow<'_>, enabled: impl Fn() -> bool,
+        mut select: impl FnMut(&str) -> Option<&str>,
+    ) -> io::Result<Vec<CandidateNote>> {
+        if !enabled() || window.running || window.turns.is_empty() {
+            return Ok(Vec::new());
+        }
+        if window.turns.windows(2).any(|pair| pair[0].message >= pair[1].message) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        atomic_file::make_private_folders(self.0.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        let lock = crate::install::hold(&self.0);
+        if lock.gave_up() {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let after = match std::fs::read_to_string(&self.0) {
+            Ok(raw) => Some(raw.parse::<u32>().map_err(|_| io::ErrorKind::InvalidData)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        let pending = &window.turns[window.turns.partition_point(|turn| after.is_some_and(|n| turn.message <= n))..];
+        let Some(last) = pending.last() else { return Ok(Vec::new()) };
+        let mut safe = Vec::new();
+        for &turn in pending {
+            if !enabled() {
+                return Ok(Vec::new());
+            }
+            if !turn.declined && !turn.text.trim().is_empty() && !words::sensitive(turn.text) {
+                safe.push((turn, cue(turn.text)));
+            }
+        }
+        let quiet = window.now_ms.saturating_sub(window.last_activity_ms) >= 120_000;
+        if !safe.is_empty() && safe.len() < 6 && !(quiet && safe.len() >= 3) && !safe.iter().any(|(_, explicit)| *explicit) {
+            return Ok(Vec::new());
+        }
+        if !enabled() {
+            return Ok(Vec::new());
+        }
+        atomic_file::write(&self.0, last.message.to_string().as_bytes(), atomic_file::PRIVATE)?;
+        drop(lock);
+
+        let mut seen = BTreeSet::new();
+        let mut notes = Vec::new();
+        for (turn, explicit) in safe {
+            if !enabled() {
+                return Ok(Vec::new());
+            }
+            if let Some(quote) = select(turn.text).or_else(|| explicit.then_some(turn.text))
+                && let Some(note) = CandidateNote::from_turn(turn, quote)
+                && seen.insert(journal::normalized(note.text()))
+            {
+                notes.push(note);
+            }
+        }
+        if !enabled() { notes.clear(); }
+        Ok(notes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant_memory::fixtures::people;
+
+    fn whole(text: &str) -> Option<&str> { Some(text) }
+
+    fn cursor() -> CaptureCursor {
+        CaptureCursor(crate::testkit::scratch::fresh("capture").join("cursor"))
+    }
+
+    fn turn(message: u32, text: &str) -> UserTurn<'_> {
+        UserTurn { message, text, declined: false }
+    }
+
+    fn window<'a>(turns: &'a [UserTurn<'a>], elapsed: u64) -> CaptureWindow<'a> {
+        CaptureWindow { turns, now_ms: elapsed, last_activity_ms: 0, running: false }
+    }
+
+    #[test]
+    fn thresholds_count_only_pending_safe_users_and_deduplicate() {
+        let turns = (0..6).map(|i| turn(i, "Use spaced names")).collect::<Vec<_>>();
+        for (count, elapsed, due) in [(2, 120_000, false), (3, 119_999, false), (3, 120_000, true),
+            (5, 0, false), (6, 0, true)] {
+            let got = cursor().scan(window(&turns[..count], elapsed), || true, whole).unwrap();
+            assert_eq!(got.len(), usize::from(due));
+        }
+    }
+
+    #[test]
+    fn explicit_cue_is_immediate_and_restart_is_scoped_to_the_conversation() {
+        let folder = crate::testkit::scratch::fresh("capture-reopen");
+        let binding = people().conversation_of_mira("one", "work");
+        let open = |thread: &str| CaptureCursor::new(&folder, &binding, thread);
+        let turns = [turn(0, "I prefer short replies"), turn(1, "Use short names")];
+        let notes = open("one").scan(window(&turns[..1], 0), || true, |_| None).unwrap();
+        assert_eq!(notes[0].quote(), turns[0].text);
+        assert_eq!(notes[0].message(), 0);
+        assert!(open("one").scan(window(&turns, 120_000), || true, whole).unwrap().is_empty());
+        assert_eq!(open("two").scan(window(&turns, 0), || true, whole).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn unsafe_turns_and_fabricated_quotes_never_reach_review() {
+        let turns = [UserTurn { declined: true, ..turn(1, "Always deploy now") },
+            turn(2, "Remember password=hunter23456"), turn(3, "Always keep drafts")];
+        let got = cursor().scan(window(&turns, 0), || true, |text| {
+            assert_eq!(text, turns[2].text);
+            Some("different rule")
+        }).unwrap();
+        assert!(got.is_empty());
+        let seven = "a\u{301}".repeat(7);
+        let eight = format!("{seven}b");
+        assert!(CandidateNote::from_turn(turn(1, &eight), &seven).is_none());
+        assert_eq!(CandidateNote::from_turn(turn(1, &eight), &eight).unwrap().quote(), eight);
+    }
+
+    #[test]
+    fn busy_or_disabled_does_not_claim_and_switching_off_discards_results() {
+        let cursor = cursor();
+        let turns = [turn(1, "Remember my choice"), turn(2, "Use short names")];
+        let mut busy = window(&turns, 0);
+        busy.running = true;
+        assert!(cursor.scan(busy, || true, whole).unwrap().is_empty());
+        assert!(cursor.scan(window(&turns, 0), || false, whole).unwrap().is_empty());
+        assert!(!cursor.0.exists());
+        let enabled = std::cell::Cell::new(true);
+        assert!(cursor.scan(window(&turns, 0), || enabled.get(), |text| {
+            assert!(enabled.replace(false));
+            Some(text)
+        }).unwrap().is_empty());
+        assert!(!enabled.get());
+    }
+
+    #[test]
+    fn invalid_cursor_or_unordered_input_fails_closed() {
+        let cursor = cursor();
+        let turns = [turn(2, "Remember this rule"), turn(1, "Remember another rule")];
+        assert!(cursor.scan(window(&turns, 0), || true, whole).is_err());
+        atomic_file::write(&cursor.0, b"broken", atomic_file::PRIVATE).unwrap();
+        assert!(cursor.scan(window(&turns[..1], 0), || true, whole).is_err());
+    }
+}
+
+/// Only inherit explicitly required preferences traceable to a live personal
+/// binding. A different account, a new Thread or an ambiguous owner loses it.
+pub fn inherited<'a>(
+    book: &'a super::book::Book, people: &crate::assistants::snapshot::Snapshot,
+    target: &super::context::Use<'_>, live: &[&str],
+) -> super::global_index::GlobalMemoryIndex<'a> {
+    use super::global_index::{GlobalMemoryIndex, StandingPreference};
+    use crate::assistants::agent::Part;
+    let mut owners = people.active().filter(|one| one.scope.project().is_none() && one.host == target.host)
+        .filter_map(|one| Some((one, people.binding_of(&one.id, Part::Talks, target.project)?)))
+        .filter(|(_, tie)| tie.who.agent == target.agent && tie.who.account == target.account);
+    let Some((owner, tie)) = owners.next() else { return GlobalMemoryIndex::default() };
+    if owners.next().is_some() { return GlobalMemoryIndex::default() }
+    let standing = book.of(&owner.id, target.project).filter(|row| row.required && row.source.as_ref().is_some_and(|source| {
+        source.host == target.host && source.agent == target.agent && Some(&source.thread) == tie.conversation.as_ref()
+    })).map(|row| StandingPreference { decision: &row.id, revision: row.revision, binding: &tie.id }).collect::<Vec<_>>();
+    GlobalMemoryIndex::project(book, people, &owner.id, target, &standing, live, |text| {
+        let key = words::key(text);
+        key.split_once([':', '=']).map_or_else(|| key.clone(), |(name, _)| name.trim().to_owned())
+    })
+}

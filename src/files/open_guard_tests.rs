@@ -199,10 +199,10 @@ const FILE_DOORS: [(&str, &str, usize, &str); 19] = [
         "the Files menu's Open in one of `editors()` (`With`): the program of the person's choosing, and the words when it is not there",
     ),
     ("files::open(", "src/workspace/plugins.rs", 1, "the log that Cursio wrote for a plugin, shown in Finder (`Open::Show`)"),
-    ("\"/usr/bin/open\"", "src/config.rs", 1, "`open_settings`: Cursio's own settings file as text (`-t`) on this Mac, `xdg-open` elsewhere"),
+    ("\"/usr/bin/open\"", "core/src/config.rs", 1, "`open_settings`: Cursio's own settings file as text (`-t`) on this Mac, `xdg-open` elsewhere"),
     (
         "\"/usr/bin/open\"",
-        "src/control/open.rs",
+        "core/src/control/open.rs",
         1,
         "`open -a` with Cursio's own app bundle, to start the window; no path of a person's folder goes to it",
     ),

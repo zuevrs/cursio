@@ -81,7 +81,7 @@ fn for_the_program() { crate::widgets::six(); }
 
 #[test]
 fn a_test_predicate_is_one_that_only_the_tests_build_with() {
-    for yes in ["test", "all(test, feature = \"gui\")", "all(windows, test)", "any(test, test)", " test "] {
+    for yes in ["test", "any(test, test_support)", "all(test, feature = \"gui\")", "all(windows, test)", "any(test, test)", " test "] {
         assert!(is_test_only(yes), "{yes}");
     }
     for no in ["not(test)", "any(test, feature = \"gui\")", "feature = \"gui\"", "windows", "all(unix, windows)", "any()", "all()", "all(not(test), unix)"] {
@@ -143,7 +143,7 @@ mod inline { fn f() {} }
 fn the_files_of_a_module_are_the_ones_that_a_build_outside_the_tests_reads() {
     let root = crate::testkit::tree::root();
     let files = module_files(root, "sessions");
-    assert!(files.contains(&"src/sessions.rs".to_string()), "{files:?}");
+    assert!(files.contains(&"core/src/sessions.rs".to_string()), "{files:?}");
     assert!(files.iter().all(|file| !file.ends_with("fuzz.rs") && !is_test_file(file)), "a test's file is not read: {files:?}");
     assert!(files.len() > 5, "a module with folders has more than its first file: {files:?}");
 }

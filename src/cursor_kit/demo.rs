@@ -3,6 +3,7 @@
 //! is what a pane does. This is the model: where the cursor is, where it came from and when, and in which style; the settings page draws it with the cursor kit's
 //! own drawing.
 
+use crate::cursor_kit::effect::TrailDuration as _;
 use super::{Jump, trail};
 use crate::config::TrailStyle;
 use std::time::Instant;

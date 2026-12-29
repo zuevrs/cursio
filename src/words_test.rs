@@ -29,47 +29,47 @@ use std::path::PathBuf;
 const UI: &[&str] = &[
     "src/welcome_ui.rs",
     "src/welcome_ui/",
-    "src/welcome.rs",
-    "src/welcome/",
+    "core/src/welcome.rs",
+    "core/src/welcome/",
     "src/chat_ui.rs",
     "src/chat_ui/",
     "src/chat_states.rs",
     "src/chat_states/",
     // Lowered out of `chat_states` (the crate cut, item 2): the words did not change, so they are read here as before.
-    "src/thread_states.rs",
-    "src/thread_states/",
-    "src/chat_offer.rs",
-    "src/agent_sheet.rs",
+    "core/src/thread_states.rs",
+    "core/src/thread_states/",
+    "core/src/chat_offer.rs",
+    "core/src/agent_sheet.rs",
     // The sentences that the writer of the settings sheet says when it refuses (`Refusal::words`).
-    "src/agent_sheet/write.rs",
+    "core/src/agent_sheet/write.rs",
     "src/chat_msgs.rs",
     "src/chat_checkpoint.rs",
-    "src/chat_tools.rs",
-    "src/deed_voice.rs",
-    "src/chrome_buttons.rs",
+    "core/src/chat_tools.rs",
+    "core/src/deed_voice.rs",
+    "core/src/chrome_buttons.rs",
     "src/controls.rs",
     "src/widgets.rs",
     "src/palette.rs",
-    "src/fuzzy.rs",
+    "core/src/fuzzy.rs",
     "src/palette/",
     "src/rail.rs",
     "src/rail_ui.rs",
     "src/settings_ui.rs",
     "src/settings_ui/",
     // The sentences of how the browser stands, which the card in Settings, the browser pane and the doctor say.
-    "src/browser/standing.rs",
+    "core/src/browser/standing.rs",
     "src/shell.rs",
     "src/shell/",
     "src/call_panel.rs",
     "src/view.rs",
-    "src/typeahead/words.rs",
+    "core/src/typeahead/words.rs",
     "src/keymap/typeahead_keys.rs",
     "src/field.rs",
     "src/compose.rs",
     "src/sidebar.rs",
     "src/tabs.rs",
     // Lowered out of `tabs` (the crate cut, item 2).
-    "src/tab_names.rs",
+    "core/src/tab_names.rs",
     "src/workspace.rs",
     "src/workspace/",
     "src/files_list.rs",
@@ -83,42 +83,42 @@ const UI: &[&str] = &[
     "src/theme/custom/save.rs",
     "src/region_ui.rs",
     "src/runs_inbox.rs",
-    "src/schedule_words.rs",
-    "src/plugin_toast.rs",
+    "core/src/schedule_words.rs",
+    "core/src/plugin_toast.rs",
     "src/tsp_view.rs",
     // Lowered out of `tsp_view` (the crate cut, item 2).
-    "src/tsp/transcript.rs",
+    "core/src/tsp/transcript.rs",
     "src/panel.rs",
     "src/hud.rs",
     "src/statusbar.rs",
     "src/thumb.rs",
     "src/design/gallery.rs",
-    "src/worktree.rs",
-    "src/helper_worktree.rs",
-    "src/project.rs",
-    "src/projects.rs",
+    "core/src/worktree.rs",
+    "core/src/helper_worktree.rs",
+    "core/src/project.rs",
+    "core/src/projects.rs",
     "src/quick_entry.rs",
     "src/quick_entry_ui.rs",
     "src/rail_ui/",
     "src/proc_list.rs",
     "src/words_running.rs",
     "src/app.rs",
-    "src/catalogue.rs",
-    "src/io_words.rs",
+    "core/src/catalogue.rs",
+    "core/src/io_words.rs",
     "src/family.rs",
     // Lowered out of `family` (the crate cut, item 2).
-    "src/refusal_words.rs",
+    "core/src/refusal_words.rs",
     // The table of the sentences that a press that does nothing says.
-    "src/reasons.rs",
-    "src/waiting.rs",
+    "core/src/reasons.rs",
+    "core/src/waiting.rs",
     "src/session.rs",
-    "src/config_edit.rs",
-    "src/acp/engine/keep.rs",
-    "src/acp/engine/session.rs",
+    "core/src/config_edit.rs",
+    "core/src/acp/engine/keep.rs",
+    "core/src/acp/engine/session.rs",
     // What the head and the tip say of the folders that a Project keeps beside its own, and what Settings says when one cannot be added.
-    "src/project_folders/words.rs",
+    "core/src/project_folders/words.rs",
     // The sentences that the row of an agent's update says while the update is followed (build139_agent_update_follows).
-    "src/update_check/follow.rs",
+    "core/src/update_check/follow.rs",
 ];
 
 pub(crate) use crate::testkit::test_files::is_test_file;
@@ -895,9 +895,9 @@ mod next_step {
 
     /// A function named `*_missing_words` or `*_failed_words` that may say its sentence with no way on: file, function, why. It only shrinks.
     const ALLOWED: &[(&str, &str, &str)] = &[
-        ("src/acp/engine/session.rs", "session_missing_words", "the words are read by the state card of a Thread that did not open (`chat_states`), which shows the ways on: the agent's own screen, and a new Thread"),
-        ("src/acp/omp_rpc.rs", "replay_failed_words", "a note in a Thread that goes on by itself from what omp remembers: there is nothing to do next"),
-        ("src/acp/omp_rpc.rs", "switch_failed_words", "a note in the Thread that stays where it was: the row of the Sessions panel that asked for the switch is still there to press again"),
+        ("core/src/acp/engine/session.rs", "session_missing_words", "the words are read by the state card of a Thread that did not open (`chat_states`), which shows the ways on: the agent's own screen, and a new Thread"),
+        ("core/src/acp/omp_rpc.rs", "replay_failed_words", "a note in a Thread that goes on by itself from what omp remembers: there is nothing to do next"),
+        ("core/src/acp/omp_rpc.rs", "switch_failed_words", "a note in the Thread that stays where it was: the row of the Sessions panel that asked for the switch is still there to press again"),
     ];
 
     /// The most that `ALLOWED` may hold.
@@ -1456,21 +1456,21 @@ mod translations {
     /// stem is the start of). The Board and the Manager are named by a part of the path and are read before all of them (`row_of`). A file that none of them names, the
     /// cards of the vendors, the settings file, the protocol and the rest, is in the row `OTHER`.
     const RULES: &[(usize, &[&str])] = &[
-        (STATES, &["src/chat_states", "src/thread_states"]),
-        (THREAD, &["src/chat_ui", "src/chat_offer", "src/chat_msgs", "src/chat_checkpoint", "src/chat_tools", "src/chat_kept", "src/chat_options", "src/chat_restart", "src/compose", "src/field", "src/ask", "src/elicit", "src/answer_files"]),
-        (SETTINGS, &["src/settings_ui", "src/settings_search", "src/settings_kit", "src/agent_sheet", "src/theme_editor_ui", "src/theme/custom", "src/customize", "src/config_edit"]),
+        (STATES, &["src/chat_states", "core/src/thread_states"]),
+        (THREAD, &["src/chat_ui", "core/src/chat_offer", "src/chat_msgs", "src/chat_checkpoint", "core/src/chat_tools", "core/src/chat_kept", "core/src/chat_options", "core/src/chat_restart", "src/compose", "src/field", "core/src/ask", "core/src/elicit", "core/src/answer_files"]),
+        (SETTINGS, &["src/settings_ui", "src/settings_search", "src/settings_kit", "core/src/agent_sheet", "src/theme_editor_ui", "src/theme/custom", "core/src/customize", "core/src/config_edit"]),
         (RAIL, &["src/rail"]),
-        (PALETTE, &["src/palette", "src/forced_palette", "src/goto", "src/search", "src/fuzzy"]),
-        (STATES, &["src/welcome", "src/firstrun", "src/controls", "src/widgets", "src/chrome_buttons"]),
-        (STATES, &["src/io_words", "src/os_words", "src/error_line", "src/words_running", "src/schedule_words", "src/reason"]),
-        (STATES, &["src/notify", "src/plugin_toast", "src/toast", "src/notices"]),
-        (STATES, &["src/update_check", "src/update_version", "src/remote_update", "src/version_info"]),
+        (PALETTE, &["src/palette", "src/forced_palette", "src/goto", "src/search", "core/src/fuzzy"]),
+        (STATES, &["src/welcome_ui", "core/src/welcome", "core/src/firstrun", "src/controls", "src/widgets", "core/src/chrome_buttons"]),
+        (STATES, &["core/src/io_words", "src/os_words", "core/src/error_line", "src/words_running", "core/src/schedule_words", "src/reason"]),
+        (STATES, &["src/notify", "core/src/plugin_toast", "src/toast", "src/notices"]),
+        (STATES, &["core/src/update_check", "core/src/update_version", "core/src/remote_update", "src/version_info"]),
         (
             WORKSPACE,
             &[
-                "src/workspace", "src/sidebar", "src/tabs", "src/shell", "src/files_list", "src/findbar", "src/statusbar", "src/hud", "src/panel", "src/thumb", "src/project", "src/projects",
-                "src/region_ui", "src/view", "src/app", "src/menu", "src/quick_entry", "src/import_ui", "src/proc_list", "src/worktree", "src/helper_worktree", "src/catalogue", "src/files",
-                "src/library", "src/plugin_", "src/plugins_", "src/schedule_", "src/tab_names",
+                "src/workspace", "src/sidebar", "src/tabs", "src/shell", "src/files_list", "src/findbar", "src/statusbar", "src/hud", "src/panel", "src/thumb", "core/src/project", "core/src/projects",
+                "src/region_ui", "src/view", "src/app", "core/src/menu", "src/quick_entry", "src/import_ui", "src/proc_list", "core/src/worktree", "core/src/helper_worktree", "core/src/catalogue", "src/files",
+                "core/src/library", "src/plugin_", "src/plugins_", "src/schedule_", "core/src/tab_names",
             ],
         ),
     ];
@@ -1480,7 +1480,7 @@ mod translations {
         if name.contains("board") || path.contains("/board") {
             return RAIL;
         }
-        if ["/manager", "/family", "/helper", "/orchestr"].iter().any(|part| path.contains(part)) || path == "src/waiting.rs" || path == "src/refusal_words.rs" {
+        if ["/manager", "/family", "/helper", "/orchestr"].iter().any(|part| path.contains(part)) || path == "core/src/waiting.rs" || path == "core/src/refusal_words.rs" {
             return RAIL;
         }
         RULES.iter().find(|(_, prefixes)| prefixes.iter().any(|prefix| path.starts_with(prefix))).map_or(OTHER, |(row, _)| *row)
@@ -1501,7 +1501,7 @@ mod translations {
 
     /// The modules of `src/main.rs` that only a build with a window has, and those that only a test has, by the gate on the line before.
     fn gated_modules() -> (BTreeSet<String>, BTreeSet<String>) {
-        let main = std::fs::read_to_string(root().join("src/main.rs")).expect("src/main.rs");
+        let main = ["src/main.rs", "core/src/lib.rs"].map(|file| std::fs::read_to_string(root().join(file)).expect("crate root")).join("\n");
         let (mut window, mut tests) = (BTreeSet::new(), BTreeSet::new());
         let mut gate: Option<String> = None;
         for line in main.lines() {
@@ -1534,7 +1534,7 @@ mod translations {
         sources()
             .into_iter()
             .filter(|(rel, _)| {
-                let parts: Vec<&str> = rel.split('/').collect();
+                let parts: Vec<&str> = rel.strip_prefix("core/").unwrap_or(rel).split('/').collect();
                 let module = parts.get(1).map_or("", |first| first.trim_end_matches(".rs"));
                 let test_like = is_test_file(rel)
                     || tests.contains(module)
@@ -1696,19 +1696,19 @@ mod translations {
         assert_eq!(row_of("src/settings_ui/agents_page.rs"), SETTINGS);
         assert_eq!(row_of("src/chat_ui/render.rs"), THREAD);
         assert_eq!(row_of("src/chat_states.rs"), STATES);
-        assert_eq!(row_of("src/thread_states/ended.rs"), STATES, "what a Thread says while it goes back is the States row's wherever it stands");
-        assert_eq!(row_of("src/refusal_words.rs"), RAIL, "the words of a parent's row are the Rail row's wherever they stand");
-        assert_eq!(row_of("src/tab_names.rs"), WORKSPACE);
+        assert_eq!(row_of("core/src/thread_states/ended.rs"), STATES, "what a Thread says while it goes back is the States row's wherever it stands");
+        assert_eq!(row_of("core/src/refusal_words.rs"), RAIL, "the words of a parent's row are the Rail row's wherever they stand");
+        assert_eq!(row_of("core/src/tab_names.rs"), WORKSPACE);
         assert_eq!(row_of("src/welcome_ui.rs"), STATES);
-        assert_eq!(row_of("src/welcome/plan.rs"), STATES);
+        assert_eq!(row_of("core/src/welcome/plan.rs"), STATES);
         assert_eq!(row_of("src/controls.rs"), STATES, "Controls is read before the protocol's `src/control*`");
-        assert_eq!(row_of("src/control.rs"), OTHER);
+        assert_eq!(row_of("core/src/control.rs"), OTHER);
         assert_eq!(row_of("src/palette/goto.rs"), PALETTE);
-        assert_eq!(row_of("src/fuzzy.rs"), PALETTE, "the search of the palette lives in the engine, and its words are still the Palette row's");
+        assert_eq!(row_of("core/src/fuzzy.rs"), PALETTE, "the search of the palette lives in the engine, and its words are still the Palette row's");
         assert_eq!(row_of("src/rail_ui.rs"), RAIL);
         assert_eq!(row_of("src/workspace/board_view.rs"), RAIL, "a Board is a Board wherever it stands");
         assert_eq!(row_of("src/workspace/manager.rs"), RAIL);
-        assert_eq!(row_of("src/vendors/claude.rs"), OTHER);
+        assert_eq!(row_of("core/src/vendors/claude.rs"), OTHER);
         assert_eq!(row_of("src/tsp_view.rs"), OTHER, "a file that no rule names is in the last row");
         assert_eq!(row_of("src/notify/dock.rs"), STATES);
         assert_eq!(row_of("src/something_new.rs"), OTHER);
@@ -1770,7 +1770,7 @@ mod tests { fn t() { let _ = "A text in a test."; } }
     fn the_window_files_are_the_files_of_the_list_and_the_modules_that_only_a_window_has() {
         let files: Vec<String> = window_files().into_iter().map(|(rel, _)| rel).collect();
         assert!(files.len() > 300, "{} files", files.len());
-        for kept in ["src/welcome_ui.rs", "src/welcome/plan.rs", "src/workspace.rs", "src/chat_ui/render.rs", "src/settings_ui.rs", "src/controls.rs"] {
+        for kept in ["src/welcome_ui.rs", "core/src/welcome/plan.rs", "src/workspace.rs", "src/chat_ui/render.rs", "src/settings_ui.rs", "src/controls.rs"] {
             assert!(files.iter().any(|file| file == kept), "{kept} is a file of the window");
         }
         for left in ["src/main.rs", "src/probe.rs", "src/words_test.rs", "src/i18n.rs", "src/welcome_ui/window_tests.rs", "src/settings_ui/tests/agents_heard.rs"] {

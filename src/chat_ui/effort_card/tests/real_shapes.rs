@@ -28,10 +28,10 @@ struct Level {
 }
 
 const LEVELS: [Level; 4] = [
-    Level { who: "Claude", vendor: VendorId::Claude, text: include_str!("../../../vendors/fixtures/claude.json"), option: "effort", current: "default", own: &["default"], top: "max" },
-    Level { who: "Codex", vendor: VendorId::Codex, text: include_str!("../../../vendors/fixtures/codex.json"), option: "reasoning_effort", current: "ultra", own: &[], top: "ultra" },
-    Level { who: "omp", vendor: VendorId::Omp, text: include_str!("../../../vendors/fixtures/omp.json"), option: "thinking", current: "high", own: &["auto"], top: "high" },
-    Level { who: "dsh", vendor: VendorId::Dsh, text: include_str!("../../../vendors/fixtures/dsh.json"), option: "reasoning_effort", current: "high", own: &[], top: "max" },
+    Level { who: "Claude", vendor: VendorId::Claude, text: include_str!("../../../../core/src/vendors/fixtures/claude.json"), option: "effort", current: "default", own: &["default"], top: "max" },
+    Level { who: "Codex", vendor: VendorId::Codex, text: include_str!("../../../../core/src/vendors/fixtures/codex.json"), option: "reasoning_effort", current: "ultra", own: &[], top: "ultra" },
+    Level { who: "omp", vendor: VendorId::Omp, text: include_str!("../../../../core/src/vendors/fixtures/omp.json"), option: "thinking", current: "high", own: &["auto"], top: "high" },
+    Level { who: "dsh", vendor: VendorId::Dsh, text: include_str!("../../../../core/src/vendors/fixtures/dsh.json"), option: "reasoning_effort", current: "high", own: &[], top: "max" },
 ];
 
 fn file_of(level: &Level) -> Value {

@@ -38,6 +38,7 @@ use crate::config::Language;
 /// The text itself in English and the words of the table in another language (see the top of the file). Only a screen asks for a plain text, and
 /// the session server has none, so a build without the window does not use it.
 #[allow(unused_macros)]
+#[macro_export]
 macro_rules! tr {
     ($text:expr $(,)?) => {
         $crate::i18n::text($text)
@@ -45,6 +46,7 @@ macro_rules! tr {
 }
 
 /// A text kept where a function cannot be called (a `const`, a `static`); `tr!` asks for it where it is used.
+#[macro_export]
 macro_rules! tr_const {
     ($text:literal $(,)?) => {
         $text
@@ -52,6 +54,7 @@ macro_rules! tr_const {
 }
 
 /// `format!` with the language's words: the arguments of `format!`, a `String` (see the top of the file).
+#[macro_export]
 macro_rules! tr_f {
     // The arguments are sorted into those that stand in a place (`{}`, `{0}`) and those that have a name (`{name}`), each evaluated once: in
     // English `format!` makes the text; in another language the table's words are filled from the same values.
@@ -78,6 +81,7 @@ macro_rules! tr_f {
 
 /// A counted noun in the form its count takes (see the top of the file): `tr_n!(n, "{n} agent", "{n} agents")`, or with the three forms written,
 /// `tr_n!(n, "{n} agent", "{n} agents", "{n} agents")`; the count is the hole `{n}`, and other holes are given as `name = value`.
+#[macro_export]
 macro_rules! tr_n {
     ($n:expr, $one:literal, $many:literal $(, $name:ident = $val:expr)* $(,)?) => {
         $crate::i18n::counted($crate::i18n::count_of($n), $one, $many, $many, &[$((stringify!($name), &$val as &dyn ::std::fmt::Display)),*])
@@ -89,15 +93,15 @@ macro_rules! tr_n {
 
 /// The Mac app ships the table and artwork beside its executable. Only an unbundled build uses the checkout.
 #[cfg(target_os = "macos")]
-pub(crate) fn resource_path(name: &str) -> Option<std::path::PathBuf> {
+pub fn resource_path(name: &str) -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     if dir.ends_with("Contents/MacOS") {
         return Some(dir.parent()?.join("Resources").join(name));
     }
-    #[cfg(test)]
+    #[cfg(any(test, test_support))]
     let root = crate::testkit::tree::root();
-    #[cfg(not(test))]
+    #[cfg(not(any(test, test_support)))]
     let root = std::path::Path::new(option_env!("CURSIO_DEV_ROOT")?);
     Some(if name.starts_with("i18n/") { root.join(name) } else { root.join("assets").join(name) })
 }
@@ -110,9 +114,9 @@ fn russian() -> &'static str {
         TEXT.get_or_init(|| resource_path("i18n/ru.tsv").and_then(|path| std::fs::read_to_string(path).ok()).unwrap_or_default())
     }
     // The Linux session server always speaks English. Tests can still force Russian.
-    #[cfg(all(target_os = "linux", not(test)))]
+    #[cfg(all(target_os = "linux", not(any(test, test_support))))]
     { "" }
-    #[cfg(all(not(target_os = "macos"), any(not(target_os = "linux"), test)))]
+    #[cfg(all(not(target_os = "macos"), any(not(target_os = "linux"), any(test, test_support))))]
     { include_str!("../i18n/ru.tsv") }
 }
 
@@ -164,12 +168,12 @@ impl Drop for Choosing {
 }
 
 /// The language a test asked one window to speak, and none outside a test.
-#[cfg(test)]
+#[cfg(any(test, test_support))]
 fn forced_lang() -> Option<Lang> {
     forced::get()
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, test_support)))]
 fn forced_lang() -> Option<Lang> {
     None
 }
@@ -181,7 +185,7 @@ pub fn english() -> bool {
 
 /// The language at start: English where nobody reads the words (a test, the session server), and otherwise what the settings file and the system say.
 fn start() -> Lang {
-    if cfg!(test) || !crate::flavour::has_window() {
+    if cfg!(any(test, test_support)) || !crate::flavour::has_window() {
         return Lang::En;
     }
     decide(crate::config::language_chosen(), &system_languages(), std::env::var_os("CURSIO_SCRIPT").is_some())
@@ -190,7 +194,7 @@ fn start() -> Lang {
 /// What the person chose and what the system prefers, as a language: `en` and `ru` are taken as said, `auto` is the first language of the system's
 /// own list (the person's order) that the window has words for, or English when it has none, and for a run that a script drives `auto` is English
 /// whatever the system says.
-pub(crate) fn decide(choice: Language, system: &[String], scripted: bool) -> Lang {
+pub fn decide(choice: Language, system: &[String], scripted: bool) -> Lang {
     match choice {
         Language::En => Lang::En,
         Language::Ru => Lang::Ru,
@@ -216,7 +220,7 @@ fn system_languages() -> Vec<String> {
 
 /// A row of a table, as the file has it (the text is still written with `\n`, `\t` and `\\`).
 #[derive(Debug, PartialEq)]
-pub(crate) enum Row<'a> {
+pub enum Row<'a> {
     /// A text and its words.
     Words { key: &'a str, words: &'a str },
     /// A counted noun: the English one-form and the three forms (one, few, many).
@@ -226,7 +230,7 @@ pub(crate) enum Row<'a> {
 }
 
 /// The rows of a table with the number of the line each stands on: a line that is empty or begins with `#` is no row.
-pub(crate) fn rows(data: &str) -> Vec<(usize, Row<'_>)> {
+pub fn rows(data: &str) -> Vec<(usize, Row<'_>)> {
     let mut out = Vec::new();
     for (at, text) in data.lines().enumerate() {
         if text.trim().is_empty() || text.starts_with('#') {
@@ -245,7 +249,7 @@ pub(crate) fn rows(data: &str) -> Vec<(usize, Row<'_>)> {
 }
 
 /// A text of a table with `\n`, `\t` and `\\` made what they say.
-pub(crate) fn unescape(written: &str) -> String {
+pub fn unescape(written: &str) -> String {
     let mut out = String::with_capacity(written.len());
     let mut chars = written.chars();
     while let Some(ch) = chars.next() {
@@ -389,7 +393,7 @@ pub fn told(key: &'static str, places: &[&dyn Display], names: &[(&str, &dyn Dis
 }
 
 /// A spoken reply follows the call language without changing the language of any window.
-pub(crate) fn spoken_reply(tag: &str, key: &'static str, names: &[(&str, &dyn Display)]) -> String {
+pub fn spoken_reply(tag: &str, key: &'static str, names: &[(&str, &dyn Display)]) -> String {
     told_in(table_for(lang_of(tag).unwrap_or_else(lang)), key, &[], names)
 }
 
@@ -404,7 +408,7 @@ pub fn count_of(n: impl TryInto<u64>) -> u64 {
 
 /// A number with its thousands told apart the way a language writes them: `1,234` in English, and in Russian the groups are set apart by a no-break space, so that a count
 /// is never broken in two at the end of a line. `diff::thousands` is this for the language of the window, and is the one way the window writes a count.
-pub(crate) fn grouped(lang: Lang, number: usize) -> String {
+pub fn grouped(lang: Lang, number: usize) -> String {
     let digits = number.to_string();
     let mut out = String::new();
     for (ix, digit) in digits.chars().enumerate() {
@@ -421,7 +425,7 @@ pub(crate) fn grouped(lang: Lang, number: usize) -> String {
 
 /// Which form of a counted noun a count takes in a language: 0 is the first (one), 1 the second (few), 2 the third (many). English has two of
 /// them (1 and the rest); Russian three (1, 21, 101 ...; 2 to 4, 22 to 24 ...; 0, 5 to 20, 25 ... and every 11 to 14).
-pub(crate) fn form(lang: Lang, n: u64) -> usize {
+pub fn form(lang: Lang, n: u64) -> usize {
     match lang {
         Lang::En => {
             if n == 1 {
@@ -464,7 +468,7 @@ fn counted_in(table: Option<&Table>, lang: Lang, n: u64, written: [&'static str;
 
 /// A format text with its holes filled, or none when it cannot be: a hole that is a spec (`{x:>3}`), a value that was not given, a brace that is
 /// none of `{{`, `}}` and a hole. What `format!` does for a hole with no spec, and nothing else.
-pub(crate) fn render(template: &str, places: &[&dyn Display], names: &[(&str, &dyn Display)]) -> Option<String> {
+pub fn render(template: &str, places: &[&dyn Display], names: &[(&str, &dyn Display)]) -> Option<String> {
     let mut out = String::with_capacity(template.len() + 16);
     let mut next = 0;
     let mut rest = template;
@@ -499,8 +503,8 @@ pub(crate) fn render(template: &str, places: &[&dyn Display], names: &[(&str, &d
 }
 
 /// The language a test asks one window to speak.
-#[cfg(test)]
-pub(crate) mod forced {
+#[cfg(any(test, test_support))]
+pub mod forced {
     use super::Lang;
     use std::cell::Cell;
 
@@ -513,7 +517,7 @@ pub(crate) mod forced {
     }
 
     /// Gives the language back that was spoken before, also when an assertion fails (a flag that a test leaves turned is a fault of the next one).
-    pub(crate) struct Speaking(Option<Lang>);
+    pub struct Speaking(Option<Lang>);
 
     impl Drop for Speaking {
         fn drop(&mut self) {
@@ -522,23 +526,23 @@ pub(crate) mod forced {
     }
 
     /// This thread, which is a test's own and the one its windows draw on, speaks `lang` until the guard is dropped.
-    pub(crate) fn speak(lang: Lang) -> Speaking {
+    pub fn speak(lang: Lang) -> Speaking {
         Speaking(FORCED.with(|forced| forced.replace(Some(lang))))
     }
 }
 
 #[cfg(test)]
+#[path = "i18n/fold_words_tests.rs"]
 mod fold_words_tests;
 
 /// A language that is asked for while it is being chosen, which a settings file that cannot be read does, and the window that did not open then.
 #[cfg(test)]
+#[path = "i18n/choosing_tests.rs"]
 mod choosing_tests;
-
-#[cfg(all(test, feature = "gui"))]
-mod kit_strings_tests;
 
 /// How the count of a counted noun is written when the caller does not name it: with its thousands told apart, in each language.
 #[cfg(test)]
+#[path = "i18n/count_tests.rs"]
 mod count_tests;
 
 #[cfg(test)]

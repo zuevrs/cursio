@@ -18,13 +18,21 @@ pub fn repo_root() -> &'static Path {
 }
 
 fn find(told: Option<OsString>, run: Option<OsString>, from: Option<&Path>, built_in: &Path) -> PathBuf {
+    let workspace = |path: PathBuf| {
+        if path.file_name().is_some_and(|name| name == "core" || name == "testkit")
+            && let Some(parent) = path.parent() && is_this_package(&parent.join("Cargo.toml")) {
+            return parent.to_path_buf();
+        }
+        path
+    };
+    let run = run.map(|word| workspace(word.into()).into_os_string());
     for word in [told, run].into_iter().flatten().filter(|word| !word.is_empty()) {
         let folder = PathBuf::from(word);
         if folder.is_dir() {
             return folder;
         }
     }
-    from.and_then(|from| from.ancestors().find(|folder| is_this_package(&folder.join("Cargo.toml")))).unwrap_or(built_in).to_path_buf()
+    from.and_then(|from| from.ancestors().find(|folder| is_this_package(&folder.join("Cargo.toml")))).map(Path::to_path_buf).unwrap_or_else(|| workspace(built_in.to_path_buf()))
 }
 
 /// Whether the manifest at `path` is the package `cursio`: a `name = "cursio"` in its `[package]`, and not that of a workspace, of one of
@@ -83,6 +91,12 @@ mod tests {
         assert_eq!(find(None, None, Some(&folder), nowhere), folder);
         assert_eq!(find(None, None, Some(Path::new("/")), nowhere), nowhere, "no manifest above the folder: the place the program was built in");
         assert_eq!(find(None, None, None, nowhere), nowhere, "and with nowhere to look from, the same");
+        for member in ["core", "testkit"] {
+            let path = folder.join(member);
+            std::fs::create_dir(&path).unwrap();
+            assert_eq!(find(None, Some(path.clone().into_os_string()), None, nowhere), folder);
+            assert_eq!(find(None, None, None, &path), folder);
+        }
         let told = inside.clone().into_os_string();
         assert_eq!(find(Some(told.clone()), None, Some(&folder), nowhere), inside, "CURSIO_REPO first");
         assert_eq!(find(None, Some(told), Some(&folder), nowhere), inside, "then the folder of the run");

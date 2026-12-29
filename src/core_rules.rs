@@ -1,11 +1,8 @@
 //! The engine does not name the window, and this test reads the sources for what says otherwise, as `look_rules` does for the look.
 //!
-//! Cursio is two things in one package. The ENGINE is what runs with no window: the session server, the agents' protocols, the files and
-//! the commands. The WINDOW is everything that draws. A window may use the engine as it likes; the engine may not name the window, because
-//! the day the engine is a package of its own it cannot, and every place where it does is a place to mend first. Every module that
-//! `main.rs` declares is on one of the two sides (`CORE` and `WINDOW` below; a module that only tests are built with has none), and
-//! the production text of every file of a CORE module (what is left when each item of a test, whatever its indentation, is taken out;
-//! comments and the text of strings are not read) is looked at for five things:
+//! The engine lives in cursio-core. The application may use it, and the engine cannot depend on the application.
+//! Every production module declared by the two crate roots belongs to one side. The production text of each engine
+//! module is checked for dependencies that the Rust compiler alone cannot forbid, including feature gates and GPUI.
 //!
 //! - `crate::NAME` where NAME is a module of the window (`Kind::Window`), or is no module at all: a name that `main.rs` itself holds
 //!   (`Kind::Root`), or a macro that is exported to the root (`Kind::Macro`);
@@ -31,17 +28,7 @@ mod test_edges_tests;
 #[path = "core_rules/unwrapped_locks_tests.rs"]
 mod unwrapped_locks_tests;
 
-/// The modules that are the engine. A module that a test is built with (`#[cfg(test)]`) is on neither side. `small_jobs`, `chat_kept`, `thread_scratch`,
-/// `ssh_ask` and `git_pace` are plain data and files that the engine itself reads and that name nothing of a window, so they are on this side. `watch` is
-/// still declared under `feature = "gui"` in `main.rs` (the libraries that listen to a folder are the window's), and the engine reaches it through `host`. `os_query` (what Windows says of a
-/// thread, a file, a socket and a program) is asked for by the engine (`config`, `os_socket`) as much as by the window, so it is on this side; the one gate that it had, which lets a build with no
-/// window leave unused the calls that only the window asks for, stands on its line in `main.rs`.
-/// Some modules stand here that only the window asks for, because they are plain text and files with no window in them: the chores of an agent's page and of the
-/// library (`agent_sheet`, `customize`, `library_*`, `omp_config`, `suggest`, `schedule_*`), the prices (`pricing`), the tools of a chat (`chat_tools`), the finder of a
-/// file (`file_find`), the names of a tab (`tab_names`), the words of a refusal (`refusal_words`), the words of the Thread's states (`thread_states`), the offers of the field (`chat_offer`), the keys of the system-wide
-/// hotkey (`hotkey`), the installer layout on Windows (`win_install`), the readout of how the window starts (`start_log`: a clock and a file, which `watch` writes a step to) the
-/// question that a stuck folder is asked on a thread of its own (`stuck_disk`: a thread and a channel) and what the disk says of the paths that a list
-/// is made of (`disk_seen`: a lock and a map; its file stands in the folder of `recent_paths`) and the folders that a person moved their agents' files to with a variable of their shell (`moved_homes`: asked of the login shell once). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
+/// The engine's top-level modules, including the shared models used by the desktop.
 const CORE: &[&str] = &[
     "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agent_sheet", "agents", "agents_health",
     "answer_files", "appearance", "ask", "asked", "assistant_availability", "assistant_cmd", "assistant_find", "assistant_grants", "assistant_hand", "assistant_memory", "assistant_rooms", "assistant_skills", "assistant_tasks", "assistant_triggers", "assistants", "atomic_file", "briefing", "browser_protocol", "build_stamp", "catalogue",
@@ -70,7 +57,7 @@ const CORE: &[&str] = &[
     "ssh_agent", "ssh_ask", "start_folder", "start_log", "start_prompt", "stdio", "stop_watch", "stuck_disk", "suggest",
     "switch_timeline", "tab_names", "task_find", "term_images", "text_find", "thread_scratch", "thread_states", "thread_theme", "thread_titles",
     "thread_usage", "transfer", "tsp",
-    "tsp_cards", "ttyio", "turn_check", "typeahead", "unpoisoned", "update_check", "update_tried", "update_version", "vendors", "wait_ladder", "waiting", "wake",
+    "tsp_cards", "ttyio", "turn_check", "typeahead", "unpoisoned", "update_check", "update_tried", "update_version", "vendors", "voice_control", "wait_ladder", "waiting", "wake",
     "watch", "welcome", "win_exit_words", "win_git", "win_help", "win_install", "window_log", "wire", "worker_word",
     "workflow_run", "worktree", "zone",
 ];
@@ -280,6 +267,7 @@ fn skip_space(text: &[u8], mut at: usize) -> usize {
 /// Whether a `cfg` predicate is true only when the tests are built: `test`, or `all(test, ..)`, or an `any(..)` of those. `not(test)` is the program.
 pub(crate) fn is_test_only(predicate: &str) -> bool {
     let predicate = predicate.trim();
+    if predicate == "test_support" { return true; }
     let (word, end) = word_at(predicate.as_bytes(), 0);
     let rest = predicate[end..].trim_start();
     if word == "test" && rest.is_empty() {
@@ -675,11 +663,11 @@ pub(crate) fn findings() -> Vec<Finding> {
     found
 }
 
-/// The modules that `main.rs` declares and builds outside the tests, in the order it lists them.
-fn modules_of_main() -> Vec<String> {
-    let text = fs::read_to_string(crate::testkit::tree::root().join("src/main.rs")).unwrap_or_default();
+/// Read each crate separately so a misplaced module cannot pass merely because its name is listed.
+fn modules_of(file: &str) -> Vec<Declaration> {
+    let text = fs::read_to_string(crate::testkit::tree::root().join(file)).expect("crate root");
     let (kept, plain) = mask(&text);
-    declarations(&kept, &plain).into_iter().filter(|declared| !declared.test_only).map(|declared| declared.name).collect()
+    declarations(&kept, &plain)
 }
 
 fn row(file: &str, kind: Kind, count: usize) -> String {
@@ -688,18 +676,22 @@ fn row(file: &str, kind: Kind, count: usize) -> String {
 
 #[test]
 fn every_module_of_main_is_on_one_side_of_the_engine_and_the_window() {
-    let main = modules_of_main();
     let mut problems = Vec::new();
-    for module in &main {
-        match (CORE.contains(&module.as_str()), WINDOW.contains(&module.as_str())) {
-            (true, false) | (false, true) => {}
-            (false, false) => problems.push(format!("`{module}` is on neither side: put it in CORE if it runs with no window, in WINDOW if it draws or reads the window")),
-            (true, true) => problems.push(format!("`{module}` is on both sides")),
+    for (file, expected) in [("src/main.rs", WINDOW), ("core/src/lib.rs", CORE)] {
+        let modules = modules_of(file).into_iter().filter(|item| !item.test_only).map(|item| item.name).collect::<Vec<_>>();
+        for name in &modules {
+            if !expected.contains(&name.as_str()) || CORE.contains(&name.as_str()) == WINDOW.contains(&name.as_str()) {
+                problems.push(format!("{file}: classify `{name}` on its own side only"));
+            }
+            let source = test_edges::source_file(crate::testkit::tree::root(), name);
+            if !crate::testkit::tree::root().join(&source).is_file() {
+                problems.push(format!("{file}: missing source for `{name}` at {source}"));
+            }
         }
-    }
-    for module in CORE.iter().chain(WINDOW) {
-        if !main.iter().any(|declared| declared == module) {
-            problems.push(format!("`{module}` is in a list but `main.rs` does not build it outside the tests: take it out"));
+        for name in expected {
+            if !modules.iter().any(|declared| declared == name) {
+                problems.push(format!("{file}: missing module `{name}`"));
+            }
         }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
@@ -751,7 +743,7 @@ fn the_table_names_only_files_of_the_engine_and_has_no_row_twice() {
 fn the_native_browser_is_separate_from_the_browser_protocol() {
     let root = crate::testkit::tree::root();
     let protocol = test_edges::placed_files(root, "browser_protocol", None, false);
-    assert!(protocol.iter().any(|file| file.path == "src/browser/viewer.rs"));
+    assert!(protocol.iter().any(|file| file.path == "core/src/browser/viewer.rs"));
     assert!(!protocol.iter().any(|file| file.path.starts_with("src/browser/native/")));
     let files = test_edges::placed_files(root, "browser", None, false);
     assert!(files.iter().any(|file| file.path == "src/browser/native/windows/chords.rs"));

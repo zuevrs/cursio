@@ -35,17 +35,17 @@ const COMMAND: Table = Table {
     why: "from a program with no console every child opens a console window unless it is started with CREATE_NO_WINDOW, and a script is npx.cmd, not npx; start it with `os_exec::command`, which does that",
     places: |line, code| count(line, code, "Command::new(", true),
     rows: &[
-        ("src/acp/cli.rs", 1, "`run_login_within` runs the sign-in line of an agent with the console of the person, which a window flag would cut it off from"),
-        ("src/config.rs", 1, "`open_with` runs the opener of the system with the path as its one argument: `/usr/bin/open` of a Mac, `xdg-open` of a Linux and Notepad (`os_exec::text_editor`) of Windows, a program with a window of its own and no console to hide"),
+        ("core/src/acp/cli.rs", 1, "`run_login_within` runs the sign-in line of an agent with the console of the person, which a window flag would cut it off from"),
+        ("core/src/config.rs", 1, "`open_with` runs the opener of the system with the path as its one argument: `/usr/bin/open` of a Mac, `xdg-open` of a Linux and Notepad (`os_exec::text_editor`) of Windows, a program with a window of its own and no console to hide"),
         ("src/files.rs", 1, "`start` runs `/usr/bin/open` of a Mac to open a file or show it in the Finder; a Windows starts Explorer by `os_exec::command`, which is not this call"),
         ("src/harness.rs", 1, "the scripted app of a build that is not an offscreen one runs `/usr/sbin/screencapture` of a Mac for the picture of a window of the rail, only where `CURSIO_SCRIPT` is set (`shot` and `shotr` ask it on a Mac alone)"),
-        ("src/import/plist.rs", 1, "`plutil_xml` runs `/usr/bin/plutil` of a Mac to turn a property list into text"),
-        ("src/os_exec.rs", 1, "`command` is the one place that starts a helper, and it starts it with no console window"),
+        ("core/src/import/plist.rs", 1, "`plutil_xml` runs `/usr/bin/plutil` of a Mac to turn a property list into text"),
+        ("core/src/os_exec.rs", 1, "`command` is the one place that starts a helper, and it starts it with no console window"),
         ("src/region.rs", 1, "`take` runs `/usr/sbin/screencapture` of a Mac to take a picture of the screen"),
-        ("src/remote.rs", 1, "`exec_with` runs ssh, and with `inherit` it shares the console of the person who ran it, so it asks for no window only without"),
+        ("core/src/remote.rs", 1, "`exec_with` runs ssh, and with `inherit` it shares the console of the person who ran it, so it asks for no window only without"),
         // MENDED to the new fact (`fix351`): the start goes through `os_process::spawn_detached`, which also keeps the standard handles of the program that ran the command from the server.
         // MENDED to the new fact (`b2447`): the start goes through `os_token::start_detached`, which is `os_process::spawn_detached` for a program that is not elevated and a start with a reduced token for one that is.
-        ("src/server.rs", 1, "`start_daemon` starts this program as the standalone server through `os_token::start_detached` (`os_process::spawn_detached`, or a start with a reduced token where this program is elevated), with flags of its own (`DETACHED_PROCESS`), which a window flag would replace, and with none of the standard handles of the program that ran it"),
+        ("core/src/server.rs", 1, "`start_daemon` starts this program as the standalone server through `os_token::start_detached` (`os_process::spawn_detached`, or a start with a reduced token where this program is elevated), with flags of its own (`DETACHED_PROCESS`), which a window flag would replace, and with none of the standard handles of the program that ran it"),
     ],
 };
 
@@ -54,9 +54,9 @@ const TMP: Table = Table {
     why: "Windows has no /tmp; ask std::env::temp_dir()",
     places: |line, code| count(line, code, "\"/tmp\"", false) + count(line, code, "\"/tmp/", false),
     rows: &[
-        ("src/ssh_ask.rs", 1, "`system_places` offers `/tmp` after the temporary folder of the account for a Unix, whose folder may leave no room for the name of a socket; a Windows (`cfg!(windows)`) takes the temporary folder alone"),
-        ("src/term_images/files.rs", 1, "`remove_if_made_for_the_terminal` takes a file away only under a temporary folder, and `/tmp` is one of them"),
-        ("src/typeahead/rank.rs", 1, "`same_folder` knows the `/private` that a Mac puts before `/tmp`, `/var` and `/etc`"),
+        ("core/src/ssh_ask.rs", 1, "`system_places` offers `/tmp` after the temporary folder of the account for a Unix, whose folder may leave no room for the name of a socket; a Windows (`cfg!(windows)`) takes the temporary folder alone"),
+        ("core/src/term_images/files.rs", 1, "`remove_if_made_for_the_terminal` takes a file away only under a temporary folder, and `/tmp` is one of them"),
+        ("core/src/typeahead/rank.rs", 1, "`same_folder` knows the `/private` that a Mac puts before `/tmp`, `/var` and `/etc`"),
     ],
 };
 
@@ -72,23 +72,23 @@ const SLASH_LAST: Table = Table {
     why: "a path on Windows has `\\` between its names; take the last name with `os_paths::last_part` or `os_paths::name_of`, and for text that has `/` on every system (a URL, what git prints, a computer far away) keep the cut and say so in the row",
     places: |line, code| count(line, code, ".rsplit('/')", false),
     rows: &[
-        ("src/acp/plan.rs", 1, "`facts_words` takes the model out of `provider/model`, which is not a place"),
-        ("src/acp/strict/walk.rs", 1, "`variant_name` reads a JSON schema reference (`#/definitions/Name`), which is not a place"),
-        ("src/chat_offer.rs", 2, "`title` shows a path below the project, which the file list gives as git does, with `/`"),
+        ("core/src/acp/plan.rs", 1, "`facts_words` takes the model out of `provider/model`, which is not a place"),
+        ("core/src/acp/strict/walk.rs", 1, "`variant_name` reads a JSON schema reference (`#/definitions/Name`), which is not a place"),
+        ("core/src/chat_offer.rs", 2, "`title` shows a path below the project, which the file list gives as git does, with `/`"),
         ("src/chat_ui/pictures.rs", 1, "`address_tail` takes the last name of an address on the web (`https://example.com/docs/arch.png`), which has `/` on every system"),
-        ("src/checkpoint.rs", 2, "`next_number` and `next_after` read the last part of a git ref name, which git prints with `/` on every system"),
-        ("src/complete.rs", 1, "`complete_in_process_with` asks the completions of zsh and fish, and those are not on Windows"),
+        ("core/src/checkpoint.rs", 2, "`next_number` and `next_after` read the last part of a git ref name, which git prints with `/` on every system"),
+        ("core/src/complete.rs", 1, "`complete_in_process_with` asks the completions of zsh and fish, and those are not on Windows"),
         // Mended to the NEW fact: the row of `src/farwatch.rs` is gone, the file no longer cuts a path at a `/` alone, and a row above the count would let a new place in unseen.
-        ("src/pricing.rs", 1, "`base_id` takes the model out of `provider/model`, which is not a place"),
-        ("src/project.rs", 1, "`search` reads the name of a path that git printed, with `/`"),
+        ("core/src/pricing.rs", 1, "`base_id` takes the model out of `provider/model`, which is not a place"),
+        ("core/src/project.rs", 1, "`search` reads the name of a path that git printed, with `/`"),
         ("src/quicklook/fetch.rs", 1, "`saved_name` takes the last part of the path of an address on the web (`https://example.com/docs/arch.png`), which has `/` on every system"),
         // MENDED to the new fact (`b3028`): `base_name` cuts a path at a `/` and at a `\` (pinned with the paths of Windows and of a Unix by `computers/base_name_tests.rs`), so one place is left: `files_block`
         // shortens the offers of `transfer::offered`, which are made with `/` as the other computer says its paths.
         ("src/settings_ui/computers.rs", 1, "`files_block` shows the last name of an offer, which is a path of another computer"),
-        ("src/transfer.rs", 1, "`base_of` takes the last name of a path of another computer"),
+        ("core/src/transfer.rs", 1, "`base_of` takes the last name of a path of another computer"),
         ("src/view.rs", 1, "`offer_view` shows the last part of what zsh or fish offered for the word, with the `/` they write"),
         ("src/workspace/card/changes_filter.rs", 1, "`is_test_path` reads the folders and the name of a path that git printed for a changed file, with `/` on every system"),
-        ("src/worktree/ignored.rs", 1, "`kind_of` reads the folders and the name of a path that git printed for an ignored file, with `/` on every system"),
+        ("core/src/worktree/ignored.rs", 1, "`kind_of` reads the folders and the name of a path that git printed for an ignored file, with `/` on every system"),
     ],
 };
 
@@ -97,8 +97,8 @@ const SHELL_VAR: Table = Table {
     why: "Windows has no SHELL (Git Bash sets one) and no login shell to ask; a login shell is asked for by the name `os_paths::login_shell_path` gives (none on Windows), and the shell of a pane is the one `pty::user_shell` chooses",
     places: |line, code| count(line, code, "var(\"SHELL\")", false) + count(line, code, "var_os(\"SHELL\")", false),
     rows: &[
-        ("src/completions.rs", 2, "`of_environment` names the shell that the person is in (Git Bash sets one) for the script to install, and `command` says what `$SHELL` was when it names none"),
-        ("src/pty.rs", 1, "`user_shell` of Windows takes the shell that a person set in `SHELL` (Git Bash and MSYS do) before it looks for PowerShell"),
+        ("core/src/completions.rs", 2, "`of_environment` names the shell that the person is in (Git Bash sets one) for the script to install, and `command` says what `$SHELL` was when it names none"),
+        ("core/src/pty.rs", 1, "`user_shell` of Windows takes the shell that a person set in `SHELL` (Git Bash and MSYS do) before it looks for PowerShell"),
     ],
 };
 
@@ -114,9 +114,9 @@ const RENAME: Table = Table {
     why: "Windows refuses a rename for a moment while another program holds the file or the folder (a virus scanner, a search index, a second writer); ask `os_fs::rename_over`, which tries again for a second and says in words why it gave up",
     places: |line, code| count(line, code, "fs::rename(", true),
     rows: &[
-        ("src/atomic_file.rs", 1, "`keep_aside` moves a file that cannot be read to `NAME.bad` and copies it where the rename is refused, so a wait would only put the copy off"),
+        ("core/src/atomic_file.rs", 1, "`keep_aside` moves a file that cannot be read to `NAME.bad` and copies it where the rename is refused, so a wait would only put the copy off"),
         ("src/harness/serve.rs", 1, "`write_done` marks a chunk of the scripted app as done, which only a Mac that runs `CURSIO_SCRIPT` reads"),
-        ("src/os_fs.rs", 1, "`windows_rename::over` is the one rename of a Windows, and the one that tries again"),
+        ("core/src/os_fs.rs", 1, "`windows_rename::over` is the one rename of a Windows, and the one that tries again"),
         ("src/theme/custom/delete.rs", 1, "`run` moves a theme file into the Trash of a Mac, which no other system has"),
     ],
 };
@@ -126,10 +126,10 @@ const MAC_KEYS: Table = Table {
     why: "a Windows window has no such keys, and says Ctrl+Shift+T where a Mac says \u{21e7}\u{2318}T; ask the key map for the keys of the command (`keymap::live::keys_or`, or `tip_keys` for a tooltip, or `chord_or` for a key that is no command of the table, or `mac_only` for a key that only a Mac's window reads, or `tab_keys` and `secondary_name` for the tab's number and the key that is held), which says the Mac's words as they were on a Mac and what the window binds on a PC, and for a place that is a Mac's alone say so in the row",
     places: mac_key_glyphs,
     rows: &[
-        ("src/hotkey.rs", 2, "`Hotkey::describe` draws a key with the Mac's glyphs and `spec_named` refuses one with no modifier in the Mac's words, for a window that is a Mac's; a PC's window says both its own way through the same two functions (`describe_as_a_pc`: `Ctrl+Alt+C`, and `Hold Ctrl with the key`), and the keys themselves are registered on a PC by `hotkey/win32.rs` (`build300_win_long_tail_window_place`)"),
+        ("core/src/hotkey.rs", 2, "`Hotkey::describe` draws a key with the Mac's glyphs and `spec_named` refuses one with no modifier in the Mac's words, for a window that is a Mac's; a PC's window says both its own way through the same two functions (`describe_as_a_pc`: `Ctrl+Alt+C`, and `Hold Ctrl with the key`), and the keys themselves are registered on a PC by `hotkey/win32.rs` (`build300_win_long_tail_window_place`)"),
         ("src/os_words.rs", 1, "`system_words_as` is the one function that knows the line of the Menu bar icon row that says the Mac's Option, and the form of it on Windows"),
         ("src/settings_ui/terminal_page.rs", 1, "`menu_bar_about` says the Mac's Option once, for the Menu bar icon row and for the entry of its search, and asks `os_words::system_words` for the form of it on Windows"),
-        ("src/vendors/omp.rs", 1, "`DRAFT_FRAME` holds the hint that omp draws in an empty box (the glyphs of its shift and tab keys, then `to change thinking effort`) as a string to match against omp's own screen: the glyphs are what omp draws on every system, and no window of Cursio shows them"),
+        ("core/src/vendors/omp.rs", 1, "`DRAFT_FRAME` holds the hint that omp draws in an empty box (the glyphs of its shift and tab keys, then `to change thinking effort`) as a string to match against omp's own screen: the glyphs are what omp draws on every system, and no window of Cursio shows them"),
     ],
 };
 
@@ -164,14 +164,14 @@ const MAC_KEY_WORDS: Table = Table {
     rows: &[
         ("src/chat_ui/send_ways.rs", 1, "`send_describe` is the line of the scripted app's `chat` step, which a Mac runs (`CURSIO_SCRIPT`), and the tests of the step pin it"),
         ("src/highlight/code.rs", 1, "`RUST` lists `Option` among the type names of Rust that the highlighter colours: a word of the language, not of a key"),
-        ("src/import.rs", 4, "`Imported::comes` names the Option key setting of the Mac program that is imported from, as that program names it"),
-        ("src/import/plist.rs", 1, "`Option Key Sends` is the name of an iTerm2 setting in its property list, read as it is written there"),
+        ("core/src/import.rs", 4, "`Imported::comes` names the Option key setting of the Mac program that is imported from, as that program names it"),
+        ("core/src/import/plist.rs", 1, "`Option Key Sends` is the name of an iTerm2 setting in its property list, read as it is written there"),
         // Mended to the new fact (b3631): eight, one more for the title of the row `Option-click moves cursor`, which Windows says with Alt.
         ("src/os_words.rs", 8, "`system_words_as` and the three functions beside it (`held_with_as`, `alt_key_as`, `prompt_keys_as`) are the one place that knows the Mac's words and what each says on Windows"),
         ("src/settings_transfer/allow.rs", 1, "`FIELDS` names the row `Option as Meta` as the Mac's page titles it, to look it up: the two places that show it to a person (`Left::name` and the preview) give it to `os_words::system_words` first, so a PC says `Alt as Meta`"),
         ("src/settings_ui/catalogue_page/more.rs", 1, "`send_with_about_as` says the Mac's Command-Return once and the PC's Enter and Ctrl-Enter in the sentence beside it, and which of the two is drawn is `mac_only::windows_here` (the two pills of the row say the system's own keys through `chord_or`)"),
         ("src/settings_ui/rows.rs", 1, "`HAS_ITS_OWN` names the row `Option as Meta` as the Mac's page titles it, to leave it out of the doors: the title is matched against the table `rows.tsv` and never said to a person (the title of a door that is said goes through `os_words::system_words`)"),
-        ("src/win_help.rs", 1, "`PHRASES` holds the Mac's `Option key` of the usage text, the words that are looked for in it and said `Alt key` on Windows: a string to match, which no window shows"),
+        ("core/src/win_help.rs", 1, "`PHRASES` holds the Mac's `Option key` of the usage text, the words that are looked for in it and said `Alt key` on Windows: a string to match, which no window shows"),
     ],
 };
 
@@ -180,17 +180,17 @@ const MAC_COMPUTER_WORDS: Table = Table {
     why: "a Windows window says this PC and calls its own settings Settings; give a sentence with no hole to `os_words::system_words` (`tr!(os_words::system_words(tr_const!(\"...\")))`), or write a sentence that has a hole once for each system and give both to `os_words::by_system` on one line, and for a string that is no words for a person (a log, a note for a test, the name of a program) or that only a Mac reaches say so in the row",
     places: mac_computer_words,
     rows: &[
-        ("src/chat/closed_folder.rs", 1, "`KEPT_BY_MACOS` is the note of a folder that macOS keeps from the app: `acp::engine::folder` says it only where `macos` is true (the refusal EPERM), and no other system gives it"),
+        ("core/src/chat/closed_folder.rs", 1, "`KEPT_BY_MACOS` is the note of a folder that macOS keeps from the app: `acp::engine::folder` says it only where `macos` is true (the refusal EPERM), and no other system gives it"),
         // Mended to the NEW fact: the way to where System Settings allows the microphone is said once for each system now (`os_words::by_system`), so the strings left that say this Mac are the line about where the voice is recognized
         // and the note of the first screen that says where the sound goes (`where_words`), whose PC's words stand beside it.
         ("src/chat_ui/call_strip.rs", 2, "the Mac's words of the strip of a spoken call: where the voice is recognized, and the note that says where it goes; a PC's strip says the words of Windows (`voice::call::windows_pane`, `where_words`)"),
         ("src/chat_ui/notes/closed_folder.rs", 1, "`OPEN_SETTINGS` is the one button of that note, which only a Mac is ever shown"),
         ("src/empty_steps.rs", 1, "`Empty::ThreadNoAgent` holds the first screen's key of the sentence that the field of a Thread with no agent says: `welcome::plan::none_found` says it once for each system (a PC's is `this PC`), and the copy here is what the tests of the table read"),
-        ("src/import.rs", 2, "`Source::Terminal` is named `Terminal.app` as the Mac's own program is called, and the line that says no settings were found lists the programs that were looked for as each is named, Windows Terminal among them"),
-        ("src/import/plist.rs", 1, "the refusal of a file with no profiles names the Mac's `Terminal.app`, whose property list is read there, as that program is named"),
+        ("core/src/import.rs", 2, "`Source::Terminal` is named `Terminal.app` as the Mac's own program is called, and the line that says no settings were found lists the programs that were looked for as each is named, Windows Terminal among them"),
+        ("core/src/import/plist.rs", 1, "the refusal of a file with no profiles names the Mac's `Terminal.app`, whose property list is read there, as that program is named"),
         ("src/import_ui.rs", 1, "`READS` says whose files can be read (a file that is picked by hand can be any of them), which is the same on every system"),
         ("src/os_words.rs", 17, "`system_words_as` is the one function that knows the Mac's words of the computer and of the settings and what each says on Windows"),
-        ("src/screen.rs", 1, "`cursio screen check` says what the two permissions of macOS are for; the verb is refused on Windows (`windows_not_yet` in `main.rs`) and never gets there"),
+        ("core/src/screen.rs", 1, "`cursio screen check` says what the two permissions of macOS are for; the verb is refused on Windows (`windows_not_yet` in `main.rs`) and never gets there"),
         ("src/settings_ui.rs", 1, "`SettingsView::describe` is the dump of the settings that the tests of the window read, and a person is shown none of it"),
         ("src/settings_ui/catalogue_page/more.rs", 1, "`SEARCH_THREADS_ABOUT` is the Mac's words of the row `Search Threads`, and `search_threads_about_as` says `this computer` where the window is a PC's"),
         ("src/settings_ui/dictation_page.rs", 1, "`DEVICE_TITLE` is the Mac's name of the row that keeps the voice on the computer: a PC's page says `On this PC` (`dictation_page::device_title` asks `os_words::system_words_as`)"),
@@ -210,14 +210,14 @@ const MAC_COMPUTER_WORDS: Table = Table {
         ("src/shell/memory_notice.rs", 1, "a line of `window.log` that no person is shown, said only on a Mac (`watch_memory` returns before it everywhere else)"),
         ("src/shell/window_capture_key.rs", 1, "said only after `!cfg!(target_os = \"macos\") && !self.scripted` has sent a PC away with `Window capture is for the Mac`"),
         ("src/speech.rs", 1, "`DICTATION_OFF` is what a failure of the Mac's own recognizer (`kLSRErrorDomain` 201) is told as: `listen` refuses everywhere else, so no other system is ever given that failure"),
-        ("src/thread_states/errors_form.rs", 2, "`CHECK_CLOCK` holds the Mac's words and is the key that `clock_note` gives to `os_words::system_words`, which says what a PC's settings call the clock"),
+        ("core/src/thread_states/errors_form.rs", 2, "`CHECK_CLOCK` holds the Mac's words and is the key that `clock_note` gives to `os_words::system_words`, which says what a PC's settings call the clock"),
         ("src/uninstall.rs", 2, "a row that is `on_a_mac_only` and has no place on Windows, and `SWITCH_OFF_BY_HAND`, which chooses by `cfg!(windows)` on its line"),
-        ("src/update_check/now.rs", 1, "`CHECK_THE_CLOCK` is said only where `cfg!(target_os = \"macos\")`, for the refusal of a certificate that a Mac's own client gives"),
-        ("src/vendors/devin.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
-        ("src/vendors/grok.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
-        ("src/vendors/omp.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
-        ("src/vendors/pi.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
-        ("src/win_help.rs", 1, "`PHRASES` holds the Mac's `of this Mac` of the usage, the words that are looked for in it and said `of this computer` on Windows: a string to match, which no window shows"),
+        ("core/src/update_check/now.rs", 1, "`CHECK_THE_CLOCK` is said only where `cfg!(target_os = \"macos\")`, for the refusal of a certificate that a Mac's own client gives"),
+        ("core/src/vendors/devin.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
+        ("core/src/vendors/grok.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
+        ("core/src/vendors/omp.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
+        ("core/src/vendors/pi.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
+        ("core/src/win_help.rs", 1, "`PHRASES` holds the Mac's `of this Mac` of the usage, the words that are looked for in it and said `of this computer` on Windows: a string to match, which no window shows"),
     ],
 };
 
@@ -227,20 +227,20 @@ const NOT_UNIX: Table = Table {
     places: |line, code| count(line, code, "cfg(not(unix))", false),
     rows: &[
         // Mended to the NEW fact: the row of `src/acp/warm.rs` is gone, a Windows holds a warm adapter on the loopback socket of `os_socket` and the file has no stand-in left, and a row above the count would let a new one in unseen.
-        ("src/complete.rs", 1, "`is_executable` asks `os_fs::is_executable`, which reads the extension of the name against `PATHEXT` where a Unix reads the mode bits: the same answer"),
+        ("core/src/complete.rs", 1, "`is_executable` asks `os_fs::is_executable`, which reads the extension of the name against `PATHEXT` where a Unix reads the mode bits: the same answer"),
         // A new row (b1702): the fence is the Mac's own profile of `sandbox-exec`.
-        ("src/fence.rs", 1, "`ground` reads no Seatbelt on Windows (`inside` is false there), and the fence is the Mac's alone: `mac` is false on Windows, so `fenced_when` says no before `inside` is read and every agent starts as it always did"),
+        ("core/src/fence.rs", 1, "`ground` reads no Seatbelt on Windows (`inside` is false there), and the fence is the Mac's alone: `mac` is false on Windows, so `fenced_when` says no before `inside` is read and every agent starts as it always did"),
         // A new row: the window that a Thread's agent may be lent for a picture (`mcp::window`) is reached by the private socket of the window's process.
-        ("src/mcp/window.rs", 1, "`relay` answers no window on Windows and leaves out the socket that a Unix reaches the window's process by (as `cursio screen attended` does, which a program of Windows ends with 3 before it gets there): there is no relay there to ask, so nothing is lent, and the tool is listed to no agent and called by none: the same answer as a Unix gives when no window is lent"),
+        ("core/src/mcp/window.rs", 1, "`relay` answers no window on Windows and leaves out the socket that a Unix reaches the window's process by (as `cursio screen attended` does, which a program of Windows ends with 3 before it gets there): there is no relay there to ask, so nothing is lent, and the tool is listed to no agent and called by none: the same answer as a Unix gives when no window is lent"),
         // A new row, the table mended to the NEW fact: the folder of the server's socket, which a Unix may move to a short one.
-        ("src/os_paths.rs", 1, "`runtime_dir` answers the data folder on Windows and leaves out the short folder that a Unix gives the socket under `/tmp` when the data folder is too deep for the address of a unix socket (`runtime_dir_in`): a Windows has no unix socket, the server's address there is the file `server.json` in the data folder (`config::socket_path`), which has no such limit, and the function is built there for tests only"),
+        ("core/src/os_paths.rs", 1, "`runtime_dir` answers the data folder on Windows and leaves out the short folder that a Unix gives the socket under `/tmp` when the data folder is too deep for the address of a unix socket (`runtime_dir_in`): a Windows has no unix socket, the server's address there is the file `server.json` in the data folder (`config::socket_path`), which has no such limit, and the function is built there for tests only"),
         // New rows: the server that turns into another build of itself with the panes running is Unix's alone, since a program cannot be put over a running one on Windows, where an update still asks a person to end all panes.
-        ("src/pty.rs", 1, "`wait_ended` waits for nothing on Windows: the waiter of a pane takes the status of its program as it always did, for no turn of the server into another build could lose it there"),
+        ("core/src/pty.rs", 1, "`wait_ended` waits for nothing on Windows: the waiter of a pane takes the status of its program as it always did, for no turn of the server into another build could lose it there"),
         ("src/region.rs", 1, "`make_dir` makes the folder of the pictures with the access that its parent gives, where a Unix makes it for its owner alone"),
-        ("src/running.rs", 1, "`is_gone` takes `NotFound` for the process that ended between the look and the press, as `os_process` says it: the same answer"),
-        ("src/screen.rs", 1, "`dispatch` answers `attended`, a command that only a Unix has (its relay is a Unix socket), as it answers the other screen commands where this is not a Mac, and does nothing else: a program of Windows ends the verb with 3 before it gets there (`windows_not_yet` in `main.rs`)"),
-        ("src/server.rs", 1, "`run_daemon_resumed` ends with a line that says this system does not turn a running server into a new build: `--resume` is a Unix flag, and an update of a Windows window leaves the server of the old build as it was and asks a person to end all panes (`docs/INSTALL.md`, section 7)"),
-        ("src/server_swap.rs", 4, "a Windows has no turn of the server into another build: the reader of a pane waits as it did before the turn, `forget_leftover` has no file to take away, `formats_line` says layout 0, which no server accepts, and `upgrade` says in a line that this system cannot, so a window of a new build meets the old server with the row that asks a person to end all panes"),
+        ("core/src/running.rs", 1, "`is_gone` takes `NotFound` for the process that ended between the look and the press, as `os_process` says it: the same answer"),
+        ("core/src/screen.rs", 1, "`dispatch` answers `attended`, a command that only a Unix has (its relay is a Unix socket), as it answers the other screen commands where this is not a Mac, and does nothing else: a program of Windows ends the verb with 3 before it gets there (`windows_not_yet` in `main.rs`)"),
+        ("core/src/server.rs", 1, "`run_daemon_resumed` ends with a line that says this system does not turn a running server into a new build: `--resume` is a Unix flag, and an update of a Windows window leaves the server of the old build as it was and asks a person to end all panes (`docs/INSTALL.md`, section 7)"),
+        ("core/src/server_swap.rs", 4, "a Windows has no turn of the server into another build: the reader of a pane waits as it did before the turn, `forget_leftover` has no file to take away, `formats_line` says layout 0, which no server accepts, and `upgrade` says in a line that this system cannot, so a window of a new build meets the old server with the row that asks a person to end all panes"),
     ],
 };
 
@@ -549,7 +549,7 @@ fn hides(condition: &str) -> bool {
     }
     match condition.split_once('=') {
         Some((key, value)) => matches!(key.trim(), "target_os" | "target_family") && value.trim().trim_matches('"') != "windows",
-        None => condition == "test" || condition == "unix",
+        None => matches!(condition, "test" | "any(test, test_support)" | "unix"),
     }
 }
 
@@ -1148,6 +1148,7 @@ fn a_file_that_is_a_test_or_that_a_gate_holds_out_whole_is_not_read() {
 fn a_gate_keeps_an_item_out_of_windows_when_it_says_test_unix_or_an_os_that_is_not_windows() {
     for hidden in [
         "#[cfg(test)]",
+        "#[cfg(any(test, test_support))]",
         "#[cfg(unix)]",
         "#[cfg(target_os = \"macos\")]",
         "#[cfg(target_os = \"linux\")]",

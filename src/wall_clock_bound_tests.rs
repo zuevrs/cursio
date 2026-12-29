@@ -33,13 +33,13 @@ const SHORTEST_MS: f64 = 250.0;
 /// None of them is a wall-clock wait on one run. New rows are for a reason that a reader can check, and are not added to make a test pass.
 const STAY: &[(&str, usize, &str)] = &[
     ("src/chat_ui/tests/history_rail.rs", 1, "thread CPU time of reading a 140 KB answer for its first words; 50 ms for work of about a millisecond, and the words are pinned as well"),
-    ("src/atomic_file/disk_failure_tests.rs", 1, "the best of nine quick writes of 256 KiB (`min` of nine runs, r124 merge): a stall has to hit all nine"),
-    ("src/hooks.rs", 1, "the best of five calls of a hook to a socket that nobody listens at: a refusal that comes at once, 100 ms is a stall of every one of five"),
-    ("src/limits.rs", 1, "the best of eight runs of the status line when the person has none of their own: a stall has to hit all eight"),
-    ("src/server_connect_tests.rs", 1, "the sum of the pauses that the wait asked for, counted in a closure and never slept: no clock is read, so no machine can make it long"),
-    ("src/server_disk_failure_tests.rs", 1, "the best of five saves of a pane into a folder that refuses the write (`min` of five runs, r124 merge): a stall has to hit all five"),
+    ("core/src/atomic_file/disk_failure_tests.rs", 1, "the best of nine quick writes of 256 KiB (`min` of nine runs, r124 merge): a stall has to hit all nine"),
+    ("core/src/hooks.rs", 1, "the best of five calls of a hook to a socket that nobody listens at: a refusal that comes at once, 100 ms is a stall of every one of five"),
+    ("core/src/limits.rs", 1, "the best of eight runs of the status line when the person has none of their own: a stall has to hit all eight"),
+    ("core/src/server_connect_tests.rs", 1, "the sum of the pauses that the wait asked for, counted in a closure and never slept: no clock is read, so no machine can make it long"),
+    ("core/src/server_disk_failure_tests.rs", 1, "the best of five saves of a pane into a folder that refuses the write (`min` of five runs, r124 merge): a stall has to hit all five"),
     ("src/session_hostile_banner_tests.rs", 1, "the least of five runs of the longest call (`longest_call_least`): a long call that a loaded machine made is not a call that hangs, and one that hangs is long every time"),
-    ("src/session_index/tests.rs", 1, "thread CPU time of one query on an index of ten thousand Threads, whose size is pinned in the same test; the name of the test says fifty"),
+    ("core/src/session_index/tests.rs", 1, "thread CPU time of one query on an index of ten thousand Threads, whose size is pinned in the same test; the name of the test says fifty"),
     ("src/theme.rs", 1, "thread CPU time of the mean of thousands of workings out of a scheme, 2 ms each for about 0.17 ms of work: the wait for a core is not in it (the mean of the wall clock failed at a load of 105 to 130)"),
 ];
 

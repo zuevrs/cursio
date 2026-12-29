@@ -9,7 +9,7 @@ use crate::words_test::{Literal, is_test_file, literals, root, without_test_item
 const FILES: [&str; 19] = [
     "src/chat_ui/family_bar.rs",
     "src/family.rs",
-    "src/helper_worktree.rs",
+    "core/src/helper_worktree.rs",
     "src/rail.rs",
     "src/rail/peek.rs",
     "src/rail_ui.rs",
@@ -18,10 +18,10 @@ const FILES: [&str; 19] = [
     "src/rail_ui/runs.rs",
     "src/railplan.rs",
     "src/railstatus.rs",
-    "src/refusal_words.rs",
+    "core/src/refusal_words.rs",
     "src/settings_ui/keyboard_page.rs",
     "src/shell/board_answer.rs",
-    "src/waiting.rs",
+    "core/src/waiting.rs",
     "src/workspace/card/family_rows.rs",
     "src/workspace/helper_doors.rs",
     "src/workspace/managers.rs",
@@ -30,7 +30,7 @@ const FILES: [&str; 19] = [
 
 /// The files whose sentences are the command line's own answers (`cursio rail plan`, `cursio rail status`, `cursio agent start`): an agent or a script reads them, the first
 /// word of a refusal is what ends a command with the code of a refusal, and they are written in English whatever language the window speaks.
-const COMMAND_LINE: [&str; 3] = ["src/helper_worktree.rs", "src/railplan.rs", "src/railstatus.rs"];
+const COMMAND_LINE: [&str; 3] = ["core/src/helper_worktree.rs", "src/railplan.rs", "src/railstatus.rs"];
 
 /// The calls whose argument is a name that a script, a file or a program reads: a probe's name, the name of an environment variable, a word of a command line.
 const READ_BY_A_MACHINE: [&str; 8] = ["named", "slug", "var", "var_os", "env", "arg", "args", "stop"];
@@ -52,11 +52,11 @@ const STAYS_BARE: [(&str, &str); 22] = [
     ("src/settings_ui/keyboard_page.rs", "key-preset-apply"),
     ("src/settings_ui/keyboard_page.rs", "key-preset-cancel"),
     ("src/settings_ui/keyboard_page.rs", "key-preset-summary"),
-    ("src/refusal_words.rs", "refused: one level only; Settings, Agents"),
-    ("src/refusal_words.rs", "agents may not start agents"),
-    ("src/refusal_words.rs", "too many agents"),
+    ("core/src/refusal_words.rs", "refused: one level only; Settings, Agents"),
+    ("core/src/refusal_words.rs", "agents may not start agents"),
+    ("core/src/refusal_words.rs", "too many agents"),
     ("src/chat_ui/family_bar.rs", "family bar: put away while the thread asks"),
-    ("src/waiting.rs", "{} of {total}: {} | pane {machine}{} | {} | {} | {} | {}{kept}"),
+    ("core/src/waiting.rs", "{} of {total}: {} | pane {machine}{} | {} | {} | {} | {}{kept}"),
     ("src/workspace/overview/board.rs", "no PR"),
     ("src/workspace/overview/board.rs", "no buttons"),
     ("src/settings_ui/keyboard_page.rs", "replacing {at}"),

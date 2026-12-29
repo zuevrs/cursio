@@ -57,11 +57,12 @@ pub(super) fn source_file(root: &Path, top: &str) -> String {
     static PATHS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
     let paths = PATHS.get_or_init(|| declared_by_main().into_iter()
         .filter_map(|declared| declared.path.map(|path| (declared.name, path))).collect());
+    let base = if CORE.contains(&top) { "core/src" } else { "src" };
     if let Some(path) = paths.get(top) {
-        return normal(&Path::new("src").join(path));
+        return normal(&Path::new(base).join(path));
     }
-    let file = format!("src/{top}.rs");
-    if root.join(&file).exists() { file } else { format!("src/{top}/mod.rs") }
+    let file = format!("{base}/{top}.rs");
+    if root.join(&file).exists() { file } else { format!("{base}/{top}/mod.rs") }
 }
 
 /// Every file of a module that `main.rs` declares, including tests.
@@ -104,10 +105,9 @@ pub(crate) fn placed_files(root: &Path, top: &str, path_attribute: Option<&str>,
 
 /// The modules that `main.rs` declares as files, the ones that only a test builds too, each once.
 pub(crate) fn declared_by_main() -> Vec<Declaration> {
-    let text = fs::read_to_string(crate::testkit::tree::root().join("src/main.rs")).unwrap_or_default();
-    let (kept, plain) = mask(&text);
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    declarations(&kept, &plain).into_iter().filter(|declared| seen.insert(declared.name.clone())).collect()
+    let mut seen = BTreeSet::new();
+    modules_of("src/main.rs").into_iter().chain(modules_of("core/src/lib.rs"))
+        .filter(|declared| seen.insert(declared.name.clone())).collect()
 }
 
 /// One leaf of a `use` tree: its words and, where it is renamed (`as NAME`), the name it goes by.
@@ -533,7 +533,7 @@ pub(crate) fn item_findings() -> Vec<ItemFinding> {
     let mut uses: BTreeMap<Vec<String>, UseNames> = BTreeMap::new();
     let mut files = Vec::new();
     for declared in declared_by_main() {
-        for placed in placed_files(root, &declared.name, declared.path.as_deref(), declared.test_only) {
+        for placed in placed_files(root, &declared.name, None, declared.test_only) {
             if let Ok(text) = fs::read_to_string(root.join(&placed.path)) {
                 uses.insert(placed.module.clone(), use_names_of(&mask(&text).1, &placed.module));
                 if !CORE.contains(&declared.name.as_str()) && declared.name != "testkit" {

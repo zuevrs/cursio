@@ -7,11 +7,9 @@
 //! of its change stay what they were however many updates it takes, as a launcher's do that npm unpacks and a shim's of a version manager: a test of a program that IS replaced puts a new file in
 //! its place (`Install::replace_with`). What the person's environment holds, and whether the file that runs is Cursio's own, are said by the test (`Way::with_words`, `hear`, `as_cursio`): none is read.
 
-use crate::agent_update_run::Way;
 use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// What every copy is. Only what the shell has built in runs when it is asked its version (`read`, `echo`), so that the folders that it is run with are no matter: the PATH that a program is asked its
 /// version with is the system's choice (`catalogue::path_for_agent_at`) and not the test's.
@@ -121,10 +119,4 @@ pub fn hear(words: &[(&str, &std::ffi::OsStr)]) -> crate::update_check::thread_p
 /// adapter's place only for a file that is.
 pub fn as_cursio() -> crate::codex_bridge::AsCursio {
     crate::codex_bridge::AsCursio::begin()
-}
-
-/// The way that a line is run in, with these folders on its PATH in their order and the time that it is given: a plain shell, so that no startup file of whoever runs the test is read.
-pub fn way(folders: &[&Path], within: Duration) -> Way {
-    let path = std::env::join_paths(folders).expect("folders that make a PATH");
-    Way::stand_in("/bin/sh", &["-c"], within).with_path(Path::new(&path))
 }

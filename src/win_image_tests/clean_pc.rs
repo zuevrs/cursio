@@ -47,6 +47,7 @@ const THE_BINDING: [&str; 3] = ["webview2-com", "webview2-com-macros", "webview2
 fn only_the_windows_page_of_the_browser_names_webview2_or_its_key_and_the_readme_says_what_the_crates_in_the_lock_are_for() {
     let root = crate::testkit::tree::root().to_path_buf();
     let mut files = Vec::new();
+    sources(&root.join("core/src"), &mut files);
     sources(&root.join("src"), &mut files);
     assert!(files.len() > 500, "the sources were not found ({})", files.len());
     // The two files that hold the key's name to say what it is are not sources that read it.
@@ -126,10 +127,10 @@ fn the_window_looks_for_git_when_it_starts_after_its_log_has_begun_and_not_in_a_
 fn the_words_of_a_missing_git_are_said_to_show_in_a_terminal_and_in_the_log_and_never_in_a_console_that_the_program_opens() {
     // The window lets go of its own console when it is alone in it (`src/os_console.rs`), so a start by double-click has no console to show the words
     // in, and the program opens none: there only the log has them, and in a terminal that the program runs in the terminal shows them too.
-    for file in ["src/app.rs", "src/win_git.rs"] {
+    for file in ["src/app.rs", "core/src/win_git.rs"] {
         let text = unix(&read(file));
         assert!(!text.contains("console that the program opens"), "{file} says that the words show in a console that the program opens, which a double-click does not have");
     }
     assert!(unix(&read("src/app.rs")).contains("start by double-click has no console to show it in"));
-    assert!(unix(&read("src/win_git.rs")).contains("a start by double-click has no console"));
+    assert!(unix(&read("core/src/win_git.rs")).contains("a start by double-click has no console"));
 }

@@ -51,9 +51,9 @@ fn e() { LIST.write().unwrap(); }
 #[test]
 fn no_lock_of_the_program_is_taken_with_unwrap_or_expect() {
     let root = crate::testkit::tree::root();
-    let mut files = vec!["src/main.rs".to_string()];
-    for module in modules_of_main() {
-        files.extend(module_files(root, &module));
+    let mut files = vec!["src/main.rs".to_string(), "core/src/lib.rs".to_string()];
+    for module in CORE.iter().chain(WINDOW) {
+        files.extend(module_files(root, module));
     }
     assert!(files.len() > 100, "the files of the program are found: {}", files.len());
     let mut found = Vec::new();

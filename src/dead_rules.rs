@@ -180,7 +180,7 @@ fn adding_an_allow_dead_code_or_dropping_its_reason_fails_the_guard() {
 
     let mut counts = BTreeMap::new();
     counts.insert("src/main.rs".to_string(), 1);
-    counts.insert("src/tsp_cards.rs".to_string(), 1);
+    counts.insert("core/src/tsp_cards.rs".to_string(), 1);
     counts.insert("src/settings_ui.rs".to_string(), 3);
     counts.insert("src/foo.rs".to_string(), 1);
     let errors = check_counts(&counts, Vec::new());

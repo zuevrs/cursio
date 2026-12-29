@@ -187,7 +187,7 @@ fn the_uninstaller_ends_the_session_server_first_and_the_read_me_says_how_to_rem
     // `server stop`, and the arm of a missing server lives there now and returns the code 1 where it once exited with it.
     let main = unix(&read("src/main.rs"));
     assert!(main.contains("Some(\"--kill-server\") => std::process::exit(server_cmd::stop()),"), "src/main.rs has the word --kill-server, and it is `server stop`");
-    let stop = unix(&read("src/server_cmd.rs"));
+    let stop = unix(&read("core/src/server_cmd.rs"));
     let arm = stop.split("pub(crate) fn stop() -> i32 {").nth(1).and_then(|rest| rest.split("\n}\n").next()).expect("src/server_cmd.rs has `stop`");
     assert!(arm.contains("eprintln!(\"cursio: {}\", control::server_words(&error));\n            1\n"), "no server: one line on the error output, then the code 1:\n{arm}");
     let nowhere = crate::testkit::scratch::Scratch::new("kill-server-no-server");
@@ -225,7 +225,7 @@ fn the_installer_is_named_after_the_zip_and_needs_a_windows_that_has_the_pseudo_
     assert!(text.contains(&format!("OutputBaseFilename={stem}-setup\n")), "the installer is {stem}-setup.exe");
     // Windows 10 version 1809 (build 17763) is the first that has the pseudo-console of a pane, and the doctor says the same of it.
     assert!(text.contains("MinVersion=10.0.17763"));
-    assert!(read("src/doctor/windows.rs").contains("Windows 10 version 1809"), "the doctor and the installer name the same floor");
+    assert!(read("core/src/doctor/windows.rs").contains("Windows 10 version 1809"), "the doctor and the installer name the same floor");
 }
 
 /// The parameters of a line of the script as Inno Setup reads them (`Name: "value"; Name: value`): a quoted value may hold a semicolon, and a quote inside one is written twice.
@@ -408,7 +408,7 @@ fn the_folder_menu_has_open_in_cursio_on_a_folder_and_on_its_background_and_the_
     // folder; this is mended to the new fact: a PC starts it through the launcher of the install, the program that a double-click runs (`way_to_start` gives a PC the launcher that
     // stands above the folder of the build, beside `current`, and `start_app` runs it apart from this program), and `open_app` is the Mac's alone. The day that changes again,
     // this fails and names the sentence to mend.
-    let open = unix(&read("src/control/open.rs"));
+    let open = unix(&read("core/src/control/open.rs"));
     for held in [
         "Start::Launcher(launcher) => run_launcher(&launcher),",
         "return launcher_beside(program, is_file).map(Start::Launcher)",
@@ -448,7 +448,7 @@ fn the_address_cursio_is_registered_for_this_person_and_hands_the_whole_link_to_
     // An empty `URL Protocol` is what makes Windows hand a link to the command.
     assert_eq!(param(value_of(&lines, key, "URL Protocol"), "ValueData"), Some(""));
     // The scheme is the one that the program reads, and the icon is the launcher's, whose path is the same for every build.
-    assert!(read("src/deeplink.rs").contains("pub const SCHEME: &str = \"cursio\";"), "the address that is registered is not the one the program reads");
+    assert!(read("core/src/deeplink.rs").contains("pub const SCHEME: &str = \"cursio\";"), "the address that is registered is not the one the program reads");
     assert_eq!(param(value_of(&lines, &format!("{key}\\DefaultIcon"), ""), "ValueData"), Some(format!("\"{{app}}\\{STUB}\"").as_str()));
     let command = param(value_of(&lines, &format!("{key}\\shell\\open\\command"), ""), "ValueData").expect("the command has data");
     for link in [

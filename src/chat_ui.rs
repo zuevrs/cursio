@@ -533,6 +533,7 @@ pub use addressee::Addressee;
 #[path = "workspace/assistant_command.rs"]
 pub(crate) mod assistant_command;
 mod assistant_space;
+pub(crate) use assistant_space::rules_panel::RulePresentation;
 pub(crate) mod assistant_room;
 pub(crate) mod merge_proof_card;
 mod screen_overlay;

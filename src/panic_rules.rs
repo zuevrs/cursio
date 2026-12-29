@@ -27,10 +27,10 @@ use std::sync::OnceLock;
 /// The files that have calls that panic, how many, sorted by path. Each row is read by the first test below; a row is lowered when a call is mended and taken
 /// out at nought, never raised, and a file that is not here has none.
 const ALLOWED: &[(&str, usize)] = &[
-    ("src/acp/cli.rs", 3),
-    ("src/acp/warm.rs", 3),
+    ("core/src/acp/cli.rs", 3),
+    ("core/src/acp/warm.rs", 3),
     ("src/app.rs", 1),
-    ("src/chat.rs", 1),
+    ("core/src/chat.rs", 1),
     ("src/chat_ui/find.rs", 2),
     ("src/chat_ui/glide.rs", 1),
     ("src/chat_ui/live_line.rs", 1),
@@ -43,18 +43,18 @@ const ALLOWED: &[(&str, usize)] = &[
     ("src/chat_ui/scroller/reflow.rs", 1),
     ("src/chat_ui/view_offers.rs", 1),
     ("src/chat_ui/visual/web_view.rs", 1),
-    ("src/codex_bridge.rs", 1),
+    ("core/src/codex_bridge.rs", 1),
     ("src/compose.rs", 1),
-    ("src/doctor.rs", 1),
-    ("src/fuzzy.rs", 1),
-    ("src/gitops.rs", 1),
-    ("src/hotkey.rs", 1),
-    ("src/mcp.rs", 2),
+    ("core/src/doctor.rs", 1),
+    ("core/src/fuzzy.rs", 1),
+    ("core/src/gitops.rs", 1),
+    ("core/src/hotkey.rs", 1),
+    ("core/src/mcp.rs", 2),
     ("src/notify.rs", 1),
     ("src/panel.rs", 2),
-    ("src/plugin_build.rs", 2),
-    ("src/plugin_host.rs", 4),
-    ("src/server.rs", 4),
+    ("core/src/plugin_build.rs", 2),
+    ("core/src/plugin_host.rs", 4),
+    ("core/src/server.rs", 4),
     ("src/session.rs", 1),
     ("src/settings_ui.rs", 1),
     ("src/settings_ui/schedules.rs", 1),
@@ -64,12 +64,12 @@ const ALLOWED: &[(&str, usize)] = &[
     ("src/theme.rs", 1),
     ("src/theme/names.rs", 1),
     ("src/view/overlay_shift.rs", 1),
-    ("src/waiting.rs", 1),
-    ("src/wake.rs", 1),
+    ("core/src/waiting.rs", 1),
+    ("core/src/wake.rs", 1),
     ("src/widgets.rs", 1),
     ("src/widgets/quiet.rs", 1),
     ("src/widgets/tip_travel.rs", 1),
-    ("src/wire.rs", 4),
+    ("core/src/wire.rs", 4),
     ("src/workspace/agent_window.rs", 1),
 ];
 
@@ -508,7 +508,7 @@ fn a_file_is_test_code_by_a_declaration_by_its_name_or_by_its_folder() {
     for path in ["src/a_tests.rs", "src/tests.rs", "src/chat_ui/tests/asks.rs", "src/chat_ui/window_tests/mod.rs", "src/testkit/slack.rs", "src/testkit.rs"] {
         assert!(named_for_tests(path), "{path} is test code");
     }
-    for path in ["src/latest.rs", "src/contest.rs", "src/protest_view.rs", "src/chat_ui/rows.rs", "src/acp/engine/session.rs"] {
+    for path in ["src/latest.rs", "src/contest.rs", "src/protest_view.rs", "src/chat_ui/rows.rs", "core/src/acp/engine/session.rs"] {
         assert!(!named_for_tests(path), "{path} is program code");
     }
     let tree: BTreeMap<String, String> = [

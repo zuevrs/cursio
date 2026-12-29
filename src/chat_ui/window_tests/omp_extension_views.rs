@@ -7,7 +7,7 @@ use super::model_notes::{press, seen};
 use super::*;
 use crate::chat::parts::{Known, Snapshot};
 
-const FIRST_TOLD: &str = include_str!("../../plugins/omp_context/first_reading_told.json");
+const FIRST_TOLD: &str = include_str!("../../../core/src/plugins/omp_context/first_reading_told.json");
 
 /// The six ids that omp's categories come to in the Thread (`omp_status`): `System context` is omp's own, and has no id of the nine that every agent has.
 const SIX: [&str; 6] = [Known::SYSTEM_PROMPT, Known::TOOLS, "x-system-context", Known::RULES, Known::SKILLS, Known::CONVERSATION];

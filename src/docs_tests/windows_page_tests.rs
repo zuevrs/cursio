@@ -48,7 +48,7 @@ fn the_page_for_windows_does_not_say_that_settings_cannot_name_the_browsers_on_a
     // `browser::standing` has the port to Windows on (`WINDOWS_BROWSER_PORTED`) and gives a Windows program the name that a person calls it (`chrome.exe` is Google Chrome, `msedge.exe`
     // Microsoft Edge), and the chips of Settings, Tools, Browser are laid out by those names. The page said, before, that Settings did not list the browsers by name there yet.
     assert!(
-        crate::testkit::tree::read("src/browser/standing.rs").contains("pub const WINDOWS_BROWSER_PORTED: bool = true;") && crate::testkit::tree::read("src/browser/standing.rs").contains("(\"msedge\", \"Microsoft Edge\")") && crate::testkit::tree::read("src/browser/standing.rs").contains("(\"chrome\", \"Google Chrome\")"),
+        crate::testkit::tree::read("core/src/browser/standing.rs").contains("pub const WINDOWS_BROWSER_PORTED: bool = true;") && crate::testkit::tree::read("core/src/browser/standing.rs").contains("(\"msedge\", \"Microsoft Edge\")") && crate::testkit::tree::read("core/src/browser/standing.rs").contains("(\"chrome\", \"Google Chrome\")"),
         "src/browser/standing.rs no longer names the browsers of a Windows: mend this test and the page together"
     );
     assert!(!crate::testkit::tree::read("docs/WINDOWS.md").contains("does not list the browsers by name"), "docs/WINDOWS.md says that Settings does not list the browsers by name on a PC, and the code names them");

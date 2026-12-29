@@ -1,0 +1,466 @@
+//! Pointer and keyboard delivery for an approved surface. The host resolves the ticket to a native window.
+use super::plan::{Point, SurfaceAnchor, SurfaceError};
+
+pub const OWN_INPUT_EXTRA_INFO: usize = 0x4355_5253_494F_u64 as usize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VirtualDesktop {
+    pub origin_x: i32,
+    pub origin_y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+type Pixel = (i32, i32);
+
+pub fn to_absolute_input(desktop: VirtualDesktop, px_x: i32, px_y: i32) -> Result<Pixel, SurfaceError> {
+    fn axis(pixel: i32, origin: i32, length: i32) -> Result<i32, SurfaceError> {
+        let index = i64::from(pixel) - i64::from(origin);
+        let count = i64::from(length);
+        if index < 0 || index >= count { return Err(SurfaceError::InvalidPoint); }
+        if index == 0 { return Ok(0); }
+        // Windows decodes a coordinate by flooring its product with the extent divided by 65536.
+        // Choose the middle of the integer interval that lands on this pixel. Some huge layouts have gaps.
+        let first = (index * 65536 + count - 1) / count;
+        let last = ((index + 1) * 65536 - 1) / count;
+        if first > last { return Err(SurfaceError::InvalidPoint); }
+        Ok(if index + 1 == count { 65535 } else { ((first + last + 1) / 2) as i32 })
+    }
+    if desktop.width <= 0 || desktop.height <= 0 { return Err(SurfaceError::InvalidBounds); }
+    Ok((axis(px_x, desktop.origin_x, desktop.width)?, axis(px_y, desktop.origin_y, desktop.height)?))
+}
+
+fn physical(anchor: &SurfaceAnchor, origin: Pixel, at: Point) -> Result<Pixel, SurfaceError> {
+    let axis = |value: f64, start: f64, extent: f64, base: i32| {
+        if !(start..=start + extent).contains(&value) { return Err(SurfaceError::InvalidPoint); }
+        let pixel = f64::from(base) + ((value - start) * anchor.scale_factor).round();
+        if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&pixel) { return Err(SurfaceError::InvalidPoint); }
+        Ok(pixel as i32)
+    };
+    let b = anchor.bounds;
+    Ok((axis(at.0, b.x, b.width, origin.0)?, axis(at.1, b.y, b.height, origin.1)?))
+}
+
+pub fn drag_points(from: Pixel, to: Pixel, steps: u32) -> impl Iterator<Item = Pixel> {
+    let steps = steps.max(1);
+    (0..=steps).map(move |step| {
+        let t = f64::from(step) / f64::from(steps);
+        let eased = t * t * (3.0 - 2.0 * t);
+        let between = |a: i32, b: i32| (f64::from(a) + (f64::from(b) - f64::from(a)) * eased).round() as i32;
+        (between(from.0, to.0), between(from.1, to.1))
+    })
+}
+
+#[cfg(all(windows, feature = "windows-automation"))]
+pub use native::WinSurfaceDriver;
+
+#[cfg(all(windows, feature = "windows-automation"))]
+mod native {
+    use super::*;
+    use super::super::{delivery::{Held, SurfaceDriver}, plan::{LiveSurface, check_key, check_text}};
+    use std::{ffi::c_void, mem::{size_of, size_of_val}, time::Duration};
+    use windows::Win32::{
+        Foundation::{HWND, POINT, RECT},
+        UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    };
+
+    // The crate does not enable Win32_System_StationsAndDesktops.
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn OpenInputDesktop(flags: u32, inherit: i32, access: u32) -> isize;
+        fn GetUserObjectInformationW(handle: isize, index: i32, data: *mut c_void, bytes: u32, needed: *mut u32) -> i32;
+        fn CloseDesktop(handle: isize) -> i32;
+    }
+
+    fn default_desktop() -> bool {
+        let mut name = [0u16; 64];
+        let mut bytes = 0;
+        // SAFETY: request DESKTOP_READOBJECTS, read UOI_NAME into the sized buffer and close our handle.
+        unsafe {
+            let handle = OpenInputDesktop(0, 0, 1);
+            if handle == 0 { return false; }
+            let ok = GetUserObjectInformationW(handle, 2, name.as_mut_ptr().cast(), size_of_val(&name) as u32, &mut bytes);
+            CloseDesktop(handle);
+            ok != 0 && bytes == 16 && name[7] == 0 && String::from_utf16_lossy(&name[..7]).eq_ignore_ascii_case("Default")
+        }
+    }
+
+    fn desktop() -> VirtualDesktop {
+        // SAFETY: these four system metrics take no pointers.
+        unsafe {
+            VirtualDesktop {
+                origin_x: GetSystemMetrics(SM_XVIRTUALSCREEN), origin_y: GetSystemMetrics(SM_YVIRTUALSCREEN),
+                width: GetSystemMetrics(SM_CXVIRTUALSCREEN), height: GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            }
+        }
+    }
+
+    fn mouse(flags: MOUSE_EVENT_FLAGS, (dx, dy): Pixel, data: u32) -> INPUT {
+        let mouse = MOUSEINPUT { dx, dy, mouseData: data, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT_EXTRA_INFO };
+        INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: mouse } }
+    }
+
+    fn submit(events: &[INPUT]) -> usize {
+        // SAFETY: each constructor sets the union member corresponding to the input type.
+        unsafe { SendInput(events, size_of::<INPUT>() as i32) as usize }
+    }
+
+    fn single(event: &INPUT) -> Result<(), SurfaceError> {
+        if submit(std::slice::from_ref(event)) == 1 { Ok(()) } else { Err(SurfaceError::DriverUnavailable) }
+    }
+
+    fn send(flags: MOUSE_EVENT_FLAGS, at: Pixel, data: u32) -> Result<(), SurfaceError> {
+        single(&mouse(flags, at, data))
+    }
+
+    fn press() -> Result<Held<INPUT>, SurfaceError> {
+        let mut held = Held::new(single);
+        send(MOUSEEVENTF_LEFTDOWN, (0, 0), 0)?;
+        held.ups.push(mouse(MOUSEEVENTF_LEFTUP, (0, 0), 0));
+        Ok(held)
+    }
+
+    fn keyboard(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        let key = KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: OWN_INPUT_EXTRA_INFO };
+        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: key } }
+    }
+
+    fn virtual_key(key: &str) -> Option<VIRTUAL_KEY> {
+        Some(match key {
+            "cmd" => VK_LWIN, "ctrl" => VK_CONTROL, "alt" => VK_MENU, "shift" => VK_SHIFT,
+            "enter" => VK_RETURN, "tab" => VK_TAB, "escape" => VK_ESCAPE, "backspace" => VK_BACK,
+            "delete" => VK_DELETE, "space" => VK_SPACE, "left" => VK_LEFT, "right" => VK_RIGHT,
+            "up" => VK_UP, "down" => VK_DOWN, "home" => VK_HOME, "end" => VK_END,
+            "pageup" => VK_PRIOR, "pagedown" => VK_NEXT,
+            _ if key.len() == 1 && key.as_bytes()[0].is_ascii_alphanumeric() =>
+                VIRTUAL_KEY(u16::from(key.as_bytes()[0].to_ascii_uppercase())),
+            _ => {
+                let number = key.strip_prefix('f')?.parse::<u16>().ok()?;
+                if !(1..=12).contains(&number) { return None; }
+                VIRTUAL_KEY(VK_F1.0 + number - 1)
+            }
+        })
+    }
+
+    fn chord(key: &str, modifiers: &[String]) -> Result<Vec<INPUT>, SurfaceError> {
+        check_key(key, modifiers)?;
+        let mut events = Vec::with_capacity(2 * (modifiers.len() + 1));
+        for name in modifiers.iter().map(String::as_str).chain(std::iter::once(key)) {
+            let vk = virtual_key(name).ok_or(SurfaceError::InvalidKeyboard)?;
+            let extended = matches!(vk, VK_LWIN | VK_PRIOR | VK_NEXT | VK_END | VK_HOME | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE);
+            events.push(keyboard(vk, 0, if extended { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) }));
+        }
+        for i in (0..events.len()).rev() {
+            // SAFETY: all entries above are keyboard downs.
+            let mut up = events[i];
+            unsafe { up.Anonymous.ki.dwFlags |= KEYEVENTF_KEYUP; }
+            events.push(up);
+        }
+        Ok(events)
+    }
+
+    fn unicode(c: char) -> Vec<INPUT> {
+        let mut events = Vec::with_capacity(4);
+        for &unit in c.encode_utf16(&mut [0; 2]).iter() {
+            events.push(keyboard(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE));
+            events.push(keyboard(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+        }
+        events
+    }
+
+    /// Both chords and Unicode pairs are nested. Only accepted downs without
+    /// matching ups need cleanup. Never submit the unsent tail.
+    fn batch(events: &[INPUT], send: fn(&[INPUT]) -> usize, release: fn(&INPUT) -> Result<(), SurfaceError>)
+        -> Result<(), SurfaceError>
+    {
+        let mut held = Held::new(release);
+        let sent = send(events);
+        if sent == events.len() { return Ok(()); }
+        for mut event in events.iter().copied().take(sent) {
+            // SAFETY: only keyboard batches enter this function.
+            unsafe {
+                if event.Anonymous.ki.dwFlags.contains(KEYEVENTF_KEYUP) {
+                    held.ups.pop();
+                } else {
+                    event.Anonymous.ki.dwFlags |= KEYEVENTF_KEYUP;
+                    held.ups.push(event);
+                }
+            }
+        }
+        Err(SurfaceError::DriverUnavailable)
+    }
+
+    pub struct WinSurfaceDriver<'a> {
+        hwnd: HWND,
+        pid: u32,
+        origin: Pixel,
+        layout: VirtualDesktop,
+        sample: &'a mut dyn FnMut() -> Result<LiveSurface, SurfaceError>,
+        interrupted: &'a dyn Fn() -> bool,
+        anchor: Option<SurfaceAnchor>,
+    }
+
+    impl<'a> WinSurfaceDriver<'a> {
+        /// Bind one lease. The interruption latch includes physical left clicks during a synthetic hold,
+        /// pointer motion, and lease revocation. Keep it armed through the executor's final check.
+        pub fn new(hwnd: HWND, pid: u32, origin: Pixel,
+            sample: &'a mut dyn FnMut() -> Result<LiveSurface, SurfaceError>, interrupted: &'a dyn Fn() -> bool) -> Self {
+            Self { hwnd, pid, origin, layout: desktop(), sample, interrupted, anchor: None }
+        }
+
+        fn busy(&self, dragging: bool) -> bool {
+            // SAFETY: query only virtual key codes. Skip the injected hold while the guard owns it.
+            (self.interrupted)() || (1..=254).any(|key| {
+                !(dragging && key == i32::from(VK_LBUTTON.0)) && unsafe { GetAsyncKeyState(key) < 0 }
+            })
+        }
+
+        fn keyboard_ready(&self) -> Result<(), SurfaceError> {
+            if self.anchor.is_none() { return Err(SurfaceError::WindowGone); }
+            if !default_desktop() { return Err(SurfaceError::PasswordFieldActive); }
+            let mut pid = 0;
+            // SAFETY: the borrowed handle is checked against the foreground window and its owner.
+            unsafe {
+                if GetForegroundWindow() != self.hwnd { return Err(SurfaceError::NotForeground); }
+                if GetWindowThreadProcessId(self.hwnd, Some(&mut pid)) == 0 || pid != self.pid {
+                    return Err(SurfaceError::WindowMismatch);
+                }
+            }
+            if self.busy(false) { return Err(SurfaceError::TakeoverDetected); }
+            Ok(())
+        }
+
+        fn pixel(&self, at: Point) -> Result<Pixel, SurfaceError> {
+            physical(self.anchor.as_ref().ok_or(SurfaceError::WindowGone)?, self.origin, at)
+        }
+
+        fn check(&self, at: Pixel, dragging: bool, positioned: bool) -> Result<(), SurfaceError> {
+            use SurfaceError::*;
+            let anchor = self.anchor.as_ref().ok_or(WindowGone)?;
+            if !default_desktop() { return Err(DriverUnavailable); }
+            if desktop() != self.layout { return Err(DisplayChanged); }
+            let mut pid = 0;
+            let mut rect = RECT::default();
+            let point = POINT { x: at.0, y: at.1 };
+            // SAFETY: handles are borrowed, and each output points to initialized local storage.
+            unsafe {
+                if GetWindowThreadProcessId(self.hwnd, Some(&mut pid)) == 0 || pid == 0 { return Err(WindowGone); }
+                if pid == std::process::id() { return Err(CursioOwnWindow); }
+                if pid != self.pid { return Err(WindowMismatch); }
+                GetWindowRect(self.hwnd, &mut rect).map_err(|_| WindowGone)?;
+                if f64::from(GetDpiForWindow(self.hwnd)) / 96.0 != anchor.scale_factor { return Err(ScaleChanged); }
+                let size = |length: f64| (length * anchor.scale_factor).round();
+                if (rect.left, rect.top) != self.origin
+                    || f64::from(rect.right) - f64::from(rect.left) != size(anchor.bounds.width)
+                    || f64::from(rect.bottom) - f64::from(rect.top) != size(anchor.bounds.height) {
+                    return Err(BoundsMoved);
+                }
+                if !(rect.left..rect.right).contains(&at.0) || !(rect.top..rect.bottom).contains(&at.1) { return Err(InvalidPoint); }
+                if GetAncestor(WindowFromPhysicalPoint(point), GA_ROOT) != self.hwnd { return Err(WindowMismatch); }
+                if positioned {
+                    let mut cursor = POINT::default();
+                    GetPhysicalCursorPos(&mut cursor).map_err(|_| DriverUnavailable)?;
+                    if (cursor.x, cursor.y) != at { return Err(TakeoverDetected); }
+                }
+                if GetForegroundWindow() != self.hwnd { return Err(NotForeground); }
+            }
+            if self.busy(dragging) { return Err(TakeoverDetected); }
+            Ok(())
+        }
+
+        fn move_to(&self, at: Pixel, dragging: bool) -> Result<(), SurfaceError> {
+            let absolute = to_absolute_input(self.layout, at.0, at.1)?;
+            self.check(at, dragging, false)?;
+            send(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, absolute, 0)
+        }
+
+        fn tap(&self, at: Pixel) -> Result<(), SurfaceError> {
+            self.check(at, false, true)?;
+            press()?.finish()
+        }
+    }
+
+    impl SurfaceDriver for WinSurfaceDriver<'_> {
+        fn observe(&mut self) -> Result<LiveSurface, SurfaceError> {
+            self.anchor = None;
+            let live = (self.sample)()?;
+            self.anchor = live.current.clone();
+            Ok(live)
+        }
+
+        fn takeover(&mut self) -> bool { self.busy(false) }
+
+        fn type_text(&mut self, text: &str) -> Result<(), SurfaceError> {
+            check_text(text)?;
+            for c in text.chars() {
+                let events = unicode(c);
+                self.keyboard_ready()?;
+                batch(&events, submit, single)?;
+            }
+            Ok(())
+        }
+
+        fn press_key(&mut self, key: &str, modifiers: &[String]) -> Result<(), SurfaceError> {
+            let events = chord(key, modifiers)?;
+            self.keyboard_ready()?;
+            batch(&events, submit, single)
+        }
+
+        fn click(&mut self, at: Point) -> Result<(), SurfaceError> {
+            let at = self.pixel(at)?;
+            self.move_to(at, false)?;
+            self.tap(at)
+        }
+
+        fn double_click(&mut self, at: Point) -> Result<(), SurfaceError> {
+            self.click(at)?;
+            self.tap(self.pixel(at)?)
+        }
+
+        fn drag(&mut self, from: Point, to: Point) -> Result<(), SurfaceError> {
+            let (start, end) = (self.pixel(from)?, self.pixel(to)?);
+            self.check(end, false, false)?;
+            to_absolute_input(self.layout, end.0, end.1)?;
+            self.move_to(start, false)?;
+            self.check(start, false, true)?;
+            let mut held = press()?;
+            for next in drag_points(start, end, 24).skip(1) {
+                std::thread::sleep(Duration::from_millis(8));
+                self.move_to(next, true)?;
+            }
+            self.check(end, true, true)?;
+            held.finish()
+        }
+
+        fn scroll(&mut self, at: Point, delta_y: i32) -> Result<(), SurfaceError> {
+            if delta_y == 0 || !(-200..=200).contains(&delta_y) { return Err(SurfaceError::InvalidScroll); }
+            let at = self.pixel(at)?;
+            self.move_to(at, false)?;
+            self.check(at, false, true)?;
+            send(MOUSEEVENTF_WHEEL, (0, 0), delta_y as u32)
+        }
+    }
+
+    #[cfg(test)]
+    mod keyboard_tests {
+        use super::*;
+        use std::cell::RefCell;
+
+        thread_local! { static RELEASED: RefCell<Vec<(u16, u16)>> = const { RefCell::new(Vec::new()) }; }
+
+        fn record(event: &INPUT) -> Result<(), SurfaceError> {
+            assert_eq!(event.r#type, INPUT_KEYBOARD);
+            // SAFETY: the discriminator above identifies a keyboard event.
+            let key = unsafe { event.Anonymous.ki };
+            assert!(key.dwFlags.contains(KEYEVENTF_KEYUP));
+            assert_eq!(key.dwExtraInfo, OWN_INPUT_EXTRA_INFO);
+            RELEASED.with_borrow_mut(|v| v.push((key.wVk.0, key.wScan)));
+            Ok(())
+        }
+
+        #[test]
+        fn partial_chord_releases_only_outstanding_keys_in_reverse_order() {
+            let events = chord("a", &["ctrl".into(), "shift".into()]).unwrap();
+            assert!(batch(&events, |_| 4, record).is_err());
+            assert_eq!(RELEASED.take(), [(VK_SHIFT.0, 0), (VK_CONTROL.0, 0)]);
+            assert!(batch(&events, |_| 0, record).is_err());
+            assert!(batch(&events, |e| e.len(), record).is_ok());
+            assert!(RELEASED.take().is_empty());
+            for key in crate::screen::attended_visual::plan::NAMED_KEYS { assert!(virtual_key(key).is_some()); }
+            assert_eq!(virtual_key("a"), Some(VK_A));
+            assert_eq!(virtual_key("f12"), Some(VK_F12));
+        }
+
+        #[test]
+        fn unicode_settles_each_surrogate_independently() {
+            let events = unicode('𐐷');
+            assert_eq!(events.len(), 4);
+            for (i, event) in events.iter().enumerate() {
+                assert_eq!(event.r#type, INPUT_KEYBOARD);
+                // SAFETY: the discriminator above identifies a keyboard event.
+                let key = unsafe { event.Anonymous.ki };
+                assert_eq!(key.dwExtraInfo, OWN_INPUT_EXTRA_INFO);
+                assert_eq!(key.wScan, [0xd801, 0xdc37][i / 2]);
+                assert!(key.dwFlags.contains(KEYEVENTF_UNICODE));
+                assert_eq!(key.dwFlags.contains(KEYEVENTF_KEYUP), i % 2 == 1);
+            }
+            assert!(batch(&events, |_| 3, record).is_err());
+            assert_eq!(RELEASED.take(), [(0, 0xdc37)]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::plan::SurfaceRect;
+
+    const SCREEN: VirtualDesktop = VirtualDesktop { origin_x: 0, origin_y: 0, width: 1920, height: 1080 };
+
+    #[test]
+    fn both_corners_and_every_column_round_trip() {
+        assert_eq!(to_absolute_input(SCREEN, 0, 0), Ok((0, 0)));
+        assert_eq!(to_absolute_input(SCREEN, 1919, 1079), Ok((65535, 65535)));
+        for width in [1, 2, 1920, 3840, 65535, 65536] {
+            for x in 0..width {
+                let (dx, dy) = to_absolute_input(VirtualDesktop { width, ..SCREEN }, x, 540).unwrap();
+                assert_eq!(i64::from(dx) * i64::from(width) / 65536, i64::from(x));
+                assert_eq!(dy * SCREEN.height / 65536, 540);
+            }
+        }
+    }
+
+    #[test]
+    fn secondary_displays_left_and_above_share_the_virtual_origin() {
+        let d = VirtualDesktop { origin_x: -2560, origin_y: -1440, width: 4480, height: 2520 };
+        assert_eq!(to_absolute_input(d, -2560, -1440), Ok((0, 0)));
+        assert_eq!(to_absolute_input(d, 1919, 1079), Ok((65535, 65535)));
+        for (x, y) in [(-1, -1), (0, 0), (12, -32), (-100, 400)] {
+            let (dx, dy) = to_absolute_input(d, x, y).unwrap();
+            assert_eq!(dx * d.width / 65536 + d.origin_x, x);
+            assert_eq!(dy * d.height / 65536 + d.origin_y, y);
+        }
+    }
+
+    #[test]
+    fn high_dpi_scales_only_the_window_local_distance() {
+        let anchor = SurfaceAnchor {
+            window_id: 1, generation: "g".into(), display_id: 2, frame_sha256: "a".repeat(64), scale_factor: 1.5,
+            bounds: SurfaceRect { x: -800.0, y: 80.0, width: 600.0, height: 400.0 },
+        };
+        let origin = (-1600, 120);
+        let (x, y) = physical(&anchor, origin, (-599.0, 180.0)).unwrap();
+        assert_eq!((x, y), (-1298, 270));
+        let d = VirtualDesktop { origin_x: -1920, width: 3840, ..SCREEN };
+        let (dx, dy) = to_absolute_input(d, x, y).unwrap();
+        assert_eq!((dx * d.width / 65536 - 1920, dy * d.height / 65536), (x, y));
+        for pt in [(f64::NAN, 90.0), (-801.0, 90.0), (-500.0, 481.0)] {
+            assert_eq!(physical(&anchor, origin, pt), Err(SurfaceError::InvalidPoint));
+        }
+    }
+
+    #[test]
+    fn refuses_bad_extents_outside_pixels_and_unrepresentable_coordinates() {
+        for (width, height) in [(0, 1), (1, 0), (-1, 1), (1, -1)] {
+            assert_eq!(to_absolute_input(VirtualDesktop { width, height, ..SCREEN }, 0, 0), Err(SurfaceError::InvalidBounds));
+        }
+        let d = VirtualDesktop { origin_x: -100, origin_y: -50, ..SCREEN };
+        for (x, y) in [(-101, 0), (1820, 0), (0, -51), (0, 1030), (i32::MAX, i32::MIN)] {
+            assert_eq!(to_absolute_input(d, x, y), Err(SurfaceError::InvalidPoint));
+        }
+        let huge = VirtualDesktop { width: 131072, ..SCREEN };
+        assert_eq!(to_absolute_input(huge, 1, 0), Err(SurfaceError::InvalidPoint));
+    }
+
+    #[test]
+    fn drag_eases_in_and_out_in_both_directions() {
+        let (a, b) = ((-500, 300), (500, -700));
+        let points: Vec<_> = drag_points(a, b, 10).collect();
+        assert_eq!((points[0], points[5], points[10]), (a, (0, -200), b));
+        assert!(points.windows(2).all(|p| p[0].0 < p[1].0 && p[0].1 > p[1].1));
+        let middle = points[5].0 - points[4].0;
+        assert!(points[1].0 - a.0 < middle && b.0 - points[9].0 < middle);
+        assert_eq!(drag_points(b, a, 0).collect::<Vec<_>>(), [b, a]);
+        assert!(drag_points(a, a, 3).all(|p| p == a));
+    }
+}

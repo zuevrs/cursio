@@ -1,0 +1,50 @@
+[package]
+name = "cursio-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99.1"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+cursio-testkit = { path = "../testkit", optional = true }
+log = { workspace = true, optional = true }
+regex = { workspace = true, optional = true }
+alacritty_terminal.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+toml_edit.workspace = true
+unicode-width.workspace = true
+unicode-segmentation.workspace = true
+icu_normalizer.workspace = true
+ignore.workspace = true
+chardetng.workspace = true
+encoding_rs.workspace = true
+ruzstd.workspace = true
+sha2.workspace = true
+notify = { workspace = true, optional = true }
+futures = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
+mlua = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+core-graphics.workspace = true
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, optional = true }
+
+[dev-dependencies]
+cursio-testkit = { path = "../testkit" }
+
+[features]
+test-support = ["dep:cursio-testkit"]
+gui = ["dep:log", "dep:regex", "dep:futures", "dep:notify", "dep:objc2", "dep:objc2-app-kit", "dep:image", "dep:flate2", "windows-automation"]
+windows-automation = ["dep:windows", "windows/Win32_UI_Accessibility"]
+luau = ["dep:mlua"]
+offscreen = ["gui"]

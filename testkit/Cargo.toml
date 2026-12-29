@@ -1,0 +1,12 @@
+[package]
+name = "cursio-testkit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99.1"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+alacritty_terminal.workspace = true
+libc.workspace = true
+serde_json.workspace = true

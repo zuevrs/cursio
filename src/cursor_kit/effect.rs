@@ -219,9 +219,13 @@ impl Band {
     }
 }
 
-impl TrailStyle {
+pub(crate) trait TrailDuration {
+    fn life(self) -> Duration;
+}
+
+impl TrailDuration for TrailStyle {
     /// How long the trail of this style is seen after the jump. The cells go in the 160 ms that they always took; an effect takes a little longer to be what it is.
-    pub fn life(self) -> Duration {
+    fn life(self) -> Duration {
         let millis = match self {
             TrailStyle::Cells => return super::trail::LIFE,
             TrailStyle::Warp => 200,

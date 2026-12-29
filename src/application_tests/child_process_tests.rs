@@ -2,8 +2,8 @@
 const THROWN_AWAY_ON_PURPOSE: &[(&str, &str)] = &[
     ("src/mac_install/relaunch.rs", "this program ends at once, and the shell that it started goes on without it, to open the new build"),
     ("src/uninstall/pc.rs", "a PC keeps no dead entry of a program that ended, and what takes Cursio away is started apart as Cursio ends"),
-    ("src/win_install/beside.rs", "a PC keeps no dead entry of a program that ended, and the small program that is started opens the window and ends"),
-    ("src/win_install/reopen.rs", "a PC keeps no dead entry of a program that ended, and the helper waits for this program to end"),
+    ("core/src/win_install/beside.rs", "a PC keeps no dead entry of a program that ended, and the small program that is started opens the window and ends"),
+    ("core/src/win_install/reopen.rs", "a PC keeps no dead entry of a program that ended, and the helper waits for this program to end"),
 ];
 
 /// The place where a line that starts a program ends the statement: what is said of the `Child` that it gives back. A start that is the whole of a statement, or is followed only by

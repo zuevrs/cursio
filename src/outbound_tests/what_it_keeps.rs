@@ -28,7 +28,7 @@ fn security_md_and_the_readme_say_that_a_folder_with_no_git_has_its_files_copied
 /// of the question, which changes what Undo does for those files): this fails then, and the words are mended with that change.
 #[test]
 fn the_shadow_store_still_copies_the_files_that_are_named_as_secrets_so_the_words_are_true() {
-    let code = read("src/checkpoint.rs");
+    let code = read("core/src/checkpoint.rs");
     let exclude = code
         .split("const SHADOW_EXCLUDE: &str = \"\\")
         .nth(1)

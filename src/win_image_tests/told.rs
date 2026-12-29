@@ -35,8 +35,8 @@ fn what_the_read_me_and_the_rules_say_of_the_console_is_what_the_program_does() 
     let read_me = unix(&read(READ_ME));
     let (child, file) = (rule(&page, 6), rule(&page, 10));
     let launcher = read("release/windows/cursio_launch.rs");
-    let console = read("src/os_console.rs");
-    let process = read("src/os_process.rs");
+    let console = read("core/src/os_console.rs");
+    let process = read("core/src/os_process.rs");
     let main = read("src/main.rs");
     // A double-click starts the launcher, which is of the window subsystem, so Windows makes no console for it, and which starts the window with `CREATE_NO_WINDOW` (0x08000000).
     assert!(read_me.contains("no console window") && read_me.contains(STUB), "the read-me does not say that the start has no console window");
@@ -51,12 +51,12 @@ fn what_the_read_me_and_the_rules_say_of_the_console_is_what_the_program_does() 
     }
     // A child that is started with no flag opens a console window of its own, and the one function that starts children says the flag.
     assert!(process.contains("const CREATE_NO_WINDOW: u32 = 0x0800_0000;") && process.contains("creation_flags("), "src/os_process.rs does not start a child with CREATE_NO_WINDOW");
-    assert!(child.contains("`os_exec`") && read("src/os_exec.rs").contains("CREATE_NO_WINDOW"), "rule 6 names os_exec, which does not say the flag");
+    assert!(child.contains("`os_exec`") && read("core/src/os_exec.rs").contains("CREATE_NO_WINDOW"), "rule 6 names os_exec, which does not say the flag");
     // Rule 10: one file is the window and every verb, and the launcher is the one file with no console, which a hook or a verb that prints cannot be given.
     for said in ["console program", "`cursio.exe`", "`cursio-launch.exe`", "`current_exe()`"] {
         assert!(file.contains(said), "rule 10 does not name {said}");
     }
-    assert!(read("src/hooks.rs").contains("std::env::current_exe()"), "the hooks are not given the file that is running, which rule 10 says they are");
+    assert!(read("core/src/hooks.rs").contains("std::env::current_exe()"), "the hooks are not given the file that is running, which rule 10 says they are");
 }
 
 /// Closing the window ends the window and leaves the session server and its panes running; `Quit and end all panes` is what ends them as well, and it is on Alt+Shift+Q.

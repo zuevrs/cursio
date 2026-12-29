@@ -102,23 +102,23 @@ struct Row {
     cells: [Cell; 10],
 }
 
-const ASK_PATHS: &str = "src/acp/tests/ask_paths.rs";
-const ASK_CELLS: &str = "src/acp/tests/ask_cells.rs";
-const ASKS_OF_THE_ENGINE: &str = "src/acp/tests/asks.rs";
-const PLAN_BODY: &str = "src/acp/tests/plan_body.rs";
-const DIALECTS: &str = "src/acp/tests/dialects.rs";
-const OMP_FORM_KINDS: &str = "src/acp/tests/omp_form_kinds.rs";
-const OMP_FORM_DECK: &str = "src/acp/tests/omp_form_deck.rs";
-const OMP_MULTI: &str = "src/acp/tests/omp_multi_select_tests.rs";
-const OMP_UI: &str = "src/acp/tests/omp_rpc_ui_dialogs.rs";
-const TOOL_ASK: &str = "src/acp/tests/tool_ask.rs";
-const TOOL_LISTS: &str = "src/acp/tests/tool_lists.rs";
-const SECRET_REQUEST: &str = "src/acp/tests/secret_request.rs";
-const DOORS: &str = "src/acp/tests/doors.rs";
-const OPENCODE_ASKS: &str = "src/acp/tests/opencode_asks.rs";
-const GEMINI_ASKS: &str = "src/acp/tests/gemini_question_tool.rs";
-const HERMES_ASKS: &str = "src/acp/tests/hermes_question_tool.rs";
-const RECORDED_FORMS: &str = "src/acp/tests/recorded_questions.rs";
+const ASK_PATHS: &str = "core/src/acp/tests/ask_paths.rs";
+const ASK_CELLS: &str = "core/src/acp/tests/ask_cells.rs";
+const ASKS_OF_THE_ENGINE: &str = "core/src/acp/tests/asks.rs";
+const PLAN_BODY: &str = "core/src/acp/tests/plan_body.rs";
+const DIALECTS: &str = "core/src/acp/tests/dialects.rs";
+const OMP_FORM_KINDS: &str = "core/src/acp/tests/omp_form_kinds.rs";
+const OMP_FORM_DECK: &str = "core/src/acp/tests/omp_form_deck.rs";
+const OMP_MULTI: &str = "core/src/acp/tests/omp_multi_select_tests.rs";
+const OMP_UI: &str = "core/src/acp/tests/omp_rpc_ui_dialogs.rs";
+const TOOL_ASK: &str = "core/src/acp/tests/tool_ask.rs";
+const TOOL_LISTS: &str = "core/src/acp/tests/tool_lists.rs";
+const SECRET_REQUEST: &str = "core/src/acp/tests/secret_request.rs";
+const DOORS: &str = "core/src/acp/tests/doors.rs";
+const OPENCODE_ASKS: &str = "core/src/acp/tests/opencode_asks.rs";
+const GEMINI_ASKS: &str = "core/src/acp/tests/gemini_question_tool.rs";
+const HERMES_ASKS: &str = "core/src/acp/tests/hermes_question_tool.rs";
+const RECORDED_FORMS: &str = "core/src/acp/tests/recorded_questions.rs";
 
 const CLAUDE_ONE: &[Test] = &[(ASK_CELLS, "claude_code_asks_one_question_and_the_card_has_all_of_it_and_not_only_its_label")];
 const CLAUDE_FOUR: &[Test] = &[(ASK_CELLS, "claude_code_asks_four_questions_and_the_card_has_the_words_of_each_when_it_comes_to_it")];
@@ -244,10 +244,10 @@ static ROWS: [Row; 13] = [
     Row {
         card: VendorId::Pi,
         cells: [
-            never("pi has no approval step: it runs a tool call without asking", "src/vendors/pi.rs", "has no approval step"),
+            never("pi has no approval step: it runs a tool call without asking", "core/src/vendors/pi.rs", "has no approval step"),
             tested_by(PI_DIALOG, "a dialog of an extension, asked as a permission named `pi-ui-*`"),
             // The quote is the part that stays on one line of the comment in pi.rs: the words before it wrap onto the line above, and a quote that crosses a line is never found.
-            never("pi skips plan mode, as its own readme says", "src/vendors/pi.rs", "sub-agents and plan mode"),
+            never("pi skips plan mode, as its own readme says", "core/src/vendors/pi.rs", "sub-agents and plan mode"),
             tested_by(PI_DIALOG, "the select dialog"),
             unseen(),
             unseen(),
@@ -290,7 +290,7 @@ static ROWS: [Row; 13] = [
     Row {
         card: VendorId::Gemini,
         cells: [
-            tested(&[("src/acp/tests/gemini_dialect.rs", "a_thread_of_gemini_takes_its_state_and_its_asks_from_acp_alone_and_waits_for_no_hook")]),
+            tested(&[("core/src/acp/tests/gemini_dialect.rs", "a_thread_of_gemini_takes_its_state_and_its_asks_from_acp_alone_and_waits_for_no_hook")]),
             // Mended to the new fact (2026-12-06): a real run said that it has no question tool of its own, so Cursio gives it its own at the address of the Thread (four cells that were not seen go to tested: 83 - 4).
             tested_by(GEMINI_TOOL, "Cursio's own tool at the address its card gives it: a real Gemini CLI said that it has no question tool of its own in any mode (src/vendors/gemini.rs)"),
             unseen_but("its mode `plan` is a mode, listed where its plan mode is on (src/vendors/gemini.rs), and no plan ask was seen"),
@@ -306,7 +306,7 @@ static ROWS: [Row; 13] = [
     Row {
         card: VendorId::Grok,
         cells: [
-            tested(&[("src/acp/tests/grok_dialect.rs", "a_thread_of_grok_asks_with_the_four_options_of_its_record_and_answers_by_the_one_that_is_chosen")]),
+            tested(&[("core/src/acp/tests/grok_dialect.rs", "a_thread_of_grok_asks_with_the_four_options_of_its_record_and_answers_by_the_one_that_is_chosen")]),
             unseen_but("the events of its screen name a kind `question`, `input` or `elicit` (src/vendors/grok.rs), and no ask of that kind over ACP was seen"),
             unseen(),
             unseen(),
@@ -336,7 +336,7 @@ static ROWS: [Row; 13] = [
     Row {
         card: VendorId::Droid,
         cells: [
-            tested(&[("src/acp/tests/droid_dialect.rs", "an_ask_of_droid_is_worded_by_its_options_and_the_choice_goes_back_as_the_id_of_the_option_that_was_chosen")]),
+            tested(&[("core/src/acp/tests/droid_dialect.rs", "an_ask_of_droid_is_worded_by_its_options_and_the_choice_goes_back_as_the_id_of_the_option_that_was_chosen")]),
             tested_by(RECORDED_DROID, "its own `droid.ask_user`, which arrives as a form by `elicitation/create`, a choice with a line beside it (a real run of 1.25.0)"),
             unseen_but("it starts in a spec mode where it plans before it executes (src/vendors/droid.rs), and no plan ask was seen"),
             tested(RECORDED_DROID),
@@ -355,7 +355,7 @@ static ROWS: [Row; 13] = [
     Row {
         card: VendorId::Hermes,
         cells: [
-            tested(&[("src/acp/tests/hermes_wire.rs", "a_change_that_hermes_asks_about_is_asked_in_the_window_and_the_answer_goes_back_as_the_option_that_was_chosen")]),
+            tested(&[("core/src/acp/tests/hermes_wire.rs", "a_change_that_hermes_asks_about_is_asked_in_the_window_and_the_answer_goes_back_as_the_option_that_was_chosen")]),
             // Mended to the new fact (its question tool): a real run found no question tool of its own and its card says the address that its `initialize` does not, so Cursio gives it its own at the address of
             // the Thread (four cells that were not seen go to tested, as Gemini CLI's did: 79 - 4).
             tested_by(HERMES_TOOL, "Cursio's own tool at the address its card gives it: a real Hermes Agent found no question tool of its own among its 24 (src/vendors/hermes.rs)"),
@@ -372,11 +372,11 @@ static ROWS: [Row; 13] = [
     Row {
         card: VendorId::Antigravity,
         cells: [
-            tested(&[("src/acp/tests/antigravity.rs", "a_command_that_asks_leave_is_a_card_of_its_three_offers_and_the_choice_is_answered_by_its_id")]),
+            tested(&[("core/src/acp/tests/antigravity.rs", "a_command_that_asks_leave_is_a_card_of_its_three_offers_and_the_choice_is_answered_by_its_id")]),
             unseen(),
             never(
                 "a turn of its plan mode is a plan that comes whole as words, and nothing is asked",
-                "src/acp/tests/antigravity.rs",
+                "core/src/acp/tests/antigravity.rs",
                 "a_turn_in_plan_mode_is_a_plan_that_comes_whole_and_words_and_nothing_is_asked",
             ),
             unseen(),
@@ -391,7 +391,7 @@ static ROWS: [Row; 13] = [
     Row {
         card: VendorId::Devin,
         cells: [
-            tested(&[("src/acp/tests/devin_terminals.rs", "a_stop_in_the_turn_of_a_command_is_the_cancel_of_the_protocol_and_the_agent_ends_its_own_command")]),
+            tested(&[("core/src/acp/tests/devin_terminals.rs", "a_stop_in_the_turn_of_a_command_is_the_cancel_of_the_protocol_and_the_agent_ends_its_own_command")]),
             tested_by(RECORDED_QUESTIONS, "its own `ask_user_question`, which arrives as a form by `elicitation/create` (two real runs of 2026-12-11)"),
             unseen(),
             tested(RECORDED_QUESTIONS),
@@ -429,7 +429,7 @@ const NO_WAY_SHOWN: &[(VendorId, &str)] = &[
 
 /// The file that a test is in, short: the folder of the engine's tests and the ending are left off.
 fn short(file: &str) -> &str {
-    file.strip_prefix("src/acp/tests/").unwrap_or(file).trim_end_matches(".rs")
+    file.strip_prefix("core/src/acp/tests/").unwrap_or(file).trim_end_matches(".rs")
 }
 
 /// Whether `file` has a `fn` called `name` that begins a line and has a line among the four above it that `says` something of.
@@ -585,7 +585,7 @@ fn a_cell_that_names_a_test_that_is_not_there_or_a_place_that_no_longer_says_it_
     assert!(!is_a_test(ASK_CELLS, "claude_asks"), "a function of the file that no attribute stands over is no test");
     assert!(!is_a_test("src/acp/tests/no_such_file.rs", "claude_asks"), "a file that is not there has no test");
     // A test that a `#[cfg(unix)]` stands over is said to run on Unix alone, and one that none stands over is not.
-    assert!(unix_only("src/acp/tests/stop_ends_commands.rs", "a_stop_ends_the_shell_that_the_turn_started_with_what_it_ran_and_leaves_what_ran_before_the_turn"), "this test is for Unix");
+    assert!(unix_only("core/src/acp/tests/stop_ends_commands.rs", "a_stop_ends_the_shell_that_the_turn_started_with_what_it_ran_and_leaves_what_ran_before_the_turn"), "this test is for Unix");
     assert!(!unix_only(ASK_CELLS, "claude_code_asks_one_question_and_the_card_has_all_of_it_and_not_only_its_label"), "this test is for every system");
     let mut cells: [Cell; 10] = std::array::from_fn(|_| unseen());
     cells[0] = tested(&[(ASK_PATHS, "no_such_test_in_this_file")]);

@@ -6,9 +6,9 @@
 use super::{Foot, plan_of, spec_of};
 use crate::chat::{self, Ask, AskKind};
 
-const GEMINI: &str = include_str!("../../acp/tests/real_asks/gemini-0.72.1-shell.json");
-const GROK: &str = include_str!("../../acp/tests/real_asks/grok-1.0.106-bash.json");
-const DROID: &str = include_str!("../../acp/tests/real_asks/droid-1.25.0-normal.json");
+const GEMINI: &str = include_str!("../../../core/src/acp/tests/real_asks/gemini-0.72.1-shell.json");
+const GROK: &str = include_str!("../../../core/src/acp/tests/real_asks/grok-1.0.106-bash.json");
+const DROID: &str = include_str!("../../../core/src/acp/tests/real_asks/droid-1.25.0-normal.json");
 
 /// The ask that a real agent's request makes, as the Thread tells it: the options in the agent's words and order, each with the protocol's kind of it.
 fn ask_of(recording: &str) -> Ask {

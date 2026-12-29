@@ -229,7 +229,9 @@ fn no_code_that_talks_to_an_agent_reads_the_notes() {
     let src = crate::testkit::tree::root().join("src");
     let mut files = Vec::new();
     sources(&src, &mut files);
-    let name = |path: &Path| path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+    let core = crate::testkit::tree::root().join("core/src");
+    sources(&core, &mut files);
+    let name = |path: &Path| path.strip_prefix(&src).or_else(|_| path.strip_prefix(&core)).unwrap().to_string_lossy().replace('\\', "/");
     let readers: Vec<String> = files
         .iter()
         .filter(|path| {

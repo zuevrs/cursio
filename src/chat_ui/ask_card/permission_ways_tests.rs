@@ -7,14 +7,14 @@ use crate::chat::{self, Ask, AskKind};
 
 fn captures() -> [(&'static str, &'static str); 8] {
     [
-        ("antigravity_tools", crate::testkit::tree::read("src/vendors/traces/antigravity/antigravity_tools.jsonl")),
-        ("gemini_tools", crate::testkit::tree::read("src/vendors/traces/gemini/gemini_tools.jsonl")),
-        ("gemini_question", crate::testkit::tree::read("src/vendors/traces/gemini/gemini_question.jsonl")),
-        ("gemini_question_stop", crate::testkit::tree::read("src/vendors/traces/gemini/gemini_question_stop.jsonl")),
-        ("grok_tools", crate::testkit::tree::read("src/vendors/traces/grok/grok_tools.jsonl")),
-        ("grok_helper", crate::testkit::tree::read("src/vendors/traces/grok/grok_helper.jsonl")),
-        ("grok_loop_fire", crate::testkit::tree::read("src/vendors/traces/grok/grok_loop_fire.jsonl")),
-        ("grok_question", crate::testkit::tree::read("src/vendors/traces/grok/grok_question.jsonl")),
+        ("antigravity_tools", crate::testkit::tree::read("core/src/vendors/traces/antigravity/antigravity_tools.jsonl")),
+        ("gemini_tools", crate::testkit::tree::read("core/src/vendors/traces/gemini/gemini_tools.jsonl")),
+        ("gemini_question", crate::testkit::tree::read("core/src/vendors/traces/gemini/gemini_question.jsonl")),
+        ("gemini_question_stop", crate::testkit::tree::read("core/src/vendors/traces/gemini/gemini_question_stop.jsonl")),
+        ("grok_tools", crate::testkit::tree::read("core/src/vendors/traces/grok/grok_tools.jsonl")),
+        ("grok_helper", crate::testkit::tree::read("core/src/vendors/traces/grok/grok_helper.jsonl")),
+        ("grok_loop_fire", crate::testkit::tree::read("core/src/vendors/traces/grok/grok_loop_fire.jsonl")),
+        ("grok_question", crate::testkit::tree::read("core/src/vendors/traces/grok/grok_question.jsonl")),
     ]
 }
 

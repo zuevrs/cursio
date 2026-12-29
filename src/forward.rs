@@ -1054,6 +1054,24 @@ mod unix_job_tests;
 mod tests {
     use super::*;
 
+    fn devbox() -> MachineConfig {
+        MachineConfig { name: "devbox".into(), host: "devbox".into(), command: None, ssh_args: Vec::new(), watch: false }
+    }
+
+    #[test]
+    fn the_forward_that_the_window_makes_keeps_its_own_l_and_is_not_told_to_clear_it() {
+        let args = crate::forward::args(&devbox(), 4000, 3000);
+        assert!(args.iter().any(|arg| arg == "-L"), "{args:?}");
+        assert!(!args.iter().any(|arg| arg.contains("ClearAllForwardings")), "{args:?}");
+    }
+
+    #[test]
+    fn the_forward_that_the_window_makes_runs_no_command_and_is_not_told_anything_of_one() {
+        let args = crate::forward::args(&devbox(), 4000, 3000);
+        assert!(args.iter().any(|arg| arg == "-N"), "{args:?}");
+        assert!(!args.iter().any(|arg| arg.contains("RemoteCommand")), "{args:?}");
+    }
+
     #[cfg(windows)]
     mod on_windows;
 

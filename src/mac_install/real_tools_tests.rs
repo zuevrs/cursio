@@ -207,8 +207,8 @@ fn a_file_that_is_no_image_is_refused_in_words_and_leaves_the_stage_clean_for_th
 fn an_update_with_the_system_tools_puts_the_new_app_in_place_leaves_what_the_person_keeps_as_it_was_and_gives_the_old_app_back_on_undo() {
     let Some(scene) = Scene::new("real-upgrade") else { return };
     // What the person has in Cursio's folder from the build before: the settings and the layout of an earlier layout of the files, the words of an unsent message with a file beside them, and the mark of the first run.
-    std::fs::write(scene.root.join("config.toml"), include_str!("../config/fixtures/config_04b70b32.toml")).unwrap();
-    std::fs::write(scene.root.join("state.json"), include_str!("../config/fixtures/state_6ef31307.json")).unwrap();
+    std::fs::write(scene.root.join("config.toml"), include_str!("../../core/src/config/fixtures/config_04b70b32.toml")).unwrap();
+    std::fs::write(scene.root.join("state.json"), include_str!("../../core/src/config/fixtures/state_6ef31307.json")).unwrap();
     std::fs::write(scene.root.join("welcomed"), "1\n").unwrap();
     let keys = vec!["thread:Мои проекты/Тёмный проект".to_string()];
     let draft = crate::scrollsave::ChatDraft {

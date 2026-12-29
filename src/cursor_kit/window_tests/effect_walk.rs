@@ -2,6 +2,7 @@
 //! is what `effect::Piece::paint` was handed (`effect::take_painted`). The shapes themselves are `effect.rs` and are pinned there as data; what is held here is that the
 //! window paints them for a jump, in the style the jump began in, that they ask for a frame while they live and for none at rest, and that nothing is painted for the cells,
 //! while the trail is off or where motion is not wanted.
+use crate::cursor_kit::effect::TrailDuration as _;
 use super::*;
 use crate::config::TrailStyle;
 use crate::cursor_kit::effect;

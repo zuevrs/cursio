@@ -2,4 +2,4 @@
 //! added to its header, and what a folder holds with every file's bytes, to see that nothing was written. They are the fixtures of `thread_theme`, which only that engine's own tests may name; the
 //! files are data only and nothing in them runs.
 
-pub(crate) use crate::thread_theme::support::{Home, home, small_file, small_file_with, snapshot};
+pub use crate::thread_theme::support::{Home, home, small_file, small_file_with, snapshot};

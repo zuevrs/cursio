@@ -4,18 +4,18 @@
 
 /// Whether the words are Windows': in the program on Windows. The tests of the window are the Mac's on every system, so a test reads the Mac's words wherever it runs, and the
 /// Windows ones are read through the `_as` forms.
-pub(crate) fn windows_words() -> bool {
+pub fn windows_words() -> bool {
     cfg!(windows) && !cfg!(test)
 }
 
 /// The name of the command `id` as a person reads it: `words`, which is the row's own name (a Mac's), and Windows' where Windows says it another way. The two commands that end
 /// the application are `Quit` on a Mac and `Exit` on Windows.
-pub(crate) fn title_of(id: &str, words: &'static str) -> &'static str {
+pub fn title_of(id: &str, words: &'static str) -> &'static str {
     title_of_as(windows_words(), id, words)
 }
 
 /// `title_of` for a system that is Windows (`windows`) or is not, so that one test says both.
-pub(crate) fn title_of_as(windows: bool, id: &str, words: &'static str) -> &'static str {
+pub fn title_of_as(windows: bool, id: &str, words: &'static str) -> &'static str {
     match (windows, id) {
         (true, "quit") => "Exit Cursio",
         (true, "quit-and-end-sessions") => "Exit and end all panes",
@@ -27,12 +27,12 @@ pub(crate) fn title_of_as(windows: bool, id: &str, words: &'static str) -> &'sta
 /// shows it in Explorer (and calls to reveal a file to show it). `words` is the line as a Mac says it, and it stays so on a Mac and in a test of the window. This is the one place that
 /// knows the other words: a line that goes through it needs a form here (a test reads every line that is given to it), and a line that says Finder, Reveal or Trash and does not go
 /// through it is a row of `win_rules` that only goes down.
-pub(crate) fn file_words(words: &str) -> &str {
+pub fn file_words(words: &str) -> &str {
     file_words_as(windows_words(), words)
 }
 
 /// `file_words` for a system that is Windows (`windows`) or is not, so that one test says both.
-pub(crate) fn file_words_as(windows: bool, words: &str) -> &str {
+pub fn file_words_as(windows: bool, words: &str) -> &str {
     match (windows, words) {
         (true, "Show in Finder") => "Show in Explorer",
         (true, "Show the file in Finder") => "Show the file in Explorer",
@@ -44,7 +44,7 @@ pub(crate) fn file_words_as(windows: bool, words: &str) -> &str {
 /// A line of the settings that names a key or a thing that only a Mac has, in the words of the system that the window is on: a Mac has an Option key and a Dock, and a PC has an
 /// Alt key and calls itself a computer. `words` is the line as a Mac says it, and it stays so on a Mac and in a test of the window. The row that says the line (a title, its words
 /// under it, and the entry of the search that finds it) asks here, so that the three say one thing; a line that goes through it needs a form here (a test reads every one).
-pub(crate) fn system_words(words: &str) -> &str {
+pub fn system_words(words: &str) -> &str {
     system_words_as(windows_words() || a_test_says_pc(), words)
 }
 
@@ -64,14 +64,14 @@ fn a_test_says_pc() -> bool {
 /// A sentence that has a hole and names the computer, as each system says it: `pc` on Windows, and `mac` on a Mac and in a test of the window (as `system_words` is, or `as_a_pc` says
 /// otherwise). Each is a sentence of its own with a row of its own in Russian, as the table of the language wants a sentence written whole: a hole cannot take `this PC` in the case that a
 /// language needs. The two are given on one line, so that what the table of `win_rules` that reads `this Mac` in strings finds is the Mac's words beside the PC's.
-pub(crate) fn by_system<T>(mac: impl FnOnce() -> T, pc: impl FnOnce() -> T) -> T {
+pub fn by_system<T>(mac: impl FnOnce() -> T, pc: impl FnOnce() -> T) -> T {
     if windows_words() || a_test_says_pc() { pc() } else { mac() }
 }
 
 /// Whether the window binds the Windows keys: on Windows, and not in the window's own tests. Those press the Mac's keys (`cmd-t`) and pin what the table says
 /// of them, which is true on every system; what the table of keys says of them (`keymap::windows`) is pinned by its `windows_tests`, which ask `assemble` for the Windows keys on every system too.
 /// What the window says of its keys (the hints of the palette, the menus and the tooltips, the Keyboard page) asks the same, so that it says what is bound.
-pub(crate) fn windows_keys() -> bool {
+pub fn windows_keys() -> bool {
     #[cfg(test)]
     {
         crate::testkit::pc_keys::says_pc()
@@ -83,7 +83,7 @@ pub(crate) fn windows_keys() -> bool {
 }
 
 /// `system_words` for a system that is Windows (`windows`) or is not, so that one test says both.
-pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
+pub fn system_words_as(windows: bool, words: &str) -> &str {
     match (windows, words) {
         (true, "Option as Meta") => "Alt as Meta",
         // The click that moves the cursor of the line at a prompt is made with the key that a Mac calls Option and a PC Alt (`alt_click_moves_cursor`, b3631).
@@ -150,44 +150,44 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
 
 /// The modifiers that a key of the window may be held with, as a note or an error says them: a Mac has Command, Control and Option, and a PC has Ctrl and Alt (the Windows key is the
 /// system's, and no key of the window is made with it).
-pub(crate) fn held_with() -> &'static str {
+pub fn held_with() -> &'static str {
     held_with_as(windows_words())
 }
 
 /// `held_with` for a system that is Windows (`windows`) or is not, so that one test says both.
-pub(crate) fn held_with_as(windows: bool) -> &'static str {
+pub fn held_with_as(windows: bool) -> &'static str {
     if windows { "Ctrl or Alt" } else { "Command, Control or Option" }
 }
 
 /// The key that a Mac calls Option and a PC calls Alt, for a line that says what it does.
-pub(crate) fn alt_key() -> &'static str {
+pub fn alt_key() -> &'static str {
     alt_key_as(windows_words())
 }
 
 /// `alt_key` for a system that is Windows (`windows`) or is not, so that one test says both.
-pub(crate) fn alt_key_as(windows: bool) -> &'static str {
+pub fn alt_key_as(windows: bool) -> &'static str {
     if windows { "Alt" } else { "Option" }
 }
 
 /// The two keys that go from one prompt of a pane to the next and back, as a line of the doctor says them. Windows' are the ones of its key table (`previous-prompt` and
 /// `next-prompt` of `keymap::windows`, which a test of the table reads), and the Mac's are as they were.
-pub(crate) fn prompt_keys() -> &'static str {
+pub fn prompt_keys() -> &'static str {
     prompt_keys_as(windows_words())
 }
 
 /// `prompt_keys` for a system that is Windows (`windows`) or is not, so that one test says both.
-pub(crate) fn prompt_keys_as(windows: bool) -> &'static str {
+pub fn prompt_keys_as(windows: bool) -> &'static str {
     if windows { "Ctrl+Up and Ctrl+Down" } else { "Cmd-Up and Cmd-Down" }
 }
 
 /// A chord as the file of the keys writes it, for the example in a line that says how the file writes them: `cmd-shift-u` on a Mac, `ctrl-shift-u` on a PC (where `cmd` is the
 /// Windows key, which no key of the window is made with). `mac` is the example as a Mac says it.
-pub(crate) fn example_chord(mac: &str) -> String {
+pub fn example_chord(mac: &str) -> String {
     example_chord_as(windows_words(), mac)
 }
 
 /// `example_chord` for a system that is Windows (`windows`) or is not, so that one test says both.
-pub(crate) fn example_chord_as(windows: bool, mac: &str) -> String {
+pub fn example_chord_as(windows: bool, mac: &str) -> String {
     match (windows, mac.strip_prefix("cmd-")) {
         (true, Some(rest)) => format!("ctrl-{rest}"),
         _ => mac.to_string(),

@@ -1,16 +1,16 @@
 //! Integration checks that need both the application and engine fixtures.
 
 #[cfg(unix)]
-#[path = "acp/tests/update_identity.rs"]
+#[path = "../core/src/acp/tests/update_identity.rs"]
 mod update_identity;
 #[cfg(feature = "gui")]
-#[path = "assistant_find/history_tests.rs"]
+#[path = "../core/src/assistant_find/history_tests.rs"]
 mod history_tests;
 #[cfg(feature = "gui")]
-#[path = "welcome/choice_disk_tests.rs"]
+#[path = "../core/src/welcome/choice_disk_tests.rs"]
 mod choice_disk_tests;
 #[cfg(feature = "luau")]
-#[path = "plugin_check/blocks_example_tests.rs"]
+#[path = "../core/src/plugin_check/blocks_example_tests.rs"]
 mod blocks_example_tests;
 
 mod child_process_tests;
@@ -117,3 +117,7 @@ fn the_test_host_supplies_the_services_of_this_build() {
     assert_eq!(found.squeeze.is_some(), cfg!(feature = "gui"));
     assert_eq!(found.decoder.is_some(), cfg!(feature = "offscreen"));
 }
+
+#[cfg(feature = "gui")]
+#[path = "i18n/kit_strings_tests.rs"]
+mod kit_strings_tests;

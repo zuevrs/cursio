@@ -37,7 +37,7 @@ fn the_rows_that_say_a_line_of_the_settings_ask_for_its_form_and_say_none_of_it_
         ("src/settings_ui/page_words.rs", crate::testkit::tree::read("src/settings_ui/page_words.rs")),
         ("src/settings_ui/rail_page.rs", crate::testkit::tree::read("src/settings_ui/rail_page.rs")),
         ("src/settings_ui/catalogue_page/find.rs", crate::testkit::tree::read("src/settings_ui/catalogue_page/find.rs")),
-        ("src/welcome/plan.rs", crate::testkit::tree::read("src/welcome/plan.rs")),
+        ("core/src/welcome/plan.rs", crate::testkit::tree::read("core/src/welcome/plan.rs")),
         ("src/welcome_ui.rs", crate::testkit::tree::read("src/welcome_ui.rs")),
         // The tests of this one say its lines in quotes to read them, and are no page: only what is before them is.
         ("src/this_computer.rs", include_str!("this_computer.rs").split("\n#[cfg(test)]").next().unwrap_or_default()),
@@ -64,7 +64,7 @@ fn notices_that_name_this_computer_text() -> [(&'static str, &'static str); 7] {
     [
         ("src/forward.rs", crate::testkit::tree::read("src/forward.rs")),
         ("src/tailscale.rs", crate::testkit::tree::read("src/tailscale.rs")),
-        ("src/plugin_cmd.rs", crate::testkit::tree::read("src/plugin_cmd.rs")),
+        ("core/src/plugin_cmd.rs", crate::testkit::tree::read("core/src/plugin_cmd.rs")),
         ("src/workspace/key_run.rs", crate::testkit::tree::read("src/workspace/key_run.rs")),
         ("src/workspace/open_from_outside.rs", crate::testkit::tree::read("src/workspace/open_from_outside.rs")),
         ("src/workspace/isolation/doors.rs", include_str!("workspace/isolation/doors.rs")),

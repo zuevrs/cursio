@@ -60,9 +60,9 @@ fn a_line_that_says_it_as_the_system_does_is_found_in_the_table_by_the_words_of_
 /// A non-test source of the group, with its name, its text and its literals (the `#[cfg(test)]` items blanked).
 fn sources() -> Vec<(String, String, Vec<Literal>)> {
     [
-        "src/agent_sheet.rs",
-        "src/agent_sheet/write.rs",
-        "src/config_edit.rs",
+        "core/src/agent_sheet.rs",
+        "core/src/agent_sheet/write.rs",
+        "core/src/config_edit.rs",
         "src/settings_ui/about_page.rs",
         "src/settings_ui/agents_page.rs",
         "src/settings_ui/browser_card.rs",
@@ -147,8 +147,8 @@ fn no_probe_name_key_variable_or_path_of_the_group_is_put_behind_the_language() 
     bare("src/settings_ui/login_item.rs", "CURSIO_FAKE_LOGIN_ITEM");
     bare("src/settings_ui/login_item.rs", "CURSIO_SCRIPT");
     bare("src/settings_ui/login_item/run.rs", "Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-    bare("src/agent_sheet.rs", "serverUrl");
-    bare("src/agent_sheet.rs", "httpUrl");
+    bare("core/src/agent_sheet.rs", "serverUrl");
+    bare("core/src/agent_sheet.rs", "httpUrl");
     bare("src/settings_ui/customize/empty.rs", "claude plugin install NAME");
     bare("src/settings_ui/customize/empty.rs", ".claude/agents/reviewer.md");
     bare("src/settings_ui/catalogue_page/rows.rs", "no button");

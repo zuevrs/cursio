@@ -374,7 +374,7 @@ fn the_column_of_a_mistake_counts_the_letters_of_the_line_and_not_its_bytes() {
 
 #[test]
 fn the_notes_of_the_plugin_installer_do_not_say_that_the_hooks_path_is_a_unix_file() {
-    let source = crate::testkit::tree::read("src/plugin_install.rs");
+    let source = crate::testkit::tree::read("core/src/plugin_install.rs");
     assert!(!source.contains(&["core.hooksPath=", "/dev/null"].concat()), "the code gives git the null device of the system (`os_paths::null_device`), which is `NUL` on Windows");
 }
 

@@ -68,7 +68,7 @@ fn every_row_of_settings_and_every_switch_command_that_a_page_or_the_template_na
     let mut texts: Vec<(String, String)> = documents().into_iter().map(|(path, text)| (path.display().to_string(), text)).collect();
     texts.push(("the template of a config file".to_string(), crate::config::TEMPLATE.to_string()));
     // The notes over the keys name rows in the same ways, and the notes are what a person reads when a key is not in the template.
-    let notes = root().join("src/config.rs");
+    let notes = root().join("core/src/config.rs");
     texts.push(("the notes over the keys".to_string(), std::fs::read_to_string(&notes).unwrap_or_else(|error| panic!("{}: {error}", notes.display()))));
     let (mut read, mut missing) = (0, Vec::new());
     for (place, text) in &texts {

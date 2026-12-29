@@ -256,6 +256,11 @@ fn crate_sources(base: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+fn test_gate(line: &str) -> bool {
+    line == "#[cfg(test)]" || line == "#[cfg(any(test, test_support))]"
+        || line.starts_with("#[cfg(all(test,") || line.starts_with("#[cfg(all(any(test, test_support),")
+}
+
 /// Whether the file `rel` is a module that its parent declares behind `#[cfg(test)]` (`mod NAME;`), and so is all of it tests or the
 /// stand-ins of tests (`look_rules.rs`, `agent_sheet/test_home.rs`). The parent of `a/b.rs` is `a.rs` or `a/mod.rs`; of `x.rs` it is `main.rs` or `lib.rs`.
 fn declared_for_tests_only(rel: &str, texts: &std::collections::HashMap<String, String>) -> bool {
@@ -276,7 +281,7 @@ fn declared_for_tests_only(rel: &str, texts: &std::collections::HashMap<String, 
                     .iter()
                     .rev()
                     .take_while(|above| above.starts_with("#["))
-                    .any(|above| above.starts_with("#[cfg(test)]") || above.starts_with("#[cfg(all(test"))
+                    .any(|above| test_gate(above))
         })
     })
 }
@@ -292,13 +297,13 @@ fn without_test_items(text: &str) -> String {
     let end = lines
         .iter()
         .enumerate()
-        .find(|(at, line)| line.trim() == "#[cfg(test)]" && next_item(*at + 1).is_some_and(|next| next.starts_with("mod ") && next.ends_with('{')))
+        .find(|(at, line)| test_gate(line.trim()) && next_item(*at + 1).is_some_and(|next| next.starts_with("mod ") && next.ends_with('{')))
         .map_or(lines.len(), |(at, _)| at);
     let mut kept = Vec::with_capacity(end);
     let mut at = 0;
     while at < end {
         let line = lines[at].trim();
-        if line == "#[cfg(test)]" || line.starts_with("#[cfg(all(test") {
+        if test_gate(line) {
             // Skip the attributes that follow, then the item itself.
             at += 1;
             while at < end && lines[at].trim().starts_with("#[") {

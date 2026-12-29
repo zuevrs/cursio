@@ -40,10 +40,10 @@ const WORDS: &[(&str, &str)] = &[
     ("Set up agents", "src/palette.rs"),
     ("Report a problem\u{2026}", "src/palette.rs"),
     ("Point at the screen", "src/palette.rs"),
-    ("Set up my agents so Cursio can tell me when one needs me", "src/welcome/plan.rs"),
+    ("Set up my agents so Cursio can tell me when one needs me", "core/src/welcome/plan.rs"),
     ("Set up agents", "src/welcome_ui.rs"),
     // MENDED to the new fact: the title of the page is the constant `TITLE` of `welcome/folders.rs`; the file of the page only quoted it in a comment, which the page now says in its own words.
-    ("Pick a folder to start in", "src/welcome/folders.rs"),
+    ("Pick a folder to start in", "core/src/welcome/folders.rs"),
     // MENDED to the new fact (his b6167): the word is a step of the row `Update automatically`, whose steps are made in the ladder of `update_levels.rs`, and no row of the page of its own.
     ("Look for updates", "src/workspace/update_levels.rs"),
     ("Show how to install", "src/chat_states.rs"),
@@ -319,6 +319,7 @@ fn table_chords() -> Vec<String> {
 fn bound_keys() -> BTreeSet<(BTreeSet<String>, String)> {
     const OPEN: &str = "KeyBinding::new(\"";
     let mut files = Vec::new();
+    files_under(&root().join("core/src"), &mut files);
     files_under(&root().join("src"), &mut files);
     let mut bound = BTreeSet::new();
     for path in files.iter().filter(|path| path.extension().is_some_and(|ext| ext == "rs")) {
@@ -463,7 +464,7 @@ fn the_browser_opens_the_five_kinds_of_address_that_security_md_names_and_no_oth
 /// (`outbound_tests::what_it_keeps` holds the other half: that the names of secrets are NOT in that list).
 #[test]
 fn the_shadow_store_reads_a_gitignore_and_leaves_out_node_modules_and_target_as_the_pages_say() {
-    let code = read("src/checkpoint.rs");
+    let code = read("core/src/checkpoint.rs");
     let exclude = code
         .split("const SHADOW_EXCLUDE: &str = \"\\")
         .nth(1)

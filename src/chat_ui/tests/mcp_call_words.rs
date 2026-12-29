@@ -16,7 +16,7 @@ fn title_of(line: &str) -> Option<&str> {
 
 /// The titles of the calls of a tool of a server that the replays told the Thread (`ToolBegan`) and of the permissions that were asked for one, each with the agent's folder it was told in.
 fn told() -> Vec<(String, bool, String)> {
-    let folder = crate::testkit::tree::root().join("src/vendors/traces");
+    let folder = crate::testkit::tree::root().join("core/src/vendors/traces");
     let mut found = Vec::new();
     for agent in std::fs::read_dir(&folder).expect("the folder of the recorded runs").flatten() {
         let Ok(files) = std::fs::read_dir(agent.path()) else { continue };

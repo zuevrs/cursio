@@ -45,13 +45,7 @@ pub(super) fn press(door: &Handoffs<'_>, offer: RuleOffer, source: &GrantId, own
     offer.press(door, owner, project, &grant.task, bounds, execution)
 }
 
-// AssistantSpace events can be logged. Never format a ledger record into the event.
-impl std::fmt::Debug for StandingRuleSummary {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.debug_tuple(stringify!(StandingRuleSummary)).field(self.id()).finish()
-    }
-}
-
+use crate::chat_ui::RulePresentation;
 use super::*;
 use super::assistant_notes_background::Whose;
 use crate::assistant_grants::{refusal::Refused, rule};

@@ -65,7 +65,7 @@ fn the_texts_say_the_update_from_the_window_in_the_words_of_its_card_and_hold_to
         windows_page.contains("**Restart to update**") && !windows_page.contains("it downloads nothing on Windows") && !readme.contains("it downloads nothing on Windows"),
         "a page says that Windows downloads nothing, or `docs/WINDOWS.md` does not say what the card does"
     );
-    assert!(!read("src/config/windows_template.txt").contains("leave key download_updates"), "the settings file of Windows leaves out the key of the download, which runs there now");
+    assert!(!read("core/src/config/windows_template.txt").contains("leave key download_updates"), "the settings file of Windows leaves out the key of the download, which runs there now");
     // The first half of this pin held the words of the row for Windows, `and Cursio never restarts by itself`. The row says that Cursio restarts by itself only through the switch (on until the person turns it off) since the
     // switch is on from the start, and a pin of the words of a row is deleted when a change breaks it, so it is gone and the half that still holds stays.
     let about = read("src/settings_ui/about_page.rs");

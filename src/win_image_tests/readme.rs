@@ -229,7 +229,7 @@ fn the_readme_says_that_windows_11_is_the_only_windows_with_a_run_written_down_a
     assert!(pointer.contains("64-bit Windows 11") && pointer.contains("the runs that are written down were on Windows 11") && !pointer.contains("Windows 10"), "{pointer}");
     assert!(pointer.contains("](https://cursio.dev/install/#windows)") && !pointer.contains("docs/WINDOWS.md"), "{pointer}");
     // The floor that the README names is the one that the installer and the doctor name (the README of the folder holds the same line).
-    assert!(unix(&read("release/windows/cursio.iss")).contains("MinVersion=10.0.17763") && unix(&read("src/doctor/windows.rs")).contains("Windows 10 version 1809"));
+    assert!(unix(&read("release/windows/cursio.iss")).contains("MinVersion=10.0.17763") && unix(&read("core/src/doctor/windows.rs")).contains("Windows 10 version 1809"));
 }
 
 #[test]

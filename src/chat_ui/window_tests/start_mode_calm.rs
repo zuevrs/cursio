@@ -15,7 +15,7 @@ fn hello(who: &str) -> Event {
 
 /// What the adapter says at `session/new`, as the Thread learns it, with `mode` the one that is on.
 fn session_in(mode: &str) -> Event {
-    let mut said: serde_json::Value = serde_json::from_str(include_str!("../../vendors/fixtures/claude.json")).expect("the fixture is JSON");
+    let mut said: serde_json::Value = serde_json::from_str(include_str!("../../../core/src/vendors/fixtures/claude.json")).expect("the fixture is JSON");
     let option = said["configOptions"].as_array_mut().and_then(|options| options.iter_mut().find(|option| option["id"] == "mode")).expect("the adapter offers a mode");
     option["currentValue"] = mode.into();
     Event::Settings { items: fixtures::learned(&said) }
@@ -23,7 +23,7 @@ fn session_in(mode: &str) -> Event {
 
 /// The same for a model that has no Auto: the adapter does not offer the mode, and the session begins in `default`.
 fn session_without_auto() -> Event {
-    let mut said: serde_json::Value = serde_json::from_str(include_str!("../../vendors/fixtures/claude.json")).expect("the fixture is JSON");
+    let mut said: serde_json::Value = serde_json::from_str(include_str!("../../../core/src/vendors/fixtures/claude.json")).expect("the fixture is JSON");
     let option = said["configOptions"].as_array_mut().and_then(|options| options.iter_mut().find(|option| option["id"] == "mode")).expect("the adapter offers a mode");
     option["currentValue"] = "default".into();
     option["options"].as_array_mut().expect("the modes").retain(|mode| mode["value"] != "auto");

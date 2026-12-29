@@ -13,6 +13,7 @@
 //! pane has not the keyboard, the window is not in front, motion is off, the cursor is hidden or drawn as an outline) no task is asleep and
 //! nothing asks for anything.
 
+use crate::cursor_kit::effect::TrailDuration as _;
 use crate::config::{CursorBlink, CursorShapeSetting, TerminalConfig, TrailStyle};
 use crate::design::motion::{self, Curve, Move};
 use crate::view::TerminalView;

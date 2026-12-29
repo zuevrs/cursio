@@ -68,7 +68,7 @@ macro_rules! layouts_that_come_back {
         $(
             #[gpui_kit::test]
             fn $name(cx: &mut TestAppContext) {
-                comes_back_as_read(cx, $commit, include_str!(concat!("../config/fixtures/state_", $commit, ".json")));
+                comes_back_as_read(cx, $commit, include_str!(concat!("../../core/src/config/fixtures/state_", $commit, ".json")));
             }
         )*
     };

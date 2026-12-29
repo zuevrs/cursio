@@ -57,21 +57,21 @@ const PRODUCT_NAMES: &[&str] = &["Agent Client Protocol", "Model Context Protoco
 /// The strings that may still hold one of the words: the file, the word, how many strings, and why. The count is exact and only goes
 /// down. The rows are in the order of the files.
 const ALLOWED: &[(&str, &str, usize, &str)] = &[
-    ("src/acp/engine/retry.rs", "payload", 1, "a phrase that a provider's error is matched against (`payload too large`): it is never shown"),
-    ("src/acp/engine/retry.rs", "socket", 1, "a phrase that a program's error is matched against (`socket hang up`): it is never shown"),
-    ("src/acp/omp_rpc.rs", "http", 1, "the status of a provider's reply in omp's error line (`HTTP 429`): the web's own name for it, which a person looks up"),
-    ("src/browser/mod.rs", "http", 1, "the schemes that the address field of the browser takes (`http, https, file and data`): what a person types"),
-    ("src/browser/stream.rs", "http", 2, "the schemes that the panel opens, and the command `python3 -m http.server` that its note names: what a person types"),
-    ("src/codex_bridge.rs", "socket", 6, "Codex's own word for the file of its shared server (`app-server-control.sock`), seen behind Details of a failed resume; one is a thread's name"),
-    ("src/complete.rs", "initialize", 1, "git's own description of its `submodule` command, in the list that the shell completes from"),
-    ("src/config.rs", "socket", 1, "the error of a CURSIO_HOME that is too deep, read by the person who set it: `socket path` is the system's own word for it"),
+    ("core/src/acp/engine/retry.rs", "payload", 1, "a phrase that a provider's error is matched against (`payload too large`): it is never shown"),
+    ("core/src/acp/engine/retry.rs", "socket", 1, "a phrase that a program's error is matched against (`socket hang up`): it is never shown"),
+    ("core/src/acp/omp_rpc.rs", "http", 1, "the status of a provider's reply in omp's error line (`HTTP 429`): the web's own name for it, which a person looks up"),
+    ("core/src/browser/mod.rs", "http", 1, "the schemes that the address field of the browser takes (`http, https, file and data`): what a person types"),
+    ("core/src/browser/stream.rs", "http", 2, "the schemes that the panel opens, and the command `python3 -m http.server` that its note names: what a person types"),
+    ("core/src/codex_bridge.rs", "socket", 6, "Codex's own word for the file of its shared server (`app-server-control.sock`), seen behind Details of a failed resume; one is a thread's name"),
+    ("core/src/complete.rs", "initialize", 1, "git's own description of its `submodule` command, in the list that the shell completes from"),
+    ("core/src/config.rs", "socket", 1, "the error of a CURSIO_HOME that is too deep, read by the person who set it: `socket path` is the system's own word for it"),
     ("src/highlight/code.rs", "protocol", 2, "the keywords of the Swift language, for colouring code in a Thread's code block: they are code and not words of the window"),
-    ("src/mcp.rs", "http", 1, "a tool's note for the agent (`An address: http, https, file, or about`): the schemes, read by the agent"),
-    ("src/mcp_http/wire.rs", "http", 1, "what the address answers a client that did not ask in HTTP/1: the client reads it, a person does not"),
+    ("core/src/mcp.rs", "http", 1, "a tool's note for the agent (`An address: http, https, file, or about`): the schemes, read by the agent"),
+    ("core/src/mcp_http/wire.rs", "http", 1, "what the address answers a client that did not ask in HTTP/1: the client reads it, a person does not"),
     ("src/pc_setup/texts.rs", "protocol", 1, "the parameter `-Protocol` of the command that makes the firewall rule for ssh, in a PowerShell command that a person copies and pastes: PowerShell's own word, not a sentence of the window"),
-    ("src/plugin_host.rs", "protocol", 2, "the number of a plugin's protocol, for the person who writes the plugin (`protocol` is the key of its first line)"),
-    ("src/plugin_install.rs", "protocol", 1, "the same sentence, when a plugin is installed"),
-    ("src/switch_timeline.rs", "initialize", 1, "the name of a stage in the timing table of `cursio doctor` (`adapter answered initialize`): a person who measures a slow start reads it"),
+    ("core/src/plugin_host.rs", "protocol", 2, "the number of a plugin's protocol, for the person who writes the plugin (`protocol` is the key of its first line)"),
+    ("core/src/plugin_install.rs", "protocol", 1, "the same sentence, when a plugin is installed"),
+    ("core/src/switch_timeline.rs", "initialize", 1, "the name of a stage in the timing table of `cursio doctor` (`adapter answered initialize`): a person who measures a slow start reads it"),
     // Two rows that the owner has not said yes to yet: the refusals of an address that the Browser says in one plain sentence name the schemes that a person types, as the rows of `browser.rs` and `browser/stream.rs` do.
     ("src/workspace/browser_view.rs", "http", 3, "the refusals of an address in the Browser: the schemes it opens (`http and https`, twice) and the command `python3 -m http.server` that serves a folder, which a person types"),
     ("src/workspace/browser_view/native_pane.rs", "http", 1, "the hint for a page that is not on a secure connection (`Try the address with https instead of http`): the two schemes, which a person types in the address field"),
@@ -204,6 +204,7 @@ fn is_test_code(rel: &str, modules: &BTreeSet<String>) -> bool {
 /// What the program holds now: for each file and word, the lines of the strings.
 fn found_in_the_program() -> BTreeMap<(String, &'static str), Vec<usize>> {
     let mut paths = Vec::new();
+    walk(&root().join("core/src"), &mut paths);
     walk(&root().join("src"), &mut paths);
     let files: Vec<(String, String)> = paths
         .iter()
@@ -340,14 +341,14 @@ fn a_word_is_a_whole_word_and_the_names_of_the_products_stay() {
 fn a_file_that_a_test_module_takes_in_is_test_code() {
     let files = vec![
         ("src/main.rs".to_string(), "mod real;\n#[cfg(test)]\nmod words_insiders_tests;\n#[cfg(test)]\n#[allow(dead_code)]\npub(crate) mod testkit;\n#[cfg(test)]\npub(super) mod more;\n".to_string()),
-        ("src/acp/write.rs".to_string(), "#[cfg(test)]\nmod checks;\nmod plain;\n".to_string()),
+        ("core/src/acp/write.rs".to_string(), "#[cfg(test)]\nmod checks;\nmod plain;\n".to_string()),
         ("src/acp/mod.rs".to_string(), "#[cfg(all(test, feature = \"gui\"))]\nmod windowed;\n".to_string()),
     ];
     let modules = test_modules(&files);
     for rel in ["src/words_insiders_tests.rs", "src/testkit/fuzz.rs", "src/testkit.rs", "src/more.rs", "src/acp/write/checks.rs", "src/acp/windowed.rs", "src/acp/windowed/deep.rs"] {
         assert!(is_test_code(rel, &modules), "{rel} is test code");
     }
-    for rel in ["src/real.rs", "src/acp/write/plain.rs", "src/acp/write.rs", "src/words_insiders.rs"] {
+    for rel in ["src/real.rs", "src/acp/write/plain.rs", "core/src/acp/write.rs", "src/words_insiders.rs"] {
         assert!(!is_test_code(rel, &modules), "{rel} is not test code");
     }
 }

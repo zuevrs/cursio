@@ -41,7 +41,7 @@ const ROLES: &[&str] = &["press", "transient", "own-colour", "owed"];
 /// A file of the program that is read for its accent lines: not the theme (it says what the accent is), the gallery, the importer of
 /// other terminals' looks, nor anything that is a test (`tests.rs`, `window_tests.rs`, `testkit/`, `words_test.rs`).
 fn counted(path: &str) -> bool {
-    !(path == "src/theme.rs" || path.starts_with("src/theme/") || path == "src/design/gallery.rs" || path == "src/accent_rules.rs" || path == "src/dead_rules.rs" || path.contains("test") || path.rsplit('/').next().is_some_and(|name| name.starts_with("import")) || path.starts_with("src/import/"))
+    !(path == "src/theme.rs" || path.starts_with("src/theme/") || path == "src/design/gallery.rs" || path == "src/accent_rules.rs" || path == "src/dead_rules.rs" || path.contains("test") || path.rsplit('/').next().is_some_and(|name| name.starts_with("import")) || path.starts_with("core/src/import/"))
 }
 
 /// The part of a file that is the program: everything before its `mod tests` (the module of unit tests that sits at the foot of most
@@ -197,7 +197,7 @@ fn the_grep_reads_the_accent_as_a_word_and_not_in_a_comment_or_the_tests() {
     let file = "fn draw() {\n    theme.accent;\n}\n#[cfg(test)]\nfn only_for_tests() {\n    theme.accent;\n}\nfn after() {\n    theme.accent;\n}\n#[cfg(test)]\nmod tests {\n    fn t() { theme.accent; }\n}\n";
     assert_eq!(program_lines(file).iter().filter(|line| names_the_accent(line)).count(), 3, "the unit tests at the foot are not the program; a function that is only for tests above them is");
     assert!(counted("src/chat_ui.rs") && counted("src/workspace/card/ship_view.rs"));
-    for path in ["src/theme.rs", "src/theme/schemes.rs", "src/design/gallery.rs", "src/import.rs", "src/import_ui.rs", "src/import/kitty.rs", "src/acp/tests.rs", "src/testkit/git.rs", "src/words_test.rs", "src/chat_ui/window_tests.rs"] {
+    for path in ["src/theme.rs", "src/theme/schemes.rs", "src/design/gallery.rs", "core/src/import.rs", "src/import_ui.rs", "core/src/import/kitty.rs", "src/acp/tests.rs", "src/testkit/git.rs", "src/words_test.rs", "src/chat_ui/window_tests.rs"] {
         assert!(!counted(path), "{path}");
     }
 }

@@ -60,7 +60,7 @@ mod onset;
 mod pace;
 mod ports;
 use crate::press_order as press;
-pub(crate) mod control;
+use crate::voice_control as control;
 mod reply;
 mod route;
 mod speak;

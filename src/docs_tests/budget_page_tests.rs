@@ -4,8 +4,8 @@
 /// The number that the line `const NAME: usize = N;` of the test of the budgets gives, with its digits in groups of three as the page writes them (`57,000`).
 fn budget(name: &str) -> String {
     let begins = format!("const {name}: usize = ");
-    let at = crate::testkit::tree::read("src/mcp/tests/list_budget.rs").find(&begins).unwrap_or_else(|| panic!("src/mcp/tests/list_budget.rs has no line `{begins}N;`"));
-    let digits: String = crate::testkit::tree::read("src/mcp/tests/list_budget.rs")[at + begins.len()..].chars().take_while(|ch| *ch != ';').filter(char::is_ascii_digit).collect();
+    let at = crate::testkit::tree::read("core/src/mcp/tests/list_budget.rs").find(&begins).unwrap_or_else(|| panic!("src/mcp/tests/list_budget.rs has no line `{begins}N;`"));
+    let digits: String = crate::testkit::tree::read("core/src/mcp/tests/list_budget.rs")[at + begins.len()..].chars().take_while(|ch| *ch != ';').filter(char::is_ascii_digit).collect();
     // The one way to write a count (`diff::thousands`, `chat_ui::tests::one_count` lints a second loop of the kind).
     crate::diff::thousands(digits.parse::<usize>().unwrap_or_else(|_| panic!("src/mcp/tests/list_budget.rs: `{name}` is no number: `{digits}`")))
 }

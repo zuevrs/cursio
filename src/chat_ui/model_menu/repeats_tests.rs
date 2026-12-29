@@ -80,7 +80,7 @@ fn no_agent_of_the_fixtures_has_two_models_of_one_name_so_that_none_of_their_men
 
 /// What omp said in `session/new` when it was recorded (`omp-18.13.3-acp-handshake.jsonl`, line 4, scrubbed): four models, two of them under ONE name.
 fn omp_recorded() -> Value {
-    let wire = include_str!("../../acp/tests/wires/omp-18.13.3-acp-handshake.jsonl");
+    let wire = include_str!("../../../core/src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl");
     wire.lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|line| line["d"] == "<")

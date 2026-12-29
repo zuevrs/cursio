@@ -12,19 +12,19 @@ use crate::wire::{AgentState, PaneStatus};
 use crate::workspace::pr_loop::terminal_agent;
 
 #[cfg(unix)]
-pub(super) const CLAUDE_EMPTY: &str = include_str!("../../vendors/fixtures/draft_claude_empty.txt");
+pub(super) const CLAUDE_EMPTY: &str = include_str!("../../../core/src/vendors/fixtures/draft_claude_empty.txt");
 #[cfg(unix)]
-const CLAUDE_PLACEHOLDER: &str = include_str!("../../vendors/fixtures/draft_claude_placeholder.txt");
+const CLAUDE_PLACEHOLDER: &str = include_str!("../../../core/src/vendors/fixtures/draft_claude_placeholder.txt");
 #[cfg(unix)]
-pub(super) const CLAUDE_WORDS: &str = include_str!("../../vendors/fixtures/draft_claude_words.txt");
+pub(super) const CLAUDE_WORDS: &str = include_str!("../../../core/src/vendors/fixtures/draft_claude_words.txt");
 #[cfg(unix)]
-const CLAUDE_PASTED: &str = include_str!("../../vendors/fixtures/draft_claude_pasted.txt");
+const CLAUDE_PASTED: &str = include_str!("../../../core/src/vendors/fixtures/draft_claude_pasted.txt");
 #[cfg(unix)]
-pub(super) const CLAUDE_PERMISSION: &str = include_str!("../../vendors/fixtures/draft_claude_permission.txt");
+pub(super) const CLAUDE_PERMISSION: &str = include_str!("../../../core/src/vendors/fixtures/draft_claude_permission.txt");
 #[cfg(unix)]
-const CODEX_PLACEHOLDER: &str = include_str!("../../vendors/fixtures/draft_codex_placeholder.txt");
+const CODEX_PLACEHOLDER: &str = include_str!("../../../core/src/vendors/fixtures/draft_codex_placeholder.txt");
 #[cfg(unix)]
-const CODEX_WORDS: &str = include_str!("../../vendors/fixtures/draft_codex_words.txt");
+const CODEX_WORDS: &str = include_str!("../../../core/src/vendors/fixtures/draft_codex_words.txt");
 
 /// A window with `program` in its one pane, started as `words` say (a made-up start line), and `screen` on it.
 #[cfg(unix)]

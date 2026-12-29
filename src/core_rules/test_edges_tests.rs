@@ -122,9 +122,9 @@ fn a_test_that_is_not_the_engines_is_found_where_it_names_what_only_a_test_build
 fn the_files_of_a_module_are_its_tests_too_and_each_knows_whether_it_is_a_test_and_where_it_stands() {
     let root = crate::testkit::tree::root();
     let files = placed_files(root, "acp", None, false);
-    let tests = files.iter().find(|file| file.path == "src/acp/tests/mod.rs").map(|file| (file.module.clone(), file.whole_test));
+    let tests = files.iter().find(|file| file.path == "core/src/acp/tests/mod.rs").map(|file| (file.module.clone(), file.whole_test));
     assert_eq!(tests, Some((words(&["acp", "tests"]), true)), "{:?}", files.iter().map(|file| &file.path).collect::<Vec<_>>());
-    let program = files.iter().find(|file| file.path == "src/acp/engine.rs").map(|file| (file.module.clone(), file.whole_test));
+    let program = files.iter().find(|file| file.path == "core/src/acp/engine.rs").map(|file| (file.module.clone(), file.whole_test));
     assert_eq!(program, Some((words(&["acp", "engine"]), false)));
     assert!(files.len() > 40, "a module with folders has many files: {}", files.len());
 }

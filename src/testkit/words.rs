@@ -5,44 +5,44 @@
 /// The macros of the window's language (`i18n.rs`) and which of their arguments, from the first to the last, are a text of the window: `tr!("a")`, `tr_f!("a {x}", x = ..)`
 /// and `tr_const!("a")` have it first, `tr_n!(n, "one", "few", "many")` has the three forms after the count. A text inside one is read as it was before it was wrapped:
 /// the macro is not a name of the chain (a button's label stays a button's label), and the table of a language is kept against these texts (`translations`).
-pub(crate) const TRANSLATING: &[(&str, usize, usize)] = &[("tr!", 0, 0), ("tr_f!", 0, 0), ("tr_const!", 0, 0), ("tr_n!", 1, 3)];
+pub const TRANSLATING: &[(&str, usize, usize)] = &[("tr!", 0, 0), ("tr_f!", 0, 0), ("tr_const!", 0, 0), ("tr_n!", 1, 3)];
 
 /// A string literal of a source, and what surrounds it.
 #[derive(Debug)]
-pub(crate) struct Literal {
-    pub(crate) line: usize,
-    pub(crate) text: String,
+pub struct Literal {
+    pub line: usize,
+    pub text: String,
     /// The names of the calls it is inside of, the innermost first, up to the nearest block, but for the macros of `TRANSLATING`.
-    pub(crate) chain: Vec<String>,
+    pub chain: Vec<String>,
     /// The code before it on its line, with the blanks cut off at both ends, and the code after it.
-    pub(crate) before: String,
-    pub(crate) after: String,
+    pub before: String,
+    pub after: String,
     /// The macro of `TRANSLATING` that holds it as a text of the window, and the place of its argument (from 0); none for any other string.
-    pub(crate) wrapped: Option<(&'static str, usize)>,
+    pub wrapped: Option<(&'static str, usize)>,
 }
 
-pub(crate) enum Token {
+pub enum Token {
     Text { at: usize, text: String },
     Mark { at: usize, ch: u8 },
 }
 
 /// A walk over the tokens of a Rust source that matter here: the strings, and the brackets. Comments and char literals are skipped.
-pub(crate) struct Walk<'a> {
+pub struct Walk<'a> {
     src: &'a [u8],
     at: usize,
 }
 
 impl<'a> Walk<'a> {
-    pub(crate) fn new(src: &'a str) -> Self {
+    pub fn new(src: &'a str) -> Self {
         Walk { src: src.as_bytes(), at: 0 }
     }
 
-    pub(crate) fn is_word_byte(b: u8) -> bool {
+    pub fn is_word_byte(b: u8) -> bool {
         b.is_ascii_alphanumeric() || b == b'_'
     }
 
     /// The text between quotes, with the escapes made what they say. A `\` before a newline takes the newline and the blanks that follow.
-    pub(crate) fn decode(raw: &[u8]) -> String {
+    pub fn decode(raw: &[u8]) -> String {
         let mut out: Vec<u8> = Vec::with_capacity(raw.len());
         let mut i = 0;
         while i < raw.len() {
@@ -179,7 +179,7 @@ impl Iterator for Walk<'_> {
 }
 
 /// What a call is named, from the code before its `(`: `child`, `probe::named`, `format!`, or nothing for a bare group.
-pub(crate) fn callee(before: &[u8]) -> String {
+pub fn callee(before: &[u8]) -> String {
     let mut end = before.len();
     while end > 0 && before[end - 1].is_ascii_whitespace() {
         end -= 1;
@@ -216,7 +216,7 @@ pub(crate) fn callee(before: &[u8]) -> String {
 
 /// The string literals of a source that a person may read: not those of comments or of attributes (`#[cfg(feature = "gui")]`).
 /// The `#[cfg(test)]` items are taken out before (`without_test_items`).
-pub(crate) fn literals(source: &str) -> Vec<Literal> {
+pub fn literals(source: &str) -> Vec<Literal> {
     let bytes = source.as_bytes();
     let mut starts = vec![0usize];
     starts.extend(bytes.iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| i + 1));
@@ -284,13 +284,14 @@ pub(crate) fn literals(source: &str) -> Vec<Literal> {
 /// The source with each `#[cfg(test)]` item blanked: what a test is made of is not what a person reads. The newlines stay, so the
 /// lines of what is left are the lines of the file. A test that needs GPUI's test context is marked `#[cfg(all(test, feature =
 /// "offscreen"))]` and is just as much a test.
-pub(crate) fn without_test_items(source: &str) -> String {
+pub fn without_test_items(source: &str) -> String {
     let once = blank_items_marked(source, "#[cfg(test)]");
+    let once = blank_items_marked(&once, "#[cfg(any(test, test_support))]");
     blank_items_marked(&once, "#[cfg(all(test, feature = \"offscreen\"))]")
 }
 
 /// `source` with each item that stands under the attribute `mark` blanked (see `without_test_items`).
-pub(crate) fn blank_items_marked(source: &str, mark: &str) -> String {
+pub fn blank_items_marked(source: &str, mark: &str) -> String {
     let bytes = source.as_bytes();
     let mut keep = bytes.to_vec();
     let mut pos = 0;

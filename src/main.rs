@@ -14,128 +14,29 @@
 #[cfg(feature = "gui")]
 extern crate gpui_kit as gpui;
 
-// The window's words in the language a person chose: `tr!`, `tr_f!`, `tr_n!`. It is the first module because a macro is seen only by the modules
-// that come after it.
+// Keep the same module paths for the CLI and the desktop.
 #[macro_use]
-mod i18n;
+extern crate cursio_core;
+pub(crate) use cursio_core::*;
 
-// The session server, and the protocol it is spoken to in.
-mod accounts;
-mod acp;
 #[cfg(all(feature = "offscreen", not(test)))]
-#[path = "acp/strict/mod.rs"]
+#[path = "../core/src/acp/strict/mod.rs"]
 mod scripted_strict;
-mod appearance;
-mod activity;
-mod agent_sense;
 mod agent_page;
-mod agent_sheet;
-mod agents;
-mod agents_health;
-mod ask;
-mod asked;
-// The search of the tasks that assistants gave to other agents (`assistant_find.rs`), which the palette's prefix `=` looks through, and what it finds and the door it is looked through by (`task_find.rs`).
-mod assistant_find;
-mod task_find;
-// The command that an assistant's own tools run to ask for work to be handed to another agent, and the file it leaves for the window to read (`assistant_cmd.rs`, `assistant_hand.rs`).
-mod assistant_cmd;
-mod assistant_hand;
-mod assistant_availability;
-// What an assistant may hand to another agent: the preview a person says yes to, the rights they give and the rules they keep (`assistant_grants.rs`).
-mod assistant_grants;
-// The work that an assistant hands to another agent, and the file it is kept in (`assistant_tasks.rs`).
-mod assistant_tasks;
-// The local assistant card and the session server share the decision and trigger records.
-mod assistant_memory;
-mod assistant_triggers;
 // What the page of an assistant shows (Today, Tasks, Memory, History, its conversations), made as plain data from the records of that one assistant in that one Project (`assistant_space.rs`).
 #[cfg(feature = "gui")]
 mod assistant_space;
-// The assistants a person keeps, and the file they are kept in (`assistants.rs`): the window's sheet, the sidebar lines and the `@` of a Thread read them, and the session server builds them too.
-mod assistants;
-mod assistant_rooms;
-mod assistant_skills;
-#[path = "browser/mod.rs"]
-mod browser_protocol;
 #[path = "browser/desktop.rs"]
 mod browser;
-mod build_stamp;
-mod chat;
-mod chat_kept;
-mod chat_options;
-mod chat_restart;
-mod checkpoint;
-mod chrome_buttons;
-mod cited;
-mod cli_hooks;
-mod closed_pipe;
-mod cmdblocks;
-mod codex_bridge;
-mod codex_hooks;
-// Two panes of different tabs shown side by side in a tab of their own for a while, and the way back (`compare.rs`, `workspace/compare.rs`).
-mod compare;
-mod complete;
-mod completions;
-mod config;
-mod config_edit;
 #[cfg(feature = "gui")]
 mod connection_help;
-mod control;
-mod deed_voice;
-mod diff;
-mod disk;
-mod doctor;
-mod elapsed;
-mod elicit;
-mod excerpt;
-mod facts;
-mod far;
-mod far_path;
-mod figures;
-mod firstrun;
-mod flavour;
-mod fold;
-// What a paste is made of when it is typed into a program, and what the card of a paste that waits shows of it: the control characters left out, the hidden ones written by their code.
-mod paste_safe;
-mod code_fence;
-mod fuzzy;
-mod font_cells;
-mod font_face;
-mod resize_look;
-mod fence;
 mod forward;
-mod gitops;
-mod graphemes;
-// Pictures that stand beside the words they belong to: the plain part of placing them (`inline_media.rs`), used by the Thread and by the engine.
-mod inline_media;
-// JSON that a tool printed, set out over lines and read as a tree: the engine spreads a result that is one line, the Thread folds it (`chat_ui/json_tree.rs`).
-mod json_fold;
-mod handoff;
 mod highlight;
-// What an agent is told about Cursio, built once for every place that tells it (the hook's note, a Thread, the tool server, the skill): `briefing.rs`.
-mod briefing;
-mod hint;
-mod history;
-mod hooks;
-mod host;
 #[cfg(feature = "gui")]
 mod host_gui;
-mod import;
-mod install;
-mod issue_ref;
-mod io_words;
-mod error_line;
 #[cfg(test)]
 mod error_line_tests;
-// The folders that a person moved their agents' files to with a variable of their shell: asked of the login shell, once (`moved_homes.rs`).
-mod moved_homes;
-mod os_paths;
-mod os_fs;
-mod os_shell;
-mod os_exec;
-mod os_fonts;
 mod os_identity;
-mod os_console;
 // The number over the taskbar button of the window, drawn by code and handed to Windows (`build209`, n5).
 #[cfg(any(all(windows, feature = "gui"), test))]
 mod os_taskbar;
@@ -143,81 +44,12 @@ mod os_taskbar;
 #[cfg(all(feature = "gui", any(windows, test)))]
 mod tray;
 mod os_recycle;
-mod kept_pictures;
-mod log_tidy;
 #[cfg(test)]
 mod error_words_tests;
-mod customize;
-mod library;
-mod library_cmd;
-mod library_import;
-mod library_mcp;
-mod library_skills;
-// The file of the message that waits for a moment the person chose (`later_kept.rs`).
-mod later_kept;
-mod limits;
-pub mod manager;
-mod manager_notes;
-mod marks;
-mod os_pty;
-mod os_conpty;
-mod os_process;
-mod mcp;
-mod mcp_http;
-mod mcp_setup;
-mod menu;
-mod motion_flags;
-mod osc;
-mod outside;
-// The arithmetic of arranging panes from a command line (`cursio pane split|move|swap|resize`): the room for a split, the divider that a resize moves.
-mod pane_arrange;
-// The end of what a program printed that a read left unfinished (a letter, a sequence, a string), which a window that is shown the pane is sent after its picture.
-mod pane_tail;
-mod pane_tape;
-// A line of JSON that a program written in JavaScript wrote with half of a letter in a string (`"\ud83d"`), which `serde_json` refuses: read with the replacement character in its place.
-mod lone_halves;
-// What a program said, read without waiting for a pipe that something it started holds open after it (the ask of the login shell, `agents::login_shell_output`).
-mod pipe_drain;
-// The Luau of the plugins that draw in the window: one VM for each plugin, on a thread of its own. The engine is the `luau` feature, a default one beside `gui`, and not in the server.
-// `cursio plugin check` runs it (`plugin_check`), and so does the window (`luau_window`).
-#[cfg(feature = "luau")]
-mod luau_host;
 // What the window runs of it: the code of this computer's own folders, read once and approved here, on a thread of its own (b2711).
 #[cfg(feature = "luau")]
 mod luau_window;
-// A plugin that acts on the words that a person chose in a Thread: a line of the menu of selected words or of a message, a rewrite of the draft, and the preview that stands before either is done.
-#[cfg(feature = "gui")]
-mod plugin_action;
-mod plugin_build;
-mod plugin_check;
-mod plugin_cmd;
-mod plugin_customize;
-mod plugin_host;
-mod plugin_included;
-mod plugin_install;
 mod plugin_list;
-mod plugin_message;
-mod plugin_proto;
-mod plugin_scaffold;
-mod plugin_scaffold_visual;
-mod plugin_scenes;
-mod plugin_toast;
-mod plugins;
-mod procinfo;
-mod profiles;
-mod progress;
-mod program_status;
-mod project;
-mod project_folders;
-mod projects;
-mod pty;
-mod remote;
-mod report;
-mod remote_update;
-mod remote_windows;
-// The folders of the builds on Windows, and the update that a window makes of itself in them (build238): the window is the one caller.
-#[cfg(any(feature = "gui", test))]
-mod win_install;
 // The update that a window makes of itself on a Mac, in its own app (the same line for a Mac that `win_install` makes on Windows): the window is the one caller.
 #[cfg(any(feature = "gui", test))]
 mod mac_install;
@@ -227,62 +59,14 @@ mod restart_impact;
 // The words that only the windows hold and a restart would drop, told one by one with their revision, so that what the person confirmed is compared with what stands right before the app exits.
 #[cfg(any(feature = "gui", test))]
 mod restart_drafts;
-// Whether a build has had a window that worked, written down at each start before anything of the person's is loaded, and the way out that is offered for a build that never gets to one: `app::run` is the one caller.
-#[cfg(any(feature = "gui", test))]
-mod launch_record;
 #[cfg(any(feature = "gui", test))]
 mod recovery;
-// The version that a restart was begun into, so that a build that never worked is not started again by itself: the card of the update is the one caller.
-#[cfg(any(feature = "gui", test))]
-mod update_tried;
-mod win_git;
-mod win_help;
-mod transfer;
-mod running;
-mod runs;
-mod schedule;
-mod schedule_agent_word;
-mod schedule_check;
-mod schedule_cmd;
-mod scheduler;
-mod screen;
-mod scrollback_kept;
-mod scrollsave;
-// The rules of one message that waits for a moment the person chose (`send_later.rs`).
-mod send_later;
-mod send_policy;
-mod sends_kept;
-mod server;
-mod server_cmd;
-mod sessions;
-mod session_index;
-mod sha256;
-mod shellint;
-mod sign_in_refused;
-// Whether this computer slept, read from two clocks: what the file connection and the forwards ask for themselves after a sleep.
-mod slept;
-mod snapshot;
-mod ssh_agent;
-// What ssh asks while a Computer is reached, answered in the window: the hub, and the program that ssh runs in place of a terminal (b4036).
-mod ssh_ask;
 #[cfg(feature = "gui")]
 mod ssh_ask_ui;
-mod start_folder;
-mod start_prompt;
-mod stdio;
-mod stop_watch;
-mod suggest;
-mod typeahead;
-mod term_images;
-mod text_find;
-mod thread_theme;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
 mod application_tests;
-#[cfg(any(feature = "gui", test))]
-#[path = "voice/turns/press.rs"]
-mod press_order;
 #[cfg(test)]
 mod text_folding_controls_tests;
 #[cfg(test)]
@@ -321,35 +105,13 @@ mod term_cancelled_sequence_tests;
 #[cfg(feature = "gui")]
 mod task_budget;
 mod thread_title;
-mod thread_usage;
 // What the agents used lately, for the Subscriptions page of the settings (`build280_subscriptions_place`).
 #[cfg(feature = "gui")]
 mod spend_read;
-mod tsp;
-mod tsp_cards;
-mod ttyio;
 mod uninstall;
-mod vendors;
-mod wait_ladder;
-mod waiting;
-mod welcome;
-mod window_log;
-mod crash_file;
-mod wire;
-mod worker_word;
-mod worktree;
-mod zone;
-mod catalogue;
 mod tailscale;
-mod wake;
-mod omp_config;
-mod atomic_file;
-mod unpoisoned;
-mod cursor_store;
 #[cfg(test)]
 mod cursor_store_tests;
-mod thread_titles;
-mod peer;
 #[cfg(test)]
 mod inbound_doors_tests;
 #[cfg(test)]
@@ -360,20 +122,11 @@ mod term_doors_tests;
 mod page_doors_tests;
 #[cfg(test)]
 mod program_doors_tests;
-mod adapters;
-mod switch_timeline;
 #[cfg(test)]
 mod program_table_tests;
 // The descriptors that `libc` makes and `std` does not, and why none of them reaches a program that is started (the count only goes down).
 #[cfg(test)]
 mod descriptor_table_tests;
-mod command_link;
-mod open_door;
-mod answer_files;
-mod helper_worktree;
-mod notify_verb;
-// The tabs of a project kept under a name and put back by it (`named_layouts.rs`, `workspace/layouts.rs`).
-mod named_layouts;
 // The toast of Windows as the XML of the words of a banner (`build267`): GPUI posts it, so it is read in tests and called by nothing.
 #[cfg(test)]
 mod toast;
@@ -396,10 +149,6 @@ mod app;
 #[cfg(feature = "gui")]
 mod chat_checkpoint;
 #[cfg(feature = "gui")]
-mod chat_offer;
-#[cfg(any(feature = "gui", test))]
-mod chat_branch;
-#[cfg(feature = "gui")]
 mod chat_msgs;
 #[cfg(feature = "gui")]
 mod chat_states;
@@ -411,8 +160,6 @@ mod quiet_start;
 // A text file of the project, changed in place from the file panel and written back whole or not at all.
 #[cfg(feature = "gui")]
 mod quick_edit;
-#[cfg(feature = "gui")]
-mod chat_tools;
 #[cfg(feature = "gui")]
 mod chat_ui;
 #[cfg(feature = "gui")]
@@ -472,16 +219,6 @@ mod frame_log;
 // The window is repainted when an answer that it keeps (where a program is, which account a project works on) changed on its thread.
 #[cfg(feature = "gui")]
 mod kept_wake;
-// A readout of how the window starts, on request (`CURSIO_START_LOG`): the first frame, the tabs, the list of sessions, the folders listened to.
-#[cfg(feature = "gui")]
-mod start_log;
-// What is asked of a person's folder on the thread that draws the window is asked on a thread of its own and waited for a moment (a share that never answers). The engine's own files ask it too
-// (`os_fs::asked_in_time`), so it is built in every shape of the program.
-mod stuck_disk;
-// What the disk says of the paths that a list is made of (the lists of recent paths, the list of projects), asked together and away from the window's thread: the file is in `recent_paths/`, and the list of projects
-// (`projects::listed`) is built in every shape of the program, so the module is too.
-#[path = "recent_paths/seen.rs"]
-mod disk_seen;
 // A window that is shown and draws nothing: looked at after a wake, a display change and a change to visible, and nudged (b945).
 #[cfg(feature = "gui")]
 mod frame_watch;
@@ -502,8 +239,6 @@ mod harness;
 #[cfg(feature = "gui")]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod text_memo;
-#[cfg(feature = "gui")]
-mod hotkey;
 #[cfg(all(feature = "gui", any(not(windows), test)))]
 mod hud;
 #[cfg(feature = "gui")]
@@ -525,7 +260,6 @@ mod keys;
 mod layers;
 #[cfg(all(test, feature = "gui"))]
 mod layers_tests;
-mod layout;
 // The first window of a run plays the creature of the icon opening over itself (`launch_reveal.rs`, `b3308`).
 #[cfg(feature = "gui")]
 mod launch_reveal;
@@ -537,12 +271,10 @@ mod logging;
 mod links;
 #[cfg(feature = "gui")]
 mod quicklook;
-mod machine_order;
 #[cfg(feature = "gui")]
 mod machines;
 #[cfg(feature = "gui")]
 mod mark;
-mod memory;
 #[cfg(feature = "gui")]
 mod mouse;
 #[cfg(feature = "gui")]
@@ -563,8 +295,6 @@ mod palette;
 // The two verbs that take a row out of the list, and the line under each, said once for every surface that says them (`row_verbs.rs`).
 #[cfg(feature = "gui")]
 mod row_verbs;
-#[cfg(feature = "gui")]
-mod pricing;
 #[cfg(feature = "gui")]
 mod panel;
 #[cfg(feature = "gui")]
@@ -606,7 +336,6 @@ mod runs_inbox;
 // What happened in the Threads while the person was away: the list that the rail's card shows (`Show what happened while away`).
 #[cfg(feature = "gui")]
 mod while_away;
-mod schedule_words;
 #[cfg(feature = "gui")]
 mod scale;
 #[cfg(feature = "gui")]
@@ -617,15 +346,6 @@ mod secure_input;
 mod returns;
 #[cfg(feature = "gui")]
 mod session;
-// The local socket of the session server, and the turn on a file, for every system (Windows has no Unix socket in the standard library).
-mod os_socket;
-// The zone of the clock and the CPU time of a thread, asked of each system its own way (a Windows `tm` has no offset from UTC).
-mod os_time;
-// What Windows says of a thread, a file, a socket and a program, by calls that are declared by hand: the Windows side of what a Unix's libc says in one call.
-// The window asks for some of these and the session server for the rest: a build of one leaves the re-exports of the other unused (the calls themselves are covered by the allow of dead code that opens this file).
-#[cfg(windows)]
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-mod os_query;
 #[cfg(feature = "gui")]
 mod settings_search;
 #[cfg(feature = "gui")]
@@ -636,7 +356,6 @@ mod session_snooze;
 mod settings_ui;
 #[cfg(feature = "gui")]
 mod settings_transfer;
-mod small_jobs;
 #[cfg(feature = "gui")]
 mod model_line;
 // What a screen share shows of a person: the words that hide an address and the name of a model of his own (`hide_private`).
@@ -650,9 +369,6 @@ mod shell;
 // The caption row of a Windows window: its buttons and the place that moves it, where a Mac has its traffic lights (`build177_win_keys_fonts_and_look`, t5).
 #[cfg(feature = "gui")]
 mod caption;
-// The words that a system says its own way where the window says one thing on every system (a Mac says Quit, Windows says Exit): one function for each, so that no place keeps a copy.
-// It is in the headless shape too: the doctor and the import of another terminal's keys say some of them.
-mod os_words;
 // What the computer that the window is on is called where its owner gave it no name: `This Mac`, and `This PC` on Windows (`os_words` has both).
 #[cfg(feature = "gui")]
 mod this_computer;
@@ -675,7 +391,6 @@ mod strip_nest;
 mod speech;
 #[cfg(feature = "gui")]
 mod spelling;
-mod git_pace;
 #[cfg(feature = "gui")]
 mod summon;
 #[cfg(feature = "gui")]
@@ -699,8 +414,6 @@ mod voice;
 // The small panel of a spoken conversation (`voice::turns`): the Thread and agent it is with, where it stands, what was said, and mute, stop and end.
 #[cfg(feature = "gui")]
 mod call_panel;
-#[cfg(feature = "gui")]
-mod watch;
 #[cfg(feature = "gui")]
 mod welcome_ui;
 #[cfg(feature = "gui")]
@@ -729,25 +442,17 @@ mod macos;
 mod windows;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod statusbar;
-mod loadmeter;
-mod update_version;
-mod update_check;
 // An agent's own update line run where `Update` is pressed, with no tab: plain std, so a test of any shape builds it, and only the window starts one.
 #[cfg(any(feature = "gui", test))]
 mod agent_update_run;
-mod known_bad_file;
 #[cfg(feature = "gui")]
 mod acp_registry;
-mod lineage;
-mod workflow_run;
 #[cfg(feature = "gui")]
 mod cursor_kit;
 mod table_file;
 mod pdf_pages;
 #[cfg(feature = "gui")]
 mod reason;
-// `cursio actions`: every verb and every MCP tool as one list (`src/actions.rs` is the window's own actions) (build105, t7).
-mod action_list;
 // What a pane's padding and head are painted with while a program paints its whole screen in one colour (build108, t1).
 #[cfg(feature = "gui")]
 mod ground;
@@ -787,18 +492,6 @@ mod theme_editor_ui;
 // Which colour of the look a part of the window is drawn with, said by the part as it is painted, for the sheet that edits a look.
 #[cfg(feature = "gui")]
 mod window_spots;
-// What a terminal would act on in a stranger's text, read by ONE grammar for the places that read it.
-mod escapes;
-// The models of an agent that no Thread of the window has run, read for the first menu's tab of that agent (build322). It is of the window's build by its own first line.
-mod models_probe;
-// The models that a Thread of this Computer heard from its agent, by the agent and its account, for the question whether work that names a model fits here (`dispatch::real::fit_here`).
-mod models_said;
-// The dotenv file of a project's folder, that the tool which asks a person for a secret writes: private, whole or not at all, the lines it did not write kept.
-mod dotenv;
-// `cursio setting`: every setting of the settings file by its id, to read and to write from a program (b3520).
-mod setting_cli;
-// The remark key of a trial window and `cursio remarks`: the state of the window kept beside a line of words, under `~/.cursio-remarks/`.
-mod remarks;
 #[cfg(test)]
 mod remarks_tests;
 #[cfg(feature = "gui")]
@@ -1459,66 +1152,7 @@ fn on_machine(command: &str, rest: &[String]) -> Option<i32> {
     on_machine_with(&remote::program(), &config::Config::load, command, rest, &mut std::io::stderr())
 }
 
-/// `on_machine` with what it asks of the world given: the ssh to run, the way the config is read (and only when a Computer is named: a
-/// command that names none has no use for it here) and where the words go, so that a test runs it with a stand-in for each.
-///
-/// The far Cursio's standard output is this program's own (`remote::exec` hands it down), and what it said on its standard error is written
-/// to `err` after it has ended, as it came: a command that fails there fails here in the same words, and its exit code is kept. Only an end
-/// that was ssh's own (255, when ssh could not do its part) has no far words to give, and is told in `remote::explain`'s.
-fn on_machine_with(
-    program: &str,
-    load: &dyn Fn() -> (config::Config, Option<String>),
-    command: &str,
-    rest: &[String],
-    err: &mut dyn std::io::Write,
-) -> Option<i32> {
-    // A write that fails (a closed pipe) is not a reason to stop saying the rest, nor to panic as `eprintln!` would.
-    let mut say = |text: &str| {
-        let _ = writeln!(err, "{text}");
-    };
-    let (machine, words) = match control::take_machine(rest) {
-        Ok(taken) => taken,
-        Err(message) => {
-            say(&format!("cursio: {message}"));
-            return Some(2);
-        }
-    };
-    let name = machine?;
-    let (config, problem) = load();
-    if let Some(problem) = problem {
-        say(&format!("cursio: {problem}"));
-    }
-    let machine = match control::find_machine(&config, &name) {
-        Ok(machine) => machine,
-        Err(message) => {
-            say(&format!("cursio: {message}"));
-            return Some(2);
-        }
-    };
-    if command == "project"
-        && let Some(words) = project::far_wants_a_pane(&words)
-    {
-        say(&format!("cursio: {words}"));
-        return Some(2);
-    }
-    let mut args = vec![command.to_string()];
-    args.extend(words);
-    Some(match remote::exec_with(program, &machine, &args, true) {
-        // The far shell could not run Cursio: what it said, and where to look, in the Computer's words. The exit is the shell's own.
-        Ok(done) if remote::cursio_is_not_there(done.code, &done.stderr) => {
-            let _ = writeln!(err, "cursio: {}: {}", remote::one_line(&machine.name), remote::not_there_words(&machine, done.code, &done.stderr));
-            done.code
-        }
-        Ok(done) => {
-            let _ = err.write_all(done.stderr.as_bytes());
-            done.code
-        }
-        Err(error) => {
-            let _ = writeln!(err, "cursio: {}: {}", remote::one_line(&machine.name), crate::io_words::why(&error));
-            1
-        }
-    })
-}
+use remote::on_machine_with;
 
 fn list_panes() {
     match server::ask(Request::List) {
@@ -1686,9 +1320,6 @@ mod line_end_tests;
 #[cfg(test)]
 mod docs_voice_tests;
 
-// What a plugin that checks a turn at its end says, and what the host makes of it (`b1508`): the rules that need no server and no process.
-mod turn_check;
-
 #[cfg(test)]
 mod pinned_strings_tests;
 
@@ -1698,13 +1329,6 @@ mod build_stamp_tests;
 #[cfg(test)]
 mod places_followups_tests;
 
-// The token that the standalone server runs with on Windows: a reduced copy of an elevated program's own, and the check that the server makes of its own (`b2447`).
-#[cfg(any(windows, test))]
-mod os_token;
-
-// What Windows ends a program with when it crashes or cannot be loaded, said in hex and in words (`b2228`): a plain table, so that a test on any system holds it.
-#[cfg(any(windows, test))]
-mod win_exit_words;
 // The key that takes a picture of the window in front, of any app, into the draft of the Thread (`b2604`). A Mac's: a PC has no such key yet. Written as
 // `not(all(windows, not(test)))`, which is `any(not(windows), test)`: the lint of the clocks takes a file whose `mod` line has the bare word `test` for a test's file.
 #[cfg(all(feature = "gui", not(all(windows, not(test)))))]
@@ -1718,8 +1342,6 @@ mod dock_menu;
 // What Spotlight is given of the Threads of this Mac, and what a press on a result of it does (`b2583`).
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod spotlight;
-// The `cursio://` links that the system hands to the app (`b3637`): the words of a prompt for a new Thread, a pull request to review, and an MCP server for the form of Customize that adds one.
-mod deeplink;
 #[cfg(all(test, feature = "gui"))]
 mod deeplink_tests;
 // The link of a Thread (b3588, b3634): `cursio://thread?agent=KEY&session=ID`, and the N-th message of the person in it.
@@ -1736,8 +1358,6 @@ mod deeplink_services_tests;
 mod deeplink_verbs_tests;
 #[cfg(all(test, feature = "gui"))]
 mod open_paths_links_tests;
-// The folder that a Thread with no project works in (`scratch_threads`): where it is, how it is named, made and taken away.
-mod thread_scratch;
 // What the list of tabs at the side remembers of each tab for its sorts (`list_sort`).
 #[cfg(feature = "gui")]
 mod list_memory;
@@ -1756,18 +1376,6 @@ mod replay_ui;
 // The quick terminal: ONE terminal in a panel over any app, with a key of its own (`quick_terminal.rs`).
 #[cfg(feature = "gui")]
 mod quick_terminal;
-// What a person typed to find a file, read against a list of paths (the Files panel and the `@` offer of a Thread's field): plain work on paths, split out of `files`.
-#[cfg(any(feature = "gui", test))]
-mod file_find;
-// What a tab is called (the name a person types, the title a program sets, and whether a title is only the agent's own): plain text work, split out of `tabs`.
-#[cfg(any(feature = "gui", test))]
-mod tab_names;
-// What a parent's row says when the server refused to start an agent for it, and what the note means: plain text work, split out of `family`.
-#[cfg(any(feature = "gui", test))]
-mod refusal_words;
-// What a conversation says while it goes back to a session, when it cannot, and when its agent has ended, as words and facts with no drawing in them: split out of `chat_states`, which draws them.
-#[cfg(any(feature = "gui", test))]
-mod thread_states;
 // The tests of the command line that name the root's own tables (`help`, `usage_of`, `far_verb`): the root's test folder, `src/cli_tests/`.
 #[cfg(test)]
 mod cli_tests;
@@ -1777,14 +1385,6 @@ mod os_words_pages_tests;
 // Reads of a folder that may stand still (a mount that does not answer), made off the window's thread so that the window keeps drawing and answering keys: the list of the files beside a crumb and the path page.
 #[cfg(feature = "gui")]
 mod read_later;
-// `cursio automation add|edit|remove`: what an agent asks of the person, and what a person's own command writes to the config.
-mod schedule_make;
-// Why a press that does nothing says so: one table of the sentences, with the places that say them, and the test that keeps its form.
-#[cfg(any(feature = "gui", test))]
-mod reasons;
-
-// Where new work of a Manager may go when the person allowed more than one Computer: the judging of each, the assignments on disk and the steps that place them (`dispatch.rs`).
-mod dispatch;
 
 #[cfg(test)]
 mod tests {

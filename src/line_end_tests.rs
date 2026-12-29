@@ -46,7 +46,9 @@ fn a_line_that_ends_in_cr_and_lf_is_found_with_its_number_and_a_bare_cr_or_a_lon
 fn no_file_of_the_source_has_a_line_that_ends_in_cr_and_lf() {
     let root = crate::testkit::tree::root().to_path_buf();
     let mut files = Vec::new();
+    sources(&root.join("core/src"), &mut files);
     sources(&root.join("src"), &mut files);
+    sources(&root.join("testkit/src"), &mut files);
     assert!(files.len() > 1000, "the walk of src/ found {} files: it is not looking where the source is", files.len());
     let mut faults = Vec::new();
     let mut pardoned = vec![false; PARDONS.len()];
@@ -117,7 +119,7 @@ fn the_pages_and_the_scripts_are_given_back_with_lf_as_the_source_is_and_the_rec
     for exception in ["*.rs text eol=lf", "*.raw binary", "*.cmd !eol"] {
         assert!(general < place(exception), "`{exception}` comes before `* text=auto eol=lf` in .gitattributes, and a later line is the one that holds");
     }
-    let names = ["README.md", "docs/GUIDE.md", ".github/workflows/windows.yml", "src/main.rs", "release/windows/cursio.cmd", "src/vendors/real_screens/codex-0.166.0_70x30.raw"];
+    let names = ["README.md", "docs/GUIDE.md", ".github/workflows/windows.yml", "src/main.rs", "release/windows/cursio.cmd", "core/src/vendors/real_screens/codex-0.166.0_70x30.raw"];
     let Some(said) = attributes_of(&names, &["text", "eol"]) else { return };
     let value = |path: &str, attribute: &str| said.iter().find(|(name, asked, _)| name == path && asked == attribute).map(|(_, _, value)| value.as_str()).unwrap_or("(not said)");
     for page in ["README.md", "docs/GUIDE.md", ".github/workflows/windows.yml"] {
@@ -125,7 +127,7 @@ fn the_pages_and_the_scripts_are_given_back_with_lf_as_the_source_is_and_the_rec
     }
     assert_eq!((value("src/main.rs", "text"), value("src/main.rs", "eol")), ("set", "lf"));
     assert_eq!(value("release/windows/cursio.cmd", "eol"), "unspecified", "a launcher of Windows keeps the line ends that the system gives a text file");
-    assert_eq!(value("src/vendors/real_screens/codex-0.166.0_70x30.raw", "text"), "unset", "a recorded screen is bytes, and git never converts it");
+    assert_eq!(value("core/src/vendors/real_screens/codex-0.166.0_70x30.raw", "text"), "unset", "a recorded screen is bytes, and git never converts it");
 }
 
 /// The lists of modules that a change adds a line to: the lists of test modules (each is a file that holds a `mod` line for every file of tests beside it) and the list that the window's own module reads
@@ -139,7 +141,7 @@ const LISTS_OF_MODULES: [&str; 6] = [
     "src/chat_ui/tests/mod.rs",
     "src/settings_ui/tests/mod.rs",
     "src/settings_ui/window_tests/mod.rs",
-    "src/acp/tests/mod.rs",
+    "core/src/acp/tests/mod.rs",
     "src/workspace/more_mods.in",
 ];
 
@@ -196,17 +198,17 @@ const ATTRIBUTE_ALONE: &[(&str, &str)] = &[
     ("src/chat_ui/window_tests/mod.rs", "visual_html_live"),
     ("src/settings_ui/tests/mod.rs", "earlier_links"),
     ("src/settings_ui/window_tests/mod.rs", "agents_outdated_card"),
-    ("src/acp/tests/mod.rs", "warm"),
-    ("src/acp/tests/mod.rs", "drive"),
-    ("src/acp/tests/mod.rs", "warm_fails"),
-    ("src/acp/tests/mod.rs", "npx_first_start"),
-    ("src/acp/tests/mod.rs", "kept_images_order"),
-    ("src/acp/tests/mod.rs", "adapter_group"),
-    ("src/acp/tests/mod.rs", "agent_commands"),
-    ("src/acp/tests/mod.rs", "hostile_third_scribe"),
-    ("src/acp/tests/mod.rs", "adapter_job"),
-    ("src/acp/tests/mod.rs", "gemini_grok_standins"),
-    ("src/acp/tests/mod.rs", "warm_look"),
+    ("core/src/acp/tests/mod.rs", "warm"),
+    ("core/src/acp/tests/mod.rs", "drive"),
+    ("core/src/acp/tests/mod.rs", "warm_fails"),
+    ("core/src/acp/tests/mod.rs", "npx_first_start"),
+    ("core/src/acp/tests/mod.rs", "kept_images_order"),
+    ("core/src/acp/tests/mod.rs", "adapter_group"),
+    ("core/src/acp/tests/mod.rs", "agent_commands"),
+    ("core/src/acp/tests/mod.rs", "hostile_third_scribe"),
+    ("core/src/acp/tests/mod.rs", "adapter_job"),
+    ("core/src/acp/tests/mod.rs", "gemini_grok_standins"),
+    ("core/src/acp/tests/mod.rs", "warm_look"),
 ];
 
 /// The faults of one united list: an attribute that stands alone over a `mod` that no row of `pardons` names. `seen` marks the rows that were found.

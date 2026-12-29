@@ -216,20 +216,20 @@ fn the_check_for_a_raw_place_finds_the_old_lines_and_leaves_the_new_ones() {
 fn no_place_of_the_plugin_hook_worktree_checkpoint_and_machine_verbs_shows_an_io_error_as_the_system_said_it() {
     let mut found = Vec::new();
     for (name, text) in [
-        ("src/plugin_install.rs", crate::testkit::tree::read("src/plugin_install.rs")),
-        ("src/plugin_host.rs", crate::testkit::tree::read("src/plugin_host.rs")),
-        ("src/plugin_cmd.rs", crate::testkit::tree::read("src/plugin_cmd.rs")),
-        ("src/plugin_scaffold.rs", crate::testkit::tree::read("src/plugin_scaffold.rs")),
-        ("src/plugin_build.rs", crate::testkit::tree::read("src/plugin_build.rs")),
-        ("src/plugin_proto.rs", crate::testkit::tree::read("src/plugin_proto.rs")),
-        ("src/hooks.rs", crate::testkit::tree::read("src/hooks.rs")),
-        ("src/worktree.rs", crate::testkit::tree::read("src/worktree.rs")),
-        ("src/checkpoint.rs", crate::testkit::tree::read("src/checkpoint.rs")),
+        ("core/src/plugin_install.rs", crate::testkit::tree::read("core/src/plugin_install.rs")),
+        ("core/src/plugin_host.rs", crate::testkit::tree::read("core/src/plugin_host.rs")),
+        ("core/src/plugin_cmd.rs", crate::testkit::tree::read("core/src/plugin_cmd.rs")),
+        ("core/src/plugin_scaffold.rs", crate::testkit::tree::read("core/src/plugin_scaffold.rs")),
+        ("core/src/plugin_build.rs", crate::testkit::tree::read("core/src/plugin_build.rs")),
+        ("core/src/plugin_proto.rs", crate::testkit::tree::read("core/src/plugin_proto.rs")),
+        ("core/src/hooks.rs", crate::testkit::tree::read("core/src/hooks.rs")),
+        ("core/src/worktree.rs", crate::testkit::tree::read("core/src/worktree.rs")),
+        ("core/src/checkpoint.rs", crate::testkit::tree::read("core/src/checkpoint.rs")),
         ("src/machines.rs", crate::testkit::tree::read("src/machines.rs")),
-        ("src/control.rs", crate::testkit::tree::read("src/control.rs")),
+        ("core/src/control.rs", crate::testkit::tree::read("core/src/control.rs")),
         ("src/main.rs", crate::testkit::tree::read("src/main.rs")),
         // The one place of `cursio schedule run` that shows a failure of the connection to the session server (b407, i8 a).
-        ("src/schedule_cmd.rs", crate::testkit::tree::read("src/schedule_cmd.rs")),
+        ("core/src/schedule_cmd.rs", crate::testkit::tree::read("core/src/schedule_cmd.rs")),
     ] {
         found.extend(raw_places(name, text));
     }

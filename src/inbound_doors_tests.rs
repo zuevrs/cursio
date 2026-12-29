@@ -37,6 +37,7 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
     let root = crate::testkit::tree::root();
     let mut files = Vec::new();
     walk(&root.join("src"), &mut files);
+    walk(&root.join("core/src"), &mut files);
     files
         .into_iter()
         .filter_map(|path| {
@@ -49,7 +50,7 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
             // its own (`run_child_with`), and its `mod.rs` and `states.rs` have no `tests` in their names, so the merge of r124 met them as the program's and added the folder here.)
             // (`src/lock_rules.rs` is the lint of the locks that are held over a call that waits: `#[cfg(test)] mod lock_rules;` is built by the tests only and is never the program, and the calls it
             // looks for are the strings of its own table, which read as calls that start programs.)
-            if rel == "src/atomic_file/kit.rs" || rel == "src/lock_rules.rs" || rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/outbound_tests/") || rel.contains("/agent_files_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
+            if rel == "core/src/atomic_file/kit.rs" || rel == "src/lock_rules.rs" || rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/outbound_tests/") || rel.contains("/agent_files_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
                 return None;
             }
             let text = fs::read_to_string(&path).unwrap();
@@ -67,12 +68,12 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
 /// `peer::bind_private` (file 0600 at once, a link at its name replaced and never followed), the folder it stands in is the user's alone,
 /// and the connection is asked who is on the other end (`peer::same_user`) before a byte of it is read.
 // Mended to the new fact (b4036): six doors, the sixth being the window's questions of ssh.
-const SOCKET_DOORS: [&str; 6] = ["src/acp/warm.rs", "src/browser/mod.rs", "src/codex_bridge.rs", "src/railstatus.rs", "src/server.rs", "src/ssh_ask.rs"];
+const SOCKET_DOORS: [&str; 6] = ["core/src/acp/warm.rs", "core/src/browser/mod.rs", "core/src/codex_bridge.rs", "src/railstatus.rs", "core/src/server.rs", "core/src/ssh_ask.rs"];
 
 /// The file that takes connections on a TCP port, outside the forwarding of a person's own ports (`src/forward.rs`): the door that a Thread
 /// opens for the tools of Cursio, for an agent that takes tool servers over HTTP only (`build88`, h1 and h2). A TCP connection has no user to
 /// ask (`peer::same_user` is for the unix sockets above), so it is shut in the ways of `TCP_DOOR_SHUT`.
-const TCP_DOORS: [&str; 1] = ["src/mcp_http/door.rs"];
+const TCP_DOORS: [&str; 1] = ["core/src/mcp_http/door.rs"];
 
 /// How the door of a Thread is shut, one row for each way: the file of tests in `src/mcp_http/tests/` and the test that holds it, and the reason.
 /// A row whose test is gone fails the test below, so a way that is taken out is taken out by a person who has read why it was there.
@@ -143,7 +144,7 @@ const TCP_DOOR_SHUT: [(&str, &str, &str); 11] = [
 fn the_tcp_door_of_a_thread_is_shut_in_each_way_it_says_and_asks_before_it_reads() {
     let root = crate::testkit::tree::root();
     for (file, name, why) in TCP_DOOR_SHUT {
-        let path = root.join("src/mcp_http/tests").join(format!("{file}.rs"));
+        let path = root.join("core/src/mcp_http/tests").join(format!("{file}.rs"));
         let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         assert!(text.contains(&format!("fn {name}(")), "{file}.rs has no test `{name}`: the way it held is gone, and this is why it was there: {why}");
     }
@@ -179,7 +180,7 @@ const TCP_DOOR_ENGINE: [(&str, &str); 3] = [
 #[test]
 fn the_engine_opens_a_door_only_for_a_thread_that_has_tools_and_an_agent_that_takes_an_address_and_shuts_it_with_the_agent() {
     let root = crate::testkit::tree::root();
-    let path = root.join("src/acp/tests/tools_door.rs");
+    let path = root.join("core/src/acp/tests/tools_door.rs");
     let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     for (name, why) in TCP_DOOR_ENGINE {
         assert!(text.contains(&format!("fn {name}(")), "tools_door.rs has no test `{name}`: the way it held is gone, and this is why it was there: {why}");
@@ -193,7 +194,7 @@ fn the_engine_opens_a_door_only_for_a_thread_that_has_tools_and_an_agent_that_ta
         }
     }
     opened.sort();
-    assert_eq!(opened, ["src/acp/engine/door.rs"], "a place opens a door of a Thread that is new or gone: read it with a hostile eye");
+    assert_eq!(opened, ["core/src/acp/engine/door.rs"], "a place opens a door of a Thread that is new or gone: read it with a hostile eye");
 }
 
 #[test]
@@ -202,14 +203,14 @@ fn every_unix_socket_that_is_listened_on_is_made_shut_and_asks_who_connects() {
     for (rel, lines) in code() {
         for (n, line) in lines.iter().enumerate() {
             if line.contains("UnixListener::bind(") {
-                assert_eq!(rel, "src/peer.rs", "{rel}: a unix socket is made here and not by `peer::bind_private`: the file is shut late or not at all");
+                assert_eq!(rel, "core/src/peer.rs", "{rel}: a unix socket is made here and not by `peer::bind_private`: the file is shut late or not at all");
             }
             if line.contains(".incoming()") || line.contains("listener.accept()") {
                 if TCP_DOORS.contains(&rel.as_str()) {
                     // A TCP connection has no user on the other end to ask: it is shut by its key, its name and its origin (`TCP_DOOR_SHUT`).
                     continue;
                 }
-                if rel == "src/os_socket.rs" {
+                if rel == "core/src/os_socket.rs" {
                     // The seam of the socket (`build113`): on Windows it is the listener that every door above is given, and it hands a connection out only
                     // after the key of the server came right, so there is no user left to ask (`peer::same_user` answers yes for a stream that gave it).
                     // That it is shut so, and only listens on the loopback address, is pinned by the tests of the file itself, which read its text.
@@ -240,7 +241,7 @@ fn no_port_is_listened_on_but_loopback_and_the_one_udp_socket_only_sends() {
                 // `src/os_socket.rs` is the Windows twin of every unix socket above (`build113`): a port on the loopback address, a key that is asked
                 // first, and the key file in the person's own folder; its own tests read its text for each of those.
                 assert!(
-                    rel == "src/forward.rs" || rel == "src/os_socket.rs" || TCP_DOORS.contains(&rel.as_str()),
+                    rel == "src/forward.rs" || rel == "core/src/os_socket.rs" || TCP_DOORS.contains(&rel.as_str()),
                     "{rel}: a port is listened on here: read it, and name it in this test"
                 );
                 assert!(line.contains("LOCALHOST"), "{rel}: a port is listened on at an address that is not loopback: {line}");
@@ -251,7 +252,7 @@ fn no_port_is_listened_on_but_loopback_and_the_one_udp_socket_only_sends() {
         }
     }
     // The magic packet that wakes a computer goes out of a socket bound to any address and an own port, and is let go of at once.
-    assert_eq!(udp, ["src/wake.rs"], "a UDP socket is new or gone: read it, and name it in this test");
-    let wake = code().into_iter().find(|(rel, _)| rel == "src/wake.rs").unwrap().1.join("\n");
+    assert_eq!(udp, ["core/src/wake.rs"], "a UDP socket is new or gone: read it, and name it in this test");
+    let wake = code().into_iter().find(|(rel, _)| rel == "core/src/wake.rs").unwrap().1.join("\n");
     assert!(!wake.contains(".recv"), "the socket that sends the magic packet is never read from: nothing that is sent to it is heard");
 }

@@ -13,9 +13,9 @@ fn a_file_is_a_tests_by_its_whole_name_or_that_of_a_folder_on_its_way() {
         "src/settings_ui/window_tests/russian_names.rs",
         "src/testkit.rs",
         "src/testkit/slack.rs",
-        "src/vendors/hermes_tests/card.rs",
+        "core/src/vendors/hermes_tests/card.rs",
         "src/words_test/translations/ru_ban_tests.rs",
-        "src/agent_sheet/test_home.rs",
+        "core/src/agent_sheet/test_home.rs",
         "src/cli_contract_tests/shapes/run.json",
     ] {
         assert!(!counted(path), "{path} is a test's, and no look rule reads it");

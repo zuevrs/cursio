@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// The files that still hold a copy of their own, and what is owed. The table only shrinks: a row goes with its copy, and a row whose file has
 /// no copy any more fails the test, so that whoever mends the file takes the row out.
 const OWED: [(&str, &str); 1] = [
-    ("src/import.rs", "`pub fn grouped(usize)` has one caller (the Scrollback line of `comes`) and four asserts in `the_time_is_a_file_name`; the file is outside the pack of fix98, which found it as a fourth copy besides the three that b340 names"),
+    ("core/src/import.rs", "`pub fn grouped(usize)` has one caller (the Scrollback line of `comes`) and four asserts in `the_time_is_a_file_name`; the file is outside the pack of fix98, which found it as a fourth copy besides the three that b340 names"),
 ];
 
 /// Every `.rs` file under `dir`, in the order of their names.
@@ -56,6 +56,7 @@ fn the_lint_knows_the_loop_that_sets_the_thousands_apart_and_not_another_third()
 fn only_diff_thousands_sets_the_thousands_of_a_number_apart_in_the_program() {
     let root = crate::testkit::tree::root();
     let mut files = Vec::new();
+    sources(&root.join("core/src"), &mut files);
     sources(&root.join("src"), &mut files);
     let mut found: Vec<(String, usize)> = Vec::new();
     for file in files {

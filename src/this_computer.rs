@@ -85,7 +85,7 @@ mod tests {
             ("src/settings_ui/computers.rs", include_str!("settings_ui/computers.rs")),
             ("src/settings_ui/customize.rs", include_str!("settings_ui/customize.rs")),
             ("src/settings_ui/plugins_page.rs", include_str!("settings_ui/plugins_page.rs")),
-            ("src/remote.rs", include_str!("remote.rs")),
+            ("core/src/remote.rs", include_str!("../core/src/remote.rs")),
         ];
         for (name, text) in files {
             // What is after the tests of a file is not what a page says.

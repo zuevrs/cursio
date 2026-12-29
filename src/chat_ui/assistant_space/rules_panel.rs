@@ -27,13 +27,22 @@ pub(crate) fn rows(rules: &[StandingRuleSummary], now: u64) -> Vec<RuleRow> {
 }
 
 // Both the settings list and the inline editor describe the exact same permission.
-impl StandingRuleSummary {
-    pub(crate) fn authoring_scope(&self) -> String {
+pub(crate) trait RulePresentation {
+    fn authoring_scope(&self) -> String;
+    fn preset_scope(agent: &str, class: &Class, actions: crate::assistant_grants::scope::Actions, material: Material) -> String;
+    fn access_label(edits: bool) -> &'static str;
+    fn editor_status(&self, now: u64) -> String;
+    fn authoring_panel(theme: crate::theme::Theme, add: gpui_kit::AnyElement, list: gpui_kit::AnyElement) -> gpui_kit::Div;
+    fn preset_label(keep: &crate::chat_ui::DelegateKeep, scope: &str) -> String;
+}
+
+impl RulePresentation for StandingRuleSummary {
+    fn authoring_scope(&self) -> String {
         let (class, actions, material) = self.scope();
         Self::preset_scope(&self.agent, class, actions, material)
     }
 
-    pub(crate) fn preset_scope(agent: &str, class: &Class, actions: crate::assistant_grants::scope::Actions, material: Material) -> String {
+    fn preset_scope(agent: &str, class: &Class, actions: crate::assistant_grants::scope::Actions, material: Material) -> String {
         let source = match class {
             Class::Asked => tr!("On request").to_string(),
             Class::Automation { automation } => {
@@ -51,11 +60,11 @@ impl StandingRuleSummary {
         format!("{agent} · {source} · {access} · {content}")
     }
 
-    pub(crate) fn access_label(edits: bool) -> &'static str {
+    fn access_label(edits: bool) -> &'static str {
         if edits { tr!("Edit in a separate Worktree") } else { tr!("Read only") }
     }
 
-    pub(crate) fn editor_status(&self, now: u64) -> String {
+    fn editor_status(&self, now: u64) -> String {
         let left = self.remaining;
         let uses = if left == 0 {
             tr!("No uses left · approval pending").to_string()
@@ -66,7 +75,7 @@ impl StandingRuleSummary {
         format!("{uses} · {expiry}")
     }
 
-    pub(crate) fn authoring_panel(theme: crate::theme::Theme, add: gpui_kit::AnyElement, list: gpui_kit::AnyElement) -> gpui_kit::Div {
+    fn authoring_panel(theme: crate::theme::Theme, add: gpui_kit::AnyElement, list: gpui_kit::AnyElement) -> gpui_kit::Div {
         use crate::design::{self, Shaped};
         use crate::scale::px;
         use gpui_kit::{ParentElement, Styled, div};
@@ -76,7 +85,7 @@ impl StandingRuleSummary {
                 .child(add).child(list))
     }
 
-    pub(crate) fn preset_label(keep: &crate::chat_ui::DelegateKeep, scope: &str) -> String {
+    fn preset_label(keep: &crate::chat_ui::DelegateKeep, scope: &str) -> String {
         let span = crate::elapsed::span(u64::from(keep.days) * 86_400);
         let uses = tr_n!(keep.uses, "{n} use left", "{n} uses left");
         format!("{} · {scope} · {uses} · {span}", keep.project)

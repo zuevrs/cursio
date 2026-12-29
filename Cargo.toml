@@ -17,27 +17,36 @@ default-run = "cursio"
 name = "cursio-launch"
 path = "release/windows/cursio_launch.rs"
 
+[workspace]
+members = ["core", "testkit"]
+resolver = "3"
+
+[dev-dependencies]
+# Only test targets share the engine fixtures. Normal desktop builds use the library alone.
+cursio-core = { path = "core", features = ["test-support"] }
+
 [dependencies]
-alacritty_terminal = "0.26"
-libc = "0.2"
-serde = { version = "1", features = ["derive"] }
+cursio-core = { path = "core" }
+alacritty_terminal.workspace = true
+libc.workspace = true
+serde.workspace = true
 # Kept in the order they were written: the settings of an agent are
 # rewritten by `cursio hooks install` with everything else left where it was.
-serde_json = { version = "1", features = ["preserve_order"] }
-toml = "1.1"
+serde_json.workspace = true
+toml.workspace = true
 # Changes to the config file made from the window leave what the user wrote as it was: comments and all.
-toml_edit = "0.25"
-unicode-width = "0.2"
+toml_edit.workspace = true
+unicode-width.workspace = true
 # Where a text may be cut: between whole clusters (a family of emoji, a flag, a letter with its accents), never inside one (src/graphemes.rs).
 # The window's libraries have it in the build already, at this version.
-unicode-segmentation = "1.13.3"
+unicode-segmentation.workspace = true
 # Two spellings of one letter are one in a search (`й` as one character and as `и` and a breve, `é` as one and as `e` and an acute): both sides
 # go into NFC (src/fold.rs). The window's libraries (`url`, through `idna`) have this crate in the build already, at this version.
-icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
+icu_normalizer.workspace = true
 # The window.
 gpui-kit = { version = "0.8", optional = true }
-futures = { version = "0.3", optional = true }
-log = { version = "0.4", optional = true }
+futures = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
 # The very parser that the kit's text view reads Markdown with (one version, the one the kit locks, in the window's build already):
 # `chat_ui::plain_refs` asks it which words of an answer are plain text, as the kit sees them, before a reference such as `owner/repo#12`
 # there becomes a link and so a chip, and the tests of `chat_ui::table_rows` read a table through it as the window does. A newer one here
@@ -47,32 +56,32 @@ markdown = { version = "=1.0.0", optional = true }
 roxmltree = { version = "0.20", optional = true }
 # The files of a project, as `git` would list them: what its `.gitignore` leaves out is left out.
 # A computer with no window needs it too: it tells the files of its projects to a window on another.
-ignore = "0.4"
+ignore.workspace = true
 # What a window is shown of a change in a file that is not UTF-8 (GBK, Shift-JIS, Windows-1251, Latin-1): the detector says which encoding the lines of the file are in, and the decoder reads them
 # (`gitops::shown`). Only the text that is shown is made so; a patch is always made of git's own bytes. A computer with no window needs both: its session server writes the diff that a window shows.
 # The window's libraries have `encoding_rs` in the build already, at this version, and it was in `Cargo.lock` before it was listed here.
-chardetng = "0.1.17"
-encoding_rs = "0.8.42"
+chardetng.workspace = true
+encoding_rs.workspace = true
 # The Terminal's find bar reads its query as a regular expression when it is asked to (`search::Options`, the `.*` switch). The window's libraries
 # (`gpui-pre`, `gpui-component`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was listed here.
-regex = { version = "1", optional = true }
+regex = { workspace = true, optional = true }
 # The window hears the files of the project it shows change (src/watch.rs), where it used to look at them on a timer.
 # A computer with no window has nothing to show them in.
-notify = { version = "8", optional = true }
+notify = { workspace = true, optional = true }
 # The window mends the edge of a scene's layers before it draws them (`picture_cache::bled`), which needs the frame of a picture that GPUI's own `RenderImage` is made of, and a scripted run
 # (`--features offscreen`, below) writes its pictures with it. The window's libraries (`gpui-pre`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was
 # listed here. A picture that a program leaves on the clipboard as a TIFF or a BMP is read with `bmp` and `tiff` and kept as a PNG (`chat_ui::picture_png`); the build has both already (`gpui-pre`
 # asks for them), so the lock does not move.
-image = { version = "0.25", default-features = false, features = ["png", "bmp", "tiff"], optional = true }
+image = { workspace = true, optional = true }
 # `dsh` keeps its sessions as concatenated zstd frames (`session.v3.jsonl.zstd`).
-ruzstd = "0.9.1"
+ruzstd.workspace = true
 # The program that an install or an update sends to another computer is sent as a gzip stream (`host_gui::squeeze`, asked for by `remote::on_the_wire`), a third of the bytes, which the far end takes out with `gzip`.
 # The window's libraries (`png`, `tiff`, `usvg`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was listed here. Only the window sends
 # a program, so only its build has it: the session server that is cross-built for other systems does not grow by it.
-flate2 = { version = "1.1", optional = true }
+flate2 = { workspace = true, optional = true }
 # The sum of the file of an update is made in the program (`update_check::download`), where it was `shasum`, which a PC has none of. The window's
 # libraries (`rust-embed-utils`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was listed here.
-sha2 = "0.11"
+sha2.workspace = true
 # The window's language follows the system's list of languages, asked once at start (`i18n.rs`); only the window asks. The window's libraries
 # (`cosmic-text`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was listed here.
 sys-locale = { version = "0.3", optional = true }
@@ -80,7 +89,7 @@ sys-locale = { version = "0.3", optional = true }
 # with a cap on its memory and on its time, and with no file, network or program in it until the program binds one. Only the window runs plugin code, so only
 # its build has the engine (the `luau` feature, a default one beside `gui`): it is C++, and the session server, which is cross-built for other systems, would need a C++ compiler
 # for each of them. `luau-jit` is not asked for: native code generation needs memory that may be executed, which the program's signature does not give.
-mlua = { version = "0.12", default-features = false, features = ["luau"], optional = true }
+mlua = { workspace = true, optional = true }
 
 [features]
 default = ["gui", "luau"]
@@ -88,6 +97,7 @@ default = ["gui", "luau"]
 # on another computer to show the shells of this one:
 # `cargo build --release --no-default-features`
 gui = [
+    "cursio-core/gui",
     "dep:gpui-kit",
     "dep:futures",
     "dep:image",
@@ -111,19 +121,19 @@ gui = [
     "windows-automation",
 ]
 # Only desktop builds link the UI Automation provider. The session server keeps its view-only backend.
-windows-automation = ["dep:windows", "windows/Win32_UI_Accessibility"]
+windows-automation = ["cursio-core/windows-automation", "dep:windows", "windows/Win32_UI_Accessibility"]
 # The Luau engine that runs the window's plugins (`mlua`, above). It is a default feature beside `gui` and in no other feature, so that every build that takes the defaults (the app,
 # `--features offscreen`, `--features native-browser`) has it and `--no-default-features` stays what it was: Rust only. `--no-default-features --features gui` is the window with no
 # engine, where a plugin of Luau code stands failed: the Windows check from a Mac asks for that build, as Luau is C++ and a Mac has no C++ compiler with the headers of Windows
 # (release/windows/README.md).
-luau = ["dep:mlua"]
+luau = ["cursio-core/luau", "dep:mlua"]
 # The app packages use tools/textarea/build.py to add the textarea APIs to the
 # locked kit. A direct Cargo build with the stock kit keeps the Markdown source.
 kit-styles = ["gui"]
 # For testing: a scripted run can draw a frame straight to a PNG, which works
 # when the window is hidden, the display is asleep or the screen is locked.
 # Not for release builds: it compiles GPUI's test support in.
-offscreen = ["gui", "gpui-kit/test-support", "dep:image"]
+offscreen = ["cursio-core/offscreen", "gui", "gpui-kit/test-support", "dep:image"]
 # The person's own pages in the Browser drawn by the system's web view (`browser_view = "native"`, `src/browser/native/`). A native view can stand between the window's
 # panes and what the window lays over them (its menus, sheets and palette) only where the window is drawn in layers, which GPUI Fast does and the GPUI that the program
 # is built on by default does not. The feature switches the whole renderer to GPUI Fast, so it is a build of its own and never the default: without it `native` in the
@@ -138,48 +148,14 @@ sha1_smol = "1.0.1"
 # The screen as an agent's eyes and hands (`cursio screen`): the list of windows,
 # and the mouse and keyboard events. Both are in the build already, for the
 # window.
-core-foundation = "0.10"
-core-graphics = { version = "0.25", features = ["highsierra"] }
+core-foundation.workspace = true
+core-graphics.workspace = true
 # The scenes that a program draws by the pixel on the graphics card (`src/chat_ui/shader_scenes/`). The window's own libraries (`gpui-pre-apple`) have this crate in the build already, at this
 # version, and it was in `Cargo.lock` before it was listed here.
 metal = { version = "0.33", optional = true }
 block2 = { version = "0.6", optional = true }
-objc2 = { version = "0.6", optional = true }
-objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = [
-    "NSAppearance",
-    "NSApplication",
-    "NSBezierPath",
-    "NSButton",
-    "NSCell",
-    "NSColor",
-    "NSControl",
-    "NSDockTile",
-    "NSEvent",
-    "NSFont",
-    "NSGlassEffectView",
-    "NSGraphics",
-    "NSGraphicsContext",
-    "NSHapticFeedback",
-    "NSImage",
-    "NSMenu",
-    "NSMenuItem",
-    "NSPanel",
-    "NSParagraphStyle",
-    "NSResponder",
-    "NSRunningApplication",
-    "NSScreen",
-    "NSSpellChecker",
-    "NSStatusBar",
-    "NSStatusBarButton",
-    "NSStatusItem",
-    "NSText",
-    "NSTextField",
-    "NSView",
-    "NSVisualEffectView",
-    "NSWindow",
-    "NSWorkspace",
-    "block2",
-] }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, optional = true }
 objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
     "NSArray",
     "NSBundle",
@@ -240,7 +216,75 @@ webview2-com = { version = "=0.39.1", optional = true }
 # `IUnknown`) and the window's own (an `HWND`) are written by their types, as the crates that make them give them. The window's build takes it in too (`dep:windows` in `gui`), for what a
 # PC hears with (`src/speech/windows/`): the recognizers that Windows has for dictation, its online dictation, and the level of its microphone (the last block of features below). It
 # is the package that is in the lock already, so no package is new, and the features only switch on more of its own text.
-windows = { version = "0.62", optional = true, features = [
+windows = { workspace = true, optional = true }
+
+# On a Windows host only, and only for build.rs: the resource compiler's front end that puts the icon of the app (and, next to it, its version block and
+# its manifest) into cursio.exe and cursio-launch.exe, as release/windows/resource.rs says. It is the crate that GPUI's own build uses for its manifest, so
+# the lock has it already, and no other computer builds it.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
+[workspace.dependencies]
+log = "0.4"
+regex = "1"
+alacritty_terminal = "0.26"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "1.1"
+toml_edit = "0.25"
+unicode-width = "0.2"
+unicode-segmentation = "1.13.3"
+icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
+ignore = "0.4"
+chardetng = "0.1.17"
+encoding_rs = "0.8.42"
+ruzstd = "0.9.1"
+sha2 = "0.11"
+notify = { version = "8" }
+futures = { version = "0.3" }
+image = { version = "0.25", default-features = false, features = ["png", "bmp", "tiff"] }
+flate2 = { version = "1.1" }
+mlua = { version = "0.12", default-features = false, features = ["luau"] }
+core-foundation = "0.10"
+core-graphics = { version = "0.25", features = ["highsierra"] }
+objc2 = { version = "0.6" }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSAppearance",
+    "NSApplication",
+    "NSBezierPath",
+    "NSButton",
+    "NSCell",
+    "NSColor",
+    "NSControl",
+    "NSDockTile",
+    "NSEvent",
+    "NSFont",
+    "NSGlassEffectView",
+    "NSGraphics",
+    "NSGraphicsContext",
+    "NSHapticFeedback",
+    "NSImage",
+    "NSMenu",
+    "NSMenuItem",
+    "NSPanel",
+    "NSParagraphStyle",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSScreen",
+    "NSSpellChecker",
+    "NSStatusBar",
+    "NSStatusBarButton",
+    "NSStatusItem",
+    "NSText",
+    "NSTextField",
+    "NSView",
+    "NSVisualEffectView",
+    "NSWindow",
+    "NSWorkspace",
+    "block2",
+] }
+windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
@@ -271,12 +315,6 @@ windows = { version = "0.62", optional = true, features = [
     "Win32_System_Variant",
     "Win32_System_WinRT",
 ] }
-
-# On a Windows host only, and only for build.rs: the resource compiler's front end that puts the icon of the app (and, next to it, its version block and
-# its manifest) into cursio.exe and cursio-launch.exe, as release/windows/resource.rs says. It is the crate that GPUI's own build uses for its manifest, so
-# the lock has it already, and no other computer builds it.
-[target.'cfg(windows)'.build-dependencies]
-embed-resource = "3"
 
 [profile.release]
 # Fast incremental rebuilds while iterating; dependencies stay fully optimised.
