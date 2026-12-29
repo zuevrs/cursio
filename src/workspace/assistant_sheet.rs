@@ -200,15 +200,17 @@ impl Sheet {
 
     /// The parts that the keys go through, in order.
     fn ring(&self) -> Vec<Stop> {
-        let mut stops = vec![Stop::Name, Stop::Role];
-        if self.shows_rules() {
-            stops.push(Stop::Rules);
-        }
+        let mut stops = Vec::new();
         if matches!(self.form, Which::New) {
+            stops.extend((4..4 + crate::assistant_skills::catalog::TEMPLATES.len()).map(Stop::Example));
             stops.extend((0..3).map(Stop::Example));
             if self.example.selected.is_some() {
                 stops.push(Stop::Example(3));
             }
+        }
+        stops.extend([Stop::Name, Stop::Role]);
+        if self.shows_rules() {
+            stops.push(Stop::Rules);
         }
         stops.extend([Stop::Agent, Stop::Model]);
         if matches!(self.form, Which::New) {
@@ -242,6 +244,7 @@ impl Sheet {
                 self.body_scroll.scroll_to_item(row);
                 return;
             }
+            if part == Stop::Example(0) && self.skills.rows().next().is_some() { row += 1; }
             if !matches!(part, Stop::Example(1..)) {
                 row += 1;
             }
@@ -949,6 +952,9 @@ impl Workspace {
                     // `Create & open`: its Thread opens with the keyboard in the message field, and nothing is sent. Where its agent cannot be started the assistant is made all the same and
                     // the window says what is the matter, so that what was typed is not lost.
                     Which::New => {
+                        if skills.rows().any(|(_, checked)| checked) {
+                            self.sync_created_skills(id.clone(), cx);
+                        }
                         // A new set has no previous conversation. Start in the first
                         // explicit pick even when the window is in an unrelated folder.
                         if fields.folders.len() > 1 {
@@ -1127,9 +1133,11 @@ impl Workspace {
                 let forward = matches!(key, "right" | "down");
                 match stop {
                     Stop::Example(index) if key != "space" => {
-                        let last = if sheet.example.selected.is_some() { 3 } else { 2 };
-                        let next = if forward { (index + 1).min(last) } else { index.saturating_sub(1) };
-                        self.assistant_sheet_go(Stop::Example(next), window, cx);
+                        let examples = sheet.ring().into_iter().filter(|s| matches!(s, Stop::Example(_))).collect::<Vec<_>>();
+                        if let Some(at) = examples.iter().position(|s| *s == Stop::Example(index)) {
+                            let next = if forward { (at + 1).min(examples.len() - 1) } else { at.saturating_sub(1) };
+                            self.assistant_sheet_go(examples[next], window, cx);
+                        }
                         return;
                     }
                     Stop::Example(index) => {
@@ -1840,6 +1848,17 @@ impl Workspace {
             .child(cancel);
         let examples = (!editing).then(|| {
             let mut row = div().flex().flex_wrap().gap(px(design::XS));
+            for (i, template) in crate::assistant_skills::catalog::TEMPLATES.iter().enumerate() {
+                let id = template.id;
+                let chip = controls::chip(id, template.title, theme).on(Tone::Floating)
+                    .selected(mine(Stop::Example(i + 4)) || sheet.example.selected == Some(i + 4))
+                    .tooltip(widgets::tip_with(template.role.to_owned(), template.skills.iter().map(|skill| skill.slug).collect::<Vec<_>>().join(" · "), theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.assistant_example(i + 4, window, cx);
+                    }));
+                row = row.child(probe::named(chip, move || format!("assistant-template-{id}")));
+            }
             for (index, (id, words)) in [
                 ("assistant-example-review", tr!("Review")),
                 ("assistant-example-plan", tr!("Plan")),
@@ -1858,18 +1877,6 @@ impl Workspace {
                     }));
                 row = row.child(probe::named(chip, move || id.to_string()));
             }
-            if sheet.more {
-                for (i, template) in crate::assistant_skills::catalog::TEMPLATES.iter().enumerate() {
-                    let id = template.id;
-                    let chip = controls::chip(id, template.title, theme).on(Tone::Floating)
-                        .selected(sheet.example.selected == Some(i + 4))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.assistant_example(i + 4, window, cx);
-                        }));
-                    row = row.child(probe::named(chip, move || format!("assistant-template-{id}")));
-                }
-            }
             line(tr!("Examples"), row.flex_1().min_w_0().into_any_element())
         });
         let model = self.assistant_model_line(Stop::Model, "assistant-sheet-model", line_width, model_limit, cx);
@@ -1882,9 +1889,6 @@ impl Workspace {
             .gap(px(design::SM))
             .overflow_y_scroll()
             .max_h(px((room - 2.0 * anatomy::SHEET_PAD - 96.0).max(0.0)))
-            .child(line(tr!("Name"), name))
-            .child(line(tr!("Role"), role))
-            .children(rules.map(|field| line(tr!("Rules"), field)))
             .children(examples)
             .children((!editing && sheet.skills.rows().next().is_some()).then(|| {
                 let mut row = div().flex().flex_wrap().gap(px(design::XS));
@@ -1902,6 +1906,9 @@ impl Workspace {
                 }
                 line(tr!("Skills"), row.flex_1().min_w_0().into_any_element())
             }))
+            .child(line(tr!("Name"), name))
+            .child(line(tr!("Role"), role))
+            .children(rules.map(|field| line(tr!("Rules"), field)))
             .child(line(tr!("Agent"), div().flex_1().min_w_0().flex().flex_col().gap(px(design::XS)).child(agent_line).children(standing).into_any_element()))
             .child(line(tr!("Model"), model))
             .children(reach_section)

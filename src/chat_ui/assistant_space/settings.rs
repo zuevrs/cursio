@@ -1,4 +1,5 @@
 use super::*;
+use crate::assistant_grants::rule_offer::{OfferRejection, StandingRuleSummary};
 use super::connections::{Door, activation};
 use crate::notify::assistant_rows::Choices;
 use gpui_kit::component::switch::Switch;
@@ -7,6 +8,10 @@ use gpui_kit::component::switch::Switch;
 pub(super) struct Preferences {
     pub(super) id: String,
     notices: Choices,
+    rules: Vec<StandingRuleSummary>,
+    rules_request: Option<u64>,
+    rules_at: Option<(u64, std::time::Instant)>,
+    rules_error: Option<&'static str>,
     active: bool,
     seen: Option<u64>,
     error: Option<String>,
@@ -17,6 +22,10 @@ impl Preferences {
     fn load(id: &str) -> Self {
         Self {
             notices: Choices::load(id),
+            rules: Vec::new(),
+            rules_request: None,
+            rules_at: None,
+            rules_error: None,
             seen: crate::assistant_availability::revision(id),
             active: !crate::assistant_availability::paused(id),
             id: id.to_owned(),
@@ -48,7 +57,12 @@ impl ChatView {
     // Settings is a temporary layer. Keep the saved tab, filters and History field alive.
     fn settings_layer(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.assistant_page.settings = open;
-        if !open {
+        if open {
+            self.request_rules(None, cx);
+            if let Some(id) = self.assistant_page.preferences.as_ref().map(|p| p.id.clone()) {
+                self.request_skills(&id, false, None, cx);
+            }
+        } else {
             self.assistant_page.preferences = None;
         }
         window.focus(&self.focus, cx);
@@ -62,7 +76,69 @@ impl ChatView {
         }
     }
 
-    fn settings_owner(&self, id: &str, cx: &App) -> bool {
+    fn request_rules(&mut self, revoke: Option<StandingRuleSummary>, cx: &mut Context<Self>) {
+        let page = &mut self.assistant_page;
+        let Some(prefs) = page.preferences.as_mut().filter(|p| p.rules_request.is_none()) else { return };
+        page.request = page.request.wrapping_add(1);
+        prefs.rules_request = Some(page.request);
+        prefs.rules_error = None;
+        cx.emit(ChatEvent::AssistantSpace(Act::Rules {
+            owner: prefs.id.clone(), request: page.request, revoke: revoke.map(Box::new),
+        }));
+        cx.notify();
+    }
+
+    pub(crate) fn finish_rules(&mut self, request: u64, rules: Result<Vec<StandingRuleSummary>, OfferRejection>,
+        now: u64, failed: bool, cx: &mut Context<Self>) {
+        let Some(prefs) = self.assistant_page.preferences.as_mut().filter(|p| p.rules_request == Some(request)) else { return };
+        prefs.rules_request = None;
+        prefs.rules_at = Some((now, std::time::Instant::now()));
+        prefs.rules_error = if rules.is_err() { Some(tr!("Standing rules did not load")) }
+            else if failed { Some(tr!("The rule was not revoked. Check the refreshed list.")) } else { None };
+        prefs.rules = rules.unwrap_or_default();
+        cx.notify();
+    }
+
+    fn standing_rule_rows(&self, prefs: &Preferences, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = self.theme;
+        let now = prefs.rules_at.map_or(0, |(now, at)| now.saturating_add(at.elapsed().as_secs()));
+        let mut rows = Vec::new();
+        let busy = prefs.rules_request.is_some();
+        let owner = prefs.id.clone();
+        let rules = rules_panel::rows(&prefs.rules, now);
+        let status = if busy { tr!("Loading…") } else if let Some(error) = prefs.rules_error { error }
+            else if rules.is_empty() { tr!("No standing rules") } else { tr!("Standing rules") };
+        let refresh = crate::controls::small_button("assistant-rules-refresh", assets::RELOAD, theme)
+            .tab_index(0).tip_said(tr!("Refresh"), None)
+            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                if view.assistant_settings_visible(&owner) && view.settings_owner(&owner, cx) {
+                    view.request_rules(None, cx);
+                }
+            }));
+        rows.push(div().px(px(S2)).min_h(px(LINE_LEAST)).flex().items_center()
+            .child(div().min_w_0().flex_1().text_size(px(WORDS)).text_color(if prefs.rules_error.is_some() { theme.warn } else { dim(theme) }).child(status))
+            .child(named(div().child(refresh), || "assistant-rules-refresh".to_owned())).into_any_element());
+        for rule in rules {
+            let owner = prefs.id.clone();
+            let button = Button::new(SharedString::from(rule.key.clone())).tab_stop(true)
+                .label(SharedString::from(rule.action))
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    if !busy && view.assistant_settings_visible(&owner) && view.settings_owner(&owner, cx) {
+                        view.request_rules(Some(rule.revoke.clone()), cx);
+                    }
+                }));
+            rows.push(div().w_full().flex().items_center().gap(px(S2)).p(px(S2))
+                .child(div().flex_1().min_w_0().flex().flex_col().text_size(px(WORDS))
+                    .child(div().text_color(theme.text).child(rule.scope))
+                    .child(div().text_color(dim(theme)).text_size(px(THREAD_META)).child(rule.status)))
+                .child(named(div().child(button), move || rule.key)).into_any_element());
+        }
+        rows
+    }
+
+    pub(super) fn settings_owner(&self, id: &str, cx: &App) -> bool {
         self.space_is_up() && self.space_given(true, cx).is_some_and(|page| {
             same_owner(&self.assistant_page.target, &page.target)
                 && page.space.is_some_and(|space| space.assistant == id)
@@ -146,27 +222,23 @@ impl ChatView {
             Other,
         }
         for (title, group, items) in [
-            (tr!("General"), Group::General, vec![
+            (tr!("Identity and skills"), Group::General, vec![
                 ("assistant-space-edit", assets::PENCIL, tr!("Name and role"), Act::Edit),
                 ("assistant-space-avatar", assets::STAR, tr!("Change avatar"), Act::Avatar),
                 ("assistant-space-agent", assets::BOT, tr!("Agent and model"), Act::Agent),
-                ("assistant-space-computer", assets::DESKTOP, tr!("Computer"), Act::Computer),
+                ("assistant-space-persona", assets::PENCIL, tr!("Personality"), Act::Persona),
+                ("assistant-space-share", assets::COPY, tr!("Share role template"), Act::ShareRole),
             ]),
-            (tr!("Project"), Group::Other, vec![
+            (tr!("Project and Automations"), Group::Other, vec![
+                ("assistant-space-computer", assets::DESKTOP, tr!("Computer"), Act::Computer),
                 ("assistant-space-project", assets::FOLDER, tr!("Project"), Act::Project),
                 ("assistant-space-files", assets::FILE, tr!("Files and changes"), Act::Files),
-            ]),
-            (tr!("Personality and memory"), Group::Other, vec![
-                ("assistant-space-persona", assets::PENCIL, tr!("Personality"), Act::Persona),
                 ("assistant-space-decisions", assets::BOOK, tr!("Memory"), Act::Open(Go::Decisions)),
-            ]),
-            (tr!("Recurring tasks"), Group::Other, vec![
                 ("assistant-space-review-memory", assets::RELOAD, tr!("Review memory"), Act::ReviewMemory),
                 ("assistant-space-automations", assets::CALENDAR_CLOCK, tr!("Automations"), Act::Automations),
             ]),
-            (tr!("Access"), Group::Access, vec![
+            (tr!("Permissions and standing rules"), Group::Access, vec![
                 ("assistant-space-grants", assets::LOCK, tr!("Requests and permissions"), Act::Access),
-                ("assistant-space-share", assets::COPY, tr!("Share role template"), Act::ShareRole),
             ]),
         ] {
             let mut rows: Vec<AnyElement> = items.into_iter().map(|(id, icon, title, action)| {
@@ -205,7 +277,7 @@ impl ChatView {
                     .child(glyph(icon, crate::controls::ICON_SMALL, dim(theme)))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(title))
                     .when(!detail.is_empty(), |row| row.child(div().flex_1().min_w_0().truncate().text_right()
-                        .text_size(px(WORDS)).text_color(dim(theme)).child(SharedString::from(detail.to_owned()))))
+                        .text_size(px(WORDS)).text_color(dim(theme)).child(SharedString::from(crate::assistant_grants::scrub::text(detail)))))
                     .child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
                     .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
@@ -215,8 +287,9 @@ impl ChatView {
                     }));
                 named(row, move || id.to_string()).into_any_element()
             }).collect();
-            if matches!(group, Group::General) && let Some(row) = permissions.take() {
-                rows.insert(3, row);
+            if matches!(group, Group::Access) {
+                if let Some(row) = permissions.take() { rows.insert(0, row); }
+                if let Some(prefs) = preferences { rows.extend(self.standing_rule_rows(prefs, cx)); }
             }
             if matches!(group, Group::General) && let Some(prefs) = preferences {
                 let id = prefs.id.clone();
@@ -237,6 +310,9 @@ impl ChatView {
             }
             sections.push(div().w_full().flex_none().flex().flex_col().gap(px(S2))
                 .child(part_title(theme, title)).child(grouped(theme, rows)).into_any_element());
+            if matches!(group, Group::General) && let Some(skills) = self.skill_section(space, cx) {
+                sections.push(skills);
+            }
             if matches!(group, Group::Access) {
                 sections.extend(self.space_connections(current, cx));
             }

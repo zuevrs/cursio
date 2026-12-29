@@ -54,6 +54,8 @@ pub type Source = Rc<dyn Fn(&App, bool) -> Option<Given>>;
 pub enum Act {
     /// The tab, or the way (page or conversation), changed: the window keeps it for this assistant.
     Viewed(View),
+    Skills { owner: String, request: u64, sync: bool, toggle: Option<(String, bool)> },
+    Rules { owner: String, request: u64, revoke: Option<Box<crate::assistant_grants::rule_offer::StandingRuleSummary>> },
     DraftResult(Vec<Transfer>),
     StopTasks(Vec<String>),
     NewConversation,
@@ -87,6 +89,8 @@ pub(super) struct Shown {
     owner: Option<String>,
     tab: PageTab,
     settings: bool,
+    skills: Option<skills::Skills>,
+    request: u64,
     preferences: Option<settings::Preferences>,
     task_filter: Option<Stand>,
     stopping: Option<Vec<String>>,
@@ -234,6 +238,7 @@ impl ChatView {
             self.assistant_page.oldest_first = false;
         }
         if changed || !settings::same_owner(&self.assistant_page.target, &target) {
+            self.assistant_page.skills = None;
             self.assistant_page.task_return = false;
             self.clear_proof();
             self.assistant_page.all_threads = false;
@@ -396,6 +401,8 @@ impl ChatView {
     pub(crate) fn finish_proof(&mut self, request: u64, key: String, stamp: Option<String>, title: String, lines: Vec<String>, files: bool,
         allowed: Rc<dyn Fn(&App) -> bool>, review: Option<(bool, super::evidence::ReviewAction)>, cx: &mut Context<Self>) {
         if self.evidence.request == request && self.space_is_up() {
+            let title = crate::assistant_grants::scrub::text(&title);
+            let lines = scrub_proof(lines);
             self.evidence.proof = Some(super::evidence::SavedPage { key, stamp, title, lines, files, allowed, review });
             cx.notify();
         }
@@ -1086,6 +1093,9 @@ impl ChatView {
             sections.push(memory.into_any_element());
         }
 
+        if let Some(skills) = self.skill_section(space, cx) {
+            sections.push(skills);
+        }
         sections
     }
 
@@ -1186,8 +1196,11 @@ impl ChatView {
     }
 
     /// The page, in the column of the Thread: the head and the tabs stay where they are and the tab's own lines scroll under them.
-    pub(super) fn space_page(&self, space: &Space, margin: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn space_page(&mut self, space: &Space, margin: f32, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.assistant_page.tab;
+        if self.assistant_page.skills.is_none() && (tab == PageTab::Overview || self.assistant_page.settings) {
+            self.request_skills(&space.assistant, false, None, cx);
+        }
         if self.assistant_page.settings {
             return self.space_settings(space, margin, cx);
         }
@@ -1241,4 +1254,15 @@ impl ChatView {
             .child(named(scrolling, move || body_id));
         named(page, || "assistant-space".to_string()).into_any_element()
     }
+}
+
+// A tool may return pretty-printed JSON or a key block spanning several lines.
+fn scrub_proof(lines: Vec<String>) -> Vec<String> {
+    use crate::assistant_grants::scrub;
+    let block = lines.join("\n");
+    if let Ok(mut value @ (serde_json::Value::Object(_) | serde_json::Value::Array(_))) = serde_json::from_str(&block) {
+        scrub::json(&mut value);
+        return vec![value.to_string()];
+    }
+    scrub::text(&block).lines().map(str::to_owned).collect()
 }

@@ -31,6 +31,10 @@ use crate::assistants::id::AssistantId;
 use crate::assistants::record::Assistant;
 use crate::chat_ui::{SpaceAct, SpaceGiven};
 use std::time::{SystemTime, UNIX_EPOCH};
+use crate::assistant_skills::home::Home;
+use crate::assistant_skills::manifest::{Mode, Sync as SkillSync};
+use crate::assistants::store::Store as AssistantStore;
+use std::io::{self, ErrorKind};
 
 /// How long what was read for a page is good for: the records are read from the disk, and a frame is not the time to read them.
 const FRESH: Duration = Duration::from_secs(1);
@@ -156,6 +160,7 @@ impl Workspace {
                 let mut space = self.space_built(Some(pane), &tie, one, cx);
                 super::assistant_transfer::populate(&mut space, &tie, one, &look.snapshot, self.delegate.stores.tasks.read().all());
                 // Transfer compares the original report. Only the presentation copy is searchable.
+                scrub_page(&mut space);
                 for report in space.reports.values_mut() {
                     *report = crate::assistant_find::history::searchable_report(report);
                 }
@@ -366,6 +371,39 @@ impl Workspace {
             return;
         };
         match act {
+            SpaceAct::Skills { owner, request, sync, toggle } => {
+                if tie.assistant.as_str() != owner { return; }
+                let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) else { return };
+                let store = self.assistants.store.clone();
+                let id = tie.assistant;
+                cx.spawn(async move |this, cx| {
+                    let (rows, report) = cx.background_executor().spawn(async move {
+                        update_skills(&store, &id, sync, toggle)
+                    }).await;
+                    let _ = this.update(cx, |_, cx| {
+                        chat.update(cx, |view, cx| view.finish_skills(request, rows, report, cx));
+                    });
+                }).detach();
+            }
+            SpaceAct::Rules { owner, request, revoke } => {
+                if tie.assistant.as_str() != owner { return; }
+                let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) else { return };
+                let stores = self.delegate.stores.clone();
+                let (id, project) = (tie.assistant, tie.project);
+                cx.spawn(async move |this, cx| {
+                    let (rules, now, failed) = cx.background_executor().spawn(async move {
+                        super::delegate::rule_door(&stores, |door| {
+                            let failed = revoke.as_deref().is_some_and(|row| super::assistant_rules::revoke(door, &id, &project, row).is_err());
+                            (super::assistant_rules::standing_rules(door, &id, &project), door.grants.now(), failed)
+                        })
+                    }).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.delegate.forget();
+                        chat.update(cx, |view, cx| view.finish_rules(request, rules, now, failed, cx));
+                        cx.notify();
+                    });
+                }).detach();
+            }
             SpaceAct::StopTasks(rows) => self.stop_assistant_tasks(tie.assistant, tie.project, rows, window, cx),
             SpaceAct::DraftResult(row) => self.transfer_result(pane, row, window, cx),
             SpaceAct::Viewed(view) => {
@@ -850,6 +888,39 @@ mod tests {
     }
 
     #[test]
+    fn paused_skills_survive_rename_and_resync_without_losing_edits() {
+        let root = crate::testkit::scratch::fresh("assistant-space-skills").canonicalize().unwrap();
+        let project = root.join("project");
+        std::fs::create_dir(&project).unwrap();
+        let store = AssistantStore::at(root.join("assistants.json"));
+        let id = store.create(crate::testkit::assistants::personal("Reader")).unwrap();
+        crate::assistants::sheet::allow(&store, &id, &project).unwrap();
+        let home = Home::new(&store, &id, "Reader");
+        home.save("review", "my instructions").unwrap();
+        let installed = project.join(".claude/skills/review/SKILL.md");
+        update_skills(&store, &id, true, None).1.unwrap();
+        assert_eq!(std::fs::read_to_string(&installed).unwrap(), "my instructions");
+        let revision = store.read().get(&id).unwrap().revision;
+        store.rename(&id, "Writer", revision).unwrap();
+        let (rows, report) = update_skills(&store, &id, true, Some(("review".into(), false)));
+        report.unwrap();
+        assert!(!rows.unwrap()[0].1);
+        assert!(!installed.exists());
+        assert!(update_skills(&store, &id, true, Some(("review".into(), false))).1.is_err());
+        update_skills(&store, &id, true, Some(("review".into(), true))).1.unwrap();
+        assert_eq!(std::fs::read_to_string(installed).unwrap(), "my instructions");
+    }
+
+    #[test]
+    fn displayed_reports_drop_nested_private_values_and_keep_the_task_key() {
+        let mut space = page::Space::default();
+        space.reports.insert("task".into(), r#"{"headers":{"x":"private-test-value"},"count":3}"#.into());
+        scrub_page(&mut space);
+        assert!(!space.reports["task"].contains("private-test-value"));
+        assert!(space.reports["task"].contains('3'));
+    }
+
+    #[test]
     fn a_view_that_is_kept_in_a_file_comes_back_in_the_next_run_and_a_damaged_row_is_nothing() {
         let moment = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_nanos());
         let folder = std::env::temp_dir().join(format!("cursio-pages-{}-{moment}", std::process::id()));
@@ -881,4 +952,171 @@ mod tests {
         pages.clear();
         assert!(pages.by.is_empty(), "a change that this window made is read again");
     }
+}
+
+// Scrub the display copy once, before search, ellipsis or splitting into lines.
+// The original evidence and transfer identities stay in the task store.
+fn scrub_page(space: &mut page::Space) {
+    use crate::assistant_grants::scrub;
+    for task in space.tasks.iter_mut().chain(&mut space.older_tasks).chain(&mut space.today.items) {
+        task.title = scrub::text(&task.title);
+        task.executor = scrub::text(&task.executor);
+    }
+    for event in space.events.iter_mut().chain(&mut space.older_activity) {
+        event.what = scrub::text(&event.what);
+        event.how = scrub::text(&event.how);
+    }
+    // The transfer is compared exactly on press. Omit an unsafe row instead of changing its identity.
+    space.transfers.retain(|_, row| scrub::text(&row.title) == row.title && scrub::text(&row.summary) == row.summary);
+    for note in &mut space.notes {
+        note.words = scrub::text(&note.words);
+    }
+    for text in space.reports.values_mut().chain(space.receipts.values_mut()) {
+        *text = scrub::text(text);
+    }
+    if let Some(preview) = &mut space.review_preview {
+        *preview = scrub::text(preview);
+    }
+    for chat in &mut space.chats {
+        chat.title = scrub::text(&chat.title);
+    }
+    space.role = scrub::text(&space.role);
+    space.today.line = scrub::text(&space.today.line);
+}
+
+impl Workspace {
+    pub(super) fn sync_created_skills(&self, id: AssistantId, cx: &mut Context<Self>) {
+        let store = self.assistants.store.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { update_skills(&store, &id, true, None).1 }).await;
+            if !matches!(result, Ok(Some(report)) if report.conflicts.is_empty()) {
+                let _ = this.update(cx, |this, cx| this.space_says(tr!("Check skills in assistant settings").to_owned(), cx));
+            }
+        }).detach();
+    }
+}
+
+type SkillRows = Vec<(String, bool)>;
+
+// Keep paused directories outside both the agent's discovery path and Home::sync's
+// source. Moving the whole validated directory preserves edits and never copies a preview.
+struct SkillFolders {
+    active: Home,
+    root: PathBuf,
+    paused: PathBuf,
+}
+
+impl SkillFolders {
+    fn open(store: &AssistantStore, one: &Assistant) -> io::Result<Self> {
+        // The original home can outlive even the bounded list of former names.
+        let current = store.home_of(&one.id, &one.name);
+        let owner = current.parent().ok_or(ErrorKind::InvalidData)?;
+        let mut original = None;
+        if owner.try_exists()? {
+            if !std::fs::symlink_metadata(owner)?.is_dir() { return Err(ErrorKind::InvalidData.into()); }
+            for item in std::fs::read_dir(owner)? {
+                let item = item?;
+                if !item.file_type()?.is_dir() || item.file_name() == ".paused-skills" { continue; }
+                if item.path().join("skills").try_exists()? {
+                    let name = item.file_name().into_string().map_err(|_| ErrorKind::InvalidData)?;
+                    if store.home_of(&one.id, &name) != item.path() || original.replace(name).is_some() {
+                        return Err(ErrorKind::InvalidData.into());
+                    }
+                }
+            }
+        }
+        let name = original.as_ref().unwrap_or(&one.name);
+        let root = store.home_of(&one.id, name).join("skills");
+        Ok(Self { active: Home::new(store, &one.id, name), root, paused: owner.join(".paused-skills") })
+    }
+
+    fn rows(&self) -> io::Result<SkillRows> {
+        if !self.root.try_exists()? { return Ok(Vec::new()); }
+        let mut rows: SkillRows = self.active.list(0)?.into_iter().map(|p| (p.slug, true)).collect();
+        if self.paused.try_exists()? {
+            crate::atomic_file::private_folder(&self.paused)?;
+            for item in std::fs::read_dir(&self.paused)? {
+                let item = item?;
+                let slug = item.file_name().into_string().map_err(|_| ErrorKind::InvalidData)?;
+                if !item.file_type()?.is_dir() || slug.is_empty() || slug.len() > 64
+                    || !slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    || rows.iter().any(|(p, _)| p.eq_ignore_ascii_case(&slug)) {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                rows.push((slug, false));
+            }
+        }
+        rows.sort();
+        Ok(rows)
+    }
+
+    fn toggle(&self, slug: &str, enabled: bool) -> io::Result<()> {
+        let turn = crate::install::hold(&self.root.join("SKILL.md"));
+        if turn.gave_up() { return Err(ErrorKind::WouldBlock.into()); }
+        if !self.rows()?.iter().any(|(p, on)| p == slug && *on != enabled) {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        crate::atomic_file::private_folder(&self.paused)?;
+        let (from, to) = if enabled { (&self.paused, &self.root) } else { (&self.root, &self.paused) };
+        let (source, target) = (from.join(slug), to.join(slug));
+        if target.try_exists()? || !std::fs::symlink_metadata(source.join("SKILL.md"))?.is_file()
+            || std::fs::read_dir(&source)?.count() != 1 {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        crate::os_fs::rename_over(source, target)
+    }
+
+    fn sync(&self, one: &Assistant) -> io::Result<SkillSync> {
+        use crate::vendors::customize::{Base, Shape, SHARED};
+        let spec = crate::vendors::by_key(&one.talks.agent).ok_or(ErrorKind::Unsupported)?.spec();
+        let place = spec.customize.skills.place().ok_or(ErrorKind::Unsupported)?;
+        let spot = place.spots.iter().chain(SHARED.skills.iter().filter(|_| place.shared))
+            .find(|spot| spot.base == Base::Project && spot.shape == Shape::SkillDirs).ok_or(ErrorKind::Unsupported)?;
+        let mode = if spec.skills_subdir.is_some() { Mode::PreferLink } else { Mode::Copy };
+        if one.allowed.is_empty() { return Err(ErrorKind::PermissionDenied.into()); }
+        let mut all = SkillSync::default();
+        for allowed in &one.allowed {
+            let cleared = one.check_use("", std::path::Path::new(&allowed.root)).map_err(|_| ErrorKind::PermissionDenied)?;
+            if cleared.project != allowed.project { return Err(ErrorKind::PermissionDenied.into()); }
+            let mut agent_skills_dir = cleared.root;
+            for part in std::path::Path::new(spot.path).components() {
+                let std::path::Component::Normal(name) = part else { return Err(ErrorKind::InvalidInput.into()) };
+                agent_skills_dir.push(name);
+                match std::fs::symlink_metadata(&agent_skills_dir) {
+                    Ok(meta) if !meta.is_dir() || meta.is_symlink() => return Err(ErrorKind::PermissionDenied.into()),
+                    #[cfg(windows)]
+                    Ok(meta) if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 => {
+                        return Err(ErrorKind::PermissionDenied.into());
+                    }
+                    Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+                    _ => {}
+                }
+            }
+            let report = self.active.sync(&agent_skills_dir, mode)?;
+            all.linked.extend(report.linked);
+            all.copied.extend(report.copied);
+            all.removed.extend(report.removed);
+            all.conflicts.extend(report.conflicts);
+        }
+        Ok(all)
+    }
+}
+
+fn update_skills(store: &AssistantStore, id: &AssistantId, sync: bool, toggle: Option<(String, bool)>)
+    -> (io::Result<SkillRows>, io::Result<Option<SkillSync>>)
+{
+    let snapshot = store.read();
+    let Some(one) = snapshot.get(id).filter(|one| one.is_active() && one.host.is_empty()) else {
+        return (Err(ErrorKind::PermissionDenied.into()), Err(ErrorKind::PermissionDenied.into()));
+    };
+    let folders = match SkillFolders::open(store, one) {
+        Ok(folders) => folders,
+        Err(error) => return (Err(error), Err(ErrorKind::InvalidData.into())),
+    };
+    let result = (|| {
+        if sync && !folders.root.try_exists()? { return Err(ErrorKind::NotFound.into()); }
+        if let Some((slug, enabled)) = toggle { folders.toggle(&slug, enabled)?; }
+        sync.then(|| folders.sync(one)).transpose()
+    })();
+    (folders.rows(), result)
 }

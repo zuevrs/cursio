@@ -23,3 +23,31 @@ pub(super) fn revoke(door: &Handoffs<'_>, owner: &AssistantId, project: &Project
 {
     row.revoke(door, owner, project)
 }
+
+use crate::assistant_grants::book::Bounds;
+use crate::assistant_grants::id::{GrantId, RuleId};
+use crate::assistant_grants::rule_offer::{Execution, RuleOffer};
+
+pub(super) fn prepare(door: &Handoffs<'_>, source: &GrantId, bounds: Bounds, execution: Execution)
+    -> Result<RuleOffer, OfferRejection>
+{
+    RuleOffer::prepare(door, source, bounds, execution)
+}
+
+pub(super) fn press(door: &Handoffs<'_>, offer: RuleOffer, source: &GrantId, owner: &AssistantId,
+    project: &ProjectId, bounds: Bounds, execution: Execution) -> Result<RuleId, OfferRejection>
+{
+    let book = door.grants.read();
+    let grant = book.grant(source).ok_or(OfferRejection::Changed)?;
+    if grant.owner != *owner || grant.project != *project || prepare(door, source, bounds, execution)? != offer {
+        return Err(OfferRejection::Changed);
+    }
+    offer.press(door, owner, project, &grant.task, bounds, execution)
+}
+
+// AssistantSpace events can be logged. Never format a ledger record into the event.
+impl std::fmt::Debug for StandingRuleSummary {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_tuple(stringify!(StandingRuleSummary)).field(self.id()).finish()
+    }
+}

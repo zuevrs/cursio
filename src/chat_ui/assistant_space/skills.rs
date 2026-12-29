@@ -2,11 +2,13 @@
 #![cfg(feature = "gui")]
 
 use crate::assistant_skills::catalog::{self, Skill, Template};
-use crate::assistant_skills::home::{Home, Preview};
+use crate::assistant_skills::home::Home;
 use crate::assistant_skills::manifest::Sync;
 use crate::assistants::id::AssistantId;
 use std::collections::BTreeSet;
 use std::io;
+use super::*;
+use gpui_kit::component::{Disableable as _, switch::Switch};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Selection {
@@ -49,48 +51,85 @@ impl Selection {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub(crate) enum Status {
-    #[default]
-    Idle,
-    Syncing,
-    Finished(Sync),
-    Failed(String),
+pub(super) struct Skills {
+    assistant: AssistantId,
+    rows: Vec<(String, bool)>,
+    pending: Option<u64>,
+    status: String,
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct Skills {
-    pub assistant: AssistantId,
-    pub rows: Vec<Preview>,
-    pub status: Status,
-    revision: u64,
-}
-
-impl Skills {
-    pub fn new(assistant: AssistantId) -> Self {
-        Self { assistant, rows: Vec::new(), status: Status::Idle, revision: 0 }
+impl ChatView {
+    pub(super) fn request_skills(&mut self, owner: &str, sync: bool, toggle: Option<(String, bool)>, cx: &mut Context<Self>) {
+        let Some(assistant) = AssistantId::parse(owner) else { return };
+        let page = &mut self.assistant_page;
+        let skills = page.skills.get_or_insert_with(|| Skills {
+            assistant, rows: Vec::new(), pending: None, status: String::new(),
+        });
+        if skills.assistant.as_str() != owner || skills.pending.is_some() { return; }
+        page.request = page.request.wrapping_add(1);
+        skills.pending = Some(page.request);
+        skills.status = if sync { tr!("Working…") } else { tr!("Loading…") }.to_owned();
+        cx.emit(ChatEvent::AssistantSpace(Act::Skills { owner: owner.to_owned(), request: page.request, sync, toggle }));
+        cx.notify();
     }
 
-    pub fn begin(&mut self) -> (AssistantId, u64) {
-        self.revision += 1;
-        self.status = Status::Syncing;
-        (self.assistant.clone(), self.revision)
-    }
-
-    /// Ignore a completion that belongs to a different page or an older refresh.
-    pub fn finish(&mut self, request: (AssistantId, u64), rows: io::Result<Vec<Preview>>, sync: io::Result<Sync>) {
-        if request.0 != self.assistant || request.1 != self.revision {
-            return;
-        }
-        self.status = match rows {
+    pub(crate) fn finish_skills(&mut self, request: u64, rows: io::Result<Vec<(String, bool)>>,
+        sync: io::Result<Option<Sync>>, cx: &mut Context<Self>) {
+        let Some(skills) = self.assistant_page.skills.as_mut().filter(|s| s.pending == Some(request)) else { return };
+        skills.pending = None;
+        skills.status = match rows {
             Ok(rows) => {
-                self.rows = rows;
+                skills.rows = rows;
                 match sync {
-                    Ok(report) => Status::Finished(report),
-                    Err(error) => Status::Failed(crate::io_words::why(&error)),
+                    Ok(None) => String::new(),
+                    Ok(Some(report)) if report.conflicts.is_empty() => tr!("Skills synced").to_owned(),
+                    Ok(Some(report)) => tr_f!("Skills left unchanged: {names}", names = report.conflicts.join(", ")).to_string(),
+                    Err(error) => crate::io_words::why(&error),
                 }
             }
-            Err(error) => Status::Failed(crate::io_words::why(&error)),
+            Err(error) => crate::io_words::why(&error),
         };
+        cx.notify();
+    }
+
+    pub(super) fn skill_section(&self, space: &Space, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let skills = self.assistant_page.skills.as_ref().filter(|s| s.assistant.as_str() == space.assistant)?;
+        if skills.rows.is_empty() && skills.status.is_empty() && !self.assistant_page.settings { return None; }
+        let theme = self.theme;
+        let id = space.assistant.clone();
+        let busy = skills.pending.is_some();
+        let mut rows = Vec::new();
+        for (skill, enabled) in &skills.rows {
+            let slug = skill.clone();
+            let owner = id.clone();
+            let key = format!("assistant-own-skill-{slug}");
+            let label = crate::assistant_grants::scrub::text(skill);
+            let toggle = Switch::new(SharedString::from(key.clone())).small().checked(*enabled).disabled(busy)
+                .accessibility_label(SharedString::from(label.clone()))
+                .on_click(cx.listener(move |view, next: &bool, _, cx| {
+                    cx.stop_propagation();
+                    if !busy && view.settings_owner(&owner, cx) {
+                        view.request_skills(&owner, true, Some((slug.clone(), *next)), cx);
+                    }
+                }));
+            rows.push(div().w_full().min_h(px(LINE_LEAST)).flex().items_center().gap(px(S2)).px(px(S2))
+                .child(div().min_w_0().flex_1().truncate().text_size(px(WORDS)).child(label))
+                .child(named(div().child(toggle), move || key)).into_any_element());
+        }
+        let status = if rows.is_empty() && skills.status.is_empty() { tr!("No skills yet") } else { &skills.status };
+        let empty = skills.rows.is_empty() && skills.status.is_empty();
+        let button = Button::new("assistant-own-skills-sync").tab_stop(true).disabled(busy).label(tr!("Sync skills"))
+            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                if !busy && view.settings_owner(&id, cx) {
+                    view.request_skills(&id, true, None, cx);
+                }
+            }));
+        rows.push(div().w_full().min_h(px(LINE_LEAST)).px(px(S2)).flex().items_center().gap(px(S2))
+            .child(div().flex_1().min_w_0().text_size(px(WORDS)).text_color(dim(theme))
+                .child(crate::assistant_grants::scrub::text(status)))
+            .when(!empty, |row| row.child(named(div().child(button), || "assistant-own-skills-sync".to_owned()))).into_any_element());
+        Some(div().w_full().flex_none().flex().flex_col().gap(px(S2))
+            .child(part_title(theme, tr!("Skills"))).child(settings::grouped(theme, rows)).into_any_element())
     }
 }

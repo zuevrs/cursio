@@ -45,7 +45,7 @@ pub(crate) fn rows(rules: &[StandingRuleSummary], now: u64) -> Vec<RuleRow> {
             key: format!("assistant-rule-{}", r.id()),
             scope: format!("{} · {source} · {access} · {content}", r.agent),
             status: format!("{uses} · {expiry}"),
-            action: tr!("Take back").to_string(),
+            action: tr!("Revoke").to_string(),
             revoke: r.clone(),
         }
     }).collect()
