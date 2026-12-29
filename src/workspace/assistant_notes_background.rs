@@ -110,8 +110,8 @@ pub(super) fn making_of(base: &Snapshot, who: &AssistantId, project: Option<&Pro
 /// another: not to another assistant, not to another Project, and not to a Thread that was begun over again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Whose {
-    assistant: AssistantId,
-    project: ProjectId,
+    pub(super) assistant: AssistantId,
+    pub(super) project: ProjectId,
     pub(super) binding: BindingId,
 }
 
@@ -136,6 +136,8 @@ const MOST_UNSENT: usize = 8;
 pub(super) struct Unsent {
     pub(super) selected: Option<Whose>,
     kept: Vec<(Whose, String, String)>,
+    gates: Vec<gates::Draft>,
+    pub(super) rules: super::assistant_rules::Panel,
     pub(super) captures: std::collections::HashMap<BindingId, capture::CaptureState>,
 }
 
@@ -164,6 +166,8 @@ impl Unsent {
     /// Lets go of all that was kept for `assistant`, in every Project: the person cancelled.
     pub(super) fn forget(&mut self, assistant: &AssistantId) {
         self.selected = None;
+        self.gates.retain(|g| !g.belongs(assistant));
+        self.rules = Default::default();
         self.kept.retain(|(have, _, _)| &have.assistant != assistant);
     }
 }
@@ -981,7 +985,7 @@ impl Workspace {
         let buttons = div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts);
         let inspected = self.assistants.notes.card.as_ref().and_then(|card| card.inspected_rule.as_ref())
             .filter(|rule| expanded && rule.id == wake.status.id && rule.assistant == wake.status.assistant && rule.revision == wake.status.revision);
-        let instructions = inspected.map(|rule| Self::notes_line(rule.brief.clone(), theme.text));
+        let instructions = inspected.map(|rule| Self::notes_line(gates::split(&rule.brief).map_or(rule.brief.as_str(), |(_, body)| body).into(), theme.text));
         let gate = inspected.and_then(|rule| gates::summary(rule, moment)).map(|text| Self::notes_line(text, theme.text_dim));
         let change = inspected.filter(|rule| {
             rule.access == Access::Read && rule.tz.is_none()
@@ -1058,6 +1062,13 @@ impl Workspace {
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
         let Making::Ready(project) = card.making() else { return };
         let (task, tasks) = if sweep { (tr!(SWEEP), sweep_tasks()) } else if cadence == WHEN_FOUR_HOURS { (tr!(CHECK_IN), check_in_tasks()) } else { (tr!(INSPECT), inspect_tasks()) };
+        if self.gate(card).is_some() {
+            if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.fault = Some(tr!("Turn off the Watch Gate before choosing a check-in.").into());
+            }
+            cx.notify();
+            return;
+        }
         let existing = self.notes_existing_check_in(&card.id, &project, cadence, &tasks);
         let schedule = card.when.read(cx).text();
         let instructions = card.what.read(cx).text();
@@ -1108,6 +1119,13 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let Ok(brief) = self.gate_brief(card, cx).and_then(|b| gates::validate(&when, &b).map(|_| b)) else {
+            if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.fault = Some(tr!("Choose a repeating time and check the watch target and task.").into());
+            }
+            cx.notify();
+            return;
+        };
         // make_bound still checks exact duplicates under the backend lock.
         if let Some(tasks) = [check_in_tasks(), inspect_tasks(), sweep_tasks()].into_iter().find(|tasks| tasks.contains(&brief.as_str()))
             && let Some(id) = self.notes_existing_check_in(&who, &project, &when, &tasks)
@@ -1115,15 +1133,8 @@ impl Workspace {
             self.notes_review_existing(id, cx);
             return;
         }
-        let check_in = self.assistants.notes.unsent.selected.as_ref() == Some(&owner)
+        let check_in = self.gate(card).is_none() && self.assistants.notes.unsent.selected.as_ref() == Some(&owner)
             && lines.0.read(cx).text() == WHEN_FOUR_HOURS && (check_in_tasks().contains(&lines.1.read(cx).text()) || sweep_tasks().contains(&lines.1.read(cx).text()));
-        if gates::validate(&when, &brief).is_err() {
-            if let Some(card) = self.assistants.notes.card.as_mut() {
-                card.fault = Some(tr!("Choose a repeating time and check the watch target and task.").into());
-            }
-            cx.notify();
-            return
-        }
         let made = wake.make_bound(&who, Ask { project, when, brief, check_in }, &owner.binding, self.notes_now());
         if made.is_ok() {
             self.notes_reload();
@@ -1132,6 +1143,7 @@ impl Workspace {
             card.fault = made.as_ref().err().map(wake_fault_words);
         }
         if let Ok(id) = made {
+            self.choose_gate(None, window, cx);
             self.assistants.notes.unsent.selected = None;
             if let Some(card) = self.assistants.notes.card.as_mut() {
                 card.inspected_rule = self.assistants.notes.wake.original(&id);
@@ -1189,6 +1201,7 @@ impl Workspace {
     fn notes_copy_rule(&mut self, id: &TriggerId, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
         self.assistants.notes.unsent.selected = None;
         let rule = self.assistants.notes.wake.original(id);
+        let has_gate = self.assistants.notes.card.as_ref().is_some_and(|c| self.gate(c).is_some());
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         let Some(rule) = rule.filter(|rule| rule.assistant == card.id && rule.revision == revision) else {
             card.fault = Some(tr!("This rule is unavailable. Reopen Background to refresh the list.").to_string());
@@ -1197,7 +1210,7 @@ impl Workspace {
         };
         let error = if card.making() != Making::Ready(rule.project.clone()) {
             Some(tr!("Select the original Project and talk to the assistant there first."))
-        } else if rule.tz.is_some() || !editor::can_copy(card.when.read(cx).text(), card.what.read(cx).text(), &rule.brief) || rule.when.chars().any(char::is_control) {
+        } else if has_gate || gates::split(&rule.brief).is_err() || rule.tz.is_some() || !editor::can_copy(card.when.read(cx).text(), card.what.read(cx).text(), &rule.brief) || rule.when.chars().any(char::is_control) {
             Some(tr!("Copy needs empty fields, local time and a single line of instructions."))
         } else {
             None
@@ -1205,8 +1218,11 @@ impl Workspace {
         card.fault = error.map(str::to_string);
         if error.is_none() {
             card.when.update(cx, |field, cx| field.preset(&rule.when, window, cx));
-            card.what.update(cx, |field, cx| field.preset(&rule.brief, window, cx));
+            let Ok((choice, body)) = gates::split(&rule.brief) else { return };
+            card.what.update(cx, |field, cx| field.preset(body, window, cx));
             let focus = card.what.read(cx).focus.clone();
+            self.choose_gate(choice, window, cx);
+            self.restore_gate_status(&rule);
             window.focus(&focus, cx);
         }
         cx.notify();
@@ -1274,26 +1290,13 @@ impl Workspace {
             self.notes_button(format!("assistant-notes-wake-task-{key}"), label, widgets::Kind::Quiet, cx,
                 move |this, window, cx| this.notes_task_template(text, window, cx))
         }).collect();
-        let watches = [
-            ("pr", tr!("PR checks")), ("branch", tr!("Branch head")), ("file", tr!("File hash")),
-            ("url", tr!("URL")), ("patrol", tr!("Read-only patrol")), ("off", tr!("Off")),
-        ].into_iter().map(|(key, label)| {
-            self.notes_button(format!("assistant-watch-{key}"), label, widgets::Kind::Quiet, cx, move |this, window, cx| {
-                let Some(card) = this.assistants.notes.card.as_ref() else { return };
-                let field = card.what.clone();
-                let draft = crate::assistant_triggers::gate_probes::Watch::template(key, field.read(cx).text());
-                field.update(cx, |line, cx| line.preset(&draft, window, cx));
-                let focus = field.read(cx).focus.clone();
-                window.focus(&focus, cx);
-                cx.notify();
-            })
-        }).collect::<Vec<_>>();
+        let watches = self.gate_editor(card, window, cx);
         let what = self.notes_well(&card.what, "assistant-notes-wake-what", window, cx);
         let add = self.notes_button("assistant-notes-wake-add".to_string(), tr!("Add"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_make_wake(window, cx));
         let save = card.inspected_rule.as_ref().filter(|rule| {
             card.expanded_wake.as_ref() == Some(&rule.id) && rule.assistant == card.id && card.work_place().is_some_and(|(p, _)| p == &rule.project)
                 && rule.access == Access::Read && rule.tz.is_none() && !rule.is_enabled()
-                && (card.what.read(cx).text().starts_with("[watch ") || rule.brief.starts_with("[watch "))
+                && (self.gate(card).is_some() || rule.brief.starts_with("[watch "))
         }).map(|rule| {
             let rule = rule.clone();
             self.notes_button("assistant-watch-save".into(), tr!("Update selected Automation"), widgets::Kind::Secondary, cx,
@@ -1301,8 +1304,16 @@ impl Workspace {
                     let Some(card) = this.assistants.notes.card.as_ref() else { return };
                     if card.inspected_rule.as_ref() != Some(&rule) || card.work_place().is_none_or(|(p, _)| p != &rule.project) { return }
                     let (what, when) = (card.what.clone(), card.when.clone());
-                    let result = this.assistants.notes.wake.edit_watch(&rule, what.read(cx).text().trim().into(), when.read(cx).text().trim().into(), this.notes_now());
+                    let Ok(brief) = this.gate_brief(card, cx) else {
+                        if let Some(card) = this.assistants.notes.card.as_mut() {
+                            card.fault = Some(tr!("Choose a repeating time and check the watch target and task.").into());
+                        }
+                        cx.notify();
+                        return;
+                    };
+                    let result = this.assistants.notes.wake.edit_watch(&rule, brief, when.read(cx).text().trim().into(), this.notes_now());
                     if result.is_ok() {
+                        this.choose_gate(None, window, cx);
                         this.notes_reload();
                         if let Some(card) = this.assistants.notes.card.as_mut() {
                             card.inspected_rule = this.assistants.notes.wake.original(&rule.id);
@@ -1322,8 +1333,8 @@ impl Workspace {
         let preview = (!schedule.is_empty()).then(|| {
             let (words, ink) = match Source::parse(schedule) {
                 Ok(Source::Time(spec)) => {
-                    behavior = Some(if instructions.starts_with("[watch ") {
-                        if gates::validate(schedule, instructions).is_ok() { tr!("Only changes can request a run. A manual trial still asks for approval.") }
+                    behavior = Some(if self.gate(card).is_some() {
+                        if self.gate_brief(card, cx).and_then(|b| gates::validate(schedule, &b)).is_ok() { tr!("Only changes can request a run. A manual trial still asks for approval.") }
                         else { tr!("Choose a repeating time and check the watch target and task.") }
                     } else { tr!("Timed checks can request a run even without changes.") });
                     let zone = crate::zone::Zone::local();
@@ -1367,8 +1378,7 @@ impl Workspace {
             .child(when)
             .child(Self::notes_line(tr!("Task · Templates append to your instructions").to_string(), theme.text_dim))
             .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(tasks))
-            .child(Self::notes_line(tr!("Watch Gate · Edit the target in brackets, then enter the task").into(), theme.text_dim))
-            .child(div().flex().flex_wrap().gap(px(design::XS)).children(watches))
+            .child(watches)
             .child(what)
             .child(Self::notes_line(tr!("Preview").to_string(), theme.text))
             .children(review)
@@ -1417,6 +1427,7 @@ impl Workspace {
         }
         out.extend(card.wakes.iter().enumerate().map(|(at, wake)| self.notes_wake_block(wake, at, moment, card.expanded_wake.as_ref() == Some(&wake.status.id), cx)));
         out.push(self.notes_wake_new(card, window, cx));
+        if let Some(owner) = card.whose_lines() { out.push(self.standing_editor(owner, cx)); }
         out
     }
 }

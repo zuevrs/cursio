@@ -13648,7 +13648,6 @@ Skills synced	Навыки синхронизированы
 No skills yet	Навыков пока нет
 Skills left unchanged: {names}	Навыки без изменений: {names}
 Check skills in assistant settings	Проверьте навыки в настройках ассистента
-Watch Gate · Edit the target in brackets, then enter the task	Условие запуска · Укажите цель в скобках и введите задачу
 Only changes can request a run. A manual trial still asks for approval.	Запрос появится только при изменениях. Пробный запуск нужно подтвердить.
 Choose a repeating time and check the watch target and task.	Выберите периодичность и проверьте цель наблюдения и задачу.
 Read-only patrol · New items only	Обход без изменений · Только новые записи
@@ -13706,3 +13705,23 @@ Action speed	Скорость действий
 Access for this app. Risky actions still require approval.	Доступ для этого приложения. Опасные действия всегда требуют подтверждения.
 Keep at least one assistant in the room	Оставьте в комнате хотя бы одного ассистента
 Wait for this assistant to finish replying	Дождитесь, пока ассистент закончит отвечать
+Local branch name	Имя локальной ветки
+Add standing rule	Добавить постоянное правило
+Limit the rule to one more use. Pending approvals will be withdrawn.	Оставить одно применение правила. Ожидающие разрешения будут отозваны.
+Path relative to this Project	Путь от папки Проекта
+Unchanged	Без изменений
+Probe failed	Проверка не удалась
+1 day	1 день
+Turn off the Watch Gate before choosing a check-in.	Отключите условие запуска перед выбором регулярной проверки.
+Show rules	Показать правила
+PR number in this Project	Номер PR в этом Проекте
+Watch Gate	Условие запуска
+Baseline recorded	Начальное состояние сохранено
+1 hour	1 час
+Probe now	Проверить сейчас
+1 minute	1 минута
+Check the watch target	Проверьте цель наблюдения
+Public HTTPS URL	Публичный HTTPS-адрес
+Saving also starts the approved handoff.	При сохранении также запустится одобренная задача.
+Approve a matching handoff in the Thread first. Leave its rule offer open.	Сначала одобрите подходящую задачу в Треде. Оставьте предложение сохранить правило открытым.
+Read-only command	Команда только для чтения

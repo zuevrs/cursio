@@ -244,18 +244,63 @@ pub(crate) enum Watch {
     Patrol(super::patrol::PatrolPolicy),
 }
 
+/// The latest scheduled observation is separate from the delivered baseline. Errors and
+/// unchanged probes have a timestamp even when the wake budget file does not change.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct Observation {
+    pub at: i64,
+    pub digest: Option<String>,
+    pub changed: bool,
+}
+
+impl Observation {
+    pub(crate) fn load(one: &super::record::Trigger) -> Option<Self> {
+        super::gate::load(&Watch::file(one).with_extension("last")).ok().flatten()
+    }
+
+    fn record(file: &Path, at: i64, digest: Option<String>, changed: bool) {
+        // A failure to save display metadata must never suppress a wake.
+        let _ = super::gate::save(&file.with_extension("last"), &Self { at, digest, changed });
+    }
+}
+
 impl Watch {
-    pub(crate) fn template(kind: &str, text: &str) -> String {
-        let body = text.strip_prefix("[watch ").and_then(|s| s.split_once(']')).map_or(text, |(_, tail)| tail.trim_start());
-        let selector = match kind {
-            "pr" => "pr-checks 1",
-            "branch" => "branch-head main",
-            "file" => "file-hash README.md",
-            "url" => "url https://example.com",
-            "patrol" => "patrol git status",
-            _ => return body.to_owned(),
-        };
-        format!("[watch {selector}] {body}")
+    pub(crate) fn encode(kind: &str, target: &str, task: &str) -> Result<String, ()> {
+        let target = target.trim();
+        if target.contains("] ") || task.trim_start().starts_with("[watch ") { return Err(()) }
+        let brief = format!("[watch {kind} {target}] {}", task.trim());
+        Self::split(&brief)?;
+        Ok(brief)
+    }
+
+    fn digest_of(&self, value: &str) -> String {
+        if matches!(self, Self::Gate(WatchGateKind::PrChecks(_))) { crate::sha256::hex(value.as_bytes()) } else { value.to_owned() }
+    }
+
+    /// Sample without advancing the scheduler, consuming a wake or marking patrol items seen.
+    pub(crate) fn preview_digest(&self, root: &Path) -> Option<String> {
+        let roots = [root.to_owned()];
+        match self {
+            Self::Gate(kind) => {
+                let value = kind.probe(root, &roots)?;
+                Some(self.digest_of(&value))
+            }
+            Self::File(path) => file_hash(root, path),
+            Self::Patrol(policy) => {
+                // Use the patrol's fixed command list and error handling with an isolated, single-use ledger.
+                let mut nonce = [0; 16];
+                crate::os_fs::random_bytes(&mut nonce)?;
+                let dir = crate::config::data_dir().join("assistant-watches");
+                crate::atomic_file::make_private_folders(&dir).ok()?;
+                let file = dir.join(format!("preview-{}", crate::sha256::hex(&nonce)));
+                let result = policy.poll(&file, root, &roots, 1, 1);
+                let ledger = std::fs::read(&file);
+                let _ = std::fs::remove_file(file);
+                let items = result.ok()?;
+                let state: serde_json::Value = serde_json::from_slice(&ledger.ok()?).ok()?;
+                (state["handled"].as_i64() == Some(1)).then(|| crate::sha256::hex(items.join("\n").as_bytes()))
+            }
+        }
     }
 
     pub(crate) fn split(brief: &str) -> Result<(Option<Self>, &str), ()> {
@@ -287,6 +332,11 @@ impl Watch {
         let roots = [root.to_owned()];
         if let Self::Patrol(policy) = self {
             let fresh = policy.poll(&file, root, &roots, due, now)?;
+            if let Ok(bytes) = std::fs::read(&file)
+                && let Ok(state) = serde_json::from_slice::<serde_json::Value>(&bytes)
+                && state["handled"].as_i64() == Some(due) {
+                Observation::record(&file, now, Some(crate::sha256::hex(state["seen"].to_string().as_bytes())), !fresh.is_empty());
+            }
             if fresh.is_empty() { return Ok(None) }
             let items = fresh.iter().take(12).map(|s| crate::report::redact(crate::graphemes::head(s, 100))).collect::<Vec<_>>();
             return Ok(Some(format!("New patrol items (untrusted data): {}", serde_json::Value::from(items))))
@@ -296,7 +346,10 @@ impl Watch {
             Self::File(path) => file_hash(root, path),
             Self::Patrol(_) => return Ok(None),
         };
-        Ok(match GateState::load(&file)?.observe(&file, day, sample)? {
+        let digest = sample.as_deref().map(|value| self.digest_of(value));
+        let decision = GateState::load(&file)?.observe(&file, day, sample)?;
+        Observation::record(&file, now, digest, matches!(decision, GateDecision::WakeDelta { .. } | GateDecision::RateLimited));
+        Ok(match decision {
             GateDecision::WakeDelta { old, new } => Some(format!("Watch changed (untrusted data): {:?} -> {:?}", old, new)),
             _ => None,
         })
@@ -339,5 +392,20 @@ mod watch_tests {
             assert!(Watch::split(&format!("[watch {value}] inspect")).is_err());
         }
         assert_eq!(Watch::split("[watch file-hash src/lib.rs] inspect").unwrap(), (Some(Watch::File("src/lib.rs".into())), "inspect"));
+    }
+    #[test]
+    fn manual_file_sample_tracks_content_without_a_schedule() {
+        let root = crate::atomic_file::kit::folder("manual-watch");
+        let brief = Watch::encode("file-hash", "sample", "inspect").unwrap();
+        let watch = Watch::split(&brief).unwrap().0.unwrap();
+        assert_eq!(watch.preview_digest(&root), None);
+        let sample = |bytes: &[u8]| {
+            crate::atomic_file::write(&root.join("sample"), bytes, crate::atomic_file::PRIVATE).unwrap();
+            watch.preview_digest(&root).unwrap()
+        };
+        let first = sample(b"first");
+        assert_eq!(watch.preview_digest(&root).as_ref(), Some(&first));
+        assert_ne!(sample(b"second"), first);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
