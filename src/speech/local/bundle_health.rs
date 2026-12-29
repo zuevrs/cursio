@@ -11,11 +11,15 @@ pub struct BundleHealth {
     pub model: ModelHealth,
     pub piper: PiperPackHealth,
     pub runtime: BackendHealth,
+    pub recognizer: Option<RecognizerState>,
+    pub first_transcript: TranscriptTimes,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub enum ProgramHealth {
-    Unsupported, SystemUnknown, SystemTooOld, Missing, Unreadable, WrongSize, WrongHash, Ready,
+    Unsupported, SystemUnknown, SystemTooOld, Missing, Unreadable, WrongSize, WrongHash,
+    #[serde(rename = "Verified")]
+    Ready,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -31,6 +35,17 @@ pub struct PiperPackHealth {
     pub incomplete: Vec<String>,
 }
 
+/// Files alone cannot attest to a loaded recognizer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum RecognizerState { Verified, Loading, Ready }
+
+/// Last successful first transcript in each class, measured from first submitted audio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct TranscriptTimes {
+    pub cold_ms: Option<u64>,
+    pub warm_ms: Option<u64>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct BackendHealth {
     #[serde(with = "BackendDef")]
@@ -38,6 +53,15 @@ pub struct BackendHealth {
     pub prewarming: bool,
     pub warm: bool,
     pub idle_unloaded: bool,
+}
+
+impl BackendHealth {
+    pub fn recognizer(&self, program: &ProgramHealth, model: &ModelHealth) -> Option<RecognizerState> {
+        if *program != ProgramHealth::Ready || *model != ModelHealth::Installed { return None }
+        Some(if self.prewarming { RecognizerState::Loading }
+            else if self.warm { RecognizerState::Ready }
+            else { RecognizerState::Verified })
+    }
 }
 
 #[derive(Serialize)]
@@ -122,13 +146,12 @@ impl BundleHealth {
             None if system.is_none() => ProgramHealth::SystemUnknown,
             None => ProgramHealth::SystemTooOld,
         };
-        Self {
-            program,
-            notices: notices(&resources),
-            model: model(&Store::new(data_dir.join("speech")), &pins::MODEL),
-            piper: piper(data_dir, packs::voices(platform)),
-            runtime: live::health_snapshot(),
-        }
+        let notices = notices(&resources);
+        let model = model(&Store::new(data_dir.join("speech")), &pins::MODEL);
+        let piper = piper(data_dir, packs::voices(platform));
+        let (runtime, first_transcript) = live::diagnostics();
+        let recognizer = runtime.recognizer(&program, &model);
+        Self { program, notices, model, piper, runtime, recognizer, first_transcript }
     }
 
     pub fn to_json(&self) -> serde_json::Result<String> {
@@ -143,6 +166,23 @@ mod tests {
 
     fn write(path: &Path, bytes: &[u8]) {
         atomic_file::write(path, bytes, atomic_file::PRIVATE).unwrap();
+    }
+
+    #[test]
+    fn only_a_loaded_recognizer_is_ready() {
+        let mut runtime = BackendHealth { backend: Backend::Auto, prewarming: false, warm: false, idle_unloaded: false };
+        let state = |runtime: &BackendHealth| runtime.recognizer(&ProgramHealth::Ready, &ModelHealth::Installed);
+        assert_eq!(state(&runtime), Some(RecognizerState::Verified));
+        runtime.prewarming = true;
+        assert_eq!(state(&runtime), Some(RecognizerState::Loading));
+        runtime.prewarming = false;
+        runtime.warm = true;
+        assert_eq!(state(&runtime), Some(RecognizerState::Ready));
+        assert_eq!(runtime.recognizer(&ProgramHealth::WrongHash, &ModelHealth::Installed), None);
+        assert_eq!(runtime.recognizer(&ProgramHealth::Ready, &ModelHealth::Unverified), None);
+        runtime.warm = false;
+        runtime.idle_unloaded = true;
+        assert_eq!(state(&runtime), Some(RecognizerState::Verified));
     }
 
     #[test]

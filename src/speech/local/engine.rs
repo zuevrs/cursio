@@ -1,9 +1,5 @@
-//! The engine as a program: started for one piece of speech, answering once, and ended as a program, so that stopping it is certain and nothing of it stays in memory between two pieces.
-//!
-//! Why out of the app and one program for each piece. The engine's own call to stop (`Session.cancel`) did not stop its work in 12 of 12 tries on the computer that measured it, so the one stop
-//! that is certain is the end of the program. A program that is ended leaves nothing behind that a later call could meet half done: no state to reset, no late result to discard that is
-//! still being computed, no model held in memory while nobody speaks (it is "unloaded after idle" by being gone), and a crash or a graphics driver that fails takes the program with it and
-//! not the window. The price is the load of the model for every piece, which the engine reports (`load_ms`) and the caller can see.
+//! One pinned recognizer per host. A resident program acknowledges its model load before it can take audio.
+//! A batch-only program still runs once per piece. Ending the process interrupts even a blocked native decode.
 //!
 //! The rules, each of which a test below holds:
 //! - One program at a time (`Host::recognize` waits its turn, and gives up the wait if it is superseded or cancelled while it waits).
@@ -11,9 +7,10 @@
 //! - The sound that is sent, what is read of the program's output and error lines, and the time it is given are all bounded.
 //! - The processor is the fallback: a program that fails on the graphics side (or is killed by a driver) is run once more on the processor, and the next ones begin there.
 //! - The model cannot be taken away while a program reads it (`Store::use_model`), the program is the one that was pinned (checked once), and the model is of the size and head that was pinned.
-//! - The sound is a file in a folder for the person alone, which is removed on every way out, and old ones that a crash left are swept at the start.
+//! - Batch sound is a file in a folder for the person alone, which is removed on every way out, and old ones that a crash left are swept at the start.
 
 use super::audio::{wav, RATE};
+use super::bundle_health::{RecognizerState, TranscriptTimes};
 use super::cancel::Cancel;
 use super::catalogue::Platform;
 use super::pins::{self, Model, Program, SystemVersion};
@@ -21,7 +18,7 @@ use super::store::Store;
 use super::verify::{self, Wrong};
 use crate::{atomic_file, graphemes, io_words, os_exec};
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -187,6 +184,16 @@ pub struct Ticket {
     latest: Arc<AtomicU64>,
     mine: u64,
     stop: Cancel,
+    first: Arc<Mutex<FirstTranscript>>,
+}
+
+/// Start at the first audio submitted for recognition. Silence and subsequent pieces
+/// of the same capture must not overwrite the time to its first words.
+#[derive(Debug, Default)]
+struct FirstTranscript {
+    started: Option<Instant>,
+    cold: bool,
+    reported: bool,
 }
 
 impl Ticket {
@@ -213,8 +220,11 @@ pub struct Host {
     latest: Arc<AtomicU64>,
     /// The stop of the newest capture, which the next one to begin takes the place of and ends.
     newest: Mutex<Option<Cancel>>,
-    /// Held for as long as a program runs: there is one at a time.
-    turn: Mutex<()>,
+    /// Serializes model loads and requests. Health reads never wait for a decode.
+    turn: Mutex<Session>,
+    state: Mutex<Option<RecognizerState>>,
+    times: Mutex<TranscriptTimes>,
+    stop_loading: Cancel,
     backend: Mutex<Backend>,
     /// Whether the program was found to be the pinned one.
     program_checked: Mutex<bool>,
@@ -233,7 +243,11 @@ impl Host {
     pub fn new(setup: Setup) -> Host {
         sweep(&setup.work, SystemTime::now());
         let backend = setup.backend;
-        Host { setup, latest: Arc::new(AtomicU64::new(0)), newest: Mutex::new(None), turn: Mutex::new(()), backend: Mutex::new(backend), program_checked: Mutex::new(false) }
+        Host {
+            setup, latest: Arc::new(AtomicU64::new(0)), newest: Mutex::new(None), turn: Mutex::default(),
+            backend: Mutex::new(backend), program_checked: Mutex::new(false), state: Mutex::new(None),
+            times: Mutex::default(), stop_loading: Cancel::new(),
+        }
     }
 
     pub fn setup(&self) -> &Setup {
@@ -252,7 +266,7 @@ impl Host {
         if let Some(older) = lock(&self.newest).replace(stop.clone()) {
             older.cancel();
         }
-        Ticket { latest: Arc::clone(&self.latest), mine, stop }
+        Ticket { latest: Arc::clone(&self.latest), mine, stop, first: Arc::default() }
     }
 
     /// Whether a program is running now.
@@ -271,26 +285,120 @@ impl Host {
         if !self.setup.model.takes(language) {
             return Err(Trouble::Language);
         }
-        // The model is held in use from here, also while this waits for its turn, so that it is not taken away from under it.
+        let started = Instant::now();
+        let was_ready = self.state() == Some(RecognizerState::Ready);
         let _in_use = self.setup.store.use_model();
-        let _turn = self.wait_turn(ticket)?;
-        self.check_program()?;
-        self.check_model()?;
-        let first = self.backend();
-        let mut answer = self.once(ticket, samples, language, first);
-        if first == Backend::Auto && matches!(answer, Err(Trouble::Backend(_) | Trouble::Crashed(_))) && ticket.over().is_none() {
-            // A piece of speech has no effect on anything, so it can be run again: on the processor, which is where the next ones begin too.
-            *lock(&self.backend) = Backend::Cpu;
-            answer = self.once(ticket, samples, language, Backend::Cpu);
+        let mut session = self.wait_turn(ticket)?;
+        self.verify(&mut session)?;
+        let mut first = lock(&ticket.first);
+        first.started.get_or_insert(started);
+        first.cold |= !was_ready || session.worker.is_none();
+        let mut answer = self.attempt(&mut session, ticket, samples, language);
+        // Share the single retry with the graphics fallback. A resident CPU worker
+        // can also crash, in which case we restart it once on the same backend.
+        let auto = self.backend() == Backend::Auto;
+        let retry = match &answer {
+            Err(Trouble::Backend(_)) => auto,
+            Err(Trouble::Crashed(_)) => auto || session.resident == Some(true),
+            _ => false,
+        };
+        if retry && ticket.over().is_none() {
+            if auto { *lock(&self.backend) = Backend::Cpu; }
+            first.cold = true;
+            answer = self.attempt(&mut session, ticket, samples, language);
         }
-        // An answer that came after the capture was ended is not given.
-        match (ticket.over(), answer) {
-            (Some(over), _) => Err(over),
-            (None, answer) => answer,
+        if let Some(over) = ticket.over() { return Err(over) }
+        if !first.reported && answer.as_ref().is_ok_and(|words| !words.text.is_empty()) {
+            let elapsed = first.started.unwrap_or(started).elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+            let mut times = lock(&self.times);
+            if first.cold { times.cold_ms = Some(elapsed); } else { times.warm_ms = Some(elapsed); }
+            first.reported = true;
+        }
+        answer
+    }
+
+    pub(super) fn times(&self) -> TranscriptTimes { *lock(&self.times) }
+
+    pub(super) fn state(&self) -> Option<RecognizerState> {
+        if let Ok(mut session) = self.turn.try_lock() {
+            self.reap(&mut session);
+        }
+        *lock(&self.state)
+    }
+
+    fn reap(&self, session: &mut Session) {
+        if session.worker.as_mut().is_some_and(|worker| !worker.alive()) {
+            *lock(&self.state) = Some(RecognizerState::Verified);
+            session.worker = None;
         }
     }
 
-    fn wait_turn(&self, ticket: &Ticket) -> Result<MutexGuard<'_, ()>, Trouble> {
+    pub(super) fn cancel_prewarm(&self) { self.stop_loading.cancel(); }
+
+    /// The idle watcher has removed this host from the cache. Give the worker
+    /// a bounded chance to release its model on EOF, outside the cache lock.
+    pub(super) fn shutdown(&self) {
+        if let Some(mut worker) = lock(&self.turn).worker.take() {
+            *lock(&self.state) = Some(RecognizerState::Verified);
+            worker.input.take();
+            let until = Instant::now() + Duration::from_millis(100);
+            while worker.alive() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    /// A concurrent load or recognition already owns this turn. Never supersede a capture.
+    pub(super) fn prewarm(&self) -> Result<(), Trouble> {
+        let Ok(mut session) = self.turn.try_lock() else { return Ok(()) };
+        let _in_use = self.setup.store.use_model();
+        self.verify(&mut session)?;
+        self.load(&mut session, None)
+    }
+
+    fn verify(&self, session: &mut Session) -> Result<(), Trouble> {
+        if let Err(error) = self.check_program().and_then(|()| self.check_model()) {
+            *lock(&self.state) = None;
+            session.worker = None;
+            return Err(error);
+        }
+        self.reap(session);
+        if session.worker.is_none() { *lock(&self.state) = Some(RecognizerState::Verified); }
+        session.resident.get_or_insert_with(|| advertises_residency(&self.setup));
+        Ok(())
+    }
+
+    fn load(&self, session: &mut Session, ticket: Option<&Ticket>) -> Result<(), Trouble> {
+        if session.worker.is_some() || session.resident != Some(true) { return Ok(()) }
+        if ticket.is_none() && self.stop_loading.is_cancelled() { return Err(Trouble::Cancelled) }
+        *lock(&self.state) = Some(RecognizerState::Loading);
+        let result = Worker::start(&self.setup, self.backend(), ticket, &self.stop_loading);
+        match result {
+            Ok(worker) => {
+                session.worker = Some(worker);
+                *lock(&self.state) = Some(RecognizerState::Ready);
+                Ok(())
+            }
+            Err(error) => {
+                *lock(&self.state) = Some(RecognizerState::Verified);
+                Err(error)
+            }
+        }
+    }
+
+    fn attempt(&self, session: &mut Session, ticket: &Ticket, samples: &[i16], language: &str) -> Result<Transcript, Trouble> {
+        if let Some(over) = ticket.over() { return Err(over) }
+        self.load(session, Some(ticket))?;
+        let Some(worker) = &mut session.worker else { return self.once(ticket, samples, language, self.backend()) };
+        let result = worker.recognize(ticket, samples, language, self.setup.limits);
+        if result.is_err() || !worker.alive() {
+            *lock(&self.state) = Some(RecognizerState::Verified);
+            session.worker = None;
+        }
+        result
+    }
+
+    fn wait_turn(&self, ticket: &Ticket) -> Result<MutexGuard<'_, Session>, Trouble> {
         loop {
             if let Some(over) = ticket.over() {
                 return Err(over);
@@ -331,6 +439,16 @@ impl Host {
     /// these two do not see is the engine's to say (`ModelRefused`); reading all of it here at every piece would cost seconds that a person waits.
     pub fn check_model(&self) -> Result<(), Trouble> {
         let path = self.setup.store.path(&self.setup.model);
+        // Staged builds also require the installation record from digest verification.
+        if self.setup.pin.is_some() {
+            use super::store::Standing;
+            return match self.setup.store.standing(&self.setup.model) {
+                Standing::Installed => Ok(()),
+                Standing::Absent | Standing::Partial { .. } => Err(Trouble::ModelMissing),
+                Standing::Unreadable(why) => Err(Trouble::ModelUnreadable(why)),
+                Standing::Unverified | Standing::Damaged(_) => Err(Trouble::ModelDamaged),
+            };
+        }
         match verify::quick(&path, self.setup.model.bytes) {
             Ok(_) => Ok(()),
             Err(Wrong::Unreadable(_)) if !path.exists() => Err(Trouble::ModelMissing),
@@ -387,6 +505,125 @@ impl Host {
         let said = output.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
         let complained = errors.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
         answer(status, &said, &complained, &sound)
+    }
+}
+
+#[derive(Debug, Default)]
+struct Session {
+    resident: Option<bool>,
+    worker: Option<Worker>,
+}
+
+// The pinned program opts in with this literal flag. Inspect it once, without
+// starting a legacy CLI on prewarm. Only the live handshake establishes readiness.
+const RESIDENT: &str = "--resident-stdio-v1";
+
+fn advertises_residency(setup: &Setup) -> bool {
+    let path = setup.leading.first().map(Path::new).unwrap_or(&setup.program);
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let mut buffer = vec![0; 64 * 1024];
+    let mut kept = 0;
+    while let Ok(n) = file.read(&mut buffer[kept..]) {
+        if n == 0 { break }
+        let end = kept + n;
+        if buffer[..end].windows(RESIDENT.len()).any(|part| part == RESIDENT.as_bytes()) { return true }
+        kept = end.min(RESIDENT.len() - 1);
+        buffer.copy_within(end - kept..end, 0);
+    }
+    false
+}
+
+/// Version 1 uses a JSON line on stdout after the model loads (type ready, version 1).
+/// Each request is an ASCII line "id language wav_bytes" and exactly that many WAV bytes.
+/// One JSON line echoes the numeric id with text and optional error. EOF ends the session.
+/// Pipe I/O runs separately so even a process that stops reading audio can be cancelled.
+#[derive(Debug)]
+struct Worker {
+    child: Child,
+    input: Option<mpsc::SyncSender<Vec<u8>>>,
+    output: mpsc::Receiver<Result<serde_json::Value, Trouble>>,
+    id: u64,
+    _model: super::store::InUse,
+}
+
+fn read_frame(reader: &mut impl BufRead, cap: usize) -> Result<serde_json::Value, Trouble> {
+    let mut bytes = Vec::new();
+    let count = reader.take(cap as u64 + 1).read_until(b'\n', &mut bytes)
+        .map_err(|error| Trouble::Crashed(io_words::why(&error)))?;
+    if count > cap { return Err(Trouble::NoAnswer) }
+    if bytes.last() != Some(&b'\n') { return Err(Trouble::Crashed(tr!("ended by the system").to_string())) }
+    serde_json::from_slice(&bytes).map_err(|_| Trouble::NoAnswer)
+}
+
+impl Worker {
+    fn start(setup: &Setup, backend: Backend, ticket: Option<&Ticket>, stop: &Cancel) -> Result<Self, Trouble> {
+        let mut command = os_exec::command(&setup.program);
+        command.args(&setup.leading).arg(RESIDENT).arg("-m").arg(setup.store.path(&setup.model))
+            .args(["--backend", backend.word()]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        if let Some(threads) = setup.threads { command.arg("--threads").arg(threads.to_string()); }
+        let not_started = |error| Trouble::NotStarted(io_words::why_not_started(&error));
+        let child = command.spawn().map_err(not_started)?;
+        let (input, requests) = mpsc::sync_channel::<Vec<u8>>(1);
+        let (replies, output) = mpsc::sync_channel(1);
+        let mut worker = Self { child, input: Some(input), output, id: 0, _model: setup.store.use_model() };
+        let mut stdin = worker.child.stdin.take().ok_or(Trouble::NoAnswer)?;
+        let mut stdout = BufReader::new(worker.child.stdout.take().ok_or(Trouble::NoAnswer)?);
+        let limits = setup.limits;
+        std::thread::Builder::new().name("speech-resident".into()).spawn(move || {
+            loop {
+                let frame = read_frame(&mut stdout, limits.most_output);
+                let failed = frame.is_err();
+                if replies.send(frame).is_err() || failed { break }
+                let Ok(request) = requests.recv() else { break };
+                if stdin.write_all(&request).and_then(|()| stdin.flush()).is_err() { break }
+            }
+        }).map_err(not_started)?;
+        let hello = worker.receive(limits, limits.base, || match ticket {
+            Some(ticket) => ticket.over(),
+            None => stop.is_cancelled().then_some(Trouble::Cancelled),
+        })?;
+        if hello["type"] != "ready" || hello["version"] != 1 || !hello["error"].is_null() {
+            return Err(hello["error"].as_str().and_then(classify).unwrap_or(Trouble::NoAnswer));
+        }
+        if !worker.alive() { return Err(Trouble::Crashed(tr!("ended by the system").to_string())) }
+        Ok(worker)
+    }
+
+    fn alive(&mut self) -> bool { matches!(self.child.try_wait(), Ok(None)) }
+
+    fn receive(&self, limits: Limits, timeout: Duration, stop: impl Fn() -> Option<Trouble>) -> Result<serde_json::Value, Trouble> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(over) = stop() { return Err(over) }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() { return Err(Trouble::TimedOut) }
+            match self.output.recv_timeout(left.min(limits.look)) {
+                Ok(frame) => return frame,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Trouble::Crashed(tr!("ended by the system").to_string())),
+            }
+        }
+    }
+
+    fn recognize(&mut self, ticket: &Ticket, samples: &[i16], language: &str, limits: Limits) -> Result<Transcript, Trouble> {
+        self.id += 1;
+        let language = super::catalogue::base_language(language).ok_or(Trouble::Language)?;
+        let wav = wav::encode(samples);
+        let mut request = format!("{} {language} {}\n", self.id, wav.len()).into_bytes();
+        request.extend_from_slice(&wav);
+        self.input.as_ref().ok_or(Trouble::NoAnswer)?.try_send(request)
+            .map_err(|_| Trouble::Crashed(tr!("ended by the system").to_string()))?;
+        let timeout = limits.base + Duration::from_secs((samples.len() / RATE as usize) as u64);
+        let reply = self.receive(limits, timeout, || ticket.over())?;
+        if reply["id"].as_u64() != Some(self.id) { return Err(Trouble::NoAnswer) }
+        transcript(&reply, None)
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.input.take();
+        end(&mut self.child);
     }
 }
 
@@ -479,19 +716,28 @@ fn parse(lines: &str, sound: &Path) -> Parsed {
             load_ms = value.get("load_ms").and_then(|ms| ms.as_f64()).map(|ms| ms.clamp(0.0, f64::from(u32::MAX)) as u32);
             continue;
         }
-        let Some(text) = value.get("text").and_then(|text| text.as_str()) else { continue };
+        if !value["text"].is_string() { continue }
         // The line is about the one file that was given; a line about another is not an answer.
         if value.get("file").and_then(|file| file.as_str()).is_some_and(|file| Path::new(file) != sound) {
             continue;
         }
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        return match value.get("error").and_then(|error| error.as_str()) {
-            None => Parsed::Words(Transcript { text, load_ms, cut: false }),
-            Some(error) if is_cut_short(error) && !text.is_empty() => Parsed::Words(Transcript { text, load_ms, cut: true }),
-            Some(error) => Parsed::Failed(classify(error).unwrap_or_else(|| Trouble::Engine(graphemes::head(error, 160).to_string()))),
+        return match transcript(&value, load_ms) {
+            Ok(words) => Parsed::Words(words),
+            Err(error) => Parsed::Failed(error),
         };
     }
     Parsed::Nothing
+}
+
+fn transcript(value: &serde_json::Value, load_ms: Option<u32>) -> Result<Transcript, Trouble> {
+    let text = value["text"].as_str().map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "));
+    if let Some(error) = value["error"].as_str() {
+        if let Some(text) = text.filter(|text| !text.is_empty() && is_cut_short(error)) {
+            return Ok(Transcript { text, load_ms, cut: true });
+        }
+        return Err(classify(error).unwrap_or_else(|| Trouble::Engine(graphemes::head(error, 160).to_string())));
+    }
+    Ok(Transcript { text: text.ok_or(Trouble::NoAnswer)?, load_ms, cut: false })
 }
 
 /// The two ways the engine ends words early and still gives them: it ran out of room, or it began to say the same again.
@@ -623,6 +869,134 @@ wav=$(head -n 1 "$list")
 
     fn ticket(rig: &Rig) -> Ticket {
         rig.host.begin()
+    }
+
+    const RESIDENT_SCRIPT: &str = r#"
+[ "$1" = --resident-stdio-v1 ] || exit 2
+root=$(dirname "$0")
+echo "$$" >> "$root/loads"
+echo '{"type":"ready","version":1}'
+while read -r id lang bytes; do
+    count=$(head -c "$bytes" | wc -c)
+    [ "$count" -eq "$bytes" ] || exit 3
+    printf '{"id":%s,"text":"%s %s"}\n' "$id" "$lang" "$bytes"
+done
+"#;
+
+    #[test]
+    fn resident_loads_once_for_multiple_captures_and_times_only_the_first_words() {
+        let rig = rig(RESIDENT_SCRIPT);
+        let host = &rig.host;
+        assert_eq!(host.state(), None);
+        let first = host.begin();
+        assert_eq!(host.recognize(&first, &[0; 1600], "en").unwrap().text, "en 3244");
+        assert_eq!(host.state(), Some(RecognizerState::Ready));
+        let cold = host.times();
+        assert!(cold.cold_ms.is_some());
+        assert_eq!(cold.warm_ms, None);
+        host.prewarm().unwrap();
+        host.recognize(&first, &[0; 1600], "en").unwrap();
+        assert_eq!(host.times(), cold);
+        assert_eq!(host.recognize(&host.begin(), &[0; 800], "ru-RU").unwrap().text, "ru 1644");
+        assert!(host.times().warm_ms.is_some());
+        assert_eq!(host.times().cold_ms, cold.cold_ms);
+        assert_eq!(std::fs::read_to_string(rig.path("loads")).unwrap().lines().count(), 1);
+        assert_eq!(host.setup.store.users(), 1);
+        assert_eq!(rig.work_entries(), 0);
+    }
+
+    #[test]
+    fn batch_only_prewarm_verifies_without_launching_or_claiming_residency() {
+        let rig = rig(&format!("echo launch >> \"$(dirname \"$0\")/batches\"\n{}", answers("cold")));
+        let host = &rig.host;
+        host.prewarm().unwrap();
+        assert!(!rig.path("batches").exists());
+        assert_eq!(host.state(), Some(RecognizerState::Verified));
+        assert_eq!(host.setup.store.users(), 0);
+        for _ in 0..2 {
+            assert_eq!(host.recognize(&host.begin(), &[0; 1600], "en").unwrap().text, "cold");
+            assert_eq!(host.state(), Some(RecognizerState::Verified));
+        }
+        assert_eq!(std::fs::read_to_string(rig.path("batches")).unwrap().lines().count(), 2);
+        assert!(host.times().cold_ms.is_some());
+        assert_eq!(host.times().warm_ms, None);
+    }
+
+    #[test]
+    fn resident_crash_replays_once_even_on_cpu_and_a_second_crash_stops() {
+        for always in [false, true] {
+            let crash = if always { "exit 1" } else { "[ -f \"$root/failed\" ] || { touch \"$root/failed\"; exit 1; }" };
+            let script = RESIDENT_SCRIPT.replace("    count=", &format!("    {crash}\n    count="));
+            let rig = rig_with(&script, |setup| setup.backend = Backend::Cpu);
+            let host = &rig.host;
+            host.prewarm().unwrap();
+            let result = host.recognize(&host.begin(), &[0; 800], "en");
+            if always {
+                assert!(matches!(result, Err(Trouble::Crashed(_))));
+                assert_eq!(host.state(), Some(RecognizerState::Verified));
+                assert_eq!(host.times(), TranscriptTimes::default());
+            } else {
+                assert_eq!(result.unwrap().text, "en 1644");
+                assert!(host.times().cold_ms.is_some());
+                assert_eq!(host.times().warm_ms, None);
+                assert_eq!(host.state(), Some(RecognizerState::Ready));
+            }
+            assert_eq!(std::fs::read_to_string(rig.path("loads")).unwrap().lines().count(), 2);
+        }
+    }
+
+    #[test]
+    fn loading_needs_an_acknowledgement_and_can_be_cancelled() {
+        let rig = rig("# --resident-stdio-v1\nexec sleep 30\n");
+        let host = &rig.host;
+        std::thread::scope(|scope| {
+            let running = scope.spawn(|| host.prewarm());
+            let deadline = Instant::now() + slack_for(Duration::from_secs(5));
+            while host.state() != Some(RecognizerState::Loading) {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            host.cancel_prewarm();
+            assert_eq!(running.join().unwrap(), Err(Trouble::Cancelled));
+        });
+        assert_eq!(host.state(), Some(RecognizerState::Verified));
+        assert_eq!(host.setup.store.users(), 0);
+    }
+
+    #[test]
+    fn cancellation_interrupts_a_worker_that_stops_reading_audio() {
+        let rig = rig(&RESIDENT_SCRIPT.replace("    count=", "    echo blocked > \"$root/reading\"\n    exec sleep 30\n    count="));
+        let host = &rig.host;
+        host.prewarm().unwrap();
+        let claim = host.begin();
+        std::thread::scope(|scope| {
+            let running = scope.spawn(|| host.recognize(&claim, &rig.silence(500_000), "en"));
+            let deadline = Instant::now() + slack_for(Duration::from_secs(5));
+            while !rig.path("reading").exists() {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            claim.cancel();
+            assert_eq!(running.join().unwrap(), Err(Trouble::Cancelled));
+        });
+        assert_eq!(host.state(), Some(RecognizerState::Verified));
+        assert_eq!(host.times(), TranscriptTimes::default());
+        assert_eq!(host.setup.store.users(), 0);
+        assert_eq!(std::fs::read_to_string(rig.path("loads")).unwrap().lines().count(), 1);
+    }
+
+    #[test]
+    fn malformed_or_stale_frames_never_supply_words() {
+        for script in [
+            RESIDENT_SCRIPT.replace("\"version\":1", "\"version\":2"),
+            RESIDENT_SCRIPT.replace("\"id\":%s", "\"id\":9%s"),
+            RESIDENT_SCRIPT.replace("    count=", "    head -c 8192 /dev/zero\n    count="),
+        ] {
+            let rig = rig_with(&script, |setup| setup.limits.most_output = 1024);
+            assert_eq!(rig.host.recognize(&ticket(&rig), &[0; 800], "en"), Err(Trouble::NoAnswer));
+            assert_eq!(rig.host.state(), Some(RecognizerState::Verified));
+            assert_eq!(rig.host.setup.store.users(), 0);
+        }
     }
 
     #[test]
@@ -840,6 +1214,7 @@ wav=$(head -n 1 "$list")
     /// The shell of this computer is the program that is pinned: a file that is there already, so that none is written and run in a test.
     fn pin_the_shell(setup: &mut Setup, sha256: &'static str, bytes: Option<u64>) {
         let shell = Path::new("/bin/sh");
+        setup.store.adopt(&setup.model, 1, &mut |_| {}, &Cancel::new()).unwrap();
         setup.program = shell.to_path_buf();
         setup.pin = Some(Program { file: "sh", bytes: bytes.unwrap_or_else(|| std::fs::metadata(shell).expect("a shell").len()), sha256 });
     }

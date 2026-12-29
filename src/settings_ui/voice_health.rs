@@ -3,7 +3,7 @@
 
 use crate::speech::{
     local::{
-        bundle_health::{BackendHealth, ModelHealth, ProgramHealth},
+        bundle_health::{BackendHealth, ModelHealth, ProgramHealth, RecognizerState},
         catalogue::Platform, cli_health::VoiceHealthReport, engine::Backend, live,
     },
     providers::packs,
@@ -47,6 +47,7 @@ pub(super) struct VoiceHealthSummary {
     pub incomplete: usize,
     pub tampered: usize,
     pub runtime: RuntimeBadges,
+    pub recognizer: Option<RecognizerState>,
 }
 
 impl From<VoiceHealthReport> for VoiceHealthSummary {
@@ -60,6 +61,7 @@ impl From<VoiceHealthReport> for VoiceHealthSummary {
             incomplete: health.piper.incomplete.len(),
             tampered: health.piper.tampered.len(),
             runtime: health.runtime.into(),
+            recognizer: health.recognizer,
         }
     }
 }
@@ -88,7 +90,9 @@ impl VoiceHealthState {
 
     pub fn refresh_runtime(&mut self) {
         if let Some(Ok(summary)) = &mut self.summary {
-            summary.runtime = live::health_snapshot().into();
+            let runtime = live::health_snapshot();
+            summary.recognizer = runtime.recognizer(&summary.program, &summary.model);
+            summary.runtime = runtime.into();
         }
     }
 
@@ -130,6 +134,7 @@ mod tests {
     #[test]
     fn summary_keeps_partial_assets_and_pack_failures_separate() {
         let summary = VoiceHealthSummary::from(VoiceHealthReport(BundleHealth {
+            recognizer: None, first_transcript: Default::default(),
             program: ProgramHealth::WrongHash,
             notices: [("one".into(), ProgramHealth::Ready), ("two".into(), ProgramHealth::Missing)].into(),
             model: ModelHealth::Partial { have: 17 },
@@ -143,13 +148,14 @@ mod tests {
         assert_eq!(summary.model, ModelHealth::Partial { have: 17 });
         assert_eq!((summary.verified, summary.incomplete, summary.tampered), (1, 2, 1));
         assert_eq!(summary.runtime.phase, Phase::Prewarming);
+        assert_eq!(summary.recognizer, None);
     }
 
     #[test]
     fn idle_eviction_keeps_the_cpu_badge() {
         let mut state = live::prewarm::RuntimeState::default();
         let now = std::time::Instant::now();
-        state.mark_warm(now);
+        state.set_active(false, now);
         assert!(state.record_gpu_failure());
         let badges = |backend, idle: bool| RuntimeBadges::from(BackendHealth {
             backend, prewarming: false, warm: !idle, idle_unloaded: idle,

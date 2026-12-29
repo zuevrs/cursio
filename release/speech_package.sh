@@ -157,6 +157,12 @@ check_notices() {
 # the_facts FILE: what was looked at, what the program says it was linked for, and the system that it is held to and that this Mac has.
 the_facts() {
     echo "speech_package: $program_name is the program that was approved: arm64, release $release, commit $short, $program_bytes bytes; its $notice_count licence texts are the pinned ones"
+    # Check only the opt-in flag. The app still requires a successful model-load handshake.
+    if strings -a "$1" 2>/dev/null | grep -q -F -- '--resident-stdio-v1'; then
+        echo "speech_package: resident protocol advertised, runtime handshake required"
+    else
+        echo "speech_package: one-shot recognition only"
+    fi
     echo "speech_package: note: it was linked for macOS $(minos_of "$1") or newer, and the app holds it to macOS $minimum or newer; this Mac has macOS $this_mac; this check did not run it"
 }
 

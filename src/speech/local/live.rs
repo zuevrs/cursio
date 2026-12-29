@@ -12,6 +12,7 @@
 pub mod prewarm;
 
 use super::audio::Cut;
+use super::bundle_health::{BackendHealth, TranscriptTimes};
 use super::catalogue::{Held, Platform, System};
 use super::ear::{Fault, Listen, LocalEar};
 use super::engine::{Host, Setup};
@@ -95,8 +96,6 @@ pub fn access(here: &Here, language: &str, microphone: Grant) -> Access {
     }
 }
 
-// The CLI releases its weights on every exit. Keep only the checked
-// host and its backend preference warm between captures and retries.
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -105,23 +104,38 @@ struct Cache {
     timeout: Option<Duration>,
     runtime: prewarm::RuntimeState,
     watching: bool,
+    times: TranscriptTimes,
 }
 
 impl Cache {
-    fn expire(&mut self, now: Instant) -> bool {
-        let Some(timeout) = self.timeout else { return false };
-        let Some(host) = &self.host else { return false };
+    fn take_expired(&mut self, now: Instant) -> Option<Arc<Host>> {
+        let timeout = self.timeout?;
+        let host = self.host.as_ref()?;
         if host.backend() == super::engine::Backend::Cpu { self.runtime.record_gpu_failure(); }
         let active = Arc::strong_count(host) != 1 || host.busy();
-        self.runtime.observe_host(active, now);
-        if !self.runtime.check_idle(now, timeout) { return false }
-        self.host = None;
+        self.runtime.set_active(active, now);
+        if !self.runtime.check_idle(now, timeout) { return None }
+        self.times = self.times();
+        self.host.take()
+    }
+
+    #[cfg(test)]
+    fn expire(&mut self, now: Instant) -> bool {
+        let Some(host) = self.take_expired(now) else { return false };
+        host.shutdown();
         true
     }
 
+    fn times(&self) -> TranscriptTimes {
+        let Some(host) = &self.host else { return self.times };
+        let latest = host.times();
+        TranscriptTimes { cold_ms: latest.cold_ms.or(self.times.cold_ms), warm_ms: latest.warm_ms.or(self.times.warm_ms) }
+    }
+
     fn invalidate(&mut self) {
-        self.host = None;
+        if let Some(host) = self.host.take() { host.cancel_prewarm(); }
         self.runtime.invalidate();
+        self.times = TranscriptTimes::default();
     }
 
     fn watch(&mut self) {
@@ -129,8 +143,11 @@ impl Cache {
         self.watching = std::thread::Builder::new().name("speech-idle".into()).spawn(|| loop {
             std::thread::sleep(Duration::from_millis(250));
             let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
-            if cache.timeout.is_none() || cache.host.is_none() || cache.expire(Instant::now()) {
+            let expired = cache.take_expired(Instant::now());
+            if cache.timeout.is_none() || cache.host.is_none() {
                 cache.watching = false;
+                drop(cache);
+                if let Some(host) = expired { host.shutdown(); }
                 break
             }
         }).is_ok();
@@ -150,35 +167,29 @@ pub fn set_idle(seconds: Option<u32>) {
     cache.watch();
 }
 
-/// Only check installed files. A warmup never opens a microphone or fetches a model.
+/// Check installed files and load only a resident-capable engine. No microphone or download.
 pub fn prewarm(seconds: Option<u32>) {
     set_idle(seconds);
     if seconds == Some(0) || cfg!(feature = "offscreen") || !pins::staged(Platform::this(), pins::this_system()) { return }
     let _ = std::thread::Builder::new().name("speech-prewarm".into()).spawn(|| {
-        let host = {
+        let Ok(host) = app_host() else { return };
+        if host.prewarm().is_err() && host.state().is_none() {
             let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
-            let Ok(host) = get_host(&mut cache) else { return };
-            if !cache.runtime.begin_prewarm() { return }
-            host
-        };
-        let ready = host.check_model().is_ok() && host.check_program().is_ok();
-        let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
-        if !cache.host.as_ref().is_some_and(|h| Arc::ptr_eq(h, &host)) { return }
-        if ready {
-            cache.runtime.mark_warm(Instant::now());
-        } else {
-            cache.invalidate();
+            if cache.host.as_ref().is_some_and(|h| Arc::ptr_eq(h, &host)) { cache.invalidate(); }
         }
     });
 }
 
 /// Read without acquiring the host or extending its idle lifetime.
-pub fn health_snapshot() -> super::bundle_health::BackendHealth {
+pub fn health_snapshot() -> BackendHealth { diagnostics().0 }
+
+pub(super) fn diagnostics() -> (BackendHealth, TranscriptTimes) {
     let mut cache = HOST.lock().unwrap_or_else(PoisonError::into_inner);
     if cache.host.as_ref().is_some_and(|host| host.backend() == super::engine::Backend::Cpu) {
         cache.runtime.record_gpu_failure();
     }
-    cache.runtime.snapshot()
+    let state = cache.host.as_ref().and_then(|host| host.state());
+    (cache.runtime.snapshot(state), cache.times())
 }
 
 /// Forget a removed device or model. Existing captures retain their own references.
@@ -188,9 +199,7 @@ pub fn invalidate() {
 
 pub fn app_host() -> Result<Arc<Host>, String> {
     let mut held = HOST.lock().unwrap_or_else(PoisonError::into_inner);
-    let host = get_host(&mut held)?;
-    held.runtime.observe_host(true, Instant::now());
-    Ok(host)
+    get_host(&mut held)
 }
 
 fn get_host(held: &mut Cache) -> Result<Arc<Host>, String> {
@@ -304,7 +313,7 @@ mod download_tests {
     use crate::testkit::scratch::Scratch;
 
     #[test]
-    fn only_a_verified_download_warms_the_host_after_resuming() {
+    fn only_a_verified_download_requests_prewarm_after_resuming() {
         let scratch = Scratch::new("speech-resume-prewarm");
         let bytes = model_bytes(4096);
         let here = Here {
@@ -654,6 +663,43 @@ echo $n > "$root/count.txt"
         // A person who is not asked for the microphone yet is not asked for it for a recognizer that cannot run.
         assert_eq!(access(&here(ProgramLook::Missing), "ru-RU", Grant::NotAsked), need(Need::ProgramMissing));
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn idle_eviction_reaps_the_resident_and_releases_the_model() {
+    use crate::{atomic_file, speech::local::{bundle_health::RecognizerState, fake_tests::{model_bytes, model_of}}, testkit::scratch::Scratch};
+    let scratch = Scratch::new("resident-idle");
+    let root = scratch.create();
+    let script = root.join("resident.sh");
+    let bytes = model_bytes(2048);
+    let model = model_of(&bytes);
+    let store = Store::new(root.join("store"));
+    store.make_dir(&model).unwrap();
+    atomic_file::write(&store.path(&model), &bytes, atomic_file::PRIVATE).unwrap();
+    atomic_file::write(&script, br#"
+[ "$1" = --resident-stdio-v1 ] || exit 2
+echo $$ > "$(dirname "$0")/pid"
+echo '{"type":"ready","version":1}'
+while read -r line; do :; done
+echo released > "$(dirname "$0")/released"
+"#, atomic_file::PRIVATE).unwrap();
+    let host = Arc::new(Host::new(Setup::standing_in(&script, model, store.clone(), root.join("work"))));
+    let timeout = Duration::from_secs(3);
+    let mut cache = Cache { host: Some(host.clone()), timeout: Some(timeout), ..Cache::default() };
+    host.prewarm().unwrap();
+    assert_eq!(host.state(), Some(RecognizerState::Ready));
+    let pid = std::fs::read_to_string(root.join("pid")).unwrap().trim().parse().unwrap();
+    let now = Instant::now();
+    assert!(!cache.expire(now));
+    drop(host);
+    assert!(!cache.expire(now + timeout));
+    assert_eq!(store.users(), 1);
+    assert!(cache.expire(now + timeout + timeout));
+    assert!(!crate::os_process::exists(pid));
+    assert!(root.join("released").is_file());
+    assert_eq!(store.users(), 0);
+    assert!(!cache.runtime.snapshot(None).warm);
 }
 
 #[cfg(test)]
