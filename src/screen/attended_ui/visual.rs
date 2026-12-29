@@ -26,6 +26,7 @@ pub(crate) fn badge(review: &VisualReview, now_ms: u64) -> Option<Badge<'_>> {
             VisualAction::TypeText { .. } => tr!("Insert text"),
             VisualAction::Key { .. } => tr!("Keys"),
             VisualAction::Scroll { .. } => tr!("Visual scroll review"),
+            VisualAction::Wait { .. } | VisualAction::Batch(_) => tr!("Approve visual action"),
         },
         approve: tr!("Approve visual action"),
         reject: tr!("Reject"),

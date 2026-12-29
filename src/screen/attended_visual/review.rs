@@ -62,6 +62,13 @@ impl VisualReview {
     pub fn action(&self) -> VisualAction {
         match &self.action {
             VisualAction::TypeText { .. } => VisualAction::TypeText { text: String::new() },
+            VisualAction::Batch(batch) => VisualAction::Batch(ActionBatch {
+                actions: batch.actions.iter().map(|step| match step {
+                    VisualAction::TypeText { .. } => VisualAction::TypeText { text: String::new() },
+                    other => other.clone(),
+                }).collect(),
+                deadline_ms: batch.deadline_ms,
+            }),
             action => action.clone(),
         }
     }

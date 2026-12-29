@@ -1728,7 +1728,6 @@ mod system {
                 }
             } else if stride > 1 {
                 std::ptr::copy_nonoverlapping((*from).as_ptr(), (*to).as_ptr(), frames as usize * stride);
-                }
             } else {
                 for channel in 0..channels {
                     std::ptr::copy_nonoverlapping(from.add(channel).read().as_ptr(), to.add(channel).read().as_ptr(), frames as usize);

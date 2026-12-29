@@ -22,8 +22,8 @@ fn the_tool_lists_only_what_an_agent_may_say() {
     assert_eq!(schema["additionalProperties"], false);
     assert_eq!(schema["required"], json!(["op"]));
     let said: Vec<&String> = schema["properties"].as_object().map(|map| map.keys().collect()).unwrap_or_default();
-    // The live host now accepts an ordered list under one spoken delegation.
-    assert_eq!(said, ["op", "button", "buttons", "scope", "frame", "selector", "action", "return_observation", "image"]);
+    // The live host now accepts ordered lists and since_observation_id for unchanged frame skips.
+    assert_eq!(said, ["op", "button", "buttons", "scope", "frame", "selector", "action", "return_observation", "image", "since_observation_id"]);
     let list = &schema["properties"]["buttons"];
     assert_eq!(list["type"], "array");
     assert_eq!(list["items"]["type"], "string");
