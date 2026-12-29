@@ -1,67 +1,11 @@
-//! Optional text-only voice backend. Both settings are required. No account, client credential,
-//! audio, application data, tool descriptions or Thread history are attached to a request.
-//! A late answer belongs to its receiver alone. It can never become an action or a Thread prompt.
-//! The separate opt-in window adviser shares only the bounded loopback transport.
-use super::{Duration, Instant, clean};
-use log::info;
+//! The opt-in window adviser sends only the task and bounded button history to loopback.
+use super::{Duration, Instant};
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex};
-use std::net::Shutdown;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 const LIMIT: usize = 96 * 1024;
 const WAIT: Duration = Duration::from_secs(10);
-
-pub(super) struct Model {
-    lane: mpsc::SyncSender<Job>,
-    name: String,
-}
-
-struct Job {
-    body: String,
-    send: mpsc::SyncSender<Option<String>>,
-    active: Arc<Mutex<Active>>,
-    until: Instant,
-}
-
-#[derive(Default)]
-struct Active {
-    canceled: bool,
-    stream: Option<TcpStream>,
-}
-
-struct Ticket(Arc<Mutex<Active>>);
-
-impl Drop for Ticket {
-    fn drop(&mut self) {
-        if let Ok(mut active) = self.0.lock() {
-            active.canceled = true;
-            if let Some(stream) = active.stream.take() {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-        }
-    }
-}
-
-pub(super) struct Question {
-    _ticket: Ticket,
-    pub words: String,
-    until: Instant,
-    answer: Receiver<Option<String>>,
-}
-
-impl Question {
-    pub fn poll(&self, now: Instant) -> Option<Option<String>> {
-        if now >= self.until { return Some(None) }
-        match self.answer.try_recv() {
-            Ok(reply) => Some(reply),
-            Err(TryRecvError::Disconnected) => Some(None),
-            Err(TryRecvError::Empty) => None,
-        }
-    }
-}
 
 // Keep the low latency setting on the voice lane of the tested model only.
 // Do not change agent reasoning, or send unrecognized fields to other servers.
@@ -73,56 +17,12 @@ fn payload(name: &str, messages: Vec<Value>) -> Value {
     body
 }
 
-impl Model {
-    pub fn new(port: u16, name: &str) -> Option<Self> {
-        let name = name.trim();
-        if port == 0 || name.is_empty() || name.len() > 256 { return None }
-        let (lane, jobs) = mpsc::sync_channel::<Job>(2);
-        std::thread::Builder::new().name("voice-call".into()).spawn(move || {
-            for job in jobs {
-                let start = Instant::now();
-                let answer = request(port, &job, Reply::Speech).and_then(|line| speak(&line));
-                info!("voice conversation: queue_ms={} request_ms={} answered={}",
-                    start.saturating_duration_since(job.until - WAIT).as_millis(), start.elapsed().as_millis(), answer.is_some());
-                let _ = job.send.send(answer);
-            }
-        }).ok()?;
-        Some(Self { lane, name: name.into() })
-    }
-
-    pub fn ask(&self, text: &str, previous: Option<&(String, String)>, now: Instant) -> Question {
-        let mut messages = vec![json!({"role":"system","content":
-            include_str!("question.txt").trim()})];
-        if let Some((q, a)) = previous {
-            messages.push(json!({"role":"user","content":q}));
-            messages.push(json!({"role":"assistant","content":a}));
-        }
-        messages.push(json!({"role":"user","content":text}));
-        let body = payload(&self.name, messages).to_string();
-        let (send, answer) = mpsc::sync_channel(1);
-        let active = Arc::new(Mutex::new(Active::default()));
-        let until = now + WAIT;
-        let _ = self.lane.try_send(Job { body, send, active: active.clone(), until });
-        Question { words: text.into(), answer, until, _ticket: Ticket(active) }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Reply { Speech, Suggestion }
-
 // Ask the local server to close the connection after this reply. No proxy lookup, redirects or retry.
-fn request(port: u16, job: &Job, kind: Reply) -> Option<String> {
-    let deadline = job.until;
-    let body = &job.body;
-    if deadline <= Instant::now() || job.active.lock().ok()?.canceled { return None }
+fn request(port: u16, body: &str) -> Option<String> {
+    let deadline = Instant::now() + WAIT;
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
 
     let mut socket = TcpStream::connect_timeout(&addr, Duration::from_secs(1)).ok()?;
-    {
-        let mut active = job.active.lock().ok()?;
-        if active.canceled { return None }
-        active.stream = Some(socket.try_clone().ok()?);
-    }
     socket.set_write_timeout(Some(Duration::from_secs(1))).ok()?;
     let request = format!("POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUser-Agent: Cursio\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len());
     socket.write_all(request.as_bytes()).ok()?;
@@ -132,21 +32,20 @@ fn request(port: u16, job: &Job, kind: Reply) -> Option<String> {
     loop {
         socket.set_read_timeout(Some(deadline.checked_duration_since(Instant::now())?)).ok()?;
         let n = socket.read(&mut buf).ok()?;
-        if n == 0 { return response(&bytes, kind, true) }
+        if n == 0 { return response(&bytes, true) }
         if bytes.len() + n > LIMIT { return None }
         bytes.extend_from_slice(&buf[..n]);
-        // A terminal stream event is conclusive even if the router keeps the connection open.
+        // A complete HTTP message can arrive before the router closes the connection.
         if buf[..n].contains(&b'\n') || buf[..n].contains(&b'}') {
-            if let Some(reply) = response(&bytes, kind, false) { return Some(reply) }
+            if let Some(reply) = response(&bytes, false) { return Some(reply) }
         }
     }
 }
 
 // Model servers may split a single character between HTTP chunks. Decode UTF-8 only after joining them.
-fn chunks(mut data: &[u8], events: bool) -> Option<Vec<u8>> {
+fn chunks(mut data: &[u8]) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     loop {
-        if events && data.is_empty() { return Some(body) }
         let end = data.iter().position(|&b| b == b'\r')?;
         let size = std::str::from_utf8(&data[..end]).ok()?.split(';').next()?;
         if size.is_empty() || !size.bytes().all(|b| b.is_ascii_hexdigit()) { return None }
@@ -159,13 +58,7 @@ fn chunks(mut data: &[u8], events: bool) -> Option<Vec<u8>> {
     }
 }
 
-#[cfg(test)]
-fn decode(bytes: &[u8]) -> Option<String> {
-    response(bytes, Reply::Speech, true)
-}
-
-fn response(bytes: &[u8], kind: Reply, eof: bool) -> Option<String> {
-    let suggestion = matches!(kind, Reply::Suggestion);
+fn response(bytes: &[u8], eof: bool) -> Option<String> {
     let end = bytes.windows(4).position(|w| w.starts_with(b"\r\n\r\n"))?;
     let headers = std::str::from_utf8(&bytes[..end]).ok()?;
     let data = &bytes[end + 4..];
@@ -184,38 +77,11 @@ fn response(bytes: &[u8], kind: Reply, eof: bool) -> Option<String> {
     let events = headers.lines().skip(1).filter_map(|line| line.split_once(':')).any(|(key, value)| {
         key.eq_ignore_ascii_case("content-type") && value.split(';').next().is_some_and(|s| s.trim().eq_ignore_ascii_case("text/event-stream"))
     });
-    let joined = if chunked { Some(chunks(data, events && !suggestion)?) } else { None };
+    let joined = if chunked { Some(chunks(data)?) } else { None };
     let data = joined.as_deref().unwrap_or(data);
-    if suggestion {
-        // A numeric prefix can itself be a valid choice. Wait for the whole
-        // HTTP message before treating any fragment as an instruction.
-        if !chunked && length.is_none() && !eof { return None }
-        return suggestion_reply(std::str::from_utf8(data).ok()?, events);
-    }
-    if events { return streamed(std::str::from_utf8(data).ok()?) }
-    let body: Value = serde_json::from_slice(data).ok()?;
-    if body.pointer("/choices/0/message/tool_calls").is_some_and(|v| !v.is_null()) { return None }
-    if body.pointer("/choices/0/finish_reason").and_then(Value::as_str).is_some_and(|end| end != "stop") { return None }
-    let reply = body.pointer("/choices/0/message/content")?.as_str()?.trim();
-    Some(reply.to_owned())
-}
-
-fn streamed(data: &str) -> Option<String> {
-    let mut reply = String::new();
-    for line in data.split_inclusive('\n') {
-        if !line.ends_with('\n') { return None }
-        let line = line.trim();
-        if line.is_empty() || line.starts_with(':') || line.starts_with("event:") { continue }
-        let event: Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
-        let choice = event.pointer("/choices/0")?;
-        let delta = &choice["delta"];
-        if !delta["tool_calls"].is_null() || !delta["function_call"].is_null() { return None }
-        if let Some(words) = delta["content"].as_str() { reply.push_str(words) }
-        if !choice["finish_reason"].is_null() {
-            return if choice["finish_reason"] == "stop" { Some(reply.trim().to_owned()) } else { None };
-        }
-    }
-    None
+    // A numeric prefix can itself be a valid choice. Wait for the whole HTTP message.
+    if !chunked && length.is_none() && !eof { return None }
+    suggestion_reply(std::str::from_utf8(data).ok()?, events)
 }
 
 fn suggestion_reply(data: &str, events: bool) -> Option<String> {
@@ -254,16 +120,13 @@ fn suggestion_reply(data: &str, events: bool) -> Option<String> {
     stopped.then(|| answer.trim().to_owned())
 }
 
-// This endpoint must be configured separately from spoken Q&A. Never add
-// a screen image, conversation context, agent tools or endpoint credentials.
+// Never add a screen image, conversation context, agent tools or endpoint credentials.
 use crate::screen::attended::WindowChoice;
 pub(crate) fn suggest_step(port: u16, model: &str, task: &str, used: &[Option<String>], choices: &[String]) -> Option<(WindowChoice, bool)> {
     let model = model.trim();
     if port == 0 || model.is_empty() || model.len() > 256 { return None }
     let body = suggestion_body(model, task, used, choices)?;
-    let (send, _) = mpsc::sync_channel(1);
-    let job = Job { send, body, active: Arc::new(Mutex::new(Active::default())), until: Instant::now() + WAIT };
-    let answer = request(port, &job, Reply::Suggestion)?;
+    let answer = request(port, &body)?;
     choice(&answer, choices.len(), task)
 }
 
@@ -348,38 +211,6 @@ fn each_proposal_needs_one_visible_choice_or_literal_spoken_text() {
         Some((WindowChoice::TypeText("Northern Lights".to_owned()), false)));
 }
 
-fn speak(reply: &str) -> Option<String> {
-    if reply.contains("<think") || reply.contains("</think>") { return None }
-    let answer = clean::speakable(reply, 360).text;
-    (!answer.is_empty()).then_some(answer)
-}
-
-pub(super) fn question(text: &str) -> bool {
-    if text.len() > 4096 || text.contains(['\n', '\r']) { return false }
-    let text = text.trim().to_lowercase();
-    // A question about the current work belongs to the agent that can see it.
-    if text.split(|c: char| !c.is_alphanumeric()).any(|w| {
-        matches!(w, "window" | "screen" | "button" | "file" | "project" | "repo" | "this" | "thread" | "code" | "terminal" | "app" | "click" | "код" | "нажми")
-            || w.starts_with("окн") || w.starts_with("окош") || w.starts_with("экран") || w.starts_with("кноп")
-            || w.starts_with("файл") || w.starts_with("проект") || w.starts_with("репозит") || w.starts_with("тред")
-            || w.starts_with("приложен") || w.starts_with("терминал")
-    }) { return false }
-    // Dictation may return only the normalized expression and omit the introductory question.
-    // Keep commands, paths and flags out of this route even when they start with a number.
-    let expression = text.trim_end_matches(['?', '!', '.']).trim_end();
-    if expression.starts_with(|c: char| c.is_ascii_digit())
-        && expression.ends_with(|c: char| c.is_ascii_digit())
-        && expression.contains(['+', '×', '÷', '−', '*'])
-        && expression.chars().all(|c| c.is_ascii_digit() || matches!(c, ' ' | '.' | ',' | '+' | '×' | '÷' | '−' | '*' | '-'))
-    {
-        return true;
-    }
-    let Some(first) = text.split_whitespace().next() else { return false };
-    matches!(first, "почему" | "зачем" | "какая" | "сколько" | "когда" | "чем" | "какой" | "как" | "кто" | "что" | "где"
-        | "why" | "what" | "who" | "where" | "how" | "when" | "which" | "what's")
-        || text.starts_with("а если ") || text.starts_with("а сколько ") || text.starts_with("and if ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,9 +272,9 @@ mod tests {
         let stream = format!("{digits}{end}data: [DONE]\n\n");
         let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
         let mut frame = format!("{header}{:x}\r\n{stream}\r\n", stream.len());
-        assert!(response(frame.as_bytes(), Reply::Suggestion, false).is_none());
+        assert!(response(frame.as_bytes(), false).is_none());
         frame.push_str("0\r\n\r\n");
-        assert_eq!(response(frame.as_bytes(), Reply::Suggestion, false).as_deref(), Some("13"));
+        assert_eq!(response(frame.as_bytes(), false).as_deref(), Some("13"));
         for bad in [digits.clone(), format!("{digits}{end}{end}"), format!("{stream}{digits}"),
             format!("{digits}{}{end}", event(json!({"content":[1]}), Value::Null))] {
             assert!(suggestion_reply(&bad, true).is_none());
@@ -462,64 +293,25 @@ mod tests {
     }
 
     #[test]
-    fn only_a_finished_voice_turn_plays_before_transport_close() {
-        let mut response = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
-        let frame = |value: Value| {
-            let data = format!("data: {value}\n\n");
-            format!("{:x}\r\n{data}\r\n", data.len())
-        };
-        response.extend(frame(json!({"choices":[{"delta":{"content":"Привет"}}]})).bytes());
-        assert!(decode(&response).is_none());
-        for reason in ["length", "tool_calls", "stop"] {
-            let mut end = response.clone();
-            end.extend(frame(json!({"choices":[{"delta":{"content":"!"},"finish_reason":reason}]})).bytes());
-            assert_eq!(decode(&end).as_deref(), (reason == "stop").then_some("Привет!"));
-        }
-    }
-
-    #[test]
-    fn cancel_closes_the_active_request() {
-        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (mut peer, _) = listener.accept().unwrap();
-        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
-        let active = Arc::new(Mutex::new(Active { canceled: false, stream: Some(socket.try_clone().unwrap()) }));
-        drop(Ticket(active.clone()));
-        assert!(active.lock().unwrap().canceled);
-        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
-    }
-
-    #[test]
     fn chunk_boundaries_are_not_character_boundaries() {
-        let text = r#"{"choices":[{"message":{"content":"Привет."}}]}"#.as_bytes();
+        let text = r#"{"choices":[{"message":{"content":"Привет."},"finish_reason":"stop"}]}"#.as_bytes();
         let mut frame = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
         for byte in text {
             frame.extend_from_slice(b"1\r\n");
             frame.push(*byte);
             frame.extend_from_slice(b"\r\n");
         }
-        assert!(decode(&frame).is_none());
+        assert!(response(&frame, true).is_none());
         frame.extend_from_slice(b"0\r\n\r\n");
-        assert_eq!(decode(&frame).as_deref(), Some("Привет."));
+        assert_eq!(response(&frame, true).as_deref(), Some("Привет."));
     }
 
     #[test]
-    fn only_a_complete_answer_can_be_said() {
-        let answer = r#"{"choices":[{"message":{"content":"Seventeen."}}]}"#;
+    fn only_a_complete_http_response_can_suggest_a_step() {
+        let answer = r#"{"choices":[{"message":{"content":"Seventeen."},"finish_reason":"stop"}]}"#;
         let response = |code, size| format!("HTTP/1.0 {code} OK\r\nContent-Length: {size}\r\n\r\n{answer}");
-        assert_eq!(decode(response(200, answer.len()).as_bytes()).as_deref(), Some("Seventeen."));
-        assert!(decode(response(200, answer.len() + 1).as_bytes()).is_none());
-        assert!(decode(response(302, answer.len()).as_bytes()).is_none());
-        assert!(Model::new(0, "test").is_none());
-        assert!(Model::new(1234, "").is_none());
-        assert!(question("Сколько будет восемь плюс девять?"));
-        assert!(question("8 + 9"));
-        assert!(question("2,3 × 10?"));
-        assert!(!question("1 + 2 нажми"));
-        assert!(!question("src/8+9"));
-        assert!(!question("2026-12-24"));
-        assert!(!question("Что сейчас на экране?"));
-        assert!(!question("Which button opens the window?"));
-        assert!(!question("Click the Contacts button"));
+        assert_eq!(super::response(response(200, answer.len()).as_bytes(), true).as_deref(), Some("Seventeen."));
+        assert!(super::response(response(200, answer.len() + 1).as_bytes(), true).is_none());
+        assert!(super::response(response(302, answer.len()).as_bytes(), true).is_none());
     }
 }

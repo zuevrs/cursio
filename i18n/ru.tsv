@@ -12652,8 +12652,6 @@ The voice can be heard when you have finished talking	Голос можно по
 Search voices	Поиск голосов
 No voice found	Голос не найден
 Voice call	Голосовой звонок
-Hide transcript	Скрыть стенограмму
-Nothing said yet	Пока ничего не сказано
 Take its card off, or attach the file again	Уберите его карточку или прикрепите файл снова
 Discard the unsent message of the voice call with {agent}? Do it again to confirm	Отбросить неотправленное сообщение голосового звонка с {agent}? Повторите, чтобы подтвердить
 Discard the dictated words kept in {n} pane? Insert them first, or do it again to confirm	Отбросить надиктованные слова, оставшиеся в {n} панели? Сначала подставьте их или повторите, чтобы подтвердить	Отбросить надиктованные слова, оставшиеся в {n} панелях? Сначала подставьте их или повторите, чтобы подтвердить	Отбросить надиктованные слова, оставшиеся в {n} панелях? Сначала подставьте их или повторите, чтобы подтвердить
@@ -12725,7 +12723,6 @@ I'm listening. No task is running here.	Слушаю. Сейчас активн�
 The window is shared.	Окно подключено.
 No window is shared.	Окно не подключено.
 No answer yet.	Ответа пока нет.
-The voice model didn't reply. Nothing was sent to the Thread.	Голосовая модель не ответила. В Тред ничего не отправлено.
 Earlier messages kept separately. Their agent or account is unknown.	Прежние сообщения сохранены отдельно. Неизвестно, какому агенту или аккаунту они принадлежат.
 {words} On that computer, see {file}	{words} На том компьютере см. {file}
 The account changed during startup. No messages were sent.	При запуске сменился аккаунт. Сообщения не отправлены.

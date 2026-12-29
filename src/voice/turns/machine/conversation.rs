@@ -13,7 +13,6 @@ pub(super) struct Conversation {
     #[cfg(target_os = "macos")]
     pub(super) completed: Option<(CaptureId, crate::voice::turns::realtime::Tap)>,
     last_answer: Option<String>,
-    previous: Option<(String, String)>,
 }
 
 mod companion;
@@ -129,30 +128,6 @@ impl Machine {
     pub(super) fn conversation_tick(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         if self.held.is_some() && self.quietly_listening(now) && self.sent.is_none() && self.is_conversation() {
             self.take_floor(now, fx);
-            return;
-        }
-        #[cfg(target_os = "macos")]
-        if self.audio.pending.is_some() {
-            if !self.is_conversation() || matches!(self.phase, Phase::Paused(_) | Phase::Ended(_)) {
-                self.audio.pending = None;
-                return
-            }
-            if !matches!(self.phase, Phase::Idle | Phase::Waiting) && !self.quietly_listening(now) { return }
-            let Some(ok) = self.audio.pending.as_mut().and_then(|q| q.ready()) else { return };
-            let Some(q) = self.audio.pending.take() else { return };
-            if q.cut() { return }
-            self.take_floor(now, fx);
-            if ok {
-                self.say(String::new(), Saying::Announce, now, fx);
-                if let Some(talk) = self.talk.as_mut() {
-                    talk.until = now + Duration::from_secs(32);
-                    self.audio.schedule(talk.id, q);
-                }
-            } else {
-                let reason = i18n::text_for(language(&q.question), tr_const!("The voice model didn't reply. Nothing was sent to the Thread."));
-                self.say(reason.to_owned(), Saying::Announce, now, fx);
-            }
-            return
         }
     }
 
@@ -173,36 +148,8 @@ impl Machine {
             && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some())
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) fn remember_audio(&mut self, speech: SpeechId, question: String, answer: String) {
-        if !self.is_conversation() || !self.talk.as_ref().is_some_and(|talk| {
-            talk.id == speech && talk.kind == Saying::Announce && talk.text.is_empty()
-        }) {
-            return;
-        }
-        if answer.is_empty() {
-            self.conversation.previous = None;
-            self.conversation.last_answer = None;
-            return;
-        }
-        if let Some(spoken) = &mut self.spoken && spoken.text.is_empty() {
-            spoken.text = answer.clone();
-        }
-        self.conversation.last_answer = Some(answer.clone());
-        self.conversation.previous = Some((question, answer));
-    }
-
     pub(super) fn forget_answers(&mut self) {
-        self.cancel_answer();
-        self.conversation.previous = None;
         self.conversation.last_answer = None;
-    }
-
-    pub(super) fn cancel_answer(&mut self) {
-        #[cfg(target_os = "macos")]
-        {
-            self.audio.cancel();
-        }
     }
 
     pub(super) fn note_answer(&mut self, words: &str) {

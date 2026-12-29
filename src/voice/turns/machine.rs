@@ -563,10 +563,6 @@ impl Machine {
         if matches!(self.phase, Phase::Ended(_)) {
             return fx;
         }
-        if matches!(&input, Input::Interrupt | Input::Pause | Input::Cancel | Input::Edit | Input::End
-            | Input::Mute(true) | Input::HandsFree(false) | Input::MicTaken(true)) {
-            self.cancel_answer();
-        }
         match input {
             Input::KeyDown { repeat, composing } => self.key_down(repeat, composing, now, &mut fx),
             Input::KeyUp => self.key_up(now, &mut fx),
@@ -618,7 +614,6 @@ impl Machine {
             Input::Send => self.send(now, &mut fx),
             Input::Overheard { capture, interrupt } => {
                 if self.accepts_audio(capture) {
-                    self.cancel_answer();
                     if interrupt && self.conversation.enabled {
                         self.stop_agent("stop".into(), &mut fx);
                     }
@@ -632,17 +627,10 @@ impl Machine {
             Input::Attend(on) => self.attend(on, now, &mut fx),
             Input::Pressed { turn, said } => self.pressed(turn, said, now, &mut fx),
         }
-        if matches!(self.phase, Phase::Paused(_) | Phase::Ended(_)) {
-            self.cancel_answer();
-        }
         #[cfg(target_os = "macos")]
         if self.audio.endpoint.is_some() && !self.is_conversation() {
             self.audio.revoke();
             if let Some((_, tap)) = self.conversation.completed.take() { tap.discard(); }
-        }
-        #[cfg(target_os = "macos")]
-        if self.audio.stop_speech(self.talk.as_ref().map(|talk| talk.id)) {
-            self.silence(now, &mut fx);
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
@@ -1106,7 +1094,6 @@ impl Machine {
                     self.tell(Notice::Echo, now);
                     return self.rest(now, Duration::ZERO);
                 }
-                self.cancel_answer();
                 if verified && !echo && self.mode == Mode::HandsFree
                     && let Some(control) = super::control::control(&text) {
                     self.cancel_press();
@@ -1157,7 +1144,6 @@ impl Machine {
     }
 
     fn stop_agent(&mut self, text: String, fx: &mut Vec<Effect>) {
-        self.cancel_answer();
         self.cancel_press();
         self.held = None;
         self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
@@ -1528,9 +1514,6 @@ impl Machine {
             sent.progress.review(now);
             sent.progress.observe(sequence, None, &sent.text, now);
         }
-        if awaits_tool || self.ask_waits {
-            self.cancel_answer();
-        }
         self.look = Some(look);
         // The yes that the window is lent under now: a talk that began under another is no order for the window, and a press that went under another, or for another Thread, is given up (`pressing`).
         self.window_moved(now);
@@ -1696,7 +1679,6 @@ impl Machine {
                     sent.progress.review(now);
                 }
                 if open {
-                    self.cancel_answer();
                     self.take_floor(now, fx);
                 }
             }

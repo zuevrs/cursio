@@ -8,3 +8,14 @@ mod hooks_tests;
 mod plugin_teaching_tests;
 mod server_words_tests;
 mod windows_words_tests;
+
+#[test]
+fn voice_health_accepts_only_the_optional_json_flag() {
+    let parse = |words: &str| crate::voice_health_json(&words.split_whitespace().map(str::to_owned).collect::<Vec<_>>());
+    assert_eq!(parse("health"), Some(false));
+    assert_eq!(parse("health --json"), Some(true));
+    for invalid in ["", "--json", "other", "health extra", "health --json --json"] {
+        assert_eq!(parse(invalid), None);
+    }
+    assert!(crate::verb_help("voice").is_some());
+}

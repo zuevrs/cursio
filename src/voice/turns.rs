@@ -41,8 +41,6 @@ mod barge;
 mod clean;
 mod driver;
 #[cfg(target_os = "macos")]
-mod loopback;
-#[cfg(target_os = "macos")]
 mod pcm_out;
 #[cfg(windows)]
 #[path = "turns/pcm_out/windows.rs"]

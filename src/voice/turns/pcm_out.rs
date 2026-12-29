@@ -6,7 +6,6 @@ use std::ptr::{self, null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const RATE: u32 = 24_000;
 const BLOCK: usize = 12_288;
 const LIMIT: usize = 256;
 const GRACE: Duration = Duration::from_secs(2);
@@ -39,7 +38,6 @@ pub(super) struct Output {
     buffers: Vec<*mut Buffer>,
     free: Box<[AtomicBool]>,
     low: Option<u8>,
-    spans: Vec<(f64, f64)>,
     end_sample: Option<f64>,
     expected: Option<Instant>,
     progress: Progress,
@@ -48,10 +46,6 @@ pub(super) struct Output {
 }
 
 impl Output {
-    pub(super) fn new() -> Option<Self> {
-        Self::at_rate(RATE)
-    }
-
     pub(super) fn at_rate(rate: u32) -> Option<Self> {
         if !(8_000..=48_000).contains(&rate) { return None; }
         let format = Format {
@@ -67,7 +61,7 @@ impl Output {
             return None;
         }
         let free = (0..LIMIT).map(|_| AtomicBool::new(true)).collect();
-        Some(Self { rate, queue, buffers: Vec::new(), free, low: None, spans: Vec::new(), end_sample: None, expected: None,
+        Some(Self { rate, queue, buffers: Vec::new(), free, low: None, end_sample: None, expected: None,
             drained_since: Cell::new(None), progress: Progress::default(), state: Cell::new(QueueState::Quiet) })
     }
 
@@ -114,9 +108,6 @@ impl Output {
             }
             let samples = (size / 2) as f64;
             self.end_sample = stamp.sample().map(|start| start + samples);
-            if self.rate == RATE && let Some(end) = self.end_sample {
-                self.spans.push((end - samples, end));
-            }
             let now = Instant::now();
             self.drained_since.set(None);
             self.state.set(QueueState::Pending);
@@ -125,19 +116,6 @@ impl Output {
         });
         self.low = low;
         ok
-    }
-
-    // An underrun advances the device clock without playing any of the reply.
-    // Count only scheduled samples, never wall time or returned buffers.
-    pub(super) fn played_ms(&self) -> usize {
-        let mut stamp = Stamp::default();
-        let mut discontinuity = 0;
-        // SAFETY: the queue is live until disposal and both pointers are writable.
-        let status = unsafe { AudioQueueGetCurrentTime(self.queue, null(), &mut stamp, &mut discontinuity) };
-        if status != 0 || discontinuity != 0 { return 0 }
-        let Some(now) = stamp.sample() else { return 0 };
-        let frames: f64 = self.spans.iter().map(|&(start, end)| (now.min(end) - start).max(0.)).sum();
-        (frames * 1000. / self.rate as f64) as usize
     }
 
     // Poll even while the producer is open. An empty queue between

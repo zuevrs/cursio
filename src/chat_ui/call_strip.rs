@@ -5,8 +5,6 @@ mod direct;
 
 use super::dictation_bar;
 use super::foot_card::{FootCard, Sign, Way};
-#[cfg(test)]
-use super::foot_card::letters_in;
 use super::thread_card;
 use super::*;
 use crate::call_panel::{self, CallPanelEvent, Model, What};
@@ -47,17 +45,6 @@ pub(super) struct Plan {
     pub(super) levels: Vec<f32>,
     pub(super) live: bool,
     pub(super) field: bool,
-}
-
-#[cfg(test)]
-/// The start of `words` that has room in `room` points, with an ellipsis where the rest is left out.
-fn cut(words: &str, room: f32) -> String {
-    let most = letters_in(room).max(2);
-    let whole = words.trim();
-    if whole.chars().count() <= most {
-        return whole.to_string();
-    }
-    format!("{}\u{2026}", crate::graphemes::head(whole, most - 1).trim_end())
 }
 
 /// Whether the conversation may be paused by the person now: not where it stands still already or is over, and not where nothing but the held key is going on (a push to talk that is idle
@@ -305,39 +292,9 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The transcript of the conversation that is on, as a way of the strip beside the gear: a picture of lines. A press opens what was said and answered under the head, and a press on it again
-    /// shuts it; it is lit while it is open. It is a stop of the Tab key like the words beside it, and asks nothing of the window: the strip, the field, what is typed in it and the keyboard stay as
-    /// they were. The Thread is not moved by it: `Show in Thread` (`call_text_pressed`) is the way into the rows, offered while the transcript is open.
-    pub(super) fn call_text_way(&self, cx: &mut Context<Self>) -> Option<Way> {
-        match self.call.as_ref().map(|model| &model.what) {
-            Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)) => {}
-            _ => return None,
-        }
-        let open = self.call_transcript;
-        let view = cx.entity().downgrade();
-        let tip = if open { tr!("Hide transcript") } else { tr!("Transcript") };
-        let way = Way::icon("call-text", assets::LIST, tip, move |_: &ClickEvent, _, cx| {
-            view.update(cx, |this, cx| {
-                this.call_transcript = !this.call_transcript;
-                cx.notify();
-            })
-            .ok();
-        });
-        Some(way.stop(self.stop_handle("call-text", cx)).lit(open))
-    }
-
     /// Whether the transcript stands open under the head now: the person opened it, and the conversation is one that is on (the picture that opens it is not offered to one that is over).
     pub(super) fn call_transcript_open(&self) -> bool {
         self.call_transcript && matches!(self.call.as_ref().map(|model| &model.what), Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)))
-    }
-
-    /// The press on `Show in Thread`: the Thread goes to where the conversation's words begin, as the line that the call leaves does (`show_call_words`). The words are behind the strip while it is
-    /// up, so they come back among the rows first (`call_fold.rs`). The keyboard stays where it was: in the
-    /// field, where a draft is typed, or on the way if the press was made with a key.
-    pub(super) fn call_text_pressed(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(first) = self.call_text_row(cx) {
-            self.glide_to(first, cx);
-        }
     }
 
     /// Where the rows of the conversation that is on may begin in a Thread's log: the one after the row that the Thread ended with when it began. None where no conversation is tied to the Thread,
@@ -560,10 +517,6 @@ impl ChatView {
     }
 }
 
-#[cfg(test)]
-mod lines;
-#[cfg(test)]
-mod lines_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

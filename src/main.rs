@@ -912,6 +912,9 @@ usage: cursio                 open the window
                               Thread of it, the notes that its Manager keeps of the
                               work, and the commands it offers to run
                               (cursio project --help)
+       cursio voice health [--json]
+                              check local voice files and report the backend
+                              and warmup state of this process
        cursio --voice [phrases]
                               whether dictation can work: the permissions it has,
                               and the language it would listen in; `phrases` has
@@ -1189,6 +1192,7 @@ fn main() {
             }
         }
         Some("--list") => list_panes(),
+        Some("voice") => std::process::exit(voice_health(&args[1..])),
         Some("--voice") => voice_report(),
         // `cursio server stop` says it in the same words: it is the same function.
         Some("--kill-server") => std::process::exit(server_cmd::stop()),
@@ -1290,6 +1294,50 @@ fn voice_report() {
     std::process::exit(2);
 }
 
+fn voice_health_json(args: &[String]) -> Option<bool> {
+    match args {
+        [verb] if verb == "health" => Some(false),
+        [verb, flag] if verb == "health" && flag == "--json" => Some(true),
+        _ => None,
+    }
+}
+
+fn voice_health(args: &[String]) -> i32 {
+    let Some(json) = voice_health_json(args) else {
+        eprintln!("usage: cursio voice health [--json]");
+        return 2;
+    };
+    #[cfg(not(feature = "gui"))]
+    {
+        let _ = json;
+        eprintln!("cursio: voice health requires the desktop build");
+        3
+    }
+    #[cfg(feature = "gui")]
+    {
+        use speech::local::cli_health::{VoiceHealthReport, format_human, to_json};
+        let report = match VoiceHealthReport::inspect() {
+            Ok(report) => report,
+            Err(error) => {
+                eprintln!("cursio voice health: {}", io_words::why(&error));
+                return 1;
+            }
+        };
+        if json {
+            match to_json(&report) {
+                Ok(text) => println!("{text}"),
+                Err(error) => {
+                    eprintln!("cursio voice health: {error}");
+                    return 1;
+                }
+            }
+        } else {
+            print!("{}", format_human(&report));
+        }
+        0
+    }
+}
+
 /// What follows the command on the command line.
 fn rest() -> Vec<String> {
     rest_of(&cli_args())
@@ -1344,7 +1392,7 @@ fn usage_of(verb: &str) -> Option<String> {
 /// too: before the audit `cursio --kill-server --help`, typed to read what it does, ended the session server and every pane it ran.
 const HELP_FROM_USAGE: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "restart", "notify", "tab", "agent", "status",
-    "statusline", "hooks", "machine", "actions", "setting", "--list", "--kill-server", "server", "--daemon", "--stdio", "--far", "--voice", "run", "workflow", "events", "pane",
+    "statusline", "hooks", "machine", "actions", "setting", "--list", "--kill-server", "server", "--daemon", "--stdio", "--far", "--voice", "voice", "run", "workflow", "events", "pane",
 ];
 
 fn verb_help(verb: &str) -> Option<String> {
