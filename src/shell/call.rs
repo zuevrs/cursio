@@ -881,6 +881,9 @@ impl Shell {
 
     /// The words of a conversation go to the Thread, by the way that is the conversation's alone, and the Thread's answer is waited for on the next beats.
     fn call_submit(&mut self, submission: Submission, _window: &mut Window, cx: &mut Context<Self>) {
+        // Direct accepts work only through its call-bound handoff inbox.
+        #[cfg(target_os = "macos")]
+        if self.talk.direct.is_some() { return }
         let mut next = Some(submission);
         let mut turns_taken = 0;
         while let Some(submission) = next.take() {

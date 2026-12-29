@@ -12,6 +12,7 @@ fn free_form_requests_stay_with_the_granted_executor() {
         assert_eq!(classify(line, &window, true, false), Intent::Window);
         assert_eq!(classify(line, &None, true, false), Intent::Thread);
         assert_eq!(classify(line, &window, false, false), Intent::Conversation);
+        assert_eq!(classify(line, &None, false, false), Intent::Conversation);
         dispatch.new_turn();
         assert!(dispatch.route(line, window.as_ref(), true));
         assert_eq!(shared.try_recv().unwrap().words, line);
@@ -55,7 +56,7 @@ fn delayed_audio_and_inspection_gaps_cannot_complete_a_reply() {
 fn changed_devices_revoke_the_reader_and_a_fresh_call_can_rebind() {
     let mut route = route::Route::default();
     route.devices("a", "b").unwrap();
-    let mut dispatch = assignment::Dispatch::default();
+    let dispatch = assignment::Dispatch::default();
     dispatch.muted.store(true, Ordering::Release);
     let grant = dispatch.muted.clone();
     assert_eq!(route.devices("a", "c"), Err(DEVICE_CHANGED));
@@ -67,9 +68,13 @@ fn changed_devices_revoke_the_reader_and_a_fresh_call_can_rebind() {
 #[test]
 fn connected_calls_accept_tool_activity_without_muting_the_microphone() {
     let v = voice_thread(Path::new("/private/test"), true);
-    assert!(v.get("sandbox").is_none() && v.pointer("/config/mcp_servers").is_none());
+    // Only the destination Thread may run tools. The voice session stays isolated.
+    assert_eq!(v["environments"], json!([]));
+    assert_eq!(v["sandbox"], "read-only");
+    assert_eq!(v.pointer("/config/mcp_servers"), Some(&json!({})));
+    assert!(event(&json!({"method":"turn/started","params":{"threadId":"t"}}), "t").is_err());
     for (method, kind) in [("thread/realtime/itemAdded","function_call"), ("thread/realtime/itemAdded","tool_call"),
-        ("item/started","commandExecution"), ("item/started","fileChange"), ("item/started","mcpToolCall"), ("turn/started","")] {
+        ("item/started","commandExecution"), ("item/started","fileChange"), ("item/started","mcpToolCall")] {
         let frame = json!({"method":method,"params":{"threadId":"t","item":{"type":kind}}});
         assert!(task_activity(&frame));
         assert!(event(&frame, "t").is_ok());

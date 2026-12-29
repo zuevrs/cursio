@@ -281,7 +281,7 @@ impl Open {
 }
 
 impl SenseMic {
-    fn finish_capture(&mut self, id: CaptureId, quiet: Duration) {
+    fn finish_capture(&mut self, id: CaptureId, live: bool) {
         let now = (self.clock)();
         let Some(open) = self.open.iter_mut().find(|open| open.id == id && !open.stopped) else { return };
         // A second ask does not move the moment of the first.
@@ -293,6 +293,9 @@ impl SenseMic {
         if open.over {
             return;
         }
+        let quiet = if !live { SETTLED }
+            else if open.shown.as_ref().is_some_and(|(text, _)| super::machine::quick_control(text)) { super::state::CONTROL_QUIET }
+            else { super::state::LIVE_QUIET };
         match open.settled(now, quiet) {
             Some(still) => {
                 info!("voice mic: last words asked for at once, the words have stood still for {} ms", still.as_millis());
@@ -503,12 +506,12 @@ impl Microphone for SenseMic {
         Ok(())
     }
 
-    fn stop(&mut self, id: CaptureId) { self.finish_capture(id, SETTLED) }
+    fn stop(&mut self, id: CaptureId) { self.finish_capture(id, false) }
 
     fn stop_question(&mut self, id: CaptureId) {
         // The live endpoint already waited for quiet. Recheck both the
         // transcript and fresh levels before omitting the key-release tail.
-        self.finish_capture(id, super::state::LIVE_QUIET)
+        self.finish_capture(id, true)
     }
 
     fn cancel(&mut self, id: CaptureId) {
@@ -669,6 +672,8 @@ mod tests {
         let timing = Config { hands_free: true, ..Default::default() }.for_system_call().timing;
         assert_eq!(LIVE_QUIET, timing.end_of_speech);
         assert_eq!(LIVE_QUIET, timing.grace);
-        assert!(LIVE_QUIET < MOST_TAIL && MOST_TAIL < SETTLED);
+        // Thinking pauses fit in live quiet. A manual release retains its own tail.
+        assert_eq!(LIVE_QUIET, Duration::from_millis(1350));
+        assert!(MOST_TAIL < LIVE_QUIET && LIVE_QUIET < SETTLED);
     }
 }

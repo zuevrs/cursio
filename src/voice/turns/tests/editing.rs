@@ -44,7 +44,8 @@ fn turn_in(effects: &[Effect]) -> TurnId {
 
 #[test]
 fn a_phrase_in_its_grace_period_becomes_a_message_that_waits_for_the_person() {
-    let mut b = Bench::new(hands_free_config());
+    // Exercise the cancellable countdown with a grace longer than the endpoint.
+    let mut b = Bench::new(long_grace_config());
     b.at(0, Input::HandsFree(true));
     b.at(10, Input::Listen);
     let id = b.id();
@@ -89,7 +90,8 @@ fn asking_to_write_while_the_key_is_held_takes_the_last_words_into_the_message_a
 
 #[test]
 fn what_was_not_finished_when_the_person_asked_to_write_is_never_made_into_text() {
-    let mut b = Bench::new(hands_free_config());
+    // Exercise the cancellable countdown with a grace longer than the endpoint.
+    let mut b = Bench::new(long_grace_config());
     b.at(0, Input::HandsFree(true));
     b.at(10, Input::Listen);
     let id = b.id();
@@ -556,8 +558,9 @@ fn a_phrase_that_ends_a_hands_free_talk_goes_into_the_message_and_not_to_the_thr
     b.at(30, Input::Listen);
     let id = b.id();
     b.at(300, words(id, "the log"));
-    // The quiet that would have begun the grace period asks for the last words, and they go in.
-    assert_eq!(b.at(1600, Input::Tick), vec![Effect::Stop(id)]);
+    // The same 1350 ms pause ends a dictated addition to the draft.
+    assert!(b.at(1649, Input::Tick).is_empty());
+    assert_eq!(b.at(1650, Input::Tick), vec![Effect::Stop(id)]);
     assert!(b.at(1700, said(id, "the log")).is_empty());
     assert_eq!(message(&b, 1700), "see the log");
     assert!(b.at(10_000, Input::Tick).is_empty());

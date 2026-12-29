@@ -32,6 +32,14 @@ use crate::speech::{Heard, Trouble};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
+pub(super) use crate::codex_bridge::subscription::spoken_hang_up;
+#[cfg(not(target_os = "macos"))]
+#[path = "../../../core/src/codex_bridge/subscription/hang_up.rs"]
+mod hang_up;
+#[cfg(not(target_os = "macos"))]
+pub(super) use hang_up::spoken_hang_up;
+
 mod conversation;
 pub(crate) use conversation::suggest_step;
 #[cfg(test)]
@@ -48,6 +56,20 @@ mod pressing;
 
 fn filler(word: &str) -> bool {
     matches!(word, "uh" | "um" | "hmm" | "mhm" | "oh" | "ээ" | "эм" | "мм" | "хм" | "ага")
+}
+
+fn incomplete_clause(text: &str) -> bool {
+    let line = text.trim_end();
+    if line.ends_with([',', ':', '-', '–', '—']) { return true }
+    let Some(last) = line.split_whitespace().next_back() else { return false };
+    matches!(last.trim_end_matches(['.', '…']).to_lowercase().as_str(),
+        "и" | "но" | "а" | "что" | "чтобы" | "если" | "когда" | "или" | "для" | "в" | "на" | "с" | "по"
+        | "из" | "к" | "как" | "ну" | "эм" | "ээ" | "and" | "but" | "or" | "so" | "that" | "to" | "if"
+        | "when" | "with" | "for" | "of" | "in" | "on" | "uh" | "um")
+}
+
+pub(super) fn quick_control(words: &str) -> bool {
+    stop_word(words) || spoken_hang_up(words) || super::control::control(words).is_some()
 }
 
 fn filler_only(text: &str) -> bool {
@@ -1097,8 +1119,12 @@ impl Machine {
                 let verified = self.audio.unverified != Some(cap.id);
                 #[cfg(not(target_os = "macos"))]
                 let verified = true;
-                if verified && !cap.lent_moved && !cap.crossed_handoff && spoken_hang_up(&text) && !echo {
-                    return self.end(End::Person, fx);
+                if spoken_hang_up(&text) {
+                    if verified && !echo && !cap.lent_moved && !cap.crossed_handoff {
+                        return self.end(End::Person, fx);
+                    }
+                    // An unverified control must never fall through to a prompt.
+                    return self.rest(now, Duration::ZERO);
                 }
                 // Never readdress a phrase that began under a window lease.
                 if cap.crossed_handoff || (cap.lent_from.is_some() && cap.lent_moved) {
@@ -1242,6 +1268,14 @@ impl Machine {
         // Seal before any effect can reopen the microphone.
         cap.over = true;
         let own = squeezed(&text);
+        // Some recognizers give a whole segment without any partials. The
+        // new words restart the pause even if the previous segment was due.
+        if self.mode == Mode::HandsFree && !own.is_empty() && cap.words.is_empty() && cap.stopped.is_none() {
+            cap.words_at = now;
+            if self.phase == Phase::Pending && !cap.before.is_empty() {
+                self.phase = Phase::Listening;
+            }
+        }
         let text = joined(&cap.before, &own);
         if let Some(look) = self.look.as_ref().filter(|look| look.facts.awaits_tool) {
             cap.heard_awaiting(look.facts.lent_under.as_ref());
@@ -1259,17 +1293,15 @@ impl Machine {
                 return self.finished(now, fx);
             }
         }
+        if self.edit.is_none() && cap.last.as_deref().is_some_and(spoken_hang_up) {
+            return self.finished(now, fx);
+        }
         // A complete stop overrides echo and the continuation timer. A partial "stop"
         // can still become "stop the test server", which belongs to the Thread.
         if self.mode == Mode::HandsFree && self.edit.is_none() && cap.last.as_deref().is_some_and(|s| stop_word(s) || filler_only(s)) {
             return self.finished(now, fx);
         }
-        // A final and a settled partial share an endpoint. Only a
-        // natural final may qualify without a stream of microphone levels.
-        let quick = self.phase == Phase::Listening && self.mode == Mode::HandsFree
-            && self.cap.as_ref().is_some_and(|cap| cap.last.as_deref().is_some_and(|text| {
-                self.quick_conversation(text) || self.settled_answer(cap, text, now)
-            }));
+        let grace = self.cap.as_ref().and_then(|cap| cap.last.as_deref()).map(|text| self.endpoint(text).1);
         let Some(cap) = self.cap.as_mut() else { return };
         match self.phase {
             // The person asked for them, or the grace period is over: they go.
@@ -1281,8 +1313,7 @@ impl Machine {
             Phase::Editing => {}
             // Hands-free, by itself: the phrase waits out its grace period like any other, and the talk goes on over a recognizer of its own for what is said in it (`goes_on`).
             Phase::Listening => {
-                if cap.last.is_some() {
-                    let grace = if quick { self.cfg.timing.grace.min(Duration::from_millis(850)) } else { self.cfg.timing.grace };
+                if let Some(grace) = grace {
                     let due = cap.goes_at(now, grace);
                     if due == now && self.conversation.enabled && !cap.crossed_handoff && cap.lent_from.is_none() {
                         return self.finished(now, fx);
@@ -2370,7 +2401,10 @@ impl Machine {
                 let quiet = now.saturating_duration_since(cap.words_at);
                 let spoke = !cap.words.is_empty();
                 let held = cap.held;
-                let quick = spoke && (self.quick_conversation(&cap.words) || self.settled_answer(cap, &cap.words, now));
+                // Avoid reclassifying the utterance on every microphone beat.
+                let (endpoint, grace) = if spoke && self.mode == Mode::HandsFree && quiet >= CONTROL_QUIET.min(t.end_of_speech) {
+                    if cap.before.is_empty() { self.endpoint(&cap.words) } else { self.endpoint(&joined(&cap.before, &cap.words)) }
+                } else { (t.end_of_speech, t.grace) };
                 if self.mode == Mode::PushToTalk {
                     // The recognizer ends a talk at about a minute: the person is not made to hold the key past it.
                     if held && age >= t.longest {
@@ -2378,14 +2412,13 @@ impl Machine {
                     }
                 } else if age >= t.longest {
                     self.finalize(now, fx);
-                } else if spoke && quiet >= (if quick { t.end_of_speech.min(Duration::from_millis(650)) } else { t.end_of_speech })
+                } else if spoke && quiet >= endpoint
                     && !self.sound_holds_the_end(now)
                 {
                     // The quiet that ended the phrase is inside its grace period, which is counted from the last words (`Cap::goes_at`).
-                    let grace = if quick { t.grace.min(Duration::from_millis(850)) } else { t.grace };
                     if let Some(cap) = self.cap.as_mut() {
                         let due = cap.goes_at(now, grace);
-                        if due == now && self.conversation.enabled && !cap.crossed_handoff && cap.lent_from.is_none() {
+                        if due == now {
                             return self.finalize(now, fx);
                         }
                         cap.grace = Some((due, cap.words.clone()));
@@ -2544,13 +2577,6 @@ impl Machine {
             self.notice = None;
         }
     }
-}
-
-// Match a complete instruction. Questions, quoted examples and longer requests are ordinary conversation.
-fn spoken_hang_up(words: &str) -> bool {
-    let words = words.trim().trim_end_matches(['.', '!', '…']).trim_end().to_lowercase();
-    matches!(words.as_str(), "hang up" | "end call" | "end the call" | "end this call" | "end voice chat"
-        | "заверши звонок" | "закончи звонок" | "заверши вызов" | "заверши разговор" | "закончи разговор" | "положи трубку")
 }
 
 /// Words as the recognizer gave them, on one line.

@@ -517,6 +517,8 @@ impl Turns {
                 }
                 #[cfg(target_os = "macos")]
                 Heard::Words(_) | Heard::Said(_) if self.machine.as_ref().is_some_and(|m| m.audio.unverified == Some(capture)) => {}
+                // Call controls belong to the call even over a shared window.
+                Heard::Words(words) | Heard::Said(words) if super::machine::spoken_hang_up(words) => {}
                 Heard::Words(words) => ears.partial(capture, words),
                 Heard::Said(words) => {
                     // The last words end the utterance: the sound that comes next is a new one, and is told afresh.

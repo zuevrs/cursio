@@ -12,8 +12,7 @@ fn left(b: &Bench, ms: u64) -> Option<Duration> {
     b.snap(ms).grace_left
 }
 
-// The live endpoint and the grace deadline now share a single beat. An early final has
-// its own shorter continuation window, counted from the last words.
+// A live phrase gets 1350 ms from the last words, including time spent waiting for a final.
 #[test]
 fn live_calls_finish_quickly_and_keep_listening_outside_the_window() {
     let mut b = Bench::new(hands_free_config().for_system_call());
@@ -22,12 +21,12 @@ fn live_calls_finish_quickly_and_keep_listening_outside_the_window() {
     let id = b.id();
     b.at(500, words(id, "why did the build fail"));
     assert!(b.at(600, Input::Focus(false)).is_empty());
-    b.at(849, Input::Tick);
+    b.at(1849, Input::Tick);
     assert_eq!(b.phase(), Phase::Listening);
-    assert_eq!(b.at(850, Input::Tick), vec![Effect::Stop(id)]);
+    assert_eq!(b.at(1850, Input::Tick), vec![Effect::Stop(id)]);
     assert_eq!(b.phase(), Phase::Finalizing);
-    assert!(matches!(b.at(1060, said(id, "Why did the build fail?")).as_slice(), [Effect::Submit { .. }]));
-    assert!(b.snap(1060).armed);
+    assert!(matches!(b.at(2060, said(id, "Why did the build fail?")).as_slice(), [Effect::Submit { .. }]));
+    assert!(b.snap(2060).armed);
 }
 
 #[test]
@@ -45,13 +44,13 @@ fn live_finals_drop_fillers_and_route_a_follow_up_to_the_running_thread() {
         let id = b.id();
         b.at(900, words(id, "check the logs"));
         b.at(950, said(id, "Check the logs."));
-        assert_eq!(left(&b, 950), Some(Duration::from_millis(300)));
-        let fx = b.at(1250, Input::Tick);
+        assert_eq!(left(&b, 950), Some(Duration::from_millis(1300)));
+        let fx = b.at(2250, Input::Tick);
         let Some(Effect::HandOver { turn, text, delivery, tracked: true }) = fx.last() else { panic!("{fx:?}") };
         let submission = Submission { turn: *turn, text: text.clone(), delivery: *delivery, press: None };
         assert_eq!(*delivery, Delivery::Steer);
         assert_eq!(submission.should_interrupt_agent(&facts), !steers);
-        assert!(b.snap(1250).armed);
+        assert!(b.snap(2250).armed);
     }
 }
 

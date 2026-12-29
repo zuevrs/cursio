@@ -191,9 +191,18 @@ impl Machine {
                 && !c.words.is_empty() && self.is_conversation())
     }
 
-    pub(super) fn quick_conversation(&self, words: &str) -> bool {
-        self.is_conversation() && (intent(words).is_some() || spoken_hang_up(words)
-            || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && goes_on::complete_lookup(words)))
+    // A short burst after a reply can still be the start of a longer
+    // sentence. Only a recognized control gets the shorter deadline.
+    pub(super) fn endpoint(&self, words: &str) -> (Duration, Duration) {
+        let t = &self.cfg.timing;
+        if quick_control(words) || (self.is_conversation() && (intent(words).is_some()
+            || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && goes_on::complete_lookup(words)))) {
+            (CONTROL_QUIET, CONTROL_QUIET)
+        } else if incomplete_clause(words) {
+            (t.end_of_speech, t.grace.max(CLAUSE_QUIET))
+        } else {
+            (t.end_of_speech, t.grace)
+        }
     }
 
     // A soft interruption should hold the screen before the recognizer has a transcript. Only adjust

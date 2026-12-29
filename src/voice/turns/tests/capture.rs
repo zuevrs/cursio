@@ -295,7 +295,7 @@ impl Stage {
     }
 
     /// Words arrive at 1400 ms and the natural final at 1500 ms leaves a
-    /// continuation window until at least 1750 ms on a live call.
+    /// continuation window until at least 2750 ms on a live call.
     fn early_final() -> Stage {
         let mut stage = Stage::live(Ears { ends_by_itself: Some(400), ..Ears::default() });
         stage.says(&[(PRIVET, 500, 1100)]);
@@ -1118,6 +1118,19 @@ fn a_person_who_goes_on_speaking_after_levels_went_missing_for_a_moment_is_still
 }
 
 #[test]
+fn live_slow_speech_with_two_thinking_pauses_is_one_prompt_even_across_recognizers() {
+    for ends_by_itself in [None, Some(400)] {
+        let mut stage = Stage::live(Ears { ends_by_itself, ..Ears::default() });
+        stage.says(&[("Compare", 500, 1000), ("both files", 1700, 2300), ("for errors", 3300, 3900)]);
+        stage.run_to(3900);
+        assert!(stage.texts().is_empty(), "the pauses were 700 and 1000 ms");
+        stage.run_to(8000);
+        assert_eq!(stage.texts(), ["Compare both files for errors"]);
+        assert_eq!(stage.opened() > 1, ends_by_itself.is_some());
+    }
+}
+
+#[test]
 fn a_short_first_phrase_and_a_second_after_a_natural_pause_go_as_one_message() {
     let mut stage = Stage::hands_free(Ears::default());
     stage.says(&[(PRIVET, 700, 1200), (KAK, 2100, 2400), (DELA, 2450, 2900)]);
@@ -1324,15 +1337,15 @@ fn a_talk_that_has_stood_still_in_its_words_and_its_sound_is_asked_for_its_last_
     assert_eq!(room.borrow().opens[0].stops, 1, "and it is asked once");
 }
 
-// The live endpoint now also covers a task whose words have been stable for half a second.
+// Only 1350 ms of stable words and room tone can omit the ordinary live tail.
 #[test]
 fn only_a_stable_conversational_phrase_can_skip_the_extra_tail() {
-    for (last, expected) in [(1100, Some(2000)), (1500, Some(2000)), (1700, None)] {
+    for (last, expected) in [(1100, Some(3000)), (1500, Some(3000)), (1700, None)] {
         let (mut mic, id, room) = adapter();
         let levels = speaking_in(300, 1000);
         run(&mut mic, &room, 0, last, &levels);
         shows(&room, PRIVET);
-        run(&mut mic, &room, last, 2000, &levels);
+        run(&mut mic, &room, last, 3000, &levels);
         mic.stop_question(id);
         assert_eq!(asked_for_last_words_at(&room), expected);
     }

@@ -58,8 +58,10 @@ fn a_short_order_in_russian_goes_as_soon_as_one_in_english_does() {
 
 #[test]
 fn what_is_not_wholly_a_short_order_keeps_the_whole_grace_period_over_a_lent_window() {
+    // A trailing conjunction now takes precedence over a short window order.
+    assert_eq!(stops_at(lent(), "open the settings and"), 2700);
     for text in [
-        "open the settings and", "click on the", "open the settings and click save", "click delete", "click yes", "go ahead", "can you open the settings", "open the settings page in the sidebar menu",
+        "click on the", "open the settings and click save", "click delete", "click yes", "go ahead", "can you open the settings", "open the settings page in the sidebar menu",
         "I think the settings page needs a new layout", "нажми разрешить", "открой почту и календарь",
     ] {
         assert_eq!(stops_at(lent(), text), 2500, "{text}");

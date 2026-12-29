@@ -19,6 +19,8 @@ mod connection;
 use connection::Timing;
 mod route;
 mod dialogue;
+mod hang_up;
+pub use hang_up::spoken_hang_up;
 use crate::voice_control as control;
 mod intent;
 mod drain;
@@ -189,19 +191,13 @@ fn current(stop: &AtomicBool) -> Result<()> {
 }
 
 fn voice_thread(folder: &Path, connected: bool) -> Value {
-    if connected {
-        return json!({
-            "ephemeral":true,"cwd":folder,"modelProvider":"openai","allowProviderModelFallback":false,
-            "baseInstructions":THREAD_CALL,"approvalPolicy":"untrusted"
-        })
-    }
     // Explicit session isolation disables realtime in Codex. Use a disposable
     // audio conversation outside the project with no attached environment.
     json!({
         "ephemeral":true,"environments":[],"dynamicTools":[],
-        "baseInstructions":"Voice conversation only. Answer in the language spoken. Never use tools.",
+        "baseInstructions":if connected { THREAD_CALL } else { CONVERSATION },
         "cwd":folder,"sandbox":"read-only","approvalPolicy":"untrusted","modelProvider":"openai",
-        "allowProviderModelFallback":false,"developerInstructions":"No tasks, commands, file access or screen access.",
+        "allowProviderModelFallback":false,"developerInstructions":"Never execute work here. No commands, file access or screen access.",
         "config":{"web_search":"disabled","mcp_servers":{}}
     })
 }
@@ -456,7 +452,6 @@ fn within_snapshot(params: &Value) -> bool {
 // backend's arguments as a second user request or an approval.
 fn task_activity(v: &Value) -> bool {
     match v["method"].as_str() {
-        Some("turn/started") => true,
         Some("thread/realtime/itemAdded") => matches!(v["params"]["item"]["type"].as_str(),
             Some("function_call" | "tool_call" | "computer_call" | "mcp_call")),
         Some("item/started") => matches!(v["params"]["item"]["type"].as_str(),
@@ -480,7 +475,7 @@ fn event(v: &Value, thread: &str) -> Result<()> {
             else { Err("Realtime server error") }
         }
         Some("thread/realtime/closed") => Err("Remote close"),
-        Some("turn/started") if v["params"]["threadId"] != thread => Err("Missing voice thread"),
+        Some("turn/started") => Err("Uncancelled voice turn"),
         Some("account/rateLimits/updated") if !within_snapshot(&v["params"]) => Err("Plan limit changed"),
         _ => Ok(()),
     }
@@ -518,7 +513,7 @@ fn history(server: &mut impl Requests, source: Option<&str>) -> Result<Vec<Value
 
 // The realtime conversation owns speech. As in Codex realtime, the handoff is a
 // separate execution request, never authority to act on an unshared window.
-const THREAD_CALL: &str = "Active voice call. Cursio sends the completed user transcript to the connected Thread for execution with its real tools. Let that Thread perform the work once. Yield when interrupted and let voice_speak deliver progress and results.";
+const THREAD_CALL: &str = "You are Cursio's voice assistant. Answer conversation, questions and capability checks yourself in the speaker's language. Treat history as context only. Only for a concrete request to perform or revise work in the connected Thread, call handoff once with the exact request. Never delegate conversation, quotes, cancellations or call controls. Use no other tools. Yield on interruption. The Thread voices its own work and results. Do not answer a delegated request in parallel or repeat its result.";
 const WINDOW_CALL: &str = "You are Cursio's voice assistant. Wait for live speech. Use earlier messages for context only. Reply briefly in the speaker's language and yield immediately when interrupted. Answer self-contained questions directly. For a live request to do work or change ongoing work, hand off the speaker's exact words once to the current Thread. Do not hand off quotes, capability questions or cancellations. Do not use any other tools. Only Cursio may act in a separately authorized window. Keep acknowledgements short. Wait for the actual outcome. The app voices the result, so do not predict or repeat it.";
 
 // A V3 handoff starts a backend turn even with client-managed replies.
@@ -807,7 +802,8 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     server.send(json!({"id":connection::START,"method":"thread/realtime/start","params":{
         "threadId":thread,"version":"v3","outputModality":"audio","realtimeSessionId":session,
         "initialItems":items,"prompt":instruction,"realtimeStartInstructions":instruction,
-        "includeStartupContext":false,"clientManagedHandoffs":true,"transport":{"type":"webrtc","sdp":sdp}
+        "includeStartupContext":false,"clientManagedHandoffs":true,"delegationAckFiller":false,
+        "flushTranscriptTailOnSessionEnd":false,"transport":{"type":"webrtc","sdp":sdp}
     }}), stop)?;
     timing.mark("start sent");
     connection::negotiate(thread, session, timing, Instant::now, |end| {
@@ -901,7 +897,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                         }
                         continue;
                     }
-                    if dispatch.thread.is_none() && let Some(request) = interrupt.cancel(&v, thread) {
+                    if let Some(request) = interrupt.cancel(&v, thread) {
                         server.send(request, stop)?;
                         if probe.is_some() { println!("Turn cancelling"); }
                         continue;
@@ -909,6 +905,14 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                     if interrupt.acknowledged(&v)? {
                         if probe.is_some() { println!("Turn cancelled"); }
                     } else {
+                        // Handle call controls even without an executor, before a grant,
+                        // handoff or retry can consume the same utterance.
+                        if dialogue.ends_call(&v, thread, session) {
+                            dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
+                            input.interrupted.store(true, Ordering::Release);
+                            if let Some((tx, _, _, _)) = ui { let _ = tx.send(Stage::Ended); }
+                            return Ok(());
+                        }
                         event(&v,thread)?;
                         if dispatch.thread.is_some() && v["params"]["threadId"] == thread && task_activity(&v) {
                             input.task_activity.store(true, Ordering::Release);
@@ -928,7 +932,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                             }
                         }
                         signals.observe(&v);
-                        if handover.observe(&v) && (press.is_some() || tasks.is_some())
+                        if handover.observe(&v)
                             && let Some(line) = dialogue.observe(&v, thread, session, &mut dispatch, &mut next, &press) {
                             if probe.is_some() { println!("Window turn complete"); }
                             interrupt.pending = Some(line);
@@ -1002,7 +1006,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         host.until = Instant::now() + SECOND * 2;
         // A handoff can leave speculative speech queued on the peer. Flush
         // it at the output, keeping the mic open for a real interruption.
-        if dispatch.holding_window() && !suppressed {
+        if dispatch.holds_output() && !suppressed {
             current(stop)?;
             host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":true}}),"audioControlsApplied", stop)?;
             suppressed = true;
@@ -1035,7 +1039,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             receipt_wait = hold;
         }
         let reply = if hold.is_none() { dispatch.ready_result(true) } else { None };
-        if suppressed && !dispatch.holding_window() {
+        if suppressed && !dispatch.holds_output() {
             current(stop)?;
             host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
             suppressed = false;
@@ -1316,7 +1320,6 @@ mod tests {
     #[test]
     fn streamed_order_waits_for_a_final_and_cannot_replay() {
         let mut order = SpokenOrder::default();
-    let mut dispatch = assignment::Dispatch::default();
         let delta = json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"t","role":"user","delta":"Press button Lime"}});
         let done = json!({"method":"thread/realtime/transcript/done","params":{"threadId":"t","role":"user","text":""}});
         assert_eq!(order.complete(&delta,"t","s"), None);

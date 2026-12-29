@@ -62,6 +62,30 @@ impl Dialogue {
         }
     }
 
+    // A final can arrive alone or close streamed words with an empty string.
+    // A farewell only confirms an exact, still-open user command.
+    pub(super) fn ends_call(&self, frame: &Value, thread: &str, session: &str) -> bool {
+        let p = &frame["params"];
+        if p["threadId"] != thread || frame.get("id").is_some()
+            || connection::check_session(frame, session).is_err() { return false }
+        let pending = || self.streaming() && !self.order.overflow && spoken_hang_up(&self.order.words);
+        let (role, text) = match frame["method"].as_str() {
+            Some("thread/realtime/transcript/done") => (&p["role"], &p["text"]),
+            Some("thread/realtime/item/completed") if p["item"]["type"] == "transcriptSegment"
+                && p["item"]["realtimeSessionId"] == session => (&p["item"]["role"], &p["item"]["text"]),
+            Some("thread/realtime/closed") => return pending(),
+            _ => return false,
+        };
+        let Some(text) = text.as_str() else { return false };
+        match role.as_str() {
+            Some("user") if text.trim().is_empty() => pending(),
+            Some("user") => text.len() <= 512 && spoken_hang_up(text),
+            Some("assistant") if pending() => matches!(comparable(text).as_str(),
+                "пока" | "до свидания" | "до связи" | "goodbye" | "bye" | "bye bye"),
+            _ => false,
+        }
+    }
+
     fn streaming(&self) -> bool {
         !self.consumed && self.final_line.is_none() && (!self.order.words.is_empty() || self.order.overflow)
     }
@@ -83,12 +107,10 @@ impl Dialogue {
         let p = &frame["params"];
         if p["threadId"] != thread || frame.get("id").is_some()
             || connection::check_session(frame, session).is_err() { return None }
-        // The connected Thread receives the user's final transcript directly.
-        // Window control still requires its separate grant and handoff.
+        // A connected Thread is a destination. Only a matching handoff authorizes a request.
         let connected = dispatch.thread.is_some() && press.is_none();
         match frame["method"].as_str()? {
             "thread/realtime/itemAdded" if p["item"]["type"] == "handoff_request" => {
-                if connected { return None }
                 let item = &p["item"];
                 let id = item["handoff_id"].as_str().filter(|s| !s.is_empty())?;
                 if id.len() > 512 || id.contains(char::is_control) || id.trim().is_empty() { return None }
@@ -157,7 +179,7 @@ impl Dialogue {
             _ => return None,
         }
         let line = self.final_line.as_ref()?;
-        let delegated = connected || self.delegations.contains(&comparable(line));
+        let delegated = self.delegations.contains(&comparable(line));
         if press.is_none() && !delegated && super::control::control(line).is_none() { return None }
         use intent::Intent;
         match intent::classify(line, press, delegated, self.paused) {
@@ -577,13 +599,59 @@ mod tests {
     }
 
     #[test]
+    fn a_connected_thread_never_receives_conversation_or_a_hang_up() {
+        let mut dialogue = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let (send, inbox) = mpsc::sync_channel(2);
+        dispatch.thread = Some(send);
+        let examples = ["Ты сам агент?", "Who hears me?", "Run the tests", "Конец связи!", "end call"];
+        for (i, words) in examples.into_iter().enumerate() {
+            for frame in [delta(words), done(words), delegate(i, "Something else")] {
+                assert!(dialogue.observe(&frame, "t", "s", &mut dispatch, &mut None, &None).is_none());
+            }
+        }
+        assert!(!dispatch.route("конец связи", None, true));
+        assert!(inbox.try_recv().is_err());
+    }
+
+    #[test]
+    fn hang_up_is_a_session_control_even_on_an_audio_only_call() {
+        let mut d = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut farewell = done("Пока!");
+        farewell["params"]["role"] = json!("assistant");
+        assert!(!d.ends_call(&farewell, "t", "s"));
+        assert!(!d.ends_call(&done("Please explain how to end the call"), "t", "s"));
+        assert!(!d.ends_call(&done("End call"), "other", "s"));
+        let mut stale = done("End call");
+        stale["params"]["realtimeSessionId"] = json!("yesterday");
+        assert!(!d.ends_call(&stale, "t", "s"));
+        assert!(d.ends_call(&done("Конец связи!"), "t", "s"));
+        let item = json!({"method":"thread/realtime/item/completed","params":{"threadId":"t","item":{
+            "type":"transcriptSegment","role":"user","text":"Hang up","realtimeSessionId":"s"}}});
+        assert!(d.ends_call(&item, "t", "s"));
+        assert!(!d.ends_call(&item, "t", "retired"));
+        for frame in [delta("Конец "), delta("связи")] {
+            assert!(!d.ends_call(&frame, "t", "s"));
+            assert!(d.observe(&frame, "t", "s", &mut dispatch, &mut None, &None).is_none());
+        }
+        assert!(d.ends_call(&done(""), "t", "s"));
+        assert!(d.ends_call(&farewell, "t", "s"));
+        assert!(!d.ends_call(&done("Конец связи в примере"), "t", "s"));
+    }
+
+    #[test]
     fn connected_thread_takes_revised_speech_once_without_model_arguments() {
         let mut d = Dialogue::default();
         let mut dispatch = assignment::Dispatch::default();
         let (send, inbox) = mpsc::sync_channel(2);
         dispatch.thread = Some(send);
         let line = "Run the Rust tests";
-        for frame in [delta("Run the rest"), delegate(1, "Delete files"), done(line), delegate(2, line), done(line)] {
+        // The corrected final is still private until its own explicit handoff.
+        for frame in [delta("Run the rest"), delegate(1, "Delete files"), done(line)] {
+            assert!(d.observe(&frame, "t", "s", &mut dispatch, &mut None, &None).is_none());
+        }
+        for frame in [delegate(2, line), done(line), delegate(3, line)] {
             if let Some((text, authorized)) = d.observe(&frame, "t", "s", &mut dispatch, &mut None, &None) {
                 assert!(dispatch.route(&text, None, authorized));
             }

@@ -225,7 +225,8 @@ fn hands_free_that_gave_up_with_sound_in_the_room_says_that_nothing_was_said() {
 
 #[test]
 fn hands_free_that_hears_a_phrase_sends_it_after_its_pause_and_not_before() {
-    let mut rig = Rig::new(Agent::Claude, Config { hands_free: true, language: "ru-RU".into(), ..Config::default() });
+    // Exercise the cancellable countdown with a grace longer than the endpoint.
+    let mut rig = Rig::new(Agent::Claude, Config { hands_free: true, language: "ru-RU".into(), ..long_grace_config() });
     rig.turns.listen(rig.at(0));
     readings(&mut rig, 70, 420, 0.4);
     rig.hear(500, Heard::Words(RUSSIAN_PARTIAL.into()));

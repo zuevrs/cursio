@@ -265,7 +265,8 @@ fn asking_to_write_in_the_grace_period_of_a_phrase_that_has_a_recognizer_listeni
 
 #[test]
 fn the_replys_own_words_that_the_recognizer_ends_by_itself_are_not_gone_on_over() {
-    let mut b = Bench::new(asked());
+    // Exercise the cancellable countdown with a grace longer than the endpoint.
+    let mut b = Bench::new(Config { timing: long_grace_config().timing, ..asked() });
     let (_, _, fx, at) = spoken_over(&mut b);
     let (talk, _) = adopt_in(&fx).expect("a talk");
     b.at(at + 100, words(talk, "the build is green all of it"));

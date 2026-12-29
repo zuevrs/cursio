@@ -143,7 +143,8 @@ fn a_reply_that_comes_while_the_sentence_is_said_waits_for_its_end() {
 
 #[test]
 fn words_in_the_making_are_never_given_up_for_a_sentence() {
-    let mut rig = Rig::new(Agent::Claude, hands_free_config());
+    // Exercise the cancellable countdown with a grace longer than the endpoint.
+    let mut rig = Rig::new(Agent::Claude, long_grace_config());
     rig.turns.listen(rig.at(0));
     rig.hear(500, Heard::Words("open the settings".into()));
     assert!(!rig.turns.can_sample());

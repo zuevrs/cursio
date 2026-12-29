@@ -11,15 +11,18 @@ fn is_submit(effect: &Effect) -> bool {
 
 #[test]
 fn a_spoken_hang_up_ends_the_call_locally_only_after_the_final_words() {
-    for command in ["Заверши звонок.", "Положи трубку!", "End the call.", "Hang up"] {
+    for command in ["Заверши звонок.", "Положи трубку!", "End the call.", "Hang up", "КОНЕЦ связи!",
+        "Закончи звонок", "Отключи звонок", "Выключи голос", "Стоп звонок", "Прерви звонок", "End call",
+        "Stop call", "Stop the call", "Disconnect call", "Disconnect", "Sign off"] {
         let mut b = Bench::new(hands_free_config());
         b.at(0, Input::Listen);
         let id = b.id();
         b.at(500, words(id, command));
-        b.at(1700, Input::Tick);
-        assert_eq!(b.phase(), Phase::Pending);
-        b.at(3700, Input::Tick);
-        b.at(3800, said(id, command));
+        // The short endpoint asks for a final. Only that final ends the call.
+        assert!(b.at(1149, Input::Tick).is_empty());
+        assert_eq!(b.at(1150, Input::Tick), [Effect::Stop(id)]);
+        assert_eq!(b.phase(), Phase::Finalizing);
+        b.at(1200, said(id, command));
         assert_eq!(b.phase(), Phase::Ended(End::Person));
         b.at(5000, Input::Tick);
         assert!(b.submitted().is_empty());

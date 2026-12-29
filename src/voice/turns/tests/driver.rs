@@ -87,7 +87,8 @@ fn partial_words_that_the_recognizer_never_finished_are_never_sent() {
 
 #[test]
 fn the_end_of_a_phrase_is_not_sent_while_the_person_goes_on_talking() {
-    let mut rig = Rig::new(Agent::Claude, Config { hands_free: true, ..Config::default() });
+    // Exercise the cancellable countdown with a grace longer than the endpoint.
+    let mut rig = Rig::new(Agent::Claude, long_grace_config());
     assert!(rig.turns.listen(rig.at(0)).is_none());
     assert_eq!(rig.mic.borrow().opened.len(), 1);
     rig.hear(500, Heard::Words("open the settings".into()));
@@ -108,7 +109,8 @@ fn the_end_of_a_phrase_is_not_sent_while_the_person_goes_on_talking() {
 
 #[test]
 fn cancelling_in_the_grace_period_sends_nothing_and_listens_for_nothing() {
-    let mut rig = Rig::new(Agent::Claude, Config { hands_free: true, ..Config::default() });
+    // Exercise the cancellable countdown with a grace longer than the endpoint.
+    let mut rig = Rig::new(Agent::Claude, long_grace_config());
     rig.turns.listen(rig.at(0));
     let id = rig.mic.borrow().last();
     rig.hear(500, Heard::Words("delete everything".into()));

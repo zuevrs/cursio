@@ -245,7 +245,8 @@ fn the_sound_from_before_the_first_word_is_asked_for_and_the_words_that_come_are
 
 #[test]
 fn what_a_person_says_over_the_voice_waits_out_its_grace_like_any_phrase_and_goes_once() {
-    let mut b = Bench::new(asked());
+    // Exercise the cancellable countdown with a grace longer than the endpoint.
+    let mut b = Bench::new(Config { timing: long_grace_config().timing, ..asked() });
     let (_, _, fx, at) = spoken_over(&mut b);
     let (talk, _) = adopt_in(&fx).expect("a talk");
     b.at(at + 100, words(talk, "wait run the tests first"));
@@ -261,7 +262,8 @@ fn what_a_person_says_over_the_voice_waits_out_its_grace_like_any_phrase_and_goe
 
 #[test]
 fn a_phrase_that_is_cancelled_while_it_waits_is_not_sent() {
-    let mut b = Bench::new(asked());
+    // Exercise the cancellable countdown with a grace longer than the endpoint.
+    let mut b = Bench::new(Config { timing: long_grace_config().timing, ..asked() });
     let (_, _, fx, at) = spoken_over(&mut b);
     let (talk, _) = adopt_in(&fx).expect("a talk");
     b.at(at + 100, words(talk, "wait run the tests first"));

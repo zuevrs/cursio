@@ -326,7 +326,10 @@ fn the_short_host_result_is_not_a_new_request_and_the_next_press_still_goes() {
 
 #[test]
 fn an_empty_final_during_the_countdown_keeps_the_qualifier_and_never_presses_the_button() {
-    let mut b = call();
+    // Exercise the cancellable countdown with a grace longer than the endpoint.
+    let mut b = Bench::new(long_grace_config());
+    b.at(0, Input::Look(lent(MARK)));
+    b.at(0, Input::Listen);
     let first = b.id();
     b.at(500, words(first, "press button save"));
     b.at(1500, said(first, "Press button Save."));

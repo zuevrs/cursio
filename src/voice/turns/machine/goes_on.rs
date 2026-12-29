@@ -25,7 +25,7 @@
 //! place of first words that were kept before it and behind words that wait for an agent at work.
 //!
 //! On a Mac the speech layer begins the recognizer again by itself inside one talk (`speech::restart`) and says the talk's last words only when it cannot go on. What ends a capture there is the
-//! end of that talk, and the one new talk that is begun here is the only restart made here: a capture that is no more than a second old is not gone on over, a failure of the new talk begins
+//! end of that talk, and the one new talk that is begun here is the only restart made here: a capture that ended before the minimum hold is not gone on over, a failure of the new talk begins
 //! nothing (the phrase goes when its grace period is out), and a loss that the old capture names after the new one began is let go of with it.
 
 use super::super::onset::Talking;
@@ -46,7 +46,6 @@ pub(super) struct Sounding {
     /// The levels that came together at `beat_at`: a microphone gives them in a beat, the last of them at its end, and they are read as such.
     beat: Vec<f32>,
     beat_at: Option<Instant>,
-    first: Option<Instant>,
     /// The last moment at which a person was taken to be speaking.
     seen: Option<Instant>,
 }
@@ -70,7 +69,6 @@ impl Sounding {
         self.talking.frames(&self.beat, at);
         self.beat.clear();
         if self.talking.speaking(at) {
-            self.first.get_or_insert(at);
             self.seen = Some(at);
         }
     }
@@ -128,26 +126,6 @@ impl Machine {
             && cap.lent_from.is_none() && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none())
     }
 
-    // A natural endpoint or a measured short burst followed by live
-    // quiet can finish an answer. Missing levels never prove a pause.
-    pub(super) fn settled_answer(&self, cap: &Cap, text: &str, now: Instant) -> bool {
-        if cap.held || cap.lent_moved || cap.heard_without_tool || cap.crossed_handoff
-            || !cap.before.is_empty() || !self.between_answers(cap)
-        {
-            return false;
-        }
-        let sound = &cap.sound;
-        let short = sound.first.zip(sound.seen).is_some_and(|(first, last)| {
-            last.saturating_duration_since(first) <= self.cfg.timing.end_of_speech
-        });
-        let settled = if cap.over {
-            sound.first.is_none() || short
-        } else {
-            short && sound.talking.has_levels(now) && !sound.talking.speaking(now)
-        };
-        settled && !self.playback_copy(cap.id, text, now)
-    }
-
     /// Whether the end of what was said is not to be taken now, because a person is speaking: their sound is in the levels, and the last words are not so old that the sound is more likely to be no
     /// one's. What the recognizer said in full is what goes, and a recognizer that was asked for its last words is given the time that it was promised, so neither is waited for by the sound. A short order
     /// is a few words, so a sound that has made none in `Timing::order_sound_wait` is no more of it.
@@ -200,7 +178,7 @@ impl Machine {
         self.mode == Mode::HandsFree
             && self.kept.is_none()
             && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some())
-            && is_a_short_order(text)
+            && !incomplete_clause(text) && is_a_short_order(text)
             && !self.is_the_replys_own(text, now)
             && !self.is_a_sentence_heard_back(text, now)
     }
@@ -212,9 +190,12 @@ impl Machine {
         let Some(cap) = self.cap.as_ref() else { return };
         let Some(text) = cap.last.clone() else { return };
         let t = &self.cfg.timing;
+        // A short live segment can be a genuine fragment. Keep a lower
+        // bound on restarts so a failing recognizer cannot spin.
+        let minimum = if self.conversation.enabled { t.min_hold } else { WELL_BEGUN };
         if self.mode != Mode::HandsFree
             || cap.stopped.is_some()
-            || now.saturating_duration_since(cap.since) < WELL_BEGUN
+            || now.saturating_duration_since(cap.since) < minimum
             || now.saturating_duration_since(cap.opened) >= t.longest
             || self.playback_copy(cap.id, &text, now)
         {

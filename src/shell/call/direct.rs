@@ -710,6 +710,12 @@ impl Shell {
         }
         direct.check(seat, now, cx);
         if let Some(stage) = direct.channel.as_ref().and_then(Preview::next) {
+            // A spoken hang-up follows the same teardown as the End button,
+            // even while the transport is still confirming remote shutdown.
+            if stage == Stage::Ended {
+                self.end_call(window, cx);
+                return false;
+            }
             let silenced = direct.channel.as_ref().is_some_and(|channel| channel.mic().requested || channel.mic().applied);
             direct.stage = stage;
             if stage == Stage::Listening {

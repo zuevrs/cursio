@@ -216,3 +216,15 @@ fn a_sealed_segment_cannot_trigger_a_second_screen_action() {
     assert_eq!(sent.text, "Run the suite");
     assert!(rig.turns.tick(rig.at(3001)).is_none());
 }
+
+#[test]
+fn a_spoken_hang_up_reaches_the_call_before_the_shared_window() {
+    let (mut rig, told) = rig_that_takes(hands_free_config(), &["Конец связи!"]);
+    rig.turns.listen(rig.at(0));
+    rig.hear(200, Heard::Words("Конец связи!".into()));
+    assert!(rig.hear(300, Heard::Said("Конец связи!".into())).is_none());
+    assert_eq!(rig.snap(300).phase, Phase::Ended(End::Person));
+    assert!(told.borrow().partial.is_empty() && told.borrow().said.is_empty());
+    let mic = rig.mic.borrow();
+    assert_eq!(mic.cancelled, [mic.last()]);
+}

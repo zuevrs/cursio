@@ -123,6 +123,8 @@ fn a_phrase_that_a_cut_began_waits_exactly_as_long_as_one_that_hands_free_began_
         }
     };
     assert_eq!(gone_normally, gone_after_a_cut, "a cut does not shorten the wait before the words go");
+    // A barge-in gets the same pause as the first phrase.
+    assert_eq!(timing.end_of_speech, Duration::from_millis(1350));
     assert_eq!(timing.grace, timing.end_of_speech);
     assert_eq!(gone_normally, (timing.grace.as_millis() as u64).div_ceil(100) * 100);
 }

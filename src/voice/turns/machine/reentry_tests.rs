@@ -286,8 +286,11 @@ fn a_local_partial_needs_measured_quiet_and_a_final_before_delivery() {
         let burst = [0.21, 0.53, 0.32, 0.17, 0.44];
         let last = levels(&mut m, &burst);
         m.step(Input::Heard { capture, heard: Heard::Words("Δx".into()) }, last);
-        levels(&mut m, &[0.012; 11]);
-        let by = levels(&mut m, if continues { &burst } else { &[0.014; 5] });
+        // Even a short follow-up gets the full thinking pause.
+        let pause = levels(&mut m, &[0.012; 18]);
+        assert!(m.step(Input::Tick, pause).is_empty());
+        assert_eq!(m.phase(), Phase::Listening);
+        let by = if continues { levels(&mut m, &burst) } else { levels(&mut m, &[0.014; 11]) };
         let fx = m.step(Input::Tick, by);
         if continues {
             assert!(fx.is_empty());

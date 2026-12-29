@@ -71,7 +71,7 @@ pub(super) fn eligible(line: &str) -> bool {
     let task = guarded_body(line);
     let bare = task.trim_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation()
         || matches!(c, '«' | '»' | '“' | '”' | '…'));
-    !bare.is_empty()
+    !bare.is_empty() && !spoken_hang_up(task)
         && !task.starts_with(['"', '«', '“', '\'', '`', '/', '!', '@', '#', '$'])
         && !matches!(bare.to_lowercase().as_str(), "agent" | "агент" | "are you there" | "ты здесь" | "stop" | "cancel" | "never mind"
             | "pause" | "resume" | "пауза" | "возобнови" | "стоп" | "отмена" | "отмени" | "остановись")
@@ -114,6 +114,9 @@ impl Dispatch {
     }
 
     pub(super) fn busy(&self) -> bool { self.pending.is_some() }
+
+    // Let the bridge announce a pending approval. Local playback takes the floor again after it.
+    pub(super) fn holds_output(&self) -> bool { self.busy() && (!self.approval_reported || self.reading) }
 
     pub(super) fn holding_window(&self) -> bool { self.pending.as_ref().is_some_and(|job| job.window) }
 
@@ -343,7 +346,26 @@ mod tests {
     }
 
     #[test]
-    fn only_a_live_window_request_holds_remote_audio_until_receipt_or_interruption() {
+    fn a_delegated_thread_holds_remote_audio_except_for_approval() {
+        let (send, receive) = mpsc::sync_channel(1);
+        let mut d = Dispatch::default();
+        d.thread = Some(send);
+        assert!(d.route("List the tests", None, true));
+        let req = receive.try_recv().unwrap();
+        assert!(d.holds_output());
+        req.answer.send(Status::Approval).unwrap();
+        assert!(d.ready_result(true).is_some());
+        assert!(!d.holds_output());
+        req.answer.send(Status::Local).unwrap();
+        assert!(d.ready_result(true).is_none());
+        assert!(d.holds_output());
+        req.answer.send(Status::Spoken).unwrap();
+        assert!(d.ready_result(true).is_none());
+        assert!(!d.holds_output() && !d.busy());
+    }
+
+    #[test]
+    fn only_a_live_window_request_waits_for_quiet_before_taking_its_receipt() {
         let (send, receive) = mpsc::sync_channel(1);
         let w = WindowPress { used: vec![], parse: |_| None, apply: Box::new(|_,_| panic!()), task: Some(send.clone()) };
         let mut d = Dispatch::default();
