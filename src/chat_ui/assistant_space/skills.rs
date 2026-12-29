@@ -81,8 +81,14 @@ impl ChatView {
                 skills.rows = rows;
                 match sync {
                     Ok(None) => String::new(),
-                    Ok(Some(report)) if report.conflicts.is_empty() => tr!("Skills synced").to_owned(),
-                    Ok(Some(report)) => tr_f!("Skills left unchanged: {names}", names = report.conflicts.join(", ")).to_string(),
+                    Ok(Some(report)) if report.conflicts.is_empty() && report.failed.is_empty() => tr!("Skills synced").to_owned(),
+                    Ok(Some(report)) => {
+                        let mut names = report.conflicts;
+                        names.extend(report.failed.into_iter().map(|(root, kind)| {
+                            format!("{root} · {}", crate::io_words::why(&io::Error::from(kind)))
+                        }));
+                        tr_f!("Skills left unchanged: {names}", names = names.join(", ")).to_string()
+                    }
                     Err(error) => crate::io_words::why(&error),
                 }
             }

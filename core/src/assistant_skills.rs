@@ -3,6 +3,7 @@
 pub mod catalog;
 pub mod home;
 pub mod manifest;
+pub mod projects;
 
 #[cfg(test)]
 mod tests {

@@ -6,14 +6,15 @@ use super::home::{Home, FILE, directory, document, exact, invalid, metadata, nam
 use crate::atomic_file::{self, PRIVATE};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::fs;
 use std::io::{ErrorKind, Result};
 use std::path::{Component, Path, PathBuf};
 
 const MARK: &str = ".cursio-assistant-skill";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mode {
     PreferLink,
     Copy,
@@ -25,6 +26,7 @@ pub struct Sync {
     pub copied: Vec<String>,
     pub removed: Vec<String>,
     pub conflicts: Vec<String>,
+    pub failed: Vec<(String, ErrorKind)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -111,10 +113,86 @@ fn destination(path: &Path) -> Result<PathBuf> {
     target.canonicalize()
 }
 
+// A home belongs to one Bot. Include the provider even when two providers
+// read the same project directory. A completed install is never a cache hit.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Target {
+    home: PathBuf,
+    agent: PathBuf,
+    provider: String,
+    mode: Mode,
+    version: Vec<(String, String)>,
+}
+
+type Flight = OnceLock<std::result::Result<Sync, ErrorKind>>;
+static SYNCING: LazyLock<Mutex<HashMap<Target, Arc<Flight>>>> = LazyLock::new(Default::default);
+
+impl Target {
+    fn flight(&self) -> Arc<Flight> {
+        SYNCING.lock().unwrap_or_else(|e| e.into_inner()).entry(self.clone()).or_default().clone()
+    }
+
+    fn join(&self, install: impl FnOnce() -> Result<Sync>) -> Result<Sync> {
+        let flight = self.flight();
+        let result = flight.get_or_init(|| install().map_err(|error| error.kind()));
+        let mut active = SYNCING.lock().unwrap_or_else(|e| e.into_inner());
+        if active.get(self).is_some_and(|current| Arc::ptr_eq(current, &flight)) {
+            active.remove(self);
+        }
+        result.clone().map_err(Into::into)
+    }
+}
+
 impl Home {
+    fn version(&self) -> Result<Vec<(String, String)>> {
+        Ok(self.list(usize::MAX)?.into_iter().map(|row| (row.slug, hash(&row.text))).collect())
+    }
+
     /// Run off the UI thread, once per private agent folder. Copy also works
     /// for agents that skip links even when the OS permits creating them.
     pub fn sync(&self, agent: &Path, mode: Mode) -> Result<Sync> {
+        self.sync_for(agent, "", mode)
+    }
+
+    pub(super) fn sync_for(&self, agent: &Path, provider: &str, mode: Mode) -> Result<Sync> {
+        self.sync_with(agent, provider, mode, || {})
+    }
+
+    fn sync_with(&self, agent: &Path, provider: &str, mode: Mode, before_install: impl FnOnce()) -> Result<Sync> {
+        let mut before_install = Some(before_install);
+        let root = self.root()?;
+        for _ in 0..3 {
+            let target = Target {
+                home: root.clone(), agent: agent.to_owned(), provider: provider.into(), mode, version: self.version()?,
+            };
+            let mut report = target.join(|| {
+                if let Some(before) = before_install.take() { before(); }
+                self.install(agent, mode)
+            })?;
+            // Also check a joined result. An editor can change either side
+            // during installation, without participating in our locks.
+            if self.version()? != target.version { continue }
+            for (name, digest) in &target.version {
+                if report.conflicts.contains(name) { continue }
+                let folder = agent.join(name);
+                let valid = if report.linked.contains(name) {
+                    fs::read_link(&folder).ok() == Some(root.join(name))
+                } else {
+                    report.copied.contains(name) && fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir() && !m.is_symlink())
+                        && document(&folder.join(FILE)).is_ok_and(|body| body.is_some_and(|body| hash(&body) == *digest))
+                };
+                if !valid {
+                    report.copied.retain(|slug| slug != name);
+                    report.linked.retain(|slug| slug != name);
+                    report.conflicts.push(name.clone());
+                }
+            }
+            if self.version()? == target.version { return Ok(report) }
+        }
+        Err(ErrorKind::WouldBlock.into())
+    }
+
+    fn install(&self, agent: &Path, mode: Mode) -> Result<Sync> {
         let root = self.root()?;
         let source_turn = crate::install::hold(&root.join(FILE));
         let agent = destination(agent)?;
@@ -151,9 +229,12 @@ impl Home {
                         }
                         crate::os_fs::remove_link(&folder)?;
                     }
-                    Some(Entry::Copy { marker, digest, backup }) if marked(&folder, marker)? => {
+                    Some(Entry::Copy { marker, digest, backup }) if marked(&folder, marker).unwrap_or(false) => {
                         let file = folder.join(FILE);
-                        let mut current = document(&file)?;
+                        let Ok(mut current) = document(&file) else {
+                            result.conflicts.push(name);
+                            continue;
+                        };
                         if current.is_none() && let Some(old) = backup {
                             if !atomic_file::write_new(&file, old.as_bytes(), PRIVATE)? {
                                 return Err(invalid());
@@ -212,5 +293,74 @@ impl Home {
             }
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    #[test]
+    fn delayed_install_leaves_the_draft_editable_and_the_first_scan_sees_the_latest_text() {
+        use crate::assistants::{id::AssistantId, store::Store};
+        let base = crate::testkit::scratch::fresh("delayed-skills").canonicalize().unwrap();
+        let store = Store::at(base.join("assistants.json"));
+        let id = AssistantId::fresh(|_| false).unwrap();
+        let home = Home::new(&store, &id, "Reader");
+        for mode in [Mode::Copy, Mode::PreferLink] {
+            let agent = base.join(format!("{mode:?}"));
+            home.save("review", "first").unwrap();
+            let (waiting, ready) = channel();
+            let (release, held) = channel();
+            let (started, scan) = channel();
+            let mut draft = String::new();
+            std::thread::scope(|scope| {
+                let source = &home;
+                scope.spawn(move || {
+                    let report = source.sync_with(&agent, "provider", mode, || {
+                        waiting.send(()).unwrap();
+                        held.recv().unwrap();
+                    }).unwrap();
+                    assert!(report.conflicts.is_empty());
+                    #[cfg(unix)]
+                    if mode == Mode::PreferLink { assert_eq!(report.linked, ["review"]) }
+                    // A provider that scans exactly once at startup.
+                    started.send(fs::read_to_string(agent.join("review/SKILL.md")).unwrap()).unwrap();
+                });
+                ready.recv().unwrap();
+                draft.push_str("keep this");
+                home.save("review", "second").unwrap();
+                assert!(scan.try_recv().is_err());
+                release.send(()).unwrap();
+                assert_eq!(scan.recv().unwrap(), "second");
+            });
+            assert_eq!(draft, "keep this");
+        }
+    }
+
+    #[test]
+    fn only_overlapping_installs_share_a_result_and_a_new_source_never_waits_for_the_old_one() {
+        let key = Target {
+            home: "bot".into(), agent: "project".into(), provider: "claude".into(),
+            mode: Mode::Copy, version: vec![("review".into(), hash("before"))],
+        };
+        let (entered, waiting) = channel();
+        let (release, held) = channel();
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| key.join(move || {
+                entered.send(()).unwrap();
+                held.recv().unwrap();
+                Err(ErrorKind::PermissionDenied.into())
+            }));
+            waiting.recv().unwrap();
+            let next = Target { version: vec![("review".into(), hash("after"))], ..key.clone() };
+            next.join(|| Ok(Sync::default())).unwrap();
+            let second = key.flight();
+            release.send(()).unwrap();
+            assert_eq!(first.join().unwrap().unwrap_err().kind(), ErrorKind::PermissionDenied);
+            assert_eq!(second.get_or_init(|| panic!("duplicate install")), &Err(ErrorKind::PermissionDenied));
+            key.join(|| Ok(Sync::default())).unwrap();
+        });
     }
 }

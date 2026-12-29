@@ -1893,6 +1893,12 @@ impl Workspace {
 
     /// Begins the Thread of a task behind the tab in front, in the mode that holds it to what the card promised, and waits for it to say its conversation (`delegate_look_after`).
     fn delegate_start_here(&mut self, job: StartJob, back: SyncSender<Result<Started, Failed>>, window: &mut Window, cx: &mut Context<Self>) {
+        self.delegate_start_checked(job, back, None, window, cx);
+    }
+
+    fn delegate_start_checked(&mut self, job: StartJob, back: SyncSender<Result<Started, Failed>>,
+        prepared: Option<(AssistantId, ProjectId, String)>, window: &mut Window, cx: &mut Context<Self>)
+    {
         let nothing = |words: String| Failed::Nothing(words);
         // A start with the key of one that was made is that one: nothing is opened a second time.
         if let Some(have) = self.delegate.begun.iter().find(|one| one.key == job.key) {
@@ -1903,7 +1909,7 @@ impl Workspace {
             let _ = back.send(Err(Failed::Unknown(tr!("This start is being made already").to_string())));
             return;
         }
-        let Some((owner, approved, digest)) = self.delegate.stores.tasks.read().get(&job.id).filter(|task| {
+        let Some((owner, project, approved, digest)) = self.delegate.stores.tasks.read().get(&job.id).filter(|task| {
             task.phase == Phase::Waiting && task.has_start_claim() && task.child.is_none()
                 && crate::assistant_availability::current(task.owner.as_str(), task.made)
                 && task.image().is_ok_and(|image| image.as_ref() == job.image.as_ref().map(|one| &one.original))
@@ -1911,12 +1917,43 @@ impl Workspace {
                 && super::assistant_toolbox::worker::current(task, &self.delegate.stores.people.read())
                 && executor::matches(&task.executor, &job.agent, job.model.as_deref())
                 && task.start.as_ref().is_some_and(|mark| mark.key == job.key && mark.run == self.delegate.run)
-        }).map(|task| (task.owner.clone(), task.executor.clone(), task.digest.clone())) else {
+                && crate::assistant_tasks::dispatch::awaiting_prompt(task, &task.digest, &job.key, &self.delegate.run, None)
+                && super::assistant_toolbox::worker::authorized(task, &self.delegate.stores.people.read(),
+                    &self.delegate.stores.grants, Some((&job.key, &self.delegate.run)))
+        }).map(|task| (task.owner.clone(), task.project.clone(), task.executor.clone(), task.digest.clone())) else {
             let _ = back.send(Err(nothing(tr!("This task is unavailable").to_string())));
             return;
         };
         if let Err(why) = self.recheck_executor(&owner, &approved) {
             let _ = back.send(Err(nothing(why)));
+            return;
+        }
+        // A queued job may outlive its grant or change Worktrees while files
+        // are copied. Repeat the checks above before opening the worker pane.
+        let Some(prepared) = prepared else {
+            let stores = self.delegate.stores.clone();
+            let run = self.delegate.run.clone();
+            let since = Instant::now();
+            let work = cx.background_executor().spawn(async move {
+                let ready = executor::prepare_skills(&stores, &run, &job);
+                (job, ready)
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                let (job, result) = work.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if let Err(why) = result {
+                        let _ = back.send(Err(Failed::Nothing(why)));
+                    } else if since.elapsed() >= START_WAIT {
+                        let _ = back.send(Err(Failed::Nothing(tr!("This task is unavailable").to_string())));
+                    } else {
+                        this.delegate_start_checked(job, back, Some((owner, project, digest)), window, cx);
+                    }
+                });
+            }).detach();
+            return;
+        };
+        if prepared.0 != owner || prepared.1 != project || prepared.2 != digest {
+            let _ = back.send(Err(nothing(tr!("This task is unavailable").to_string())));
             return;
         }
         let Some(entry) = self.assistant_entry(&job.agent) else {
@@ -1938,7 +1975,7 @@ impl Workspace {
             let _ = back.send(Err(nothing(refused_words(&changed_decision()))));
             return;
         };
-        let Some(pane) = self.start_thread_behind(Some(job.folder.clone()), &job.name, &entry, line, window, cx) else {
+        let Some(pane) = self.cold_bot_pane(|this| this.start_thread_behind(Some(job.folder.clone()), &job.name, &entry, line, window, cx)) else {
             let _ = back.send(Err(nothing(tr!("The Thread could not be opened").to_string())));
             return;
         };

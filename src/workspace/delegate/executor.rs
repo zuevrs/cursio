@@ -11,6 +11,29 @@ pub(super) fn matches(executor: &Executor, agent: &str, model: Option<&str>) -> 
     executor.agent == agent && executor.model.as_deref() == model
 }
 
+/// The executor can differ from the Bot's conversation provider. An edit
+/// worker scans its own verified checkout, never the source checkout.
+pub(super) fn prepare_skills(stores: &super::Stores, run: &str, job: &super::StartJob) -> Result<(), String> {
+    use super::super::assistant_toolbox::worker;
+    let tasks = stores.tasks.read();
+    let people = stores.people.read();
+    let unavailable = || tr!("This task is unavailable").to_string();
+    let task = tasks.get(&job.id).ok_or_else(unavailable)?;
+    if !worker::location(task, &job.folder) || !worker::current(task, &people)
+        || !matches(&task.executor, &job.agent, job.model.as_deref())
+        || !crate::assistant_tasks::dispatch::awaiting_prompt(task, &task.digest, &job.key, run, None)
+        || !worker::authorized(task, &people, &stores.grants, Some((&job.key, run)))
+    {
+        return Err(unavailable());
+    }
+    let one = people.get(&task.owner).ok_or_else(unavailable)?;
+    let cleared = one.check_use("", std::path::Path::new(&task.folder)).map_err(|_| unavailable())?;
+    if cleared.project != task.project { return Err(unavailable()) }
+    let root = if task.place.is_some() { &job.folder } else { &cleared.root };
+    super::super::assistant_space::install_skills(&stores.people, one, root, &job.agent)
+        .map_err(|why| format!("{} · {why}", tr!("Check skills in assistant settings")))
+}
+
 fn check(
     seat: &Seat, expected: Option<&Executor>, facts: &Facts, listed: impl FnOnce(&str, &str) -> Option<bool>,
 ) -> Result<(), String> {

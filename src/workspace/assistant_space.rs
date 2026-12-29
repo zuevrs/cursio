@@ -31,8 +31,10 @@ use crate::assistants::id::AssistantId;
 use crate::assistants::record::Assistant;
 use crate::chat_ui::{SpaceAct, SpaceGiven};
 use std::time::{SystemTime, UNIX_EPOCH};
+#[cfg(test)]
 use crate::assistant_skills::home::Home;
-use crate::assistant_skills::manifest::{Mode, Sync as SkillSync};
+use crate::assistant_skills::manifest::Sync as SkillSync;
+use crate::assistant_skills::projects::{SkillFolders, SkillRows};
 use crate::assistants::store::Store as AssistantStore;
 use std::io::{self, ErrorKind};
 
@@ -376,11 +378,12 @@ impl Workspace {
                 let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) else { return };
                 let store = self.assistants.store.clone();
                 let id = tie.assistant;
-                cx.spawn(async move |this, cx| {
+                cx.spawn_in(window, async move |this, cx| {
                     let (rows, report) = cx.background_executor().spawn(async move {
                         update_skills(&store, &id, sync, toggle)
                     }).await;
-                    let _ = this.update(cx, |_, cx| {
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if sync { this.retry_bot_skills(pane, window, cx); }
                         chat.update(cx, |view, cx| view.finish_skills(request, rows, report, cx));
                     });
                 }).detach();
@@ -880,7 +883,7 @@ impl Workspace {
         let Some(line) = super::assistant_toolbox::access::resume(assistant.as_str(), one.talks.model.as_deref(), &past, line) else {
             return self.space_says(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
         };
-        if let Some(opened) = self.resume_found_with(&past, line, true, false, window, cx) {
+        if let Some(opened) = self.resume_bot(assistant, &binding.id, &past, line, window, cx) {
             if previous.contains(&opened) {
                 return self.space_says(tr_f!("{name} could not be opened", name = one.name), cx);
             }
@@ -1043,121 +1046,32 @@ fn scrub_page(space: &mut page::Space) {
     space.today.line = scrub::text(&space.today.line);
 }
 
+pub(super) fn install_skills(store: &AssistantStore, one: &Assistant, root: &Path, provider: &str) -> Result<(), String> {
+    let report = SkillFolders::open(store, one).and_then(|folders| folders.install(root, provider))
+        .map_err(|error| format!("{} · {}", root.display(), crate::io_words::why(&error)))?;
+    if report.conflicts.is_empty() { return Ok(()) }
+    let names = format!("{} · {}", root.display(), report.conflicts.join(", "));
+    Err(tr_f!("Skills left unchanged: {names}", names = names).to_string())
+}
+
 impl Workspace {
-    pub(super) fn sync_created_skills(&self, id: AssistantId, cx: &mut Context<Self>) {
+    pub(super) fn sync_other_projects(&self, id: AssistantId, active: crate::assistants::id::ProjectId, cx: &mut Context<Self>) {
         let store = self.assistants.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            let snapshot = store.read();
+            let one = snapshot.get(&id).filter(|one| one.is_active() && one.host.is_empty())?;
+            let folders = SkillFolders::open(&store, one).ok()?;
+            if !folders.exists().ok()? { return None }
+            let report = folders.sync(one, Some(&active)).ok()?;
+            let mut names = report.conflicts;
+            names.extend(report.failed.into_iter().map(|(root, _)| root));
+            (!names.is_empty()).then(|| names.join(", "))
+        });
         cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { update_skills(&store, &id, true, None).1 }).await;
-            if !matches!(result, Ok(Some(report)) if report.conflicts.is_empty()) {
-                let _ = this.update(cx, |this, cx| this.space_says(tr!("Check skills in assistant settings").to_owned(), cx));
+            if let Some(names) = work.await {
+                let _ = this.update(cx, |this, cx| this.space_says(tr_f!("Skills left unchanged: {names}", names = names), cx));
             }
         }).detach();
-    }
-}
-
-type SkillRows = Vec<(String, bool)>;
-
-// Keep paused directories outside both the agent's discovery path and Home::sync's
-// source. Moving the whole validated directory preserves edits and never copies a preview.
-struct SkillFolders {
-    active: Home,
-    root: PathBuf,
-    paused: PathBuf,
-}
-
-impl SkillFolders {
-    fn open(store: &AssistantStore, one: &Assistant) -> io::Result<Self> {
-        // The original home can outlive even the bounded list of former names.
-        let current = store.home_of(&one.id, &one.name);
-        let owner = current.parent().ok_or(ErrorKind::InvalidData)?;
-        let mut original = None;
-        if owner.try_exists()? {
-            if !std::fs::symlink_metadata(owner)?.is_dir() { return Err(ErrorKind::InvalidData.into()); }
-            for item in std::fs::read_dir(owner)? {
-                let item = item?;
-                if !item.file_type()?.is_dir() || item.file_name() == ".paused-skills" { continue; }
-                if item.path().join("skills").try_exists()? {
-                    let name = item.file_name().into_string().map_err(|_| ErrorKind::InvalidData)?;
-                    if store.home_of(&one.id, &name) != item.path() || original.replace(name).is_some() {
-                        return Err(ErrorKind::InvalidData.into());
-                    }
-                }
-            }
-        }
-        let name = original.as_ref().unwrap_or(&one.name);
-        let root = store.home_of(&one.id, name).join("skills");
-        Ok(Self { active: Home::new(store, &one.id, name), root, paused: owner.join(".paused-skills") })
-    }
-
-    fn rows(&self) -> io::Result<SkillRows> {
-        if !self.root.try_exists()? { return Ok(Vec::new()); }
-        let mut rows: SkillRows = self.active.list(0)?.into_iter().map(|p| (p.slug, true)).collect();
-        if self.paused.try_exists()? {
-            crate::atomic_file::private_folder(&self.paused)?;
-            for item in std::fs::read_dir(&self.paused)? {
-                let item = item?;
-                let slug = item.file_name().into_string().map_err(|_| ErrorKind::InvalidData)?;
-                if !item.file_type()?.is_dir() || slug.is_empty() || slug.len() > 64
-                    || !slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                    || rows.iter().any(|(p, _)| p.eq_ignore_ascii_case(&slug)) {
-                    return Err(ErrorKind::InvalidData.into());
-                }
-                rows.push((slug, false));
-            }
-        }
-        rows.sort();
-        Ok(rows)
-    }
-
-    fn toggle(&self, slug: &str, enabled: bool) -> io::Result<()> {
-        let turn = crate::install::hold(&self.root.join("SKILL.md"));
-        if turn.gave_up() { return Err(ErrorKind::WouldBlock.into()); }
-        if !self.rows()?.iter().any(|(p, on)| p == slug && *on != enabled) {
-            return Err(ErrorKind::InvalidInput.into());
-        }
-        crate::atomic_file::private_folder(&self.paused)?;
-        let (from, to) = if enabled { (&self.paused, &self.root) } else { (&self.root, &self.paused) };
-        let (source, target) = (from.join(slug), to.join(slug));
-        if target.try_exists()? || !std::fs::symlink_metadata(source.join("SKILL.md"))?.is_file()
-            || std::fs::read_dir(&source)?.count() != 1 {
-            return Err(ErrorKind::InvalidData.into());
-        }
-        crate::os_fs::rename_over(source, target)
-    }
-
-    fn sync(&self, one: &Assistant) -> io::Result<SkillSync> {
-        use crate::vendors::customize::{Base, Shape, SHARED};
-        let spec = crate::vendors::by_key(&one.talks.agent).ok_or(ErrorKind::Unsupported)?.spec();
-        let place = spec.customize.skills.place().ok_or(ErrorKind::Unsupported)?;
-        let spot = place.spots.iter().chain(SHARED.skills.iter().filter(|_| place.shared))
-            .find(|spot| spot.base == Base::Project && spot.shape == Shape::SkillDirs).ok_or(ErrorKind::Unsupported)?;
-        let mode = if spec.skills_subdir.is_some() { Mode::PreferLink } else { Mode::Copy };
-        if one.allowed.is_empty() { return Err(ErrorKind::PermissionDenied.into()); }
-        let mut all = SkillSync::default();
-        for allowed in &one.allowed {
-            let cleared = one.check_use("", std::path::Path::new(&allowed.root)).map_err(|_| ErrorKind::PermissionDenied)?;
-            if cleared.project != allowed.project { return Err(ErrorKind::PermissionDenied.into()); }
-            let mut agent_skills_dir = cleared.root;
-            for part in std::path::Path::new(spot.path).components() {
-                let std::path::Component::Normal(name) = part else { return Err(ErrorKind::InvalidInput.into()) };
-                agent_skills_dir.push(name);
-                match std::fs::symlink_metadata(&agent_skills_dir) {
-                    Ok(meta) if !meta.is_dir() || meta.is_symlink() => return Err(ErrorKind::PermissionDenied.into()),
-                    #[cfg(windows)]
-                    Ok(meta) if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 => {
-                        return Err(ErrorKind::PermissionDenied.into());
-                    }
-                    Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
-                    _ => {}
-                }
-            }
-            let report = self.active.sync(&agent_skills_dir, mode)?;
-            all.linked.extend(report.linked);
-            all.copied.extend(report.copied);
-            all.removed.extend(report.removed);
-            all.conflicts.extend(report.conflicts);
-        }
-        Ok(all)
     }
 }
 
@@ -1173,9 +1087,9 @@ fn update_skills(store: &AssistantStore, id: &AssistantId, sync: bool, toggle: O
         Err(error) => return (Err(error), Err(ErrorKind::InvalidData.into())),
     };
     let result = (|| {
-        if sync && !folders.root.try_exists()? { return Err(ErrorKind::NotFound.into()); }
+        if sync && !folders.exists()? { return Err(ErrorKind::NotFound.into()); }
         if let Some((slug, enabled)) = toggle { folders.toggle(&slug, enabled)?; }
-        sync.then(|| folders.sync(one)).transpose()
+        sync.then(|| folders.sync(one, None)).transpose()
     })();
     (folders.rows(), result)
 }

@@ -1043,9 +1043,6 @@ impl Workspace {
                     // the window says what is the matter, so that what was typed is not lost.
                     Which::New => {
                         self.assistants.sheet = None;
-                        if skills.rows().any(|(_, checked)| checked) {
-                            self.sync_created_skills(id.clone(), cx);
-                        }
                         // A new set has no previous conversation. Start in the first
                         // explicit pick even when the window is in an unrelated folder.
                         if fields.folders.len() > 1 {
@@ -1084,11 +1081,12 @@ impl Workspace {
                                 return;
                             }
                             sheet.fields = Fields::of(one);
-                            sheet.form = Which::Edit { id, seen: one.revision };
+                            sheet.form = Which::Edit { id: id.clone(), seen: one.revision };
                             sheet.base = base;
                             sheet.fault = None;
                             sheet.refused = None;
                         }
+                        self.refresh_bot_launches(&id, window, cx);
                     }
                 }
                 cx.notify();

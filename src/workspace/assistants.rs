@@ -216,6 +216,16 @@ struct Seen {
     look: Option<Look>,
 }
 
+// A held pane already owns its composer. Only this exact request may
+// release the terminal, even after a provider change or a delayed retry.
+struct SkillLaunch {
+    id: AssistantId,
+    seat: Seat,
+    cleared: Cleared,
+    resume: Option<BindingId>,
+    policy: Result<super::assistant_toolbox::access::Policy, ()>,
+}
+
 /// What the window keeps of its assistants.
 pub(super) struct Here {
     /// Where they are kept: a test says another place.
@@ -238,6 +248,7 @@ pub(super) struct Here {
     pub(super) notes: super::assistant_notes::Notes,
     /// The Threads that were begun for an assistant and are not tied yet.
     pending: Vec<Pending>,
+    preparing: HashMap<PaneId, Rc<SkillLaunch>>,
     /// Whose work the Thread is that is being started for an assistant, for as long as it is being started: the Thread reads its saved words as it is made, which is before the tie that says whose it
     /// is, so the pane is told as it is made (`Terminal::draft_scope`).
     pub(super) scope_next: Option<String>,
@@ -272,6 +283,7 @@ impl Here {
             handing: None,
             notes: super::assistant_notes::Notes::new(),
             pending: Vec::new(),
+            preparing: HashMap::new(),
             scope_next: None,
             branches: Default::default(),
             stops: RefCell::default(),
@@ -765,6 +777,170 @@ impl Workspace {
         Said::Refused(words)
     }
 
+    /// A warm adapter could already have scanned the Project before installation.
+    pub(super) fn cold_bot_pane<T>(&mut self, open: impl FnOnce(&mut Self) -> T) -> T {
+        let warm = std::mem::take(&mut self.warm);
+        let result = open(self);
+        self.warm = warm;
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn begin_bot(&mut self, id: &AssistantId, cleared: &Cleared, seat: &Seat, parent: Option<BindingId>,
+        entry: &catalogue::Entry, line: String, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId>
+    {
+        self.cold_bot_pane(|this| this.open_tab(Some(cleared.folder.clone()), Some(format!("{line}\r")), window, cx));
+        let pane = self.tabs.get(self.active)?.focused;
+        let who = Identity { host: String::new(), agent: seat.agent.clone(), account: String::new() };
+        self.assistants.pending.push(Pending { resume: None, parent, retry: None, pane, id: id.clone(), cleared: cleared.clone(), who });
+        self.seed_bot(pane, id, cleared, seat, entry, &line, window, cx);
+        if let Some(root) = self.memory_key_of(Some(&cleared.folder)) && self.projects.agents.note(&root, &entry.id) {
+            self.touch(cx);
+        }
+        Some(pane)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn seed_bot(&mut self, pane: PaneId, id: &AssistantId, cleared: &Cleared, seat: &Seat,
+        entry: &catalogue::Entry, line: &str, window: &mut Window, cx: &mut Context<Self>)
+    {
+        self.hold_bot(pane, id, seat, cleared.clone(), None, window, cx);
+        self.panes[&pane].terminal.update(cx, |terminal, cx| {
+            terminal.seed_chat_meta(entry.name.clone(), cleared.folder.to_string_lossy().into_owned(), cx);
+        });
+        self.chat_changed(pane, window, cx);
+        self.ask_the_last_level(pane, &entry.name, line, window, cx);
+    }
+
+    pub(super) fn resume_bot(&mut self, id: &AssistantId, binding: &BindingId, past: &crate::sessions::Past,
+        line: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId>
+    {
+        let snapshot = self.assistants.store.read();
+        let one = snapshot.get(id)?;
+        let cleared = one.check_use("", &past.cwd).ok()?;
+        let source = one.bindings.iter().find(|b| &b.id == binding && b.project == cleared.project
+            && b.conversation.as_ref() == Some(&past.id))?;
+        if !crate::assistants::reopen::eligible(&snapshot, id, source) { return None }
+        let pane = self.cold_bot_pane(|this| this.resume_found_with(past, line, true, false, window, cx))?;
+        self.hold_bot(pane, id, &one.talks, cleared, Some(binding.clone()), window, cx);
+        Some(pane)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn hold_bot(&mut self, pane: PaneId, id: &AssistantId, seat: &Seat, cleared: Cleared, resume: Option<BindingId>,
+        window: &mut Window, cx: &mut Context<Self>)
+    {
+        // Both seed_chat_meta and the deferred first frame call Terminal::launch.
+        // Set the hold before either, including the hidden-tab grace timer.
+        self.panes[&pane].terminal.update(cx, |terminal, _| {
+            terminal.hold_for_switch_lookup();
+            terminal.set_draft_scope(Some(format!("{}:{}", id.as_str(), cleared.project.as_str())));
+        });
+        let launch = Rc::new(SkillLaunch {
+            id: id.clone(), seat: seat.clone(), cleared, resume, policy: super::assistant_toolbox::access::blocked(id.as_str()),
+        });
+        self.assistants.preparing.retain(|pane, _| self.panes.contains_key(pane));
+        self.assistants.preparing.insert(pane, launch.clone());
+        self.prepare_bot(pane, launch, window, cx);
+    }
+
+    fn prepare_bot(&mut self, pane: PaneId, launch: Rc<SkillLaunch>, window: &mut Window, cx: &mut Context<Self>) {
+        let store = self.assistants.store.clone();
+        let (id, seat, cleared) = (launch.id.clone(), launch.seat.clone(), launch.cleared.clone());
+        let work = cx.background_executor().spawn(async move {
+            let snapshot = store.read();
+            let one = snapshot.get(&id).filter(|one| opening::readable(&snapshot) && one.talks == seat
+                && one.check_use("", &cleared.folder).as_ref() == Ok(&cleared))
+                .ok_or_else(|| tr!("Check the assistant's agent and Project, then try again.").to_owned())?;
+            super::assistant_space::install_skills(&store, one, &cleared.root, &seat.agent)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| this.finish_bot(pane, launch, result, window, cx));
+        }).detach();
+    }
+
+    fn finish_bot(&mut self, pane: PaneId, launch: Rc<SkillLaunch>, result: Result<(), String>,
+        window: &mut Window, cx: &mut Context<Self>)
+    {
+        use gpui_kit::{PromptButton, PromptLevel};
+        if !self.assistants.preparing.get(&pane).is_some_and(|held| Rc::ptr_eq(held, &launch)) { return }
+        let Some(terminal) = self.panes.get(&pane).map(|p| p.terminal.clone()) else {
+            self.assistants.preparing.remove(&pane);
+            return;
+        };
+        if self.machine.is_some() || terminal.read(cx).has_started() { return }
+        let snapshot = self.assistants.store.read();
+        let owner = snapshot.get(&launch.id);
+        let valid = opening::readable(&snapshot) && owner.is_some_and(|one| one.talks == launch.seat
+            && one.check_use("", &launch.cleared.folder).as_ref() == Ok(&launch.cleared)
+            && super::assistant_toolbox::access::blocked(one.id.as_str()) == launch.policy
+            && self.with_agent_facts(&one.talks.agent, |facts| one.standing(Part::Talks, facts).blocked().is_none())
+            && match &launch.resume {
+                Some(id) => one.bindings.iter().any(|b| &b.id == id && b.project == launch.cleared.project
+                    && b.conversation.as_deref() == terminal.read(cx).resumed_from()
+                    && crate::assistants::reopen::eligible(&snapshot, &one.id, b)),
+                None => self.assistants.pending.iter().any(|p| p.pane == pane && p.id == one.id && p.still_holds(one)
+                    && p.cleared == launch.cleared && p.parent.as_ref().is_none_or(|parent| {
+                        snapshot.binding_for_use(&p.id, parent, &p.who, &p.cleared.project).is_ok()
+                    })),
+            });
+        if !valid && owner.is_some_and(|one| one.talks != launch.seat) && launch.resume.is_none() {
+            self.refresh_bot_launches(&launch.id, window, cx);
+            if !self.assistants.preparing.contains_key(&pane) { return }
+        }
+        if valid && owner.is_some_and(|one| one.allowed.len() > 1) {
+            self.sync_other_projects(launch.id.clone(), launch.cleared.project.clone(), cx);
+        }
+        let result = if valid { result } else { Err(tr!("Check the assistant's agent and Project, then try again.").to_owned()) };
+        if let Err(why) = result {
+            let answer = window.prompt(PromptLevel::Warning, tr!("Check skills in assistant settings"), Some(&why),
+                &[PromptButton::new(tr!("Retry")), PromptButton::cancel(tr!("Cancel"))], cx);
+            cx.spawn_in(window, async move |this, cx| {
+                if matches!(answer.await, Ok(0)) {
+                    let _ = this.update_in(cx, |this, window, cx| this.retry_bot_skills(pane, window, cx));
+                }
+            }).detach();
+            return;
+        }
+        self.assistants.preparing.remove(&pane);
+        terminal.update(cx, |terminal, cx| terminal.finish_switch_lookup(None, None, cx));
+    }
+
+    pub(super) fn retry_bot_skills(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(launch) = self.assistants.preparing.get(&pane).cloned() && self.panes.contains_key(&pane) {
+            self.prepare_bot(pane, launch, window, cx);
+        }
+    }
+
+    /// A change in the Bot sheet can overtake a slow first install. Carry the
+    /// entire field to the replacement, without sending it to either provider.
+    pub(super) fn refresh_bot_launches(&mut self, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        let snapshot = self.assistants.store.read();
+        let Some(one) = snapshot.get(id) else { return };
+        let held: Vec<_> = self.assistants.preparing.iter().filter(|(_, l)| &l.id == id && l.seat != one.talks
+            && l.resume.is_none()).map(|(&pane, launch)| (pane, launch.clone())).collect();
+        for (old, launch) in held {
+            let Some(chat) = self.panes.get(&old).and_then(|p| p.chat.clone()) else { continue };
+            let Some(at) = self.assistants.pending.iter().position(|p| p.pane == old && p.parent.is_none()) else { continue };
+            let plan = self.with_agent_facts(&one.talks.agent, |facts| opening::plan(&snapshot, id, "", &launch.cleared.folder, facts));
+            let Opening::Begin { cleared, talks, .. } = plan else { continue };
+            if cleared != launch.cleared { continue }
+            let Some(entry) = self.assistant_entry(&talks.agent) else { continue };
+            let Some(line) = super::assistant_toolbox::access::launch(id.as_str(), self.assistant_launch_line(&entry, &talks)) else { continue };
+            let carry = chat.read(cx).carry_over(cx);
+            let Some(new) = self.cold_bot_pane(|this| this.replace_pane(old, format!("{line}\r"), Some(cleared.folder.clone()), None, window, cx)) else { continue };
+            self.assistants.preparing.remove(&old);
+            self.assistants.pending[at].pane = new;
+            self.assistants.pending[at].who.agent.clone_from(&talks.agent);
+            self.seed_bot(new, id, &cleared, &talks, &entry, &line, window, cx);
+            if let Some(new_chat) = self.panes.get(&new).and_then(|p| p.chat.clone()) {
+                new_chat.update(cx, |view, cx| view.restore_after_restart(carry, None, window, cx));
+                chat.read(cx).draft_forget(cx);
+            }
+        }
+    }
+
     /// Keep the source pane and its draft intact. Only a named session can
     /// authorize a second chat, and a pending launch is reused on another press.
     pub(super) fn assistant_add_chat(&mut self, pane: PaneId, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) {
@@ -816,11 +992,7 @@ impl Workspace {
             return;
         };
         let cleared = permit.cleared;
-        self.assistants.scope_next = Some(format!("{}:{}", id.as_str(), cleared.project.as_str()));
-        let started = self.start_thread_tab(Some(cleared.folder.clone()), &entry, line, window, cx);
-        self.assistants.scope_next = None;
-        if let Some(pane) = started {
-            self.assistants.pending.push(Pending { resume: None, parent: Some(parent), retry: None, pane, id: id.clone(), cleared, who });
+        if let Some(pane) = self.begin_bot(id, &cleared, &one.talks, Some(parent), &entry, line, window, cx) {
             self.assistants.branches.launched(id.as_str(), pane);
             self.space_conversation(pane, id, cx);
             self.focus_pane(pane, window, cx);
@@ -1039,7 +1211,7 @@ impl Workspace {
                 let Some(line) = super::assistant_toolbox::access::resume(id.as_str(), model.as_deref(), &past, line) else {
                     return self.assistant_cannot(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
                 };
-                match self.resume_found_with(&past, line, true, false, window, cx) {
+                match self.resume_bot(&id, &binding, &past, line, window, cx) {
                     Some(pane) => {
                         self.assistant_visited(&id, &binding, cx);
                         self.space_show(pane, cx);
@@ -1051,18 +1223,11 @@ impl Workspace {
             }
             Act::Begin { name, id, entry, line, cleared, talks } => {
                 let blank = self.blank_tab_in_front(cx);
-                // The Thread reads its saved words as it is made, which is before the tie below says whose it is: the pane is told whose work it is as it is started, so that it never reads or writes
-                // under the bare number of its pane (`Terminal::draft_scope`).
                 let Some(line) = super::assistant_toolbox::access::launch(id.as_str(), line) else {
                     return self.assistant_cannot(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
                 };
-                self.assistants.scope_next = Some(format!("{}:{}", id.as_str(), cleared.project.as_str()));
-                let started = self.start_thread_tab(Some(cleared.folder.clone()), &entry, line, window, cx);
-                self.assistants.scope_next = None;
-                match started {
+                match self.begin_bot(&id, &cleared, &talks, None, &entry, line, window, cx) {
                     Some(pane) => {
-                        let who = Identity { host: String::new(), agent: talks.agent.clone(), account: String::new() };
-                        self.assistants.pending.push(Pending { resume: None, parent: None, retry: None, pane, id, cleared, who });
                         self.space_show(pane, cx);
                         self.let_blank_tab_go(blank, window, cx);
                         Said::Opened
@@ -1157,8 +1322,21 @@ impl Workspace {
     pub(super) fn assistant_resume_into(&mut self, old: PaneId, new: PaneId, source: Option<Pending>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut waiting) = source.filter(|item| item.pane == old) else { return };
         let Some(pane) = self.panes.get(&new) else { return };
-        if self.machine.is_some() || self.assistant_waits_for_tie(new) { return }
+        if self.machine.is_some() { return }
         let terminal = pane.terminal.clone();
+        // An in-place retry replaces the pane before its first deferred
+        // frame. Keep the existing draft handoff until Hello confirms it.
+        if !terminal.read(cx).has_started() {
+            let snapshot = self.assistants.store.read();
+            let Some(one) = snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one)) else {
+                terminal.update(cx, |terminal, _| terminal.hold_for_switch_lookup());
+                self.say_here(tr!("Check the assistant's agent and Project, then try again.").to_owned(), true, cx);
+                return;
+            };
+            let resume = waiting.parent.clone().filter(|_| matches!(waiting.resume, Some(ResumeSession::Known(_))));
+            self.hold_bot(new, &waiting.id, &one.talks, waiting.cleared.clone(), resume, window, cx);
+        }
+        if self.assistant_waits_for_tie(new) { return }
         terminal.update(cx, |terminal, _| terminal.defer_assistant_scope());
         waiting.pane = new;
         waiting.retry = None;
@@ -1398,6 +1576,50 @@ mod resume_tests {
     use crate::testkit::assistants::of_project;
     use crate::wire::AgentState;
     use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn typing_and_changing_the_provider_before_install_keeps_the_draft_and_starts_only_the_replacement(cx: &mut TestAppContext) {
+        use super::super::assistants_tests::found_agents;
+        use crate::assistant_skills::{home::Home, manifest::Mode};
+        use crate::assistants::lifecycle::Edit;
+        let _no_programs = super::super::profile_tab::NoProgramsOnPath::new();
+        let (opened, store) = scene(cx, "skills-before-launch", &[(71293, "ordinary")]);
+        let (_guard, handle, ws, _clock) = opened;
+        found_agents(cx, &ws, &["claude", "codex"]);
+        let root = project_folder("skills-before-launch");
+        let id = store.create(of_project("Reader", &root.to_string_lossy())).unwrap();
+        let source = Home::new(&store, &id, "Reader");
+        source.save("review", "old").unwrap();
+        let dir = root.join(".codex/skills");
+        source.sync(&dir, Mode::Copy).unwrap();
+        source.save("review", "latest").unwrap();
+        // Keep both background completions out of the window until the
+        // draft and the new seat are in place.
+        let (former, pane) = with(cx, handle, &ws, |ws, window, cx| {
+            assert!(matches!(ws.talk_to_assistant(id.as_str(), window, cx), Said::Opened));
+            let original = ws.tabs[ws.active].focused;
+            let former = ws.panes[&original].terminal.clone();
+            assert!(!former.read(cx).has_started());
+            let chat = ws.panes[&original].chat.clone().unwrap();
+            chat.update(cx, |chat, cx| chat.add_text("unsent", window, cx));
+            let revision = store.read().get(&id).unwrap().revision;
+            store.edit(&id, revision, Edit { talks: Some(crate::testkit::assistants::seat("codex")), ..Edit::default() }).unwrap();
+            ws.assistants.forget();
+            ws.refresh_bot_launches(&id, window, cx);
+            let pane = ws.tabs[ws.active].focused;
+            assert_ne!(pane, original);
+            assert!(!ws.panes[&pane].terminal.read(cx).has_started());
+            (former, pane)
+        });
+        cx.run_until_parked();
+        ws.read_with(cx, |ws, cx| {
+            assert!(!former.read(cx).has_started());
+            let held = &ws.panes[&pane];
+            assert!(held.terminal.read(cx).has_started());
+            assert_eq!(held.chat.as_ref().unwrap().read(cx).draft(cx), "unsent");
+            assert_eq!(std::fs::read_to_string(dir.join("review/SKILL.md")).unwrap(), "latest");
+        });
+    }
 
     #[gpui_kit::test]
     fn splitting_a_bot_never_adds_a_no_project_thread(cx: &mut TestAppContext) {
