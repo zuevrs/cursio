@@ -210,7 +210,7 @@ impl Downloads {
             Ok(Done::Installed(key)) => {
                 self.packs.retain(|p| p != &key && store::partial(p) != Some(key.as_str()));
                 self.packs.insert(0, key);
-                self.note = tr!("Verified. Choose Use to set the model, then select Piper").to_string();
+                self.note = tr!("Verified. Choose Use in Advanced, then select Piper.").to_string();
                 self.plan = None;
                 self.interrupted = false;
             }
@@ -225,11 +225,11 @@ impl Downloads {
             }
             Err(error) => {
                 self.note = match error {
-                    Fault::Input => tr!("Enter a direct HTTPS .onnx URL and two trusted SHA-256 hashes"),
+                    Fault::Input => tr!("Enter an HTTPS .onnx URL and two SHA-256 hashes."),
                     Fault::Network if !self.manual => tr!("Voice download failed. Check your connection and retry"),
                     Fault::Network => tr!("Check both direct links and retry. Redirects are blocked"),
                     Fault::Size => {
-                        tr!("Check file sizes and Content-Length. Limit 512 MiB for ONNX and 1 MiB for JSON")
+                        tr!("Size limits: ONNX 512 MiB, JSON 1 MiB.")
                     }
                     Fault::Integrity => tr!("Verification failed. Check both hashes and the Piper configuration"),
                     Fault::Busy => tr!("A voice pack is in use. Try again shortly"),
@@ -358,6 +358,76 @@ impl SettingsView {
         .into_any_element()
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn refresh_voice_packs(&mut self, cx: &mut Context<Self>) {
+        if self.voice_download.job.is_none() && !self.voice_download.manual {
+            self.pack_work(Work::List, cx);
+        }
+    }
+
+    /// The compact catalogue never grants engine access or switches voices on download.
+    /// The expanded manager keeps manual installs, removal and Download & use.
+    #[cfg(target_os = "macos")]
+    pub(super) fn voice_pack_grid(&self, cx: &mut Context<Self>) -> Item {
+        let state = &self.voice_download;
+        let theme = self.theme;
+        let title = tr!("Voice packs");
+        let info = div().id("voice-pack-info").child(glyph(assets::INFORMATION_CIRCLE, controls::ICON_SMALL, theme.text_dim))
+            .tooltip(widgets::tip_of(tr!("Piper models from Hugging Face. Choose Piper separately.").to_owned(), None, theme));
+        let header = div().flex().items_center().gap(px(controls::XS)).text_size(px(calm::NAME_SIZE))
+            .text_color(theme.text).child(title).child(info);
+        let mut grid = div().w_full().flex().flex_wrap();
+        for voice in catalog::VOICES.iter() {
+            let plan = voice.plan();
+            let key = plan.source.key();
+            let selected = state.plan.as_ref() == Some(&plan);
+            let step = next_step(&state.packs, &key, selected && state.interrupted);
+            let id = SharedString::from(format!("{}-tile", voice.id));
+            let size = size(plan.sizes.iter().sum());
+            let control = if step == Step::Installed {
+                div().text_size(px(calm::HINT_SIZE)).text_color(theme.ok).child(tr!("Ready")).into_any_element()
+            } else if state.job.is_some() {
+                div().text_size(px(calm::HINT_SIZE)).text_color(theme.text_dim)
+                    .child(if selected { tr!("Working…") } else { tr!("Checking…") }).into_any_element()
+            } else {
+                let label = match step {
+                    Step::Retry => tr!("Retry"),
+                    Step::Resume => tr!("Resume"),
+                    _ => tr!("Download"),
+                };
+                let button = widgets::button(id.clone(), label, Kind::Secondary, theme)
+                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                        let state = &mut view.voice_download;
+                        if state.job.is_some() || state.packs.contains(&key) { return }
+                        state.manual = false;
+                        state.reset_choice(Some(plan.clone()));
+                        view.pack_work(Work::Download(plan.clone(), true, None), cx);
+                    }));
+                named(button, move || id.to_string()).into_any_element()
+            };
+            let tile = controls::settings_card(&theme).items_center().gap(px(controls::XS)).p(px(controls::SM))
+                .child(div().max_w_full().truncate().text_size(px(calm::NAME_SIZE)).text_color(theme.text).child(voice.name))
+                .child(div().text_size(px(calm::HINT_SIZE)).text_color(theme.text_dim).child(size))
+                .child(div().flex().items_center().h(px(controls::ROW)).child(control));
+            grid = grid.child(div().flex_1().min_w(px(136.0)).p(px(controls::XS)).child(tile));
+        }
+        let mut body = div().w_full().flex().flex_col().gap(px(controls::XS)).child(header).child(grid);
+        if !state.open || !self.expanded_advanced.contains(dictation_page::MORE_ID) {
+            let mut status = div().flex().flex_wrap().gap(px(controls::SM)).items_center()
+                .text_size(px(calm::HINT_SIZE)).text_color(theme.text_dim);
+            if !state.note.is_empty() {
+                status = status.child(named(div().child(state.note.clone()), || "voice-pack-status".into()));
+            }
+            if state.job.as_ref().is_some_and(|job| !job.stop.is_cancelled()) {
+                status = status.child(self.pack_action("voice-pack-cancel", tr!("Cancel"), cx, |view, _| {
+                    if let Some(job) = &view.voice_download.job { job.stop.cancel(); }
+                }));
+            }
+            body = body.child(status);
+        }
+        Item::Card { label: title, #[cfg(test)] words: ENGINE_WORDS, body: body.into_any_element() }
+    }
+
     pub(super) fn pack_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         let label = if self.voice_download.open { tr!("Close") } else { tr!("Voice packs") };
         self.pack_action("voice-pack-toggle", label, cx, |view, cx| {
@@ -409,7 +479,7 @@ impl SettingsView {
             let mut buttons = div().flex().flex_wrap().items_center().gap(px(controls::SM));
             if state.manual {
                 body = body
-                    .child(tr!("Use a trusted source. Check size contacts the model URL and that URL with .json appended"));
+                    .child(tr!("Check size contacts both model and .json URLs."));
                 for (id, field) in
                     ["voice-pack-url", "voice-pack-model-hash", "voice-pack-config-hash"].into_iter().zip(&state.inputs)
                 {
@@ -437,7 +507,7 @@ impl SettingsView {
                 ));
             } else {
                 body = body.child(tr!(
-                    "Hugging Face · rhasspy/piper-voices · Models only. Choose the Piper program separately"
+                    "Hugging Face · rhasspy/piper-voices · Choose Piper separately."
                 ));
                 let mut choices = div().flex().flex_wrap().gap(px(controls::SM));
                 let mut filters = div().flex().flex_wrap().gap(px(controls::SM));
@@ -471,7 +541,7 @@ impl SettingsView {
                 {
                     body = body.child(named(
                         div().child(tr_f!(
-                            "{voice} · Medium · 22.05 kHz · 1 speaker · ONNX + JSON · Revision {revision}",
+                            "{voice} · Revision {revision}",
                             voice = voice.name,
                             revision = &catalog::REVISION[..12]
                         )),

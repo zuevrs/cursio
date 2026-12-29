@@ -78,7 +78,6 @@ When Cursio opens	При запуске Cursio
 Tabs and panes come back. Agents start again in their sessions only with Resume agents on.	Вкладки и панели вернутся. Агенты продолжат сессии только при включённом «Возобновлять агентов».
 {title} could not be set up: {cause}.	Не удалось настроить {title}: {cause}.
 its settings could not be written	не удалось записать его настройки
-this window keeps its data in a folder of its own, so it leaves the folders of the agents as they are	это окно хранит свои данные в собственной папке, поэтому не трогает папки агентов
 {n} agent	{n} агент	{n} агента	{n} агентов
 
 # Words of lists that other windows use too
@@ -934,7 +933,6 @@ Allow…	Разрешить…
 Press the keys you want. Esc leaves it as it is, Backspace turns it off	Нажмите нужные клавиши. Esc оставит всё как есть, Backspace отключит
 Set on the Dictation page	Задаётся на странице «Диктовка»
 Open Dictation	Открыть диктовку
-Hold the key, speak, let go: the words are typed in the pane	Удерживайте клавишу, говорите, отпустите: слова набираются в панели
 Hold	Удерживать
 Toggle	Переключать
 Open sound settings	Открыть настройки звука
@@ -1248,8 +1246,6 @@ Settings file	Файл с настройками
 Sign in	Войти
 Update	Обновить
 Version	Версия
-Sign in opens {name}’s own screen in a tab, where it signs you in.	«Войти» открывает во вкладке собственный экран {name}, где вы входите.
-Sign in opens {name}’s own screen in a tab, where it signs you in ({command}).	«Войти» открывает во вкладке собственный экран {name}, где вы входите ({command}).
 Cursio cannot see whether {name} is signed in.	Cursio не видит, выполнен ли вход в {name}.
 Signed in.	Вход выполнен.
 Not signed in.	Вход не выполнен.
@@ -1260,7 +1256,6 @@ Copied	Скопировано
 Copy	Копировать
 Get {name}	Получить {name}
 Get the agent	Получить агента
-Install an agent and open this page again, or add one of your own below	Установите агента и откройте эту страницу снова или добавьте своего ниже
 Open homepage	Открыть страницу
 Hide the command	Скрыть команду
 Show the command	Показать команду
@@ -1279,11 +1274,9 @@ Setting up…	Настраиваем…
 Taking out…	Убираем…
 Take out	Убрать настройку
 Hooks and skill	Хуки и навык
-What Take out changes:	Что изменит «Убрать настройку»:
 Install extension	Установить расширение
 Out of date	Устарел
 Optional. A Thread then shows what omp’s context is made of, without being asked.	Необязательно. Тогда Тред сам показывает состав контекста omp, без запроса.
-Shows what it would change first; nothing is written until you press again	Сначала покажет, что изменится; ничего не записывается, пока вы не нажмёте ещё раз
 The extension could not be installed in omp	Не удалось установить расширение в omp
 The extension could not be taken out of omp	Не удалось убрать расширение из omp
 What this changes:	Что это изменит:
@@ -4411,7 +4404,6 @@ Partly set up. Missing: {}.	Настроено частично. Не хвата
 Left alone: {why}	Не тронуто: {why}
 checking…	проверяем…
 {title} was left as it was before this try	{title} оставлен в том виде, какой был до этой попытки
-{title}: what this try put in could not all be taken away again: {first}	{title}: не всё, что внесла эта попытка, удалось убрать: {first}
 Cursio could not be taken out of {title}	Не удалось убрать Cursio из {title}
 Cursio could not be taken out of {title} on {place}	Не удалось убрать Cursio из {title} на {place}
 Cursio could not be set up for {title}	Не удалось настроить Cursio для {title}
@@ -4420,8 +4412,6 @@ Heard {}	Отозвался {}
 Not heard yet	Пока не отзывался
 Alt-Enter starts the other	Alt-Enter запускает другим способом
 Enter in the palette starts the agent this way	Enter в палитре запускает агента так
-Opens as	Открывается как
-Used by its tile, the palette and its sessions; a tile can open the other way once	Его открывают плитка, палитра и сессии; плитка может открыть и по-другому, один раз
 Cursio could not move the {} adapter to {pin}	Cursio не смог перевести адаптер {} на {pin}
 
 # Settings: src/settings_ui/browser_card.rs
@@ -5019,8 +5009,6 @@ Enable	Включить
 
 # Settings: src/settings_ui/teach_page.rs
 Workers open	Воркеры открываются
-Cursio could not talk to {name}. Press Check to try again.	Cursio не смог связаться с {name}. Нажмите «Проверить», чтобы повторить.
-Cursio could not talk to {name}: {why}. Press Check to try again.	Cursio не смог связаться с {name}: {why}. Нажмите «Проверить», чтобы повторить.
 Worker depth	Глубина воркеров
 How deep workers can start workers; 1 means they can't	Насколько глубоко воркеры могут запускать воркеров; 1 — не могут
 Workers per agent	Воркеров у агента
@@ -6651,7 +6639,6 @@ Cursio starts it by itself when you are away and nothing is running or waiting f
 Update runs `{line}`.	«Обновить» запускает `{line}`.
 `{line}` will {words}.	`{line}` по словам самого агента: «{words}».
 {versions} · `{line}` will {words}.	{versions} · `{line}` по словам самого агента: «{words}».
-The newest, {newest}, has this too, so an update does not help until a newer one is checked.	В самой новой версии, {newest}, это тоже есть, так что обновление не поможет, пока не проверена более новая.
 {out}. `{line}` will {words}.	{out}. `{line}` по словам самого агента: «{words}».
 Open in Terminal types `{line}`.	«Открыть в Терминале» набирает `{line}`.
 Homebrew has {have}; {newest} is out	В Homebrew версия {have}, а вышла {newest}
@@ -10356,7 +10343,6 @@ Approval mode	Режим одобрения
 The approval mode was not changed: {why}	Режим одобрения не изменён: {why}
 The approval mode was not changed	Режим одобрения не изменён
 Thinking summaries	Сводки размышлений
-Claude sends a summary of each thought for the Thread to show.	Claude присылает сводку каждого размышления, чтобы Тред её показал.
 {} could not branch the session at that message: {}	{} не смог ответвить сессию от этого сообщения: {}
 Forked {} into a new tab at turn {}: the agent keeps what was said up to there and nothing after it	{} ответвлён в новую вкладку с хода {}: агент помнит всё сказанное до этого места и ничего после него
 The edited message was not sent. Its words: {words}	Исправленное сообщение не отправлено. Его слова: {words}
@@ -11136,15 +11122,10 @@ As all agents	Как у всех агентов
 {n} other setting of its own	ещё {n} своя настройка	ещё {n} свои настройки	ещё {n} своих настроек
 Customize agent	Персонализация агента
 Skills, MCP, rules and more, for this agent only	Навыки, MCP, правила и другое — только для этого агента
-For {agent} only. What holds for every agent is on the other tabs.	Только для {agent}. Что действует для всех агентов — на других вкладках.
 For every Thread, whichever agent runs it.	Для каждого Треда, какой бы агент его ни вёл.
-Defaults for every agent. What an agent does of its own is listed last.	Значения для каждого агента. Что агент делает по-своему — в конце списка.
 Needs repair	Требует починки
 Sign-in unknown	Вход не подтверждён
 Checking	Проверка
-Looked {when}	Проверено {when}
-Looked {when}; this may be out of date	Проверено {when}; данные могли устареть
-Not looked at yet	Ещё не проверено
 # The question before an account is made the one in use, and the Used block's age (settings_ui/catalogue_page/account_row.rs, subscriptions_page/used.rs, agent_page/plan_part.rs)
 Use {name} for new Threads of {agent}?	Использовать {name} для новых Тредов {agent}?
 Threads that are open keep the account they started with.	Открытые Треды продолжают работать с тем аккаунтом, с которым начались.
@@ -11342,7 +11323,6 @@ macOS lets only Cursio.app ask: this copy does not run from it	macOS даёт с
 The microphone is in use right now	Микрофон сейчас занят
 Its program is here. Cursio has not run it yet.	Программа на месте. Cursio ещё не запускал её.
 It runs. Cursio cannot see whether it is signed in.	Запускается. Cursio не видит, выполнен ли вход.
-It runs. A sign-in was found, but nothing has confirmed it.	Запускается. Вход найден, но не подтверждён.
 Signed in, or no sign-in is needed.	Вход выполнен или не нужен.
 No longer saved	Больше не сохранено
 # src/speech/windows
@@ -11462,16 +11442,12 @@ Sends {when}	Отправится {when}
 That time comes twice that night: the first is taken.	В ту ночь это время наступает дважды: берётся первое.
 That time is not on the clock that night: it goes as the clock jumps over it.	В ту ночь этого времени нет на часах: сообщение уйдёт, когда часы его перескочат.
 # src/settings_ui/speech_rows.rs (the voice that reads a reply, on the Dictation page)
-Reply voice	Голос ответов
-A chosen voice reads its own language, the Mac the rest	Выбранный голос читает свой язык, остальное читает Mac
 Speaking speed	Скорость речи
 For voice calls and for Read aloud	Для голосовых звонков и чтения вслух
 A voice call has the voice now	Голос сейчас занят звонком
 This Mac has no voice to speak with	На этом Mac нет голоса для речи
 # src/settings_ui/dictation_page.rs (how the next call begins, the row `Call mode` under More)
 Call mode	Режим звонка
-How the next call listens: by itself, or while you hold the key or the button	Как слушает следующий звонок: сам или пока вы удерживаете клавишу или кнопку
-How the next call listens: by itself, or while you hold the button	Как слушает следующий звонок: сам или пока вы удерживаете кнопку
 
 # Help with a connection that does not work (src/connection_help/*, src/workspace/connection_help.rs, `Get help` of a failure's card, the palette's Connection help)
 Get help	Получить помощь
@@ -11889,9 +11865,6 @@ Open language settings	Открыть настройки языка
 Microsoft's online recognition	Онлайн-распознавание Microsoft
 Windows has not finished listing what this PC can recognize: look again in a moment	Windows ещё не закончил перечислять, что распознаёт этот ПК: загляните снова через минуту
 {why}. A call with an agent asks for your yes first	{why}. Для звонка агенту сначала нужно ваше согласие
-Turned on, your voice never leaves this PC. Turned off, a language it cannot hear may go online, after your yes	Когда включено, ваш голос не покидает этот ПК. Когда выключено, язык, который ПК не слышит, может уйти в сеть, но только после вашего согласия
-Talk to an agent in a Thread: hold the button of its call. Typing the words into a pane is not available on Windows	Говорите с агентом в Треде: удерживайте кнопку его разговора. Набирать слова голосом в панели в Windows нельзя
-A chosen voice reads its own language, Windows the rest	Выбранный голос читает свой язык, остальное читает Windows
 This PC has no voice to speak with	На этом ПК нет голоса для речи
 The voice is still speaking, so the microphone was not opened	Голос ещё говорит, поэтому микрофон не открыт
 Connect or turn on a microphone, then try again.	Подключите или включите микрофон и повторите попытку.
@@ -11971,7 +11944,6 @@ It cannot be heard again here: {}	Здесь это нельзя услышат�
 Voice input failed	Голосовой ввод не удался
 Hearing it again on this computer…	Слушаю ещё раз на этом компьютере…
 Retry failed dictation	Повтор неудавшейся диктовки
-Keeps the sound for two minutes, in memory only, to hear it again here	Звук хранится две минуты, только в памяти, чтобы услышать его ещё раз здесь
 # src/dictation/again.rs
 the system's language	язык системы
 It was stopped	Остановлено
@@ -13017,7 +12989,6 @@ Choose an agent in the new draft	Выберите агента в новом ч�
 Select a field. Remove paths, secrets and long text.	Выберите поле. Уберите пути, секреты и длинный текст.
 Choose an available local folder	Выберите доступную локальную папку
 The installation on {host} changed. Check the computer and try again.	Установка на {host} изменилась. Проверьте компьютер и повторите попытку.
-Try plays the device voice. Direct audio uses the model’s voice	Кнопка «Проба» воспроизводит голос устройства. При прямой передаче звука говорит модель
 Direct audio uses the model’s voice	При прямой передаче звука говорит модель
 Voice unavailable. Select System or try again	Голос недоступен. Выберите системный голос или повторите попытку
 All files	Все файлы
@@ -13081,8 +13052,6 @@ This assistant · Slash commands and MCP permission requests	Этот ассис
 Block removed. Existing permissions still apply.	Блокировка снята. Действующие разрешения сохранены.
 Blocked for this assistant	Заблокировано для этого ассистента
 Blocked in assistant settings	Заблокировано в настройках ассистента
-Default account changed. Project assignments and running Threads keep their accounts.	Аккаунт по умолчанию изменён. Проекты с выбранным аккаунтом и запущенные Треды сохранят свои аккаунты.
-The default account stayed the same. Check folder access and try again.	Не удалось сохранить аккаунт по умолчанию. Проверьте доступ к папке и повторите попытку.
 Reconnect to the assistant’s original computer	Подключитесь к исходному компьютеру ассистента
 Review the original Project in assistant settings	Проверьте исходный проект в настройках ассистента
 Reconnect the Project folder and retry	Подключите папку проекта и повторите попытку
@@ -13093,7 +13062,6 @@ Project files	Файлы проекта
 Switch folder…	Сменить папку…
 Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access.	Личность общая для всех Проектов. В этом Проекте действуют только сохранённые решения. Память не даёт прав доступа.
 Could not verify the active build on {host}. Check Settings, Computers before reconnecting. Roll back if needed.	Не удалось проверить активную сборку на {host}. Перед повторным подключением проверьте компьютер в настройках. При необходимости откатите обновление.
-No voice for {language}. Choose another installed voice or change Language, then try again.	Нет голоса для языка {language}. Выберите другой установленный голос или смените язык и повторите попытку.
 Allow control and talk	Разрешить управление и начать разговор
 Audio only	Только аудио
 Mute microphone	Выключить микрофон
@@ -13258,10 +13226,7 @@ Earlier result	Предыдущий результат
 Direct HTTPS URL ending in .onnx	Прямая HTTPS-ссылка на файл .onnx
 Model SHA-256	SHA-256 модели
 Config SHA-256	SHA-256 конфигурации
-Verified. Choose Use to set the model, then select Piper	Файлы проверены. Нажмите «Использовать» для выбора модели, затем выберите Piper
-Enter a direct HTTPS .onnx URL and two trusted SHA-256 hashes	Введите прямую HTTPS-ссылку на .onnx и две суммы SHA-256 из надёжного источника
 Check both direct links and retry. Redirects are blocked	Проверьте обе прямые ссылки и повторите попытку. Переадресации заблокированы
-Check file sizes and Content-Length. Limit 512 MiB for ONNX and 1 MiB for JSON	Проверьте размеры и Content-Length. Максимум 512 МиБ для ONNX и 1 МиБ для JSON
 Verification failed. Check both hashes and the Piper configuration	Проверка не пройдена. Сверьте обе суммы и конфигурацию Piper
 A voice pack is in use. Try again shortly	Голосовой пакет занят. Повторите попытку позже
 Check available space and private voice pack storage	Проверьте свободное место и доступ к личной папке голосовых пакетов
@@ -13270,7 +13235,6 @@ Cancelled. Retry to resume where supported	Загрузка отменена. П
 Checking file sizes	Проверяем размеры файлов
 Checking local files	Проверяем локальные файлы
 Voice packs	Голосовые пакеты
-Use a trusted source. Check size contacts the model URL and that URL with .json appended	Используйте надёжный источник. Проверка размера обращается к ссылке на модель и к той же ссылке с добавлением .json
 Check size	Узнать размер
 Incomplete	Не завершено
 Confirm removal	Подтвердить удаление
@@ -13289,8 +13253,6 @@ I verified that the worker is gone	Подтверждаю, что исполни
 Reopen the task to check its current state and access	Откройте задачу снова, чтобы проверить её состояние и доступ
 Manual install	Установить вручную
 Browse voices	Выбрать голос
-Hugging Face · rhasspy/piper-voices · Models only. Choose the Piper program separately	Hugging Face · rhasspy/piper-voices · Только модели. Программу Piper выберите отдельно
-{voice} · Medium · 22.05 kHz · 1 speaker · ONNX + JSON · Revision {revision}	{voice} · Среднее качество · 22,05 кГц · Один диктор · ONNX + JSON · Версия {revision}
 Voice download failed. Check your connection and retry	Не удалось загрузить голос. Проверьте подключение и повторите попытку
 Cursio could not save your work before restarting: {why}	Cursio не удалось сохранить вашу работу перед перезапуском: {why}
 Wait for the Thread to reconnect so Cursio can save your messages before restarting	Дождитесь восстановления связи в Треде, чтобы Cursio мог сохранить ваши сообщения перед перезапуском
@@ -13546,7 +13508,6 @@ Review active work every 4 hours	Проверять текущие задачи 
 Review the attached active work in this Project. Summarize what needs my answer, what is running, what stalled and what needs review. Do not edit files or contact anyone.	Изучи приложенный список задач в этом Проекте. Кратко сообщи, где нужен мой ответ, что выполняется, что остановилось и что ждёт проверки. Не меняй файлы и ни с кем не связывайся.
 Flag as stale	Отметить как устаревшее
 Review the suggested action	Проверить предложенное действие
-Add, tidy up or view changes	Добавить, навести порядок или посмотреть изменения
 Active work	Текущая работа
 No live worker	Нет активного исполнителя
 Worktree awaiting review	Рабочее дерево ждёт проверки
@@ -13602,11 +13563,7 @@ System default	По умолчанию в системе
 Local	Локально
 Microphone in use	Микрофон занят
 Interrupt and listen	Прервать и слушать
-Shortcut and call mode	Сочетание клавиш и режим звонка
-Local runtime	Локальный движок
-Speech to text	Распознавание речи
 Local Piper	Локальный Piper
-Voice replies	Голосовые ответы
 Test mic	Проверить микрофон
 Reject · Esc	Отклонить · Esc
 Approve · Ctrl+Enter	Одобрить · Ctrl+Enter
@@ -13774,3 +13731,54 @@ Images go to {agent} and its model provider	Снимки получает {agent
 {agent} sees {what}	{agent} видит {what}
 You can take control back anytime.	Управление можно вернуть в любой момент.
 This step only — {step}	Только этот шаг — {step}
+{name} did not respond. Choose Check to retry.	Нет связи с {name}. Нажмите «Проверить» для повтора.
+{name} did not respond: {why}. Choose Check to retry.	Нет связи с {name}: {why}. Нажмите «Проверить» для повтора.
+Install an agent or add one below.	Установите агента или добавьте своего ниже.
+Review changes before confirming.	Проверьте изменения перед подтверждением.
+Show Claude’s reasoning summaries in the Thread.	Показывать краткие рассуждения Claude в Треде.
+Default changed. Projects and active Threads keep their accounts.	Аккаунт по умолчанию изменён. Проекты и активные Треды сохранят свои аккаунты.
+Account unchanged. Check folder access and retry.	Аккаунт не изменился. Проверьте доступ к папке и повторите.
+Sign-in detected but unconfirmed.	Вход обнаружен, но не подтверждён.
+Defaults apply to all agents.	Настройки по умолчанию действуют для всех агентов.
+Start command runs without a shell.	Команда запуска выполняется без оболочки.
+Trial windows leave agent folders unchanged.	Пробные окна не меняют папки агентов.
+{title}: Could not undo every change. {first}	{title}: Не удалось отменить все изменения. {first}
+Manage memory	Управление памятью
+Action needed	Нужно действие
+Version {newest} has the same issue.	В версии {newest} та же проблема.
+Sign in with {name} in Terminal.	Войдите в {name} в терминале.
+Sign in with {name} in Terminal ({command}).	Войдите в {name} в терминале ({command}).
+Files to change	Изменяемые файлы
+Checked {when}	Проверено {when}
+Last checked {when} · Refresh needed	Проверено {when} · Обновите данные
+Not checked yet	Ещё не проверено
+Only {agent}	Только {agent}
+Open as	Открывать как
+Listen automatically or hold the key or button.	Слушать автоматически или при удержании клавиши или кнопки.
+Listen automatically or hold the button.	Слушать автоматически или при удержании кнопки.
+Keep audio on this PC. Online recognition requires permission.	Звук остаётся на компьютере. Онлайн-распознавание требует разрешения.
+Keeps audio in memory for two minutes.	Хранит звук в памяти две минуты.
+Hold the shortcut to dictate into the pane.	Удерживайте сочетание клавиш для диктовки в панели.
+Hold the call button to speak in a Thread.	Удерживайте кнопку звонка, чтобы говорить в Треде.
+Press keys. Esc cancels. Backspace disables.	Нажмите клавиши. Esc отменяет. Backspace отключает.
+Microphone, dictation and voice for calls and reading aloud.	Микрофон, диктовка и голос для звонков и чтения вслух.
+Voice	Голос
+Your Mac reads other languages.	Другие языки читает Mac.
+Windows reads other languages.	Другие языки читает Windows.
+No voice for {language}. Choose another voice.	Нет голоса для {language}. Выберите другой голос.
+Preview uses your device. Calls use the model’s voice.	Для пробы звучит голос устройства, в звонках — голос модели.
+Verified. Choose Use in Advanced, then select Piper.	Проверено. Нажмите «Использовать» в дополнительных настройках, затем выберите Piper.
+Enter an HTTPS .onnx URL and two SHA-256 hashes.	Укажите HTTPS-адрес файла .onnx и две суммы SHA-256.
+Size limits: ONNX 512 MiB, JSON 1 MiB.	Ограничения размера: ONNX 512 МиБ, JSON 1 МиБ.
+Piper models from Hugging Face. Choose Piper separately.	Модели Piper с Hugging Face. Выберите Piper отдельно.
+Check size contacts both model and .json URLs.	Проверка размера обращается к адресам модели и .json.
+Hugging Face · rhasspy/piper-voices · Choose Piper separately.	Hugging Face · rhasspy/piper-voices · Выберите Piper отдельно.
+{voice} · Revision {revision}	{voice} · Версия {revision}
+Realtime	В реальном времени
+Live system recognition	Системное распознавание в реальном времени
+Recognize speech on this computer	Распознавание речи на этом компьютере
+Local speech is unavailable	Локальное распознавание недоступно
+Engine	Движок
+Codex receives audio. Control shares window actions and task status.	Codex получает звук. Управление передаёт действия в окне и статус задачи.
+No tasks yet	Задач пока нет
+No memories yet	Записей пока нет

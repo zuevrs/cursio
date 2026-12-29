@@ -624,7 +624,7 @@ fn window_shape(width: f32, height: f32) -> Shape {
     let compact = narrow && height < COMPACT;
     let head = if compact { 40.0 } else { 56.0 };
     let card = (height - 2.0 * MARGIN - if narrow { MARGIN } else { 0.0 }).round();
-    Shape { narrow, compact, across: width, card, top: 0.0, head, lead: !compact && rhythm::lead_fits(card, narrow, head) }
+    Shape { narrow, compact, across: width, card, top: 0.0, head, lead: false }
 }
 /// The step of the line height.
 const LINE_STEP: f32 = 0.05;
@@ -5290,78 +5290,57 @@ impl SettingsView {
                 entries
             }
             Page::Dictation => {
-                let mut entries = vec![(tr!("Dictation"), tr!(dictation_page::main_about()).to_string(), "voice talk microphone speech", None)];
-                // Under a switch that is off nothing stands (`calm::dependents`); the rows that only typed dictation reads are not found on Windows (`mac_only::ABSENT`, taken out below).
-                if !self.config.voice.enabled {
-                    if cfg!(target_os = "macos") { entries.push((tr!(voice_terms_page::PIPER_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); entries.push((tr!(voice_terms_page::PLAN_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); }
-                    if cfg!(any(target_os = "macos", windows)) { entries.push((tr!(voice_terms_page::SERVICE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); }
-                    entries.push((tr!(voice_terms_page::ENGINE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None));
-                    entries.push((tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None));
-                    entries.push((tr!(speech_rows::VOICE_TITLE), tr!(speech_rows::voice_about()).to_string(), speech_rows::VOICE_WORDS, None));
-                    entries.push((tr!(speech_rows::SPEED_TITLE), tr!(speech_rows::SPEED_ABOUT).to_string(), speech_rows::SPEED_WORDS, None));
+                let more = Some(dictation_page::MORE_ID);
+                let mut entries = vec![
+                    (tr!("Engine"), String::new(), "voice recognition realtime local system", None),
+                    (tr!(speech_rows::VOICE_TITLE), tr!(speech_rows::voice_about()).to_string(), speech_rows::VOICE_WORDS, None),
+                ];
+                if !mac_only::hides_rows() {
+                    entries.push((tr!("Dictation"), tr!(dictation_page::main_about()).to_string(), "key hotkey shortcut global voice talk microphone speech", None));
                 }
-                if self.config.voice.enabled {
-                    entries.push((
-                        shortcut_name(Shortcut::Dictation),
-                        shortcut_detail(Shortcut::Dictation, ""),
-                        "hotkey global voice talk microphone speech",
-                        None,
-                    ));
-                    match &self.access {
-                        Access::Ready => {}
-                        Access::Undecided => entries.push((
-                            tr!("Microphone and speech"),
-                            tr!("macOS has not been asked yet: it asks the first time you dictate, or now").to_string(),
-                            "permission allow access",
-                            None,
-                        )),
-                        Access::Refused(why) => {
-                            entries.push((tr!("Microphone and speech"), why.clone(), "permission denied access", None));
-                        }
-                    }
-                    if cfg!(target_os = "macos") { entries.push((tr!(voice_terms_page::PIPER_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); entries.push((tr!(voice_terms_page::PLAN_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); }
-                    if cfg!(any(target_os = "macos", windows)) { entries.push((tr!(voice_terms_page::SERVICE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); }
-                    entries.push((tr!(voice_terms_page::ENGINE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None));
-                    entries.extend([
-                        (tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
-                        (tr!(dictation_page::MICROPHONE_TITLE), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),
-                        (tr!(speech_rows::VOICE_TITLE), tr!(speech_rows::voice_about()).to_string(), speech_rows::VOICE_WORDS, None),
-                        (tr!(speech_rows::SPEED_TITLE), tr!(speech_rows::SPEED_ABOUT).to_string(), speech_rows::SPEED_WORDS, None),
-                    ]);
-                    // The recognizer on this computer has rows only where it is offered, chosen or has a model on the disk.
-                    if self.local_speech_shown() {
-                        entries.extend(speech_local::searchable());
-                    }
-                    // The card that tries the voice stands under the microphone, before the fold.
-                    if dictation_test::offered() {
-                        entries.push(dictation_test::searchable());
-                    }
-                    entries.extend([
-                        (tr!(dictation_page::KEY_MODE_TITLE), String::new(), dictation_page::KEY_MODE_WORDS, Some(dictation_page::MORE_ID)),
-                        (tr!(dictation_page::SEND_TITLE), tr!(page_words::SENDS_DICTATED).to_string(), dictation_page::SEND_WORDS, Some(dictation_page::MORE_ID)),
-                        (
-                            tr!(dictation_page::CALL_MODE_TITLE),
-                            tr!(dictation_page::call_mode_about()).to_string(),
-                            dictation_page::CALL_MODE_WORDS,
-                            Some(dictation_page::MORE_ID),
-                        ),
-                        (
-                            tr!(dictation_page::device_title()),
-                            tr!(dictation_page::device_about()).to_string(),
-                            dictation_page::DEVICE_WORDS,
-                            Some(dictation_page::MORE_ID),
-                        ),
-                        (tr!(send_words_row::SEND_WORDS_TITLE), self.send_words_line(), send_words_row::SEND_WORDS_WORDS, Some(dictation_page::MORE_ID)),
-                        (tr!(voice_terms_page::TERMS_TITLE), String::new(), voice_terms_page::TERMS_WORDS, Some(dictation_page::MORE_ID)),
-                    ]);
-                    // Drawn where a recognizer on this computer is there to hear the sound again (`dictation_more`).
-                    if self.local_speech_shown() {
-                        entries.push((tr!(dictation_page::KEEP_TITLE), tr!(dictation_page::KEEP_ABOUT).to_string(), dictation_page::KEEP_WORDS, Some(dictation_page::MORE_ID)));
-                    }
+                if cfg!(target_os = "macos") {
+                    entries.push((tr!("Voice packs"), String::new(), voice_terms_page::ENGINE_WORDS, None));
+                    entries.push((tr!(voice_terms_page::PIPER_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, more));
+                    entries.push((tr!(voice_terms_page::PLAN_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, more));
                 }
                 if cfg!(any(target_os = "macos", windows)) {
+                    entries.push((tr!(voice_terms_page::SERVICE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, more));
                     entries.extend([tr!(voice_models::CONVERSATION), tr!(voice_models::QUESTIONS), tr!(voice_models::WINDOW), tr!(voice_models::BUTTONS)]
-                        .map(|title| (title, String::new(), voice_models::WORDS, None)));
+                        .map(|title| (title, String::new(), voice_models::WORDS, more)));
+                }
+                match &self.access {
+                    Access::Ready => {}
+                    Access::Undecided => entries.push((tr!("Microphone and speech"), String::new(), "permission allow access", None)),
+                    Access::Refused(why) => entries.push((tr!("Microphone and speech"), why.clone(), "permission denied access", None)),
+                }
+                entries.extend([
+                    (tr!(voice_terms_page::ENGINE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, more),
+                    (tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, more),
+                    (tr!(dictation_page::MICROPHONE_TITLE), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, more),
+                    (tr!(speech_rows::SPEED_TITLE), tr!(speech_rows::SPEED_ABOUT).to_string(), speech_rows::SPEED_WORDS, more),
+                    (tr!(dictation_page::CALL_MODE_TITLE), tr!(dictation_page::call_mode_about()).to_string(),
+                        dictation_page::CALL_MODE_WORDS, if mac_only::hides_rows() { None } else { more }),
+                    (tr!(dictation_page::device_title()), tr!(dictation_page::device_about()).to_string(), dictation_page::DEVICE_WORDS, more),
+                ]);
+                if self.local_speech_shown() {
+                    entries.extend(speech_local::searchable().map(|(title, detail, words, _)| (title, detail, words, more)));
+                    if !mac_only::hides_rows() {
+                        entries.push((tr!(dictation_page::KEEP_TITLE), tr!(dictation_page::KEEP_ABOUT).to_string(), dictation_page::KEEP_WORDS, more));
+                    }
+                }
+                if dictation_test::offered() {
+                    let (title, detail, words, _) = dictation_test::searchable();
+                    entries.push((title, detail, words, more));
+                }
+                if !mac_only::hides_rows() {
+                    if self.config.voice.enabled {
+                        entries.push((tr!(dictation_page::KEY_MODE_TITLE), String::new(), dictation_page::KEY_MODE_WORDS, more));
+                    }
+                    entries.extend([
+                        (tr!(dictation_page::SEND_TITLE), tr!(page_words::SENDS_DICTATED).to_string(), dictation_page::SEND_WORDS, more),
+                        (tr!(send_words_row::SEND_WORDS_TITLE), self.send_words_line(), send_words_row::SEND_WORDS_WORDS, more),
+                        (tr!(voice_terms_page::TERMS_TITLE), String::new(), voice_terms_page::TERMS_WORDS, more),
+                    ]);
                 }
                 entries
             }
@@ -6373,8 +6352,7 @@ impl Render for SettingsView {
         self.swipe_readout_watch(cx);
         // The blink of the sample at the head of the Terminal page is timed only while the sample is on the screen.
         self.sample_watch(cx);
-        // The page's lead stands under its title while the page is shown: not over the results of a search, not on the sheet of Customize (its
-        // body opens with a line of its own), and not in a window too low to leave the page its three rows (`Shape::lead`).
+        // Settings keeps the descriptions in search. Its window shape omits the header line.
         let lead = (!searching && !self.sheet && shape.lead).then(|| page_leads::lead_of(self.page)).filter(|lead| !lead.is_empty());
         self.lead_shown.set(lead.is_some());
         let found = if searching { self.found_for(&query) } else { Vec::new() };

@@ -265,7 +265,7 @@ pub(super) fn same_folder(one: &std::path::Path, other: &std::path::Path) -> boo
 }
 
 /// What a window that keeps its data apart says when it is asked to write in the folders of an agent: that it does not.
-const TRIAL_WORDS: &str = tr_const!("this window keeps its data in a folder of its own, so it leaves the folders of the agents as they are");
+const TRIAL_WORDS: &str = tr_const!("Trial windows leave agent folders unchanged.");
 
 /// The one line that `change` and `change_hooks_only` give back for an agent in a window that keeps its data apart.
 fn left_alone(agent: welcome::Agent) -> Vec<String> {
@@ -513,7 +513,7 @@ impl Before {
         }
         match (!left.is_empty()).then(|| left.join("\n")) {
             None => tr_f!("{title} was left as it was before this try", title = title),
-            Some(first) => tr_f!("{title}: what this try put in could not all be taken away again: {first}", title = title, first = first),
+            Some(first) => tr_f!("{title}: Could not undo every change. {first}", title = title, first = first),
         }
     }
 }
@@ -967,7 +967,7 @@ impl SettingsView {
             bar,
             cx,
         );
-        // What the key does with the choice is said where the choice is, and not in the head of the list (P3-3).
+        // Keep the label and keyboard hint with the segment at narrow widths.
         // The choice goes under its words where the card has not the room for the two side by side (300 points of window leave a card 170 wide).
         div()
             .flex_none()
@@ -976,14 +976,16 @@ impl SettingsView {
             .items_center()
             .gap_x(px(controls::SM))
             .gap_y(px(4.0))
-            .child(
+            .w_full().justify_between()
+            .child(named(
                 div()
                     .id(SharedString::from(format!("opens-as-{id}")))
                     .text_size(px(12.0))
                     .text_color(theme.text_dim)
                     .tooltip(widgets::tip(tr!("Enter in the palette starts the agent this way"), Some(tr!("Alt-Enter starts the other")), None, theme))
-                    .child(tr!("Opens as")),
-            )
+                    .child(tr!("Open as")),
+                || "agent-page-opens-says".to_string(),
+            ))
             .child(choice)
             .into_any_element()
     }

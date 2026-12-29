@@ -1,6 +1,5 @@
-//! The page of an assistant, which stands where the list of its Thread is until the person goes on into a conversation: who it is (its picture, its name, what it is for and the Project it works in), four
-//! tabs (Overview, Tasks, Memory, History) and, under them, what the records say. The page owns the keyboard while the composer is unmounted.
-//! Talk and task drafting reveal this same Thread before handing the keyboard to its field.
+//! The bot Inspector shares the Thread's records and navigation. The full-page host
+//! remains available for callers that own the entire conversation column.
 //!
 //! The window knows what the records say (`Workspace::space_of`) and gives it as plain data each frame (`Source`); a press on a line is only an event for the window (`ChatEvent::AssistantSpace`), which reads
 //! the records again before it goes where the line says. What this view keeps is which tab is open and whether the person has gone on into the conversation, and it tells the window when that changes
@@ -24,15 +23,15 @@ mod history;
 pub(crate) use history::{Transfer, transfer_excerpt};
 
 /// The size of the picture in the head of the page.
-const PICTURE: f32 = 40.0;
+const PICTURE: f32 = 32.0;
 /// The size of the name in the head of the page.
-const NAME: f32 = 18.0;
+const NAME: f32 = 15.0;
 /// The size of the title of a part of a tab.
 const PART: f32 = THREAD_ROW;
 /// The size of the words of a line.
-const WORDS: f32 = 14.0;
+const WORDS: f32 = 13.0;
 /// The least height of a line.
-const LINE_LEAST: f32 = 40.0;
+const LINE_LEAST: f32 = 34.0;
 /// How wide the box of the mark in front of a line is, where the rings, the spinner and the picture of a conversation stand in one box.
 const MARK: f32 = 18.0;
 
@@ -89,6 +88,7 @@ pub(super) struct Shown {
     owner: Option<String>,
     tab: PageTab,
     settings: bool,
+    showing_skills: bool,
     skills: Option<skills::Skills>,
     request: u64,
     preferences: Option<settings::Preferences>,
@@ -241,6 +241,7 @@ impl ChatView {
         }
         if changed || !settings::same_owner(&self.assistant_page.target, &target) {
             self.assistant_page.skills = None;
+            self.assistant_page.showing_skills = false;
             self.assistant_page.task_return = false;
             self.clear_proof();
             self.assistant_page.all_threads = false;
@@ -298,6 +299,20 @@ impl ChatView {
         self.assistant_page.owner.as_deref()
     }
 
+    /// Return false so ordinary Threads keep their own shortcuts.
+    pub(crate) fn toggle_bot_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.assistant_page.given { return false }
+        if self.space_is_up() {
+            self.open_space_thread(window, cx);
+        } else {
+            if self.assistant_page.tab == PageTab::Overview && !self.assistant_page.showing_skills {
+                self.assistant_page.tab = PageTab::Tasks;
+            }
+            self.show_space(cx);
+        }
+        true
+    }
+
     /// The name above the conversation returns to the tab left in this Thread.
     pub fn show_space(&mut self, cx: &mut Context<Self>) {
         if !self.assistant_page.restored {
@@ -317,6 +332,7 @@ impl ChatView {
             return;
         }
         self.assistant_page.settings = false;
+        self.assistant_page.showing_skills = false;
         self.assistant_page.tab = PageTab::Overview;
         self.assistant_page.task_return = false;
         *self.assistant_page.history_keys.get_mut() = history::Navigation::default();
@@ -511,6 +527,7 @@ impl ChatView {
 
     fn set_space_tab(&mut self, tab: PageTab, cx: &mut Context<Self>) {
         self.assistant_page.settings = false;
+        self.assistant_page.showing_skills = false;
         if self.assistant_page.tab == tab {
             self.clear_proof();
             cx.notify();
@@ -655,23 +672,10 @@ impl ChatView {
         div().w_full().px(px(S2)).py(px(S2)).text_size(px(WORDS)).text_color(dim(self.theme)).child(words).into_any_element()
     }
 
-    /// The head of the page: the picture, the name, what it is for with the Project it works in, and the `...` of its menu.
+    /// The name opens Overview, while the avatar keeps its independent edit action.
     fn space_head(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let picture = widgets::tile_painted(PICTURE, widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) }, crate::workspace::assistant_identity::face(space.avatar, &space.name), None);
-        let role = (!space.role.is_empty()).then(|| div().min_w_0().truncate().child(SharedString::from(space.role.clone())));
-        let apart = (!space.role.is_empty() && !space.project.is_empty()).then(|| div().flex_none().child("\u{b7}"));
-        let project = (!space.project.is_empty()).then(|| {
-            div()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(4.0))
-                .child(glyph(assets::FOLDER, crate::controls::ICON_SMALL, dim(theme)))
-                .child(div().min_w_0().truncate().child(SharedString::from(space.project.clone())))
-        });
-        let sub = div().min_w_0().flex().items_center().gap(px(S2)).text_size(px(THREAD_META)).text_color(dim(theme))
-            .children(role).children(apart).children(project);
         // Keep the current conversation within reach even when older Threads fill the Overview.
         let current = space.chats.iter().position(|chat| chat.here);
         let label = current.map(|at| overview::subject(&space.chats[at], &space.tasks, tr!("Thread"))).filter(|title| !title.is_empty() && *title != tr!("Thread"))
@@ -704,9 +708,31 @@ impl ChatView {
                 cx.stop_propagation();
                 view.open_space_thread(window, cx);
             }));
-        let agent = space.chats.iter().find(|chat| chat.here && !chat.agent.is_empty()).map(|chat| {
-            div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(chat.agent.clone()))
-        });
+        let agent = space.chats.iter().find(|chat| chat.here && !chat.agent.is_empty())
+            .map_or_else(|| space.talk_agent.clone(), |chat| chat.agent.clone());
+        let close = crate::controls::small_button("assistant-space-close", assets::CLOSE, theme)
+            .tab_index(0).on(Tone::Raised).tip_said(tr!("Close"), None)
+            .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                view.open_space_thread(window, cx);
+            }));
+        let overview = div().id("assistant-space-tab-overview").min_w_0().flex_1().flex().flex_col().items_start()
+            .gap(px(2.0)).cursor_pointer().tab_index(0)
+            .tooltip(widgets::tip_with(tr!("Overview").to_string(), space.role.clone(), theme))
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
+                if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                    cx.stop_propagation();
+                    view.set_space_tab(PageTab::Overview, cx);
+                }
+            }))
+            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                view.set_space_tab(PageTab::Overview, cx);
+            }))
+            .child(named(div().max_w_full().truncate().text_size(px(NAME)).font_weight(crate::theme::medium())
+                .text_color(theme.text).child(SharedString::from(space.name.clone())), || "assistant-space-name".into()))
+            .when(!agent.is_empty(), |row| row.child(div().max_w_full().truncate().shaped(Form::Chip)
+                .px(px(S1)).bg(theme.chip).text_size(px(THREAD_META)).text_color(dim(theme)).child(agent)));
         let more = crate::controls::small_button("assistant-space-more", assets::MORE, theme).on(Tone::Raised).tip_said(tr!("More"), None).on_click(cx.listener(
             |_, event: &ClickEvent, _, cx| {
                 cx.stop_propagation();
@@ -714,8 +740,8 @@ impl ChatView {
             },
         ));
         let identity = div().w_full()
-            .pt(px(S4))
-            .pb(px(S3))
+            .pt(px(S3))
+            .pb(px(S2))
             .flex()
             .items_center()
             .gap(px(S2))
@@ -725,85 +751,84 @@ impl ChatView {
                     cx.stop_propagation();
                     cx.emit(ChatEvent::AssistantSpace(Act::Avatar));
                 })).child(picture), || "assistant-space-picture".to_string()))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(named(
-                        div().min_w_0().truncate().text_size(px(NAME)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(space.name.clone())),
-                        || "assistant-space-name".to_string(),
-                    ))
-                    .child(sub.children(agent.map(|label| div().min_w_0().flex().items_center().gap(px(S2))
-                        .child(glyph(assets::CHAT, crate::controls::ICON_SMALL, dim(theme))).child(label)))),
-            )
+            .child(named(overview, || "assistant-space-tab-overview".into()))
             .child(self.settings_button(space, cx))
-            .child(named(div().flex_none().child(more), || "assistant-space-more".to_string()));
+            .child(named(div().flex_none().child(more), || "assistant-space-more".into()))
+            .child(named(div().flex_none().child(close), || "assistant-space-close".into()));
         let thread = named(thread, move || current.map_or_else(|| "assistant-space-talk".to_string(), |at| format!("assistant-space-chat-{at}")));
-        let fresh = crate::controls::icon_button("assistant-space-new", assets::PLUS, theme).tip_said(tr!("New Thread"), None)
+        let fresh = crate::controls::icon_button("assistant-space-new", assets::PLUS, theme).tip_said(tr!("New topic"), None)
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 cx.emit(ChatEvent::AssistantSpace(Act::NewConversation));
             }));
-        div().w_full().flex().flex_col().child(identity)
+        let model = space.talk_model.as_deref().map(model_search::route_of)
+            .map(|route| route.text()).filter(|name| !name.is_empty()).unwrap_or_else(|| tr!("Default").to_owned());
+        let project = if space.project.is_empty() { tr!("None").to_owned() } else { space.project.clone() };
+        let tile = |id: &'static str, title: &'static str, value: String, action: Option<Act>, tab: PageTab| {
+            let activate = move |view: &mut Self, cx: &mut Context<Self>| {
+                cx.stop_propagation();
+                if let Some(action) = &action {
+                    cx.emit(ChatEvent::AssistantSpace(action.clone()));
+                } else {
+                    view.set_space_tab(tab, cx);
+                }
+            };
+            let press = activate.clone();
+            let tile = div().id(id).flex_1().min_w_0().flex().flex_col().shaped(Form::Control)
+                .p(px(S2)).bg(theme.chip).cursor_pointer().tab_index(0)
+                .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+                .tooltip(widgets::tip_with(title.to_string(), value.clone(), theme))
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| press(view, cx)))
+                .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
+                    if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                        activate(view, cx);
+                    }
+                }))
+                .child(div().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(title))
+                .child(div().truncate().text_size(px(WORDS)).text_color(theme.text).font_weight(crate::theme::medium()).child(value));
+            named(tile, move || id.to_string())
+        };
+        let pair = || div().w_full().flex().gap(px(S1));
+        div().w_full().flex().flex_col().gap(px(S1)).pb(px(S2)).child(identity)
+            .child(pair()
+                .child(tile("assistant-stat-project", tr!("Project"), project, Some(Act::Project), PageTab::Overview))
+                .child(tile("assistant-stat-model", tr!("Model"), model, Some(Act::Agent), PageTab::Overview)))
+            .child(pair()
+                .child(tile("assistant-stat-memory", tr!("Memory"), space.notes.len().to_string(), None, PageTab::Memory))
+                .child(tile("assistant-stat-tasks", tr!("Tasks"), space.task_count().to_string(), None, PageTab::Tasks)))
             .child(div().w_full().flex().items_center().gap(px(S2))
                 .child(named(thread, || "assistant-space-open-thread".to_string()))
                 .child(named(div().flex_none().child(fresh), || "assistant-space-new".to_string())))
             .into_any_element()
     }
 
-    /// The four tabs under the head, the one that is open underlined; Tasks says how many tasks the tab lists.
-    fn space_tabs(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
+    /// Skills is a local view of the Overview snapshot. Keep the saved tab format stable.
+    fn space_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let open = self.assistant_page.tab;
-        let tabs = PageTab::ALL.into_iter().map(|tab| {
-            let on = tab == open;
-            let count = (tab == PageTab::Tasks && space.task_count() > 0).then(|| space.task_count());
-            let button = div()
-                .id(SharedString::from(format!("assistant-space-tab-{}", tab.key())))
-                .tab_index(0)
+        let tabs = [PageTab::Tasks, PageTab::Memory, PageTab::History, PageTab::Overview];
+        let buttons = tabs.into_iter().map(|tab| {
+            let skills = tab == PageTab::Overview;
+            let selected = if self.assistant_page.showing_skills { skills } else { !skills && self.assistant_page.tab == tab };
+            let id = format!("assistant-space-tab-{}", if skills { "skills" } else { tab.key() });
+            let label = if skills { tr!("Skills") } else { tab.words() };
+            let select = move |view: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                cx.stop_propagation();
+                window.focus(&view.focus, cx);
+                view.set_space_tab(tab, cx);
+                view.assistant_page.showing_skills = skills;
+            };
+            let button = crate::controls::segment(SharedString::from(id.clone()), label, selected, theme)
+                .min_w_0().flex_1().px(px(S1)).justify_center().tab_index(0)
                 .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
                 .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
                     if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
-                        cx.stop_propagation();
-                        window.focus(&view.focus, cx);
-                        view.set_space_tab(tab, cx);
+                        select(view, window, cx);
                     }
                 }))
-                .h(px(36.0))
-                .min_w_0()
-                .px(px(S2))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .cursor_pointer()
-                .text_size(px(THREAD_META))
-                .text_color(if on { theme.text } else { dim(theme) })
-                .when(on, |button| button.border_b_2().border_color(theme.text))
-                .when(!on, |button| button.pb(px(2.0)))
-                .child(div().min_w_0().truncate().child(tab.words()))
-                .children(count.map(|count| {
-                    div()
-                        .h(px(16.0))
-                        .px(px(6.0))
-                        .flex()
-                        .items_center()
-                        .rounded_full()
-                        .bg(theme.chip)
-                        .text_size(px(11.0))
-                        .text_color(dim(theme))
-                        .child(SharedString::from(count.to_string()))
-                }))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.focus, cx);
-                    this.set_space_tab(tab, cx);
-                }));
-            named(button, move || format!("assistant-space-tab-{}", tab.key()))
+                .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| select(view, window, cx)));
+            named(button, move || id)
         });
-        div().w_full().flex().flex_col().child(div().w_full().flex().flex_wrap().items_end().children(tabs)).child(design::divider(&theme, Tone::Raised)).into_any_element()
+        crate::controls::segmented(theme).w_full().children(buttons).into_any_element()
     }
 
     /// The head of the Memory part: its title, and at the right the small control that goes to the card of the decisions (`Go::Decisions`), where the keyboard is in the line of a new one. The Overview
@@ -1073,7 +1098,7 @@ impl ChatView {
                 }));
             sections.push(div().w_full().flex().flex_col().gap(px(8.0))
                 .child(part_title(theme, tr!("Tasks")))
-                .when(!pending, |column| column.child(self.nothing_words(crate::assistant_space::empty_words(PageTab::Tasks))))
+                .when(!pending, |column| column.child(self.nothing_words(tr!("No tasks yet"))))
                 .child(div().flex().flex_wrap().gap(px(S2))
                     .child(named(div().flex_none().child(assign), || "assistant-space-assign".to_string()))
                     .child(named(div().flex_none().child(crate::controls::chip("assistant-space-role", tr!("Name and role"), theme)
@@ -1084,7 +1109,7 @@ impl ChatView {
         }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, space, cx)).collect();
         if space.notes.is_empty() {
-            sections.push(self.memory_head(tr!("Add, tidy up or view changes"), "assistant-space-memory-add", cx));
+            sections.push(self.memory_head(tr!("Manage memory"), "assistant-space-memory-add", cx));
         }
         if !memory_rows.is_empty() {
             let memory = div()
@@ -1115,7 +1140,7 @@ impl ChatView {
                 self.with_task_report(line, task, space, format!("assistant-task-report-{at}"), cx)
             }).collect();
         let body = if rows.is_empty() {
-            self.nothing_words(if active.is_some() { tr!("No matches") } else { crate::assistant_space::empty_words(PageTab::Tasks) })
+            self.nothing_words(if active.is_some() { tr!("No matches") } else { tr!("No tasks yet") })
         } else { lines(theme, rows).into_any_element() };
         // One chip for every kind of decision. Keep All reachable if the last matching task just finished.
         let states = [
@@ -1178,8 +1203,8 @@ impl ChatView {
     fn space_memory(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let rows: Vec<AnyElement> = space.notes.iter().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-note-{at}"), note, space, cx)).collect();
-        let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Memory)) } else { lines(theme, rows).into_any_element() };
-        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(self.memory_head(tr!("Add, tidy up or view changes"), "assistant-space-memory-add", cx)).child(body).into_any_element()]
+        let body = if rows.is_empty() { self.nothing_words(tr!("No memories yet")) } else { lines(theme, rows).into_any_element() };
+        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(self.memory_head(tr!("Manage memory"), "assistant-space-memory-add", cx)).child(body).into_any_element()]
     }
 
     /// What happened, newest first by default: the background work, the tasks, the decisions and the conversations, and not the journal of the automations alone.
@@ -1195,25 +1220,40 @@ impl ChatView {
             }
         }
         let rows = self.history_rows(space, cx);
-        let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::History)) } else { lines(theme, rows).into_any_element() };
+        let body = if rows.is_empty() { self.nothing_words(tr!("No history yet")) } else { lines(theme, rows).into_any_element() };
         vec![div().w_full().flex().flex_col().gap(px(8.0)).child(part_title(theme, tr!("History"))).child(body).into_any_element()]
     }
 
-    /// The page, in the column of the Thread: the head and the tabs stay where they are and the tab's own lines scroll under them.
+    /// Keep the Thread and its focus handle mounted in the same child across toggles.
+    pub(super) fn with_bot_inspector(&mut self, thread: Div, space: Option<Rc<Space>>, cx: &mut Context<Self>) -> Div {
+        let inspector = space.map(|space| {
+            let body = self.inspector_body(&space, S3, true, cx);
+            let panel = div().flex_none().w(px(320.0)).h_full().min_h_0().overflow_hidden()
+                .flex().flex_col().border_l_1().border_color(self.theme.card_border).child(body);
+            named(panel, || "assistant-inspector".into())
+        });
+        div().size_full().flex().child(div().relative().flex_1().min_w_0().h_full().child(thread)).children(inspector)
+    }
+
     pub(super) fn space_page(&mut self, space: &Space, margin: f32, cx: &mut Context<Self>) -> AnyElement {
+        self.inspector_body(space, margin, false, cx)
+    }
+
+    fn inspector_body(&mut self, space: &Space, margin: f32, beside: bool, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.assistant_page.tab;
         if self.assistant_page.skills.is_none() && (tab == PageTab::Overview || self.assistant_page.settings) {
             self.request_skills(&space.assistant, false, None, cx);
         }
         if self.assistant_page.settings {
-            return self.space_settings(space, margin, cx);
+            return self.space_settings(space, margin, beside, cx);
         }
         let proof = self.result_page(space, cx);
         let search = self.assistant_page.search.as_ref().filter(|_| proof.is_none()).map(|field| self.history_bar(field, space, cx));
-        let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(space, cx)).children(search));
+        let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(cx)).children(search));
         let history_visible = tab == PageTab::History && proof.is_none();
         let showing_result = proof.is_some();
         let body = proof.unwrap_or_else(|| match tab {
+            PageTab::Overview if self.assistant_page.showing_skills => self.skill_section(space, cx).into_iter().collect(),
             PageTab::Overview => self.space_overview(space, cx),
             PageTab::Tasks => self.space_tasks(space, cx),
             PageTab::Memory => self.space_memory(space, cx),
@@ -1222,6 +1262,8 @@ impl ChatView {
         // A report starts at its own top. Back restores the list at the row that opened it.
         let body_id = if showing_result {
             "assistant-space-proof".to_string()
+        } else if self.assistant_page.showing_skills {
+            "assistant-space-body-skills".into()
         } else {
             format!("assistant-space-body-{}", tab.key())
         };
@@ -1232,10 +1274,9 @@ impl ChatView {
             .overflow_y_scroll()
             .when(history_visible, |body| body.track_scroll(&self.assistant_page.history_scroll))
             .child(in_column(div().w_full().px(px(margin)).pt(px(S4)).pb(px(S4 * 2.0)).flex().flex_col().gap(px(S3 * 2.0)).children(body)));
-        // Keep the pane's existing focus handle reachable without its field. Search and
-        // other child controls own their keys, including Return on a nonempty draft.
+        // Only the full-page host takes over the composer focus handle.
         let page = div().flex_1().min_h_0().flex().flex_col()
-            .track_focus(&self.focus)
+            .when(!beside, |page| page.track_focus(&self.focus))
             .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
                 if showing_result && key.key == "escape" && key.modifiers == Default::default() && !event.is_held {

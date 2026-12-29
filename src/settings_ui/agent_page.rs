@@ -167,8 +167,8 @@ pub(in crate::settings_ui) struct AgentPage {
     /// it began with, so this is taken when the window opens and again when a door of a Thread asks for the page of its agent (`Shell::open_agent_settings`), never while the page is open.
     thread: Option<(VendorId, Vec<crate::chat::Setting>)>,
     pub(in crate::settings_ui) profile: Option<(VendorId, String)>,
-    /// Whether the agents that are not installed are listed (`list`): they are folded behind one line while some agent is here, and a person who looks for one opens it.
-    missing_shown: bool,
+    filter: agent_card::Filter,
+    hide_missing: bool,
     _task: Option<Task<()>>,
     /// How many rows the page of the picked agent drew in the two frames that are always open (how it starts, how Cursio stands in it) at the last draw: the rule of the page is six at the most.
     #[cfg(test)]
@@ -436,6 +436,10 @@ impl SettingsView {
             }
         } else {
             let tab = self.agent_tab_of(title).unwrap_or(agent_card::Tab::Connections);
+            if tab == agent_card::Tab::Connections {
+                self.catalogue.agent_page.filter = agent_card::Filter::All;
+                self.catalogue.agent_page.hide_missing = false;
+            }
             self.agent_page_show(tab, None, window, cx);
         }
     }
@@ -796,9 +800,9 @@ impl SettingsView {
         }
         let first = why.lines().next().unwrap_or_default().trim().trim_end_matches('.');
         let said = if first.is_empty() {
-            tr_f!("Cursio could not talk to {name}. Press Check to try again.", name = row.agent.title())
+            tr_f!("{name} did not respond. Choose Check to retry.", name = row.agent.title())
         } else {
-            tr_f!("Cursio could not talk to {name}: {why}. Press Check to try again.", name = row.agent.title(), why = crate::graphemes::head(first, 200))
+            tr_f!("{name} did not respond: {why}. Choose Check to retry.", name = row.agent.title(), why = crate::graphemes::head(first, 200))
         };
         let theme = self.theme;
         let body = named(
@@ -889,7 +893,7 @@ impl SettingsView {
         let entry = row.entry;
         let (bad, newer, said) = (self.catalogue.bad.get(&entry.id).copied(), self.agent_newer(entry, stand).cloned(), self.agent_said(entry).cloned());
         // The newest version has the same fault: the card's words are under the head and one more line says that an update does not mend it (the head offers none, `update_for_bad`).
-        let same = bad.and_then(|_| self.bad_newest(entry)).map(|newest| tr_f!("The newest, {newest}, has this too, so an update does not help until a newer one is checked.", newest = newest));
+        let same = bad.and_then(|_| self.bad_newest(entry)).map(|newest| tr_f!("Version {newest} has the same issue.", newest = newest));
         let mut items = Vec::new();
         if let Some(words) = bad {
             let line = |words: SharedString, name: &'static str| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(words), move || name.to_string());
@@ -918,9 +922,9 @@ impl SettingsView {
         }
         let (name, command) = (agent.title(), agent.spec().sign_in);
         if command.is_empty() {
-            tr_f!("Sign in opens {name}\u{2019}s own screen in a tab, where it signs you in.", name = name)
+            tr_f!("Sign in with {name} in Terminal.", name = name)
         } else {
-            tr_f!("Sign in opens {name}\u{2019}s own screen in a tab, where it signs you in ({command}).", name = name, command = command)
+            tr_f!("Sign in with {name} in Terminal ({command}).", name = name, command = command)
         }
     }
 
@@ -1010,7 +1014,7 @@ impl SettingsView {
             .child(
                 controls::state_block(controls::Phase::Empty, controls::Room::Panel, controls::no_agent_found(controls::AgentKind::Thread, controls::Host::ThisMac), &theme)
                     .icon(assets::BOT)
-                    .hint(tr!("Install an agent and open this page again, or add one of your own below"))
+                    .hint(tr!("Install an agent or add one below."))
                     .named("state-catalogue-none"),
             )
             .into_any_element()

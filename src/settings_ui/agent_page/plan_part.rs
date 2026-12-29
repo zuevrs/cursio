@@ -90,7 +90,22 @@ impl SettingsView {
         match self.plan_for(row, stand) {
             Plan::Windows => {
                 let says: Vec<(String, Hsla)> = head.into_iter().map(|words| (words, theme.text_dim)).collect();
-                lines.push(self.cursio_line("agent-page-plan", tr!("Usage"), says, sign));
+                let mut summary = div().flex().flex_wrap().items_center().gap(px(controls::SM));
+                if let Some(said) = &said {
+                    let left = limits::showing_left();
+                    let tips = limits_card::window_lines(said, left);
+                    for (at, share) in said.ranked().into_iter().enumerate() {
+                        let head = limits_card::Headline {
+                            period: share.period, percent: share.part.percent, level: crate::rail::Level::of(share.part),
+                        };
+                        let ink = limits_card::ring_tone(head.level, said.age().is_some(), &theme);
+                        let id = format!("{stem}-summary-{at}");
+                        let ring = limits_card::headline_figure(&head, left, calm::HINT_SIZE, ink, theme.text_dim, &id);
+                        summary = summary.child(ring.id(SharedString::from(id))
+                            .tooltip(widgets::tip_of(tips[at].clone(), None, theme)));
+                    }
+                }
+                lines.push(self.cursio_line("agent-page-plan", tr!("Usage"), says, Some(summary.children(sign).into_any_element())));
                 if let Some(said) = &said {
                     lines.push(
                         div()

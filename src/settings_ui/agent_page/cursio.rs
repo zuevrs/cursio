@@ -41,10 +41,10 @@ impl SettingsView {
         // of the line `Hooks and skill`.
         let heard = self.agent_heard(row.entry, self.row_stand(row.entry, &row.state, &row.line));
         let mut lines: Vec<AnyElement> = Vec::new();
-        lines.extend(self.cursio_hooks_line(row, heard, cx));
         lines.extend(self.cursio_context_line(row, cx));
         lines.extend(self.cursio_health_line(row, cx));
         lines.extend(self.cursio_thinking_line(row, cx));
+        lines.extend(self.cursio_hooks_line(row, heard, cx));
         if lines.is_empty() {
             return None;
         }
@@ -152,7 +152,7 @@ impl SettingsView {
         }
         // What `Take out` would change, once it was pressed and before the press that does it: the paths, as lines of their own.
         if let Some(lines) = self.setup_looking(agent) {
-            says.push((tr!("What Take out changes:").to_string(), theme.text_dim));
+            says.push((tr!("Files to change").to_string(), theme.text_dim));
             says.extend(lines.iter().map(|text| (text.clone(), theme.text)));
         }
         let busy = self.setup_busy(agent);
@@ -201,10 +201,10 @@ impl SettingsView {
             // The paths are under the title: the press of this button does what they say, and the other one lets them go.
             let cancel = widgets::button("agent-page-hooks-take-out-cancel", tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.setup_take_out_let_go(cx)));
             buttons.push(named(cancel, || "agent-page-hooks-take-out-cancel".to_string()).into_any_element());
-            let sure = controls::destructive_button("agent-page-hooks-take-out-sure", tr!("Take out"), true, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_take_out_sure(agent, cx)));
+            let sure = controls::destructive_button("agent-page-hooks-take-out-sure", tr!("Remove Cursio"), true, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_take_out_sure(agent, cx)));
             buttons.push(named(sure, || "agent-page-hooks-take-out-sure".to_string()).into_any_element());
         } else if hooks.take_out {
-            let mut button = widgets::button("agent-page-hooks-take-out", tr!("Take out"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_take_out_look(agent, cx)));
+            let mut button = widgets::button("agent-page-hooks-take-out", tr!("Remove Cursio"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_take_out_look(agent, cx)));
             // What it removes is said where it is pressed, and not in a line under the buttons.
             button.interactivity().tooltip(widgets::tip(
                 tr!(rows::TAKE_OUT),
@@ -295,7 +295,7 @@ impl SettingsView {
             let label = Self::cursio_context_label(facts.offer, false);
             let mut button = widgets::button(probe, label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_context_look(remove, around.clone(), cx)));
             // What a first press does is said where it is pressed: it writes nothing.
-            button.interactivity().tooltip(widgets::tip(label, Some(tr!("Shows what it would change first; nothing is written until you press again")), None, theme));
+            button.interactivity().tooltip(widgets::tip(label, Some(tr!("Review changes before confirming.")), None, theme));
             buttons.push(named(button, move || probe.to_string()).into_any_element());
         }
         let control = div()
@@ -399,25 +399,11 @@ impl SettingsView {
         Some(self.more_line("agent-page-helper", row))
     }
 
-    /// Opens as: a Thread or the Terminal, for an agent that can be both, with one quiet line under it of where the choice is used. The row of the old card, drawn by its own function.
+    /// Show the same Thread and Terminal choice used by the palette.
     pub(super) fn cursio_opens_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let thread = row.line.opens?;
-        let hint = named(
-            div().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(tr!("Used by its tile, the palette and its sessions; a tile can open the other way once")),
-            || "agent-page-opens-says".to_string(),
-        );
-        Some(
-            div()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .px(px(controls::MD))
-                .py(px(controls::SM))
-                .child(self.opens_choice(&row.entry.id, &row.entry.name, thread, cx))
-                .child(hint)
-                .into_any_element(),
-        )
+        Some(div().w_full().flex_none().px(px(controls::MD)).py(px(controls::SM))
+            .child(self.opens_choice(&row.entry.id, &row.entry.name, thread, cx)).into_any_element())
     }
 
     /// `Thinking summaries`, on the page of Claude Code alone: whether a new Thread asks Claude for a summary of each thought, so that its Thought rows have text (`thinking_summaries`, `acp::thinking_summaries`).
@@ -428,7 +414,7 @@ impl SettingsView {
             return None;
         }
         let switch = self.switch("agent-page-thinking-switch", self.config.thinking_summaries, Pick::ThinkingSummaries, cx).into_any_element();
-        let says = vec![(tr!("Claude sends a summary of each thought for the Thread to show.").to_string(), self.theme.text_dim)];
+        let says = vec![(tr!("Show Claude’s reasoning summaries in the Thread.").to_string(), self.theme.text_dim)];
         Some(self.cursio_line("agent-page-thinking-line", tr!("Thinking summaries"), says, Some(switch)))
     }
 
@@ -553,8 +539,8 @@ impl SettingsView {
     pub(in crate::settings_ui) fn agent_page_use_account(&mut self, product: crate::sessions::Product, name: &str, cx: &mut Context<Self>) {
         let moved = accounts::use_profile_in(&self.catalogue.accounts.base, product, name, crate::limits::now());
         let outcome = match moved {
-            Ok(_) => account_row::Said::Nothing(tr!("Default account changed. Project assignments and running Threads keep their accounts.").to_string()),
-            Err(_) => account_row::Said::Refused(tr!("The default account stayed the same. Check folder access and try again.").to_string()),
+            Ok(_) => account_row::Said::Nothing(tr!("Default changed. Projects and active Threads keep their accounts.").to_string()),
+            Err(_) => account_row::Said::Refused(tr!("Account unchanged. Check folder access and retry.").to_string()),
         };
         self.catalogue.accounts.said = Some((product, outcome));
         self.catalogue_ask_status(true, cx);

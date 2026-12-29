@@ -12,9 +12,9 @@ use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 /// The row of the installed voice and the sample of it.
-pub(super) const VOICE_TITLE: &str = tr_const!("Reply voice");
-pub(super) const VOICE_ABOUT: &str = tr_const!("A chosen voice reads its own language, the Mac the rest");
-const VOICE_ABOUT_PC: &str = tr_const!("A chosen voice reads its own language, Windows the rest");
+pub(super) const VOICE_TITLE: &str = tr_const!("Voice");
+pub(super) const VOICE_ABOUT: &str = tr_const!("Your Mac reads other languages.");
+const VOICE_ABOUT_PC: &str = tr_const!("Windows reads other languages.");
 pub(super) const VOICE_WORDS: &str = "piper engine call language subscription voice speak speech read aloud reply say tts speaker installed accent siri try sample listen hear conversation";
 /// The row of the pace.
 pub(super) const SPEED_TITLE: &str = tr_const!("Speaking speed");
@@ -78,7 +78,7 @@ fn refused_words(why: &Wrong) -> String {
     match why {
         Wrong::Busy => tr!("A voice call has the voice now").to_string(),
         Wrong::Voice(NoVoice::Language(language)) =>
-            tr_f!("No voice for {language}. Choose another installed voice or change Language, then try again.", language = language),
+            tr_f!("No voice for {language}. Choose another voice.", language = language),
         Wrong::Voice(NoVoice::Failed(why)) if !why.is_empty() => why.clone(),
         Wrong::Voice(_) if mac_only::windows_here() => tr!("This PC has no voice to speak with").to_string(),
         Wrong::Voice(_) => tr!("This Mac has no voice to speak with").to_string(),
@@ -87,7 +87,7 @@ fn refused_words(why: &Wrong) -> String {
 
 impl SettingsView {
     /// The two rows: the installed voice with its `Try`, and the pace. The voices are asked for the first time they are drawn, and the saved choice is kept while they load.
-    pub(super) fn speech_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    pub(super) fn speech_rows(&self, cx: &mut Context<Self>) -> [Item; 2] {
         let voice = &self.config.voice;
         let local = reply_engine(voice) != ReplyEngine::System;
         if !local {
@@ -138,8 +138,17 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.speech_try(cx))),
             || "voice-speech-try".to_string(),
         );
-        let control = div().flex().items_center().gap(px(controls::SM))
-            .children((!local).then_some(picker)).child(try_it);
+        let control = div().flex().flex_wrap().items_center().gap(px(controls::SM))
+            .children((!local).then_some(picker))
+            .when(local, |control| {
+                let edit = crate::controls::chip("voice-edit-local", tr!("Piper"), self.theme)
+                    .icon(assets::CHEVRON_DOWN).on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                        if !view.expanded_advanced.contains(dictation_page::MORE_ID) {
+                            view.toggle_advanced(dictation_page::MORE_ID, window, cx);
+                        }
+                    }));
+                control.child(named(edit, || "voice-edit-local".into()))
+            }).child(try_it);
         let control = if self.speech.refused.is_some() {
             named(control, || "voice-speech-refused".to_string())
         } else if playing {
@@ -155,7 +164,7 @@ impl SettingsView {
             Pick::SpeechRate,
             cx,
         );
-        vec![
+        [
             self.calm_told(VOICE_TITLE, hint, VOICE_WORDS, control),
             self.calm_row(calm::Row::new(SPEED_TITLE).hint(SPEED_ABOUT).words(SPEED_WORDS), speed),
         ]
@@ -185,7 +194,7 @@ impl SettingsView {
             None if is_gone(known.as_deref(), saved) => fallback(tr!("Voice unavailable. Select System or try again")),
             None if known.as_deref().is_some_and(<[_]>::is_empty) => (tr!("No system voices found").to_string(), self.theme.warn),
             None if direct =>
-                (tr!("Try plays the device voice. Direct audio uses the model’s voice").to_string(), self.theme.text_dim),
+                (tr!("Preview uses your device. Calls use the model’s voice.").to_string(), self.theme.text_dim),
             None => (tr!(voice_about()).to_string(), self.theme.text_dim),
         }
     }

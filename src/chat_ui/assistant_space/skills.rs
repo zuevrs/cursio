@@ -94,7 +94,7 @@ impl ChatView {
 
     pub(super) fn skill_section(&self, space: &Space, cx: &mut Context<Self>) -> Option<AnyElement> {
         let skills = self.assistant_page.skills.as_ref().filter(|s| s.assistant.as_str() == space.assistant)?;
-        if skills.rows.is_empty() && skills.status.is_empty() && !self.assistant_page.settings { return None; }
+        if skills.rows.is_empty() && skills.status.is_empty() && !self.assistant_page.settings && !self.assistant_page.showing_skills { return None; }
         let theme = self.theme;
         let id = space.assistant.clone();
         let busy = skills.pending.is_some();

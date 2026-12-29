@@ -18,14 +18,14 @@ fn own_lines() -> [(Page, &'static str); 4] {
 }
 
 #[test]
-fn every_page_in_the_list_has_one_lead_that_is_a_short_plain_sentence_unlike_the_others() {
+fn search_results_keep_a_distinct_short_description_for_each_page() {
     let mut seen: Vec<&str> = Vec::new();
     for page in Page::listed_pages() {
         let lead = page_leads::lead_of(page);
         assert!(!lead.is_empty(), "{} has no lead", page.title());
         let letters = lead.chars().count();
         assert!(letters <= page_leads::MOST, "{}: {letters} letters, the most is {}: {lead}", page.title(), page_leads::MOST);
-        // The head has ONE line for it (`calm::PURPOSE_WORDS_MOST`): a lead of more than ten words is a paragraph.
+        // The description now appears only in search results.
         assert!(calm::words_of(lead) <= calm::PURPOSE_WORDS_MOST, "{}: {} words, the most is {}: {lead}", page.title(), calm::words_of(lead), calm::PURPOSE_WORDS_MOST);
         assert!(lead.ends_with('.') && !lead.ends_with(".."), "{}: a sentence ends with its full stop: {lead}", page.title());
         assert!(!lead.contains(". "), "{}: one sentence and not two: {lead}", page.title());

@@ -32,7 +32,7 @@ pub(in crate::settings_ui) const CUSTOMIZE_AGENT_WORDS: &str = "customize agent 
 
 /// What each tab says under the row of tabs about whom its rows are for (the tab of an agent says it in `agent_tab_scope`). The Connections tab says nothing: the list is every agent, one line each.
 const SCOPE_THREAD: &str = tr_const!("For every Thread, whichever agent runs it.");
-const SCOPE_WORKERS: &str = tr_const!("Defaults for every agent. What an agent does of its own is listed last.");
+const SCOPE_WORKERS: &str = tr_const!("Defaults apply to all agents.");
 
 /// A line of the table of the search: the title, what it says under it, its words and the fold that holds it.
 pub(in crate::settings_ui) type Hit = (&'static str, String, &'static str, Option<&'static str>);
@@ -203,45 +203,54 @@ impl SettingsView {
         items
     }
 
-    /// The line over the list: a count for each way an agent stands that some agent does (`agent_card::Connection`), how long ago this computer was looked at, and the press that looks again. A count of
-    /// agents that are not installed is not drawn: the list folds them. The look is "under way", "just now", "N minutes ago", and, after `STALE_AFTER`, a line that says it may be out of date and takes the
-    /// warning's colour; where none was made it says so. Drawn from what the page already holds: no program is run to say it.
+    /// Counts and filtering use the same snapshot as the tiles.
     fn connections_summary(&self, lines: &[Listed<'_>], cx: &mut Context<Self>) -> Item {
+        use agent_card::Filter;
         let theme = self.theme;
-        let counts = agent_card::counted(lines.iter().map(|row| {
-            let (_, stand, working, _) = self.agent_list_facts(row);
-            agent_card::connection_of(stand, working.is_some())
-        }));
-        let chips: Vec<AnyElement> = Connection::ALL
-            .iter()
-            .zip(counts)
-            .filter(|(kind, count)| *count > 0 && **kind != Connection::Missing)
-            .map(|(kind, count)| {
-                let ink = match kind {
-                    Connection::Connected => theme.done,
-                    Connection::NeedsSignIn => theme.waiting,
-                    Connection::NeedsRepair => theme.danger,
-                    _ => theme.text_faint,
-                };
-                let word = kind.word();
-                let chip = div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::XS))
-                    .child(widgets::dot(ink, 6.0))
-                    .child(div().text_size(px(calm::HINT_SIZE)).line_height(px(calm::HINT_LINE)).text_color(theme.text_dim).child(SharedString::from(format!("{} {count}", kind.title()))));
-                named(chip, move || format!("agents-count-{word}")).into_any_element()
-            })
-            .collect();
+        let selected = self.catalogue.agent_page.filter;
+        let counts = agent_card::counted(lines.iter().map(|row| self.tile_connection(row)));
+        let choose = |view: &mut Self, filter, cx: &mut Context<Self>| {
+            view.catalogue.agent_page.filter = filter;
+            view.catalogue.agent_page.hide_missing = false;
+            cx.notify();
+        };
+        let mut track = controls::segmented(theme);
+        for filter in Filter::ALL {
+            let id = match filter {
+                Filter::All => "agents-filter-all",
+                Filter::Ready => "agents-filter-ready",
+                Filter::Action => "agents-filter-action",
+            };
+            let mut segment = controls::segment(id, filter.label(), selected == filter, theme)
+                .px(px(controls::SM))
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| choose(view, filter, cx)));
+            let mut details = Vec::new();
+            for (kind, count) in Connection::ALL.into_iter().zip(counts) {
+                if count == 0 || !filter.includes(kind) { continue }
+                details.push(format!("{} {count}", kind.title()));
+                if filter != Filter::All || kind == Connection::Looking {
+                    segment = named(segment, move || format!("agents-count-{}", kind.word()));
+                }
+            }
+            if !details.is_empty() {
+                segment.interactivity().tooltip(widgets::tip_with(filter.label().to_string(), details.join(" · "), theme));
+            }
+            track = track.child(named(segment, move || id.to_string()));
+        }
+        let current = Filter::ALL.iter().position(|filter| *filter == selected).unwrap_or_default();
+        let filters = self.stop_of("agents-filter", Form::Control.corner(), move |view, event, _, cx| {
+            let Some(to) = keys::choice_key(event.keystroke.key.as_str(), current, Filter::ALL.len(), event.is_held) else { return false };
+            choose(view, Filter::ALL[to], cx);
+            true
+        }, track, cx);
         let under_way = self.catalogue.shell_busy || !matches!(self.catalogue.status_read, crate::agents::recovery::login::StatusRead::Idle) || self.catalogue.runs_busy || !self.catalogue.checking.is_empty();
         let began_ago = self.catalogue.looked_at.map(|at| std::time::Instant::now().saturating_duration_since(at).as_secs());
         let look = agent_card::look_of(under_way, began_ago);
         let (said, ink) = match look {
-            Look::Under => (tr!("Looking at this computer\u{2026}").to_string(), theme.text_dim),
-            Look::Fresh(secs) => (tr_f!("Looked {when}", when = crate::elapsed::ago(secs)), theme.text_dim),
-            Look::Stale(secs) => (tr_f!("Looked {when}; this may be out of date", when = crate::elapsed::ago(secs)), theme.warn),
-            Look::Never => (tr!("Not looked at yet").to_string(), theme.text_dim),
+            Look::Under => (tr!("Checking…").to_string(), theme.text_dim),
+            Look::Fresh(secs) => (tr_f!("Checked {when}", when = crate::elapsed::ago(secs)), theme.text_dim),
+            Look::Stale(secs) => (tr_f!("Last checked {when} · Refresh needed", when = crate::elapsed::ago(secs)), theme.warn),
+            Look::Never => (tr!("Not checked yet").to_string(), theme.text_dim),
         };
         let again = (look != Look::Under).then(|| {
             let press = widgets::button("agents-look-again", tr!("Check again"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.catalogue_look_again(cx)));
@@ -260,7 +269,7 @@ impl SettingsView {
             .justify_between()
             .gap_x(px(controls::MD))
             .gap_y(px(controls::XS))
-            .child(div().flex().flex_wrap().items_center().gap_x(px(controls::MD)).gap_y(px(controls::XS)).children(chips))
+            .child(filters)
             .child(div().flex().items_center().gap(px(controls::SM)).child(words).children(again));
         Item::Block { label: "", #[cfg(test)] words: "", body: named(body, || "agents-summary".to_string()).into_any_element() }
     }
@@ -269,7 +278,7 @@ impl SettingsView {
 
     /// The line under the row of tabs on the tab of an agent: who the rows are for.
     pub(super) fn agent_tab_scope(&self, agent: welcome::Agent) -> Item {
-        self.tab_scope_line("agents-scope-agent", tr_f!("For {agent} only. What holds for every agent is on the other tabs.", agent = agent.title()))
+        self.tab_scope_line("agents-scope-agent", tr_f!("Only {agent}", agent = agent.title()))
     }
 
     /// The door of the card of an agent to Customize, narrowed to it: a line in a card of its own, which opens the sheet on the first kind that the agent may have (the others are pills beside it). None for an
@@ -395,7 +404,7 @@ impl SettingsView {
         }
         connections.extend(used.map(|(title, about, words, _)| (title, about, words, more)));
         connections.extend([
-            (tr!(page_more::ADD_AGENT), tr!("The command that runs an agent, as given and never in a shell").to_string(), page_more::ADD_AGENT_WORDS, more),
+            (tr!(page_more::ADD_AGENT), tr!("Start command runs without a shell.").to_string(), page_more::ADD_AGENT_WORDS, more),
             (tr!(page_more::PROGRAMS), tr!("Cursio watches these like the agents it knows").to_string(), page_more::PROGRAMS_WORDS, more),
             (tr!(page_more::PALETTE_AGENTS), String::new(), page_more::PALETTE_AGENTS_WORDS, more),
             (tr!(super::super::profiles_card::PROFILES), String::new(), super::super::profiles_card::PROFILES_WORDS, more),

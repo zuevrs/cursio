@@ -13,27 +13,27 @@ pub(super) const SEND_WORDS: &str = "enter send submit return press after the wo
 /// The row of how the next call begins (`voice.call_mode`): hands-free listens by itself, hold to talk waits for the key or the button. The wave of a Thread and the gear of a call write the same
 /// key, so the way that was chosen last, there or here, is the way that the next call begins; a call that is going on keeps the way it has. Its two words are the gear's own.
 pub(super) const CALL_MODE_TITLE: &str = tr_const!("Call mode");
-const CALL_MODE_ABOUT: &str = tr_const!("How the next call listens: by itself, or while you hold the key or the button");
-const CALL_MODE_ABOUT_PC: &str = tr_const!("How the next call listens: by itself, or while you hold the button");
+const CALL_MODE_ABOUT: &str = tr_const!("Listen automatically or hold the key or button.");
+const CALL_MODE_ABOUT_PC: &str = tr_const!("Listen automatically or hold the button.");
 pub(super) const CALL_MODE_WORDS: &str = "call hands free hold talk push to talk wave voice start";
 /// The row of the recognition that stays on the computer (`voice.on_device`): its name cannot say what it keeps, so its line is drawn. The Mac's words are these, and a PC's are `On this PC`
 /// and the line beside it (`device_title`, `device_about`), which are also the name that the words of a language that Windows cannot hear here give the setting.
 pub(super) const DEVICE_TITLE: &str = tr_const!("On this Mac");
 pub(super) const DEVICE_ABOUT: &str = tr_const!("Your voice stays here if the language is installed");
-const DEVICE_ABOUT_PC: &str = tr_const!("Turned on, your voice never leaves this PC. Turned off, a language it cannot hear may go online, after your yes");
+const DEVICE_ABOUT_PC: &str = tr_const!("Keep audio on this PC. Online recognition requires permission.");
 pub(super) const DEVICE_WORDS: &str = "offline privacy on device recognize recognise local private";
 /// The row of the second try at a talk that failed (`voice.keep_failed`): off, drawn only where a recognizer that runs on this computer is there to hear the sound again (`local_speech_shown`), and
 /// said in the words of what it does with the sound: how long, and where.
 pub(super) const KEEP_TITLE: &str = tr_const!("Retry failed dictation");
-pub(super) const KEEP_ABOUT: &str = tr_const!("Keeps the sound for two minutes, in memory only, to hear it again here");
+pub(super) const KEEP_ABOUT: &str = tr_const!("Keeps audio in memory for two minutes.");
 pub(super) const KEEP_WORDS: &str = "retry again failed error repeat try second sound audio memory keep";
 /// The preferred connected input, with a local playback test.
 pub(super) const MICROPHONE_TITLE: &str = tr_const!("Microphone input");
 /// The line under the title of the row of the language, which is drawn for the same reason.
 pub(super) const LANGUAGE_TITLE: &str = tr_const!("Language");
 /// The line under the switch of the page: on a Mac the key types the words in a pane, on a PC it talks in the conversation of a Thread and types nowhere.
-const MAIN_ABOUT: &str = tr_const!("Hold the key, speak, let go: the words are typed in the pane");
-const MAIN_ABOUT_PC: &str = tr_const!("Talk to an agent in a Thread: hold the button of its call. Typing the words into a pane is not available on Windows");
+const MAIN_ABOUT: &str = tr_const!("Hold the shortcut to dictate into the pane.");
+const MAIN_ABOUT_PC: &str = tr_const!("Hold the call button to speak in a Thread.");
 
 /// The name of the setting that keeps the voice on the computer, as the page says it and as the search is matched against it (the English, which the caller asks the table for).
 pub(super) fn device_title() -> &'static str {
@@ -107,6 +107,8 @@ impl SettingsView {
         self.voice_models.stop_mic_test();
         if self.page != Page::Dictation || cfg!(test) || crate::flavour::offscreen() { return }
         self.inspect_voice_health(cx);
+        #[cfg(target_os = "macos")]
+        self.refresh_voice_packs(cx);
         // Watch only the in-memory state while this page is open. Never hash assets on a timer.
         let mut last = runtime();
         self.voice_runtime_watch = Some(cx.spawn(async move |view, cx| {
@@ -153,45 +155,40 @@ impl SettingsView {
 
     pub(super) fn dictation_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let voice = &self.config.voice;
-        let section = |title| long_pages::section(title, &self.theme);
-        let mut items = vec![section(tr!("Speech to text")), self.input_mode_row(cx), self.microphone_row(cx)];
-        items.extend(calm::drawn(self.access_row(cx).into_iter().collect()));
-        let languages = self.choices("voice-language", language_options(&voice.language), voice.language.clone(), Pick::DictationLanguage, cx);
-        items.push(self.calm_row(calm::Row::new(LANGUAGE_TITLE).words(LANGUAGE_WORDS), languages));
-
-        items.push(section(tr!("Voice replies")));
-        items.push(self.output_mode_row(cx));
-        items.extend(self.speech_rows(cx));
-
-        items.push(section(tr!("Shortcut and call mode")));
-        if !mac_only::hides_rows() {
-            items.push(self.calm_row(calm::Row::new(tr_const!("Dictation")).words("voice talk microphone speech"),
-                self.switch("dictation", voice.enabled, Pick::Dictation, cx)));
+        let [picker, speed] = self.speech_rows(cx);
+        let mut items = vec![self.primary_engine_row(cx), picker];
+        let mut rows = vec![self.microphone_row(cx)];
+        let typed = !mac_only::hides_rows();
+        if typed {
+            let enabled = self.switch("dictation", voice.enabled, Pick::Dictation, cx);
+            let flip = enabled.flip.clone();
+            let shortcut = div().flex().flex_wrap().items_center().gap(px(controls::SM))
+                .when(voice.enabled, |line| line.child(self.shortcut(Shortcut::Dictation, cx)))
+                .child(enabled);
+            let detail = self.shortcut_detail(Shortcut::Dictation, "").map(|(words, ink)| {
+                if self.refused.is_some() { (words, ink) }
+                else { (SharedString::from(tr!("Press keys. Esc cancels. Backspace disables.")), ink) }
+            });
+            items.push(self.row_control(tr!("Dictation"), detail, "hotkey global voice talk microphone speech",
+                shortcut.into_any_element(), Some(flip)));
             if voice.enabled {
-                items.extend(calm::calmed_all(vec![self.row_told(shortcut_name(Shortcut::Dictation),
-                    self.shortcut_detail(Shortcut::Dictation, ""), "hotkey global voice talk microphone speech",
-                    self.shortcut(Shortcut::Dictation, cx))]));
                 let key = self.segments("voice-mode", &[(tr!("Hold"), config::VoiceMode::Hold),
                     (tr!("Toggle"), config::VoiceMode::Toggle), (tr!("Auto"), config::VoiceMode::Auto)],
                     voice.mode, Pick::DictationMode, cx);
-                items.push(self.calm_row(calm::Row::new(KEY_MODE_TITLE).words(KEY_MODE_WORDS), key));
+                rows.push(self.calm_row(calm::Row::new(KEY_MODE_TITLE).words(KEY_MODE_WORDS), key));
             }
         }
         let call = self.segments_said("voice-call-mode", &[(tr_const!("Hands-free"), config::CallMode::HandsFree),
             (tr_const!("Push-to-talk"), config::CallMode::Hold)], voice.call_mode, Pick::CallMode, cx);
-        items.push(self.calm_row(calm::Row::new(CALL_MODE_TITLE).words(CALL_MODE_WORDS), call));
+        let mode = self.calm_row(calm::Row::new(CALL_MODE_TITLE).words(CALL_MODE_WORDS), call);
+        if typed { rows.push(mode); } else { items.push(mode); }
+        items.extend(calm::drawn(self.access_row(cx).into_iter().collect()));
+        #[cfg(target_os = "macos")]
+        items.push(self.voice_pack_grid(cx));
 
-        items.push(section(tr!("Local runtime")));
-        items.push(self.voice_health_row(cx));
-        let more = self.dictation_more(window, cx);
-        items.push(self.advanced_titled(MORE_ID, tr!("Advanced"), "", more, cx));
-        items
-    }
-
-    fn dictation_more(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        let voice = &self.config.voice;
-        let typed = !mac_only::hides_rows();
-        let mut rows = Vec::new();
+        let languages = self.choices("voice-language", language_options(&voice.language), voice.language.clone(), Pick::DictationLanguage, cx);
+        rows.push(self.calm_row(calm::Row::new(LANGUAGE_TITLE).words(LANGUAGE_WORDS), languages));
+        rows.extend([speed, self.input_mode_row(cx), self.output_mode_row(cx), self.voice_health_row(cx)]);
         if cfg!(any(target_os = "macos", windows)) {
             rows.extend(self.voice_model_rows(window, cx));
             rows.push(self.speech_service_row(cx));
@@ -223,6 +220,7 @@ impl SettingsView {
             // The words that a person put right in a Thread are kept and changed here (`voice_terms_page.rs`), where the words that send are.
             rows.extend(self.voice_terms_items(window, cx));
         }
-        rows
+        items.push(self.advanced_titled(MORE_ID, tr!("Advanced"), "", rows, cx));
+        items
     }
 }

@@ -171,7 +171,7 @@ impl ChatView {
         named(div().flex_none().child(gear), || "assistant-space-settings".to_string()).into_any_element()
     }
 
-    pub(super) fn space_settings(&self, space: &Space, margin: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn space_settings(&self, space: &Space, margin: f32, beside: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let back = crate::controls::small_button("assistant-space-back", assets::ARROW_LEFT, theme)
             .tab_index(0)
@@ -342,9 +342,10 @@ impl ChatView {
         let body = div().id("assistant-space-settings-body").flex_1().min_h_0().overflow_y_scroll().track_scroll(&scroll)
             .child(in_column(div().w_full().flex_none().px(px(margin)).pt(px(S4)).pb(px(S4 * 2.0))
                 .flex().flex_col().gap(px(S3 * 2.0)).children(sections)));
-        let page = div().id("assistant-settings-page").tab_group().flex_1().min_h_0().flex().flex_col().track_focus(&self.focus)
+        let page = div().id("assistant-settings-page").tab_group().flex_1().min_h_0().flex().flex_col()
+            .when(!beside, |page| page.track_focus(&self.focus))
             .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
-                if !view.focus.contains_focused(window, cx) || event.keystroke.modifiers != Default::default() {
+                if (!beside && !view.focus.contains_focused(window, cx)) || event.keystroke.modifiers != Default::default() {
                     return;
                 }
                 let key = event.keystroke.key.as_str();

@@ -9,7 +9,7 @@
 //! What a card is and where a page begins are plain numbers (`cards`, `Pager`, `Glide`), so that a test can read them; the divs and the frames that drive the glide are drawn from those.
 //! Where motion is not wanted (`widgets::moves()`: reduced motion, a scripted run) the strip is where it goes at once.
 
-use super::presets::{PICTURE, mock, window};
+use super::presets::{mock, window};
 use super::theme_pair::{MODES, Wears, lit_in, looks, mode_word, pick_for, word_of, worn_in};
 use super::*;
 use crate::design::motion::{self, Curve, Move};
@@ -50,17 +50,6 @@ pub(super) enum Group {
     Custom,
     Default,
     BuiltIn,
-}
-
-impl Group {
-    /// The small name over the first card of a group.
-    pub(super) fn words(self) -> &'static str {
-        match self {
-            Group::Custom => tr!("Custom"),
-            Group::Default => tr!("Default"),
-            Group::BuiltIn => tr!("Built-in"),
-        }
-    }
 }
 
 /// One card of the strip: the words under it, what pressing it writes, the look that the window is asked to wear while it is pointed at, the look it shows, whether it is the look
@@ -304,19 +293,7 @@ impl SettingsView {
         let stop = carousel.stop_card(shown, pager);
         let keys_try = Tries { mode, looks: shown.iter().map(|card| card.try_as).collect() };
         let begins = |at: usize| at == 0 || shown[at - 1].group != shown[at].group;
-        // A card stands in a place `CARD` wide with its picture and its room in the middle of it; the name of a group stands where the card begins.
-        let inset = ((CARD - (PICTURE.0 + 2.0 * controls::SM)) / 2.0).max(0.0);
-        let names = div().flex().flex_none().gap(px(GAP)).children(shown.iter().enumerate().map(|(at, card)| {
-            div()
-                .w(px(CARD))
-                .flex_none()
-                .pl(px(inset))
-                .overflow_hidden()
-                .text_size(px(rhythm::LABEL_SIZE))
-                .line_height(px(rhythm::LABEL_LINE))
-                .text_color(theme.text_dim)
-                .when(begins(at), |slot| slot.child(card.group.words()))
-        }));
+        // A divider marks each collection without a separate row of captions.
         let lines = (1..shown.len()).filter(|at| begins(*at)).map(|at| {
             div().absolute().top_0().h_full().w(px(1.0)).left(px(at as f32 * Pager::PITCH - GAP / 2.0 - 0.5)).bg(theme.card_border)
         });
@@ -338,7 +315,7 @@ impl SettingsView {
             .flex()
             .overflow_x_scroll()
             .track_scroll(&carousel.scroll)
-            .child(div().flex().flex_col().flex_none().gap(px(controls::XS)).child(names).child(cards_row.children(lines)))
+            .child(cards_row.children(lines))
             .child(carousel.driver());
         let at = pager.page_at(carousel.offset());
         // The pockets wrap where there are more of them than the strip is wide (a narrow row with many looks), and the whole is never wider than three cards or than the line it is on.

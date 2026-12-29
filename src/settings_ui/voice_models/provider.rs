@@ -137,6 +137,36 @@ impl SettingsView {
         named(button, move || id.to_string()).into_any_element()
     }
 
+    /// Realtime uses system speech recognition. A configured external provider
+    /// stays explicit until the person selects a replacement.
+    pub(in crate::settings_ui) fn primary_engine_row(&self, cx: &mut Context<Self>) -> Item {
+        use crate::speech::providers::{Provider, input};
+        let active = input(&self.config.voice);
+        let mut track = controls::segmented(self.theme);
+        for (id, label, selected, choice, tip) in [
+            ("voice-engine-realtime", tr!("Realtime"), active == Provider::System, Choice::System, tr!("Live system recognition")),
+            ("voice-engine-local", tr!("Local"), active == Provider::Parakeet, Choice::Local, tr!("Recognize speech on this computer")),
+        ] {
+            let segment = controls::segment(id, label, selected, self.theme)
+                .tooltip(widgets::tip_of(tip.to_owned(), None, self.theme))
+                .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
+                    if choice == Choice::Local && !view.local_speech_shown() {
+                        if !view.expanded_advanced.contains(dictation_page::MORE_ID) {
+                            view.toggle_advanced(dictation_page::MORE_ID, window, cx);
+                        }
+                        view.problem = Some(tr!("Local speech is unavailable").to_string());
+                    } else if !selected {
+                        view.save_provider(choice.clone(), cx);
+                    }
+                }));
+            track = track.child(named(segment, move || id.to_string()));
+        }
+        let hint = if let Provider::External(provider) = active {
+            Some((details(provider).1.to_owned(), self.theme.text_dim))
+        } else { None };
+        self.calm_drawn(tr!("Engine"), hint, WORDS, track)
+    }
+
     pub(super) fn provider_rows(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let voice = &self.config.voice;
         let form = &self.voice_models.1;
@@ -157,7 +187,7 @@ impl SettingsView {
         #[cfg(target_os = "macos")]
         {
             let hint = if crate::codex_bridge::subscription::available() {
-                tr!("Codex receives audio. Allow control also lets this Thread operate the selected window and share task status.")
+                tr!("Codex receives audio. Control shares window actions and task status.")
             } else { tr!("Unavailable here") };
             rows.push(self.calm_drawn(tr!("Codex Voice"), Some((hint.to_owned(), self.theme.text_dim)), WORDS, div()));
             let mut providers = buttons();

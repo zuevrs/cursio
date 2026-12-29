@@ -1,16 +1,6 @@
-//! One sentence for each page of the settings: what the page is for, at most ten words, on ONE line under its title in the grey of the words under a row
-//! (`design51`, his A835: "everything neatly divided and described, like Cursor's"; the calm shape of the zone cut them from two lines to one). The search reads it
-//! too: a person who looks for a page by what it is for finds it by a word of that sentence (`found_by_lead`), so the head and the search have ONE text.
-//!
-//! Four pages open their body with a line of their own (Agents, Tools, Cursio plugins and Projects): for each the lead is the FIRST sentence of that line, which is short, and what follows
-//! it stays under the head, where the line stood, so that a page never says one thing twice (`after_lead`).
-//!
-//! The words are the window's (`words_test.rs`), and no lead names a thing that only a Mac has (a page that is a Mac's alone says so in its own rows): none is longer than
-//! `MOST` letters or `calm::PURPOSE_WORDS_MOST` words, and the Customize sheet has none (it is not a page of the list, and its body opens with a line of its own).
-
+//! Descriptions belong in search results. The resting page header only needs its title.
 use super::*;
 
-/// The most letters a lead has: one line of the head at the least ordinary width of the card (about 500 points, where a line holds 75 letters of the lead's size), with room to spare.
 #[cfg(test)]
 pub(super) const MOST: usize = 70;
 
@@ -21,7 +11,7 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::Appearance => tr!("Theme, tabs, size, icons and style."),
         Page::Notifications => tr!("When an agent finishes or needs you."),
         Page::Shortcuts => tr!("Global keys and the key of each command."),
-        Page::Dictation => tr!("Choose a microphone for dictation and a voice for calls and reading aloud."),
+        Page::Dictation => tr!("Microphone, dictation and voice for calls and reading aloud."),
         Page::Projects => first_sentence(roots::what_it_is()),
         Page::Terminal => tr!("Copy, scrolling, history, colors and font."),
         Page::Agents => tr!(catalogue_page::rows::SENTENCE),
@@ -50,8 +40,7 @@ fn first_sentence(line: &'static str) -> &'static str {
     }
 }
 
-/// What of a line that opens a page's body is still to be drawn once the head has said the lead: the line without it where it begins with it, and the line itself when it does not. A line that was
-/// only the lead is nothing.
+/// A page's own introductory line omits its search description.
 pub(super) fn after_lead(page: Page, line: &'static str) -> &'static str {
     let lead = lead_of(page);
     match line.strip_prefix(lead) {
@@ -67,7 +56,8 @@ pub(super) fn found_by_lead(query: &str, has_rows: impl Fn(Page) -> bool) -> Vec
     let pages: Vec<Page> = Page::listed_pages().into_iter().filter(|page| !has_rows(*page)).collect();
     let entries: Vec<settings_search::Entry> = pages
         .iter()
-        .map(|page| settings_search::Entry { page: page.title(), label: page.title(), detail: lead_of(*page), keywords: "" })
+        .map(|page| settings_search::Entry { page: page.title(), label: page.title(), detail: lead_of(*page),
+            keywords: if *page == Page::Dictation { tr!("Choose a microphone for dictation and a voice for calls and reading aloud.") } else { "" } })
         .collect();
     settings_search::rank(query, &entries)
         .into_iter()

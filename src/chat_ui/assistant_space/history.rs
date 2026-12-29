@@ -249,8 +249,6 @@ impl ChatView {
             .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
             .child(div().flex_1().min_w_0().overflow_hidden().child(field.clone()))
             .when(!field.read(cx).text().is_empty(), |row| row.child(named(button, || "assistant-history-clear".to_string())))
-            .when(!picking, |row| row.child(named(filter, || "assistant-history-scope".to_string())))
-            .child(named(direction, || "assistant-history-order".to_string()))
             .on_click({
                 let focus = field.read(cx).focus.clone();
                 move |_: &ClickEvent, window, cx| window.focus(&focus, cx)
@@ -275,7 +273,10 @@ impl ChatView {
                 }
                 cx.stop_propagation();
             }));
-        let search = named(row, || "assistant-history-search".to_string());
+        let options = div().w_full().flex().flex_wrap().gap(px(S1))
+            .when(!picking, |row| row.child(named(filter, || "assistant-history-scope".to_string())))
+            .child(named(direction, || "assistant-history-order".to_string()));
+        let search = div().w_full().flex().flex_col().child(named(row, || "assistant-history-search".to_string())).child(options);
         if !picking && space.transfers.is_empty() {
             return search.into_any_element();
         }

@@ -217,6 +217,35 @@ pub(super) fn connection_of(stand: Stand, working: bool) -> Connection {
     }
 }
 
+/// Keep unknown and busy agents out of Ready. An available update also needs a decision.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Filter {
+    #[default]
+    All,
+    Ready,
+    Action,
+}
+
+impl Filter {
+    pub(super) const ALL: [Self; 3] = [Self::All, Self::Ready, Self::Action];
+
+    pub(super) fn includes(self, connection: Connection) -> bool {
+        match self {
+            Self::All => true,
+            Self::Ready => connection == Connection::Connected,
+            Self::Action => connection != Connection::Connected && connection != Connection::Looking,
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::All => tr!("All"),
+            Self::Ready => tr!("Ready"),
+            Self::Action => tr!("Action needed"),
+        }
+    }
+}
+
 /// How many agents stand each way, in the order of `Connection::ALL`.
 pub(super) fn counted(each: impl IntoIterator<Item = Connection>) -> [usize; 6] {
     let mut counts = [0; 6];
@@ -263,6 +292,16 @@ pub(super) fn landing(page: Page) -> Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filters_keep_checks_in_all_and_separate_ready_from_action() {
+        for state in Connection::ALL {
+            assert!(Filter::All.includes(state));
+            assert_eq!(Filter::Ready.includes(state), state == Connection::Connected);
+            assert_eq!(Filter::Action.includes(state), matches!(state,
+                Connection::NeedsSignIn | Connection::NeedsRepair | Connection::Missing | Connection::Unconfirmed));
+        }
+    }
 
     #[test]
     fn the_questions_come_in_the_order_a_person_asks_them() {
