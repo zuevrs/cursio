@@ -74,6 +74,12 @@ impl ThreadSpeech {
         self.reading.take().is_some() || self.requested
     }
 
+    pub(super) fn request(&mut self) -> Option<Status> {
+        if self.requested { return None }
+        self.requested = true;
+        Some(Status::Local)
+    }
+
     pub(super) fn observe(&mut self, response: super::delivery::Response) -> Option<Status> {
         use super::delivery::{Response, line};
         let prefix = match response {
@@ -106,8 +112,8 @@ impl ThreadSpeech {
     pub(super) fn step(&mut self, config: &crate::config::VoiceConfig, granted: &AtomicBool, cancelled: &AtomicBool,
         call: Call, count: &mut u32) -> Option<Status> {
         if cancelled.load(Ordering::Acquire) { return None }
-        if let Some(reader) = &mut self.reading {
-            let result = reader.step(granted, cancelled, &config.language)?;
+        if self.reading.is_some() {
+            let result = self.poll(granted, cancelled, &config.language)?;
             if result != Status::Spoken { return Some(result) }
         }
         let Some(line) = self.queue.next() else {
@@ -116,6 +122,7 @@ impl ThreadSpeech {
         };
         *count += 1;
         let id = SpeechId::in_reading(call, *count);
+        let request = self.request();
         let reader = self.reading.get_or_insert_with(|| {
             let speaker = self.prepared.take().unwrap_or_else(|| prepare(config));
             ReadingReply { speaker, id, line: None, since: Instant::now() }
@@ -123,15 +130,25 @@ impl ThreadSpeech {
         reader.id = id;
         reader.line = Some(line);
         reader.since = Instant::now();
-        if !self.requested {
-            self.requested = true;
-            return Some(Status::Local);
-        }
+        if request.is_some() { return request }
         // No extra UI beat between sentences on an already granted output.
-        match reader.step(granted, cancelled, &config.language) {
+        match self.poll(granted, cancelled, &config.language) {
             Some(Status::Spoken) => { self.reading = None; None }
             other => other,
         }
+    }
+
+    fn poll(&mut self, granted: &AtomicBool, cancelled: &AtomicBool, language: &str) -> Option<Status> {
+        let reader = self.reading.as_mut()?;
+        let result = reader.step(granted, cancelled, language)?;
+        // A failed progress utterance must not unsubscribe the final
+        // answer. Only retry text the speaker never accepted.
+        if result == Status::Check && !self.finished {
+            if reader.line.is_some() { self.queue = Default::default(); }
+            self.reading = None;
+            return None;
+        }
+        Some(result)
     }
 }
 
@@ -193,6 +210,7 @@ mod tests {
     #[derive(Default)]
     struct Output {
         started: Vec<SpeechId>,
+        lines: Vec<String>,
         stopped: Vec<SpeechId>,
         events: Vec<(SpeechId, Spoke)>,
         refuse: bool,
@@ -201,10 +219,11 @@ mod tests {
     struct Sink(Arc<Mutex<Output>>);
 
     impl Speaker for Sink {
-        fn speak(&mut self, id: SpeechId, _: &str, _: &str) -> Result<(), NoVoice> {
+        fn speak(&mut self, id: SpeechId, text: &str, _: &str) -> Result<(), NoVoice> {
             let mut out = self.0.lock().unwrap();
             if out.refuse { return Err(NoVoice::Unavailable) }
             out.started.push(id);
+            out.lines.push(text.to_string());
             Ok(())
         }
 
@@ -223,6 +242,84 @@ mod tests {
             cancelled: Arc::default(), grant: Arc::default(), result, notify,
             reading: Some((reader, Status::Window(None))), prepared: None, ru: false, settled: false,
         }, notices)
+    }
+
+    #[test]
+    fn weather_tool_reads_only_the_clean_final_once_unless_spoken_or_interrupted() {
+        use super::super::delivery::{Reply, Response, batch};
+        use crate::chat::{Event, How};
+        use crate::voice::turns::TurnId;
+        use crate::voice::turns::tests::fixtures::{done, tool};
+        let call = Call(83);
+        let config = crate::config::VoiceConfig::default();
+        for (voiced, interrupted) in [(None, false), (Some(true), false), (Some(false), false), (None, true)] {
+            let output = Arc::new(Mutex::new(Output::default()));
+            let mut speech = ThreadSpeech { prepared: Some(Box::new(Sink(output.clone()))), ..Default::default() };
+            let mut tap = Reply::new(TurnId::for_direct(call, 1), "weather", false);
+            let mut last = Instant::now();
+            let mut count = 0;
+            let grant = AtomicBool::new(false);
+            let cancelled = AtomicBool::new(false);
+            let mut events = vec![Event::User { text: "weather".into(), queued: false, files: vec![] }, Event::Started];
+            events.extend(tool("forecast"));
+            if let Some(ok) = voiced {
+                events.push(Event::ToolBegan {
+                    id: "speech".into(), title: "Tool: cursio/voice_speak".into(), kind: "other".into(),
+                    parent: None, agent: None, args: None,
+                });
+                assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false), Response::Wait);
+                assert!(tap.speaking());
+                assert_eq!(speech.request(), Some(Status::Local));
+                grant.store(true, Ordering::Release);
+                events = vec![Event::ToolEnded { id: "speech".into(), title: String::new(), ok, stopped: false, details: vec![] }];
+            }
+            events.push(Event::Said { text: "It is **sunny**.".into(), fresh: true });
+            let interim = batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false);
+            assert!(!tap.speaking());
+            assert_eq!(speech.observe(interim), None);
+            assert_eq!(speech.step(&config, &grant, &cancelled, call, &mut count), None);
+            let end = [done(How::Fine), done(How::Fine)];
+            let response = batch(&mut tap, &end, None, &mut last, Instant::now(), false, || false);
+            assert_eq!(batch(&mut tap, &end, None, &mut last, Instant::now(), false, || false), Response::Wait);
+            if voiced == Some(true) {
+                assert_eq!(speech.observe(response), Some(Status::Spoken));
+                assert!(output.lock().unwrap().started.is_empty());
+                continue;
+            }
+            assert_eq!(speech.observe(response), None);
+            if voiced.is_none() {
+                assert_eq!(speech.step(&config, &grant, &cancelled, call, &mut count), Some(Status::Local));
+            }
+            cancelled.store(interrupted, Ordering::Release);
+            grant.store(true, Ordering::Release);
+            assert_eq!(speech.step(&config, &grant, &cancelled, call, &mut count), None);
+            if interrupted {
+                assert!(output.lock().unwrap().started.is_empty());
+            } else {
+                output.lock().unwrap().events.push((SpeechId::in_reading(call, 1), Spoke::Finished));
+                assert_eq!(speech.step(&config, &grant, &cancelled, call, &mut count), Some(Status::Spoken));
+                assert_eq!(output.lock().unwrap().lines, ["It is sunny."]);
+            }
+        }
+    }
+
+    #[test]
+    fn rejected_progress_keeps_the_grant_for_the_final_reply() {
+        use super::super::delivery::Response;
+        let output = Arc::new(Mutex::new(Output { refuse: true, ..Default::default() }));
+        let mut speech = ThreadSpeech { prepared: Some(Box::new(Sink(output.clone()))), ..Default::default() };
+        let config = crate::config::VoiceConfig::default();
+        let grant = AtomicBool::new(true);
+        let cancelled = AtomicBool::new(false);
+        let mut count = 0;
+        speech.observe(Response::Stream("Checking.".into()));
+        assert_eq!(speech.step(&config, &grant, &cancelled, Call(5), &mut count), Some(Status::Local));
+        assert_eq!(speech.step(&config, &grant, &cancelled, Call(5), &mut count), None);
+        output.lock().unwrap().refuse = false;
+        speech.prepared = Some(Box::new(Sink(output.clone())));
+        speech.observe(Response::Read("Sunny.".into()));
+        assert_eq!(speech.step(&config, &grant, &cancelled, Call(5), &mut count), None);
+        assert_eq!(output.lock().unwrap().lines, ["Sunny."]);
     }
 
     #[test]

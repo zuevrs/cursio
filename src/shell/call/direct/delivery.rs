@@ -46,7 +46,90 @@ pub(super) fn stale(sent: Instant, now: Instant) -> bool {
 
 use crate::codex_bridge::subscription::assignment::Status;
 use crate::session::Outcome;
-use crate::voice::turns::{How, Seen};
+use crate::chat::Event;
+use crate::voice::turns::{How, ReplyTap, Seen, TurnId};
+
+/// A steer is echoed as queued, then promoted by Started. Allow that one
+/// exact echo through the queued path without relaxing direct matching.
+#[derive(Default)]
+enum Echo {
+    #[default]
+    Waiting,
+    Steer(String),
+    Queued,
+    Active,
+}
+
+#[derive(Default)]
+pub(super) struct Reply {
+    tap: ReplyTap,
+    echo: Echo,
+    used_tools: bool,
+    speech_tools: std::collections::BTreeSet<String>,
+    spoken: bool,
+}
+
+fn voice_tool(title: &str) -> bool {
+    title == "voice_speak" || crate::chat_tools::server_and_tool(title) == Some((crate::mcp_setup::NAME, "voice_speak"))
+}
+
+impl Reply {
+    pub(super) fn new(turn: TurnId, words: &str, steer: bool) -> Self {
+        let mut reply = Self::default();
+        reply.arm(turn, words);
+        if steer { reply.echo = Echo::Steer(words.to_owned()); }
+        reply
+    }
+
+    fn arm(&mut self, turn: TurnId, words: &str) {
+        self.tap.arm(turn, words);
+        self.echo = Echo::Waiting;
+        self.used_tools = false;
+        self.speech_tools.clear();
+        self.spoken = false;
+    }
+
+    pub(super) fn speaking(&self) -> bool { !self.speech_tools.is_empty() }
+
+    fn observe(&mut self, event: &Event) -> Vec<Seen> {
+        match (&self.echo, event) {
+            (Echo::Steer(words), Event::User { text, queued: true, files })
+                if files.is_empty() && crate::chat_restart::displayed_user_text(text) == words =>
+            {
+                self.echo = Echo::Queued;
+                return self.tap.observe(event);
+            }
+            (Echo::Queued, Event::Started) => self.echo = Echo::Active,
+            (Echo::Queued, Event::User { .. }) | (_, Event::SteerGivenBack { .. }) =>
+                return self.tap.observe_direct(&Event::Reset),
+            _ => {}
+        }
+        let seen = self.tap.observe_direct(event);
+        if seen.iter().any(|s| matches!(s, Seen::Took { .. })) { self.echo = Echo::Active; }
+        if !matches!(self.echo, Echo::Active) { return seen }
+        match event {
+            Event::ToolBegan { id, title, .. } => {
+                self.used_tools = true;
+                if voice_tool(title) {
+                    self.speech_tools.insert(id.clone());
+                } else {
+                    // A spoken progress update before more work is not the result.
+                    self.spoken = false;
+                }
+            }
+            Event::Retrying { .. } => self.spoken = false,
+            Event::ToolEnded { id, title, ok, stopped, .. } if self.speech_tools.remove(id) || voice_tool(title) => {
+                self.spoken = *ok && !*stopped;
+            }
+            Event::Done { how, .. } => {
+                self.echo = Echo::Waiting;
+                self.spoken &= *how == crate::chat::How::Fine;
+            }
+            _ => {}
+        }
+        seen
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Response {
@@ -83,7 +166,7 @@ fn terminal(how: How) -> Response {
 /// Only consult the owning Thread at expiry. Keep observing a live turn
 /// without granting permission or inferring completion from its activity.
 pub(super) fn batch(
-    tap: &mut crate::voice::turns::ReplyTap,
+    tap: &mut Reply,
     events: &[crate::chat::Event],
     outcome: Option<Outcome>,
     last: &mut Instant,
@@ -94,8 +177,14 @@ pub(super) fn batch(
     if !events.is_empty() || (stale(*last, now) && live_turn()) {
         *last = now;
     }
-    let seen = events.iter().flat_map(|event| tap.observe_direct(event));
-    decide(outcome, seen, stale(*last, now), pending_approval)
+    let seen = events.iter().flat_map(|event| tap.observe(event));
+    match decide(outcome, seen, stale(*last, now), pending_approval) {
+        // After a tool, a complete sentence can still be followed by
+        // voice_speak. Let the completion decide who owns the answer.
+        Response::Stream(_) if tap.used_tools => Response::Withdraw,
+        Response::Read(_) if tap.spoken => Response::Signal(Status::Spoken),
+        response => response,
+    }
 }
 
 /// Drain one UI beat before announcing an approval. It may have closed
@@ -131,17 +220,15 @@ fn decide(outcome: Option<Outcome>, events: impl Iterator<Item = Seen>, expired:
 mod tests {
     use super::*;
     use crate::chat::{AskKind, Event, How as Ended};
-    use crate::voice::turns::{Call, ReplyTap, TurnId};
+    use crate::voice::turns::Call;
     use std::sync::mpsc::sync_channel;
 
     fn response(outcome: Option<Outcome>, events: impl Iterator<Item = Seen>, expired: bool) -> Response {
         decide(outcome, events, expired, false)
     }
 
-    fn listener(call: u64, words: &str) -> ReplyTap {
-        let mut tap = ReplyTap::new();
-        tap.arm(TurnId::for_direct(Call(call), 1), words);
-        tap
+    fn listener(call: u64, words: &str) -> Reply {
+        Reply::new(TurnId::for_direct(Call(call), 1), words, false)
     }
 
     fn user(text: &str) -> Event {
@@ -164,6 +251,32 @@ mod tests {
 
     fn closed(id: &str, ok: bool) -> Event {
         Event::ToolEnded { id: id.into(), title: String::new(), ok, stopped: false, details: Vec::new() }
+    }
+
+    #[test]
+    fn only_a_matching_steer_follows_the_queued_echo_and_waits_for_promotion() {
+        let words = super::super::voice_message("forecast");
+        let mut last = Instant::now();
+        for (steer, echoed, accepted) in [(true, words.as_str(), true), (true, "other", false), (false, words.as_str(), false)] {
+            let mut tap = Reply::new(TurnId::for_direct(Call(9), 1), &words, steer);
+            let queued = Event::User { text: echoed.into(), queued: true, files: vec![] };
+            let events = [queued, said("Previous answer.", true), done(Ended::Fine), Event::Started,
+                tool("weather"), closed("weather", true), said("Sunny.", true), done(Ended::Fine)];
+            let expected = if accepted { Response::Read("Sunny.".into()) } else { Response::Signal(Status::Check) };
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false), expected);
+        }
+    }
+
+    #[test]
+    fn spoken_progress_before_more_work_does_not_silence_the_result() {
+        let mut tap = listener(2, "forecast");
+        let mut last = Instant::now();
+        let events = [
+            user("forecast"), Event::ToolBegan { id: "v".into(), title: "mcp__cursio__voice_speak".into(),
+                kind: "other".into(), parent: None, agent: None, args: None },
+            closed("v", true), tool("weather"), closed("weather", true), said("Sunny.", true), done(Ended::Fine),
+        ];
+        assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false), Response::Read("Sunny.".into()));
     }
 
     #[test]
@@ -260,7 +373,7 @@ mod tests {
             ];
             assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false),
                 Response::Read("Only the difference.".into()));
-            assert!(!tap.armed());
+            assert!(!tap.tap.armed());
         }
     }
 
@@ -283,7 +396,7 @@ mod tests {
             let mut last = Instant::now();
             let events = [first, user("calculate"), said("unrelated", true), done(Ended::Fine)];
             assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false), Response::Signal(Status::Check));
-            assert!(!tap.armed());
+            assert!(!tap.tap.armed());
         }
     }
 

@@ -87,6 +87,20 @@ pub(super) struct Talk {
     pub(super) clock: Option<std::rc::Rc<std::cell::Cell<Instant>>>,
 }
 
+impl Talk {
+    // Drop the recognizer and speaker before opening the realtime channel.
+    // The seat keeps HasTheVoice across connection, retry and local fallback.
+    fn take_voice(&mut self) -> HasTheVoice {
+        #[cfg(target_os = "macos")]
+        if self.direct.is_some() {
+            self.checking = None;
+            self.reconnect = None;
+            self.turns = None;
+        }
+        HasTheVoice::new()
+    }
+}
+
 /// What a reading of the system was asked for, and for which conversation (`call_read_system`): its answer is that conversation's, and for these settings, and no other's.
 #[derive(Clone, PartialEq)]
 struct ReadFor {
@@ -256,8 +270,6 @@ impl Shell {
             None
         };
         let now = self.call_clock();
-        #[cfg(target_os = "macos")]
-        if self.talk.direct.is_some() { self.talk.turns = None; }
         self.talk.seats += 1;
         self.talk.seat = Some(Seat {
             orb: None,
@@ -287,7 +299,7 @@ impl Shell {
             gear: None,
             handed: Vec::new(),
             helpers: Vec::new(),
-            _voice: HasTheVoice::new(),
+            _voice: self.talk.take_voice(),
         });
         #[cfg(target_os = "macos")]
         if self.talk.direct.is_some() {
@@ -509,6 +521,8 @@ impl Shell {
 
     /// The conversation begins: its engine is tied to the Thread that was found, and the Thread starts to keep what its agent says.
     fn call_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if self.talk.direct.is_some() { return }
         let Some((workspace, pane)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane)) else { return };
         // However a conversation comes to begin (a system that was read, an explanation that was answered), it never begins over the system's recognizer for a person who chose the one on this
         // computer, which may have been chosen since. Nothing below is made or opened before this.
@@ -833,6 +847,8 @@ impl Shell {
 
     /// Does what the person asked of the engine, hands on what it gives back, and draws.
     fn call_do(&mut self, window: &mut Window, cx: &mut Context<Self>, act: impl FnOnce(&mut Turns, Instant) -> Option<Submission>) {
+        #[cfg(target_os = "macos")]
+        if self.talk.direct.is_some() { return }
         let now = self.call_clock();
         if self.talk.seat.as_ref().is_none_or(|seat| seat.intro.is_some()) {
             return;
@@ -1393,6 +1409,8 @@ impl Shell {
     /// The window is quitting or closing: the microphone is let go of.
     pub(super) fn call_quit(&mut self, cx: &mut Context<Self>) {
         let now = self.call_clock();
+        #[cfg(target_os = "macos")]
+        { self.talk.direct = None; }
         if let Some(turns) = self.talk.turns.as_mut() {
             turns.quit(now);
         }

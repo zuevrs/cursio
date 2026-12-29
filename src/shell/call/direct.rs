@@ -6,7 +6,7 @@ mod playback;
 
 use super::*;
 use crate::codex_bridge::subscription::assignment::{Request, Status};
-use crate::voice::turns::{Call, Delivery, ReplyTap, SpeechId};
+use crate::voice::turns::{Call, Delivery, SpeechId};
 use std::sync::mpsc;
 
 use playback::WindowTurn;
@@ -19,9 +19,36 @@ struct Job {
     muted: Arc<AtomicBool>,
     speech: playback::ThreadSpeech,
     pending: Option<Status>,
-    tap: ReplyTap,
+    tap: delivery::Reply,
+    inbox: Option<inbox::Inbox>,
+    renewed: Instant,
     attempt: Attempt,
     notify: mpsc::SyncSender<Status>,
+}
+
+impl Job {
+    // The tool and the final reply share one grant. Never let the tool
+    // speaker outlive the request, or play over the realtime channel.
+    fn play(&mut self, seat: &Seat, config: &crate::config::VoiceConfig, count: &mut u32) -> Option<Status> {
+        if self.cancelled.load(Ordering::Acquire) { return None }
+        if self.speech.finished {
+            self.inbox = None;
+        } else if self.tap.speaking() {
+            self.speech.stop();
+            if let Some(status) = self.speech.request() { return Some(status) }
+            if self.muted.load(Ordering::Acquire) && let Some(inbox) = &mut self.inbox {
+                inbox.tick(config);
+                self.renewed = Instant::now();
+            }
+            return None;
+        } else if self.renewed.elapsed() >= Duration::from_secs(8) {
+            // An idle inbox cannot be ticked just to renew its ten-second
+            // lease: tick also plays pending speech without a grant.
+            self.inbox = inbox::Inbox::open(seat.pane);
+            self.renewed = Instant::now();
+        }
+        self.speech.step(config, &self.muted, &self.cancelled, Call(seat.number), count)
+    }
 }
 
 #[derive(Default)]
@@ -58,8 +85,8 @@ impl Tasks {
 
     fn step(&mut self, seat: &Seat, thread: &str, window: Option<&WindowCall>, config: &crate::config::VoiceConfig, cx: &mut Context<Shell>) {
         let (space, pane) = (&seat.workspace, seat.pane);
-        // An interruption retires this reply, including a speaker that is already playing.
-        // Leave the actual work in its Thread and free the tap for the next turn.
+        // On barge-in the bridge cancels the exact request. Retire both
+        // speakers with it, leaving the next utterance in the channel.
         if self.running.as_ref().is_some_and(|job| job.cancelled.load(Ordering::Acquire)) {
             self.running = None;
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
@@ -72,7 +99,7 @@ impl Tasks {
             let status = if let Some(result) = job.pending.take_if(|status| *status != Status::Approval) {
                 Some(result)
             } else if job.speech.finished {
-                job.speech.step(config, &job.muted, &job.cancelled, Call(seat.number), &mut self.count)
+                job.play(seat, config, &mut self.count)
             } else {
                 let events = space.update(cx, |ws, cx| ws.voice_events(pane, cx));
                 let outcome = space.read(cx).voice_outcome(pane, job.attempt, cx);
@@ -89,8 +116,7 @@ impl Tasks {
                 }), delivery::Response::Read);
                 // Keep draining the tap during playback. A new tool or an
                 // approval can withdraw the entire queued prefix on this beat.
-                job.speech.observe(response).or_else(||
-                    job.speech.step(config, &job.muted, &job.cancelled, Call(seat.number), &mut self.count))
+                job.speech.observe(response).or_else(|| job.play(seat, config, &mut self.count))
             };
             if job.cancelled.load(Ordering::Acquire) {
                 self.running = None;
@@ -233,21 +259,21 @@ impl Tasks {
             return;
         }
         let words = voice_message(&request.words);
+        let inbox = inbox::Inbox::open(pane);
         let result = chat.update(cx, |chat, cx| {
             let facts = chat.voice_facts(cx);
             let delivery = if facts.working { Delivery::Steer } else { Delivery::Turn };
-            chat.say_by_voice_placed(&words, false, delivery, Some(call), cx)
+            chat.say_by_voice_placed(&words, false, delivery, Some(call), cx).map(|(attempt, _)| (attempt, delivery))
         });
-        let Ok((attempt, _)) = result else {
+        let Ok((attempt, delivery)) = result else {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
             return;
         };
         crate::codex_bridge::subscription::assignment::trace_delivery(true);
-        let mut tap = ReplyTap::new();
         self.count += 1;
-        tap.arm(TurnId::for_direct(call, self.count), &words);
+        let tap = delivery::Reply::new(TurnId::for_direct(call, self.count), &words, delivery == Delivery::Steer);
         self.running = Some(Job {
-            screen_turn, last_event: Instant::now(), cancelled: request.cancelled, muted: request.muted,
+            screen_turn, inbox, renewed: Instant::now(), last_event: Instant::now(), cancelled: request.cancelled, muted: request.muted,
             speech: playback::ThreadSpeech::new(config, ru), pending: None, tap, attempt, notify: request.answer,
         });
     }
@@ -317,8 +343,9 @@ impl Direct {
             turn.settled = turn.notify.try_send(Status::WindowFinished).is_ok();
             self.tasks.control = None;
         }
-        if let Some(job) = &mut self.tasks.running && job.speech.stop() {
-            job.pending = Some(Status::Replied);
+        if let Some(job) = &mut self.tasks.running {
+            job.inbox = None;
+            if job.speech.stop() { job.pending = Some(Status::Replied); }
         }
     }
 
@@ -483,7 +510,6 @@ impl Shell {
             channel.mute(muted);
             if muted {
                 direct.tasks.interrupt(seat, cx);
-                if let Some(inbox) = &mut seat.inbox { inbox.interrupt(); }
             }
             self.call_refresh(self.call_clock(), cx);
         }
@@ -722,17 +748,6 @@ impl Shell {
                 && chat.read(cx).voice_facts(cx).working {
                 chat.update(cx, |chat, cx| chat.stop_for_voice(cx));
             }
-            if seat.inbox.is_none() { seat.inbox = inbox::Inbox::open(seat.pane); }
-            if let (Some(inbox), Some(channel)) = (&mut seat.inbox, &direct.channel) {
-                let mic = channel.mic();
-                if channel.take_barge_in() || mic.requested || mic.applied {
-                    inbox.interrupt();
-                } else {
-                    inbox.tick(&self.config.voice);
-                }
-            }
-        } else {
-            seat.inbox = None;
         }
         // A failed relay check or attachment also retires any active reader.
         if !direct.busy() {
@@ -760,5 +775,49 @@ impl Shell {
         if !more { self.call_carry_ends(); }
         self.call_refresh(now, cx);
         more
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::speech::Heard;
+    use crate::voice::reader::{fake::Script, floor};
+    use crate::voice::turns::tests::fixtures::{self, Rig};
+
+    #[test]
+    fn direct_takes_the_voice_before_connecting_and_holds_it_until_teardown() {
+        let mut rig = Rig::new(Agent::Codex, Config::default());
+        rig.turns.key_down(false, false, rig.at(0));
+        rig.hear(300, Heard::Words("inspect".into()));
+        rig.turns.key_up(rig.at(900));
+        let submission = rig.hear(1000, Heard::Said("inspect".into())).unwrap();
+        rig.deliver(1100, &submission, &fixtures::codex_turn("inspect", "Checked."));
+        let playing = rig.voice.borrow().last();
+
+        let script = Script::default();
+        let ticket = floor::with(|floor| {
+            floor.use_voice(Box::new(script.voice()));
+            let ticket = floor.claim().unwrap();
+            floor.voice(ticket).unwrap().speak(SpeechId::in_reading(Call::next(), 1), "Reading.", "en").unwrap();
+            ticket
+        });
+        let mut talk = Talk::default();
+        talk.turns = Some(rig.turns);
+        talk.direct = Some(Direct::new(fixtures::binding(Agent::Codex)));
+        let voice = talk.take_voice();
+        assert!(rig.voice.borrow().stopped.contains(&playing));
+        assert!(script.live().is_none());
+        for stage in [Stage::Connecting, Stage::Listening, Stage::Connecting] {
+            talk.direct.as_mut().unwrap().stage = stage;
+            assert!(talk.turns.is_none());
+            floor::with(|floor| {
+                assert!(floor.voice(ticket).is_none());
+                assert_eq!(floor.claim(), Err(floor::Refused::Call));
+            });
+        }
+        drop(talk);
+        drop(voice);
+        assert!(floor::with(|floor| floor.claim()).is_ok());
     }
 }
