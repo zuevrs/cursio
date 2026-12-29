@@ -193,6 +193,7 @@ pub(super) trait Wake {
     fn inspect(&self, who: &AssistantId, now: i64) -> Vec<Wakes>;
     /// What `who` did: one row for each run or event that was left, newest first.
     fn journal(&self, who: &AssistantId, project: &ProjectId) -> crate::workspace::assistant_space::run_history::Journal;
+    #[cfg_attr(not(test), expect(dead_code, reason = "Only tests read unscoped history, but Engine implements this method in every build"))]
     fn rows(&self, who: &AssistantId) -> Vec<Row>;
     /// The Project history has its own task rows and cannot show runs from other Projects.
     fn project_runs(&self, who: &AssistantId, project: &ProjectId, tasks: &[crate::assistant_tasks::record::Operation]) -> Vec<Row>;

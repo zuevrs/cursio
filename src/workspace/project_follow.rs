@@ -671,6 +671,7 @@ impl Workspace {
 
     /// What is wrong with a folder that the first run's page of folders is asked to start in, in words that go after its name; none when it can be opened. The page asks it while the person can
     /// still choose another folder (`folder_trouble`, which a tab that is opened in a folder asks once the card has gone).
+    #[cfg(all(test, feature = "offscreen"))]
     pub fn folder_trouble_of(path: &Path) -> Option<&'static str> {
         folder_trouble(path)
     }

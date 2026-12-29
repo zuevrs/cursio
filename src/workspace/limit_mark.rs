@@ -12,6 +12,7 @@ use crate::accounts;
 /// The head's one chip, the second line of a tab, a line of the list of what goes on, the foot of a card of the Board and the state in the bar of the Quick Entry, for a failure that is a
 /// limit: `Limit · back in 2h`, or `Limit` where nothing certain is said of when it resets. A limit that is one model's names it (`Opus limit · back in 2h`, `Opus limit`): the account's
 /// other models work. None for what the agent did not word as a limit. For a failure that was told just now; a row that is drawn for a Thread that has stood at its stop for a while asks `words_since`.
+#[cfg(test)]
 pub(crate) fn words(said: &str, now: i64) -> Option<String> {
     words_since(said, now, 0)
 }

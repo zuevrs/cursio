@@ -876,6 +876,12 @@ pub(super) fn find_light(hit: find::Hit, top: f32, ix: usize, theme: Theme) -> A
 /// The same light for a line that is no row of the list (a step of the plan's card over the field): the ring of the one that is looked at is known by the name that `ring` makes.
 pub(super) fn find_light_as(hit: find::Hit, top: f32, theme: Theme, ring: impl FnOnce() -> String) -> AnyElement {
     let current = hit == find::Hit::Current;
+    let light = find_light_div(current, top, theme);
+    if current { named(light, ring) } else { light }.into_any_element()
+}
+
+#[inline(never)]
+fn find_light_div(current: bool, top: f32, theme: Theme) -> Div {
     let light = div()
         .absolute()
         .top(px(top))
@@ -887,9 +893,9 @@ pub(super) fn find_light_as(hit: find::Hit, top: f32, theme: Theme, ring: impl F
         .bg(theme.accent.opacity(if current { 0.10 } else { 0.05 }));
     if current {
         // accent: transient — the edge of the hit that find is on
-        named(light.border_1().border_color(theme.accent.opacity(0.8)), ring).into_any_element()
+        light.border_1().border_color(theme.accent.opacity(0.8))
     } else {
-        light.into_any_element()
+        light
     }
 }
 
@@ -2550,8 +2556,13 @@ pub(super) fn reveal_whole(body: impl IntoElement + 'static, place: (&'static st
     let Some(moving) = moving else {
         return body.into_any_element();
     };
+    reveal_moving(body.into_any_element(), place, moving, tempo)
+}
+
+#[inline(never)]
+fn reveal_moving(body: AnyElement, place: (&'static str, usize), moving: motion::Moving, tempo: widgets::Tempo) -> AnyElement {
     let key = (place.0, fade_key(place.1, u64::from(moving.epoch)));
-    widgets::eased(true, body.into_any_element(), key, tempo.time, move |body: AnyElement, done| {
+    widgets::eased(true, body, key, tempo.time, move |body: AnyElement, done| {
         if done >= 1.0 {
             return if moving.open { body } else { div().into_any_element() };
         }
@@ -2849,29 +2860,31 @@ pub(super) fn printed_ink(lines: &[Detail], most: usize, theme: Theme, quiet: gp
     div().w_full().flex().flex_col().text_color(quiet).children(rows)
 }
 
+#[inline(never)]
+fn tool_line_button(id: (&'static str, usize), theme: Theme) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .px(px(S2))
+        .py(px(S1))
+        .shaped(Form::Chip)
+        .cursor_pointer()
+        .text_size(px(THREAD_META))
+        // accent: press — the word button that shows more lines of a tool
+        .text_color(legible(theme.accent, theme))
+}
+
 /// The way to the next lines of those that a card leaves out between its first lines and its last (`filed_output::Place`), in the row of the gap that says how many they are: the accent word of the other
 /// ways to more lines (`all_control`, and the control of a block of code). `id` is the call, `root` the row of the list that is measured again when lines come in, and `words` say how many the press reads.
 /// A script finds it by `chat-tool-middle-ROW`.
 pub(super) fn middle_control(ix: usize, root: usize, id: String, words: String, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let press = view.clone();
-    let control = crate::controls::fade_fill(
-        div()
-            .id(("tool-middle", ix))
-            .flex_none()
-            .px(px(S2))
-            .py(px(S1))
-            .shaped(Form::Chip)
-            .cursor_pointer()
-            .text_size(px(THREAD_META))
-            // accent: press — the word button that reads the lines that the card of a command leaves out
-            .text_color(legible(theme.accent, theme)),
-        theme.pill_hover,
-    )
-    .child(SharedString::from(words))
-    .on_click(move |_: &ClickEvent, _, cx| {
-        let id = id.clone();
-        press.update(cx, |this, cx| this.read_middle(id, root, cx)).ok();
-    });
+    let control = crate::controls::fade_fill(tool_line_button(("tool-middle", ix), theme), theme.pill_hover)
+        .child(SharedString::from(words))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            let id = id.clone();
+            press.update(cx, |this, cx| this.read_middle(id, root, cx)).ok();
+        });
     named(control, move || format!("chat-tool-middle-{ix}")).into_any_element()
 }
 
@@ -2920,16 +2933,7 @@ pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words:
     }
     let key = format!("all-{ix}");
     let toggle = view.clone();
-    let control = div()
-        .id(("tool-all", ix))
-        .flex_none()
-        .px(px(S2))
-        .py(px(S1))
-        .shaped(Form::Chip)
-        .cursor_pointer()
-        .text_size(px(THREAD_META))
-        // accent: press — the word button that shows all the lines of a tool
-        .text_color(legible(theme.accent, theme))
+    let control = tool_line_button(("tool-all", ix), theme)
         .lit_shaped(&theme, Lit::Row)
         .child(SharedString::from(words))
         .on_click(move |_: &ClickEvent, _, cx| {

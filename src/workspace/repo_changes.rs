@@ -57,6 +57,7 @@ impl Reads {
     }
 
     /// The folder of the file that was pressed and waits for the panel to come to it, if one does: the press is the file and the task that waits, and neither is ever kept without the other.
+    #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn waiting_for(&self) -> Option<&Path> {
         match (&self.looking, &self.look_task) {
             (Some(pressed), Some(_)) => Some(pressed.root.as_path()),

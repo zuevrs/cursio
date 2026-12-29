@@ -57,6 +57,7 @@ impl Workspace {
 
     /// The pane `pane` is where `computer` is set up: the end of the next command in it is told (`set_up_ended`). The entry that the file has for the name now is kept with it, as the one that
     /// the line in the pane was typed for.
+    #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn follow_set_up(&mut self, pane: PaneId, computer: String) {
         self.follow_set_up_for(pane, computer, None);
     }

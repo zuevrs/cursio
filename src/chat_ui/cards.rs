@@ -847,8 +847,13 @@ impl ChatView {
 /// The words on a chip. They give way before the chip is pushed out of its row: where it has become narrower than they are they are cut
 /// with an ellipsis, on the one line that they are on.
 pub(super) fn chip_words(text: impl Into<SharedString>) -> Div {
+    chip_words_inner(text.into())
+}
+
+#[inline(never)]
+fn chip_words_inner(text: SharedString) -> Div {
     // Raised by the x-height (`field::x_lift`), so that the middle of the letters stands on the axis of the controls beside it (the owner's A909c).
-    div().min_w_0().truncate().pb(px(2.0 * field::x_lift(META))).child(text.into())
+    div().min_w_0().truncate().pb(px(2.0 * field::x_lift(META))).child(text)
 }
 
 /// The words of the chip of a model that another model of the agent has the name of: its name, and after it where it comes from (`GPT-5 · Azure OpenAI`,
@@ -2381,6 +2386,11 @@ pub(super) const SEND_FROM: f32 = 0.92;
 /// `key_stop`, just inside the edge of that box, was painted under the disc, so nobody saw where Tab stood. Where a key put the keyboard on the control (`ring`), the ring is a layer of its
 /// own laid just OUTSIDE the disc, as on the primary button of a permission card (`ask_card::permit_ring`); the layer takes no room, so the box of the control is the same with the ring and without it.
 pub(super) fn disc_stop(element: gpui::Stateful<Div>, handle: &gpui_kit::FocusHandle, name: impl Into<SharedString>, theme: &Theme, ring: bool) -> gpui::Stateful<Div> {
+    disc_stop_inner(element, handle, name.into(), theme, ring)
+}
+
+#[inline(never)]
+fn disc_stop_inner(element: gpui::Stateful<Div>, handle: &gpui_kit::FocusHandle, name: SharedString, theme: &Theme, ring: bool) -> gpui::Stateful<Div> {
     let theme = *theme;
     let stop = crate::controls::key_stop(element, handle, name, &theme).focus_visible(|style| style);
     if !ring {
@@ -3243,6 +3253,26 @@ impl QueueTarget {
     }
 }
 
+enum QueuePress {
+    SendNow,
+    TakeBack,
+}
+
+#[inline(never)]
+fn queue_button(button: Button, press: QueuePress, place: usize, text: String, target: std::rc::Rc<QueueTarget>, view: &WeakEntity<ChatView>) -> Button {
+    let view = view.clone();
+    button.on_click(move |_: &ClickEvent, _, cx| {
+        view.update(cx, |this, cx| {
+            if target.current(this, place, &text, cx) {
+                match press {
+                    QueuePress::SendNow => this.queue_send_now(place, text.clone(), cx),
+                    QueuePress::TakeBack => { this.unqueue(place, text.clone(), cx); }
+                }
+            }
+        }).ok();
+    })
+}
+
 /// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
 /// the other messages stay where they are. A quiet word of the card (`thread_card::action`) that stands at the right of the line, not a button with an outline.
 /// Where the agent takes the message into the turn that is at work (`tip` is `None`) the word is `Steer`, which is what it does; where the turn is stopped and the message
@@ -3256,14 +3286,9 @@ pub(super) fn send_now_button(
     theme: Theme,
     view: &WeakEntity<ChatView>,
 ) -> AnyElement {
-    let (view, n) = (view.clone(), id.1);
-    let mut btn = thread_card::action(id, format!("{}-{n}", id.0), if tip.is_none() { tr!("Steer") } else { tr!("Send now") }, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
-        view.update(cx, |this, cx| {
-            if target.current(this, place, &text, cx) {
-                this.queue_send_now(place, text.clone(), cx);
-            }
-        }).ok();
-    });
+    let n = id.1;
+    let button = thread_card::action(id, format!("{}-{n}", id.0), if tip.is_none() { tr!("Steer") } else { tr!("Send now") }, dim(theme));
+    let mut btn = queue_button(button, QueuePress::SendNow, place, text, target, view);
     if let Some(tip) = tip {
         btn.interactivity().tooltip(widgets::tip(tip, None, None, theme));
     }
@@ -3272,15 +3297,8 @@ pub(super) fn send_now_button(
 
 /// The quiet cross of a message that waits: it is taken back out of the queue and not told to the agent (`ChatView::unqueue`, what `Take it back` in the menu of the row does).
 pub(super) fn take_back_button(n: usize, place: usize, text: String, target: std::rc::Rc<QueueTarget>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let view = view.clone();
-    let mut btn = icon_button(("queue-take-back", n), assets::CLOSE, theme, cx).on_click(move |_: &ClickEvent, _, cx| {
-        view.update(cx, |this, cx| {
-            if target.current(this, place, &text, cx) {
-                this.unqueue(place, text.clone(), cx);
-            }
-        })
-        .ok();
-    });
+    let button = icon_button(("queue-take-back", n), assets::CLOSE, theme, cx);
+    let mut btn = queue_button(button, QueuePress::TakeBack, place, text, target, view);
     btn.interactivity().tooltip(widgets::tip(tr!("Take it back"), None, None, theme));
     named(btn, move || format!("queue-take-back-{n}")).into_any_element()
 }

@@ -37,7 +37,18 @@ fi
 # has is left as it is, and a bundle that anyone builds for themselves is built as it always was.
 if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
     export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
+fi
+
+# The workflow prebuilds the app with its own profile. Reuse it unless a smaller build was requested explicitly.
+size_profile() {
+    export CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+}
+if [ "${CURSIO_FAST:-0}" = 1 ]; then
     export CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=thin
+elif [ "${CURSIO_SIZE:-}" = max ] || [ "${CURSIO_STRIP:-0}" = 1 ]; then
+    size_profile
+elif [ -n "${CURSIO_RELEASE_REPO:-}" ] && [ -z "${CARGO_PROFILE_RELEASE_OPT_LEVEL:-}" ] && [ -z "${CARGO_PROFILE_RELEASE_LTO:-}" ]; then
+    size_profile
 fi
 arch="${CURSIO_MAC_ARCH:-}"
 case "${arch:-arm64}" in
@@ -149,8 +160,8 @@ install -m 644 i18n/ru.tsv "$resources/i18n/"
 # this one) or has to build Cursio itself. CURSIO_LINUX=0 leaves them out.
 mkdir -p "$app/Contents/Resources/remote"
 if [ "${CURSIO_LINUX:-1}" != "0" ]; then
-    if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
-        export CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+    if [ -n "${CURSIO_RELEASE_REPO:-}" ] && [ "${CURSIO_FAST:-0}" != 1 ]; then
+        size_profile
     fi
     for arch in x86_64 aarch64; do
         triple="$arch-unknown-linux-musl"
