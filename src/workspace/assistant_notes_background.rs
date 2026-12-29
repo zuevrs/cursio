@@ -1283,7 +1283,8 @@ impl Workspace {
                 let field = card.what.clone();
                 let draft = crate::assistant_triggers::gate_probes::Watch::template(key, field.read(cx).text());
                 field.update(cx, |line, cx| line.preset(&draft, window, cx));
-                window.focus(&field.read(cx).focus, cx);
+                let focus = field.read(cx).focus.clone();
+                window.focus(&focus, cx);
                 cx.notify();
             })
         }).collect::<Vec<_>>();

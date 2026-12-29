@@ -466,7 +466,7 @@ impl Shell {
     }
 
     pub(super) fn direct_mute(&mut self, call: u64, muted: bool, cx: &mut Context<Self>) {
-        if let Some(seat) = &self.talk.seat && seat.number == call
+        if let Some(seat) = &mut self.talk.seat && seat.number == call
             && let Some(direct) = &mut self.talk.direct
             && direct.stage == Stage::Listening
             && let Some(channel) = &direct.channel

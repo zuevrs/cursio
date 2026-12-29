@@ -18,6 +18,20 @@ impl crate::host::SetupPreview for agents_page::Places {
 
 /// What this program has of each.
 pub fn hooks() -> Hooks {
+    crate::screen::attended_visual::install_codec(
+        |bytes| {
+            let rgba = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?.into_rgba8();
+            Some((rgba.width(), rgba.height(), rgba.into_raw()))
+        },
+        |w, h, rgba, x, y, cw, ch, out, rows| {
+            let img = image::RgbaImage::from_raw(w, h, rgba)?;
+            let crop = image::imageops::crop_imm(&img, x, y, cw, ch).to_image();
+            let resized = image::imageops::resize(&crop, out, rows, image::imageops::FilterType::Lanczos3);
+            let mut buf = std::io::Cursor::new(Vec::new());
+            resized.write_to(&mut buf, image::ImageFormat::Png).ok()?;
+            Some(buf.into_inner())
+        },
+    );
     Hooks { deterministic_clock: Some(crate::motion_flags::deterministic_clock), say: Some(say), languages: Some(languages), matches: Some(matches), decoder: decoder(), plugin_watch: Some(plugin_watch), window_note: Some(window_note), window_log: Some(crate::window_log::note), squeeze: Some(squeeze), strict: strict() }
 }
 

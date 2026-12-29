@@ -95,6 +95,7 @@ fn microphone(snapshot: &Snapshot) -> Option<Pressing> {
             Main::HoldToTalk => (tr!("Hold to talk"), None),
             Main::Resume => (tr!("Resume"), Some(CallPanelEvent::Resume)),
             Main::CancelPhrase => (tr!("Cancel"), Some(CallPanelEvent::CancelPhrase)),
+            Main::StopSpeaking => (tr!("Interrupt and listen"), Some(CallPanelEvent::StopSpeaking)),
             Main::Wait | Main::Close => return None,
         }
     };
