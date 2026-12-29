@@ -1,6 +1,6 @@
 //! Evaluate one fresh GitHub snapshot. No text from a Thread participates.
 use super::evidence::{self, Changes, Form, Held, Patch, Signal};
-use super::ship::{Action, TaskHead, full_sha};
+use super::ship::{Action, TaskHead, Verification, full_sha};
 use crate::gitops::{CheckState, Mergeable, Pr, PrState, Summary};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,14 +23,31 @@ pub struct Evidence<'a> {
     pub patch: &'a Patch,
 }
 
+/// Only the bounded two-commit reader constructs this. The report's patch is a separate observation.
+pub struct LiveDiff {
+    pub(super) base_sha: String,
+    pub(super) head_sha: String,
+    pub(super) digest: String,
+    pub(super) changes: Changes,
+    pub(super) patch: Patch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckPolicy { Unavailable, Empty, Required }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TestRisk { Deleted, Disabled, Fewer, StepRemoved }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Checklist {
     pub open: bool,
     pub same_head: bool,
     pub checks: bool,
+    pub policy: CheckPolicy,
     pub base: BaseState,
     pub readable: bool,
     pub tests_intact: bool,
+    pub test_risk: Option<TestRisk>,
     pub no_ignored_failures: bool,
 }
 
@@ -39,9 +56,29 @@ pub struct MergeProof {
     task: TaskHead,
     number: u64,
     checklist: Checklist,
+    verification: Option<Verification>,
 }
 
 impl MergeProof {
+    /// A missing policy is different from a successful lookup with no required jobs.
+    /// Neither is evidence that the required suite passed.
+    pub fn live(task: &TaskHead, pr: &Pr, head_repository: &str, base: BaseState, base_sha: &str,
+        required: Option<&[&str]>, diff: Option<&LiveDiff>) -> Self {
+        let diff = diff.filter(|d| d.base_sha == base_sha && d.head_sha == pr.head_sha);
+        let empty = (Changes::default(), Patch::default());
+        let (changes, patch) = diff.map_or((&empty.0, &empty.1), |d| (&d.changes, &d.patch));
+        let mut proof = Self::evaluate(task, &Evidence { pr, head_repository, base, checks_sha: &pr.head_sha,
+            required: required.unwrap_or_default(), diff_sha: &pr.head_sha, changes, patch });
+        if required.is_none() { proof.checklist.policy = CheckPolicy::Unavailable; }
+        if let Some(diff) = diff && proof.checklist.readable {
+            proof.verification = Some(Verification { repository: task.repository.clone(), number: pr.number,
+                base_sha: diff.base_sha.clone(), head_sha: diff.head_sha.clone(), diff_digest: diff.digest.clone() });
+        }
+        proof
+    }
+
+    pub fn verification(&self) -> Option<&Verification> { self.verification.as_ref() }
+
     pub fn evaluate(task: &TaskHead, facts: &Evidence<'_>) -> Self {
         let pr = facts.pr;
         let open = pr.number > 0 && pr.state == PrState::Open && !pr.draft;
@@ -69,13 +106,20 @@ impl MergeProof {
             && patch.text.starts_with("diff --git ") && patch.text.contains("\n@@ ")
             && patch.text.lines().filter(|line| line.starts_with("diff --git ")).count() == changes.files.len()
             && !patch.text.contains(['\0', '\u{fffd}']);
-        let tests_intact = readable && !evidence::flag::read(changes, patch, None).iter().any(|flag| matches!(
-            flag.signal, Signal::TestTurnedOff { .. } | Signal::TestFileDeleted | Signal::FewerTests { .. }
-            | Signal::CheckStepRemoved { .. }
-        ));
+        let test_risk = if readable {
+            evidence::flag::read(changes, patch, None).iter().find_map(|flag| match flag.signal {
+                Signal::TestFileDeleted => Some(TestRisk::Deleted),
+                Signal::TestTurnedOff { .. } => Some(TestRisk::Disabled),
+                Signal::FewerTests { .. } => Some(TestRisk::Fewer),
+                Signal::CheckStepRemoved { .. } => Some(TestRisk::StepRemoved),
+                _ => None,
+            })
+        } else { None };
+        let tests_intact = readable && test_risk.is_none();
         let no_ignored_failures = readable && !ignores_failure(&patch.text);
-        let checklist = Checklist { open, same_head, checks, base, readable, tests_intact, no_ignored_failures };
-        Self { task: task.clone(), number: pr.number, checklist }
+        let policy = if facts.required.is_empty() { CheckPolicy::Empty } else { CheckPolicy::Required };
+        let checklist = Checklist { open, same_head, checks, policy, base, readable, tests_intact, test_risk, no_ignored_failures };
+        Self { task: task.clone(), number: pr.number, checklist, verification: None }
     }
 
     pub fn checklist(&self) -> Checklist { self.checklist }
@@ -198,6 +242,7 @@ mod tests {
     #[test]
     fn weakening_the_suite_or_ignoring_a_failure_blocks_merge() {
         let task = example();
+        assert_eq!(evaluate(&pull(&task), "+#[ignore]", |_| {}).checklist().test_risk, Some(TestRisk::Disabled));
         for lines in ["+#[ignore]", "-#[test]\n-fn old() {}", "+run: test || true", "+continue-on-error: true"] {
             let proof = evaluate(&pull(&task), lines, |_| {});
             assert!(proof.checklist().readable);

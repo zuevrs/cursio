@@ -1,18 +1,43 @@
 //! Presentation data for the newest task report. The row supplies localized words and Theme colours.
 #![cfg(feature = "gui")]
 
-use crate::assistant_tasks::merge_proof::{BaseState, Checklist};
-use crate::assistant_tasks::ship::{Action, PrOfferState, ShipRefusal};
+use crate::assistant_tasks::merge_proof::{BaseState, Checklist, CheckPolicy, TestRisk};
+use crate::assistant_tasks::ship::{Action, PrOfferState, ShipRefusal, Verification};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Badge {
     Open,
     Head,
-    Checks,
+    Checks(CheckPolicy),
     Base(BaseState),
     Diff,
-    Tests,
+    Tests(Option<TestRisk>),
     Failures,
+}
+
+impl Badge {
+    pub(super) fn label(self, passed: bool) -> &'static str {
+        match self {
+            Self::Open => tr!("PR open"),
+            Self::Head if !passed => tr!("PR head changed"),
+            Self::Head => tr!("Same head"),
+            Self::Checks(CheckPolicy::Unavailable) => tr!("Check policy unavailable"),
+            Self::Checks(CheckPolicy::Empty) => tr!("No required checks"),
+            Self::Checks(CheckPolicy::Required) => tr!("Required checks"),
+            Self::Base(BaseState::Behind) => tr!("Behind base"),
+            Self::Base(BaseState::Blocked) => tr!("Conflicts or review blocks"),
+            Self::Base(BaseState::Unknown) => tr!("Base unknown"),
+            Self::Base(BaseState::Current) => tr!("Base current"),
+            Self::Diff if !passed => tr!("Diff incomplete"),
+            Self::Diff => tr!("Diff readable"),
+            Self::Tests(Some(TestRisk::Deleted)) => tr!("Test file deleted"),
+            Self::Tests(Some(TestRisk::Disabled)) => tr!("Test disabled"),
+            Self::Tests(Some(TestRisk::Fewer)) => tr!("Fewer tests"),
+            Self::Tests(Some(TestRisk::StepRemoved)) => tr!("Check step removed"),
+            Self::Tests(None) => tr!("Tests intact"),
+            Self::Failures => tr!("No ignored failures"),
+        }
+    }
 }
 
 pub struct MergeProofCard {
@@ -28,13 +53,26 @@ impl MergeProofCard {
         let badges = proof.map(|c| vec![
             (Badge::Open, c.open),
             (Badge::Head, c.same_head),
-            (Badge::Checks, c.checks),
+            (Badge::Checks(c.policy), c.checks),
             (Badge::Base(c.base), c.base == BaseState::Current),
             (Badge::Diff, c.readable),
-            (Badge::Tests, c.tests_intact),
+            (Badge::Tests(c.test_risk), c.tests_intact),
             (Badge::Failures, c.no_ignored_failures),
         ]).unwrap_or_default();
         Self { title, offer: offer.cloned(), refusal, badges }
+    }
+
+    pub(super) fn warning(&self) -> Option<&'static str> {
+        Some(match self.refusal? {
+            ShipRefusal::StaleHead => tr!("PR head changed"),
+            ShipRefusal::StaleDiff => tr!("PR changes updated. Refresh and review again."),
+            ShipRefusal::Dirty => tr!("Local edits in the Worktree. Resolve them and refresh."),
+            ShipRefusal::ReportChanged => tr!("Worktree changed since completion. Request a fresh result."),
+            ShipRefusal::Diverged => tr!("Worktree and PR differ. Check the branch and refresh."),
+            ShipRefusal::IncompleteDiff => tr!("Diff incomplete"),
+            ShipRefusal::UncertainMerge => tr!("Merge outcome unknown. Check the PR before trying again."),
+            _ => return None,
+        })
     }
 
     pub fn first_gap(&self) -> Option<Badge> {
@@ -115,9 +153,19 @@ impl Origin {
 pub(crate) struct ShipState {
     pub offer: Option<PrOfferState>,
     pub checklist: Option<Checklist>,
+    pub review: Option<Verification>,
+    pub(super) opened: bool,
     pub refusal: Option<ShipRefusal>,
     pub(crate) pending: bool,
     pub(crate) watching: bool,
+}
+
+impl ShipState {
+    pub(crate) fn can_press(&self) -> bool { self.review.is_none() || self.opened }
+
+    pub(super) fn retain_review(&mut self, previous: &Self) {
+        self.opened = previous.opened && self.review.is_some() && self.review == previous.review;
+    }
 }
 
 /// An unavailable read can back off only after an open pull was observed.
@@ -133,17 +181,31 @@ mod refresh_tests {
         let card = |proof| MergeProofCard::present("", None, None, proof);
         assert_eq!(card(None).passed(), (0, 0));
         assert_eq!(card(None).first_gap(), None);
-        let mut proof = Checklist { open: true, same_head: false, checks: false, base: BaseState::Behind,
-            readable: true, tests_intact: true, no_ignored_failures: true };
+        let mut proof = Checklist { open: true, same_head: false, checks: false, policy: CheckPolicy::Required, base: BaseState::Behind,
+            readable: true, tests_intact: true, test_risk: None, no_ignored_failures: true };
         assert_eq!(card(Some(proof)).passed(), (4, 7));
         assert_eq!(card(Some(proof)).first_gap(), Some(Badge::Head));
         proof.same_head = true;
-        assert_eq!(card(Some(proof)).first_gap(), Some(Badge::Checks));
+        assert_eq!(card(Some(proof)).first_gap(), Some(Badge::Checks(CheckPolicy::Required)));
         proof.checks = true;
         assert_eq!(card(Some(proof)).first_gap(), Some(Badge::Base(BaseState::Behind)));
         proof.base = BaseState::Current;
         assert_eq!(card(Some(proof)).first_gap(), None);
         assert_eq!(card(Some(proof)).passed(), (7, 7));
+    }
+
+    #[test]
+    fn opening_the_comparison_only_carries_over_for_the_same_live_patch() {
+        let pair = Verification { repository: "github.com/team/project".into(), number: 7, base_sha: "a".repeat(40),
+            head_sha: "b".repeat(40), diff_digest: "c".repeat(64) };
+        let mut state = ShipState { review: Some(pair.clone()), ..ShipState::default() };
+        assert!(!state.can_press());
+        let previous = ShipState { review: Some(pair), opened: true, ..ShipState::default() };
+        state.retain_review(&previous);
+        assert!(state.can_press());
+        state.review.as_mut().unwrap().base_sha = "d".repeat(40);
+        state.retain_review(&previous);
+        assert!(!state.can_press());
     }
 
     #[test]

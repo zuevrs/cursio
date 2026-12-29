@@ -13693,3 +13693,16 @@ Daily 09:00	Ежедневно в 09:00
 When src/** changes	При изменениях в src/**
 Custom…	Свой вариант…
 MCP servers and commands	Серверы MCP и команды
+PR head changed	Коммит PR изменился
+Check policy unavailable	Правила проверок недоступны
+No required checks	Нет обязательных проверок
+Diff incomplete	Изменения прочитаны не полностью
+Test file deleted	Удалён файл с тестами
+Test disabled	Тест отключён
+Fewer tests	Тестов стало меньше
+Check step removed	Удалён шаг проверки
+PR changes updated. Refresh and review again.	Состав изменений в PR обновился. Обновите данные и проверьте ещё раз.
+Local edits in the Worktree. Resolve them and refresh.	В рабочем дереве есть правки. Проверьте их и обновите данные.
+Worktree and PR differ. Check the branch and refresh.	Рабочее дерево и PR расходятся. Проверьте ветку и обновите данные.
+Merge outcome unknown. Check the PR before trying again.	Результат слияния неизвестен. Проверьте PR перед повторной попыткой.
+Worktree changed since completion. Request a fresh result.	Рабочее дерево изменилось после завершения задачи. Запросите новый результат.

@@ -2,6 +2,7 @@
 
 use super::*;
 mod snapshot;
+mod committed;
 use crate::gitops;
 use crate::gitops::look::Bounds;
 use std::path::Path;
@@ -146,6 +147,24 @@ fn fresh_blocks(root: &Path, changes: &mut Changes, room: usize, began: Instant,
     (text, cut)
 }
 
+fn tracked_patch(looked: &gitops::look::Looked, changes: &Changes) -> Patch {
+    let raw = String::from_utf8_lossy(&looked.patch.bytes);
+    let patch = blocks::headers(&raw);
+    let headers = patch.lines().filter(|line| line.starts_with("diff --git ")).count();
+    let parsed = blocks::split(&patch);
+    // Git lists names and renders hunks in separate calls. A checkout
+    // change between them must not pair one file list with another diff.
+    let listed = changes.files.iter().filter(|change| change.held != Held::Untracked)
+        .map(|change| (change.path.as_str(), change.was.as_deref())).collect::<std::collections::BTreeSet<_>>();
+    let rendered = parsed.iter().map(|block| (block.path, block.was)).collect::<std::collections::BTreeSet<_>>();
+    let complete = listed == rendered && parsed.len() == headers
+        && parsed.iter().map(|block| block.text.len()).sum::<usize>() == patch.len()
+        && matches!(raw, std::borrow::Cow::Borrowed(_))
+        && parsed.iter().all(|block| !blocks::private_path(block.path) && !block.was.is_some_and(blocks::private_path));
+    let whole = complete && looked.patch.read && !looked.patch.cut && !looked.ran_out;
+    Patch { text: blocks::without_private(&parsed), whole }
+}
+
 impl Witness for GitWitness {
     fn look(&self, place: &Place) -> Result<Found, Why> {
         let began = Instant::now();
@@ -159,20 +178,7 @@ impl Witness for GitWitness {
             other => Why::Unreadable { words: super::plain(&other.to_string()) },
         })?;
         let mut changes = changes::read(&looked);
-        let raw = String::from_utf8_lossy(&looked.patch.bytes);
-        let patch = blocks::headers(&raw);
-        let headers = patch.lines().filter(|line| line.starts_with("diff --git ")).count();
-        let parsed = blocks::split(&patch);
-        // Git lists names and renders hunks in separate calls. A checkout
-        // change between them must not pair one file list with another diff.
-        let listed = changes.files.iter().filter(|change| change.held != Held::Untracked)
-            .map(|change| (change.path.as_str(), change.was.as_deref())).collect::<std::collections::BTreeSet<_>>();
-        let rendered = parsed.iter().map(|block| (block.path, block.was)).collect::<std::collections::BTreeSet<_>>();
-        let complete = listed == rendered && parsed.len() == headers
-            && parsed.iter().map(|block| block.text.len()).sum::<usize>() == patch.len()
-            && matches!(raw, std::borrow::Cow::Borrowed(_))
-            && parsed.iter().all(|block| !blocks::private_path(block.path) && !block.was.is_some_and(blocks::private_path));
-        let mut text = blocks::without_private(&parsed);
+        let Patch { mut text, whole } = tracked_patch(&looked, &changes);
         let (fresh, fresh_cut) = fresh_blocks(root, &mut changes, self.bounds.patch.saturating_sub(text.len()), began, self.bounds.time);
         if !fresh.is_empty() && !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
@@ -181,7 +187,7 @@ impl Witness for GitWitness {
         let (state, touched) = fingerprint(root, &revision, &changes);
         let anchor = Anchor { revision: looked.head.clone(), dirty: changes::dirty_of(&looked), state, touched };
         text.push_str(&fresh);
-        let whole = complete && looked.patch.read && !looked.patch.cut && !looked.ran_out && !fresh_cut;
+        let whole = whole && !fresh_cut;
         Ok(Found { anchor, changes, patch: Patch { text, whole } })
     }
 }

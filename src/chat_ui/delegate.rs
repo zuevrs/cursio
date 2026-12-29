@@ -1195,7 +1195,7 @@ impl ChatView {
         self.delegate.shipping = Some(Shipping { origin: origin.clone(), receipt, ticket, busy: true,
             state: prior.and_then(|job| job.state), failed: false, failures, watching, checked: Instant::now() });
         cx.spawn(async move |this, cx| {
-            let (receipt, state, failed) = cx.background_executor().spawn(async move {
+            let (receipt, mut state, failed) = cx.background_executor().spawn(async move {
                 let Some(receipt) = origin.receipt() else { return (None, None, false) };
                 if press.is_some() && shown.as_ref() != Some(&receipt.stamp) { return (Some(receipt), None, true) }
                 let (state, failed) = ShipState::load(&receipt.key, &receipt.stamp, press);
@@ -1208,6 +1208,9 @@ impl ChatView {
                 let failures = if state.is_some() { 0 } else { failures.saturating_add(1) };
                 job.busy = false;
                 job.receipt = receipt;
+                if let Some(next) = &mut state && let Some(previous) = &job.state {
+                    next.retain_review(previous);
+                }
                 job.state = state;
                 job.failed = failed;
                 job.failures = failures;
@@ -1241,22 +1244,12 @@ impl ChatView {
         let ink = if gap.is_none() { theme.ok } else { theme.warn };
         let count = tr_f!("{passed}/{total} checks", passed = passed, total = total);
         let label = match gap {
-            Some(Badge::Base(BaseState::Behind)) => format!("{passed}/{total} · {}", tr!("Behind base")),
+            Some(badge @ (Badge::Base(BaseState::Behind) | Badge::Checks(_) | Badge::Head | Badge::Diff | Badge::Tests(_))) =>
+                format!("{passed}/{total} · {}", badge.label(false)),
             _ => count,
         };
         let rows: Vec<_> = card.badges.iter().map(|&(badge, passed)| {
-            let label = match badge {
-                Badge::Open => tr!("PR open"),
-                Badge::Head => tr!("Same head"),
-                Badge::Checks => tr!("Required checks"),
-                Badge::Base(BaseState::Behind) => tr!("Behind base"),
-                Badge::Base(BaseState::Blocked) => tr!("Conflicts or review blocks"),
-                Badge::Base(BaseState::Unknown) => tr!("Base unknown"),
-                Badge::Base(BaseState::Current) => tr!("Base current"),
-                Badge::Diff => tr!("Diff readable"),
-                Badge::Tests => tr!("Tests intact"),
-                Badge::Failures => tr!("No ignored failures"),
-            };
+            let label = badge.label(passed);
             (format!("{} {label}", if passed { "✓" } else { "!" }), passed)
         }).collect();
         let tip = widgets::tip_rows_of(rows.iter().map(|(line, _)| (SharedString::from(line.clone()), None)).collect(), None, theme);
@@ -1298,6 +1291,7 @@ impl ChatView {
         let mut chips = div().min_w_0().flex().items_center().gap(px(design::SM)).text_size(px(THREAD_META));
         let status = if job.busy { Some(tr!("Checking PR…")) }
             else if conflict.is_some() { Some(tr!("Conflicting files")) }
+            else if let Some(reason) = card.warning() { Some(reason) }
             else if job.failed { Some(tr!("Action failed. Refresh and review the branch.")) }
             else if state.is_none() { Some(tr!("PR unavailable")) }
             else if card.refusal.is_some() && card.badges.is_empty() { Some(tr!("Check the branch, commits and local edits.")) }
@@ -1344,7 +1338,22 @@ impl ChatView {
                     view.ship_lookup(ticket, None, cx);
                     cx.notify();
                 })));
-            if conflict.is_none() && !job.failed
+            // Task files still open the completion report. This comparison is pinned to the live PR instead.
+            if let Some(pair) = state.and_then(|s| s.review.clone()) {
+                let url = format!("https://{}/compare/{}...{}", pair.repository, pair.base_sha, pair.head_sha);
+                let expected = origin.clone();
+                ways.push(Way::new("delegate-review-pr", tr!("Review changes"), cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    if view.evidence.request != ticket || view.shipping_origin(cx).as_ref() != Some(&expected) { return }
+                    let Some(state) = view.delegate.shipping.as_mut().filter(|j| !j.busy && j.origin == expected)
+                        .and_then(|job| job.state.as_mut()) else { return };
+                    if state.review.as_ref() != Some(&pair) { return }
+                    state.opened = true;
+                    view.open_link(&url, cx);
+                    cx.notify();
+                })));
+            }
+            if conflict.is_none() && !job.failed && state.is_some_and(ShipState::can_press)
                 && let Some(label) = card.prompt(tr!("Open PR"), tr!("Update branch"), |n| tr_f!("Merge PR #{number}", number = n))
                 && let Some(shown) = card.offer.clone()
             {

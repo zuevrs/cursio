@@ -24,9 +24,20 @@ pub enum Action {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Verification {
+    pub repository: String,
+    pub number: u64,
+    pub base_sha: String,
+    pub head_sha: String,
+    pub diff_digest: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrOfferState {
     pub task: TaskHead,
     pub action: Action,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification: Option<Verification>,
 }
 
 impl PrOfferState {
@@ -48,6 +59,10 @@ impl PrOfferState {
 /// Single use, deliberately neither serializable nor cloneable.
 pub struct Press(PrOfferState);
 
+impl Press {
+    pub fn expected_head(&self) -> &str { &self.0.task.head_sha }
+}
+
 /// Read again after the press. A failed probe must abort the read, never imply a clean tree.
 pub struct Checkout<'a> {
     pub task: &'a TaskHead,
@@ -66,7 +81,7 @@ pub struct Checkout<'a> {
 pub enum ShipRefusal {
     Detached, WrongBranch, DefaultBranch, Dirty, ForeignUpstream, MissingRemote,
     WrongRepository, NoAuth, NoChanges, StaleHead, StaleRevision, WrongTask,
-    WrongAction, MissingPress, InvalidProof,
+    WrongAction, MissingPress, InvalidProof, StaleDiff, Diverged, IncompleteDiff, Unavailable, UncertainMerge, ReportChanged,
 }
 
 pub(crate) fn full_sha(sha: &str) -> bool {
@@ -103,7 +118,8 @@ impl ShipPlan {
             None => Action::OpenPr,
             Some(proof) => proof.action_for(task).ok_or(InvalidProof)?,
         };
-        Ok(Self { offer: PrOfferState { task: task.clone(), action }, remote: now.remote.to_owned() })
+        let verification = proof.and_then(MergeProof::verification).cloned();
+        Ok(Self { offer: PrOfferState { task: task.clone(), action, verification }, remote: now.remote.to_owned() })
     }
 
     pub fn offer(&self) -> &PrOfferState { &self.offer }
@@ -119,6 +135,7 @@ impl ShipPlan {
         if seen.task.repository != task.repository { return Err(WrongRepository); }
         if seen.task != *task { return Err(WrongBranch); }
         if seen.action != self.offer.action { return Err(WrongAction); }
+        if seen.verification != self.offer.verification { return Err(StaleDiff); }
         Ok(Authorized(self))
     }
 }
