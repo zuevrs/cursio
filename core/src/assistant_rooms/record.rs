@@ -60,8 +60,7 @@ impl Room {
         RoomId::parse(self.id.as_str()).is_some()
             && !self.members.is_empty()
             && self.last_read_seq <= self.history.reply_seq
-            && self.history.entries().len() <= 128
-            && self.history.entries().all(|e| e.text.len() <= 16384 && e.turn_id.len() <= 256)
+            && self.history.valid()
             && !self.title.trim().is_empty()
             && crate::graphemes::head(&self.title, 120) == self.title
             && self.members.iter().collect::<HashSet<_>>().len() == self.members.len()

@@ -5,6 +5,7 @@ use crate::assistant_hand::{observed_phase, standing};
 use crate::assistants::id::ProjectId;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 const WEEK: u64 = 7 * 24 * 60 * 60;
 
@@ -22,6 +23,24 @@ fn title(raw: &str) -> String {
     }).collect();
     let line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     crate::graphemes::head(&line, 120).to_owned()
+}
+
+/// Only annotate a visible local operation. Never use a shared Git directory
+/// to grant visibility, collapse Projects or expose a private checkout path.
+fn worktree_branch(task: &Operation) -> Option<String> {
+    use crate::assistant_triggers::gate::Checkout;
+    use crate::os_fs::canonical;
+    if !task.host.is_empty() || !Path::new(&task.folder).is_absolute() { return None }
+    let project = canonical(&task.folder).ok()?;
+    if ProjectId::of("", &project) != task.project { return None }
+    let source = Checkout::find(&project, &project)?;
+    let Some(place) = &task.place else { return source.linked_branch() };
+    if !Path::new(&place.path).is_absolute() || !Path::new(&place.cwd).is_absolute() { return None }
+    let root = canonical(&place.path).ok()?;
+    let cwd = canonical(&place.cwd).ok()?;
+    let linked = Checkout::find(&cwd, &root)?;
+    if linked.root != root || linked.common != source.common || linked.admin == source.admin { return None }
+    linked.linked_branch().filter(|branch| *branch == place.branch)
 }
 
 /// Supply the reader's permitted Projects and account boundary, even for another assistant's work.
@@ -46,7 +65,9 @@ pub fn build(book: &Book, now: u64, visible: impl Fn(&Operation) -> bool) -> Vec
             active <= 6
         }).take(12).map(|(_, _, _, task, phase)| {
             let quoted = serde_json::Value::String(title(&task.title));
-            format!("{} {} {} {} title={quoted}", task.changed, task.owner, task.id.as_str(), standing(phase, task.outcome))
+            let branch = worktree_branch(task).map(|name| format!(" worktree={}", serde_json::Value::String(title(&name))))
+                .unwrap_or_default();
+            format!("{} {} {} {}{branch} title={quoted}", task.changed, task.owner, task.id.as_str(), standing(phase, task.outcome))
         }).collect();
         ProjectNotes { project: project.clone(), lines }
     }).collect()
@@ -56,7 +77,36 @@ pub fn build(book: &Book, now: u64, visible: impl Fn(&Operation) -> bool) -> Vec
 mod tests {
     use super::*;
     use super::super::{fixtures::*, phase::{Outcome, Phase}};
-    use std::path::Path;
+
+    #[test]
+    fn only_a_registered_worktree_in_the_visible_project_contributes_a_branch() {
+        use crate::atomic_file::{write, PRIVATE};
+        let root = crate::testkit::scratch::fresh("notes-linked");
+        let project = root.join("main");
+        let admin = project.join(".git/worktrees/review");
+        let tree = root.join("tree");
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        write(&tree.join(".git"), b"gitdir: ../main/.git/worktrees/review\n", PRIVATE).unwrap();
+        write(&admin.join("gitdir"), b"../../../../tree/.git\n", PRIVATE).unwrap();
+        write(&admin.join("commondir"), b"../..\n", PRIVATE).unwrap();
+        write(&admin.join("HEAD"), b"ref: refs/heads/task/review\n", PRIVATE).unwrap();
+        let mut book = empty_book();
+        claimed(&mut book, "root", "run");
+        let task = &mut book.operations[0];
+        task.folder = project.display().to_string();
+        task.project = ProjectId::of("", &crate::os_fs::canonical(&project).unwrap());
+        task.place = Some(super::super::record::Place {
+            name: "review".into(), path: tree.display().to_string(), cwd: tree.join("src").display().to_string(),
+            branch: "task/review".into(), from: "main".into(), commit: "a".repeat(40),
+        });
+        let notes = build(&book, 20, |_| true);
+        assert!(notes[0].lines[0].contains("task/review"));
+        assert!(!notes[0].lines[0].contains(&tree.display().to_string()));
+        assert!(build(&book, 20, |_| false).is_empty());
+        write(&admin.join("gitdir"), b"../../../../other/.git", PRIVATE).unwrap();
+        assert!(!build(&book, 20, |_| true)[0].lines[0].contains("task/review"));
+    }
 
     #[test]
     fn old_open_work_and_week_boundary_survive_but_other_accounts_do_not() {

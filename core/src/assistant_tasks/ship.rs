@@ -69,7 +69,7 @@ pub enum ShipRefusal {
     WrongAction, MissingPress, InvalidProof,
 }
 
-pub(super) fn full_sha(sha: &str) -> bool {
+pub(crate) fn full_sha(sha: &str) -> bool {
     matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit()) && sha.bytes().any(|b| b != b'0')
 }
 

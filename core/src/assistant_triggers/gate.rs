@@ -2,9 +2,88 @@
 //! across load and observe. The caller supplies the schedule's local day number.
 use crate::atomic_file;
 use serde::{Deserialize, Serialize};
-use std::{io, path::Path};
+use std::{io, path::{Component, Path, PathBuf}};
 
 pub const DAILY_LIMIT: u8 = 4;
+
+/// Keep the private HEAD and index separate from the shared refs. A valid Git
+/// backlink proves registration, never permission to run in another checkout.
+pub(crate) struct Checkout {
+    pub root: PathBuf,
+    pub admin: PathBuf,
+    pub common: PathBuf,
+}
+
+fn line(file: &Path) -> Option<String> {
+    use std::io::Read;
+    let meta = file.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > 8192 { return None }
+    let mut text = String::new();
+    std::fs::File::open(file).ok()?.take(8193).read_to_string(&mut text).ok()?;
+    if text.len() > 8192 { return None }
+    if text.ends_with("\r\n") { text.truncate(text.len() - 2); }
+    else if text.ends_with('\n') { text.pop(); }
+    (!text.is_empty() && !text.chars().any(char::is_control)).then_some(text)
+}
+
+fn pointer(file: &Path, prefix: &str) -> Option<PathBuf> {
+    let text = line(file)?;
+    let value = text.strip_prefix(prefix)?;
+    if value.is_empty() || value.trim() != value { return None }
+    let path = Path::new(value);
+    // Git writes leading parents in relative links (commondir is normally ../..).
+    // Reject a climb after a named component, or above the volume root.
+    let mut resolved = if path.is_absolute() { PathBuf::new() } else { file.parent()?.to_owned() };
+    let mut may_climb = !path.is_absolute();
+    for part in path.components() {
+        match part {
+            Component::ParentDir if may_climb => { if !resolved.pop() { return None } }
+            Component::ParentDir => return None,
+            Component::CurDir => {}
+            Component::Normal(name) => {
+                may_climb = false;
+                resolved.push(name);
+            }
+            Component::RootDir | Component::Prefix(_) if path.is_absolute() => resolved.push(part),
+            _ => return None,
+        }
+    }
+    let real = crate::os_fs::canonical(&resolved).ok()?;
+    (real == crate::os_fs::plain(&resolved)).then_some(real)
+}
+
+impl Checkout {
+    /// Stop at the first marker, even when malformed. Never fall back to an outer repository.
+    pub(crate) fn find(dir: &Path, grant: &Path) -> Option<Self> {
+        for root in dir.ancestors().take_while(|path| path.starts_with(grant)) {
+            let marker = root.join(".git");
+            let meta = match marker.symlink_metadata() {
+                Ok(meta) => meta,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            if meta.is_dir() {
+                if !marker.join("commondir").symlink_metadata().is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+                    return None
+                }
+                return Some(Self { root: root.to_owned(), common: marker.clone(), admin: marker });
+            }
+            let admin = pointer(&marker, "gitdir: ")?;
+            if !admin.is_dir() || admin.parent()?.file_name()? != "worktrees"
+                || pointer(&admin.join("gitdir"), "")? != marker { return None }
+            let common = pointer(&admin.join("commondir"), "")?;
+            if common != admin.parent()?.parent()? { return None }
+            return Some(Self { root: root.to_owned(), admin, common });
+        }
+        None
+    }
+
+    pub(crate) fn linked_branch(&self) -> Option<String> {
+        if self.admin == self.common { return None }
+        let head = line(&self.admin.join("HEAD"))?;
+        Some(head.strip_prefix("ref: refs/heads/")?.to_owned())
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

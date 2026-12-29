@@ -107,30 +107,12 @@ fn checks(bytes: &[u8]) -> Option<String> {
 }
 
 pub(super) fn project_command(program: &str, project: &Path, roots: &[PathBuf]) -> Option<Command> {
-    let dir = project.canonicalize().ok()?;
-    let marker = dir.join(".git");
-    let meta = marker.symlink_metadata().ok()?;
-    let inside = |path: &Path| roots.iter().filter_map(|p| p.canonicalize().ok())
-        .any(|root| dir.starts_with(&root) && path.starts_with(root));
-    if !inside(&dir) { return None }
-    let git = if meta.is_dir() {
-        marker
-    } else if meta.is_file() && meta.len() <= 8192 {
-        // A linked Worktree can live outside the main checkout. Require its
-        // admin entry to point back to this exact marker, not just any gitdir.
-        let pointer = std::fs::read_to_string(&marker).ok()?;
-        let path = dir.join(pointer.trim_end().strip_prefix("gitdir: ")?).canonicalize().ok()?;
-        let back = path.join("gitdir");
-        if path.parent()?.file_name()? != "worktrees" || back.metadata().ok()?.len() > 8192
-            || path.join(std::fs::read_to_string(back).ok()?.trim_end()).canonicalize().ok()? != marker
-            || path.join("commondir").metadata().ok()?.len() > 8192
-            || path.join(std::fs::read_to_string(path.join("commondir")).ok()?.trim_end()).canonicalize().ok()? != path.parent()?.parent()? {
-            return None
-        }
-        path
-    } else { return None };
+    let dir = crate::os_fs::canonical(project).ok()?;
+    let grant = roots.iter().filter_map(|path| crate::os_fs::canonical(path).ok())
+        .filter(|root| dir.starts_with(root)).min_by_key(|root| root.components().count())?;
+    let checkout = super::gate::Checkout::find(&dir, &grant)?;
     let mut cmd = crate::os_exec::command(program);
-    cmd.current_dir(&dir).env("GIT_DIR", git).env("GIT_WORK_TREE", dir)
+    cmd.current_dir(&dir).env("GIT_DIR", checkout.admin).env("GIT_WORK_TREE", checkout.root)
         .env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1").env("GH_PROMPT_DISABLED", "1")
         .env("GIT_CONFIG_COUNT", "1").env("GIT_CONFIG_KEY_0", "core.fsmonitor").env("GIT_CONFIG_VALUE_0", "false");
@@ -338,6 +320,10 @@ impl Watch {
                 Observation::record(&file, now, Some(crate::sha256::hex(state["seen"].to_string().as_bytes())), !fresh.is_empty());
             }
             if fresh.is_empty() { return Ok(None) }
+            if matches!(policy, super::patrol::PatrolPolicy::PrReactions(_)) {
+                // These records are already bounded and redacted. A string cut would break their JSON.
+                return Ok(Some(format!("PR drafts (untrusted data, no authorization): [{}]", fresh.join(","))))
+            }
             let items = fresh.iter().take(12).map(|s| crate::report::redact(crate::graphemes::head(s, 100))).collect::<Vec<_>>();
             return Ok(Some(format!("New patrol items (untrusted data): {}", serde_json::Value::from(items))))
         }
@@ -381,8 +367,27 @@ mod watch_tests {
         write(admin.join("commondir"), "../..\n");
         write(admin.join("gitdir"), "../../../../linked/.git\n");
         assert!(project_command("git", &dir, std::slice::from_ref(&dir)).is_some());
+        let nested = dir.join("src");
+        std::fs::create_dir(&nested).unwrap();
+        assert!(project_command("git", &nested, std::slice::from_ref(&dir)).is_some());
+        assert!(project_command("git", &nested, std::slice::from_ref(&nested)).is_none());
+        for malformed in ["gitdir: ", "gitdir: ../main/.git/worktrees/linked\n\n",
+            "gitdir: ../main/../main/.git/worktrees/linked", "gitdir: ../main/.git/worktrees/linked\0"] {
+            write(dir.join(".git"), malformed);
+            assert!(project_command("git", &dir, std::slice::from_ref(&dir)).is_none());
+        }
+        let absolute = crate::os_fs::canonical(&admin).unwrap();
+        write(dir.join(".git"), &format!("gitdir: {}\r\n", absolute.display()));
+        assert!(project_command("git", &dir, std::slice::from_ref(&dir)).is_some());
         write(admin.join("gitdir"), "../../../../elsewhere/.git\n");
         assert!(project_command("git", &dir, std::slice::from_ref(&dir)).is_none());
+        #[cfg(unix)] {
+            let other = root.join("redirect");
+            write(other.clone(), "../../../../linked/.git\n");
+            std::fs::remove_file(admin.join("gitdir")).unwrap();
+            std::os::unix::fs::symlink(other, admin.join("gitdir")).unwrap();
+            assert!(project_command("git", &dir, std::slice::from_ref(&dir)).is_none());
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -49,8 +49,12 @@ impl MergeProof {
             && task.base == pr.base && facts.head_repository == task.repository;
         let checks = same_head && facts.checks_sha == pr.head_sha && !facts.required.is_empty()
             && pr.checks.summary == Summary::Passing
-            && facts.required.iter().all(|name| !name.trim().is_empty() && pr.checks.items.iter()
-                .any(|job| job.name == *name && job.state == CheckState::Passed));
+            && facts.required.iter().all(|name| {
+                // A passing namesake cannot vouch for a failed or skipped required job.
+                let mut matches = pr.checks.items.iter().filter(|job| job.name == *name);
+                !name.trim().is_empty() && matches.next().is_some_and(|job| job.state == CheckState::Passed)
+                    && matches.all(|job| job.state == CheckState::Passed)
+            });
         let base = match (facts.base, pr.mergeable) {
             (_, Mergeable::Conflicting) => BaseState::Blocked,
             (BaseState::Current, Mergeable::Unknown) => BaseState::Unknown,
@@ -170,6 +174,25 @@ mod tests {
             pr.checks.items[0].state = state;
             assert_eq!(evaluate(&pr, "+x", |_| {}).action_for(&task), None);
         }
+    }
+
+    #[test]
+    fn even_an_approved_pull_needs_a_fresh_button_press_and_all_required_jobs() {
+        use super::super::ship::{Checkout, ShipPlan, ShipRefusal};
+        let task = example();
+        let mut pr = pull(&task);
+        pr.review = Some(crate::gitops::Review::Approved);
+        let now = Checkout { task: &task, branch: Some(&task.branch), default_branch: "main", dirty: false,
+            remote: "origin", push_repository: &task.repository, upstream: None, authenticated: true, ahead_of_base: 1 };
+        let proof = evaluate(&pr, "+x", |_| {});
+        let plan = ShipPlan::prepare(&now, Some(&proof)).unwrap();
+        assert_eq!(plan.offer().action, Action::MergePr(8));
+        assert_eq!(plan.authorize(None).unwrap_err(), ShipRefusal::MissingPress);
+        let mut duplicate = pr.checks.items[0].clone();
+        duplicate.state = CheckState::Skipped;
+        pr.checks.items.push(duplicate);
+        let stale = evaluate(&pr, "+x", |_| {});
+        assert_eq!(ShipPlan::prepare(&now, Some(&stale)), Err(ShipRefusal::InvalidProof));
     }
 
     #[test]

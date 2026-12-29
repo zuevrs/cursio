@@ -18,8 +18,29 @@ pub struct RoomEntry {
     pub turn_id: String,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct TopicDivider {
+    pub title: String,
+    pub carry_summary: Option<String>,
+    pub created_at_ms: u64,
+}
+
+impl TopicDivider {
+    /// Only a human command starts a topic. Preserve the previous request and replies verbatim.
+    pub fn from_command(text: &str, carry_summary: Option<String>, now: u64) -> Option<Self> {
+        let rest = text.trim().strip_prefix("/new")?;
+        if !rest.is_empty() && !rest.starts_with(char::is_whitespace) { return None }
+        Some(Self { title: rest.trim().to_owned(), carry_summary, created_at_ms: now })
+    }
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Transcript {
+    // Older entries remain searchable. Offsets preserve the order of simultaneous or empty topics.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    past: Vec<RoomEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dividers: Vec<(usize, TopicDivider)>,
     entries: VecDeque<RoomEntry>,
     // Only incoming replies advance the cursor. Older transcripts start read.
     #[serde(default)]
@@ -59,6 +80,7 @@ pub fn visible(text: &str) -> &str {
                 "user_history" if item["sender"].is_null() => {
                     matched = item["turn_id"] == id && item["text"] == clean(words);
                 }
+                "topic_summary" if item["sender"].is_null() && item["text"].is_string() => {}
                 "own_history" | "peer_context_data" if item["sender"].is_string() => {}
                 _ => return None,
             }
@@ -87,8 +109,8 @@ impl Transcript {
     pub fn append(&mut self, mut entry: RoomEntry) {
         entry.text = crate::graphemes::head_bytes(&entry.text, 16384).to_owned();
         entry.turn_id = crate::graphemes::head_bytes(&entry.turn_id, 256).to_owned();
-        if self.entries.len() >= 128 {
-            self.entries.pop_front();
+        if self.entries.len() >= 128 && let Some(old) = self.entries.pop_front() {
+            self.past.push(old);
         }
         if matches!(entry.sender, Sender::Assistant(_)) {
             self.reply_seq = self.reply_seq.saturating_add(1);
@@ -96,6 +118,30 @@ impl Transcript {
         self.entries.push_back(entry);
     }
 
+    pub fn new_topic(&mut self, divider: TopicDivider) {
+        self.past.extend(self.entries.drain(..));
+        self.dividers.push((self.past.len(), divider));
+    }
+
+    pub fn dividers(&self) -> &[(usize, TopicDivider)] {
+        &self.dividers
+    }
+
+    /// The entry index is stable across context eviction and corresponds to divider offsets.
+    pub fn search<'a>(&'a self, query: &str) -> impl Iterator<Item = (usize, &'a RoomEntry)> + 'a {
+        let needle = query.to_lowercase();
+        self.past.iter().chain(&self.entries).enumerate()
+            .filter(move |(_, entry)| needle.is_empty() || entry.text.to_lowercase().contains(&needle))
+    }
+
+    pub(super) fn valid(&self) -> bool {
+        self.entries.len() <= 128 && self.past.iter().chain(&self.entries)
+            .all(|e| e.text.len() <= 16384 && e.turn_id.len() <= 256)
+            && self.dividers.iter().map(|(index, _)| *index).is_sorted()
+            && self.dividers.last().is_none_or(|(index, _)| *index <= self.past.len())
+    }
+
+    /// Current topic's live window. Older topics are never sent to an assistant implicitly.
     pub fn entries(&self) -> impl ExactSizeIterator<Item = &RoomEntry> {
         self.entries.iter()
     }
@@ -118,6 +164,15 @@ impl Transcript {
             }
             remaining -= line.len() + 1;
             lines.push(line);
+        }
+        if let Some((_, divider)) = self.dividers.last()
+            && let Some(summary) = divider.carry_summary.as_deref().filter(|s| !s.trim().is_empty())
+        {
+            let line = serde_json::json!({
+                "kind": "topic_summary", "sender": null, "timestamp": divider.created_at_ms,
+                "turn_id": null, "text": clean(crate::graphemes::head_bytes(summary, 4096))
+            }).to_string();
+            if line.len() + 1 <= remaining { lines.push(line); }
         }
         lines.reverse();
         lines.join("\n")

@@ -7,7 +7,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::PathBuf;
 
-// Up to 128 entries of 16 KiB, including JSON escaping.
+// Bound the whole room, including archived topics. Refuse an oversized save without evicting history.
 const LIMIT: u64 = 13 * 1024 * 1024;
 
 #[derive(Debug)]
@@ -182,6 +182,34 @@ mod tests {
         assert!(matches!(store.add_member(2, other.clone()), Err(StoreError::Invalid)));
         store.remove_member(2, &first).unwrap();
         assert_eq!(RoomStore::open(store.path).unwrap().room().members, vec![other]);
+    }
+
+    #[test]
+    fn new_topic_is_searchable_after_rollover_and_restore_but_excludes_old_context() {
+        use super::super::transcript::TopicDivider;
+        let mut store = create("room-topic");
+        let mut history = store.room().history.clone();
+        let member = store.room().members[0].clone();
+        for n in 0..130 {
+            history.append(RoomEntry { sender: Sender::Assistant(member.clone()), timestamp: n,
+                text: format!("earlier reply {n}"), turn_id: n.to_string() });
+        }
+        assert!(TopicDivider::from_command("/newer", None, 130).is_none());
+        let divider = TopicDivider::from_command("/new Plans", Some("carry\nonly".into()), 130).unwrap();
+        history.new_topic(divider.clone());
+        history.append(RoomEntry { sender: Sender::User, timestamp: 131, text: "next".into(), turn_id: "r".into() });
+        store.save_history(1, &history).unwrap();
+        let restored = RoomStore::open(store.path).unwrap();
+        let log = &restored.room().history;
+        assert_eq!(log.dividers(), &[(130, divider)]);
+        assert_eq!(log.search("EARLIER").count(), 130);
+        assert_eq!(log.search("reply 0").next().unwrap().0, 0);
+        assert_eq!(restored.room().unread(), 130);
+        let context = log.context(&member);
+        assert_eq!(context.lines().count(), 2);
+        assert!(context.contains("carry") && context.contains("next") && !context.contains("earlier"));
+        history.new_topic(TopicDivider::from_command("/new", None, 132).unwrap());
+        assert!(history.context(&member).is_empty());
     }
 
     #[test]
