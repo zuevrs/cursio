@@ -149,6 +149,7 @@ fn picture_view(picture: &share::Picture, theme: Theme) -> AnyElement {
 pub(super) fn question(ask: &share::Ask, agent: &str) -> screen_ask::Asked {
     let mut prompt = screen_ask::question(ask, agent);
     prompt.says = match ask.kind {
+        share::AskKind::Work if !ask.target.action.is_empty() => screen_ask::step_words(&ask.target),
         share::AskKind::Work => tr!("You can take control back anytime.").to_string(),
         share::AskKind::Target => screen_ask::step_words(&ask.target),
         share::AskKind::Risky(_) => tr_f!("This step only — {step}", step = screen_ask::step_words(&ask.target)),

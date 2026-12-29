@@ -2086,6 +2086,7 @@ impl ChatView {
             self.take_up_the_pointer(cx);
             let saved_prelude = self.restart_prelude.clone();
             let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, &text);
+            let outbound = crate::shell::strip_voice::shared_turn(&self.share_owner(cx), outbound);
             let sent = if !ready {
                 if chat::too_long_to_say(&chat::Input::Say { text: outbound.clone(), files: files.clone() }) {
                     self.terminal.update(cx, |terminal, cx| terminal.note(Reason::NotSentTooLong.at(Spot::Note), cx));

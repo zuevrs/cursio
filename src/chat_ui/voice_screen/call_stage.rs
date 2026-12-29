@@ -95,7 +95,7 @@ impl ChatView {
             What::Direct { .. } => true,
             _ => false,
         };
-        let realtime = direct || matches!(self.call_input, Some(Provider::Live(_) | Provider::External(_)));
+        let realtime = direct;
         let name = self.addressee(cx).filter(|one| !one.name.trim().is_empty()).map_or_else(|| model.agent.clone(), |one| one.name);
         let label = format!("{} · {}", name, if realtime { tr!("Realtime") } else { tr!("Local") });
         let theme = self.theme;

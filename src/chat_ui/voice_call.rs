@@ -153,6 +153,7 @@ impl ChatView {
         self.take_up_the_pointer(cx);
         let saved_prelude = self.restart_prelude.clone();
         let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, words);
+        let outbound = crate::shell::strip_voice::shared_turn(&self.share_owner(cx), outbound);
         // Into a turn that is at work a message goes as the field's own steer does: told as one that waits at the end of the strip, and then taken in at the place it has there.
         let steer_at = (delivery == Delivery::Steer).then(|| (self.terminal.read(cx).chat().map_or(0, waiting_at_end), outbound.clone()));
         let input = chat::Input::Say { text: outbound, files: Vec::new() };
