@@ -8,10 +8,8 @@
 //! tried it as it is and said yes to turning it on, in two presses, here or anywhere. A trigger that is on wakes only in a step of the window's clock (`Wake::clock`, stepped while one is on), and a
 //! run that wakes is offered as a try is: it waits for a yes.
 //!
-//! WHAT ADDING IS. A new one is made SWITCHED OFF, from the conversation that the assistant itself has had in the Project, and from no other Thread: where it has not had its first conversation there
-//! is nothing to make it from, and the card says so and offers nothing (`making_of`). It only reads, is held to the limits that every trigger has, and is refused in words, with what was typed kept,
-//! where the data layer refuses it. Making it is no yes to anything: the person tries it once, looks at what it did, and turns it on, each by a press of its own. What was made by mistake, or is more
-//! than Cursio keeps, is taken away again with `Remove`: what it ran stays in the history, and a run that goes or waits for a yes holds it until that is over.
+//! A new rule starts disabled. A Project without a conversation can keep a draft rule too.
+//! An existing conversation remains bound to its exact identity.
 //!
 //! WHAT IS TYPED AND NOT ADDED is the person's until the card is left. A card that gives way to a Thread, or is opened over again, puts the two lines aside in the memory of the window (`Unsent`) and has
 //! them again when it is opened for the same assistant and the same binding; another Project shows its own lines and never the ones typed for the first. Close, Escape and a click away drop what was typed
@@ -25,7 +23,7 @@ pub(super) use interval::save_interval;
 mod editor;
 mod review;
 mod recovery;
-mod gates;
+pub(super) mod gates;
 pub(super) mod capture;
 pub(super) mod topic;
 use recovery::available;
@@ -89,11 +87,11 @@ pub(super) struct Ask {
 /// Whether background work can be added to an assistant in a Project, and if not, why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Making {
-    /// It has talked in that Project: the conversation it had there is what the work is made from, and where what it finds is owed.
+    /// Local Project for which the assistant has a current grant.
     Ready(ProjectId),
     /// There is no Project that it may work in to make anything in.
     NoProject,
-    /// It has not had its first conversation in that Project, so there is nothing to make the work from. Nothing is guessed in its place.
+    /// The assistant or its local grant is unavailable.
     NotYet,
 }
 
@@ -102,10 +100,10 @@ fn own_thread<'a>(base: &'a Snapshot, who: &AssistantId, project: &ProjectId) ->
     base.binding_of(who, Part::Talks, project).filter(|binding| binding.who.host.is_empty() && binding.conversation.is_some())
 }
 
-/// Where background work can be added for `who` in `project`, as the assistants stand in `base`: only where the assistant has had its first conversation there, on this Computer.
+/// Creation requires a local grant, even before the first conversation.
 pub(super) fn making_of(base: &Snapshot, who: &AssistantId, project: Option<&ProjectId>) -> Making {
     let Some(project) = project else { return Making::NoProject };
-    if own_thread(base, who, project).is_some() { Making::Ready(project.clone()) } else { Making::NotYet }
+    if base.get(who).is_some_and(|one| one.is_active() && one.host.is_empty() && one.allowed.iter().any(|a| a.project == *project)) { Making::Ready(project.clone()) } else { Making::NotYet }
 }
 
 /// Whose two lines of new background work these are: the assistant's, in the Project that the work would be made in, over the binding of its own Thread there. What is typed for one is never given to
@@ -114,14 +112,19 @@ pub(super) fn making_of(base: &Snapshot, who: &AssistantId, project: Option<&Pro
 pub(super) struct Whose {
     assistant: AssistantId,
     project: ProjectId,
-    binding: BindingId,
+    pub(super) binding: BindingId,
 }
 
 /// Whose the lines are for `who` in `project`, as the assistants stand in `base`: none where no background work can be added (`making_of`), and the lines are not drawn then.
 pub(super) fn whose_of(base: &Snapshot, who: &AssistantId, project: Option<&ProjectId>) -> Option<Whose> {
     let project = project?;
-    let binding = own_thread(base, who, project)?;
-    Some(Whose { assistant: who.clone(), project: project.clone(), binding: binding.id.clone() })
+    if !matches!(making_of(base, who, Some(project)), Making::Ready(_)) { return None }
+    let binding = own_thread(base, who, project).map(|tie| tie.id.clone()).or_else(|| {
+        // Only a draft key. Never persist a fabricated binding in a Caller.
+        let digest = crate::sha256::hex(format!("{who}/{project}/{}", base.get(who)?.revision).as_bytes());
+        BindingId::parse(&format!("bind-{}", &digest[..32]))
+    })?;
+    Some(Whose { assistant: who.clone(), project: project.clone(), binding })
 }
 
 /// The most sets of lines that are kept at once: a person types for a few Projects, and the oldest is let go of first.
@@ -133,6 +136,7 @@ const MOST_UNSENT: usize = 8;
 pub(super) struct Unsent {
     pub(super) selected: Option<Whose>,
     kept: Vec<(Whose, String, String)>,
+    pub(super) captures: std::collections::HashMap<BindingId, capture::CaptureState>,
 }
 
 impl Unsent {
@@ -200,6 +204,10 @@ pub(super) trait Wake {
     }
     /// Save a reviewed change without starting a trial or turning on the trigger.
     fn reschedule(&self, _rule: &crate::assistant_triggers::record::Trigger, _brief: Option<&str>, _when: &'static str, _now: i64) -> Result<(), WakeFault> {
+        Err(WakeFault::Unsupported(tr!("This rule is unavailable. Reopen Background to refresh the list.")))
+    }
+
+    fn edit_watch(&self, _rule: &crate::assistant_triggers::record::Trigger, _brief: String, _when: String, _now: i64) -> Result<(), WakeFault> {
         Err(WakeFault::Unsupported(tr!("This rule is unavailable. Reopen Background to refresh the list.")))
     }
 
@@ -974,6 +982,7 @@ impl Workspace {
         let inspected = self.assistants.notes.card.as_ref().and_then(|card| card.inspected_rule.as_ref())
             .filter(|rule| expanded && rule.id == wake.status.id && rule.assistant == wake.status.assistant && rule.revision == wake.status.revision);
         let instructions = inspected.map(|rule| Self::notes_line(rule.brief.clone(), theme.text));
+        let gate = inspected.and_then(|rule| gates::summary(rule, moment)).map(|text| Self::notes_line(text, theme.text_dim));
         let change = inspected.filter(|rule| {
             rule.access == Access::Read && rule.tz.is_none()
                 && matches!(wake.status.said, Said::Off | Said::PausedByYou)
@@ -1016,6 +1025,7 @@ impl Workspace {
             .child(buttons)
             .children(summary.iter().map(|(words, say)| Self::notes_line(words.clone(), ink(*say))))
             .children(instructions)
+            .children(gate)
             .children(change)
             .children(lines);
         probe::named(block, move || format!("assistant-notes-wake-{at}")).into_any_element()
@@ -1074,7 +1084,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A press on `Add`, or Return in one of its lines: the background work that the lines say is made SWITCHED OFF, from the conversation that the assistant has had in the Project. A refusal keeps
+    /// Add saves an inactive rule, even before the first conversation. A refusal keeps
     /// what was typed and says why in the card. What is made is listed at once, with the press that tries it: nothing is run, said yes to or turned on by this one.
     pub(super) fn notes_make_wake(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
@@ -1107,6 +1117,13 @@ impl Workspace {
         }
         let check_in = self.assistants.notes.unsent.selected.as_ref() == Some(&owner)
             && lines.0.read(cx).text() == WHEN_FOUR_HOURS && (check_in_tasks().contains(&lines.1.read(cx).text()) || sweep_tasks().contains(&lines.1.read(cx).text()));
+        if gates::validate(&when, &brief).is_err() {
+            if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.fault = Some(tr!("Choose a repeating time and check the watch target and task.").into());
+            }
+            cx.notify();
+            return
+        }
         let made = wake.make_bound(&who, Ask { project, when, brief, check_in }, &owner.binding, self.notes_now());
         if made.is_ok() {
             self.notes_reload();
@@ -1257,8 +1274,46 @@ impl Workspace {
             self.notes_button(format!("assistant-notes-wake-task-{key}"), label, widgets::Kind::Quiet, cx,
                 move |this, window, cx| this.notes_task_template(text, window, cx))
         }).collect();
+        let watches = [
+            ("pr", tr!("PR checks")), ("branch", tr!("Branch head")), ("file", tr!("File hash")),
+            ("url", tr!("URL")), ("patrol", tr!("Read-only patrol")), ("off", tr!("Off")),
+        ].into_iter().map(|(key, label)| {
+            self.notes_button(format!("assistant-watch-{key}"), label, widgets::Kind::Quiet, cx, move |this, window, cx| {
+                let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                let field = card.what.clone();
+                let draft = crate::assistant_triggers::gate_probes::Watch::template(key, field.read(cx).text());
+                field.update(cx, |line, cx| line.preset(&draft, window, cx));
+                window.focus(&field.read(cx).focus, cx);
+                cx.notify();
+            })
+        }).collect::<Vec<_>>();
         let what = self.notes_well(&card.what, "assistant-notes-wake-what", window, cx);
         let add = self.notes_button("assistant-notes-wake-add".to_string(), tr!("Add"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_make_wake(window, cx));
+        let save = card.inspected_rule.as_ref().filter(|rule| {
+            card.expanded_wake.as_ref() == Some(&rule.id) && rule.assistant == card.id && card.work_place().is_some_and(|(p, _)| p == &rule.project)
+                && rule.access == Access::Read && rule.tz.is_none() && !rule.is_enabled()
+                && (card.what.read(cx).text().starts_with("[watch ") || rule.brief.starts_with("[watch "))
+        }).map(|rule| {
+            let rule = rule.clone();
+            self.notes_button("assistant-watch-save".into(), tr!("Update selected Automation"), widgets::Kind::Secondary, cx,
+                move |this, window, cx| {
+                    let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                    if card.inspected_rule.as_ref() != Some(&rule) || card.work_place().is_none_or(|(p, _)| p != &rule.project) { return }
+                    let (what, when) = (card.what.clone(), card.when.clone());
+                    let result = this.assistants.notes.wake.edit_watch(&rule, what.read(cx).text().trim().into(), when.read(cx).text().trim().into(), this.notes_now());
+                    if result.is_ok() {
+                        this.notes_reload();
+                        if let Some(card) = this.assistants.notes.card.as_mut() {
+                            card.inspected_rule = this.assistants.notes.wake.original(&rule.id);
+                            card.fault = None;
+                        }
+                        for field in [&what, &when] { field.update(cx, |line, cx| line.clear(window, cx)); }
+                    } else if let Some(card) = this.assistants.notes.card.as_mut() {
+                        card.fault = result.as_ref().err().map(wake_fault_words);
+                    }
+                    cx.notify();
+                })
+        });
         let schedule = card.when.read(cx).text().trim();
         let instructions = card.what.read(cx).text().trim();
         use crate::assistant_triggers::event::Source;
@@ -1266,7 +1321,10 @@ impl Workspace {
         let preview = (!schedule.is_empty()).then(|| {
             let (words, ink) = match Source::parse(schedule) {
                 Ok(Source::Time(spec)) => {
-                    behavior = Some(tr!("Timed checks can request a run even without changes."));
+                    behavior = Some(if instructions.starts_with("[watch ") {
+                        if gates::validate(schedule, instructions).is_ok() { tr!("Only changes can request a run. A manual trial still asks for approval.") }
+                        else { tr!("Choose a repeating time and check the watch target and task.") }
+                    } else { tr!("Timed checks can request a run even without changes.") });
                     let zone = crate::zone::Zone::local();
                     match crate::schedule::next_after(&spec, self.notes_now(), &zone) {
                         Some(at) => (tr_f!("If turned on now · Next: {time}", time = precise_time(&zone, at)), theme.text_dim),
@@ -1308,6 +1366,8 @@ impl Workspace {
             .child(when)
             .child(Self::notes_line(tr!("Task · Templates append to your instructions").to_string(), theme.text_dim))
             .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(tasks))
+            .child(Self::notes_line(tr!("Watch Gate · Edit the target in brackets, then enter the task").into(), theme.text_dim))
+            .child(div().flex().flex_wrap().gap(px(design::XS)).children(watches))
             .child(what)
             .child(Self::notes_line(tr!("Preview").to_string(), theme.text))
             .children(review)
@@ -1320,7 +1380,7 @@ impl Workspace {
             .children(task)
             .child(Self::notes_line(limits, theme.text_dim))
             .child(Self::notes_line(tr!("Add saves an inactive rule. Approving a trial or a later request may cost money.").to_string(), theme.text_dim))
-            .child(div().flex().items_center().gap(px(design::XS)).child(add));
+            .child(div().flex().items_center().gap(px(design::XS)).child(add).children(save));
         probe::named(block, || "assistant-notes-wake-new".to_string()).into_any_element()
     }
 
@@ -1329,6 +1389,28 @@ impl Workspace {
         let theme = self.theme;
         let moment = self.notes_now();
         let mut out = Vec::new();
+        if let Some((project, _)) = card.work_place()
+            && let Some(tie) = own_thread(&card.base, &card.id, project)
+        {
+            let key = tie.id.clone();
+            let enabled = self.assistants.notes.unsent.captures.get(&key).is_some_and(capture::CaptureState::enabled);
+            let target = crate::assistant_memory::context::Use { assistant: &card.id, project, host: &tie.who.host,
+                agent: &tie.who.agent, account: &tie.who.account, key: key.as_str(), binding: Some(&key) };
+            let mut counts = capture::CaptureState::default();
+            counts.refresh(&crate::assistant_memory::capture::inherited(&card.book, &card.base, &target, &[]));
+            let label = if enabled { tr!("Stop suggesting memories") } else { tr!("Suggest memories from new messages") };
+            let toggle = self.notes_button("assistant-memory-capture".into(), label, widgets::Kind::Secondary, cx, move |this, window, cx| {
+                let states = &mut this.assistants.notes.unsent.captures;
+                if enabled { states.remove(&key); } else {
+                    states.entry(key.clone()).or_default().set_enabled(true);
+                    this.capture_settled(true, cx);
+                    this.keep_triggers_stepped(window, cx);
+                }
+                cx.notify();
+            });
+            out.push(div().flex().flex_wrap().items_center().gap(px(design::XS)).child(toggle)
+                .child(Self::notes_line(tr_f!("Inherited preferences: {count}", count = counts.inherited_count()), theme.text_dim)).into_any_element());
+        }
         if card.wakes.is_empty() {
             out.push(Self::notes_line(tr!("Nothing wakes this assistant in the background yet").to_string(), theme.text_dim));
         }

@@ -9,6 +9,8 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub(crate) struct CaptureState {
     active: Option<Arc<AtomicBool>>,
     inherited: usize,
+    pub(crate) through: Option<u32>,
+    pub(crate) observed: Option<(u32, usize)>,
 }
 
 #[derive(Clone)]
@@ -61,5 +63,44 @@ mod tests {
         assert!(next.enabled());
         drop(state);
         assert!(!next.enabled());
+    }
+}
+
+use crate::assistant_memory::{capture::{CaptureCursor, CaptureWindow, UserTurn}, readd_guard::ReaddGuard, record::Source, scope::Anchor};
+use crate::assistants::id::{AssistantId, BindingId, ProjectId};
+
+pub(crate) struct Batch {
+    pub owner: AssistantId,
+    pub project: ProjectId,
+    pub binding: BindingId,
+    pub thread: String,
+    pub turns: Vec<(u32, String, bool)>,
+    pub permit: CapturePermit,
+}
+
+impl Batch {
+    pub(crate) fn settle(self, people: &crate::assistants::store::Store, memory: &crate::assistant_memory::store::Memory, now: u64) -> bool {
+        let turns = self.turns.iter().map(|(message, text, declined)| UserTurn { message: *message, text, declined: *declined }).collect::<Vec<_>>();
+        let cursor = CaptureCursor::new(&crate::config::data_dir().join("assistant-capture"), &self.binding, &self.thread);
+        let now_ms = now.saturating_mul(1000);
+        let window = CaptureWindow { turns: &turns, last_activity_ms: now_ms, now_ms, running: false };
+        let Ok(notes) = cursor.scan(window, || self.permit.enabled(), |_| None) else { return false };
+        if notes.is_empty() || !self.permit.enabled() { return false }
+        memory.change(|book, at| {
+            let base = people.read();
+            let Some(tie) = super::own_thread(&base, &self.owner, &self.project)
+                .filter(|tie| tie.id == self.binding && tie.conversation.as_ref() == Some(&self.thread)) else { return Ok(false) };
+            let anchor = Anchor::check(&base, &self.owner, &self.project)?;
+            let mut changed = false;
+            for note in notes {
+                if !self.permit.enabled() { return Ok(false) }
+                if ReaddGuard::new(book, &anchor).check(note.text()).is_err()
+                    || crate::assistant_memory::source::recorded(book, &self.owner, &self.project, note.quote()).is_some() { continue }
+                let source = Source { host: String::new(), agent: tie.who.agent.clone(), thread: self.thread.clone(),
+                    message: Some(note.message()), task: None, title: String::new(), at };
+                changed |= book.put_forward(&anchor, note.text(), Some(source), at).is_ok();
+            }
+            Ok(changed)
+        }).unwrap_or(false)
     }
 }

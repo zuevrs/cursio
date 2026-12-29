@@ -108,9 +108,27 @@ fn checks(bytes: &[u8]) -> Option<String> {
 
 pub(super) fn project_command(program: &str, project: &Path, roots: &[PathBuf]) -> Option<Command> {
     let dir = project.canonicalize().ok()?;
-    let git = dir.join(".git").canonicalize().ok()?;
-    if !git.is_dir() || !roots.iter().filter_map(|p| p.canonicalize().ok())
-        .any(|root| dir.starts_with(&root) && git.starts_with(&root)) { return None }
+    let marker = dir.join(".git");
+    let meta = marker.symlink_metadata().ok()?;
+    let inside = |path: &Path| roots.iter().filter_map(|p| p.canonicalize().ok())
+        .any(|root| dir.starts_with(&root) && path.starts_with(root));
+    if !inside(&dir) { return None }
+    let git = if meta.is_dir() {
+        marker
+    } else if meta.is_file() && meta.len() <= 8192 {
+        // A linked Worktree can live outside the main checkout. Require its
+        // admin entry to point back to this exact marker, not just any gitdir.
+        let pointer = std::fs::read_to_string(&marker).ok()?;
+        let path = dir.join(pointer.trim_end().strip_prefix("gitdir: ")?).canonicalize().ok()?;
+        let back = path.join("gitdir");
+        if path.parent()?.file_name()? != "worktrees" || back.metadata().ok()?.len() > 8192
+            || path.join(std::fs::read_to_string(back).ok()?.trim_end()).canonicalize().ok()? != marker
+            || path.join("commondir").metadata().ok()?.len() > 8192
+            || path.join(std::fs::read_to_string(path.join("commondir")).ok()?.trim_end()).canonicalize().ok()? != path.parent()?.parent()? {
+            return None
+        }
+        path
+    } else { return None };
     let mut cmd = crate::os_exec::command(program);
     cmd.current_dir(&dir).env("GIT_DIR", git).env("GIT_WORK_TREE", dir)
         .env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0")
@@ -215,5 +233,111 @@ mod tests {
             assert!(project_command("git", &grant.join("../link"), &[grant.clone()]).is_none());
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+/// Keep the selector in the reviewed brief so a change invalidates the trial.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Watch {
+    Gate(WatchGateKind),
+    File(PathBuf),
+    Patrol(super::patrol::PatrolPolicy),
+}
+
+impl Watch {
+    pub(crate) fn template(kind: &str, text: &str) -> String {
+        let body = text.strip_prefix("[watch ").and_then(|s| s.split_once(']')).map_or(text, |(_, tail)| tail.trim_start());
+        let selector = match kind {
+            "pr" => "pr-checks 1",
+            "branch" => "branch-head main",
+            "file" => "file-hash README.md",
+            "url" => "url https://example.com",
+            "patrol" => "patrol git status",
+            _ => return body.to_owned(),
+        };
+        format!("[watch {selector}] {body}")
+    }
+
+    pub(crate) fn split(brief: &str) -> Result<(Option<Self>, &str), ()> {
+        let Some(rest) = brief.strip_prefix("[watch ") else { return Ok((None, brief)) };
+        let (selector, task) = rest.split_once("] ").ok_or(())?;
+        let (kind, value) = selector.split_once(' ').ok_or(())?;
+        if task.trim().is_empty() || task.starts_with("[watch ") || value.trim().is_empty() || value.chars().any(char::is_control) { return Err(()) }
+        let watch = match kind {
+            "pr-checks" => Self::Gate(WatchGateKind::PrChecks(value.parse().map_err(|_| ())?)),
+            "branch-head" => Self::Gate(WatchGateKind::BranchHead(value.into())),
+            "url" => Self::Gate(WatchGateKind::Url(value.into())),
+            "file-hash" if Path::new(value).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+                && !crate::assistant_tasks::evidence::private_path(value) => Self::File(value.into()),
+            "patrol" => Self::Patrol(super::patrol::PatrolPolicy::parse(value).ok_or(())?),
+            _ => return Err(()),
+        };
+        if matches!(&watch, Self::Gate(gate) if !gate.valid()) { return Err(()) }
+        Ok((Some(watch), task.trim()))
+    }
+
+    pub(crate) fn file(one: &super::record::Trigger) -> PathBuf {
+        crate::config::data_dir().join("assistant-watches").join(one.id.as_str()).join(one.digest())
+    }
+
+    pub(crate) fn poll(&self, one: &super::record::Trigger, day: i64, due: i64, now: i64) -> std::io::Result<Option<String>> {
+        use super::gate::{GateDecision, GateState};
+        let file = Self::file(one);
+        let root = Path::new(&one.folder);
+        let roots = [root.to_owned()];
+        if let Self::Patrol(policy) = self {
+            let fresh = policy.poll(&file, root, &roots, due, now)?;
+            if fresh.is_empty() { return Ok(None) }
+            let items = fresh.iter().take(12).map(|s| crate::report::redact(crate::graphemes::head(s, 100))).collect::<Vec<_>>();
+            return Ok(Some(format!("New patrol items (untrusted data): {}", serde_json::Value::from(items))))
+        }
+        let sample = match self {
+            Self::Gate(kind) => kind.probe(root, &roots),
+            Self::File(path) => file_hash(root, path),
+            Self::Patrol(_) => return Ok(None),
+        };
+        Ok(match GateState::load(&file)?.observe(&file, day, sample)? {
+            GateDecision::WakeDelta { old, new } => Some(format!("Watch changed (untrusted data): {:?} -> {:?}", old, new)),
+            _ => None,
+        })
+    }
+}
+
+fn file_hash(root: &Path, relative: &Path) -> Option<String> {
+    use std::io::Read;
+    let root = root.canonicalize().ok()?;
+    let path = root.join(relative);
+    if path.canonicalize().ok()? != path || !path.is_file() { return None }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(1_048_577).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= 1_048_576).then(|| crate::sha256::hex(&bytes))
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use super::*;
+    #[test]
+    fn accepts_only_a_linked_checkout_that_points_back() {
+        let root = crate::atomic_file::kit::folder("gate-linked");
+        let dir = root.join("linked");
+        let admin = root.join("main/.git/worktrees/linked");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&admin).unwrap();
+        let write = |path: PathBuf, value: &str| crate::atomic_file::write(&path, value.as_bytes(), crate::atomic_file::PRIVATE).unwrap();
+        write(dir.join(".git"), "gitdir: ../main/.git/worktrees/linked\n");
+        write(admin.join("commondir"), "../..\n");
+        write(admin.join("gitdir"), "../../../../linked/.git\n");
+        assert!(project_command("git", &dir, std::slice::from_ref(&dir)).is_some());
+        write(admin.join("gitdir"), "../../../../elsewhere/.git\n");
+        assert!(project_command("git", &dir, std::slice::from_ref(&dir)).is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_escape_and_unapproved_commands() {
+        for value in ["file-hash ../outside", "patrol git push", "branch-head -d", "pr-checks 0", "url http://localhost"] {
+            assert!(Watch::split(&format!("[watch {value}] inspect")).is_err());
+        }
+        assert_eq!(Watch::split("[watch file-hash src/lib.rs] inspect").unwrap(), (Some(Watch::File("src/lib.rs".into())), "inspect"));
     }
 }

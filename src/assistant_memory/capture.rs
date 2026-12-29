@@ -208,3 +208,25 @@ mod tests {
         assert!(cursor.scan(window(&turns[..1], 0), || true, whole).is_err());
     }
 }
+
+/// Only inherit explicitly required preferences traceable to a live personal
+/// binding. A different account, a new Thread or an ambiguous owner loses it.
+pub(crate) fn inherited<'a>(
+    book: &'a super::book::Book, people: &crate::assistants::snapshot::Snapshot,
+    target: &super::context::Use<'_>, live: &[&str],
+) -> super::global_index::GlobalMemoryIndex<'a> {
+    use super::global_index::{GlobalMemoryIndex, StandingPreference};
+    use crate::assistants::agent::Part;
+    let mut owners = people.active().filter(|one| one.scope.project().is_none() && one.host == target.host)
+        .filter_map(|one| Some((one, people.binding_of(&one.id, Part::Talks, target.project)?)))
+        .filter(|(_, tie)| tie.who.agent == target.agent && tie.who.account == target.account);
+    let Some((owner, tie)) = owners.next() else { return GlobalMemoryIndex::default() };
+    if owners.next().is_some() { return GlobalMemoryIndex::default() }
+    let standing = book.of(&owner.id, target.project).filter(|row| row.required && row.source.as_ref().is_some_and(|source| {
+        source.host == target.host && source.agent == target.agent && Some(&source.thread) == tie.conversation.as_ref()
+    })).map(|row| StandingPreference { decision: &row.id, revision: row.revision, binding: &tie.id }).collect::<Vec<_>>();
+    GlobalMemoryIndex::project(book, people, &owner.id, target, &standing, live, |text| {
+        let key = words::key(text);
+        key.split_once([':', '=']).map_or_else(|| key.clone(), |(name, _)| name.trim().to_owned())
+    })
+}

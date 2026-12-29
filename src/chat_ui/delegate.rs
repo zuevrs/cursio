@@ -7,6 +7,9 @@
 //! may be made again without asking (`Keep`). What was put away with `Later` and the rules that stand are listed in the card of the agents (`delegate_tray`), each with its way back.
 
 use super::family_bar::word_button;
+use super::merge_proof_card::{Badge, MergeProofCard, ShipState};
+use crate::assistant_tasks::ship::Press;
+use crate::widgets;
 use super::foot_card::{FootCard, Sign, Way};
 use super::thread_card::{self, Row, Seat};
 use super::*;
@@ -177,6 +180,7 @@ pub enum Act {
     /// A decision of the assistant was added to what goes along with this task (`add`) or taken back from it: the window makes the preview again from what is chosen, and a person says yes to that one.
     Note { key: String, id: String, revision: u64, add: bool },
     Topic { op: String, snapshot: String, add: bool },
+    SkipKeep { grant: String },
 }
 
 /// Which card stands over the field now, as the last frame drew it: what Escape puts away.
@@ -190,6 +194,7 @@ enum Up {
 #[derive(Default)]
 pub(super) struct State {
     source: Option<Source>,
+    shipping: Option<Shipping>,
     /// The cards whose parts are shown.
     wide: BTreeSet<String>,
     /// The parts that are open under their rows.
@@ -300,7 +305,9 @@ impl ChatView {
             self.delegate.up = Some(Up::Offer(offer.key.clone()));
             return Some(self.offer_card(offer, cx));
         }
-        let keep = view.keep.as_ref().filter(|keep| !self.delegate.kept.contains(&keep.grant))?;
+        let Some(keep) = view.keep.as_ref().filter(|keep| !self.delegate.kept.contains(&keep.grant)) else {
+            return self.report_shipping(cx);
+        };
         self.delegate.up = Some(Up::Keep(keep.grant.clone()));
         Some(self.keep_card(keep, cx))
     }
@@ -313,6 +320,7 @@ impl ChatView {
                 self.delegate.later.insert(key);
             }
             Some(Up::Keep(grant)) => {
+                cx.emit(ChatEvent::Delegate(Act::SkipKeep { grant: grant.clone() }));
                 self.delegate.kept.insert(grant);
             }
             None => return false,
@@ -360,7 +368,7 @@ impl ChatView {
                 }
                 self.delegate.busy.insert(key.clone(), op.clone());
             }
-            Act::Keep { grant } => {
+            Act::Keep { grant } | Act::SkipKeep { grant } => {
                 self.delegate.kept.insert(grant.clone());
             }
             Act::Choose { .. } | Act::Revoke { .. } | Act::Note { .. } | Act::Topic { .. } => {}
@@ -371,6 +379,7 @@ impl ChatView {
 
     /// The card of a standing rule is said no to.
     fn delegate_keep_no(&mut self, grant: &str, cx: &mut Context<Self>) {
+        cx.emit(ChatEvent::Delegate(Act::SkipKeep { grant: grant.to_string() }));
         self.delegate.kept.insert(grant.to_string());
         cx.notify();
     }
@@ -927,5 +936,117 @@ impl ChatView {
     /// What the card says of memory under its head.
     pub(crate) fn delegate_memory_sentence() -> String {
         memory_sentence()
+    }
+}
+
+struct Shipping {
+    ticket: u64,
+    busy: bool,
+    state: Option<ShipState>,
+    failed: bool,
+}
+
+impl ChatView {
+    fn ship_lookup(&mut self, ticket: u64, press: Option<Press>, cx: &mut Context<Self>) {
+        let Some(page) = self.evidence.proof.as_ref() else { return };
+        if !self.space_is_up() || self.evidence.request != ticket || !(page.allowed)(cx)
+            || self.delegate.shipping.as_ref().is_some_and(|job| job.ticket == ticket && job.busy) { return }
+        let Some(stamp) = page.stamp.clone() else { return };
+        let key = page.key.clone();
+        self.delegate.shipping = Some(Shipping { ticket, busy: true, state: None, failed: false });
+        cx.spawn(async move |this, cx| {
+            let (state, failed) = cx.background_executor().spawn(async move { ShipState::load(&key, &stamp, press) }).await;
+            this.update(cx, |view, cx| {
+                if view.evidence.request != ticket { return }
+                view.delegate.shipping = Some(Shipping { ticket, busy: false, state, failed });
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
+    /// The saved result owns both the operation identity and the review callback.
+    /// Use the same request counter to discard late GitHub reads on navigation.
+    fn report_shipping(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::assistant_tasks::merge_proof::BaseState;
+        let page = self.evidence.proof.as_ref()?;
+        if !self.space_is_up() || page.stamp.is_none() || !(page.allowed)(cx) { return None }
+        let (can_apply, review) = page.review.clone()?;
+        let title = page.title.clone();
+        let ticket = self.evidence.request;
+        if self.delegate.shipping.as_ref().is_none_or(|job| job.ticket != ticket) {
+            self.ship_lookup(ticket, None, cx);
+        }
+        let job = self.delegate.shipping.as_ref()?;
+        let theme = self.theme;
+        let state = job.state.as_ref();
+        let card = MergeProofCard::present(&title, state.and_then(|s| s.offer.as_ref()),
+            state.and_then(|s| s.refusal), state.and_then(|s| s.checklist));
+        let mut row = div().w_full().min_w_0().flex().flex_wrap().items_center().gap(px(crate::design::SM))
+            .text_size(px(THREAD_META)).text_color(theme.text).child(card.title.clone());
+        for (badge, passed) in &card.badges {
+            let label = match badge {
+                Badge::Open => tr!("Open PR"),
+                Badge::Head => tr!("Branch head"),
+                Badge::Checks => tr!("CI checks"),
+                Badge::Base(BaseState::Behind) => tr!("Behind base"),
+                Badge::Base(BaseState::Blocked) => tr!("Conflicts or review blocks"),
+                Badge::Base(BaseState::Unknown) => tr!("Base unknown"),
+                Badge::Base(BaseState::Current) => tr!("Base current"),
+                Badge::Diff => tr!("Diff"),
+                Badge::Tests => tr!("Tests intact"),
+                Badge::Failures => tr!("No ignored failures"),
+            };
+            let ink = if *passed { theme.ok } else { theme.warn };
+            row = row.child(div().text_color(ink).child(format!("{} {label}", if *passed { "✓" } else { "!" })));
+        }
+        let mut actions = div().flex().flex_wrap().items_center().gap(px(crate::design::XS));
+        if job.busy {
+            row = row.child(tr!("Checking pull request…").to_string());
+        } else {
+            if job.failed {
+                row = row.child(div().text_color(theme.warn).child(tr!("Action failed. Refresh and review the branch.").to_string()));
+            } else if state.is_none() {
+                row = row.child(tr!("PR unavailable. Check GitHub access and the Worktree.").to_string());
+            } else if card.refusal.is_some() && card.badges.is_empty() {
+                row = row.child(tr!("Check the branch, commits and local edits.").to_string());
+            }
+            if let Some(label) = card.prompt(tr!("Open PR"), tr!("Update branch"), |n| tr_f!("Merge PR #{number}", number = n))
+                && let Some(shown) = card.offer
+            {
+                let button = widgets::button("delegate-ship", label, widgets::Kind::Primary, theme)
+                    .on_click(cx.listener(move |view, event: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        if view.evidence.request != ticket || !view.evidence.proof.as_ref().is_some_and(|page| (page.allowed)(cx)) { return }
+                        let Some(state) = view.delegate.shipping.as_mut().and_then(|job| job.state.as_mut()) else { return };
+                        if let Some(press) = state.press(&shown, event) {
+                            view.ship_lookup(ticket, Some(press), cx);
+                            cx.notify();
+                        }
+                    }));
+                actions = actions.child(named(button, || "delegate-ship".into()));
+            }
+            let refresh = widgets::button("delegate-ship-refresh", tr!("Refresh"), widgets::Kind::Quiet, theme)
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    view.ship_lookup(ticket, None, cx);
+                    cx.notify();
+                }));
+            actions = actions.child(named(refresh, || "delegate-ship-refresh".into()));
+        }
+        for (id, label, action) in [("delegate-apply", tr!("Apply to Project"), None), ("delegate-discard", tr!("Discard proposal"), Some(false))] {
+            if action.is_none() && !can_apply { continue }
+            let review = review.clone();
+            let button = widgets::button(id, label, widgets::Kind::Secondary, theme)
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    if view.evidence.request == ticket && view.space_is_up() && view.evidence.proof.as_ref().is_some_and(|page| (page.allowed)(cx)) {
+                        let review = review.clone();
+                        cx.defer(move |cx| review(action, cx));
+                    }
+                }));
+            actions = actions.child(named(button, move || id.to_string()));
+        }
+        Some(named(div().w_full().flex().flex_col().gap(px(crate::design::XS)).child(row).child(actions),
+            || "delegate-merge-proof".into()).into_any_element())
     }
 }

@@ -12209,7 +12209,6 @@ Dismissed	Отклонено
 From a Thread of an account it had before: it is not opened as the one in use	Из Треда прежней учётной записи: он не открывается как действующий
 From a Thread of the agent it had before: it is not opened as the one in use	Из Треда прежнего агента: он не открывается как действующий
 From a Thread on another Computer: it is not opened here	Из Треда на другом Компьютере: здесь он не открывается
-It has no Thread of its own in that Project yet: background work is made from that Thread	В этом Проекте у него ещё нет своего Треда: фоновая работа создаётся из этого Треда
 It is allowed in no Project yet, so nothing can be kept for it: allow one in its settings first	Он пока не разрешён ни в одном Проекте, поэтому сохранить для него нечего: сначала разрешите Проект в его настройках
 It is on: it runs by itself only for an event that passed every check	Он включён: сам он запускается только при событии, прошедшем все проверки
 It is over: nothing runs	Он завершён: ничего не запускается
@@ -13648,3 +13647,36 @@ Skills synced	Навыки синхронизированы
 No skills yet	Навыков пока нет
 Skills left unchanged: {names}	Навыки без изменений: {names}
 Check skills in assistant settings	Проверьте навыки в настройках ассистента
+Watch Gate · Edit the target in brackets, then enter the task	Условие запуска · Укажите цель в скобках и введите задачу
+Only changes can request a run. A manual trial still asks for approval.	Запрос появится только при изменениях. Пробный запуск нужно подтвердить.
+Choose a repeating time and check the watch target and task.	Выберите периодичность и проверьте цель наблюдения и задачу.
+Read-only patrol · New items only	Обход без изменений · Только новые записи
+Watch Gate · Baseline {value} · {left} of {total} wakes left today	Условие запуска · Исходное значение {value} · Сегодня осталось {left} из {total}
+PR checks	Проверки PR
+Branch head	Вершина ветки
+File hash	Хеш файла
+URL	Адрес
+Read-only patrol	Обход без изменений
+Stop suggesting memories	Перестать предлагать записи в память
+Suggest memories from new messages	Предлагать записи в память из новых сообщений
+Inherited preferences: {count}	Унаследовано предпочтений: {count}
+Open PR	Открыть PR
+CI checks	Проверки CI
+Behind base	Ветка отстаёт
+Conflicts or review blocks	Конфликты или замечания
+Base unknown	База неизвестна
+Base current	Ветка актуальна
+Diff	Изменения
+Tests intact	Тесты сохранены
+No ignored failures	Нет пропущенных ошибок
+Checking pull request…	Проверяю PR…
+Action failed. Refresh and review the branch.	Действие не выполнено. Обновите данные и проверьте ветку.
+PR unavailable. Check GitHub access and the Worktree.	PR недоступен. Проверьте доступ к GitHub и Рабочее дерево.
+Check the branch, commits and local edits.	Проверьте ветку, коммиты и местные изменения.
+Update branch	Обновить ветку
+Merge PR #{number}	Влить PR №{number}
+Discard proposal	Отклонить предложение
+Update selected Automation	Обновить выбранную Автоматизацию
+Preference: {value}	Предпочтение: {value}
+Task metadata (data only): {value}	Сведения о задаче (только данные): {value}
+Open the assistant’s Thread in this Project to review the trial.	Откройте Тред ассистента в этом Проекте, чтобы проверить пробный запуск.

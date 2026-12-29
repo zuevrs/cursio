@@ -252,6 +252,17 @@ impl Wake for Engine {
             Do::Check => Cause::Manual,
             _ => return Err(WakeFault::Busy),
         };
+        if let Some(rule) = self.original(id).filter(|rule| rule.source.binding.is_none()
+            && rule.source.thread == format!("background-{}-{}", rule.assistant, rule.project))
+        {
+            let people = self.stores.people.read();
+            let (binding, thread) = people.binding_of(&rule.assistant, Part::Talks, &rule.project)
+                .filter(|binding| binding.who.host.is_empty())
+                .and_then(|binding| Some((binding, binding.conversation.clone()?)))
+                .ok_or_else(|| WakeFault::Unsupported(tr!("Open the assistant’s Thread in this Project to review the trial.")))?;
+            let caller = Caller { host: String::new(), agent: binding.who.agent.clone(), thread, binding: Some(binding.id.clone()) };
+            self.triggers.bind_draft(&rule, caller, now)?;
+        }
         self.asking(|driver| match driver.run_now(id, cause, now)? {
             Woke::Waiting { n, .. } => Ok(Some(n)),
             other => said(other).map(|_| None),
@@ -286,13 +297,24 @@ impl Wake for Engine {
         })
     }
 
+    fn edit_watch(&self, rule: &Trigger, brief: String, when: String, now: i64) -> Result<(), WakeFault> {
+        use crate::assistant_triggers::make::Edit;
+        super::super::assistant_notes_background::gates::validate(&when, &brief)
+            .map_err(|_| WakeFault::Unsupported(tr!("Choose a repeating time and check the watch target and task.")))?;
+        self.triggers.change(|book| {
+            if book.get(&rule.id) != Some(rule) || rule.access != Access::Read || rule.tz.is_some()
+                || !matches!(rule.state, State::Disabled | State::Paused { .. }) { return Err(WakeFault::Stale { revision: rule.revision }) }
+            if book.is_busy(&rule.id) { return Err(WakeFault::Busy) }
+            let name = name_of(crate::assistant_triggers::gate_probes::Watch::split(&brief).map_or(brief.as_str(), |(_, body)| body));
+            book.edit(&rule.id, rule.revision, Edit { name: Some(name), brief: Some(brief), when: Some(when), ..Edit::default() }, now)
+        })
+    }
+
     fn make_bound(&self, who: &AssistantId, ask: Ask, expected: &crate::assistants::id::BindingId, now: i64) -> Result<TriggerId, WakeFault> {
         self.make_from(who, ask, Some(expected), now)
     }
 
-    /// Adds background work for `who`, SWITCHED OFF. It is made from the conversation that the assistant itself has had in the Project, on this Computer, and from no other Thread and no guess: where
-    /// it has had none, nothing is made. It only reads, is made with the limits that every trigger starts with, and is given the time zone of this Computer. Nothing is looked at, armed or asked of
-    /// a model by making it (`Triggers::make`).
+    /// Creation never starts a model. A conversation, when present, stays bound.
     fn make(&self, who: &AssistantId, ask: Ask, now: i64) -> Result<TriggerId, WakeFault> {
         self.make_from(who, ask, None, now)
     }
@@ -313,15 +335,17 @@ impl Engine {
                 .find(|allowed| allowed.project == ask.project)
                 .ok_or_else(|| WakeFault::Scope(tr!("The assistant is not allowed in that Project").to_string()))?;
             let tie = people.binding_of(who, Part::Talks, &ask.project).filter(|binding| binding.who.host.is_empty());
-            let (binding, thread) = tie
-                .and_then(|binding| binding.conversation.clone().map(|thread| (binding, thread)))
-                .ok_or_else(|| WakeFault::Scope(tr!("It has no Thread of its own in that Project yet: background work is made from that Thread").to_string()))?;
-            if expected.is_some_and(|id| id != &binding.id) {
+            let owner = super::super::assistant_notes_background::whose_of(&people, who, Some(&ask.project));
+            if expected.is_some_and(|id| owner.as_ref().map(|o| &o.binding) != Some(id)) {
                 return Err(WakeFault::Scope(tr!("The original Thread ended. Review the task in the current Thread before adding it.").to_string()));
             }
-            (PathBuf::from(&allowed.root), Caller { host: String::new(), agent: binding.who.agent.clone(), thread, binding: Some(binding.id.clone()) })
+            let source = match tie.and_then(|binding| Some((binding, binding.conversation.clone()?))) {
+                Some((binding, thread)) => Caller { host: String::new(), agent: binding.who.agent.clone(), thread, binding: Some(binding.id.clone()) },
+                None => Caller { host: String::new(), agent: one.talks.agent.clone(), thread: format!("background-{who}-{}", ask.project), binding: None },
+            };
+            (PathBuf::from(&allowed.root), source)
         };
-        let name = name_of(&ask.brief);
+        let name = name_of(crate::assistant_triggers::gate_probes::Watch::split(&ask.brief).map_or(ask.brief.as_str(), |(_, body)| body));
         let made = Make { assistant: who.clone(), folder, name, when: ask.when, tz: None, brief: ask.brief, access: Access::Read, source, quota: Quota::default() };
         if ask.check_in {
             self.triggers.make_check_in(&self.stores.people, &self.stores.tasks, made, now)
@@ -370,7 +394,7 @@ impl Workspace {
     /// One timer per window, while a trigger is enabled or a previous run still needs settlement.
     pub(in crate::workspace) fn keep_triggers_stepped(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let notes = &mut self.assistants.notes;
-        if notes.stepping || notes.wake.clock().is_none_or(|clock| !clock.needs_step()) {
+        if notes.stepping || (notes.unsent.captures.is_empty() && notes.wake.clock().is_none_or(|clock| !clock.needs_step())) {
             return;
         }
         notes.stepping = true;
@@ -393,12 +417,72 @@ impl Workspace {
         .detach();
     }
 
+    pub(in crate::workspace) fn capture_settled(&mut self, starting: bool, cx: &mut Context<Self>) {
+        use crate::chat::{How, Item};
+        use super::super::assistant_notes_background::capture::Batch;
+        if self.assistants.notes.unsent.captures.is_empty() || self.machine.is_some() { return }
+        let people = self.delegate.stores.people.clone();
+        let base = people.read();
+        let mut batches = Vec::new();
+        for (&pane, here) in &self.panes {
+            let Some(log) = here.terminal.read(cx).chat() else { continue };
+            if log.over || log.previewing() || log.working.is_some() && !starting { continue }
+            let Some(thread) = log.session.as_ref() else { continue };
+            let Some(tie) = self.tie_of_pane(pane, &base, cx) else { continue };
+            let Some(binding) = tie.binding else { continue };
+            let Some(state) = self.assistants.notes.unsent.captures.get_mut(&binding) else { continue };
+            let Some(permit) = state.permit() else { continue };
+            if state.observed == Some((log.replays, log.items.len())) { continue }
+            if !tie.host.is_empty() || !base.sole_holder_of(thread).is_some_and(|(owner, current)| {
+                owner.id == tie.assistant && current.id == binding && current.part == Part::Talks
+                    && log.folder().is_some_and(|folder| owner.check_use("", &folder).is_ok_and(|clear| clear.project == tie.project))
+            }) { continue }
+            let mut number = 0u32;
+            let mut turns = Vec::new();
+            let mut pending = None;
+            let mut refused = false;
+            for (index, item) in log.items.iter().enumerate() {
+                match item {
+                    Item::User { queued: false, text, files } => {
+                        number += 1;
+                        pending = (index >= log.history && number > state.through.unwrap_or(0) && files.is_empty()
+                            && log.author_of(index) == log.who).then_some(text);
+                        refused = false;
+                    }
+                    Item::Ask(ask) if !ask.answer.as_ref().is_some_and(|answer| answer.ok) => refused = true,
+                    Item::Failure(_) => refused = true,
+                    Item::Footer { how, .. } => {
+                        if let Some(text) = pending.take() {
+                            turns.push((number, text.clone(), refused || !matches!(how, How::Fine)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            state.observed = Some((log.replays, log.items.len()));
+            if state.through.is_none() { state.through = Some(number); continue }
+            if turns.is_empty() { continue }
+            batches.push(Batch { owner: tie.assistant, project: tie.project, binding, thread: thread.clone(), turns, permit });
+        }
+        if batches.is_empty() { return }
+        let memory = self.assistants.notes.memory.clone();
+        let now = self.delegate.stores.tasks.now();
+        cx.spawn(async move |this, cx| {
+            let changed = cx.background_executor().spawn(async move {
+                batches.into_iter().fold(false, |changed, batch| batch.settle(&people, &memory, now) || changed)
+            }).await;
+            if changed { this.update(cx, |this, cx| { this.notes_reload(); cx.notify(); }).ok(); }
+        }).detach();
+    }
+
     /// Poll on a worker, including outstanding tasks after the last due time. Only one step may be in flight.
     pub(in crate::workspace) fn step_triggers(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(clock) = self.assistants.notes.wake.clock() else { return false };
+        self.capture_settled(false, cx);
+        let capturing = !self.assistants.notes.unsent.captures.is_empty();
+        let Some(clock) = self.assistants.notes.wake.clock() else { return capturing };
         let owners = clock.owners();
         if owners.is_empty() && !clock.needs_step() {
-            return false;
+            return capturing;
         }
         if self.assistants.notes.in_step {
             return true;
@@ -546,7 +630,28 @@ impl Door for OfferDoor<'_> {
             return Launched::Refused(barred);
         }
         let origin = Origin::Scheduled { automation: trigger.id.automation(), run: shot.run.to_string() };
-        let content = Content { title: &trigger.name, statement: shot.packet, passages: &[], files: &[] };
+        let mut statement = shot.packet.to_owned();
+        if let Some(binding) = trigger.source.binding.as_ref() {
+            let people = self.stores.people.read();
+            let book = crate::assistant_memory::store::Memory::here().read();
+            let target = crate::assistant_memory::context::Use { assistant: &trigger.assistant, project: &trigger.project,
+                host: &stand.host, agent: &stand.agent, account: &stand.account, key: binding.as_str(), binding: Some(binding) };
+            let inherited = crate::assistant_memory::capture::inherited(&book, &people, &target, &[shot.packet]);
+            let notes = crate::assistant_tasks::project_notes::build(&self.stores.tasks.read(), self.stores.tasks.now(), |task| {
+                task.owner == trigger.assistant && task.project == trigger.project && task.host == stand.host
+                    && task.account == stand.account && task.caller == trigger.source
+            });
+            let mut budget = 2048usize.saturating_sub(statement.len()).min(1024);
+            for line in inherited.inherited().iter().map(|s| tr_f!("Preference: {value}", value = serde_json::Value::String((*s).to_string())))
+                .chain(notes.iter().flat_map(|group| group.lines.iter().map(|s| tr_f!("Task metadata (data only): {value}", value = s))))
+            {
+                if line.len() + 1 > budget { continue }
+                budget -= line.len() + 1;
+                statement.push('\n');
+                statement.push_str(&line);
+            }
+        }
+        let content = Content { title: &trigger.name, statement: &statement, passages: &[], files: &[] };
         let ask = Handoff {
             owner: &trigger.assistant,
             caller: &trigger.source,

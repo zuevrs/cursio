@@ -134,9 +134,10 @@ fn github_line(event: PrEvent, numbers: &[u64]) -> String {
 
 /// The text a run starts from: the brief, and the line that says what woke it where it was news.
 fn packet_of(one: &Trigger, line: Option<&str>) -> String {
+    let brief = super::gate_probes::Watch::split(&one.brief).map_or(one.brief.as_str(), |(_, body)| body);
     match line {
-        Some(line) => format!("{}\n\n{line}", one.brief),
-        None => one.brief.clone(),
+        Some(line) => format!("{brief}\n\n{line}"),
+        None => brief.to_owned(),
     }
 }
 
@@ -149,6 +150,28 @@ pub struct Driver<'a> {
     pub meter: &'a dyn Meter,
     pub caps: Caps,
     memory: Mutex<Memory>,
+}
+
+impl Triggers {
+    /// A draft made before the first conversation has no destination for
+    /// approvals. Bind it exactly once, before issuing its first trial.
+    pub(crate) fn bind_draft(&self, seen: &Trigger, caller: crate::assistant_tasks::record::Caller, now: i64) -> Result<(), Fault> {
+        self.change(|book| {
+            let at = book.slot(&seen.id)?;
+            if book.get(&seen.id) != Some(seen) || seen.source.binding.is_some() || caller.binding.is_none()
+                || !caller.host.is_empty() || seen.approved.is_some() || seen.trial.is_some()
+                || !matches!(seen.state, State::Disabled) || book.is_busy(&seen.id)
+                || seen.source.thread != format!("background-{}-{}", seen.assistant, seen.project)
+            {
+                return Err(Fault::Stale { revision: seen.revision })
+            }
+            let one = book.trigger_mut(at);
+            one.source = caller;
+            one.revision += 1;
+            one.changed = now;
+            Ok(())
+        })
+    }
 }
 
 impl<'a> Driver<'a> {
@@ -272,7 +295,50 @@ impl<'a> Driver<'a> {
             seen: one.revision,
             note: String::new(),
         };
-        let woke = self.wake(one, want, None, now);
+        use super::gate_probes::Watch;
+        let mut delta = None;
+        let mut turn = None;
+        if one.brief.starts_with("[watch ") {
+            let Ok((Some(watch), _)) = Watch::split(&one.brief) else { return };
+            if once || one.access != Access::Read { return }
+            let checked = self.door.place(one).and_then(|_| self.door.stand(one));
+            let barred = match checked {
+                Ok(stand) if one.approved.as_ref() == Some(&stand) && self.triggers.read().has_trial(one) => None,
+                Ok(_) => Some(Barred::not_switched_on_for("watch")),
+                Err(Barred::Trouble(_)) => return,
+                Err(reason) => Some(reason),
+            };
+            if let Some(reason) = barred {
+                let woke = self.refuse(one, &want, reason, now);
+                out.woke.push((one.id.clone(), woke));
+                return
+            }
+            // Serialize windows per rule, without blocking edits to other triggers.
+            let file = Watch::file(one);
+            if let Err(error) = crate::atomic_file::make_private_folders(file.parent().unwrap()) {
+                out.trouble.push(crate::io_words::why(&error));
+                return
+            }
+            let held = crate::install::hold(&file);
+            if held.gave_up() || self.triggers.read().get(&one.id) != Some(one) { return }
+            turn = Some(held);
+            delta = match watch.poll(one, zone.local_of(now).div_euclid(86400), moment.due, now) {
+                Ok(value) => value,
+                Err(error) => { out.trouble.push(crate::io_words::why(&error)); None }
+            };
+            if delta.is_none() {
+                self.write(out, |book| {
+                    if book.get(&one.id) == Some(one) {
+                        let at = book.slot(&one.id)?;
+                        book.advance(at, &want.advance, now);
+                    }
+                    Ok(())
+                });
+                return
+            }
+        }
+        let woke = self.wake(one, want, delta.as_deref(), now);
+        drop(turn);
         out.woke.push((one.id.clone(), woke));
     }
 

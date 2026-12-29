@@ -47,3 +47,11 @@ impl MergeProofCard {
         })
     }
 }
+
+#[derive(Default)]
+pub(crate) struct ShipState {
+    pub offer: Option<PrOfferState>,
+    pub checklist: Option<Checklist>,
+    pub refusal: Option<ShipRefusal>,
+    pub(crate) pending: bool,
+}
