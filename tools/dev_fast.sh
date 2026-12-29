@@ -165,6 +165,7 @@ trial() {
     run git worktree add --detach "$work" "$revision"
     if "$dry"; then show cd "$work"; else tree=$work; fi
     set -- env "CARGO_TARGET_DIR=$warm"
+    set -- "$@" "CURSIO_LINUX=${CURSIO_LINUX:-0}" "CURSIO_STRIP=${CURSIO_STRIP:-1}"
     if [ -n "$speech" ]; then set -- "$@" "CURSIO_SPEECH_PROGRAM=$speech"; fi
     (if ! "$dry"; then cd "$work"; fi; run "$@" ./bundle.sh)
     if "$dry"; then show cd "$repo"; fi

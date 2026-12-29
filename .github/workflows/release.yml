@@ -89,6 +89,8 @@ jobs:
       # A release is built whole, with no incremental compilation, which `[profile.release]` has on for quick own builds and which leaves a bigger program (bundle.sh says
       # why). The cache action sets it on GitHub's own Macs; this is the same on ours. It is here for the reason of the line above: bundle.sh's compile has to see what the Build step saw.
       CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "s"
+      CARGO_PROFILE_RELEASE_LTO: "thin"
       # CURSIO_LINUX: "0" # take the first # away to make the app without the programs for Linux computers (see "Look at what was made")
       # CURSIO_WINDOWS_EXE: the cursio.exe that a Windows computer built of this commit (`cargo build --locked --release --no-default-features`); bundle.sh puts it
       # in the app as the program that "Install Cursio" sends to a Windows PC, and "Look at what was made" asks for it when this is set (docs/RELEASE.md).

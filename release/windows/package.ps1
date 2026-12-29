@@ -167,6 +167,8 @@ if ($ReleaseRepo) {
     # into 256 pieces that are optimised one by one (16 without it): the program that has no window is 37,665,280 bytes built whole against 40,915,456 (7.9% less), and the build of the
     # program with its window takes 1,003 s against 1,594 s. A value that the caller has is left as it is, and a zip that anyone makes for themselves is built as it always was.
     if (-not $env:CARGO_INCREMENTAL) { $env:CARGO_INCREMENTAL = '0' }
+    $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = 's'
+    $env:CARGO_PROFILE_RELEASE_LTO = 'thin'
 } else {
     Remove-Item Env:\CURSIO_RELEASE_REPO -ErrorAction SilentlyContinue
     Say 'no release repository: the program never asks for newer builds'

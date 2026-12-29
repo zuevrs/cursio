@@ -37,6 +37,7 @@ fi
 # has is left as it is, and a bundle that anyone builds for themselves is built as it always was.
 if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
     export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
+    export CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=thin
 fi
 arch="${CURSIO_MAC_ARCH:-}"
 case "${arch:-arm64}" in
@@ -94,7 +95,7 @@ cp "$program" "$app/Contents/MacOS/cursio"
 # larger part of the program's size that a release does not need) and any debug entries (a build with debug information names the folder of every
 # object file there); the program that cargo made stays as it was, so that its time and the cache of the next build are not touched (the release
 # workflow looks at that time). The signature is made at the end of this script, after it.
-if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
+if [ -n "${CURSIO_RELEASE_REPO:-}" ] || [ "${CURSIO_STRIP:-0}" = 1 ]; then
     strip -S -x "$app/Contents/MacOS/cursio"
 fi
 # The SDK that the program says it was linked with (the field `sdk` of its LC_BUILD_VERSION). A Mac with macOS 26 draws a program that says an older SDK the old way: the window's three buttons
@@ -139,6 +140,9 @@ cp icon/AppIconDark.icns "$app/Contents/Resources/AppIconDark.icns"
 # this one) or has to build Cursio itself. CURSIO_LINUX=0 leaves them out.
 mkdir -p "$app/Contents/Resources/remote"
 if [ "${CURSIO_LINUX:-1}" != "0" ]; then
+    if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
+        export CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+    fi
     for arch in x86_64 aarch64; do
         triple="$arch-unknown-linux-musl"
         if [ ! -d "$(rustc --print target-libdir --target "$triple" 2>/dev/null)" ]; then

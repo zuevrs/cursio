@@ -1,5 +1,5 @@
 //! What a release takes out of its program, and what stays as it is for everyone else. The default `[profile.release]`, which the gate and every
-//! person's own build use, is given no `strip` and no flag; `bundle.sh` takes the symbols and the cargo home out of a RELEASE only (the script is run
+//! person's own build use, is given no `strip` and no flag; `bundle.sh` always strips releases and optionally strips trials (the script is run
 //! with stand-in programs by `release/bundle_arch_test.sh`: the flag, the strip, a `RUSTFLAGS` of the caller's, a bundle that is no release); and the
 //! page that says how to look at a built program says it. Nothing here builds or signs: the files are read as text.
 
@@ -44,11 +44,11 @@ fn a_manifest_that_strips_or_adds_a_profile_is_seen() {
     assert_eq!(others, ["dist"]);
 }
 
-/// A release, and only a release, is remapped and stripped, and the program that cargo made is never touched: the flag is written once, behind the
-/// word that makes a release and behind the caller's own flags; the strip is of the copy in the app, behind the same word; and cargo is asked to strip
+/// Only releases are remapped. Releases and opted-in trials are stripped, and the program that cargo made is never touched: the flag is written once, behind the
+/// word that makes a release and behind the caller's own flags; the strip is of the copy in the app, before signing; and cargo is asked to strip
 /// the two programs for Linux by the environment of those two builds only.
 #[test]
-fn bundle_sh_remaps_and_strips_for_a_release_only() {
+fn bundle_sh_remaps_releases_and_strips_releases_and_opted_in_trials() {
     let script = read("bundle.sh");
     let lines = code(&script);
     let flag = lines.iter().position(|line| line.contains("--remap-path-prefix")).expect("bundle.sh gives cargo the remap flag");
@@ -60,10 +60,10 @@ fn bundle_sh_remaps_and_strips_for_a_release_only() {
     let build = lines.iter().position(|line| line.starts_with("cargo build --release")).expect("bundle.sh builds");
     assert!(flag < build, "the flag is given before the build, not after it");
 
-    // The strip: one, of the program in the app, right after it is copied, behind a release.
+    // Trials can opt in. A release must still strip even when CURSIO_STRIP=0.
     let copy = lines.iter().position(|line| *line == "cp \"$program\" \"$app/Contents/MacOS/cursio\"").expect("the program is copied into the app");
     assert_eq!(lines.iter().filter(|line| line.starts_with("strip ") || line.contains(" strip ")).count(), 1, "one strip, and of nothing but the app's program");
-    assert!(lines[copy + 1].contains("CURSIO_RELEASE_REPO"), "the strip is for a release: {}", lines[copy + 1]);
+    assert_eq!(lines[copy + 1], r#"if [ -n "${CURSIO_RELEASE_REPO:-}" ] || [ "${CURSIO_STRIP:-0}" = 1 ]; then"#);
     assert_eq!(lines[copy + 2], "strip -S -x \"$app/Contents/MacOS/cursio\"", "`-S` takes the debug entries (they name the builder's folder), `-x` the local symbols");
 
     // The programs for Linux: cargo strips them, by the environment of their two builds, and a release only.
