@@ -319,14 +319,24 @@ fn first_call_opens_the_thread_and_respects_the_chosen_microphone_mode(cx: &mut 
     assert_eq!(s.phase(cx), Phase::Listening);
 }
 
+// Gemini now uses the common text conversation. Only an unknown adapter is refused.
+#[gpui_kit::test]
+fn a_registered_agent_can_listen_under_its_own_name(cx: &mut TestAppContext) {
+    let s = scene(cx, "Gemini CLI", true);
+    s.begin(cx, true);
+    assert_eq!(s.phase(cx), Phase::Listening);
+    assert_eq!(s.model(cx).agent, crate::vendors::VendorId::Gemini.spec().display_name);
+    assert_eq!(s.mic.borrow().opened.len(), 1);
+}
+
 #[gpui_kit::test]
 fn a_thread_of_an_agent_that_has_no_conversation_is_told_so_and_nothing_begins(cx: &mut TestAppContext) {
-    let s = scene(cx, "Gemini CLI", true);
+    let s = scene(cx, "Unknown Adapter", true);
     s.begin(cx, false);
     assert_eq!(s.seat_is(cx), None, "no conversation was begun");
     assert!(s.o.shell.read_with(cx, |shell, _| shell.talk.turns.is_none()), "no devices were taken");
     let said = s.o.shell.read_with(cx, |shell, cx| shell.local().read(cx).notice_text_for_test());
-    assert!(said.is_some_and(|text| text.contains("Gemini CLI")), "the person is told, with the name of the agent");
+    assert!(said.is_some_and(|text| text.contains("Unknown Adapter")), "the person is told, with the name of the agent");
     assert!(s.mic.borrow().opened.is_empty() && s.mic.borrow().asked == 0);
 }
 
@@ -893,4 +903,48 @@ fn the_codex_preview_cannot_open_devices_in_a_test_or_send_a_draft(cx: &mut Test
     assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Call { .. }));
     s.press(cx, 70, CallPanelEvent::End);
     assert_eq!(s.seat_is(cx), None);
+}
+
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn direct_recovery_opens_sound_and_microphone_settings_without_starting_capture(cx: &mut TestAppContext) {
+    use crate::settings_ui::{panes_handed, pretend_panes_not_taken};
+    let s = scene(cx, "codex", false);
+    s.begin(cx, true);
+    ask(cx, &s.o, |shell, _, cx| {
+        let target = shell.local().read(cx).voice_target(PANE, cx).unwrap();
+        shell.talk.direct = Some(direct::Direct::new(target.binding));
+    });
+    let _system = pretend_panes_not_taken(&[]);
+    s.press(cx, 50, CallPanelEvent::Choose(CallChoice::SoundSettings));
+    s.press(cx, 60, CallPanelEvent::OpenAccess);
+    assert_eq!(panes_handed(), [crate::screen::SOUND_PANE, crate::screen::MICROPHONE_PANE]);
+    assert!(s.o.shell.read_with(cx, |shell, _| shell.talk.direct.is_some()));
+    assert!(s.mic.borrow().opened.is_empty() && spoken().is_empty());
+}
+
+#[gpui_kit::test]
+fn hands_free_follows_a_new_default_without_carrying_over_old_audio(cx: &mut TestAppContext) {
+    thread_local! {
+        static INPUT: Cell<Option<&'static str>> = const { Cell::new(Some("built-in")) };
+    }
+    let s = scene(cx, "Codex", true);
+    s.o.shell.update(cx, |shell, _| {
+        shell.talk.devices.as_mut().unwrap().simulate_input(|| INPUT.with(|id| id.get().map(|id| (id.into(), None))));
+    });
+    s.begin(cx, true);
+    let call = s.snapshot(cx).call;
+    let old = s.mic.borrow().last();
+    INPUT.with(|id| id.set(None));
+    s.mic.borrow_mut().events.push(MicEvent::Heard(old, Heard::Said(WORDS.into())));
+    s.at(cx, 100);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Device));
+    INPUT.with(|id| id.set(Some("usb")));
+    s.at(cx, 200);
+    s.at(cx, 300);
+    assert_eq!(s.snapshot(cx).call, call);
+    assert_eq!(s.phase(cx), Phase::Listening);
+    assert_ne!(s.mic.borrow().last(), old);
+    assert_eq!(s.mic.borrow().opened.len(), 2);
+    assert!(spoken().is_empty());
 }

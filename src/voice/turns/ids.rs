@@ -64,8 +64,8 @@ numbered! {
     TurnId
 }
 
-/// The agents that a conversation can be held with: those whose last visible reply of a turn is told apart from what they say on the way
-/// (`reply`). The others are refused at the start and not pretended to be supported.
+/// Reply profiles for a spoken conversation. Desktop adapters share the Thread event stream.
+/// The Thread owns the displayed vendor, account and session generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Agent {
     Omp,
@@ -76,15 +76,22 @@ pub enum Agent {
 impl Agent {
     /// The agent for a vendor's key (`VendorSpec::key`) or one of the other names it goes by.
     pub fn from_key(key: &str) -> Option<Agent> {
-        match key.trim().to_ascii_lowercase().as_str() {
-            "omp" | "oh-my-pi" => Some(Agent::Omp),
-            "codex" => Some(Agent::Codex),
-            "claude" | "claude-code" => Some(Agent::Claude),
-            _ => None,
-        }
+        use crate::vendors::VendorId;
+        let vendor = match key.trim().to_ascii_lowercase().as_str() {
+            "oh-my-pi" => VendorId::Omp,
+            "claude-code" => VendorId::Claude,
+            key => crate::vendors::by_key(key)?,
+        };
+        Some(match vendor {
+            VendorId::Codex => Agent::Codex,
+            VendorId::Claude => Agent::Claude,
+            // The common text path uses the same normalized events as omp. Only
+            // an actual Codex Thread may enter the native Codex call path.
+            _ => Agent::Omp,
+        })
     }
 
-    /// The key of its vendor.
+    /// The canonical key of this reply profile.
     pub fn key(self) -> &'static str {
         match self {
             Agent::Omp => "omp",
@@ -129,14 +136,27 @@ mod tests {
         assert_ne!(id, CaptureId::new(Call(8), 3), "the same place of another conversation is another capture");
     }
 
+    // Conversations now accept every registered desktop adapter, including Gemini.
     #[test]
-    fn the_three_agents_are_known_by_their_keys() {
+    fn all_desktop_agents_can_use_text_conversations() {
+        for vendor in crate::vendors::VendorId::ALL {
+            let key = vendor.spec().key;
+            let profile = Agent::from_key(key).expect(key);
+            assert_eq!(profile == Agent::Codex, vendor == crate::vendors::VendorId::Codex, "{key}");
+        }
+        for key in ["gemini", "cursor", "opencode", "droid", "pi"] {
+            assert!(Agent::from_key(key).is_some(), "{key}");
+        }
+    }
+
+    #[test]
+    fn reply_profiles_keep_their_keys_and_aliases() {
         assert_eq!(Agent::from_key("claude"), Some(Agent::Claude));
         assert_eq!(Agent::from_key("Claude-Code"), Some(Agent::Claude));
         assert_eq!(Agent::from_key("codex"), Some(Agent::Codex));
         assert_eq!(Agent::from_key("omp"), Some(Agent::Omp));
         assert_eq!(Agent::from_key("oh-my-pi"), Some(Agent::Omp));
-        assert_eq!(Agent::from_key("gemini"), None);
+        assert_eq!(Agent::from_key("unknown-voice-vendor"), None);
         for agent in [Agent::Omp, Agent::Codex, Agent::Claude] {
             assert_eq!(Agent::from_key(agent.key()), Some(agent));
         }

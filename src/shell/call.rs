@@ -44,6 +44,8 @@ fn voice_message(text: &str) -> String {
 #[derive(Default)]
 pub(super) struct Talk {
     input: Option<Provider>,
+    // A default input can disappear briefly while a headset connects.
+    reconnect: Option<Instant>,
     turns: Option<Turns>,
     seat: Option<Seat>,
     #[cfg(target_os = "macos")]
@@ -642,6 +644,7 @@ impl Shell {
     }
 
     fn finish_call(&mut self, now: Instant, cx: &mut Context<Self>) {
+        self.talk.reconnect = None;
         #[cfg(target_os = "macos")]
         { self.talk.direct = None; }
         // What the person put together in the conversation and did not send is asked for before it ends, which lets go of it: the Thread keeps it below, over its field (`voice_keep_unsent`).
@@ -1049,8 +1052,27 @@ impl Shell {
             }
         }
         if let Some(turns) = self.talk.turns.as_mut() {
-            let prior = turns.snapshot(now).and_then(|state| state.kept);
+            let before = turns.snapshot(now);
+            if before.as_ref().is_some_and(|s| s.listening && s.armed && !s.muted && s.words.is_empty()
+                && s.mode == Mode::HandsFree && s.phase == Phase::Listening)
+                && turns.input_changed()
+            {
+                self.talk.reconnect = Some(now);
+            }
+            let prior = before.and_then(|state| state.kept);
+            // Let the driver cancel the old capture and reject its entire callback batch first.
             submissions.extend(turns.tick(now));
+            if let Some(since) = self.talk.reconnect {
+                let can_resume = here && !dictating && self.talk.seat.as_ref().is_some_and(|seat| seat.focus == Some(true))
+                    && turns.snapshot(now).is_some_and(|s| s.phase == Phase::Paused(crate::voice::turns::Pause::Device)
+                        && s.mode == Mode::HandsFree && !s.muted && s.kept.is_none() && !s.ask_waits);
+                if !can_resume || now.saturating_duration_since(since) > Duration::from_secs(5) {
+                    self.talk.reconnect = None;
+                } else if turns.replacement_ready(&self.config.voice.mic_priority) {
+                    self.talk.reconnect = None;
+                    submissions.extend(turns.resume(now));
+                }
+            }
             if let Some(snapshot) = turns.snapshot(now) {
                 use crate::voice::turns::KeptWhy;
                 if let Some(inbox) = self.talk.seat.as_mut().and_then(|seat| seat.inbox.as_mut()) {
@@ -1201,6 +1223,14 @@ impl Shell {
         #[cfg(target_os = "macos")]
         if let Some(direct) = &self.talk.direct {
             match event {
+                CallPanelEvent::Choose(CallChoice::SoundSettings) => {
+                    crate::settings_ui::open_system_pane(crate::screen::SOUND_PANE, cx);
+                    return;
+                }
+                CallPanelEvent::OpenAccess => {
+                    crate::settings_ui::open_system_pane(crate::screen::MICROPHONE_PANE, cx);
+                    return;
+                }
                 CallPanelEvent::OpenOwnSettings if direct.voice_settings_available() => return self.open_settings_link("cursio://settings/dictation", window, cx),
                 CallPanelEvent::DirectMute { call, muted } => return self.direct_mute(*call, *muted, cx),
                 CallPanelEvent::Retry => return self.direct_retry(window, cx),
