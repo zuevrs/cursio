@@ -121,7 +121,7 @@ impl Relay {
                 return Answered::refusal(grant.is_some().to_string());
             }
             let request = &arguments["visual_request"];
-            if let Some(id) = grant && matches!(request["op"].as_str(), Some("status" | "annotate"))
+            if let Some(id) = grant && matches!(request["op"].as_str(), Some("status" | "annotate" | "zoom" | "propose"))
                 && arguments.as_object().is_some_and(|o| o.len() == 1)
             {
                 let result = self.station.visual_call(&thread, &id, request);
@@ -129,7 +129,7 @@ impl Relay {
                     return Answered::refusal(result.to_string());
                 }
             }
-            return Answered::refusal(refused(Code::BadRequest, "window marks unavailable"));
+            return Answered::refusal(refused(Code::BadRequest, "visual control unavailable"));
         }
         // The server says that it listed the tool for its client (`Lent::client_listed`). It is noted for the yes that the Thread holds now, when the name is that yes's and no other, and for the sender that
         // the connection names; the word is answered as the question whether a window is lent is, which is all that the server reads of it, and nothing of it is a call of the agent's.

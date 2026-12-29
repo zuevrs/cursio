@@ -18,6 +18,8 @@
 //! is, against the picture that was kept and the Thread as it was, and a picture that is not the one kept, or is of a Thread that changed, is no yes: it is taken back (`withdraw_screen`), as it is
 //! when the card is cancelled, the Thread is closed or its agent is switched, and another press ends it.
 
+#[path = "live.rs"]
+mod visual_live;
 use super::bridge::{Bridge, Face, Runner, Talks};
 use super::policy::{GuardPolicy, Sight};
 use crate::screen::{Program, attended, attended_agent::mcp, attended_trace::{TraceEventKind, TraceRecorder, TraceState}};
@@ -56,12 +58,26 @@ struct Session {
     visual: VisualSession,
     place: Option<ui::Rect>,
     trace: TraceRecorder,
+    window: u32,
+    dispatching: Option<crate::screen::attended_visual::review::Token>,
+    frame: Option<String>,
+    can_act: bool,
 }
 
-fn flush_trace(mut trace: TraceRecorder, run: &Runner) {
+impl Session {
+    fn record(&mut self, kind: TraceEventKind, status: &str, flags: (bool, bool)) {
+        self.trace.record(kind, status, flags.0, flags.1);
+    }
+
+    fn invalidate(&mut self) {
+        self.visual.invalidate_frame();
+        self.frame = None;
+    }
+}
+
+fn flush_trace(mut trace: TraceRecorder, run: &Runner, flags: (bool, bool)) {
     if trace.state() == TraceState::Off { return; }
-    // The controller gives no fresh secure-input observation on shutdown.
-    trace.record(TraceEventKind::Stop, "succeeded", true, true);
+    trace.record(TraceEventKind::Stop, "succeeded", flags.0, flags.1);
     run(Box::new(move || {
         if let Err(error) = trace.finish(&crate::config::data_dir()) {
             eprintln!("cursio: screen trace: {}", crate::io_words::why(&error));
@@ -77,10 +93,13 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
     let controller = Arc::downgrade(live.controller());
     live.controller().subscribe(move |event: &attended::Event| {
         use attended::Event;
+        let tracing = held.locked().as_ref().is_some_and(|s| s.trace.state() != TraceState::Off);
+        let flags = if tracing { visual_live::protection(window) } else { (true, true) };
         let old = match event {
             Event::Lent { thread, .. } => {
                 let Some(facts) = controller.upgrade().and_then(|c| c.lease_facts(thread)) else { return };
                 held.locked().replace(Session {
+                    window, dispatching: None, frame: None, can_act: facts.authority == attended::Authority::Do,
                     lease: facts.id,
                     place: None,
                     visual: VisualSession::new(facts.scope, window, facts.generation),
@@ -96,26 +115,56 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
                         session.visual.on_pause_or_stop();
                         TraceEventKind::Pause
                     };
-                    session.trace.record(kind, "succeeded", true, true);
+                    session.dispatching = None;
+                    session.frame = None;
+                    session.record(kind, "succeeded", flags);
                 }
                 return;
             }
             Event::Ended { .. } => held.locked().take(),
-            Event::Looked { .. } | Event::Worked { .. } => {
-                if let Some(session) = held.locked().as_mut() { session.visual.invalidate_frame(); }
+            Event::Resumed { thread } => {
+                if let Some(facts) = controller.upgrade().and_then(|c| c.lease_facts(thread))
+                    && let Some(s) = held.locked().as_mut().filter(|s| s.lease == facts.id)
+                {
+                    s.visual = VisualSession::new(facts.scope, window, facts.generation);
+                    s.frame = None;
+                    s.dispatching = None;
+                }
+                return;
+            }
+            Event::Looked { .. } | Event::Worked { .. } | Event::Pointed { .. } | Event::Refused { .. } => {
+                let mut sessions = held.locked();
+                let Some(session) = sessions.as_mut() else { return };
+                match event {
+                    Event::Looked { .. } => {
+                        session.invalidate();
+                        session.record(TraceEventKind::Preview, "succeeded", flags);
+                    }
+                    Event::Pointed { .. } => session.record(TraceEventKind::Show, "succeeded", flags),
+                    Event::Worked { came, .. } => {
+                        session.invalidate();
+                        session.record(TraceEventKind::Act, "succeeded", flags);
+                        if let Some(outcome) = came {
+                            let changed = matches!(outcome, attended::Came::Changed);
+                            session.record(TraceEventKind::Verify, if changed { "succeeded" } else { "failed" }, flags);
+                        }
+                    }
+                    Event::Refused { .. } => session.record(TraceEventKind::Refusal, "denied", flags),
+                    _ => unreachable!(),
+                }
                 return;
             }
             _ => return,
         };
         if let Some(mut old) = old {
             old.visual.on_pause_or_stop();
-            flush_trace(old.trace, &run);
+            flush_trace(old.trace, &run, flags);
         }
     });
     let moving = sessions.clone();
     live.on_window_moved(move |_, place| {
         if let Some(session) = moving.locked().as_mut() {
-            session.visual.invalidate_frame();
+            session.invalidate();
             session.place = Some(ui::Rect::new(place.x, place.y, place.w, place.h));
         }
         if let Some(station) = station.upgrade() { station.refresh_overlay(); }
@@ -367,26 +416,34 @@ impl Station {
     /// Only the person's host can change either opt-in. The relay has no operation for it.
     pub(crate) fn set_session_options(&self, owner: &str, lease: &str, visual: bool, trace: bool) {
         let recorder = self.with_session(owner, lease, |session| {
+            if !visual { session.invalidate(); }
             session.visual.set_opt_in(visual);
             if trace && session.trace.state() == TraceState::Off {
                 session.trace = TraceRecorder::start();
             }
-            (!trace && session.trace.state() != TraceState::Off).then(|| std::mem::take(&mut session.trace))
+            (!trace && session.trace.state() != TraceState::Off).then(|| (std::mem::take(&mut session.trace), session.window))
         });
-        if let Some(Some(recorder)) = recorder { flush_trace(recorder, &self.run); }
+        if let Some(Some((recorder, window))) = recorder {
+            flush_trace(recorder, &self.run, visual_live::protection(window));
+        }
         self.refresh_overlay();
     }
 
     /// The capture worker alone supplies the verified frame and fresh protection flags.
-    pub(crate) fn observed_surface(&self, owner: &str, lease: &str, anchor: Option<SurfaceAnchor>, password: bool, secure: bool) {
-        self.with_session(owner, lease, |session| {
-            session.trace.record(TraceEventKind::Preview, if anchor.is_some() { "succeeded" } else { "failed" }, password, secure);
-            if let Some(anchor) = anchor.filter(|_| !password && !secure) {
-                let _ = session.visual.set_verified_anchor(anchor);
-            } else {
-                session.visual.invalidate_frame();
-            }
+    fn observed_surface(&self, owner: &str, lease: &str, anchor: Option<SurfaceAnchor>, frame: &ui::Frame, live: &Live) {
+        let flags = anchor.as_ref().map_or((true, true), |a| visual_live::protection(a.window_id));
+        let pause = self.with_session(owner, lease, |session| {
+            let Some(anchor) = anchor.filter(|_| !flags.0 && !flags.1 && session.dispatching.is_none()) else {
+                session.invalidate();
+                session.record(TraceEventKind::Verify, "failed", flags);
+                return false;
+            };
+            let result = session.visual.retain_frame(anchor, frame.png.clone());
+            session.frame = result.is_ok().then(|| frame.id.clone());
+            session.record(TraceEventKind::Verify, if result.is_ok() { "succeeded" } else { "failed" }, flags);
+            result == Err(crate::screen::attended_visual::plan::SurfaceError::NotCalm)
         });
+        if pause == Some(true) && live.controller().lease_of(owner).as_deref() == Some(lease) { live.hold(owner); }
         self.refresh_overlay();
     }
 
@@ -395,7 +452,21 @@ impl Station {
     }
 
     pub(crate) fn visual_call(&self, sender: &str, lease: &str, arguments: &Value) -> Value {
-        let answer = self.with_session(sender, lease, |session| mcp::visual_call(&mut session.visual, arguments));
+        let flags = self.trace_flags(sender, lease);
+        let answer = self.with_session(sender, lease, |session| {
+            let proposing = arguments["op"] == "propose";
+            let reply = if proposing && (!session.can_act || session.dispatching.is_some()) {
+                closed()
+            } else {
+                mcp::visual_call(&mut session.visual, arguments)
+            };
+            if reply["isError"] == true {
+                session.record(TraceEventKind::Refusal, "denied", flags);
+            } else if proposing {
+                session.record(TraceEventKind::VisualProposal, "requested", flags);
+            }
+            reply
+        });
         if answer.is_some() && arguments["op"] != "status" { self.refresh_overlay(); }
         answer.unwrap_or_else(closed)
     }
@@ -489,22 +560,22 @@ impl Station {
         if let Some(id) = window {
             frame.at = self.platform.window_place(id).map(|place| ui::Rect::new(place.x, place.y, place.w, place.h));
         }
-        // Bind marks to the redacted PNG actually delivered, never to coordinates supplied by the agent.
-        #[cfg(target_os = "macos")]
-        if let Some((lease, marks, trace)) = self.session_options(thread)
-            && (marks || trace)
-            && let Some(facts) = attended::live().and_then(|live| live.controller().lease_facts(thread))
+        // A ticket, lease and controller frame must all name the delivered picture.
+        let current = self.task.locked().as_ref().filter(|t| t.thread == thread).map(|t| t.live.clone());
+        if let Some(live) = current
+            && let Some((lease, true, _)) = self.session_options(thread)
+            && let Some(facts) = live.controller().lease_facts(thread)
             && facts.id == lease && facts.frame.as_deref() == Some(frame.id.as_str())
         {
             let anchor = window.zip(frame.at.clone()).and_then(|(window_id, place)| {
                 let bounds = crate::screen::attended_visual::plan::SurfaceRect {
                     x: place.x, y: place.y, width: place.w, height: place.h,
                 };
-                let (display_id, scale_factor) = crate::screen::attended_visual::mac_driver::display(bounds)?;
+                let (display_id, scale_factor) = visual_live::display(window_id, bounds)?;
                 Some(SurfaceAnchor { window_id, generation: facts.generation, bounds, display_id, scale_factor,
                     frame_sha256: crate::sha256::hex(frame.png.as_slice()) })
             });
-            self.observed_surface(thread, &lease, anchor, false, false);
+            self.observed_surface(thread, &lease, anchor, &frame, &live);
         }
         self.face.with(&mut |strip| {
             if strip.is_of(thread) {

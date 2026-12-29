@@ -1,0 +1,87 @@
+//! Count deliveries, never proposals, denied reviews or repeated reads of a frame.
+use super::plan::{NormPoint, VisualAction};
+
+#[derive(Default)]
+pub(super) struct ProgressGuard {
+    previous: Option<String>,
+    awaiting: bool,
+    unchanged: u8,
+}
+
+impl ProgressGuard {
+    pub fn sent(&mut self, digest: &str) {
+        self.previous = Some(digest.to_owned());
+        self.awaiting = true;
+    }
+
+    pub fn observe(&mut self, digest: &str) -> bool {
+        if self.previous.as_deref() != Some(digest) {
+            self.unchanged = 0;
+        } else if self.awaiting {
+            self.unchanged += 1;
+        }
+        self.awaiting = false;
+        self.unchanged >= 3
+    }
+}
+
+#[derive(Default)]
+pub(super) struct RepeatGuard {
+    last: Option<VisualAction>,
+    count: u8,
+}
+
+fn close(a: NormPoint, b: NormPoint) -> bool {
+    (a.u - b.u).abs().max((a.v - b.v).abs()) <= 0.008 + f64::EPSILON
+}
+
+impl RepeatGuard {
+    fn same(&self, action: VisualAction) -> bool {
+        use VisualAction::*;
+        match (self.last, action) {
+            (Some(Click { at }), Click { at: b }) | (Some(DoubleClick { at }), DoubleClick { at: b }) => close(at, b),
+            (Some(Drag { from, to }), Drag { from: a, to: b }) => close(from, a) && close(to, b),
+            (Some(Scroll { at, delta_y }), Scroll { at: b, delta_y: d }) => delta_y == d && close(at, b),
+            _ => self.last == Some(action),
+        }
+    }
+
+    pub fn blocks(&self, action: VisualAction) -> bool { self.count >= 3 && self.same(action) }
+
+    pub fn sent(&mut self, action: VisualAction) {
+        self.count = if self.same(action) { self.count.saturating_add(1) } else { 1 };
+        self.last = Some(action);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_fresh_observation_after_delivery_counts() {
+        let mut guard = ProgressGuard::default();
+        for digest in ["a", "a", "b", "b"] {
+            guard.sent(digest);
+            assert!(!guard.observe(digest));
+            assert!(!guard.observe(digest));
+            if digest == "a" && guard.unchanged == 2 { assert!(!guard.observe("b")); }
+        }
+        guard.sent("b");
+        assert!(guard.observe("b"));
+    }
+
+    #[test]
+    fn fourth_near_click_is_blocked_but_a_new_action_breaks_the_run() {
+        let mut guard = RepeatGuard::default();
+        let click = |u| VisualAction::Click { at: NormPoint { u, v: 0.2 } };
+        for u in [0.5, 0.508, 0.5] {
+            assert!(!guard.blocks(click(u)));
+            guard.sent(click(u));
+        }
+        assert!(guard.blocks(click(0.508)));
+        assert!(!guard.blocks(click(0.509)));
+        guard.sent(VisualAction::DoubleClick { at: NormPoint { u: 0.5, v: 0.2 } });
+        assert!(!guard.blocks(click(0.5)));
+    }
+}

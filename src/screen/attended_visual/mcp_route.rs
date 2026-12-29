@@ -21,9 +21,10 @@ pub(crate) fn marks_schema() -> Value {
     if let Some(props) = input["properties"].as_object_mut() {
         props.remove("action");
         props.remove("summary");
+        for name in ["x", "y", "width", "height", "output_width"] { props.remove(name); }
     }
     if let Some(choices) = input["oneOf"].as_array_mut() {
-        choices.retain(|v| v["properties"]["op"]["const"] != "propose");
+        choices.retain(|v| matches!(v["properties"]["op"]["const"].as_str(), Some("status" | "annotate")));
     }
     schema
 }
@@ -51,13 +52,19 @@ pub(crate) fn visual_tool_schema() -> Value {
     ]});
     json!({
         "name":TOOL,
-        "description":"Inspect status, annotate the current frame or propose one action for human approval. Use normalized window points.",
+        "description":"Inspect status, zoom a retained frame in original pixels, annotate or propose one action for human approval. Use normalized window points for actions.",
         "inputSchema":{"type":"object","additionalProperties":false,
-            "properties":{"op":{"enum":["status","propose","annotate"]},"frame_sha256":frame,
+            "properties":{"op":{"enum":["status","propose","annotate","zoom"]},"frame_sha256":frame,
+                          "x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},
+                          "width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},
+                          "output_width":{"type":"integer","minimum":1,"maximum":2048,"default":1024},
                           "action":action,"summary":{"type":"string","maxLength":120},"shape":shape},
             "required":["op"],"oneOf":[
                 {"properties":{"op":{"const":"status"}},"maxProperties":1},
-                {"properties":{"op":{"const":"propose"}},"required":["frame_sha256","action"],"not":{"required":["shape"]}},
+                {"properties":{"op":{"const":"propose"}},"required":["frame_sha256","action"],"not":{"anyOf":[{"required":["shape"]},{"required":["x"]},{"required":["y"]},
+                    {"required":["width"]},{"required":["height"]},{"required":["output_width"]}]}},
+                {"properties":{"op":{"const":"zoom"}},"required":["frame_sha256","x","y","width","height"],
+                 "not":{"anyOf":[{"required":["shape"]},{"required":["action"]},{"required":["summary"]}]}},
                 {"properties":{"op":{"const":"annotate"}},"required":["frame_sha256","shape"],"maxProperties":3}
             ]}
     })
@@ -67,6 +74,7 @@ pub(crate) fn visual_tool_schema() -> Value {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
     Status {},
+    Zoom { frame_sha256: String, x: u32, y: u32, width: u32, height: u32, #[serde(default = "default_width")] output_width: u32 },
     Propose { frame_sha256: String, action: Value, #[serde(default)] summary: String },
     Annotate { frame_sha256: String, shape: Shape },
 }
@@ -106,11 +114,36 @@ impl Shape {
     }
 }
 
+fn default_width() -> u32 { 1024 }
+
+fn zoom(png: &[u8], x: u32, y: u32, width: u32, height: u32, output: u32) -> Result<Value, &'static str> {
+    if width == 0 || height == 0 || !(1..=2048).contains(&output) { return Err("invalid_crop"); }
+    let (_, crop) = super::CODEC.get().ok_or("zoom_unavailable")?;
+    let (w, h, rgba) = super::pixels(png).ok_or("invalid_frame")?;
+    if x.checked_add(width).is_none_or(|end| end > w)
+        || y.checked_add(height).is_none_or(|end| end > h) { return Err("invalid_crop"); }
+    let rows = (f64::from(height) * f64::from(output) / f64::from(width)).round().max(1.0) as u32;
+    if rows > 2048 { return Err("crop_too_tall"); }
+    let buffer = crop(w, h, rgba, x, y, width, height, output, rows).ok_or("invalid_frame")?;
+    if buffer.len() > 1 << 20 { return Err("reduce_output_width"); }
+    Ok(json!({"ok":true, "frame_sha256":crate::sha256::hex(png),
+        "original_size":{"width":w,"height":h},
+        "coordinate_mapping":{"origin_x":x,"origin_y":y,"width":width,"height":height,
+            "original_pixels_per_crop_pixel_x":f64::from(width)/f64::from(output),
+            "original_pixels_per_crop_pixel_y":f64::from(height)/f64::from(rows)},
+        "evidence":{"image":{"mime":"image/png","width":output,"height":rows,"data":crate::mcp::base64(&buffer)}}}))
+}
+
 fn route(session: &mut VisualSession, arguments: &Value, now_ms: u64) -> Result<Value, &'static str> {
     if !session.is_window() { return Err("window_lease_required"); }
     if !session.is_opted_in() { return Err("visual_opt_in_required"); }
     let request = Request::deserialize(arguments).map_err(|_| "invalid_visual_request")?;
     match request {
+        Request::Zoom { frame_sha256, x, y, width, height, output_width } => {
+            let png = session.png().filter(|_| session.anchor().is_some_and(|a| a.frame_sha256 == frame_sha256))
+                .ok_or("fresh_frame_required")?;
+            zoom(png, x, y, width, height, output_width)
+        }
         Request::Status {} => {
             let review = session.review(now_ms);
             Ok(json!({"ok":true,"visual_opt_in":session.is_opted_in(),
@@ -123,7 +156,10 @@ fn route(session: &mut VisualSession, arguments: &Value, now_ms: u64) -> Result<
             if summary.chars().count() > 120 || summary.chars().any(char::is_control) { return Err("invalid_summary"); }
             let proposal = visual::parse(&json!({"frame_sha256":frame_sha256,"action":action}).to_string())?;
             if session.review(now_ms).is_some() { return Err("review_in_progress"); }
-            session.propose(proposal, &summary, now_ms).map_err(|_| "fresh_frame_required")?;
+            session.propose(proposal, &summary, now_ms).map_err(|error| match error {
+                SurfaceError::NotCalm => "repeated_action",
+                _ => "fresh_frame_required",
+            })?;
             Ok(json!({"ok":true,"pending":true,"status":"awaiting_human_approval"}))
         }
         Request::Annotate { frame_sha256, shape } => {
@@ -149,6 +185,37 @@ mod tests {
     use crate::screen::attended::Scope;
 
     fn call(session: &mut VisualSession, args: Value) -> Value { route_visual_call(session, &args, now_ms()) }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn zoom_preserves_the_original_and_maps_rounded_height() {
+        let mut session = ready();
+        super::super::install_codec(|bytes| {
+            let rgba = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?.into_rgba8();
+            Some((rgba.width(), rgba.height(), rgba.into_raw()))
+        }, |w, h, rgba, x, y, width, height, out, rows| {
+            let img = image::RgbaImage::from_raw(w, h, rgba)?;
+            let crop = image::imageops::crop_imm(&img, x, y, width, height).to_image();
+            let resized = image::imageops::resize(&crop, out, rows, image::imageops::FilterType::Lanczos3);
+            let mut buf = std::io::Cursor::new(Vec::new());
+            resized.write_to(&mut buf, image::ImageFormat::Png).ok()?;
+            Some(buf.into_inner())
+        });
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(8, 6).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        let digest = crate::sha256::hex(bytes.get_ref());
+        session.retain_frame(SurfaceAnchor { frame_sha256: digest.clone(), ..anchor() }, bytes.into_inner().into()).unwrap();
+        let mut args = json!({"op":"zoom","frame_sha256":digest,"x":2,"y":1,"width":3,"height":2,"output_width":5});
+        let reply = call(&mut session, args.clone());
+        assert_eq!(reply["coordinate_mapping"]["original_pixels_per_crop_pixel_y"], 2.0 / 3.0);
+        assert_eq!(reply["evidence"]["image"]["height"], 3);
+        assert!(session.review(now_ms()).is_none());
+        assert_eq!(session.anchor().unwrap().frame_sha256, digest);
+        args["x"] = json!(u32::MAX);
+        assert_eq!(call(&mut session, args.clone())["error"], "invalid_crop");
+        args["frame_sha256"] = json!(anchor().frame_sha256);
+        assert_eq!(call(&mut session, args)["error"], "fresh_frame_required");
+    }
 
     #[test]
     fn marks_alone_never_advertise_pointer_input() {

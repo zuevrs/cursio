@@ -9,13 +9,12 @@ use crate::vendors::thread_caps::{Cap, Run, Which};
 use crate::vendors::{ToolsDoor, VendorId};
 use serde_json::{Value, json};
 
-/// The agents that attended actions are offered to: the three that a Thread is mostly run with, whose recorded starts are in `src/acp/tests/wires`.
+/// Recorded initialization fixtures. Eligibility is independent of fixture coverage.
+#[cfg(test)]
 pub(crate) const OFFERED_TO: [VendorId; 3] = [VendorId::Claude, VendorId::Codex, VendorId::Omp];
 
-/// Only advertise a compiled native backend to supported agents.
-pub(crate) fn offered_here(agent: VendorId) -> bool {
-    let backend = cfg!(target_os = "macos") || cfg!(all(target_os = "windows", feature = "windows-automation"));
-    backend && OFFERED_TO.contains(&agent)
+pub(crate) fn offered_here(_agent: VendorId) -> bool {
+    cfg!(target_os = "macos") || cfg!(all(target_os = "windows", feature = "windows-automation"))
 }
 
 /// What the agent of a Thread said at its start, as the answer to `initialize` that `discover` reads, made from what a window is told of it (`session_actions::Said`: the agent's own program keeps the
@@ -92,12 +91,8 @@ impl Capabilities {
 }
 
 /// What the agent of a card can take, from the card and from the result of its `initialize` (`{"protocolVersion": .., "agentCapabilities": {..}, ..}`).
-/// An agent that attended actions are not offered to is refused with a sentence: its card may say what it takes, but nothing has shown that these tools are safe in its hands.
 pub(crate) fn discover(id: VendorId, initialize: &Value) -> Result<Capabilities, String> {
     let spec = id.spec();
-    if !OFFERED_TO.contains(&id) {
-        return Err(format!("{} is not an agent that attended actions are offered to", spec.display_name));
-    }
     let mut run = Run::of_card(Some(id));
     run.at_initialize(initialize);
     let images = matches!(run.get(Which::Images), Cap::Yes(_));
@@ -115,4 +110,12 @@ pub(crate) fn discover(id: VendorId, initialize: &Value) -> Result<Capabilities,
             ToolsDoor::File => "file",
         },
     })
+}
+
+#[cfg(test)]
+#[test]
+fn all_cards_can_discover_their_own_capabilities_before_sharing() {
+    for id in VendorId::ALL {
+        assert_eq!(discover(id, &json!({})).unwrap().agent, id.spec().key);
+    }
 }
