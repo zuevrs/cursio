@@ -414,8 +414,17 @@ impl Attended {
         let (Some(frame), Some(selector)) = (request.frame.as_deref(), request.selector.as_ref()) else {
             return reply::refusal(&Refused::new("malformed", "a frame and a selector are needed"));
         };
+        let mut refresh = request.op == Op::Act && request.action.as_ref().is_some_and(|a| a.expected_checked.is_some());
         let (node, alike) = match self.resolve(request, frame, selector, ticket) {
             Ok(found) => found,
+            Err(refused) if refused.code == "stale" && request.op == Op::Act && selector.index.is_none()
+                && selector.name.is_some() && selector.role.is_some() && request.action.as_ref().is_some_and(|a| a.kind == Kind::Press) => {
+                // A superseded frame may identify the intended control, never authorize it.
+                let Some(old) = self.bound_frame(request, ticket) else { return reply::refusal(&refused) };
+                let Ok(node) = old.identify(selector) else { return reply::refusal(&refused) };
+                refresh = true;
+                (node.clone(), None)
+            }
             Err(refused) => return reply::refusal(&refused),
         };
         let action = request.action.as_ref().filter(|_| request.op == Op::Act);
@@ -439,7 +448,7 @@ impl Attended {
             if action.is_some() && held.progress.stopped(request.lease.as_deref().unwrap_or_default()) {
                 // A refused named lookup must not leave the old share's preview in the way of renewal.
                 held.invalidate(&self.bindings);
-                return reply::refusal(&Refused::new("unverified", "The previous step was sent. Stop and ask the person to share again."));
+                return reply::refusal(&Refused::new("unverified", "The previous input may have landed. Preview only. Do not repeat it."));
             }
             held.progress.gate.clone()
         };
@@ -449,8 +458,50 @@ impl Attended {
         if !self.threads().get(&request.thread).is_some_and(|held| held.ticket == ticket) {
             return reply::refusal(&unbound());
         }
+        // Exactly one fresh lookup before input. Nothing below the dispatch
+        // boundary can loop back here, even if a driver loses its reply.
+        let mut renewed;
+        let (request, node) = if refresh {
+            let Some(before) = self.bound_frame(request, ticket) else { return reply::refusal(&unbound()) };
+            let look = Request { op: Op::Preview, frame: None, selector: None, action: None,
+                image: None, return_observation: false, ..request.clone() };
+            let preview = self.look(&look, ticket);
+            if preview["ok"] != true { return preview }
+            renewed = request.clone();
+            renewed.frame = preview["tree"]["frame"].as_str().map(str::to_owned);
+            let Some(fresh) = self.bound_frame(&renewed, ticket) else { return reply::refusal(&unbound()) };
+            let Some(current) = after::corresponding(&before, &fresh, &node).filter(|n| n.enabled) else {
+                return reply::refusal(&Refused::new("no_match", "No input sent. The control changed or is ambiguous."));
+            };
+            if let Some(expected) = action.and_then(|a| a.expected_checked) {
+                let Some(on) = after::checked(current) else {
+                    return reply::refusal(&Refused::new("unverified", "No input sent. The switch state is unknown."));
+                };
+                if on == expected {
+                    return json!({"ok":true,"tree":preview["tree"],"evidence":{"sent":false,"next":"check_goal",
+                        "result":{"status":"unchanged","effect":"already_set","checked":on,"observation_id":fresh.observation_id(request)}}});
+                }
+            } else if node.toggle != current.toggle {
+                return reply::refusal(&Refused::new("stale", "No input sent. The control state changed."));
+            }
+            (&renewed, current.clone())
+        } else { (request, node) };
+        let frame = request.frame.as_deref().unwrap_or_default();
         let raw = self.ask_frame(request, ticket, to_core(request, Some(&node)));
         let mut said = reply::action(&raw, request);
+        let unknown_delivery = !raw["ok"].is_boolean() || (raw["ok"] == false && raw["evidence"].get("sent").is_none()
+            && matches!(raw["evidence"]["code"].as_str(), Some("lost" | "timeout" | "unconfirmed")));
+        if action.is_some() && unknown_delivery {
+            // A malformed or lost reply gives no evidence that input failed.
+            if let Some(held) = self.threads().get_mut(&request.thread).filter(|held| held.ticket == ticket) {
+                held.progress.uncertain(request.lease.as_deref().unwrap_or_default());
+                held.journal.gap();
+                held.invalidate(&self.bindings);
+            }
+            said["evidence"]["next"] = "stop_unverified".into();
+            said["evidence"]["recovery"] = "observe_only_do_not_repeat".into();
+            return said;
+        }
         if let Some(action) = action && !node.protected && said["evidence"]["code"] == "view_only" {
             // Derive the proposed step from the resolved control. Never echo
             // an explanation, typed value or a selector supplied by the agent.
@@ -484,10 +535,35 @@ impl Attended {
                 held.invalidate(&self.bindings);
                 (before, held.progress.sent(lease), held.ticket)
             };
-            let result = after::of(&raw, request, before.as_ref(), &node, alike);
+            let mut result = after::of(&raw, request, before.as_ref(), &node, alike);
+            if let Some(expected) = action.expected_checked && after::missing_readback(&raw, request, &node) {
+                // A missing dispatch receipt never permits another press. A
+                // scoped read can still prove that the requested state holds.
+                result.dispatch_only = false;
+                let look = Request { op: Op::Preview, frame: None, selector: None, action: None,
+                    image: None, return_observation: false, ..request.clone() };
+                let preview = self.look(&look, next_ticket);
+                let mut observed = look;
+                observed.frame = preview["tree"]["frame"].as_str().map(str::to_owned);
+                if let Some(fresh) = self.bound_frame(&observed, next_ticket)
+                    && let Some(old) = &before && fresh.id != old.id
+                    && after::corresponding(old, &fresh, &node).and_then(after::checked) == Some(expected)
+                {
+                    result.result = json!({"status":"changed","effect":"state_observed","checked":expected,
+                        "observation_id":fresh.observation_id(request)});
+                    result.frame = Some(fresh);
+                    if request.return_observation { said["tree"] = preview["tree"].clone(); }
+                }
+            }
             return self.finish_step(request, next_ticket, &gate, step, result, said);
         }
         said
+    }
+
+    fn bound_frame(&self, request: &Request, ticket: u64) -> Option<scoped::Frame> {
+        let threads = self.threads();
+        let held = threads.get(&request.thread).filter(|held| held.ticket == ticket)?;
+        held.frames_for(request).ok()?.of(request.frame.as_deref()?, request.window.as_deref(), request.generation.as_deref()).ok().cloned()
     }
 
     /// The element of a frame that this Thread was given, which a selector names, and which of its likes it is.

@@ -2,7 +2,7 @@
 //! the session lock, so that a stop, replacement or change of Thread can still interrupt it.
 use super::*;
 use crate::screen::attended_visual::{
-    ReviewSnapshot, delivery::{SurfaceDriver, VisualExecutor}, plan::{LiveSurface, SurfaceError, SurfaceRect},
+    ReviewSnapshot, frame_gate::FrameGate, delivery::{SurfaceDriver, VisualExecutor}, plan::{LiveSurface, SurfaceError, SurfaceRect},
 };
 use SurfaceError::*;
 #[path = "readback.rs"]
@@ -63,6 +63,18 @@ fn secure_desktop() -> bool {
 
 #[cfg(any(any(test, test_support), not(any(target_os = "macos", all(windows, feature = "windows-automation")))))]
 pub(super) fn protection(_: u32) -> (bool, bool) { (true, true) }
+
+/// A small modal can occlude the next point without changing many pixels.
+/// Only inspect roles in the native outline. Never export its text or handles.
+fn batch_frame(tree: &Value) -> Result<String, SurfaceError> {
+    fn modal(node: &Value) -> bool {
+        matches!(node["role"].as_str(), Some("AXSheet" | "AXDialog" | "AXPopover" | "AXMenu" | "Dialog" | "Menu"))
+            || node["children"].as_array().is_some_and(|children| children.iter().any(modal))
+    }
+    let outline = tree["tree"].as_str().and_then(|s| attended::parse_outline(s, ""));
+    if modal(outline.as_ref().unwrap_or(&tree["tree"])) { return Err(ViewChanged); }
+    tree["evidence"]["frame"].as_str().map(str::to_owned).ok_or(FrameStale)
+}
 
 impl Station {
     /// Read only the PNG already cleared for delivery. Never recapture the
@@ -189,7 +201,7 @@ impl Station {
             std::thread::sleep(options.delay());
             let mut capture = || {
                 current().ok_or(TakeoverDetected)?;
-                // All steps went out. Clear the old comparison slot before
+                // Input stopped. Clear the old comparison slot before
                 // capture so the returned observation remains reusable.
                 let hover = self.with_session(&owner, &lease, |s| {
                     if s.dispatching != Some(token) || !s.visual.is_opted_in() { return Err(TakeoverAfterDispatch) }
@@ -236,7 +248,7 @@ impl Station {
             live.hold(&owner);
         }
         self.refresh_overlay();
-        if let Err(error) = result {
+        if let Err(error) = result && !(error == ViewChanged && successor.is_some()) {
             if completed > 0 || timed_out { mcp::forget_picture(); }
             if timed_out {
                 return readback::timeout_reply(completed, error, readback.filter(|_| finished == Some(true)));
@@ -247,6 +259,12 @@ impl Station {
         if let Some(mut reply) = successor {
             let Some(mut text) = message(&reply) else { return stopped(completed, "invalid_successor") };
             text["completed_steps"] = json!(completed);
+            if result == Err(ViewChanged) {
+                // ok describes the new observation. The old plan ended early.
+                text["completed"] = false.into();
+                text["reason"] = "view_changed".into();
+                text["next"] = ViewChanged.recovery().into();
+            }
             reply["content"][0]["text"] = json!(text.to_string());
             return reply;
         }
@@ -322,6 +340,7 @@ impl Station {
         let original = attempt.png().ok_or(FrameStale)?.to_vec();
         let (width, height) = crate::term_images::image_dimensions(&original).ok_or(InvalidFrame)?;
         let side = width.max(height);
+        let approved = attempt.approved_view();
         let baseline = std::cell::RefCell::new((current().ok_or(TakeoverDetected)?.frame.ok_or(FrameStale)?,
             anchor.frame_sha256.clone(), original));
         let facts = |advance: bool| {
@@ -330,9 +349,10 @@ impl Station {
             let mut last = baseline.borrow_mut();
             if advance {
                 let tree = readback::tree(self.platform.as_ref(), &grant)?;
-                let frame = tree["evidence"]["frame"].as_str().ok_or(FrameStale)?.to_owned();
+                let frame = batch_frame(&tree)?;
                 current().ok_or(TakeoverDetected)?;
                 let png = readback::picture(self.platform.as_ref(), &grant, &frame, side)?;
+                FrameGate::check_view(approved.as_deref().ok_or(InvalidFrame)?, anchor, &png)?;
                 *last = (frame, crate::sha256::hex(&png), png);
             } else {
                 let png = readback::picture(self.platform.as_ref(), &grant, &last.0, side)?;
@@ -358,6 +378,7 @@ impl Station {
         let (hwnd, pid, origin, _, _, _) = platform::visual_target(id).ok_or(WindowGone)?;
         let (width, height) = crate::term_images::image_dimensions(attempt.png().ok_or(FrameStale)?).ok_or(InvalidFrame)?;
         let side = width.max(height);
+        let approved = attempt.approved_view();
         let interrupted = || current().is_none() || self.platform.standing() != Standing::Running;
         let start = std::time::Instant::now();
         let mut sample = |advance: bool| {
@@ -370,12 +391,13 @@ impl Station {
             let mut now = SurfaceAnchor { bounds, display_id, scale_factor, generation: grant.generation.clone(), ..anchor.clone() };
             if start.elapsed().as_millis() >= 300 {
                 let frame = if advance {
-                    readback::tree(self.platform.as_ref(), &grant)?["evidence"]["frame"].as_str().ok_or(FrameStale)?.to_owned()
+                    batch_frame(&readback::tree(self.platform.as_ref(), &grant)?)?
                 } else {
                     grant.frame.clone().ok_or(FrameStale)?
                 };
                 current().ok_or(TakeoverDetected)?;
                 let png = readback::picture(self.platform.as_ref(), &grant, &frame, side)?;
+                if advance { FrameGate::check_view(approved.as_deref().ok_or(InvalidFrame)?, anchor, &png)?; }
                 now.frame_sha256 = crate::sha256::hex(&png);
             }
             Ok(LiveSurface { current: Some(now), is_cursio_window: pid == std::process::id(),
@@ -479,6 +501,16 @@ mod batch_tests {
         fn double_click(&mut self, _: Point) -> Result<(), SurfaceError> { unreachable!() }
         fn drag(&mut self, _: Point, _: Point) -> Result<(), SurfaceError> { unreachable!() }
         fn scroll(&mut self, _: Point, _: i32) -> Result<(), SurfaceError> { unreachable!() }
+    }
+
+    #[test]
+    fn small_modal_also_interrupts_a_coordinate_plan() {
+        let mut tree = json!({"evidence":{"frame":"next"},"tree":{"role":"AXWindow","children":[{"role":"AXSheet"}]}});
+        assert_eq!(batch_frame(&tree), Err(ViewChanged));
+        tree["tree"] = json!("[1] AXWindow enabled\n  [2] AXDialog enabled");
+        assert_eq!(batch_frame(&tree), Err(ViewChanged));
+        tree["tree"] = json!({"role":"AXTextField","value":"AXDialog"});
+        assert_eq!(batch_frame(&tree).as_deref(), Ok("next"));
     }
 
     #[test]

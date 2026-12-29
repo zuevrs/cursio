@@ -4,7 +4,7 @@ use super::super::scoped::{Node, looks_secret, same, says_secret};
 use crate::screen::ocr::TextHit;
 use serde_json::{Value, json};
 
-const LABEL_LIMIT: usize = 4;
+const CONTROL_LIMIT: usize = 4;
 
 impl TextHit {
     /// Both Vision and Windows boxes use fractions of the source image.
@@ -24,7 +24,9 @@ fn label(node: &Node) -> Option<&str> {
 }
 
 pub(super) fn needs_ocr(nodes: &[Node]) -> bool {
-    !nodes.iter().any(|n| n.protected) && nodes.iter().filter_map(label).take(LABEL_LIMIT).count() < LABEL_LIMIT
+    !nodes.iter().any(|n| n.protected) && nodes.iter()
+        .filter(|n| n.enabled && super::super::context::interactive(&n.role) && label(n).is_some())
+        .take(CONTROL_LIMIT).count() < CONTROL_LIMIT
 }
 
 /// Keep distinct controls and repeated lines in reading order. Even a disabled
@@ -35,7 +37,7 @@ pub(super) fn merge(nodes: &[Node], hits: &[TextHit]) -> Vec<Value> {
         let text = label(node)?;
         Some(json!({"source":"ax","id":node.id,"role":node.role,"text":text,"enabled":node.enabled,"focused":node.focused}))
     }).collect();
-    if targets.len() >= LABEL_LIMIT { return targets }
+    if !needs_ocr(nodes) { return targets }
     for hit in hits.iter().take(32) {
         let Some((u, v)) = hit.center() else { continue };
         if looks_secret(&hit.text) || says_secret(&hit.text) || nodes.iter().any(|node| {
@@ -79,10 +81,16 @@ mod tests {
     }
 
     #[test]
-    fn four_labels_or_one_protected_control_disable_fallback() {
+    fn four_enabled_controls_or_one_protected_control_disable_fallback() {
         let mut nodes = ["A", "B", "C", ""].map(node);
         assert!(needs_ocr(&nodes));
         nodes[3].label = Some("D".into());
+        // Static canvas text and disabled controls cannot stand in for interactive targets.
+        assert!(needs_ocr(&nodes));
+        for n in &mut nodes { n.enabled = true; n.role = "AXStaticText".into(); }
+        assert!(needs_ocr(&nodes));
+        assert_eq!(merge(&nodes, &[hit("Open")])[4]["source"], "ocr");
+        for n in &mut nodes { n.role = "Button".into(); }
         assert!(!needs_ocr(&nodes));
         assert_eq!(merge(&nodes, &[hit("Open")]).len(), 4);
         nodes[0].protected = true;

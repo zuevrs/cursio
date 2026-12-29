@@ -330,3 +330,106 @@ fn an_older_cached_frame_cannot_select_after_a_new_read() {
     assert!(!rig.call_error(request).1);
     assert_eq!(rig.desk.asked("act").len(), 1);
 }
+
+
+fn switch_request(frame: &str, expected: bool) -> Value {
+    json!({"op":"act","frame":frame,"selector":{"role":"AXSwitch","name":"Dark Mode"},
+        "action":{"kind":"press","expected_checked":expected},"return_observation":true})
+}
+
+#[test]
+fn requested_switch_state_is_idempotent_and_rechecked_after_one_press() {
+    for expected in [true, false] {
+        let rig = Rig::new();
+        let switch = |on| json!({"id":"dark","role":"AXSwitch","name":"Dark Mode","checked":on});
+        *held(&rig.desk.root) = switch(!expected);
+        let (old, _) = rig.look();
+        // Another action enabled the requested state while the client was thinking.
+        *held(&rig.desk.root) = switch(expected);
+        let (answer, failed) = rig.call_error(switch_request(&old, expected));
+        assert!(!failed, "{answer}");
+        assert_eq!(answer["evidence"]["sent"], false);
+        assert_eq!(answer["evidence"]["result"]["effect"], "already_set");
+        assert_eq!(rig.attended.counts().sent, 0);
+        assert!(rig.desk.asked("act").is_empty());
+
+        *held(&rig.desk.root) = switch(!expected);
+        let (frame, _) = rig.look();
+        let inner = rig.desk.core();
+        let desk = rig.desk.clone();
+        rig.attended.connect(move |request: &Value| {
+            let mut answer = inner.ask(request);
+            if request["op"] == "act" {
+                assert!(request["action"].get("expected_checked").is_none());
+                *held(&desk.root) = switch(expected);
+                answer["tree"] = json!({"frame":"receipt","window":request["window"],"generation":request["generation"],"root":switch(expected)});
+                answer["evidence"]["result"] = json!({"status":"changed"});
+            }
+            answer
+        });
+        let (answer, failed) = rig.call_error(switch_request(&frame, expected));
+        assert!(!failed, "{answer}");
+        assert_eq!(answer["evidence"]["result"]["effect"], "toggled");
+        assert_eq!(answer["evidence"]["result"]["checked"], expected);
+        assert_eq!(answer["tree"]["root"]["checked"], expected);
+        assert_eq!(rig.desk.asked("act").len(), 1);
+    }
+}
+
+#[test]
+fn a_stale_named_target_gets_one_lookup_but_a_lost_reply_never_repeats_input() {
+    let rig = Rig::new();
+    let (frame, _) = rig.look();
+    held(&rig.desk.root)["children"][0]["id"] = "moved".into();
+    rig.look();
+    let inner = rig.desk.core();
+    rig.attended.connect(move |request: &Value| {
+        let answer = inner.ask(request);
+        if request["op"] == "act" { Value::Null } else { answer }
+    });
+    let selector = json!({"role":"button","name":"Save"});
+    let (answer, failed) = rig.call_error(act(&frame, selector.clone()));
+    assert!(failed && answer["evidence"]["recovery"] == "observe_only_do_not_repeat", "{answer}");
+    assert_eq!(rig.desk.asked("preview").len(), 3);
+    assert_eq!(rig.desk.asked("act")[0]["selector"]["id"], "moved");
+    let (fresh, _) = rig.look();
+    assert!(rig.call_error(act(&fresh, selector)).1);
+    assert_eq!(rig.desk.asked("act").len(), 1);
+}
+
+#[test]
+fn an_ambiguous_switch_never_gets_a_press() {
+    let rig = Rig::new();
+    let switch = |id| json!({"id":id,"role":"AXSwitch","name":"Dark Mode","checked":false});
+    *held(&rig.desk.root) = json!({"id":"root","role":"AXWindow","children":[switch("one")]});
+    let (frame, _) = rig.look();
+    held(&rig.desk.root)["children"] = json!([switch("one"),switch("two")]);
+    assert!(rig.call_error(switch_request(&frame, true)).1);
+    assert!(rig.desk.asked("act").is_empty());
+}
+
+#[test]
+fn missing_switch_receipt_recovers_only_through_a_fresh_read() {
+    for changed in [true, false] {
+        let rig = Rig::new();
+        *held(&rig.desk.root) = json!({"id":"dark","role":"AXSwitch","name":"Dark Mode","checked":false});
+        let (frame, _) = rig.look();
+        let inner = rig.desk.core();
+        let desk = rig.desk.clone();
+        rig.attended.connect(move |request: &Value| {
+            let answer = inner.ask(request);
+            if request["op"] == "act" { held(&desk.root)["checked"] = changed.into(); }
+            answer
+        });
+        let (answer, failed) = rig.call_error(switch_request(&frame, true));
+        assert_eq!(failed, !changed, "{answer}");
+        if changed {
+            assert_eq!(answer["evidence"]["result"]["effect"], "state_observed");
+            assert_eq!(answer["tree"]["root"]["checked"], true);
+        } else {
+            let (fresh, _) = rig.look();
+            assert!(rig.call_error(switch_request(&fresh, true)).1);
+        }
+        assert_eq!(rig.desk.asked("act").len(), 1);
+    }
+}

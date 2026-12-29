@@ -142,6 +142,7 @@ pub fn tool() -> Value {
     let button = format!("The title of the button the person named, as they gave it. Only with op act and by itself: {NAMED_PRESS}.");
     let properties = json!({
         "kind":{"type":"string","enum":["press","set_value","scroll","press_key","wait"]},
+        "expected_checked":{"type":"boolean","description":"Desired switch state. Already set means no input is sent."},
         "explain":{"type":"string","maxLength":400},
         "value":{"type":"string","minLength":1,"maxLength":2000},
         "delta":{"type":"integer","enum":[-1,1]},
@@ -153,6 +154,7 @@ pub fn tool() -> Value {
         ("press_key", Some("chord")), ("wait", Some("ms"))].into_iter().map(|(kind, argument)| {
         let mut fields = json!({"kind":{"enum":[kind]}, "explain":properties["explain"]});
         let mut required = vec!["kind"];
+        if kind == "press" { fields["expected_checked"] = properties["expected_checked"].clone(); }
         if let Some(key) = argument {
             fields[key] = properties[key].clone();
             required.push(key);
@@ -164,7 +166,7 @@ pub fn tool() -> Value {
             {SPOKEN_LIST} For one exact title supplied by the person use {NAMED_PRESS}. Each call checks the title afresh. \
             For other goals start with preview. Use an enabled control from the latest tree, never by where it is. Copy tree.frame into frame with every selector. \
             Use show to point. On view_only, wait for the person to allow control and preview again. To act, send one action with frame and selector for approval. For a multi-step goal set return_observation on intermediate actions. \
-            Wait for each result. Never repeat a sent action. Continue only on evidence.next check_goal. Verify the effect in evidence.result, then resolve the next control in the returned tree or preview again if absent. \
+            For switches include action.expected_checked (true for on, false for off). Wait for each result. Never repeat a sent action. Continue only on evidence.next check_goal. Verify the effect in evidence.result, then resolve the next control in the returned tree or preview again if absent. \
             Stop on refusal, interruption, a pending decision, lost focus, a missing window or an uncertain result. Report only observed effects and uncertainties in the person's language. \
             Pause or stop returns control. Resume only on request, then preview again. Replay prepares a recipe for another build. Leave passwords to the person."
     );
@@ -202,7 +204,7 @@ pub fn tool() -> Value {
                 },
                 "return_observation": {
                     "type": "boolean",
-                    "description": "Set true on an act with a selector to get the next window tree with the result. A plain preview always returns the tree. No image is included."
+                    "description": "Set true on an act with a selector to get the next window tree with the result. A plain preview returns the tree and may include a checked picture on the first read."
                 },
                 "since_observation_id": {
                     "type": "string",

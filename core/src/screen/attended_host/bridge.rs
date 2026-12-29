@@ -94,6 +94,12 @@ struct Asks {
 }
 
 impl Asks {
+    fn unmark(&mut self, strip: &mut ui::Ui) {
+        self.ring = None;
+        self.ring_at = None;
+        strip.apply(ui::Event::Unmarked);
+    }
+
     fn put(&mut self, thread: &str, id: &str) -> u64 {
         if let Some((number, ..)) = self.open.iter().find(|(_, _, held)| held == id) {
             return *number;
@@ -209,7 +215,7 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
         Heard::Lent { authority, .. } => {
             asks.forget_thread(thread);
             asks.work_asked = false;
-            asks.ring = None;
+            asks.unmark(strip);
             let reach = reach_of(*authority);
             let (starting, going) = (matches!(strip.step(), ui::Step::Starting(_)), matches!(strip.step(), ui::Step::Live(_)));
             if starting {
@@ -222,7 +228,7 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
         Heard::Held { why, .. } => {
             asks.forget_thread(thread);
             asks.ask_at = None;
-            asks.ring = None;
+            asks.unmark(strip);
             strip.apply(ui::Event::Paused(pause_of(*why)));
         }
         Heard::Resumed { .. } => strip.apply(ui::Event::Resumed),
@@ -231,10 +237,10 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
                 Some(known) => Some(known),
                 None => end_of(*why),
             };
+            if said.is_some() || asks.ring.is_some() { asks.unmark(strip); }
             if let Some(why) = said {
                 asks.forget_thread(thread);
                 asks.work_asked = false;
-                asks.ring = None;
                 strip.apply(ui::Event::Ended(why));
             }
         }
@@ -248,9 +254,7 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
             }
             // The window named no place for this element, and the ring that stands is over the one that was pointed at before: it is taken off, not left to point at the wrong thing.
             None => {
-                asks.ring = None;
-                asks.ring_at = None;
-                strip.apply(ui::Event::Unmarked);
+                asks.unmark(strip);
             }
         },
         // The platform answered that the step was carried out (the controller says it only then): the person is told what was done and to what, and what the window came to after it (`came`, which is not
@@ -259,6 +263,7 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
         // another element was worked, the ring is taken off.
         Heard::Worked { target, kind, came, .. } => {
             asks.ring = None;
+            asks.ring_at = None;
             let over_it = strip.live().and_then(|live| live.marking.as_ref()).zip(target.rect).is_some_and(|(ring, rect)| ring.rect == rect_of(rect));
             if !over_it {
                 strip.apply(ui::Event::Unmarked);
@@ -266,6 +271,9 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
             strip.apply(ui::Event::Worked(ui::Done { label: label_of(target), action: (*kind).to_string(), came: (*came).map(came_of) }));
         }
         Heard::Approval { id, target, kind, .. } => {
+            if strip.live().and_then(|l| l.marking.as_ref()).is_some_and(|mark| {
+                mark.label != label_of(target) || Some(mark.rect) != target.rect.map(rect_of)
+            }) { asks.unmark(strip); }
             let number = asks.put(thread, id);
             asks.ask_at = asks.window_at.map(|at| (number, at));
             let rect = target.rect.map(rect_of).unwrap_or_default();
@@ -288,14 +296,16 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
         // and may be over another thing now, so it is taken off as it is for a point that names no place. Not when the refusal is of an older screen than the ring's (`ring_is_outdated`), as one
         // that comes late is: it says nothing of a ring that was drawn after it. A question that waits for the person is the controller's to take back, and stays.
         Heard::Refused { code, frame, .. } if outdates_ring(*code) && ring_is_outdated(asks.ring.as_deref(), frame.as_deref(), held) => {
-            asks.ring = None;
-            strip.apply(ui::Event::Unmarked);
+            asks.unmark(strip);
         }
         Heard::Refused { op: attended::Op::Act, code: Code::Occluded, .. } => {
             // Feedback only. Focus, pending approvals and the lease belong to the controller.
             strip.apply(ui::Event::Covered);
         }
-        Heard::Looked { .. } | Heard::Refused { .. } => {}
+        Heard::Looked { .. } => {
+            if asks.ring.as_deref() != held { asks.unmark(strip); }
+        }
+        Heard::Refused { .. } => {}
     }
 }
 
@@ -309,10 +319,12 @@ fn ring_is_outdated(ring: Option<&str>, claimed: Option<&str>, held: Option<&str
     claimed == Some(ring) || ring != held
 }
 
-/// The screen that the controller holds for the lease of the Thread that `event` is of, read when it is heard: what a refusal that says a screen is old is weighed against. It is read for
-/// no other word.
+/// Read the live frame before taking bridge locks, including on a new tree or point.
 fn held_by(controller: &attended::Controller, event: &attended::Event) -> Option<String> {
     match event {
+        attended::Event::Looked { thread } | attended::Event::Pointed { thread, .. } => {
+            controller.lease_facts(thread).filter(|facts| !facts.paused).and_then(|facts| facts.frame)
+        }
         attended::Event::Refused { thread, code, .. } if outdates_ring(*code) => controller.lease_facts(thread).and_then(|facts| facts.frame),
         _ => None,
     }
@@ -333,8 +345,7 @@ fn tell_left_behind(strip: &mut ui::Ui, asks: &mut Asks, thread: &str, place: at
     }
     let over_it = strip.live().and_then(|live| live.marking.as_ref()).is_some_and(|ring| ring.rect == rect_of(place));
     if over_it {
-        asks.ring = None;
-        strip.apply(ui::Event::Unmarked);
+        asks.unmark(strip);
     }
 }
 
@@ -348,9 +359,7 @@ fn tell_moved(strip: &mut ui::Ui, asks: &mut Asks, thread: &str, now: attended::
     // A ring that is no longer drawn (a step took it off, and the Voice screen keeps its record of the step) is not what a move is about.
     let ringed = strip.live().is_some_and(|live| live.marking.is_some());
     if ringed && asks.ring_at.is_some_and(|at| !at.is_same_place(&now)) {
-        asks.ring = None;
-        asks.ring_at = None;
-        strip.apply(ui::Event::Unmarked);
+        asks.unmark(strip);
     }
     if let Some((number, at)) = asks.ask_at
         && !at.is_same_place(&now)
@@ -398,6 +407,15 @@ impl Bridge {
         let weak = Arc::downgrade(&bridge);
         bridge.live.controller().subscribe(move |event| {
             if let Some(bridge) = weak.upgrade() {
+                // A controller point must name a frame. An unbound target
+                // can only remove an outline, never put one on the desktop.
+                if let attended::Event::Pointed { thread, frame: None, .. } = event {
+                    let mut asks = bridge.asks.locked();
+                    bridge.face.with(&mut |strip| {
+                        if strip.is_of(thread) { asks.unmark(strip); }
+                    });
+                    return;
+                }
                 bridge.heard(event);
             }
         });
@@ -488,6 +506,14 @@ impl Bridge {
             let mut asks = self.asks.locked();
             asks.window_at = at;
             self.face.with(&mut |strip| {
+                // Late point notifications must never restore a revoked frame
+                // or replace a newer highlight, even at the same coordinates.
+                if let attended::Event::Pointed { frame: Some(frame), .. } = event
+                    && (Some(frame) != held.as_ref() || strip.live().is_none_or(|l| l.paused.is_some()))
+                {
+                    if strip.is_of(event.thread()) && (held.is_none() || asks.ring != held) { asks.unmark(strip); }
+                    return;
+                }
                 tell_of(strip, &mut asks, event, ended_as.clone(), held.as_deref());
                 if review.is_some() { strip.set_review(review.clone()); }
             });
@@ -807,3 +833,27 @@ mod tests;
 mod voice_tests;
 #[cfg(test)]
 mod window_tests;
+
+#[cfg(test)]
+#[test]
+fn a_new_frame_or_permission_change_clears_the_highlight_without_another_point() {
+    use crate::screen::attended_host::tests::THREAD;
+    let mut strip = ui::Ui::new();
+    let recipient = ui::Recipient { agent: "Claude".into(), computer: None };
+    strip.choose(THREAD, recipient, super::station::tests::window(), ui::Asked::Person).unwrap();
+    strip.intend(ui::Intent::Share).unwrap();
+    strip.apply(ui::Event::Granted { frame: None });
+    let mut asks = Asks::default();
+    let target = attended::Target { role: "AXButton".into(), name: "Settings".into(), secure: false,
+        rect: Some(attended::Rect { x: 2., y: 3., w: 40., h: 20. }) };
+    let point = attended::Event::Pointed { thread: THREAD.into(), frame: Some("initial".into()), target };
+    let look = attended::Event::Looked { thread: THREAD.into() };
+    tell_of(&mut strip, &mut asks, &point, None, Some("initial"));
+    tell_of(&mut strip, &mut asks, &look, None, Some("initial"));
+    assert!(strip.live().unwrap().marking.is_some());
+    tell_of(&mut strip, &mut asks, &look, None, Some("replacement"));
+    assert!(strip.live().unwrap().marking.is_none());
+    tell_of(&mut strip, &mut asks, &point, None, Some("initial"));
+    tell(&mut strip, &mut asks, &attended::Event::Held { thread: THREAD.into(), why: attended::Pause::Person });
+    assert!(strip.live().unwrap().marking.is_none() && asks.ring.is_none());
+}

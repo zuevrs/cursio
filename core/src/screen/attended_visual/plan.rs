@@ -5,7 +5,7 @@ pub enum SurfaceError {
     InvalidBatch, DeadlineExceeded, InvalidKeyboard, InvalidPoint, InvalidBounds, InvalidScale, InvalidFrame, InvalidScroll, InvalidAnnotation, TooManyShapes,
     CursioOwnWindow, PasswordFieldActive, OptInRequired, WindowGone, WindowMismatch, GenerationMismatch,
     FrameStale, DisplayChanged, ScaleChanged, BoundsMoved, NotForeground, TakeoverDetected, NotCalm,
-    ReviewMismatch, ApprovalRequired, ReviewExpired, ReviewClosed, DriverUnavailable, TakeoverAfterDispatch,
+    ReviewMismatch, ApprovalRequired, ReviewExpired, ReviewClosed, DriverUnavailable, TakeoverAfterDispatch, ViewChanged,
 }
 
 use SurfaceError::*;

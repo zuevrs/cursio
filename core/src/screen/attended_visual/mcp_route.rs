@@ -65,7 +65,7 @@ pub fn visual_tool_schema() -> Value {
     ]});
     json!({
         "name":TOOL,
-        "description":"Inspect status, zoom a retained frame in original pixels, annotate or propose one action or up to 20 visual steps for human approval. Never mix accessibility references with visual steps. Use normalized window points for pointer actions. Propose hover alone to reveal controls without clicking, then inspect the returned picture. Keyboard actions use the current focus.",
+        "description":"Inspect status, zoom a retained frame in original pixels, annotate or propose one action or up to 20 visual steps for human approval. Never mix accessibility references with visual steps. Use normalized window points for pointer actions. Propose hover alone to reveal controls without clicking, then inspect the returned picture. Keyboard actions use the current focus. On view_changed the batch stopped. Inspect the returned observation and resolve the remaining targets afresh. Never replay completed steps.",
         "inputSchema":{"type":"object","additionalProperties":false,
             "properties":{"op":{"enum":["status","propose","annotate","zoom"]},"frame_sha256":frame,
                           "x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},

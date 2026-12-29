@@ -104,6 +104,10 @@ impl VisualSession {
 
     pub fn state_hash(&self) -> Option<&str> { self.state_hash.as_deref() }
 
+    pub(in crate::screen) fn approved_view(&self) -> Option<std::sync::Arc<LumaFrame>> {
+        self.gate.latest().cloned()
+    }
+
     pub fn png(&self) -> Option<&[u8]> { self.png.as_deref().map(Vec::as_slice) }
 
     pub fn review(&self, now_ms: u64) -> Option<&VisualReview> {
@@ -141,6 +145,8 @@ impl VisualSession {
         let review = proposal.prepare(self.anchor.clone().ok_or(FrameStale)?, summary)?;
         if review.is_expired(now_ms) { return Err(ReviewExpired); }
         if self.repeat.blocks(review.payload()) { return Err(NotCalm); }
+        // The new review is the only target highlighted during approval.
+        self.scene.clear();
         self.review = Some(review);
         Ok(())
     }
@@ -180,6 +186,7 @@ impl VisualSession {
         if self.review.is_none() || self.anchor.is_none() || self.png.is_none() { return Err(FrameStale); }
         let mut attempt = Self::new(self.scope, self.window_id, self.generation.clone());
         attempt.set_opt_in(self.visual_opt_in);
+        attempt.gate = self.gate.clone();
         attempt.anchor = self.anchor.take();
         attempt.png = self.png.take();
         attempt.state_hash = self.state_hash.take();
@@ -375,6 +382,23 @@ pub(super) mod tests {
         assert_eq!(session.dispatch_approved(&mut executor, &live(), deadline), Err(ReviewExpired));
         assert_eq!(session.dispatch_approved(&mut executor, &live(), deadline), Err(ReviewClosed));
         assert_eq!(clicks, 0);
+    }
+
+    #[test]
+    fn new_target_movement_and_revocation_remove_previous_highlights() {
+        let mut session = ready();
+        let mark = || AnnotationShape::Circle { center: NormPoint { u: 0.3, v: 0.4 }, radius_px: 10.0 };
+        session.annotate(Some(mark())).unwrap();
+        let token = request(&mut session);
+        assert!(session.annotations().shapes().is_empty());
+        let mut moved = anchor();
+        moved.bounds.x += 20.0;
+        session.set_verified_anchor(moved).unwrap();
+        assert_eq!(session.approve_pending(token, now_ms()), Err(ReviewClosed));
+        session.annotate(Some(mark())).unwrap();
+        session.on_pause_or_stop();
+        assert!(session.annotations().shapes().is_empty());
+        assert_eq!(session.annotate(Some(mark())), Err(OptInRequired));
     }
 
     #[test]

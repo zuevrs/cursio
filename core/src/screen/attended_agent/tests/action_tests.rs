@@ -58,3 +58,17 @@ fn availability_requires_a_native_backend_and_a_supported_agent() {
     assert_eq!(capabilities::offered_here(VendorId::Codex), available);
     assert!(!capabilities::offered_here(VendorId::Pi));
 }
+
+#[test]
+fn opposite_or_mixed_switch_readback_does_not_confirm_on() {
+    assert!(read(json!({"kind":"press","expected_checked":"on"})).is_err());
+    let request = read(json!({"kind":"press","expected_checked":true})).unwrap();
+    let tree = |id: &str, value| json!({"frame":id,"generation":"g","window":"w",
+        "root":{"id":"control","name":"Dark Mode","role":"AXSwitch","value":value}});
+    let (before, _) = scoped::scope(&tree("a",1), Some("w"), "g", request::Scope::Window).unwrap();
+    for new in [0, 2] {
+        let reply = json!({"ok":true,"tree":tree("b",new),"evidence":{"result":{"status":"changed"}}});
+        let observation = after::of(&reply, &request, Some(&before), &before.nodes[0], None);
+        assert_eq!(observation.result["status"], "unverified");
+    }
+}

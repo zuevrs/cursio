@@ -34,13 +34,22 @@ impl Steps {
         self.halted = true;
     }
 
-    pub fn sent(&mut self, lease: &str) -> u64 {
+    pub fn uncertain(&mut self, lease: &str) {
+        self.bind(lease);
+        self.stop();
+    }
+
+    fn bind(&mut self, lease: &str) {
         if self.lease != lease {
             self.lease = lease.to_owned();
             self.count = 0;
             self.halted = false;
             self.observations.clear();
         }
+    }
+
+    pub fn sent(&mut self, lease: &str) -> u64 {
+        self.bind(lease);
         self.count += 1;
         self.count
     }
@@ -62,7 +71,8 @@ impl Attended {
         };
         let mut result = observation.result;
         let mut preview = Value::Null;
-        let confirm = request.return_observation || matches!(result["effect"].as_str(), Some("page_changed" | "selection_changed"));
+        let confirm = result["effect"] != "state_observed" && (request.return_observation
+            || matches!(result["effect"].as_str(), Some("toggled" | "page_changed" | "selection_changed")));
         if confirm && next == "check_goal" && (result["status"] == "changed" || matches!(result["effect"].as_str(), Some("waited" | "scrolled" | "key_sent" | "text_entered"))) {
             let look = Request {
                 op: Op::Preview, frame: None, selector: None, action: None,
@@ -94,6 +104,7 @@ impl Attended {
         if matches!(next, "stop" | "stop_unverified") {
             // Dispatch metadata may describe the wrong control or contain
             // unscoped native text. Keep the delivery fact and scoped result.
+            if let Some(map) = said.as_object_mut() { map.remove("tree"); }
             if let Some(evidence) = said["evidence"].as_object_mut() {
                 evidence.remove("target");
             }
@@ -101,6 +112,9 @@ impl Attended {
             if held.ticket == ticket {
                 held.invalidate(&self.bindings);
             }
+        }
+        if matches!(next, "stop" | "stop_unverified" | "dispatch_only") {
+            said["evidence"]["recovery"] = "observe_only_do_not_repeat".into();
         }
         said["evidence"]["step"] = step.into();
         said["evidence"]["next"] = next.into();
@@ -116,7 +130,7 @@ fn disposition(observation: &after::Observation) -> &'static str {
     if observation.dispatch_only {
         return "dispatch_only";
     }
-    if result["status"] == "changed" && !matches!(result["effect"].as_str(), Some("disabled" | "replaced" | "selection_changed" | "page_changed" | "text_entered" | "toggled" | "scrolled" | "waited" | "key_sent")) {
+    if result["status"] == "changed" && !matches!(result["effect"].as_str(), Some("state_observed" | "disabled" | "replaced" | "selection_changed" | "page_changed" | "text_entered" | "toggled" | "scrolled" | "waited" | "key_sent")) {
         return "stop_unverified";
     }
     next(result["status"].as_str(), result.get("why").is_some() || result.get("partial").is_some())

@@ -1,4 +1,4 @@
-//! A lossy comparison for progress and image delivery only. Approval still binds the exact PNG.
+//! A lossy comparison can stop an approved batch. Approval still binds the exact PNG.
 use super::plan::{LiveSurface, SurfaceAnchor, SurfaceError, validate_anchor};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -88,7 +88,7 @@ impl From<FrameDiff> for ScreenDelta {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct FrameGate {
     latest: Option<Arc<LumaFrame>>,
     observation_id: String,
@@ -103,6 +103,25 @@ impl FrameGate {
         next.frame_sha256.clone_from(&sample.current.as_ref().ok_or(SurfaceError::WindowGone)?.frame_sha256);
         validate_anchor(&next, sample)?;
         Ok(next)
+    }
+
+    /// Compare to the approved view throughout the batch. Successive small
+    /// redraws must not gradually replace the entire coordinate system.
+    pub(in crate::screen) fn check_view(original: &LumaFrame, anchor: &SurfaceAnchor, png: &[u8]) -> Result<(), SurfaceError> {
+        let (w, h, rgba) = super::pixels(png).ok_or(SurfaceError::InvalidFrame)?;
+        let frame = LumaFrame::surface(anchor, w, h, &rgba).ok_or(SurfaceError::InvalidFrame)?;
+        Self::same_view(original, &frame)
+    }
+
+    fn same_view(original: &LumaFrame, next: &LumaFrame) -> Result<(), SurfaceError> {
+        if let FrameDiff::MeaningfulChange { changed_ratio, dirty_box: (_, _, w, h), .. } = Self::compare(original, next) {
+            // A line of typing and a focus outline are local. A replacement
+            // page can be mostly whitespace with text spread across the view.
+            if changed_ratio >= 0.12 || (changed_ratio >= 0.035 && w >= WIDTH / 2 && h >= HEIGHT / 3) {
+                return Err(SurfaceError::ViewChanged);
+            }
+        }
+        Ok(())
     }
 
     pub fn compare(prev: &LumaFrame, next: &LumaFrame) -> FrameDiff {
@@ -158,6 +177,15 @@ mod tests {
             pixels[start..start + width * 4].fill(255);
         }
         LumaFrame::surface(&anchor(), WIDTH as u32, HEIGHT as u32, &pixels).unwrap()
+    }
+
+    #[test]
+    fn typing_and_focus_can_continue_but_a_replaced_view_cannot() {
+        let blank = patch(0, 0);
+        for small in [patch(2, 14), patch(90, 6), patch(45, 16)] {
+            assert_eq!(FrameGate::same_view(&blank, &small), Ok(()));
+        }
+        assert_eq!(FrameGate::same_view(&blank, &patch(210, 130)), Err(SurfaceError::ViewChanged));
     }
 
     #[test]

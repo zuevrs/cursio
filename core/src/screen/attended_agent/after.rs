@@ -68,6 +68,13 @@ pub(super) fn same_share(said: &Value, request: &Request) -> bool {
     })
 }
 
+pub(super) fn missing_readback(said: &Value, request: &Request, node: &Node) -> bool {
+    said["ok"] == true && said.get("tree").is_none() && matches_request(said, request)
+        && said["evidence"].get("target").is_none_or(|target| dispatch_target(target, node))
+        && (said["evidence"]["done"] == "press" || said["evidence"]["sent"] == true)
+        && said["evidence"].get("result").is_none_or(|result| result["status"] == "unverified")
+}
+
 fn matches_request(said: &Value, request: &Request) -> bool {
     let evidence = &said["evidence"];
     same_share(said, request)
@@ -177,6 +184,13 @@ pub(super) fn consistent(receipt: &Frame, fresh: &Frame, result: &Value) -> bool
     {
         return false;
     }
+    if result["effect"] == "toggled" {
+        let switches = |n: &&Node| toggle_role(&n.role);
+        return receipt.nodes.iter().filter(switches).map(|n| (&n.role, &n.name, n.toggle, n.protected, n.parent))
+            .eq(fresh.nodes.iter().filter(switches).map(|n| (&n.role, &n.name, n.toggle, n.protected, n.parent)))
+            && receipt.nodes.iter().filter(switches).zip(fresh.nodes.iter().filter(switches))
+                .all(|(a, b)| context(receipt, a).eq(context(fresh, b)));
+    }
     if matches!(result["effect"].as_str(), Some("page_changed" | "selection_changed")) {
         // A different page has no corresponding button to fall back on.
         // Require a second complete observation, including non-button roles.
@@ -250,7 +264,15 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     } else if kind == Some(Kind::PressKey) && verified && node.focused && !node.protected {
         "key_sent"
     } else if kind == Some(Kind::Press) && toggle_role(&node.role) {
-        if changed && toggled(before, &after, node) { "toggled" } else { "unverified" }
+        let expected = request.action.as_ref().and_then(|a| a.expected_checked);
+        let observed = corresponding(before, &after, node).and_then(checked);
+        if let Some(on) = observed { out.insert("checked".into(), on.into()); }
+        if changed && checked(node).zip(observed).is_some_and(|(old, new)| old != new && expected.is_none_or(|on| on == new)) {
+            "toggled"
+        } else {
+            out.insert("why".into(), "The requested switch state was not confirmed. Observe without pressing again.".into());
+            "unverified"
+        }
     } else if let Some(action) = request.action.as_ref().filter(|a| a.kind == Kind::SetValue) {
         // Read back through the same scoped projection used for a preview. A
         // successful dispatch or an unrelated redraw is not an entry receipt.
@@ -277,6 +299,8 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     if effect == "unverified" && (kind != Some(Kind::Press) || toggle_role(&node.role)) {
         out.insert("status".into(), "unverified".into());
     }
+    // A receipt identifies evidence but must never grant a selector ticket.
+    out.insert("observation_id".into(), after.observation_id(request).into());
     out.insert("effect".into(), effect.into());
     out.insert("target".into(), current);
     if changed {
@@ -295,14 +319,28 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     Ok((out, Some(after)))
 }
 
-fn toggled(before: &Frame, after: &Frame, node: &Node) -> bool {
+impl Frame {
+    pub(super) fn observation_id(&self, request: &Request) -> String {
+        super::context::observation_id(&request.thread, request.lease.as_deref().unwrap_or_default(),
+            &self.window, &self.generation, &self.id)
+    }
+}
+
+pub(super) fn checked(node: &Node) -> Option<bool> {
+    match node.toggle { Some(0) => Some(false), Some(1) => Some(true), _ => None }
+}
+
+/// A fresh id is local to its own frame. Require one exact role and name in
+/// both complete views with the same enclosing controls.
+pub(super) fn corresponding<'a>(before: &Frame, after: &'a Frame, node: &Node) -> Option<&'a Node> {
+    if before.partial || after.partial || after.superseded || before.scope != after.scope || before.window != after.window
+        || before.generation != after.generation || node.protected || node.name.trim().is_empty() { return None }
     let matching = |candidate: &&Node| same(&node.role, &candidate.role) && same(&node.name, &candidate.name);
     let mut peers = after.nodes.iter().filter(matching);
-    let Some(current) = peers.next() else { return false };
-    node.enabled && !node.protected && !node.name.trim().is_empty() && before.nodes.iter().filter(matching).count() == 1
-        && peers.next().is_none() && !current.protected && current.role == node.role && current.name == node.name
-        && context(before, node).eq(context(after, current))
-        && node.toggle.zip(current.toggle).is_some_and(|(old, new)| old != new)
+    let current = peers.next()?;
+    (node.enabled && before.nodes.iter().filter(matching).count() == 1 && peers.next().is_none()
+        && !current.protected && current.role == node.role && current.name == node.name
+        && context(before, node).eq(context(after, current))).then_some(current)
 }
 
 fn entry_matches(before: &Frame, after: &Frame, node: &Node, root: &Value, text: &str, changed: bool, verified: bool) -> bool {

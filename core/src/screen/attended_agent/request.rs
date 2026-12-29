@@ -150,6 +150,8 @@ impl Selector {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Action {
     pub kind: Kind,
+    /// A desired switch state, never forwarded as an input or a permission.
+    pub expected_checked: Option<bool>,
     pub value: Option<String>,
     /// Why, in the agent's words, for the person to read before they approve.
     pub explain: Option<String>,
@@ -277,6 +279,7 @@ fn action(value: &Value) -> Result<Action, Refused> {
                     Refused::new("malformed", "action.kind is one of press, focus, set_value, select, scroll, press_key, wait")
                 })?);
             }
+            "expected_checked" => {}
             "value" => said = Some(text("action.value", one, MOST_VALUE, true)?),
             "chord" | "delta" | "ms" => {}
             "explain" => explain = Some(text("action.explain", one, MOST_EXPLAIN, false)?),
@@ -312,7 +315,11 @@ fn action(value: &Value) -> Result<Action, Refused> {
     if !kind.takes_value() && said.is_some() {
         return Err(Refused::new("malformed", format!("{} has no value", kind.word())));
     }
-    Ok(Action { kind, value: said, explain })
+    let expected_checked = map.get("expected_checked").map(|v| {
+        v.as_bool().filter(|_| kind == Kind::Press)
+            .ok_or_else(|| Refused::new("malformed", "expected_checked is a boolean for a switch press"))
+    }).transpose()?;
+    Ok(Action { kind, value: said, explain, expected_checked })
 }
 
 fn image(value: &Value) -> Result<ImageAsk, Refused> {

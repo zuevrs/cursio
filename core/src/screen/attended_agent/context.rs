@@ -8,6 +8,19 @@ pub(in crate::screen) fn label(text: &str) -> String {
     clean(text, 80)
 }
 
+/// A receipt can be compared with the preview, but cannot be used as a frame ticket.
+pub(in crate::screen) fn observation_id(owner: &str, lease: &str, window: &str, generation: &str, frame: &str) -> String {
+    let identity = json!([owner, lease, window, generation, frame]);
+    crate::sha256::hex(identity.to_string().as_bytes())
+}
+
+pub(super) fn interactive(role: &str) -> bool {
+    let kind = role.trim_start_matches("AX").to_ascii_lowercase();
+    matches!(kind.as_str(),
+        "button" | "link" | "textfield" | "textarea" | "edit" | "combobox" | "checkbox" | "radiobutton"
+        | "menuitem" | "tab" | "tabitem" | "popupbutton" | "searchfield" | "slider" | "switch")
+}
+
 pub(in crate::screen) fn controls(root: &Value) -> (Vec<Value>, bool) {
     fn walk(node: &Value, out: &mut Vec<Value>, protected: &mut bool) {
         let role = node["role"].as_str().unwrap_or_default();
@@ -15,14 +28,13 @@ pub(in crate::screen) fn controls(root: &Value) -> (Vec<Value>, bool) {
             *protected = true;
             return;
         }
-        let kind = role.trim_start_matches("AX").to_ascii_lowercase();
-        if node["enabled"] != false && out.len() < 8 && matches!(kind.as_str(),
-            "button" | "link" | "textfield" | "textarea" | "edit" | "combobox" | "checkbox" | "radiobutton"
-            | "menuitem" | "tab" | "tabitem" | "popupbutton" | "searchfield" | "slider" | "switch")
+        if node["enabled"] != false && out.len() < 8 && interactive(role)
         {
             let name = label(node["name"].as_str().unwrap_or_default());
             if !name.is_empty() || node["focused"] == true {
-                out.push(json!({"role":role,"name":name,"focused":node["focused"] == true}));
+                let mut hint = json!({"source":"ax","role":role,"name":name,"focused":node["focused"] == true});
+                if let Some(on) = node["checked"].as_bool() { hint["checked"] = on.into(); }
+                out.push(hint);
             }
         }
         for child in node["children"].as_array().into_iter().flatten() { walk(child, out, protected); }
@@ -36,7 +48,7 @@ pub(in crate::screen) fn controls(root: &Value) -> (Vec<Value>, bool) {
 
 pub(in crate::screen) fn prompt(app: &str, title: &str, can_act: bool, marks: bool, hints: &[Value]) -> String {
     let (mode, next) = if can_act {
-        ("Act", "For requested input use act with frame, selector, action and return_observation=true. Verify evidence.result before continuing.")
+        ("Act", "For requested input use act with frame, selector, action and return_observation=true. For a switch set action.expected_checked to the requested boolean. Verify evidence.result before continuing.")
     } else {
         (if marks { "Point" } else { "Watch" },
             "For requested input propose the exact act to request control. Wait for on-screen permission, then preview again. No input is authorized yet.")

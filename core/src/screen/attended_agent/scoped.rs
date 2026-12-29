@@ -96,6 +96,12 @@ impl Frame {
         if self.superseded {
             return Err(Refused::new("stale", "a newer tree is available: use the latest preview"));
         }
+        self.identify(selector)
+    }
+
+    /// May recover the original intent from an old tree. Authorization always
+    /// uses find on a current frame, or a fresh unique correspondence.
+    pub(super) fn identify(&self, selector: &Selector) -> Result<&Node, Refused> {
         let fits = |node: &Node| {
             selector.role.as_deref().is_none_or(|role| same(role, &node.role)) && selector.name.as_deref().is_none_or(|name| same(name, &node.name))
         };
@@ -320,6 +326,7 @@ fn walk(raw: &Value, depth: usize, parent: Option<usize>, state: &mut Walk) -> O
     if let Some(value) = value {
         shown.insert("value".into(), value.into());
     }
+    if let Some(value @ 0..=1) = toggle { shown.insert("checked".into(), (value == 1).into()); }
     if protected {
         shown.insert("protected".into(), true.into());
     }

@@ -85,6 +85,12 @@ impl ChatView {
         Some(crate::vendors::by_name(&who).map_or(who, |id| id.spec().display_name.to_string()))
     }
 
+    /// The picker addresses the bot. Consent and recipient checks keep the provider name.
+    pub(super) fn share_addressee(&self, provider: &str, cx: &App) -> String {
+        self.addressee(cx).map(|bot| bot.name.trim().to_owned())
+            .filter(|name| !name.is_empty()).unwrap_or_else(|| provider.to_owned())
+    }
+
     pub(super) fn share_generation(&self, cx: &App) -> u64 {
         let terminal = self.terminal.read(cx);
         let session = terminal.chat().and_then(|log| log.session.as_deref());
@@ -278,7 +284,7 @@ impl ChatView {
         let none = gpui_kit::transparent_black();
         let look = ButtonCustomVariant::new(cx).color(if scope.is_some() { theme.pill_hover } else { none })
             .foreground(ink).hover(design::hover(&theme, Tone::Raised)).active(design::pressed(&theme, Tone::Raised));
-        let words = if scope.is_some() { tr!("Change window or access").to_string() } else { tr_f!("Share a window with {agent}", agent = agent) };
+        let words = if scope.is_some() { tr!("Change window or access").to_string() } else { tr_f!("Share a window with {agent}", agent = self.share_addressee(&agent, cx)) };
         let list = screen_choose::list(cx.weak_entity(), picker, theme, stand);
         let button = screen_base(scope.as_ref()).custom(look);
         let control = widgets::list_button("chat-screen-list", button, anchor, list, widgets::tip_of(words, None, theme));

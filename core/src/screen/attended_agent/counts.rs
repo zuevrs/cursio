@@ -41,7 +41,7 @@ impl Counts {
         self.requests += 1;
         *self.by_op.entry(op).or_default() += 1;
         let accepted = answer.get("ok").and_then(Value::as_bool) == Some(true);
-        if op == "act" && (accepted || answer.pointer("/evidence/sent") == Some(&Value::Bool(true))) {
+        if op == "act" && answer.pointer("/evidence/sent").and_then(Value::as_bool).unwrap_or(accepted) {
             self.sent += 1;
             if accepted && answer.pointer("/evidence/next").and_then(Value::as_str) == Some("check_goal") {
                 self.observed += 1;

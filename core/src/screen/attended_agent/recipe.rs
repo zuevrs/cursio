@@ -22,6 +22,7 @@ pub(super) struct Step {
     /// Which of the elements that were alike it was, from 0, where there was more than one.
     pub index: Option<usize>,
     pub kind: Kind,
+    pub expected_checked: Option<bool>,
     pub value: Option<String>,
 }
 
@@ -54,7 +55,7 @@ impl Journal {
             self.let_go = self.let_go.saturating_add(1);
         }
         let value = action.value.clone();
-        self.steps.push(Step { role: node.role.clone(), name: node.name.clone(), index: alike, kind: action.kind, value });
+        self.steps.push(Step { role: node.role.clone(), name: node.name.clone(), index: alike, kind: action.kind, expected_checked: action.expected_checked, value });
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -81,6 +82,7 @@ impl Journal {
                 }
                 let mut action = Map::new();
                 action.insert("kind".into(), step.kind.word().into());
+                if let Some(on) = step.expected_checked { action.insert("expected_checked".into(), on.into()); }
                 if let Some(value) = &step.value {
                     action.insert("value".into(), value.clone().into());
                 }

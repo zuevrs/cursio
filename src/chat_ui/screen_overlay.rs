@@ -82,7 +82,10 @@ impl OverlayPlan {
         let project = |(x, y): Point| (x - whole.x, y - (ceiling - (whole.y + whole.h)));
         let border = window_place.and_then(visible).map(WindowBorder);
         // Never move an action to a different target when a display disappears.
-        let review = badge.and_then(|badge| {
+        let review = badge.filter(|badge| window_place.is_some_and(|area| {
+            area.holds(badge.crosshair.0, badge.crosshair.1)
+                && badge.end.is_none_or(|(x, y)| area.holds(x, y))
+        })).and_then(|badge| {
             let target = project(badge.crosshair);
             display.holds(target.0, target.1).then(|| CrosshairPlan {
                 target,
@@ -91,7 +94,12 @@ impl OverlayPlan {
             })
         });
         let mut annotations = Vec::new();
-        if let Some(bounds) = scene.bounds() {
+        // The host invalidates the session on movement. Also suppress the
+        // old scene in a paint queued before that invalidation reached GPUI.
+        if let Some(bounds) = scene.bounds().filter(|bounds| window_place.is_some_and(|place| {
+            place.x == bounds.x && place.y == bounds.y
+                && (cfg!(windows) || (place.w == bounds.width && place.h == bounds.height))
+        })) {
             let anchor = |p| bounds.point(p).ok().map(project);
             for shape in scene.shapes() {
                 // Clip curved outlines and arrows at paint time so their geometry
@@ -203,7 +211,12 @@ mod tests {
             AnnotationShape::Box { rect: bounds },
             AnnotationShape::Arrow { from: NormPoint { u: 0.0, v: 0.0 }, to: NormPoint { u: 0.5, v: 0.5 } },
         ]).unwrap();
-        let plan = OverlayPlan::new(&whole, 200.0, None, None, &scene);
+        // Projections require a live placement matching the approved frame.
+        let plan = OverlayPlan::new(&whole, 200.0, Some(rect(bounds)), None, &scene);
+        let moved = Rect::new(-170.0, 40.0, 100.0, 80.0);
+        for place in [None, Some(moved)] {
+            assert!(OverlayPlan::new(&whole, 200.0, place, None, &scene).annotations.is_empty());
+        }
         let [AnnotationDraw::Box(area), AnnotationDraw::Arrow(arrow)] = plan.annotations.as_slice() else { panic!() };
         assert_eq!(arrow.from, (area.x, area.y));
         assert_eq!(arrow.to, (70.0, 80.0));

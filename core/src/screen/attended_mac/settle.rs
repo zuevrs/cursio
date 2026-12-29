@@ -76,9 +76,12 @@ pub(super) fn stable<E>(
 ) -> Result<Look, E> {
     // A menu may insert its rows and lay them out in separate traversals.
     // Give that transition one extra read, never an unbounded retry.
-    let reads = if transient(&first.roots) { 3 } else { 2 };
-    for _ in 0..reads {
+    let mut popup = transient(&first.roots);
+    for read in 0..3 {
+        if read == 2 && !popup { break; }
         let mut next = reread()?;
+        // A sheet may first appear during the confirmation traversal.
+        popup |= transient(&next.roots);
         // The action token deliberately ignores typing. The post-action
         // comparison uses the visible outline, including field values.
         if first.displays != next.displays { return Err(stale) }

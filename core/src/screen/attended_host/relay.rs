@@ -63,8 +63,12 @@ impl Seats for Panes {
 
 /// The relay's answer to a call that is not carried out: as every refusal of the tool is told.
 fn refused(code: Code, reason: &str) -> String {
+    refusal(code, reason).to_string()
+}
+
+fn refusal(code: Code, reason: &str) -> Value {
     let answer = json!({ "ok": false, "reason": reason, "evidence": { "code": code.word() } });
-    json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": true }).to_string()
+    json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": true })
 }
 
 /// The yes of the person that `thread` holds now, by the id of its lease: none where it holds none, and none where no assembly is open. A lease is of one yes and its id is never made
@@ -164,12 +168,28 @@ impl Relay {
         let agents_own = !says_a_host_key(&arguments);
         let before = if agents_own { grant_of(&thread) } else { None };
         // The call is served as it is watched for the pictures that the controller offers it (`offered`), so that an answer that is never written can say that they were never given.
-        let (mut envelope, pictures) = offered::watching(|| self.station.relay(&thread, &arguments));
+        let (mut envelope, mut pictures) = offered::watching(|| self.station.relay(&thread, &arguments));
         // The answer is of the yes that the Thread held when the call came and holds still. A call that lived through a stop, a replaced agent, a lapse or a new yes is of no one yes: what was
         // missed under the one that went is over with it and is let go of, and none of it goes into an answer that another yes is given.
         let grant = before.filter(|before| grant_of(&thread).as_deref() == Some(before.as_str()));
         if agents_own && grant.is_none() {
             self.missed.forget(&thread);
+        }
+        // A stopped share or a superseded preview cannot deliver a picture
+        // or a tree. Release even an automatic offer that fell back to text.
+        if arguments["op"] == "preview" && envelope["isError"] == false {
+            let frame = envelope["content"][0]["text"].as_str()
+                .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                .and_then(|data| data["tree"]["frame"].as_str().map(str::to_owned));
+            if let Some(frame) = frame && !attended::live().and_then(|live| live.controller().lease_facts(&thread))
+                .is_some_and(|f| !f.paused && Some(&f.id) == grant.as_ref() && f.frame.as_ref() == Some(&frame))
+            {
+                envelope = refusal(Code::Stale, "The window changed. Request a new preview.");
+            }
+        }
+        if !pictures.is_empty() && (grant.is_none() || envelope["isError"] != false || envelope["content"][1]["type"] != "image") {
+            if let Some(open) = attended::live() { offered::refuse(open.controller(), &thread, &pictures); }
+            pictures.clear();
         }
         let mut carried = Vec::new();
         // A call that the window did not serve (nothing is open for the Thread, or the task is about to end) is answered with none of it: it waits for an answer that the yes itself gives.

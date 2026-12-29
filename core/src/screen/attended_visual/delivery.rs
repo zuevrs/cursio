@@ -14,6 +14,7 @@ impl SurfaceError {
         use SurfaceError::*;
         match self {
             DeadlineExceeded | DriverUnavailable => "wait_for_response_then_inspect",
+            ViewChanged => "resolve_targets_in_new_observation",
             WindowGone => "restore_or_reselect_window",
             NotForeground => "bring_window_to_front_then_inspect",
             PasswordFieldActive => "pause_for_person",
@@ -69,7 +70,8 @@ impl<T> Drop for Held<T> {
 /// The host samples current lease and window facts on demand. An unavailable backend refuses delivery.
 pub trait SurfaceDriver {
     fn observe(&mut self) -> Result<LiveSurface, SurfaceError>;
-    /// Refresh the native tree ticket as well as the pixels after input.
+    /// Refresh the native tree ticket and pixels after input. A replacement
+    /// view returns ViewChanged before any more coordinates are used.
     fn observe_after_step(&mut self) -> Result<LiveSurface, SurfaceError> { self.observe() }
     fn type_text(&mut self, _: &str) -> Outcome { Err(SurfaceError::DriverUnavailable) }
     fn press_key(&mut self, _: &str, _: &[String]) -> Outcome { Err(SurfaceError::DriverUnavailable) }
@@ -142,8 +144,26 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
                 action => vec![action],
             };
             let before = crate::screen::attended_agent::mcp::baseline(&anchor.frame_sha256);
+            let mut transition = false;
+            let mut settling = false;
             for action in steps {
-                self.step(review, anchor, action, &mut completed_steps)?;
+                if settling {
+                    // Let the first layout pass run before sampling the next
+                    // target. The final scoped capture has its own settle wait.
+                    for _ in 0..3 {
+                        check_time(review)?;
+                        if self.driver.takeover() { return Err(SurfaceError::TakeoverAfterDispatch); }
+                        std::thread::sleep(std::time::Duration::from_millis(20.min(remaining_ms())));
+                    }
+                }
+                settling = matches!(&action, VisualAction::Click { .. } | VisualAction::DoubleClick { .. } | VisualAction::Key { .. });
+                match self.step(review, anchor, action, &mut completed_steps) {
+                    Err(SurfaceError::ViewChanged) if completed_steps > 0 => {
+                        transition = true;
+                        break;
+                    }
+                    result => result?,
+                }
                 check_time(review)?;
             }
             if let Some(capture) = capture {
@@ -161,6 +181,7 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
                 screen_delta = before.and_then(|frame| frame.delta(&expected.frame_sha256));
                 successor = live.current;
             }
+            if transition { return Err(SurfaceError::ViewChanged); }
             Ok(())
         })();
         let recovery = outcome.err().map(SurfaceError::recovery);
@@ -316,6 +337,21 @@ mod batch_tests {
             assert_eq!(result.outcome.err(), interrupt);
             assert_eq!(result.completed_steps, if interrupt.is_some() { 1 } else { 3 });
         }
+    }
+
+    #[test]
+    fn transition_stops_coordinates_and_captures_only_the_new_view() {
+        let mut executor = VisualExecutor::new(Driver { interrupt: Some(ViewChanged), ..Driver::default() });
+        let mut review = approved(&clicks());
+        let token = review.token();
+        let mut fresh = anchor();
+        fresh.frame_sha256 = "cd".repeat(32);
+        let result = executor.execute_batch(&mut review, token, &anchor(), clicks(), Some(&mut || {
+            Ok(LiveSurface { current: Some(fresh.clone()), ..live() })
+        }));
+        assert_eq!((result.outcome, result.completed_steps, executor.driver.clicks), (Err(ViewChanged), 1, 1));
+        assert_eq!(result.successor.as_ref(), Some(&fresh));
+        assert_eq!(result.recovery, Some(ViewChanged.recovery()));
     }
 
     #[test]
