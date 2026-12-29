@@ -5,22 +5,16 @@
 use super::PaneMark;
 use crate::mark::stack;
 
-/// How big the card of a pane's mark is: a square of 22 points, the one that the row of 35 holds with air round it.
-pub const MARK: f32 = 22.0;
+/// A Thread uses the same slot and label spacing as a bot or Room.
+pub const MARK: f32 = 20.0;
+pub const GAP: f32 = crate::design::SM;
 
-/// How far each card stands from the one before it at rest: 15 points, so that 7 of its 22 lie under the card before it and every card shows more than a third of itself.
-pub const REST_STEP: f32 = 15.0;
+/// Pane controls overlap by seven points and spread apart for file drops.
+pub const REST_STEP: f32 = MARK - 7.0;
+pub const OPEN_STEP: f32 = MARK + 3.0;
 
-/// And while the fan is open, for files that are carried over the row: 25 points, three of air between two cards, so that a file can be put on any one of them.
-pub const OPEN_STEP: f32 = 25.0;
-
-/// The room between the cards and the title: the cards are a column of their own and the title begins after them, so it goes over by what the fan opens by (the column is as wide as
-/// the cards lie, `width`) and never has a card over a letter of it.
-pub const GAP: f32 = 10.0;
-
-/// The place every card of a row's fan takes: a square of `MARK` that lies over the card before it, so it has the rim that the cards of a stack have.
 pub fn card_place() -> crate::widgets::Place {
-    crate::widgets::Place { w: MARK, h: MARK, corner: crate::design::Form::of_side(MARK).corner(), depth: 0, lifted: true, in_stack: true }
+    crate::widgets::Place { corner: crate::design::Corner::following(MARK / 4.0), lifted: false, ..crate::widgets::Place::square(MARK) }
 }
 
 /// The distance between two neighbouring cards when the fan is `open` of the way (0 is at rest, 1 is spread).

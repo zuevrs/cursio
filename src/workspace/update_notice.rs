@@ -47,7 +47,7 @@ pub(super) const CARD_WIDTH: f32 = 320.0;
 const LIST_WIDTH: f32 = 344.0;
 /// What the mark takes of the bar, with the gap that follows it: the narrowest form (`Shown::Dot`, the first thing's mark alone) is a button of the bar's own size; the wide form is `chip_width`.
 const MARK_DOT_ROOM: f32 = crate::design::rhythm::CONTROL + controls::SM;
-/// Product marks in the top bar share a fixed pitch. The footer has its own count badge.
+/// Product marks in the top bar share a fixed pitch. The footer uses smaller marks and a plain count.
 pub(super) const MARK_SIZE: f32 = 20.0;
 pub(super) const MARK_STEP: f32 = 16.0;
 const MOST_MARKS: usize = 3;
@@ -139,12 +139,17 @@ pub(super) fn form_by_width(window_width: f32) -> Shown {
     }
 }
 
-const STACK_STEP: f32 = 14.0;
-const BADGE_SIZE: f32 = 10.0;
+const STACK_MARK: f32 = 16.0;
+const STACK_STEP: f32 = 12.0;
+const STACK_GAP: f32 = 6.0;
+const COUNT_SIZE: f32 = 11.5;
 
-fn badge_width(count: usize) -> f32 {
-    let digits = crate::rail::words_width(&count.to_string(), f64::from(BADGE_SIZE)).ceil() as f32;
-    (digits + 2.0 * SIGN_GAP).max(controls::ICON_SMALL)
+fn count_width(count: usize) -> f32 {
+    crate::rail::words_width(&count.to_string(), f64::from(COUNT_SIZE)).ceil() as f32
+}
+
+fn stack_width(marks: usize) -> f32 {
+    STACK_MARK + marks.saturating_sub(1) as f32 * STACK_STEP
 }
 
 /// Leave room for the funnel, Board count, menu and plus. Drop a mark before crowding the count.
@@ -220,7 +225,7 @@ pub(super) fn chip_width(count: usize, shown: Shown) -> f32 {
     }
     let drawn = marks_drawn(count, shown);
     if matches!(shown, Shown::Stack(_)) {
-        return MARK_SIZE + (drawn - 1) as f32 * STACK_STEP + 3.0 * SIGN_GAP + badge_width(count);
+        return stack_width(drawn) + STACK_GAP + count_width(count) + 2.0 * design::XS;
     }
     CHIP_PAD + MARK_SIZE + (drawn - 1) as f32 * MARK_STEP + controls::SM + tail_room(count, shown) + CHIP_PAD
 }
@@ -756,20 +761,33 @@ fn footer_rows(rows: &[Newer], limit: usize) -> &[Newer] {
     &agents[..agents.len().min(limit)]
 }
 
-/// The bar has bare logos. In the footer each overlapping card needs its own opaque ground and rim.
-fn row_mark(row: &Newer, theme: Theme, depth: Option<usize>) -> gpui_kit::Div {
+/// The footer leaves the disc transparent. Only its outer ring masks the preceding glyph.
+fn row_mark(row: &Newer, theme: Theme) -> gpui_kit::Div {
+    let title = row.action.agent().unwrap_or(row.name.as_str());
+    let icon = crate::mark::auto_logo(title).unwrap_or(assets::ARROW_DOWN);
+    div().relative().flex_none().size(px(STACK_MARK)).shaped(Form::Round)
+        .flex().items_center().justify_center()
+        .child(super::sidebar::cutout_ring(STACK_MARK, theme))
+        .child(glyph(icon, controls::ICON_SMALL, theme.text_dim))
+}
+
+fn bar_mark(row: &Newer, theme: Theme) -> gpui_kit::Div {
     let title = row.action.agent().unwrap_or(row.name.as_str());
     let face = match crate::mark::auto_logo(title) {
         Some(path) => widgets::Face::Logo(path),
         None => widgets::Face::Glyph(assets::ARROW_DOWN),
     };
     let place = widgets::Place { lifted: false, ..widgets::Place::square(MARK_SIZE) };
-    if let Some(depth) = depth {
-        let place = widgets::Place { in_stack: true, depth, ..place };
-        return widgets::brand_card_in(place, crate::mark::auto_rgb(title), face, None, true, theme);
-    }
     let paint = widgets::card_painted(place, crate::mark::auto_rgb(title).into(), &face, true, theme);
     widgets::tile_card(place, widgets::Painted { plate: gpui_kit::transparent_black(), shaded: false, card: None, ..paint }, face, None)
+}
+
+fn footer_tip(rows: &[Newer]) -> String {
+    let offers = footer_rows(rows, MOST_MARKS);
+    let names = offers.iter().map(|row| row.name.as_str()).collect::<Vec<_>>().join(", ");
+    let more = rows.len() - offers.len();
+    let names = if more == 0 { names } else { tr_f!("{names} and {more} more", names = names, more = more) };
+    tr_f!("Updates for {names}", names = names)
 }
 
 /// The rows of the chip's tooltip, one for each thing that has a newer version, in the order of the list. Where the chip has no word of its own to say what it is for (the count alone, the one mark) the
@@ -1061,7 +1079,7 @@ impl Workspace {
             .unwrap_or(Shown::Dot)
     }
 
-    /// Both locations share the accessible label, versions tooltip and list toggle.
+    /// Both locations share the accessible label and list toggle. The sidebar previews the vendors.
     pub(super) fn render_update_mark(&self, shown: Shown, in_bar: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let rows = self.update_rows();
         if rows.is_empty() {
@@ -1073,7 +1091,8 @@ impl Workspace {
         let (height, form) = if pill { (self.capsule_height(), Form::Press) } else { (crate::design::rhythm::CONTROL, Form::Tile) };
         let open = self.update.list;
         let count = rows.len();
-        let tip = widgets::tip_rows_of(mark_tip_rows(rows, shown), None, theme);
+        let lines = if in_bar { mark_tip_rows(rows, shown) } else { vec![(SharedString::from(footer_tip(rows)), None)] };
+        let tip = widgets::tip_rows_of(lines, None, theme);
         let button = div()
             .id("update-mark")
             .role(gpui_kit::Role::Button)
@@ -1091,25 +1110,22 @@ impl Workspace {
         let button = controls::lit_on(button, ElementId::from("update-mark"), open, if pill { form.corner() } else { Form::Control.corner() }, Tone::Ground, &theme, window, cx);
         let button = if !in_bar {
             let offers = footer_rows(rows, marks_drawn(count, shown));
-            let marks = div().relative().flex_none().h(px(MARK_SIZE))
-                .w(px(MARK_SIZE + (offers.len() - 1) as f32 * STACK_STEP))
+            let marks = div().relative().flex_none().h(px(STACK_MARK)).w(px(stack_width(offers.len())))
                 .children(offers.iter().enumerate().map(|(at, row)| {
-                    let tile = row_mark(row, theme, Some(offers.len() - 1 - at))
-                        .absolute().top_0().left(px(at as f32 * STACK_STEP));
-                    probe::named(tile, || format!("update-mark-{}", row.action.key()))
+                    let mark = row_mark(row, theme).absolute().top_0().left(px(at as f32 * STACK_STEP));
+                    probe::named(mark, || format!("update-mark-{}", row.action.key()))
                 }));
-            let badge = div().flex_none().w(px(badge_width(count))).rounded_full().text_center().whitespace_nowrap()
-                .text_size(px(BADGE_SIZE)).line_height(px(controls::ICON_SMALL)).font_weight(crate::theme::medium())
-                .bg(theme.accent).text_color(theme.on_fill).child(count.to_string())
-                .when(alone, |badge| badge.absolute().top_0().right_0());
-            let mark = button.relative().gap(px(SIGN_GAP))
+            let total = div().flex_none().whitespace_nowrap().font_features(card_kit::tabular())
+                .text_size(px(COUNT_SIZE)).font_weight(crate::theme::medium()).text_color(theme.text_dim)
+                .child(count.to_string());
+            let mark = button.gap(px(if alone { SIGN_GAP } else { STACK_GAP }))
                 .child(probe::named(marks, || "update-mark-sign".to_string()))
-                .child(probe::named(badge, || "update-mark-count".to_string()));
+                .child(probe::named(total, || "update-mark-count".to_string()));
             probe::named(mark, || "side-update-list".to_string())
         } else {
             let drawn = marks_drawn(count, shown);
             let marks = div().relative().flex_none().w(px(MARK_SIZE + (drawn - 1) as f32 * MARK_STEP)).h(px(MARK_SIZE)).children(rows.iter().take(drawn).enumerate().map(|(at, row)| {
-                probe::named(row_mark(row, theme, None).absolute().top_0().left(px(at as f32 * MARK_STEP)), {
+                probe::named(bar_mark(row, theme).absolute().top_0().left(px(at as f32 * MARK_STEP)), {
                     let key = row.action.key();
                     move || format!("update-mark-{key}")
                 })
@@ -1946,7 +1962,7 @@ mod room_tests {
         assert_eq!(mark_room_of(3, Shown::Dot), MARK_DOT_ROOM);
     }
 
-    // The footer now previews agents in list order, while the badge counts every offer including the app.
+    // Preview agents in list order and count all offers, including the app.
     #[test]
     fn the_footer_prefers_agents_and_falls_back_to_the_app() {
         let row = |action| Newer { name: String::new(), installed: String::new(), newest: String::new(), action };

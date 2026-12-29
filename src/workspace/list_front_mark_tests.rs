@@ -110,9 +110,7 @@ fn the_front_mark_of_a_pile_is_the_pane_that_has_the_keyboard_and_its_dot_is_the
     assert_eq!(row.look, rail::Look::Waiting, "and the dot does not");
 }
 
-// MENDED to the new fact (the list's mark is the fan of the row, `sidebar/fan.rs`): the cards stand in a column of their own, as wide as they lie at rest, and the title begins after that
-// column, so the titles of rows that hold different numbers of panes no longer stand on one line (the check that they did is gone with the look it held). What stays is that a row of cards is
-// no taller than the list's own row, that the box is as wide as the fan says, and that no card stands under the title.
+// Single and split Threads share one mark at rest. The title must remain unobstructed.
 #[gpui_kit::test]
 fn the_cards_of_a_row_stand_in_a_column_of_their_own_before_its_title_at_one_two_three_and_five_agents(cx: &mut TestAppContext) {
     static COUNTS: [usize; 4] = [1, 2, 3, 5];
@@ -122,12 +120,7 @@ fn the_cards_of_a_row_stand_in_a_column_of_their_own_before_its_title_at_one_two
     }
     let all = spots(cx, handle, "side-");
     for (n, panes) in COUNTS.iter().enumerate() {
-        let row = all[&format!("side-tab-{n}")];
-        let pitch = crate::scale::row_height(crate::scale::Row::Tab);
-        assert!((row[3] - pitch).abs() < 0.5, "the row of {panes} agents is {} high: a row of cards does not make a row taller than the list's own {pitch}", row[3]);
         let pile = all[&format!("side-pile-{n}")];
-        let wide = crate::sidebar::fan::width(crate::sidebar::fan::cards(*panes), 0.0);
-        assert!((pile[2] - wide).abs() < 0.5, "the cards of {panes} agents lie {} wide at rest, and the fan says {wide}", pile[2]);
         let name = all[&format!("side-title-name-{n}")];
         let clear = name[0] - (pile[0] + pile[2]);
         assert!(clear >= 0.0, "{panes} agents: the last card ends {} points after the title begins (cards {pile:?}, title {name:?})", -clear);

@@ -1924,6 +1924,7 @@ impl Workspace {
             .justify_center()
             .shaped(Form::Control)
             .cursor_pointer()
+            .font_features(controls::card_kit::tabular())
             .text_size(px(11.5))
             .font_weight(crate::theme::medium())
             .text_color(if alerts.urgent() { theme.warn } else { theme.text_dim })

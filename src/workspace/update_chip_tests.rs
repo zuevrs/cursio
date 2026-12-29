@@ -226,28 +226,20 @@ fn the_chip_of_five_agents_stands_inside_a_window_from_480_points_with_the_clock
     assert!(over.is_empty(), "{over:#?}");
 }
 
-/// The foot of the list gives its chip the word only where the filter's open field keeps the room to say its own (`foot_word`): wherever the word is given the field still has that room, a wider column
-/// never loses it again, and the first mark alone, the word and the count are the three forms of the one chip that a column picks from by its width alone (`foot_shown`).
+// The footer now gives spare room to more vendors while retaining the total of all offers.
 #[test]
-fn the_foot_gives_its_chip_the_word_only_where_the_open_field_keeps_the_room_for_its_own() {
-    use super::foot_filter::{field_room, word_fits};
-    use crate::design::rhythm::BETWEEN_BUTTONS;
+fn a_wider_footer_never_loses_a_vendor() {
     for board_count in [false, true] {
         for count in 1..=12 {
-            let mut word_seen = false;
+            let mut previous = 0;
             for column in (200..=800).step_by(5).map(|column| column as f32) {
                 let shown = update_notice::foot_shown(count, column, board_count);
-                assert_eq!(shown == Shown::Dot, update_notice::foot_dot(count, column, board_count), "{count} in {column}: the first mark alone is the form of a column that has no room for more");
-                if shown == Shown::Word {
-                    let buttons = update_notice::chip_width(count, Shown::Word) + 2.0 * CONTROL + 2.0 * BETWEEN_BUTTONS;
-                    assert!(word_fits(field_room(column, buttons, board_count)), "{count} in {column}: the field keeps the room for its word beside the chip's");
-                }
-                if word_seen {
-                    assert_eq!(shown, Shown::Word, "{count} in {column}: a wider column keeps the word that a narrower one has");
-                }
-                word_seen |= shown == Shown::Word;
+                let drawn = update_notice::marks_drawn(count, shown);
+                assert!(drawn >= previous && drawn <= count);
+                assert_eq!(shown == Shown::Dot, update_notice::foot_dot(count, column, board_count));
+                previous = drawn;
             }
-            assert!(word_seen, "{count} newer things: some column has the room for the word");
+            assert_eq!(previous, count.min(3));
         }
     }
 }

@@ -1,8 +1,5 @@
-//! The marks of a tab in the list at the side as a fan: one card for each pane, standing in a line and lying over one another, 7 points of each under the one before it, so that every card
-//! shows more than a third of itself and any pane can be picked at once. They stand as they do at rest while the pointer is on them and while the keys have the row (A1572: nothing of a
-//! row moves under the pointer or the keys), and spread apart only for files that are carried over the row, where each card is a place to drop them. The column of the cards is as wide as they lie
-//! and never narrower than the widest fan of the list (`common_column`), so that the titles of the rows begin at one place whatever their marks are, and no letter of one is ever under a
-//! card. Which panes have a card and where each stands is `sidebar::fan`; this draws the cards and says what a press on one does.
+//! The sidebar shows one Thread mark at rest. The pane controls are available when the row
+//! is expanded, the keyboard picks a pane or files are carried over it.
 
 use super::*;
 use crate::design::{self, Shaped};
@@ -85,26 +82,13 @@ fn marks_of(row: &Row) -> Vec<PaneMark> {
     vec![PaneMark { pane: 0, face: row.face.clone(), tint: row.tint, status: None, said: String::new(), focused: true, lead: true, colour: row.colour }]
 }
 
-/// The marks of a tab of another computer: the cards of its panes as they lie at rest in a row of this computer's list, with no fan to open. The row is one press that opens the tab there, so
-/// no card has a press of its own and no tip, and the pane that has the keyboard there is not told from the others (the row does not know which of its cards the other window's keys stand on).
-/// `common` is the width of the column of marks that every row of the list keeps (`common_column`).
+/// A remote tab has one action, to open it on its computer.
 pub(super) fn resting_marks(row: &Row, status: Option<Status>, number: Option<gpui_kit::AnyElement>, common: f32, theme: Theme) -> gpui_kit::AnyElement {
-    let marks = marks_of(row);
-    let cards = fan::shown(&marks, fan::cards(marks.len()));
-    let is_fan = cards.len() >= 2;
-    let place = fan::card_place();
-    let mut number = number;
-    let drawn = cards.iter().enumerate().rev().map(|(slot, at)| {
-        let mark = &marks[*at];
-        let dot = if mark.lead || !is_fan { status } else { mark.status };
-        let card = tab_pulse::tile_at(place, mark.tint, mark.face.clone(), dot, theme, ("side-mark", row.tab * DOORS + slot as u64), mark.colour, false, None);
-        let card = card.when_some(if slot == 0 { number.take() } else { None }, |card, number| card.child(number));
-        div().absolute().left(px(fan::left(slot, 0.0))).top(px(0.0)).w(px(fan::MARK)).h(px(fan::MARK)).child(card)
-    });
+    let card = tab_pulse::thread_tile(row.face.clone(), status, theme, ("side-mark", row.tab * DOORS), row.front, false, None)
+        .children(number);
     let place_ix = row.place;
-    let width = fan::width(cards.len(), 0.0);
-    let pile = probe::named(div().relative().flex_none().w(px(width)).h(px(fan::MARK)).children(drawn.collect::<Vec<_>>()), move || format!("side-pile-{place_ix}"));
-    div().flex_none().w(px(common.max(width))).h(px(fan::MARK)).child(pile).into_any_element()
+    let pile = probe::named(card, move || format!("side-pile-{place_ix}"));
+    div().flex_none().w(px(common.max(fan::MARK))).h(px(fan::MARK)).child(pile).into_any_element()
 }
 
 /// How wide the column of the marks is for every row of a list: as wide as the widest pile that any of them draws at rest (`fan::common_width`), so that the titles of a tab of one pane and of a
@@ -162,10 +146,8 @@ impl Workspace {
         FanState { open: state.at(now, moving), files, keys, cards, wanted }
     }
 
-    /// The mark of a row: the cards of its panes in one line. A tab of one pane is one card and nothing else of this; from two panes the cards lie over one another, 7 points of each
-    /// under the one before it, and spread apart (3 points between two) only while files are carried over the row. Every card is the pane's own: its picture, its dot, and a press
-    /// that brings that pane to the keyboard. The card of the pane that has the keyboard in the tab in front (`picked`) is the one that is told from the others, in the colour of the
-    /// text; the pane that speaks for the tab has the dot that the row says. While the icon hops (`tab_bounce`) the whole mark is up by `lift` points.
+    /// Keep a single slot for the focused pane and the status of the whole Thread until
+    /// individual pane controls are needed. Drag and keyboard targeting use the full set.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn side_fan(
         &self,
@@ -182,8 +164,12 @@ impl Workspace {
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let marks = marks_of(row);
-        let (ix, id, count) = (row.place, row.tab, state.cards.len());
-        let is_fan = state.is_fan();
+        let (ix, id) = (row.place, row.tab);
+        let expanded = state.wanted || state.open > 0.0 || state.keys.is_some() || self.sidebar.unfurled.contains(&id);
+        let focused = marks.iter().position(|mark| mark.focused).unwrap_or(0);
+        let slots = if expanded { state.cards.as_slice() } else { std::slice::from_ref(&focused) };
+        let count = slots.len();
+        let is_fan = count > 1;
         // The column of the cards is as wide as they lie this frame, and never narrower than the widest of the list, which is what the title stands after.
         let column = fan::width(count, state.open);
         let common = self.sidebar.column.get().max(column);
@@ -191,19 +177,15 @@ impl Workspace {
         let reach = fan::width(count, if state.wanted { 1.0 } else { 0.0 });
         let mut number = number;
         // The back card is drawn first, so that every card lies over the one after it.
-        let cards = state.cards.iter().enumerate().rev().map(|(slot, at)| {
+        let cards = slots.iter().enumerate().rev().map(|(slot, at)| {
             let mark = &marks[*at];
             let first = slot == 0;
             // The pane that speaks for the tab says what the row says (its dot, the pie of its number); the others say their own.
             let (dot, pie) = if mark.lead || !is_fan { (status, shown) } else { (mark.status, None) };
             let place = fan::card_place();
             let beat = ("side-mark", id * DOORS + slot as u64);
-            let contrast = picked && mark.focused;
-            let card = if contrast {
-                tab_pulse::tile_contrast_at(place, mark.tint, mark.face.clone(), dot, theme, beat, mark.colour, in_front, pie)
-            } else {
-                tab_pulse::tile_at(place, mark.tint, mark.face.clone(), dot, theme, beat, mark.colour, in_front, pie)
-            };
+            let face = if is_fan { mark.face.clone() } else { row.face.clone() };
+            let card = tab_pulse::thread_tile(face, dot, theme, beat, picked && (!is_fan || mark.focused), in_front, pie);
             // While Cmd is held the number of the key that goes to the tab hangs out of the first card's corner (`tab_numbers`). The cards are drawn from the back, so the number is
             // taken only when the first one comes: taking it at the back card would lose it.
             let card = card.when_some(if first { number.take() } else { None }, |card, number| card.child(number));
@@ -240,7 +222,7 @@ impl Workspace {
             probe::named(door, move || format!("side-mark-{ix}-{slot}")).into_any_element()
         });
         // Where files carried over the cards would go, one zone for each card (`tab_draft::zone`): they never lie over one another, so the one that lights is the one that takes the drop.
-        let zones = state.cards.iter().enumerate().filter(|_| is_fan).map(|(slot, at)| {
+        let zones = slots.iter().enumerate().filter(|_| is_fan).map(|(slot, at)| {
             let (left, width) = tab_draft::zone(slot, state.open);
             let zone = div().id(("side-drop", id * DOORS + slot as u64)).absolute().left(px(left)).top(px(0.0)).w(px(width)).h(px(fan::MARK)).rounded_by(fan::card_place().corner);
             probe::named(self.files_target(zone, tab_draft::Aim::card(id, marks[*at].pane), cx), move || format!("side-drop-{ix}-{slot}")).into_any_element()

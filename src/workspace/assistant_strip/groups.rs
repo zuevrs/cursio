@@ -473,6 +473,24 @@ mod tests {
     }
 }
 
+/// The second member sits in the opposite corner and cuts a narrow gap through the first.
+fn room_pair(members: &[super::AssistantId], count: usize, people: &crate::assistants::snapshot::Snapshot, theme: super::Theme) -> gpui_kit::Div {
+    use super::*;
+    const MINI: f32 = 13.0;
+    div().relative().flex_none().size(px(TILE)).children((0..2).map(|i| {
+        let person = members.get(i).and_then(|id| people.get(id)).filter(|one| one.is_active());
+        let (key, name, icon) = match person {
+            Some(one) => (one.id.as_str(), one.name.as_str(), assistant_identity::avatar(one.id.as_str())),
+            None if i >= count => (tr!("You"), tr!("You"), None),
+            None => (tr!("Bot"), tr!("Bot"), Some(assets::BOT)),
+        };
+        let face = portrait(key, name, icon, MINI, 7.0, theme).absolute();
+        if i == 0 { face.top_0().left_0() } else {
+            face.bottom_0().right_0().child(sidebar::cutout_ring(MINI, theme))
+        }
+    }))
+}
+
 // Rooms own conversations. Folder disclosure and placement never hide them.
 impl super::Workspace {
     pub(super) fn room_rows(&self, cx: &mut super::Context<Self>) -> Vec<gpui_kit::AnyElement> {
@@ -495,25 +513,11 @@ impl super::Workspace {
                 cache.insert(file.clone(), (count, Vec::new()));
                 missing.push((file.clone(), id.clone(), count));
             }
-            let members = &cache[&file].1;
-            let size = controls::ICON;
-            let step = size - design::XS;
-            let visible = count.clamp(2, 3);
-            let faces = div().relative().flex_none().h(px(size)).w(px(size + step * (visible - 1) as f32))
-                .children((0..visible).map(|i| {
-                    let person = members.get(i).and_then(|id| people.get(id)).filter(|one| one.is_active());
-                    let (name, face) = match person {
-                        Some(one) => (one.name.as_str(), assistant_identity::face(assistant_identity::avatar(one.id.as_str()).unwrap_or_default(), &one.name)),
-                        None if i >= count => (tr!("You"), assistant_identity::face("", tr!("You"))),
-                        None => (tr!("Bot"), widgets::Face::Glyph(assets::BOT)),
-                    };
-                    widgets::disc(size, crate::mark::auto_rgb(name), face, None, theme)
-                        .absolute().left(px(step * i as f32)).top_0()
-                }));
+            let faces = room_pair(&cache[&file].1, count, &people, theme);
             let row = div().id(SharedString::from(key.clone())).flex().w_full().min_w_0().flex_none()
                 .role(gpui_kit::Role::Button)
                 .aria_label(SharedString::from(format!("{} · {title} · {count} · {status}", tr!("Room"))))
-                .h(px(LINE)).items_center().gap(px(design::SM)).px(px(design::SM))
+                .h(px(ROW)).items_center().gap(px(design::SM)).px(px(design::SM))
                 .shaped(Form::Control).cursor_pointer()
                 .map(|row| if selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
                 .child(faces)
@@ -527,7 +531,7 @@ impl super::Workspace {
             probe::named(controls::key_stop(row, &handle, key.clone(), &theme), || key).into_any_element()
         }).collect();
         cache.retain(|file, _| paths.contains(file));
-        // The room index exposes counts only. Keep at most three validated
+        // The room index exposes counts only. Keep at most two validated
         // identities and never parse conversation history on the render path.
         if !missing.is_empty() {
             cx.spawn(async move |this, cx| {
@@ -536,7 +540,7 @@ impl super::Workspace {
                         let store = crate::assistant_rooms::store::RoomStore::open(file.clone()).ok()?;
                         let room = store.room();
                         if room.id != id || room.project_id != project || room.members.len() != count { return None }
-                        Some((file, count, room.members.iter().take(3).cloned().collect::<Vec<_>>()))
+                        Some((file, count, room.members.iter().take(2).cloned().collect::<Vec<_>>()))
                     }).collect::<Vec<_>>()
                 }).await;
                 this.update(cx, |this, cx| {

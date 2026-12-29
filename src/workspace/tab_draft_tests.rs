@@ -312,10 +312,20 @@ fn on_a_stack_the_card_under_the_pointer_takes_the_files_and_the_tab_as_a_whole_
         let stack = tab_id(cx, &workspace, 2);
         let mut took = Vec::new();
         for (slot, name) in ["a.txt", "b.txt"].into_iter().enumerate() {
+            // The sidebar exposes individual pane targets once the files reach the row.
+            if layout == TabsLayout::Vertical {
+                let over = centre_of(cx, handle, "side-tab-", "side-tab-2");
+                carry(cx, handle, over, &files.paths(&[name]));
+                settle(cx, handle);
+            }
             let (prefix, card) = card_control(layout, 2, slot);
             let at = centre_of(cx, handle, prefix, &card);
             let _ = tab_draft::take_lights();
-            carry(cx, handle, at, &files.paths(&[name]));
+            if layout == TabsLayout::Vertical {
+                carry_on(cx, handle, at);
+            } else {
+                carry(cx, handle, at, &files.paths(&[name]));
+            }
             let asked = tab_draft::take_lights();
             let aims = lit(&asked);
             let [Aim { tab, pane: Some(pane) }] = aims.as_slice() else { panic!("{layout:?}: card {slot} lights one target and no other: {asked:?}") };
@@ -674,37 +684,36 @@ fn a_rest_of_the_files_over_a_stack_opens_its_tray_and_a_target_of_it_takes_them
     assert!(!tray_open(cx, &workspace), "and it goes with them");
 }
 
-/// Where the second card of the stack of the tab at row 2 of the list stands: it moves as the fan opens.
-fn second_card_of_the_fan(cx: &mut TestAppContext, handle: AnyWindowHandle) -> f32 {
-    centre_of(cx, handle, "side-mark-", "side-mark-2-1");
-    crate::probe::drawn_of("side-mark-2-1").map(|drawn| drawn.0).expect("the card is drawn")
+// A closed row has no second drop target. A drag reveals it until the files leave.
+fn fan_targets(cx: &mut TestAppContext, handle: AnyWindowHandle) -> bool {
+    spots(cx, handle, "side-drop-").contains_key("side-drop-2-1")
 }
 
 #[gpui_kit::test]
 fn files_over_the_fan_of_a_stack_open_it_and_files_that_go_away_leave_it_shut(cx: &mut TestAppContext) {
     let files = Fixtures::new("fan");
     let (_guard, handle, workspace) = scene(cx, TabsLayout::Vertical);
-    let shut = second_card_of_the_fan(cx, handle);
+    assert!(!fan_targets(cx, handle));
     let at = centre_of(cx, handle, "side-mark-", "side-mark-2-0");
     carry(cx, handle, at, &files.paths(&["a.txt"]));
     settle(cx, handle);
-    assert!(second_card_of_the_fan(cx, handle) > shut, "files carried over the cards of a stack open its fan");
+    assert!(fan_targets(cx, handle), "files carried over the cards of a stack open its fan");
     // They go away without being let go, and the pointer that is last known to be over the fan is no pointer that arrived: it stays shut.
     leave(cx, handle);
     settle(cx, handle);
     wait(cx, Duration::from_millis(400));
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-    assert_eq!(second_card_of_the_fan(cx, handle), shut, "files that went away leave the fan as it was");
+    assert!(!fan_targets(cx, handle), "files that went away leave the fan as it was");
     assert!(attached(cx, &workspace, HEAD).is_empty() && attached(cx, &workspace, TAIL).is_empty(), "and nothing was put on a Thread");
 
     // Files over the row of the stack, away from its cards, open the fan too: the choice is shown before a drop on the row has to refuse.
     let on_title = by_right_edge(cx, handle, "side-tab-", "side-tab-2", 6.0);
     carry(cx, handle, on_title, &files.paths(&["b.txt"]));
     settle(cx, handle);
-    assert!(second_card_of_the_fan(cx, handle) > shut, "files over the row of a stack open its fan");
+    assert!(fan_targets(cx, handle), "files over the row of a stack open its fan");
     leave(cx, handle);
     settle(cx, handle);
-    assert_eq!(second_card_of_the_fan(cx, handle), shut, "and it shuts when they go");
+    assert!(!fan_targets(cx, handle), "and it shuts when they go");
 }
 
 #[gpui_kit::test]

@@ -1,6 +1,5 @@
 //! One row opens the assistant's conversation. History stays searchable, while
-//! only work in progress expands under the assistant. Pinned and split tabs
-//! keep their own Project controls.
+//! only work in progress expands under the assistant. A split stays with its bot.
 
 use super::assistants::{look_of, next_words};
 use super::list_limits::{LINE, TOP, WORDS};
@@ -14,13 +13,13 @@ use crate::rail_ui;
 /// How many assistants the section names: including the current assistant. A person who has more finds the rest in the list that the last line opens.
 pub(super) const MOST: usize = 4;
 
-pub(super) const ROW: f32 = controls::ROW_TWO;
+pub(super) const ROW: f32 = controls::CONTROL;
 /// How tall the heading is.
 const HEAD: f32 = 28.0;
 /// The air under the last row, between the assistants and the tabs.
 const AFTER: f32 = 6.0;
 /// How large the picture of an assistant is in its row.
-const TILE: f32 = 22.0;
+const TILE: f32 = crate::sidebar::fan::MARK;
 /// The size of the name, which is the size of the name of a tab.
 const NAME: f32 = 13.0;
 /// A shared slot for the waiting dot and the running ring.
@@ -54,19 +53,22 @@ fn can_begin(pulse: Pulse) -> bool {
     !matches!(pulse, Pulse::Working | Pulse::Waiting)
 }
 
-/// Keep the same colour across renames and use the saved picture when one was chosen.
-/// Fit the colour to white before drawing the initial, including on light tints.
-fn bot_avatar(id: &str, name: &str) -> gpui_kit::Div {
+/// Keep the same tint and chosen picture in the bot row and its Room portraits.
+fn bot_avatar(id: &str, name: &str, theme: Theme) -> gpui_kit::Div {
+    portrait(id, name, super::assistant_identity::avatar(id), TILE, 10.5, theme)
+}
+
+fn portrait(id: &str, name: &str, icon: Option<&'static str>, size: f32, letters: f32, theme: Theme) -> gpui_kit::Div {
     let tint = gpui_kit::rgb(mark::auto_rgb(id)).into();
-    let fill = crate::theme::readable(tint, gpui_kit::white(), 4.5);
-    let ink = widgets::on_tint(fill);
-    let circle = div().relative().flex_none().size(px(TILE)).shaped(Form::Round)
+    let fill = crate::theme::mix(theme.ground, tint, 0.20);
+    let ink = crate::theme::readable(crate::theme::mix(tint, theme.text, 0.45), fill, 4.5);
+    let circle = div().relative().flex_none().size(px(size)).shaped(Form::Round)
         .flex().items_center().justify_center().bg(fill);
-    if let Some(icon) = super::assistant_identity::avatar(id) {
-        circle.child(glyph(icon, controls::in_tile(TILE), ink))
+    if let Some(icon) = icon {
+        circle.child(glyph(icon, size * 0.6, ink))
     } else {
         let initial = crate::graphemes::head(name.trim_start(), 1).to_uppercase();
-        circle.text_size(px(NAME)).font_weight(crate::theme::medium()).text_color(ink)
+        circle.text_size(px(letters)).line_height(px(size)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(ink)
             .child(crate::graphemes::head(&initial, 1).to_owned())
     }
 }
@@ -96,42 +98,61 @@ fn bot_ring(pulse: Pulse, stem: &str, theme: &Theme) -> Option<gpui_kit::AnyElem
     Some(frame.child(arc).into_any_element())
 }
 
+/// Resolve ownership once for both the bot row and the list of ordinary tabs.
+#[derive(Default)]
+pub(super) struct BotTabs {
+    pub(super) owned: HashSet<u64>,
+    splits: HashMap<AssistantId, usize>,
+    front: Option<AssistantId>,
+}
+
 impl Workspace {
+    pub(super) fn bot_tabs(&self, lines: &[Line], cx: &gpui_kit::App) -> BotTabs {
+        let mut tabs = BotTabs::default();
+        if lines.is_empty() { return tabs }
+        let seen = self.assistants_seen().snapshot;
+        for (index, tab) in self.tabs.iter().enumerate() {
+            // A new Terminal takes focus when a bot is split on either side.
+            let panes = tab.root.leaves();
+            let owner = self.assistant_of_pane(tab.focused, &seen, cx).or_else(|| {
+                panes.iter().copied().filter(|&pane| pane != tab.focused)
+                    .find_map(|pane| self.assistant_of_pane(pane, &seen, cx))
+            });
+            let Some(owner) = owner else { continue };
+            tabs.owned.insert(tab.id);
+            if panes.len() > 1 {
+                // A bot can have more than one live conversation. Prefer the visible split.
+                if index == self.active {
+                    tabs.splits.insert(owner.clone(), panes.len());
+                } else {
+                    tabs.splits.entry(owner.clone()).or_insert(panes.len());
+                }
+            }
+            if index == self.active { tabs.front = Some(owner); }
+        }
+        tabs
+    }
+
     /// The section above the tabs: the heading and a row for each of `lines`, named `side-assistants` and, for each, `side-assistant-NAME`. With no line it is the heading alone where an assistant can be made
     /// (`assistants_can_be_made`), and None in the window of another Computer, where no name is left behind.
     pub(super) fn assistant_strip(&self, lines: &[Line], cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        self.assistant_strip_with(lines, cx, &mut |_, _, _| None)
+        self.assistant_strip_with(lines, &self.bot_tabs(lines, cx), cx, &mut |_, _, _| None)
     }
 
     pub(super) fn assistant_strip_with(
-        &self, lines: &[Line], cx: &mut Context<Self>, live_row: &mut LiveRow<'_>,
+        &self, lines: &[Line], tabs: &BotTabs, cx: &mut Context<Self>, live_row: &mut LiveRow<'_>,
     ) -> Option<gpui_kit::AnyElement> {
         // The look that these lines were made from is what finds out that another window, or the command line, wrote the file of the assistants: the lines under the results of helpers follow it, after this frame.
         self.delegate_follow_people(cx);
         if !shown(lines.len(), self.assistants_can_be_made()) {
             return None;
         }
-        let front = self.assistant_in_front(cx);
         let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
         let mut drawn = TOP + HEAD + AFTER;
-        let rooms = self.room_rows(cx);
-        for (row, unread) in rooms.into_iter().zip(self.room_unread(cx)) {
-            drawn += LINE;
-            if unread == 0 {
-                rows.push(row);
-                continue;
-            }
-            let badge = div().flex_none().rounded(px(design::SM)).px(px(design::XS))
-                .text_size(px(WORDS)).font_weight(crate::theme::medium())
-                .bg(self.theme.accent).text_color(self.theme.on_fill)
-                .child(if unread > 99 { "99+".to_owned() } else { unread.to_string() });
-            rows.push(div().flex().flex_none().items_center().pr(px(design::SM))
-                .child(div().flex_1().min_w_0().child(row)).child(badge).into_any_element());
-        }
         let mut reveal: Option<(String, usize)> = None;
         let groups = std::rc::Rc::new(group_menu::snapshot());
         let input: Vec<_> = lines.iter().map(|line| (line.id.as_str(), line.pulse)).collect();
-        let selected = lines.iter().position(|line| front.as_ref() == Some(&line.id));
+        let selected = lines.iter().position(|line| tabs.front.as_ref() == Some(&line.id));
         let (ordered, hidden) = priority::tree(&groups, &input, selected);
         let active = std::rc::Rc::new(
             input.iter().map(|&(id, _)| id.to_owned()).collect::<std::collections::BTreeSet<_>>(),
@@ -148,7 +169,8 @@ impl Workspace {
             let line = &lines[index];
             drawn += ROW;
             let current = selected == Some(index);
-            let branch = self.branch_rows(line, live_row, cx);
+            let mut branch = self.branch_rows(line, live_row, cx);
+            branch.split = tabs.splits.get(&line.id).copied();
             drawn += branch.height;
             if let Some((key, offset)) = &branch.selected {
                 reveal = Some((key.clone(), rows.len() + 1 + offset));
@@ -161,6 +183,20 @@ impl Workspace {
         if let Some(pulse) = hidden {
             drawn += LINE;
             rows.push(self.assistant_more_row(lines.len(), pulse, cx));
+        }
+        let rooms = self.room_rows(cx);
+        for (row, unread) in rooms.into_iter().zip(self.room_unread(cx)) {
+            drawn += ROW;
+            if unread == 0 {
+                rows.push(row);
+                continue;
+            }
+            let badge = div().flex_none().rounded(px(design::SM)).px(px(design::XS))
+                .text_size(px(WORDS)).font_weight(crate::theme::medium())
+                .bg(self.theme.accent).text_color(self.theme.on_fill)
+                .child(if unread > 99 { "99+".to_owned() } else { unread.to_string() });
+            rows.push(div().flex().flex_none().items_center().pr(px(design::SM))
+                .child(div().flex_1().min_w_0().child(row)).child(badge).into_any_element());
         }
         let branches = &self.assistants.branches;
         if branches.queued.replace(false) {
@@ -181,7 +217,6 @@ impl Workspace {
         let strip = div()
             .id("side-assistant-tree")
             .shaped(Form::Control)
-            .bg(self.theme.chip.opacity(0.04))
             .h(px(branches.drawn.get()))
             .overflow_y_scroll()
             .flex_none()
@@ -368,7 +403,7 @@ impl Workspace {
         let pulse = branch.pulse(line.pulse);
         let avatar_id = line.id.clone();
         let avatar_key = format!("{stem}-avatar");
-        let picture = bot_avatar(line.id.as_str(), &line.name)
+        let picture = bot_avatar(line.id.as_str(), &line.name, theme)
             .id(SharedString::from(avatar_key.clone()))
             .role(gpui_kit::Role::Button)
             .aria_label(tr!("Change avatar"))
@@ -398,8 +433,14 @@ impl Workspace {
             .children(whose.map(|whose| div().flex_none().whitespace_nowrap().child(SharedString::from(format!(" \u{b7} {whose}")))));
         let meta = if let Some(blocked) = &line.repair {
             Some(div().text_size(px(WORDS)).text_color(theme.warn).child(next_words(blocked.next)))
+        } else if let Some(panes) = branch.split {
+            let count = div().flex_none().flex().items_center().gap(px(3.0))
+                .font_features(controls::card_kit::tabular()).text_size(px(11.5)).text_color(theme.text_dim)
+                .child(glyph(assets::SPLIT_RIGHT, 11.0, theme.text_dim)).child(panes.to_string());
+            Some(super::sidebar::end_slot(panes, None, Some(count.into_any_element())))
         } else {
-            branch.age.map(|age| div().text_size(px(WORDS)).text_color(theme.text_faint).child(crate::elapsed::short(age)))
+            branch.age.map(|age| div().font_features(controls::card_kit::tabular())
+                .text_size(px(11.5)).text_color(theme.text_dim).child(crate::elapsed::short(age)))
         };
         let end = div().relative().flex_none().min_w(px(end_width)).h(px(ROW)).flex().items_center().justify_end()
             .children(meta.map(|meta| meta.group_hover(stem.clone(), |style| style.opacity(0.0))))
@@ -417,9 +458,9 @@ impl Workspace {
             .shaped(Form::Control)
             .cursor_pointer()
             .map(|row| if front { row.bg(design::picked_tab(&theme)) } else { crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
-            .children(has_workers.then(|| self.branch_toggle(line, cx)))
             .child(picture)
             .child(div().flex_1().min_w_0().child(first_line))
+            .children(has_workers.then(|| self.branch_toggle(line, cx)))
             .child(end)
             .tooltip(widgets::tip_with(title, tip, theme))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
@@ -608,6 +649,7 @@ pub(super) struct Branch {
     selected: Option<(String, usize)>,
     waiting: bool,
     age: Option<u64>,
+    split: Option<usize>,
     open: bool,
     pub tasks: std::collections::HashSet<PaneId>,
 }
@@ -1076,6 +1118,43 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui_kit::test]
+    fn the_split_count_follows_the_bot_through_focus_changes_and_close(cx: &mut gpui_kit::TestAppContext) {
+        use crate::testkit::assistants::of_project;
+        use crate::wire::AgentState;
+        use crate::workspace::assistants_tests::{changed, claude_thread, found_agents, project_folder, scene, tie, with};
+
+        let (opened, store) = scene(cx, "bot-pane-count", &[(71291, "bot"), (71292, "outside")]);
+        let (_guard, handle, ws, _clock) = opened;
+        found_agents(cx, &ws, &["claude"]);
+        let root = project_folder("bot-pane-count");
+        let owner = store.create(of_project("River", &root.to_string_lossy())).unwrap();
+        tie(&store, &owner, &root, "claude", "bot-pane-count");
+        claude_thread(cx, &ws, 71291, &root, "bot-pane-count", AgentState::Done);
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.chat_changed(71291, window, cx);
+            ws.select_tab_at(0, window, cx);
+        });
+        changed(cx, &ws);
+        with(cx, handle, &ws, |ws, window, cx| {
+            let lines = ws.assistant_lines(cx);
+            assert!(ws.bot_tabs(&lines, cx).splits.is_empty());
+            ws.split(Axis::Columns, window, cx);
+            let extra = ws.tabs[0].focused;
+            ws.session.unregister(extra);
+            let tabs = ws.bot_tabs(&lines, cx);
+            assert_eq!(tabs.front.as_ref(), Some(&owner));
+            assert_eq!(tabs.splits.get(&owner), Some(&2));
+            assert!(tabs.owned.contains(&ws.tabs[0].id));
+            assert!(!tabs.owned.contains(&ws.tabs[1].id));
+            ws.select_tab_at(1, window, cx);
+            assert_eq!(ws.bot_tabs(&lines, cx).splits.get(&owner), Some(&2));
+            ws.select_tab_at(0, window, cx);
+            ws.close_pane_by_id(extra, window, cx);
+            assert!(ws.bot_tabs(&lines, cx).splits.is_empty());
+        });
+    }
 
     #[gpui_kit::test]
     fn home_reuses_a_restored_child_even_when_the_default_is_elsewhere(cx: &mut gpui_kit::TestAppContext) {

@@ -94,13 +94,12 @@ fn a_long_name_keeps_the_room_it_has_at_rest_and_the_close_is_never_over_it(cx: 
 }
 
 #[gpui_kit::test]
-fn the_titles_of_tabs_of_one_pane_and_of_stacks_begin_at_one_place_after_the_widest_pile(cx: &mut TestAppContext) {
+fn the_titles_of_tabs_of_one_pane_and_of_stacks_begin_at_one_place(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, false);
     let rest = standing(cx, handle);
     let titles: Vec<f32> = (0..4).map(|tab| rest[&format!("side-title-name-{tab}")][0]).collect();
     assert!(titles.windows(2).all(|pair| (pair[0] - pair[1]).abs() < 0.5), "every title begins at one place: {titles:?}");
     let piles: Vec<[f32; 4]> = (0..4).map(|tab| rest[&format!("side-pile-{tab}")]).collect();
-    assert!(piles[1][2] > piles[0][2], "a stack's pile is wider than a tab of one pane's, which is what the column has to hold: {piles:?}");
     let widest_right = piles.iter().map(|pile| pile[0] + pile[2]).fold(0.0, f32::max);
     assert!(titles[0] >= widest_right, "no title begins under a pile: {titles:?} against {widest_right}");
 }

@@ -179,15 +179,6 @@ fn cards_of(shape: stack::Shape, drawn: Option<&[f32; 4]>) -> usize {
         .unwrap_or_else(|| panic!("no stack of {} points is {} wide", shape.w, drawn[2]))
 }
 
-/// How many cards the fan of a list row holds at rest that is `drawn` wide (`sidebar::fan::width` the other way round), and none for a mark that was not drawn. MENDED to the new fact: the mark of
-/// the list is the fan of the row, whose box is as wide as its cards lie at rest, and no longer the old pile of `stack::LIST`.
-fn fan_cards_of(drawn: Option<&[f32; 4]>) -> usize {
-    let Some(drawn) = drawn else { return 0 };
-    (1..=stack::MOST)
-        .find(|cards| (crate::sidebar::fan::width(*cards, 0.0) - drawn[2]).abs() < 0.5)
-        .unwrap_or_else(|| panic!("no fan of cards is {} wide at rest", drawn[2]))
-}
-
 /// What the window has changed for the next frame: the layout of the tabs, whether the tab is pinned.
 pub(super) fn set(cx: &mut TestAppContext, workspace: &Entity<Workspace>, change: impl FnOnce(&mut Workspace)) {
     cx.update(|cx| workspace.update(cx, |ws, cx| {
@@ -197,11 +188,15 @@ pub(super) fn set(cx: &mut TestAppContext, workspace: &Entity<Workspace>, change
 }
 
 /// The cards that the four places draw for the tab, as boxes that were measured and not as a number that a place was asked for: the pile in the vertical list
-/// (`side-pile-0`), the strip's stack (a door for each card, `tab-disc-0-N`), the stack in the pinned tab's compact chip (its width, `tabs::pinned_width`) and the
+/// (`side-mark-0-N`), the strip's stack (a door for each card, `tab-disc-0-N`), the stack in the pinned tab's compact chip (its width, `tabs::pinned_width`) and the
 /// stack at the corner of the overview's card (`overview-stack-0`).
 fn cards_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> [usize; 4] {
-    set(cx, workspace, |ws| ws.config.tabs = TabsLayout::Vertical);
-    let list = fan_cards_of(spots(cx, handle, "side-pile-").get("side-pile-0"));
+    // Pane controls are exposed when the Thread is expanded.
+    set(cx, workspace, |ws| {
+        ws.config.tabs = TabsLayout::Vertical;
+        ws.sidebar.unfurled.insert(ws.tabs[0].id);
+    });
+    let list = spots(cx, handle, "side-mark-").keys().filter(|name| name.starts_with("side-mark-0-")).count();
     set(cx, workspace, |ws| ws.config.tabs = TabsLayout::Horizontal);
     let strip = spots(cx, handle, "tab-disc-").keys().filter(|name| name.starts_with("tab-disc-0-")).count();
     set(cx, workspace, |ws| ws.tabs[0].pinned = true);

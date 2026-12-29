@@ -17,10 +17,9 @@ use model::fan;
 use model::plate::{Plate, Spot};
 use crate::design::{Form, Shaped};
 
-// How tall a row is, with the second line and with the title alone, is `scale::row_height` (it follows the density).
 /// The folder before a project's name in its heading, and the room between it and the name.
-const HEAD_ICON: f32 = 14.0;
-const HEAD_ICON_GAP: f32 = 7.0;
+const HEAD_ICON: f32 = fan::MARK;
+const HEAD_ICON_GAP: f32 = fan::GAP;
 
 /// The heading of a project, and the heading of a machine: one height, 25, which is what Rex's own list gives both.
 pub(super) const HEADING: f32 = 25.0;
@@ -40,8 +39,8 @@ const WORDS_DOWN: f32 = 2.0;
 /// The most characters of a computer's name that are cut at the END like any other line of the list; a longer name is cut in the middle, where `build-eu-west-1` and `build-eu-west-2` still differ. A short name
 /// cut in the middle (`sta...x`) reads as a fault, so it keeps its start.
 const LONG_NAME: usize = 14;
-/// How much of the column is left clear on each side of the rows (from the model).
-pub(super) const SIDE: f32 = model::INSET;
+/// The same margin surrounds bot rows, project rows and the footer.
+pub(super) const SIDE: f32 = design::SM;
 /// How many real points the plate under the row in front is put past the sum of the rows above it (see `side_plate`): far less than a device pixel at any screen.
 const PLATE_TIE: f32 = 0.001;
 
@@ -72,22 +71,29 @@ fn fading_in_inner(child: gpui_kit::AnyElement, key: (&'static str, u64)) -> gpu
 /// The end of the title's line of a row that is no Manager's (A1572): a box as wide as what can stand there, the chevron of a stack and the close, and with no height of its own, so that the second
 /// line under it keeps its right edge. It is drawn from the row's first frame and for as long as the row is drawn, empty at rest: the name has the same room, and nothing of the row is cut,
 /// moved or wrapped when the pointer comes or goes. What stands in it is at its right edge, each where it will stand when both are there.
-fn end_slot(panes: usize, chevron: Option<gpui_kit::AnyElement>, close: Option<gpui_kit::AnyElement>) -> gpui_kit::AnyElement {
+pub(super) fn end_slot(panes: usize, chevron: Option<gpui_kit::AnyElement>, trailing: Option<gpui_kit::AnyElement>) -> gpui_kit::Div {
     let room = END_CLOSE + if panes >= model::EACH_LEAST { controls::ICON + controls::XS } else { 0.0 };
     div()
         .relative()
         .flex_none()
         .w(px(room))
         .h(px(0.0))
-        .child(div().absolute().inset_0().flex().items_center().justify_end().gap(px(controls::XS)).children(chevron).children(close))
-        .into_any_element()
+        .child(div().absolute().inset_0().flex().items_center().justify_end().gap(px(controls::XS)).children(chevron).children(trailing))
 }
+
+/// A transparent disc with a narrow cutout outside its bounds, so overlapping glyphs keep their full size.
+pub(super) fn cutout_ring(side: f32, theme: Theme) -> gpui_kit::Div {
+    const RIM: f32 = 1.5;
+    div().absolute().left(px(-RIM)).top(px(-RIM)).size(px(side + 2.0 * RIM))
+        .shaped(Form::Round).border(px(RIM)).border_color(theme.ground)
+}
+
 /// How wide the edge is that is taken to make the column wider or narrower.
 const EDGE: f32 = 6.0;
 /// How tall the foot of the column is (the filter's funnel and the way to a new tab), and how much room the list of the tabs keeps under its last row.
-pub(super) const FOOT: f32 = 46.0;
+pub(super) const FOOT: f32 = controls::CONTROL + design::SM;
 /// What the foot keeps clear at each side of its row.
-pub(super) const FOOT_SIDE: f32 = 14.0;
+pub(super) const FOOT_SIDE: f32 = SIDE;
 /// How far the Board's count stands from the funnel in the foot (his A858, R6), and how wide its button is at the least: a number of one or two digits is a button of that width, and
 /// `99+` is a little wider.
 pub(super) const FUNNEL_COUNT_GAP: f32 = 2.0;
@@ -95,9 +101,8 @@ pub(super) const FUNNEL_COUNT_LEAST: f32 = 20.0;
 /// What the foot keeps for that count at the most: the gap and the widest button (`99+` takes 32 points), so that the mark of an update in the foot (`update_notice::foot_dot`) is
 /// judged in the room that is left.
 pub(super) const FUNNEL_COUNT_ROOM: f32 = FUNNEL_COUNT_GAP + 32.0;
-/// How far above the window's bottom edge the menu of the foot's `...` ends: the button stands on the middle of the foot (the last row of the window, `FOOT` tall) and the menu ends
-/// two points over its top.
-pub(super) const FOOT_MENU_RISE: f32 = (FOOT + crate::design::rhythm::CONTROL) / 2.0 + 2.0;
+/// The menu sits two points above the controls, including the margin below them.
+pub(super) const FOOT_MENU_RISE: f32 = FOOT + 2.0;
 pub(super) const LIST_END: f32 = 20.0;
 /// What the list lets for the one block that it says when no tab is listed (the eye is on and nothing is going on). The block is 32 points of
 /// its sentence with nothing under it, and 52 with `NO_AGENT_FILLS` under it on one line (68 on two: the words have the column's width less 64
@@ -1047,15 +1052,13 @@ fn machine_step(first: bool) -> f32 {
     laid(MACHINE) + laid(if first { 2.0 } else { 14.0 })
 }
 
-/// How high the row of a tab is: ONE line whatever the tab is, `build130_tab_list_one_list` (`Row::Tab`, 35: it holds the cards of the tab's panes, 22 across, with air round them); the eye's
-/// row, a name over how its agent stands and for how long (`two`: `Row::Agent`, 44); or the two lines of a person who named `tab_facts` and so asked the list for a line of facts under the
-/// name (`with_facts`: `Row::Two`, 41). A row is never three lines, so the facts do not add a height to the eye's row.
+/// A single line shares the bot and Room pitch. Keep space for optional activity, model and facts lines.
 pub(super) fn row_height(two: bool, with_facts: bool) -> f32 {
-    crate::scale::row_height(match (two, with_facts) {
-        (true, _) => crate::scale::Row::Agent,
-        (false, true) => crate::scale::Row::Two,
-        (false, false) => crate::scale::Row::Tab,
-    })
+    match (two, with_facts) {
+        (true, _) => crate::scale::row_height(crate::scale::Row::Agent),
+        (false, true) => crate::scale::row_height(crate::scale::Row::Two),
+        (false, false) => controls::CONTROL,
+    }
 }
 
 /// Whether a row of the list may have its card now. Never while a name is typed in the row, nor while a menu of the tabs is open (the menu and the card are never up together), nor while
@@ -1171,7 +1174,7 @@ impl Workspace {
         // The row is its full height inside a box that shortens, so that the rows under it come up as it is cut away.
         let inside = div()
             .mx(px(SIDE))
-            .px(px(super::card::calm::ROW_INSET))
+            .px(px(design::SM))
             .h(px(height))
             .flex_none()
             .flex()
@@ -2159,8 +2162,8 @@ impl Workspace {
             .id(("side-tab", id))
             .relative()
             .w_full()
-            .pl(px(super::card::calm::ROW_INSET + if nested { super::nest_rows::NEST_IN } else { 0.0 }))
-            .pr(px(super::card::calm::ROW_INSET))
+            .pl(px(design::SM + if nested { super::nest_rows::NEST_IN } else { 0.0 }))
+            .pr(px(design::SM))
             .h(px(height))
             .flex_none()
             .flex()
@@ -2373,7 +2376,7 @@ impl Workspace {
                 .id(("side-machine", ix))
                 .mx(px(SIDE))
                 .mt(px(if first { 2.0 } else { 14.0 }))
-                .px(px(super::card::calm::ROW_INSET))
+                .px(px(design::SM))
                 .h(px(MACHINE))
                 .flex_none()
                 .flex()
@@ -2490,7 +2493,7 @@ impl Workspace {
                 .relative()
                 .mx(px(SIDE))
                 // The name starts where the marks of the rows do.
-                .px(px(super::card::calm::ROW_INSET))
+                .px(px(design::SM))
                 .h(px(HEADING))
                 .pt(px(HEADING_TOP))
                 .flex_none()
@@ -2503,7 +2506,8 @@ impl Workspace {
                 // A project has a folder before its name, quiet, as the column that was chosen draws it.
                 .when(root.is_some() && !group.pinned, |heading| {
                     heading.child(probe::named(
-                        div().flex_none().child(glyph(assets::FOLDER, HEAD_ICON, theme.text_faint)),
+                        div().flex_none().size(px(HEAD_ICON)).flex().items_center().justify_center()
+                            .child(glyph(assets::FOLDER, controls::ICON_SMALL, theme.text_faint)),
                         move || format!("side-heading-folder-{at}"),
                     ))
                 })
@@ -2887,7 +2891,8 @@ impl Workspace {
         let mut assistants = if draw_rows && !own { None } else { self.assistant_strip(&assistant_lines, cx) };
         let list = if draw_rows && !own {
             let rows = self.sidebar_rows(cx);
-            self.sidebar.column.set(super::tab_fan::common_column(&rows));
+            let bot_tabs = self.bot_tabs(&assistant_lines, cx);
+            self.sidebar.column.set(fan::MARK);
             // With the pointer on the list the order it had when the pointer came is kept, and it is let go in the first frame after the pointer left (`hold_still`, b2855): the rows of
             // the computer in front and of every other one under its heading, each by its computer's place and its tab.
             self.sidebar.hold.follow(|| {
@@ -2942,7 +2947,7 @@ impl Workspace {
             // Move complete helper families when their Project controls are not needed.
             let mut moved = std::collections::HashSet::new();
             let mut snapshot = None;
-            assistants = self.assistant_strip_with(&assistant_lines, cx, &mut |claim, branch, cx| {
+            assistants = self.assistant_strip_with(&assistant_lines, &bot_tabs, cx, &mut |claim, branch, cx| {
                 let (pane, assistant, project, binding) = match claim {
                     assistant_strip::Claim::Conversation { pane, assistant, project, binding } => (pane, assistant, project, binding),
                     assistant_strip::Claim::Worker(pane) => {
@@ -3042,18 +3047,8 @@ impl Workspace {
                 }
                 Some(())
             });
-            // Ownership survives focus changes, splitting on either side and folded bot groups.
-            // Keep the full row array for indices and detach any helpers left in the Project.
-            if !assistant_lines.is_empty() {
-                let seen = snapshot.get_or_insert_with(|| self.assistants_seen().snapshot);
-                for (at, row) in rows.iter().enumerate() {
-                    if !moved.contains(&at) && self.tabs[row.place].root.leaves().into_iter()
-                        .any(|pane| self.assistant_of_pane(pane, seen, cx).is_some())
-                    {
-                        moved.insert(at);
-                    }
-                }
-            }
+            // The same ownership that supplies split counts also hides tabs of folded bots.
+            moved.extend(rows.iter().enumerate().filter_map(|(at, row)| bot_tabs.owned.contains(&row.tab).then_some(at)));
             if !moved.is_empty() {
                 for section in &mut sections {
                     for group in &mut section.groups {
@@ -3678,6 +3673,7 @@ impl Workspace {
         let foot = div()
             .flex_none()
             .h(px(FOOT))
+            .pb(px(design::SM))
             .px(px(FOOT_SIDE))
             .flex()
             // `reversed` (`list_buttons`): the row is turned round and so are the two groups in it, the plus first and the funnel last.

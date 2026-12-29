@@ -280,7 +280,7 @@ impl Workspace {
                         let row = if let Some((id, name)) = &face {
                             let trailing = if checked { assets::CHECK } else { assets::BLANK };
                             div().w_full().h(px(controls::MENU_ROW)).flex().items_center().gap(px(design::SM))
-                                .child(bot_avatar(id, name))
+                                .child(bot_avatar(id, name, theme))
                                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(words.clone()))
                                 .child(glyph(trailing, controls::ICON, theme.text_dim))
                         } else {

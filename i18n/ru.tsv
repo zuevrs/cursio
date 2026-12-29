@@ -1303,6 +1303,7 @@ Usual order	Обычный порядок
 Place {place} of {count}	Место {place} из {count}
 Add account…	Добавить аккаунт…
 Account: {name}	Аккаунт: {name}
+Updates for {names}	Обновления для {names}
 {names} and {more} more	{names} и ещё {more}
 Add one in {place}	Добавить можно в {place}
 Install one with {agent}	Установить можно через {agent}
