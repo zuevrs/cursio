@@ -5,6 +5,7 @@
 //! of the core. Nothing in this file registers the tool: the tool table of the MCP server does that where the core is connected, so that no tool of this kind exists
 //! before there is something to answer it.
 
+use crate::screen::attended_visual::frame_gate::{FrameGate, LumaFrame};
 use crate::screen::attended_visual::{mcp_route, review, session::VisualSession};
 use super::request::Refused;
 use super::{Attended, adapter, images, reply};
@@ -203,6 +204,10 @@ pub(crate) fn tool() -> Value {
                     "type": "boolean",
                     "description": "Set true on an act with a selector to get the next window tree with the result. A plain preview always returns the tree. No image is included."
                 },
+                "since_observation_id": {
+                    "type": "string",
+                    "description": "On preview with image, pass the previous observation_id to omit an unchanged picture."
+                },
                 "image": {
                     "type": "object",
                     "description": "A picture of a frame whose tree you have, when the tree does not say enough. It is cut to a size, and it comes after the answer as a picture of its own.",
@@ -214,7 +219,7 @@ pub(crate) fn tool() -> Value {
                 }
             },
             "required": ["op"],
-            "dependentRequired": { "selector": ["frame"], "action": ["frame", "selector"], "image": ["frame"] },
+            "dependentRequired": { "selector": ["frame"], "action": ["frame", "selector"], "image": ["frame"], "since_observation_id": ["image"] },
             "additionalProperties": false
         },
         "annotations": {
@@ -240,6 +245,12 @@ pub(super) fn compose(host: &Host, arguments: &Value) -> Result<Value, Refused> 
         return Err(Refused::new("scope", "the lease is of one window: the display is not in it"));
     }
     let mut request: Map<String, Value> = said.clone();
+    // This delivery hint belongs to MCP alone. The core must still vet a fresh picture.
+    if let Some(since) = request.remove("since_observation_id")
+        && (said.get("op").and_then(Value::as_str) != Some("preview") || !said.contains_key("image") || !since.is_string())
+    {
+        return Err(Refused::new("malformed", "since_observation_id requires a picture preview and a string"));
+    }
     // A window preview already returns the tree. Some clients explicitly request
     // it a second time in the same call. Only this read-only spelling is equivalent.
     if host.window.is_some() && said.get("op").and_then(Value::as_str) == Some("preview")
@@ -338,11 +349,58 @@ pub(crate) fn press_named(host: &Host, title: &str, go_on: &dyn Fn() -> bool) ->
     press_named_with(adapter(), host, title, go_on)
 }
 
+// The relay retains a visual anchor only after writing the MCP result. Compare the
+// vetted, masked picture here, before serialization. The desktop has one active lease.
+// Scope its single comparison slot to the binding as well as the host and raster.
+static PICTURE: std::sync::Mutex<Option<FrameGate>> = std::sync::Mutex::new(None);
+
+pub(crate) fn forget_picture() {
+    *PICTURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+fn picture_result(host: &Host, ticket: u64, arguments: &Value, mut answer: Value) -> Value {
+    let image = &answer["evidence"]["image"];
+    let frame = (|| {
+        if image["mime"] != "image/png" { return None; }
+        let png = crate::term_images::decode_base64(image["data"].as_str()?.as_bytes())?;
+        let (w, h, rgba) = crate::screen::attended_visual::pixels(&png)?;
+        let context = (&host.thread, &host.lease, &host.window, &host.generation, ticket);
+        LumaFrame::new(context, w, h, &rgba)
+    })();
+    let mut slot = PICTURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(frame) = frame {
+        let since = arguments["since_observation_id"].as_str();
+        let (id, skip) = slot.get_or_insert_with(FrameGate::default).observe(frame, since);
+        if skip {
+            answer = json!({"ok":true, "unchanged":true, "observation_id":id});
+        } else {
+            answer["observation_id"] = json!(id);
+            // The delivery callback needs the verified tree reference to bind this PNG.
+            answer["tree"] = json!({"frame":arguments["frame"]});
+        }
+    } else {
+        *slot = None;
+    }
+    drop(slot);
+    result(answer)
+}
+
 /// One call of the tool, as the given adapter answers it.
 pub(crate) fn call_with(attended: &Attended, host: &Host, arguments: &Value) -> Value {
     let answer = match compose(host, arguments) {
         Ok(_) if arguments.get("button").is_some() => named_press(attended, host, arguments, &|| true).unwrap_or_else(|why| reply::refusal(&why)),
-        Ok(request) => attended.handle(&request),
+        Ok(request) if arguments["op"] == "preview" && arguments.get("image").is_some() => {
+            let ticket = attended.threads().get(&host.thread).map(|held| held.ticket);
+            let answer = attended.handle_at(&request, ticket);
+            if let Some(ticket) = ticket && answer["ok"] == true {
+                return picture_result(host, ticket, arguments, answer);
+            }
+            answer
+        }
+        Ok(request) => {
+            if matches!(arguments["op"].as_str(), Some("pause" | "stop")) { forget_picture(); }
+            attended.handle(&request)
+        }
         Err(refused) => reply::refusal(&refused),
     };
     result(answer)
@@ -351,4 +409,21 @@ pub(crate) fn call_with(attended: &Attended, host: &Host, arguments: &Value) -> 
 /// One call of the tool, as the program's adapter answers it.
 pub(crate) fn call(host: &Host, arguments: &Value) -> Value {
     call_with(adapter(), host, arguments)
+}
+
+#[cfg(test)]
+mod observation_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_picture_preview_consumes_the_mcp_hint() {
+        let host = Host { thread: "t".into(), lease: "l".into(), window: Some("w".into()), generation: "g".into() };
+        let mut args = json!({"op":"preview", "image":{}, "frame":"f", "since_observation_id":"previous"});
+        let request = compose(&host, &args).unwrap();
+        assert!(request.get("since_observation_id").is_none());
+        assert!(super::super::request::read(&request).is_ok());
+        args["since_observation_id"] = json!(1);
+        assert!(compose(&host, &args).is_err());
+        assert!(compose(&host, &json!({"op":"act","since_observation_id":"old"})).is_err());
+    }
 }

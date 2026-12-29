@@ -1,5 +1,6 @@
 //! Separate from boundary v1. Only a host with a fresh observation and a person's approval may deliver.
 mod guards;
+pub(crate) mod frame_gate;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ReviewSnapshot {

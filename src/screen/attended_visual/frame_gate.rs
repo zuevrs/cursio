@@ -1,0 +1,193 @@
+//! A lossy comparison for progress and image delivery only. Approval still binds the exact PNG.
+use super::plan::SurfaceAnchor;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+const WIDTH: usize = 256;
+const HEIGHT: usize = 160;
+const CELLS: usize = WIDTH * HEIGHT;
+type ObserveToken = u128;
+
+fn token(value: impl Hash) -> ObserveToken {
+    let half = |domain: u8| {
+        let mut hash = DefaultHasher::new();
+        domain.hash(&mut hash);
+        value.hash(&mut hash);
+        u128::from(hash.finish())
+    };
+    (half(0) << 64) | half(1)
+}
+
+pub(crate) struct LumaFrame {
+    metadata: ObserveToken,
+    grid: Vec<u8>,
+}
+
+impl LumaFrame {
+    pub(super) fn surface(anchor: &SurfaceAnchor, w: u32, h: u32, rgba: &[u8]) -> Option<Self> {
+        let b = anchor.bounds;
+        let geometry = [b.x, b.y, b.width, b.height, anchor.scale_factor].map(f64::to_bits);
+        Self::new((anchor.window_id, anchor.display_id, &anchor.generation, geometry), w, h, rgba)
+    }
+
+    pub(crate) fn new(context: impl Hash, w: u32, h: u32, rgba: &[u8]) -> Option<Self> {
+        let (w, h) = (w as usize, h as usize);
+        if w == 0 || h == 0 || w.checked_mul(h)?.checked_mul(4)? != rgba.len() { return None; }
+        // Cover every source pixel, including the last partial bin. Small images repeat samples.
+        let span = |i: usize, n: usize, size: usize| {
+            let start = i * size / n;
+            start..((i + 1) * size / n).max(start + 1)
+        };
+        let mut grid = Vec::with_capacity(CELLS);
+        for y in 0..HEIGHT {
+            let rows = span(y, HEIGHT, h);
+            for x in 0..WIDTH {
+                let cols = span(x, WIDTH, w);
+                let count = (rows.len() * cols.len()) as u64;
+                let mut sum = 0u64;
+                for row in rows.clone() {
+                    let offset = row * w;
+                    let bytes = &rgba[4 * (offset + cols.start)..4 * (offset + cols.end)];
+                    for &[r, g, b, _] in bytes.as_chunks::<4>().0 {
+                        sum += 77 * u64::from(r) + 150 * u64::from(g) + 29 * u64::from(b);
+                    }
+                }
+                grid.push(((sum + count * 128) / (count * 256)) as u8);
+            }
+        }
+        Some(Self { metadata: token((context, w, h)), grid })
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum FrameDiff {
+    Unchanged,
+    CursorFlickerOnly,
+    MeaningfulChange {
+        dirty_cells: usize,
+        changed_ratio: f64,
+        // Left, top, width and height in grid cells.
+        dirty_box: (usize, usize, usize, usize),
+    },
+}
+
+#[derive(Default)]
+pub(crate) struct FrameGate {
+    latest: Option<LumaFrame>,
+    observation_id: String,
+}
+
+impl FrameGate {
+    pub(crate) fn compare(prev: &LumaFrame, next: &LumaFrame) -> FrameDiff {
+        if prev.metadata != next.metadata {
+            return FrameDiff::MeaningfulChange { dirty_cells: CELLS, changed_ratio: 1.0, dirty_box: (0, 0, WIDTH, HEIGHT) };
+        }
+        if prev.grid == next.grid { return FrameDiff::Unchanged; }
+        let (mut left, mut top, mut right, mut bottom) = (WIDTH, HEIGHT, 0, 0);
+        let mut dirty_cells = 0;
+        for (i, (a, b)) in prev.grid.iter().zip(&next.grid).enumerate() {
+            if a == b { continue; }
+            dirty_cells += 1;
+            let (x, y) = (i % WIDTH, i / WIDTH);
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x + 1);
+            bottom = y + 1;
+        }
+        let (width, height) = (right - left, bottom - top);
+        let changed_ratio = dirty_cells as f64 / CELLS as f64;
+        if width <= 6 && height <= 24 && width <= height && changed_ratio < 0.005 {
+            FrameDiff::CursorFlickerOnly
+        } else {
+            FrameDiff::MeaningfulChange { dirty_cells, changed_ratio, dirty_box: (left, top, width, height) }
+        }
+    }
+
+    /// Keep a stable progress key through blinks. A missing or stale client ID always gets pixels.
+    pub(crate) fn observe(&mut self, next: LumaFrame, since: Option<&str>) -> (&str, bool) {
+        let changed = self.latest.as_ref().is_none_or(|prev| {
+            matches!(Self::compare(prev, &next), FrameDiff::MeaningfulChange { .. })
+        });
+        if changed {
+            self.observation_id = format!("{:032x}", token((next.metadata, &next.grid)));
+        }
+        self.latest = Some(next);
+        (&self.observation_id, !changed && since == Some(self.observation_id.as_str()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::session::tests::anchor;
+
+    fn patch(width: usize, height: usize) -> LumaFrame {
+        let mut pixels = vec![0; CELLS * 4];
+        for row in 9..9 + height {
+            let start = (row * WIDTH + 12) * 4;
+            pixels[start..start + width * 4].fill(255);
+        }
+        LumaFrame::surface(&anchor(), WIDTH as u32, HEIGHT as u32, &pixels).unwrap()
+    }
+
+    #[test]
+    fn averages_bins_repeats_small_rasters_and_rejects_bad_buffers() {
+        let small = LumaFrame::new(1, 1, 1, &[255, 0, 0, 255]).unwrap();
+        assert_eq!(small.grid, vec![77; CELLS]);
+        let pixels = [0, 0, 0, 255, 255, 255, 255, 255].repeat(CELLS);
+        let wide = LumaFrame::new(1, 512, 160, &pixels).unwrap();
+        assert_eq!(wide.grid, vec![128; CELLS]);
+        assert!(LumaFrame::new(1, 0, 1, &[]).is_none());
+        assert!(LumaFrame::new(1, 1, 1, &[255; 3]).is_none());
+    }
+
+    #[test]
+    fn caret_and_unchanged_are_distinct_from_wider_or_taller_changes() {
+        let blank = patch(0, 0);
+        assert_eq!(FrameGate::compare(&blank, &patch(0, 0)), FrameDiff::Unchanged);
+        for (w, h) in [(1, 12), (6, 24)] {
+            let blink = patch(w, h);
+            assert_eq!(FrameGate::compare(&blink, &blank), FrameDiff::CursorFlickerOnly);
+            assert_eq!(FrameGate::compare(&blank, &blink), FrameDiff::CursorFlickerOnly);
+        }
+        for (w, h) in [(7, 24), (1, 25), (6, 1), (64, 30)] {
+            assert_eq!(FrameGate::compare(&blank, &patch(w, h)), FrameDiff::MeaningfulChange {
+                dirty_cells: w * h, changed_ratio: (w * h) as f64 / CELLS as f64, dirty_box: (12, 9, w, h),
+            });
+        }
+    }
+
+    #[test]
+    fn since_observation_id_only_skips_the_latest_equivalent_picture() {
+        let mut gate = FrameGate::default();
+        let (first, skip) = gate.observe(patch(0, 0), Some("unknown"));
+        assert!(!skip);
+        let id = first.to_owned();
+        assert_eq!(gate.observe(patch(0, 0), Some(&id)), (id.as_str(), true));
+        assert_eq!(gate.observe(patch(2, 15), Some(&id)), (id.as_str(), true));
+        assert!(!gate.observe(patch(0, 0), None).1);
+        assert!(!gate.observe(patch(0, 0), Some("older")).1);
+        let (next, skip) = gate.observe(patch(50, 20), Some(&id));
+        assert!(!skip);
+        assert_ne!(next, id);
+        assert!(!gate.observe(patch(50, 20), Some(&id)).1);
+    }
+
+    #[test]
+    fn geometry_scale_and_generation_invalidate_equal_pixels() {
+        let original = anchor();
+        let frame = |a: &SurfaceAnchor| LumaFrame::surface(a, 1, 1, &[0; 4]).unwrap();
+        for change in 0..3 {
+            let mut other = original.clone();
+            match change {
+                0 => other.bounds.x += 1.0,
+                1 => other.scale_factor += 1.0,
+                _ => other.generation.push('2'),
+            }
+            let mut gate = FrameGate::default();
+            let id = gate.observe(frame(&original), None).0.to_owned();
+            let (new, skip) = gate.observe(frame(&other), Some(&id));
+            assert_ne!(new, id);
+            assert!(!skip);
+        }
+    }
+}

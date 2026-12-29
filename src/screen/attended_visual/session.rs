@@ -1,4 +1,5 @@
 //! One host-owned session per lease. A new lease always needs a new opt-in.
+use super::frame_gate::{FrameGate, LumaFrame};
 use super::guards::{ProgressGuard, RepeatGuard};
 use super::canvas::{AnnotationScene, AnnotationShape};
 use super::delivery::{SurfaceDriver, VisualExecutor};
@@ -17,6 +18,7 @@ pub(crate) struct VisualSession {
     scene: AnnotationScene,
     png: Option<std::sync::Arc<Vec<u8>>>,
     state_hash: Option<String>,
+    gate: FrameGate,
     progress: ProgressGuard,
     repeat: RepeatGuard,
 }
@@ -26,7 +28,7 @@ impl VisualSession {
         Self {
             scope, window_id, generation, visual_opt_in: false, anchor: None,
             review: None, scene: AnnotationScene::default(), png: None,
-            state_hash: None, progress: ProgressGuard::default(), repeat: RepeatGuard::default(),
+            state_hash: None, gate: FrameGate::default(), progress: ProgressGuard::default(), repeat: RepeatGuard::default(),
         }
     }
 
@@ -39,6 +41,8 @@ impl VisualSession {
         self.visual_opt_in = enabled && self.is_window() && self.window_id != 0 && !self.generation.trim().is_empty();
         if !self.visual_opt_in {
             self.invalidate_frame();
+            crate::screen::attended_agent::mcp::forget_picture();
+            self.gate = FrameGate::default();
             self.progress = ProgressGuard::default();
             self.repeat = RepeatGuard::default();
         }
@@ -48,6 +52,8 @@ impl VisualSession {
     pub fn on_thread_switch(&mut self) { self.set_opt_in(false); }
     pub fn on_takeover(&mut self) { self.set_opt_in(false); }
 
+    // Dispatch invalidates approval evidence before the next capture. Keep the comparison
+    // baseline until consent ends so that a blink after delivery still counts as ineffective.
     pub fn invalidate_frame(&mut self) {
         self.png = None;
         self.state_hash = None;
@@ -59,17 +65,23 @@ impl VisualSession {
     /// The host computes the digest from the verified PNG. Failed captures must invalidate the old frame too.
     #[cfg(test)]
     pub fn set_verified_anchor(&mut self, anchor: SurfaceAnchor) -> Result<(), SurfaceError> {
-        let digest = anchor.frame_sha256.clone();
-        self.bind(anchor, digest)
+        self.bind(anchor, None)
     }
 
-    fn bind(&mut self, anchor: SurfaceAnchor, digest: String) -> Result<(), SurfaceError> {
+    fn bind(&mut self, anchor: SurfaceAnchor, frame: Option<LumaFrame>) -> Result<(), SurfaceError> {
         if !self.is_opted_in() { return Err(OptInRequired); }
         if self.anchor.as_ref() == Some(&anchor) { return Ok(()); }
         self.invalidate_frame();
         anchor.check()?;
         if anchor.window_id != self.window_id { return Err(WindowMismatch); }
         if anchor.generation != self.generation { return Err(GenerationMismatch); }
+        let digest = match frame {
+            Some(frame) => self.gate.observe(frame, None).0.to_owned(),
+            None => {
+                self.gate = FrameGate::default();
+                anchor.frame_sha256.clone()
+            }
+        };
         if self.progress.observe(&digest) {
             self.on_pause_or_stop();
             return Err(NotCalm);
@@ -84,10 +96,8 @@ impl VisualSession {
             self.invalidate_frame();
             return Err(InvalidFrame);
         }
-        // Metadata such as the capture time must not look like application progress.
-        let digest = super::pixels(&png).map(|(_, _, rgba)| crate::sha256::hex(&rgba))
-            .unwrap_or_else(|| anchor.frame_sha256.clone());
-        self.bind(anchor, digest)?;
+        let frame = super::pixels(&png).and_then(|(w, h, rgba)| LumaFrame::surface(&anchor, w, h, &rgba));
+        self.bind(anchor, frame)?;
         self.png = Some(png);
         Ok(())
     }
@@ -133,6 +143,8 @@ impl VisualSession {
     }
 
     pub fn delivered(&mut self, action: super::plan::VisualAction, digest: &str) {
+        // The relay must deliver the first post-action capture to the host for verification.
+        crate::screen::attended_agent::mcp::forget_picture();
         self.progress.sent(digest);
         self.repeat.sent(action);
     }
@@ -246,6 +258,29 @@ pub(super) mod tests {
             assert_eq!(session.dispatch_approved(&mut executor, &live(), now_ms()), Err(ReviewClosed));
             assert_eq!(clicks, usize::from(expected.is_ok()));
             assert!(session.anchor().is_none());
+        }
+    }
+
+    #[test]
+    fn blinks_across_dispatch_do_not_reset_the_ineffective_action_count() {
+        let mut session = VisualSession::new(Scope::Window, 7, "one".into());
+        session.set_opt_in(true);
+        let mut pixels = vec![0; 256 * 160 * 4];
+        for i in 0..=3 {
+            let mut next = anchor();
+            next.frame_sha256 = format!("{i:064x}");
+            pixels[..4].fill(if i % 2 == 0 { 0 } else { 255 });
+            let frame = LumaFrame::surface(&next, 256, 160, &pixels).unwrap();
+            let result = session.bind(next, Some(frame));
+            if i == 3 {
+                assert_eq!(result, Err(NotCalm));
+                assert!(!session.is_opted_in());
+                break;
+            }
+            result.unwrap();
+            let digest = session.state_hash().unwrap().to_owned();
+            session.invalidate_frame();
+            session.delivered(super::super::plan::VisualAction::Click { at: NormPoint { u: 0.5, v: 0.5 } }, &digest);
         }
     }
 
