@@ -11170,21 +11170,8 @@ Sending soon	Скоро отправлю
 Sending	Отправляю
 Speaking	Говорит
 Hold to talk	Удерживайте и говорите
-Start listening	Начать слушать
-Stop listening	Перестать слушать
 Stop speaking	Остановить голос
 Nothing was heard	Ничего не было слышно
-Speech not recognized	Речь не распознана
-This is not the Thread the call is with	Это не тот Тред, с которым идёт звонок
-This Thread takes no typed words	Этот Тред не принимает набранный текст
-The connection is down	Нет соединения
-{agent} is not ready	{agent} ещё не готов
-{agent} is at work	{agent} работает
-Messages are waiting in the Thread	В Треде ждут сообщения
-{agent} is waiting for your answer on the screen	{agent} ждёт вашего ответа на экране
-The spending limit of this task is reached	Лимит расходов этой задачи достигнут
-The Thread needs a choice first: where its work goes	Сначала Треду нужен выбор: куда пойдёт его работа
-That would run a command, so it was not sent	Это запустило бы команду, поэтому не отправлено
 A voice call is held in a Thread	Голосовой звонок проходит в Треде
 This Thread has no agent yet	В этом Треде ещё нет агента
 A voice call is not available for this agent yet	Голосовой звонок с этим агентом пока недоступен
@@ -11192,67 +11179,12 @@ A voice call is not available for {agent} yet	Голосовой звонок с
 Voice is off in Settings	Голос выключен в настройках
 Dictation has the microphone	Микрофон занят диктовкой
 A voice call with {agent} is going on. End it first	Идёт голосовой звонок с {agent}. Сначала завершите его
-macOS is asking to allow the microphone. Hold the key again after you answer	macOS просит разрешить микрофон. Ответьте и снова удерживайте клавишу
-Allowed. Hold the key and speak	Разрешено. Удерживайте клавишу и говорите
-Hold a little longer and speak	Удерживайте чуть дольше и говорите
-The recognizer did not finish, so nothing was sent	Распознавание не завершилось, поэтому ничего не отправлено
-Nothing was said, so listening stopped	Ничего не было сказано, поэтому прослушивание остановлено
-Listening failed	Не удалось слушать
-Listening failed: {why}	Не удалось слушать: {why}
-Not sent: {why}	Не отправлено: {why}
-It may or may not have reached the agent	Могло дойти до агента, а могло и нет
-That was the voice itself, so it was dropped	Это был сам голос, поэтому его отбросили
-The reply is code or a log, so it is only on the screen	Ответ — это код или журнал, поэтому он только на экране
-Only the start of the reply is read; the rest is on the screen	Читается только начало ответа; остальное на экране
-No voice for {language} is installed, so the reply is only on the screen	Голос для {language} не установлен, поэтому ответ только на экране
-This Mac has no voice to read with, so the reply is only on the screen	На этом Mac нет голоса для чтения, поэтому ответ только на экране
 The voice failed: {why}	Голос не сработал: {why}
-{agent} was stopped, so there is no reply to read	{agent} остановили, поэтому читать нечего
-{agent} failed, so there is no reply to read	{agent} завершился с ошибкой, поэтому читать нечего
-{agent} had nothing to say	{agent} ничего не ответил
-Dictation has the microphone; finish it first	Микрофон занят диктовкой; сначала закончите её
-This Thread left the front, so what was said was dropped	Тред ушёл на задний план, поэтому сказанное отброшено
-Hands-free is off	Режим без рук выключен
-{agent} needs your approval on the screen. What you say does not answer it	{agent} ждёт вашего одобрения на экране. Сказанное голосом на него не отвечает
-Hands-free listens after each reply and sends after a short pause	Без рук: слушаю после каждого ответа и отправляю после короткой паузы
-Press Start listening and speak. It sends after a short pause	Нажмите «Начать слушать» и говорите. Отправлю после короткой паузы
-Hold the button and speak. Let go to send	Удерживайте кнопку и говорите. Отпустите, чтобы отправить
-Hold {key} or the button and speak. Let go to send	Удерживайте {key} или кнопку и говорите. Отпустите, чтобы отправить
-Say it, and pause to send	Говорите, а чтобы отправить, сделайте паузу
-Let go to send	Отпустите, чтобы отправить
-Getting the last words	Дослушиваю последние слова
-Sends in {time}. Cancel to drop it, or keep talking	Отправится через {time}. Отмените, чтобы сбросить, или продолжайте говорить
-Cancel to drop it, or keep talking	Отмените, чтобы сбросить, или продолжайте говорить
-Handing the words to the Thread	Передаю слова Треду
-Waiting for {agent}. Stopping the voice never stops the task	Жду {agent}. Остановка голоса не останавливает задачу
-Stopping the voice does not stop the agent's work	Остановка голоса не останавливает работу агента
-The call ended. The words stay in the Thread	Звонок завершён. Слова остаются в Треде
-The Thread was closed, so the call ended	Тред закрыли, поэтому звонок завершён
 The call ended	Звонок завершён
 Replies	Реплики
 Hide replies	Скрыть реплики
 {n} message	{n} сообщение	{n} сообщения	{n} сообщений
-Paused. Nothing is heard or sent	Пауза. Ничего не слушается и не отправляется
-Paused while this Thread is not in front	Пауза, пока этот Тред не на переднем плане
-Paused while the Mac was asleep	Пауза: Mac спал
-The Thread or {agent} is not what this began with. End it and begin another	Тред или {agent} уже не те, с которых всё началось. Завершите звонок и начните другой
-{agent} cannot be reached just now	С {agent} сейчас нет связи
-Cursio may not listen. Allow it in System Settings, Privacy and Security	Cursio нельзя слушать. Разрешите это в «Системных настройках», раздел «Конфиденциальность и безопасность»
-The words may or may not have gone. Send them again or discard them	Слова могли уйти, а могли и нет. Отправьте их снова или отбросьте
-The reply can no longer be told from the rest of the Thread. It is on the screen	Ответ больше не отличить от остального Треда. Он на экране
-The microphone is gone or cannot be opened	Микрофон пропал или не открывается
 The microphone listens while the reply is read. Speak to cut in	Пока читается ответ, микрофон слушает. Заговорите, чтобы перебить
-Cutting in by voice is not built for Windows yet. Use the Stop speaking button	Перебить голосом в Windows пока нельзя. Нажмите «Остановить голос»
-Cutting in by voice is not available here. Use the Stop speaking button	Здесь перебить голосом нельзя. Нажмите «Остановить голос»
-Cutting in by voice needs hands-free. Use the Stop speaking button	Чтобы перебить голосом, нужен режим без рук. Нажмите «Остановить голос»
-This microphone cannot be listened to while the reply is read. Use the Stop speaking button	Пока читается ответ, этот микрофон нельзя слушать. Нажмите «Остановить голос»
-Cutting in by voice is off on loudspeakers, which the microphone would hear. Use headphones or the Stop speaking button	Через динамики перебить голосом нельзя: микрофон услышит голос. Наденьте наушники или нажмите «Остановить голос»
-Cutting in by voice is off: it is not known where the sound goes. Use the Stop speaking button	Перебить голосом нельзя: неизвестно, куда идёт звук. Нажмите «Остановить голос»
-Cutting in by voice is off on this output. Use the Stop speaking button	На этом выходе перебить голосом нельзя. Нажмите «Остановить голос»
-Cutting in by voice is off until it is checked on this setup. Use the Stop speaking button	Перебить голосом нельзя, пока это не проверено на таком оборудовании. Нажмите «Остановить голос»
-Cutting in by voice was shut because the microphone cannot tell the voice from other sounds. Use the Stop speaking button	Перебивать голосом больше нельзя: микрофон не отличает голос от других звуков. Нажмите «Остановить голос»
-Cutting in by voice was shut because the microphone cannot be listened to. Use the Stop speaking button	Перебивать голосом больше нельзя: микрофон не слушается. Нажмите «Остановить голос»
-Cutting in by voice was shut because a sound was taken for you. Use the Stop speaking button	Перебивать голосом больше нельзя: звук приняли за вашу речь. Нажмите «Остановить голос»
 End	Завершить
 Send again	Отправить снова
 A call has the microphone. Use its button, or end it	Микрофон у звонка. Используйте его кнопку или завершите звонок
@@ -11260,7 +11192,6 @@ The words are too long to be sent as one message	Слова слишком дл�
 Talk with {agent}	Поговорить с {agent}
 Talk with {agent}, hands-free	Поговорить с {agent} без рук
 End the call	Завершить звонок
-Sends in {time}. Press {key} or Cancel to drop it, or keep talking	Отправится через {time}. Нажмите {key} или «Отмена», чтобы сбросить, или продолжайте говорить
 
 # The Tools page: its two tabs, the agent whose access is shown, and what holds for every agent (src/settings_ui/tools_page/)
 Agent permissions	Разрешения агентов
@@ -11845,16 +11776,8 @@ goes along	передаётся
 {to} was in this Thread before, but a new session starts from this brief, because {why}. Nothing is sent until you switch.	{to} уже был в этом Треде, но новая сессия начнётся с этой сводки, потому что {why}. Пока вы не переключитесь, ничего не отправляется.
 The Thread changed, so this is what it would receive now.	Тред изменился, поэтому здесь то, что агент получил бы сейчас.
 Type your message…	Введите сообщение…
-Say it, and it goes into the message	Говорите, и это попадёт в сообщение
-Nothing goes until you send it	Ничего не уйдёт, пока вы не отправите
-That would run a command, so it cannot be sent	Это запустило бы команду, поэтому отправить нельзя
 # A conversation on Windows: the panel and the strip, what is missing and the one thing that mends it, and the Windows side of Settings, Dictation (src/call_panel.rs, src/chat_ui/call_strip.rs, src/voice/turns/limits.rs, src/settings_ui/pc_voice.rs)
 A voice call is only on a Mac or a Windows PC	Голосовой звонок есть только на Mac и на ПК с Windows
-This PC has no voice to read with, so the reply is only on the screen	На этом ПК нет голоса для чтения, поэтому ответ только на экране
-Press {key} to talk and press it again to send, or hold the button and speak. Let go to send	Нажмите {key}, чтобы говорить, и нажмите снова, чтобы отправить, либо удерживайте кнопку и говорите. Отпустите, чтобы отправить
-Press {key} again or let go of the button to send	Нажмите {key} ещё раз или отпустите кнопку, чтобы отправить
-Paused while the PC was asleep	Пауза: ПК спал
-Cursio may not listen. Allow it in Settings, Privacy & security, Microphone	Cursio нельзя слушать. Разрешите это в Параметрах, Конфиденциальность и защита, Микрофон
 Open Windows Settings	Открыть параметры Windows
 Open Cursio Settings	Открыть настройки Cursio
 Allow online	Разрешить онлайн
@@ -12535,8 +12458,6 @@ Another agent or model does its work	Работу выполняет друго�
 No agent is installed here yet	Здесь пока не установлен ни один агент
 {n} Project	{n} проект	{n} проекта	{n} проектов
 Check mic	Проверить микрофон
-No sound from the microphone	Микрофон не передаёт звук
-The sound is too faint to recognize	Звук слишком тихий для распознавания
 Comment	Комментировать
 Click an element of the page to comment on it	Щёлкните элемент страницы, чтобы его прокомментировать
 Click an element of the page, or press this again to stop	Щёлкните элемент страницы или нажмите ещё раз, чтобы остановить
@@ -12609,7 +12530,6 @@ Mode: {mode}	Режим: {mode}
 Speed: {speed}	Скорость: {speed}
 From your next words	Со следующих ваших слов
 Microphone and speech access	Доступ к микрофону и распознаванию
-The voice can be heard when you have finished talking	Голос можно послушать, когда вы договорите
 Search voices	Поиск голосов
 No voice found	Голос не найден
 Voice call	Голосовой звонок
@@ -13709,7 +13629,6 @@ Open Settings	Открыть настройки
 Call settings	Настройки звонка
 Back to call	Вернуться к звонку
 Mic	Микрофон
-Share window	Показать окно
 Call · {minutes} min	Звонок · {minutes} мин
 App windows	Окна
 Displays	Экраны
@@ -13774,7 +13693,6 @@ Piper models from Hugging Face. Choose Piper separately.	Модели Piper с H
 Check size contacts both model and .json URLs.	Проверка размера обращается к адресам модели и .json.
 Hugging Face · rhasspy/piper-voices · Choose Piper separately.	Hugging Face · rhasspy/piper-voices · Выберите Piper отдельно.
 {voice} · Revision {revision}	{voice} · Версия {revision}
-Realtime	В реальном времени
 Live system recognition	Системное распознавание в реальном времени
 Recognize speech on this computer	Распознавание речи на этом компьютере
 Local speech is unavailable	Локальное распознавание недоступно

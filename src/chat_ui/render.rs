@@ -899,8 +899,8 @@ impl ChatView {
         } else {
             self.space_up(cx)
         };
-        let spaced = space.is_some();
-        self.prepare_history_search(spaced, window, cx);
+        self.prepare_history_search(space.is_some(), window, cx);
+        let spaced = false;
         // A saved Thread whose session has just loaded comes in over 150 ms, the WHOLE list at once and never a row at a time (F05, `quiet_start::ListFade`): a list that was in
         // sight, a turn that is alive and a row that is added fade nothing. A frame is asked for while it goes, unless the clock is stepped by hand.
         let list_in = {
@@ -2107,7 +2107,7 @@ impl ChatView {
                 self.addressee_head(margin, cx)
             }
         });
-        named(
+        let thread = named(
             div()
                 .size_full()
                 .min_h_0()
@@ -2431,7 +2431,6 @@ impl ChatView {
                             )
                         })
                         .children(voice_middle)
-                        .children(space.map(|space| self.space_page(&space, margin, cx)))
                         .when(nothing && !covered && !voiced && !spaced, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(states_in_list, |this| this.child(self.states.clone()))
                         .when(middle, |this| this.child(self.top_mark())),
@@ -2456,7 +2455,8 @@ impl ChatView {
                 // The card of a picture that a chip names, over the Thread while the pointer rests on the chip or the keyboard is on it (`peek`).
                 .children(self.peek_layer(window, cx)),
             || "chat".to_string(),
-        )
+        );
+        self.with_bot_inspector(thread, space, cx)
     }
 }
 

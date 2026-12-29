@@ -144,7 +144,7 @@ impl VisualSession {
 
     pub fn delivered(&mut self, action: super::plan::VisualAction, digest: &str) {
         // The relay must deliver the first post-action capture to the host for verification.
-        crate::screen::attended_agent::mcp::forget_picture();
+        crate::screen::attended_agent::mcp::picture_delivered();
         self.progress.sent(digest);
         self.repeat.sent(action);
     }

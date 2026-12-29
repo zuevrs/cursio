@@ -31,9 +31,7 @@ impl Workspace {
         let Some(chat) = self.panes.get(&id).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) else { return };
         self.focus_pane(id, window, cx);
         if self.space_tie(id, cx).is_some() {
-            if chat.read(cx).space_is_up() {
-                self.space_leave(id, cx);
-            } else {
+            if !chat.update(cx, |view, cx| view.toggle_bot_inspector(window, cx)) {
                 self.space_show(id, cx);
             }
         } else {

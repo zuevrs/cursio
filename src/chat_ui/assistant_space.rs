@@ -1225,7 +1225,7 @@ impl ChatView {
     }
 
     /// Keep the Thread and its focus handle mounted in the same child across toggles.
-    pub(super) fn with_bot_inspector(&mut self, thread: Div, space: Option<Rc<Space>>, cx: &mut Context<Self>) -> Div {
+    pub(super) fn with_bot_inspector(&mut self, thread: impl IntoElement, space: Option<Rc<Space>>, cx: &mut Context<Self>) -> Div {
         let inspector = space.map(|space| {
             let body = self.inspector_body(&space, S3, true, cx);
             let panel = div().flex_none().w(px(320.0)).h_full().min_h_0().overflow_hidden()
