@@ -1,5 +1,4 @@
-//! Where background work can be added, and what it is called (`making_of`, `name_of`): a Project counts only once the assistant has had its own Thread there, and the name of what is added is the first words
-//! of what it does. Plain records of the test's own; no window, no agent.
+//! An Automation needs a local Project grant. Its name comes from the first words of the brief.
 
 use super::*;
 use crate::assistants::record::Draft;
@@ -8,7 +7,7 @@ use crate::testkit::assistants::{of_project, place, seat, store_at};
 use crate::workspace::assistants_tests::tie;
 
 #[test]
-fn work_can_be_added_only_in_a_project_where_the_assistant_has_had_its_own_thread() {
+fn work_can_be_added_in_a_granted_project_before_the_first_thread() {
     let home = TestHome::new("making-of");
     let root = std::fs::canonicalize(home.project()).expect("the project is there");
     let people = store_at(&place("making-of"));
@@ -17,13 +16,14 @@ fn work_can_be_added_only_in_a_project_where_the_assistant_has_had_its_own_threa
     let project = ProjectId::of("", &root);
 
     assert_eq!(making_of(&people.read(), &mira, None), Making::NoProject, "with no Project there is nothing to make it in");
-    assert_eq!(making_of(&people.read(), &mira, Some(&project)), Making::NotYet, "before the first Thread nothing is guessed");
+    // A Project grant now permits an Automation before the assistant starts its first Thread.
+    assert_eq!(making_of(&people.read(), &mira, Some(&project)), Making::Ready(project.clone()));
 
     tie(&people, &mira, &root, "claude", "mira-thread");
-    assert_eq!(making_of(&people.read(), &mira, Some(&project)), Making::Ready(project.clone()), "after it, it can be made");
-    assert_eq!(making_of(&people.read(), &nora, Some(&project)), Making::NotYet, "and another assistant of the same Project has still not talked there");
+    assert_eq!(making_of(&people.read(), &mira, Some(&project)), Making::Ready(project.clone()), "starting a Thread preserves eligibility");
+    assert_eq!(making_of(&people.read(), &nora, Some(&project)), Making::Ready(project), "Nora has her own grant");
     let elsewhere = ProjectId::of("", std::path::Path::new("/no/such/project"));
-    assert_eq!(making_of(&people.read(), &mira, Some(&elsewhere)), Making::NotYet, "and in a Project where it has not talked, it still cannot");
+    assert_eq!(making_of(&people.read(), &mira, Some(&elsewhere)), Making::NotYet, "another Project needs its own grant");
 }
 
 #[test]

@@ -199,8 +199,10 @@ impl ChatView {
         let target = self.assistant_page.target.as_ref().map(|target| {
             (target.assistant.as_str(), target.project.as_str(), target.binding.as_deref())
         });
-        if terminal.assistant_worker.is_none() && scope.is_none() && target.is_none() && !self.assistant_page.given {
-            return true;
+        if terminal.assistant_worker.is_none() && scope.is_none() && target.is_none() {
+            // A page alone does not bind an established, unscoped conversation. A starting
+            // assistant still needs its session, and commands still need a verified owner.
+            return !self.assistant_page.given || (key.is_none() && terminal.session().is_some());
         }
         use crate::workspace::assistant_toolbox;
         let store = crate::assistants::store::Store::here();
@@ -604,8 +606,7 @@ impl ChatView {
         self.page_line(name, Some(mark), history::summary(task, space), Some((history::status(task, space).to_owned(), colour(task.ink(), theme))), Some(Self::task_press(task, space)), cx)
     }
 
-    // Only the header opens the general sheet. Opening a saved rule must
-    // never put the latest reply or a different rule under the same press.
+    // Opening a saved rule must never put the latest reply or a different rule under the same press.
     fn decision_target(space: &Space, id: &str) -> Option<Go> {
         let (key, revision, _) = space.memory_hits.decision(id)?;
         Some(Go::Decision { key: key.to_owned(), revision })
@@ -1001,7 +1002,9 @@ impl ChatView {
                 let name = format!("assistant-space-today-{at}");
                 if item.go == Go::Decisions {
                     let mark = stand_mark(item.stand, &item.key, theme);
-                    self.page_line(name, Some(mark), item.title.clone(), Some((review(), theme.warn)), Self::decision_target(space, &item.key), cx)
+                    // Today can offer review before the suggestion has an indexed revision.
+                    let go = Self::decision_target(space, &item.key).unwrap_or(Go::Decisions);
+                    self.page_line(name, Some(mark), item.title.clone(), Some((review(), theme.warn)), Some(go), cx)
                 } else {
                     let row = if let Some(why) = reasons.get(item.key.as_str()) {
                         let label = match why {

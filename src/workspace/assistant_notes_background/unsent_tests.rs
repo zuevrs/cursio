@@ -97,7 +97,7 @@ fn cancelling_lets_go_of_what_was_kept_for_that_assistant_in_every_project_and_f
 }
 
 #[test]
-fn the_lines_belong_to_the_binding_of_the_assistants_own_thread_in_the_project_and_to_none_before_it_has_one() {
+fn automation_drafts_use_a_project_key_until_a_thread_binding_takes_over() {
     let home = TestHome::new("whose-of");
     let root = std::fs::canonicalize(home.project()).expect("the project is there");
     let people = store_at(&place("whose-of"));
@@ -107,21 +107,30 @@ fn the_lines_belong_to_the_binding_of_the_assistants_own_thread_in_the_project_a
     let binding_of = |who: &AssistantId| people.read().binding_of(who, Part::Talks, &at).map(|one| one.id.clone());
 
     assert_eq!(whose_of(&people.read(), &mira, None), None, "with no Project there are no lines");
-    assert_eq!(whose_of(&people.read(), &mira, Some(&at)), None, "and before the first Thread nothing is guessed");
+    // Before the first Thread, an Automation gets a stable draft key without creating a binding.
+    let draft = whose_of(&people.read(), &mira, Some(&at)).expect("Mira has a Project grant");
+    assert_eq!(draft, whose(&mira, &at, &draft.binding));
+    assert_eq!(whose_of(&people.read(), &mira, Some(&at)), Some(draft.clone()));
+    assert_eq!(binding_of(&mira), None);
 
     tie(&people, &mira, &root, "claude", "mira-thread");
     let first = binding_of(&mira).expect("Mira's Thread is tied");
+    assert_ne!(first, draft.binding);
     assert_eq!(whose_of(&people.read(), &mira, Some(&at)), Some(whose(&mira, &at, &first)), "once it is, the lines are for that binding");
     assert_eq!(making_of(&people.read(), &mira, Some(&at)), Making::Ready(at.clone()), "exactly where work can be added");
-    assert_eq!(whose_of(&people.read(), &nora, Some(&at)), None, "another assistant of the Project has not talked there");
+    let other = whose_of(&people.read(), &nora, Some(&at)).expect("Nora has her own grant");
+    assert_eq!(other, whose(&nora, &at, &other.binding));
+    assert_ne!(other.binding, draft.binding);
     let elsewhere = project("/no/such/project");
-    assert_eq!(whose_of(&people.read(), &mira, Some(&elsewhere)), None, "nor has Mira in a Project where she has not talked");
+    assert_eq!(whose_of(&people.read(), &mira, Some(&elsewhere)), None, "no grant in that Project");
 
     // The Thread is begun over again: the lines of the Thread before it are not the lines of this one.
     let mut unsent = Unsent::default();
     unsent.set_aside(whose(&mira, &at, &first), "every 2h", "Look at the build");
     start_over(&people, &mira, &first).expect("the Thread is closed");
-    assert_eq!(whose_of(&people.read(), &mira, Some(&at)), None, "a closed Thread leaves nothing to type lines for");
+    let closed = whose_of(&people.read(), &mira, Some(&at)).expect("closing the Thread keeps the grant");
+    assert_ne!(closed.binding, first);
+    assert_eq!(unsent.take(&closed), None, "the closed Thread keeps its own draft");
     tie(&people, &mira, &root, "claude", "mira-thread-again");
     let second = binding_of(&mira).expect("Mira's new Thread is tied");
     assert_ne!(first, second, "it is another binding");
