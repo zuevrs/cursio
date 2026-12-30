@@ -3,6 +3,7 @@
 use super::foot_card::{FootCard, Sign, Way};
 use super::{THREAD_META, THREAD_ROW, THREAD_SMALL, column_cap, field, glyph, in_column, send_colours, user_box};
 use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, record::{Attachment, Room, RoomId, State}, transcript::{DisplayRow, Sender, TopicDivider, Transcript}};
+use crate::assistant_rooms::threads::{RoomThreadId, ReplyMode};
 use crate::assistants::{id::AssistantId, lines::Pulse, snapshot::Snapshot};
 use crate::design::{self, Form, Shaped, Tone, LG, MD, SM, XS};
 use crate::field::Field;
@@ -151,6 +152,7 @@ pub(crate) enum Action {
     Close, Edit, Save, Archive, Restore, Delete, Send, Toggle(AssistantId), Mention(String),
     More, DismissMenu, Select(usize), Dismiss, Retry(Option<String>), StopAll, NewBot,
     Reply(AssistantId), Files(Vec<std::path::PathBuf>), Remove(RoomId),
+    Threads, NewThread, Switch(RoomThreadId), Rename, SaveName, Mode(ReplyMode),
 }
 
 /// A hit beyond recent scrollback gets a bounded view of its own topic.
@@ -200,6 +202,8 @@ pub(crate) struct Panel<'a> {
     pub search: Option<&'a SearchView>,
     pub managing: bool,
     pub more: bool,
+    pub switching: bool,
+    pub rename: Option<Entity<Field>>,
     pub selection: usize,
     pub dismissed: bool,
     pub paused: bool,
@@ -233,7 +237,7 @@ fn invalid_address(text: &str, names: &[(AssistantId, String)]) -> Option<String
     if !text.contains('@') || mentions::recipients(text, names).is_some() { return None; }
     for (at, _) in text.match_indices('@').rev() {
         let before = &text[..at];
-        if !before.is_empty() && !before.ends_with(char::is_whitespace) && !before.ends_with(',') { continue; }
+        if !mentions::address_start(before) { continue; }
         if mentions::recipients(&text[at..], names).is_none() {
             let token = text[at + 1..].split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or_default();
             return Some(tr_f!("No member named @{name}", name = crate::graphemes::head(token, 32)));
@@ -312,16 +316,41 @@ impl Panel<'_> {
         probe::named(button, || key.into()).into_any_element()
     }
 
+    fn mode_label(&self, mode: &ReplyMode) -> String {
+        match mode {
+            ReplyMode::All => tr!("All").into(),
+            ReplyMode::Mentions => tr_f!("Only {agent}", agent = "@name"),
+            ReplyMode::Single(id) => tr_f!("Only {agent}", agent = self.name(id)),
+        }
+    }
+
     fn header(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> Div {
         let style = design::pane_head();
         let mut head = div().h(px(style.height)).flex().flex_none().items_center().gap(px(style.gap))
             .pl(px(style.left)).pr(px(style.right + self.reserved));
-        let title = div().min_w_0().flex_1().truncate().font_weight(crate::theme::medium());
         let room = turns.room();
-        if self.width - self.reserved > 240.0 { head = head.child(self.stack(&room.members)); }
-        head = head.child(title.child(room.title.clone()))
-            .child(div().text_color(self.theme.text_dim).child(format!("· {}", room.members.len())));
+        let available = self.width - self.reserved;
+        if available > 360.0 { head = head.child(self.stack(&room.members)); }
+        let title = room.thread(turns.thread_id()).map(|t| t.title).filter(|s| !s.is_empty()).unwrap_or(tr!("New Thread"));
+        let title = if available > 440.0 { format!("{} · {title}", room.title) } else { title.to_owned() };
+        let trigger = div().id("room-threads").flex().flex_1().min_w_0().items_center().gap(px(XS))
+            .shaped(Form::Control).cursor_pointer().focusable().tab_stop(true)
+            .role(gpui_kit::Role::Button).aria_label(SharedString::from(format!("{} · {title}", tr!("Threads"))))
+            .focus_visible({ let theme = self.theme; move |style| style.shadow(design::focus_ring(&theme)) })
+            .child(div().min_w_0().truncate().font_weight(crate::theme::medium()).child(title))
+            .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, self.theme.text_dim));
+        let switch = if self.switching { Action::DismissMenu } else { Action::Threads };
+        let trigger = controls::fade_fill(trigger, design::hover(&self.theme, Tone::Raised))
+            .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| ws.room_action(switch.clone(), window, cx)));
+        head = head.child(probe::named(trigger, || "room-threads".into()));
         if !room.archived {
+            head = head.child(self.icon("room-new-thread", assets::PLUS, tr!("New Thread"), Action::NewThread, false, cx));
+            if available > 330.0 {
+                let mode = controls::chip("room-mode", self.mode_label(&room.reply_mode), self.theme)
+                    .on_click(cx.listener(|ws, _: &ClickEvent, window, cx| ws.room_action(Action::More, window, cx)));
+                head = head.child(div().max_w(px(available * 0.3)).overflow_hidden()
+                    .child(probe::named(mode, || "room-mode".into())));
+            }
             head = head.child(self.icon("room-members", assets::BOT, tr!("Members"), Action::Edit, self.managing, cx));
         }
         head.child(self.icon("room-more", assets::MORE, tr!("More"), Action::More, self.more, cx))
@@ -345,6 +374,44 @@ impl Panel<'_> {
         let right = (self.reserved + SM).min((self.width - width - SM).max(0.0));
         let mut menu = widgets::card_of(theme, design::POP).absolute().occlude().p(px(XS))
             .top(px(design::pane_head().height)).right(px(right)).w(px(width));
+        let room = turns.room();
+        let limit = (self.height - 140.0).clamp(56.0, 336.0);
+        if self.switching {
+            if let Some(field) = &self.rename {
+                let input = controls::field_well(&theme, controls::FieldState::Focused).h(px(32.0)).child(field.clone());
+                menu = menu.child(probe::named(input, || "room-thread-title".into()))
+                    .child(self.row("room-thread-save".into(), tr!("Save").into(), None, None, false, Action::SaveName, cx));
+            } else {
+                let mut rows = div().id("room-thread-list").max_h(px(limit)).overflow_y_scroll();
+                for (i, t) in room.threads().enumerate() {
+                    let title = if t.title.is_empty() { tr!("New Thread") } else { t.title };
+                    let selected = t.id == turns.thread_id();
+                    let hint = if t.unread() != 0 { Some(t.unread().to_string().into()) }
+                        else if t.pending() { Some("…".into()) } else { None };
+                    let lead = div().text_size(px(THREAD_SMALL)).text_color(theme.text_dim).child((i + 1).to_string());
+                    rows = rows.child(self.row(format!("room-thread-{}", t.id.as_str()), title.into(), hint,
+                        Some(lead), selected, Action::Switch(t.id.clone()), cx));
+                }
+                menu = menu.child(rows);
+                if !room.archived {
+                    menu = menu.child(design::divider(&theme, Tone::Floating))
+                        .child(self.row("room-thread-rename".into(), tr!("Rename…").into(), None, None, false, Action::Rename, cx));
+                }
+            }
+        }
+        if self.more && !room.archived {
+            let mut rows = div().id("room-mode-list").max_h(px(limit)).overflow_y_scroll()
+                .child(div().px(px(SM)).py(px(XS)).text_size(px(THREAD_SMALL)).text_color(theme.text_dim).child(tr!("Reply")));
+            for (key, mode) in [("room-mode-all", ReplyMode::All), ("room-mode-mentions", ReplyMode::Mentions)] {
+                rows = rows.child(self.row(key.into(), self.mode_label(&mode), None, None, mode == room.reply_mode, Action::Mode(mode), cx));
+            }
+            for id in &room.members {
+                let mode = ReplyMode::Single(id.clone());
+                rows = rows.child(self.row(format!("room-mode-{}", id.as_str()), self.mode_label(&mode), None,
+                    Some(self.face(id)), mode == room.reply_mode, Action::Mode(mode), cx));
+            }
+            menu = menu.child(rows).child(design::divider(&theme, Tone::Floating));
+        }
         if self.managing {
             let mut rows = div().id("room-management").max_h(px((self.height - 140.0).clamp(56.0, 336.0))).overflow_y_scroll();
             for member in [true, false] {
@@ -363,7 +430,7 @@ impl Panel<'_> {
             }
             menu = menu.child(rows);
         }
-        if !busy && !turns.room().archived {
+        if !self.switching && !busy && !room.archived && !room.threads().any(|t| t.pending()) {
             menu = menu.child(self.row("room-archive".into(), tr!("Archive room").into(), None,
                 Some(div().child(glyph(assets::ARCHIVE, controls::ICON, theme.text_dim))), false, Action::Archive, cx));
         }
@@ -528,11 +595,15 @@ impl Panel<'_> {
 
     fn mentions(&self, names: &[(AssistantId, String)], before: &str, cx: &Context<Workspace>) -> Option<(AnyElement, Vec<String>, usize)> {
         let query = mentions::query(before)?;
-        if self.dismissed || self.more || self.managing { return None; }
-        let mut choices = names.iter().filter(|(_, name)| mentions::matches(name, query))
+        if self.dismissed || self.more || self.managing || self.switching { return None; }
+        let single = self.room.and_then(|turns| match &turns.room().reply_mode {
+            ReplyMode::Single(id) => Some(id),
+            _ => None,
+        });
+        let mut choices = names.iter().filter(|(id, name)| single.is_none_or(|only| only == id) && mentions::matches(name, query))
             .map(|(id, name)| (Some(id), name.clone())).collect::<Vec<_>>();
         // A member called All takes precedence in the address parser too.
-        if mentions::matches("all", query) && !names.iter().any(|(_, name)| name.eq_ignore_ascii_case("all")) {
+        if single.is_none() && mentions::matches("all", query) && !names.iter().any(|(_, name)| name.eq_ignore_ascii_case("all")) {
             choices.push((None, "all".to_owned()));
         }
         if choices.is_empty() { return None; }
@@ -674,7 +745,7 @@ impl Panel<'_> {
         let mut menu = None;
         let mut warning = self.error.map(str::to_owned);
         body = body.child(self.messages(turns, cx));
-        if self.more || self.managing { menu = Some(self.menu(turns, model.can_stop_all, cx)); }
+        if self.more || self.managing || self.switching { menu = Some(self.menu(turns, model.can_stop_all, cx)); }
         if turns.room().archived {
             body = body.track_focus(&self.field.read(cx).focus);
             foot = foot.child(self.archived(cx));
@@ -684,10 +755,17 @@ impl Panel<'_> {
             let before = draft.text().get(..draft.caret(cx)).unwrap_or_default();
             let too_long = draft.text().len() > 16384;
             let new_topic = !too_long && TopicDivider::command_title(draft.text()).is_some();
+            let mode = &turns.room().reply_mode;
             let suggestions = if too_long || new_topic { None } else { self.mentions(&names, before, cx) };
             let invalid = if too_long { Some(tr!("Shorten the room message").to_owned()) }
                 else if new_topic { None } else { invalid_address(draft.text(), &names) };
-            let ready = invalid.is_none() && !draft.text().trim().is_empty();
+            let needs_address = !too_long && !new_topic && !draft.text().trim().is_empty()
+                && mentions::route(draft.text(), &names, mode).is_none();
+            if invalid.is_none() && needs_address && suggestions.is_none() {
+                foot = foot.child(div().text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
+                    .child(self.mode_label(mode)));
+            }
+            let ready = !needs_address && invalid.is_none() && !draft.text().trim().is_empty();
             if suggestions.is_none() { warning = warning.or(invalid); }
             if ready && !model.can_stop_all { submit = Some(Action::Send); }
             if new_topic {
@@ -718,12 +796,13 @@ impl Panel<'_> {
             body = body.child(in_column(div().px(px(MD)).text_color(theme.warn).child(message)));
         }
         let menu_open = menu.is_some();
+        let renaming = self.rename.is_some();
         body.child(div().flex_none().px(px(MD)).pb(px(field::FOOT_GAP)).child(in_column(foot))).children(menu)
             .capture_key_down(cx.listener(move |ws, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.modifiers.modified() { return; }
                 let key = event.keystroke.key.as_str();
                 let action = if menu_open {
-                    (key == "escape").then_some(Action::DismissMenu)
+                    if key == "enter" && renaming { Some(Action::SaveName) } else { (key == "escape").then_some(Action::DismissMenu) }
                 } else if let Some((choices, at)) = &picker {
                     picker_key(key, *at, choices)
                 } else {

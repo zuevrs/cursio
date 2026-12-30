@@ -3,7 +3,8 @@ use super::*;
 use super::agent_switch::BotSkills;
 use crate::assistants::{agent::Facts, handover};
 use crate::assistant_rooms::{
-    transcript::TopicDivider, delivery::RoomCoordinator, mentions::{query, recipients}, record::{Attachment, Room, RoomId, TurnReservation}, store::{RoomStore, StoreError},
+    threads::{ReplyMode, RoomThreadId}, transcript::{RoomEntry, Sender, TopicDivider},
+    delivery::RoomCoordinator, mentions::{query, recipients}, record::{Attachment, Room, RoomId, TurnReservation}, store::{RoomStore, StoreError},
 };
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::chat::{How, Item};
@@ -20,7 +21,14 @@ pub(super) struct Host {
     creating: HashMap<PaneId, Open>,
 }
 
+#[derive(Clone, PartialEq)]
+struct Key(RoomId, RoomThreadId);
+
 struct Open {
+    thread: RoomThreadId,
+    window: gpui_kit::AnyWindowHandle,
+    switching: bool,
+    rename: Option<Entity<Field>>,
     project: ProjectId,
     id: Option<RoomId>,
     field: Entity<Field>,
@@ -36,8 +44,26 @@ struct Open {
     error: Option<String>,
 }
 
+impl Open {
+    fn key(&self) -> Option<Key> { Some(Key(self.id.clone()?, self.thread.clone())) }
+
+    fn dismiss(&mut self) {
+        self.more = false;
+        self.managing = false;
+        self.switching = false;
+        self.rename = None;
+    }
+}
+
 struct Live {
     store: RoomStore,
+    threads: HashMap<RoomThreadId, Running>,
+    writing: bool,
+    changing_mode: bool,
+    queue: std::collections::VecDeque<(RoomThreadId, Write)>,
+}
+
+struct Running {
     turns: RoomCoordinator,
     draft: Entity<Field>,
     flights: HashMap<String, Flight>,
@@ -56,10 +82,19 @@ struct Live {
 }
 
 enum Write {
+    New(PaneId, RoomThreadId),
+    Select,
+    Rename(String),
+    Mode(ReplyMode),
+    Read(PaneId),
     Post { draft: String, names: Vec<(AssistantId, String)> },
     Resume,
     Checkpoint,
     Stop,
+}
+
+impl Write {
+    fn delivery(&self) -> bool { matches!(self, Self::Post { .. } | Self::Resume | Self::Checkpoint | Self::Stop) }
 }
 
 struct Summary {
@@ -69,6 +104,7 @@ struct Summary {
     faces: Vec<AssistantId>,
     archived: bool,
     unread: u64,
+    latest: Option<RoomEntry>,
 }
 
 fn folder(project: &ProjectId) -> PathBuf {
@@ -96,6 +132,7 @@ fn list(project: &ProjectId) -> Vec<Summary> {
                 let room = store.room();
                 rooms.push(Summary {
                     id, title: room.title.clone(), count: room.members.len(), archived: room.archived, unread: room.unread(),
+                    latest: room.latest_message().cloned(),
                     faces: room.members.iter().take(2).cloned().collect(),
                 });
             }
@@ -105,6 +142,9 @@ fn list(project: &ProjectId) -> Vec<Summary> {
 }
 
 impl Host {
+    fn thread(&self, key: &Key) -> Option<&Running> { self.live.get(&key.0)?.threads.get(&key.1) }
+    fn thread_mut(&mut self, key: &Key) -> Option<&mut Running> { self.live.get_mut(&key.0)?.threads.get_mut(&key.1) }
+
     fn summaries<T>(&self, project: &ProjectId, map: impl Fn(&Summary) -> T) -> Vec<T> {
         let mut index = self.index.borrow_mut();
         for key in [project, Room::home_project()] {
@@ -132,22 +172,60 @@ fn problem(error: StoreError) -> String {
 }
 
 impl Live {
+    fn owner(&self) -> Option<Arc<std::fs::File>> {
+        self.threads.values().find_map(|r| r.owner.clone())
+    }
+
+    fn ensure(&mut self, id: &RoomThreadId, theme: crate::theme::Theme, window: &mut Window, cx: &mut Context<Workspace>)
+        -> Option<&mut Running>
+    {
+        if !self.threads.contains_key(id) {
+            let turns = self.store.coordinator(id)?;
+            let draft = cx.new(|cx| Field::new(tr!("Message all bots, or @name for one"), theme, crate::chat_ui::THREAD_ROW, window, cx));
+            cx.subscribe(&draft, |ws, field, _: &crate::field::FieldEvent, cx| {
+                for open in ws.projects.rooms.open.values_mut().filter(|open| open.field == field) {
+                    open.selection = 0;
+                    open.dismissed = false;
+                    open.error = None;
+                }
+                cx.notify();
+            }).detach();
+            cx.observe(&draft, |_, _, cx| cx.notify()).detach();
+            let scroll = ScrollHandle::new();
+            scroll.scroll_to_bottom();
+            self.threads.insert(id.clone(), Running {
+                turns, draft, scroll, search: None, flights: HashMap::new(),
+                files: Vec::new(), adding_files: false, drive: 0, error: None, owner: None,
+                saving: false, stopping: false, people: None, reviewing: HashMap::new(),
+            });
+        }
+        self.threads.get_mut(id)
+    }
+
+    fn sync(&mut self) -> Result<(), StoreError> {
+        for r in self.threads.values_mut() { self.store.sync(&mut r.turns)?; }
+        Ok(())
+    }
+
+    fn reset(&mut self) {
+        self.threads.retain(|id, r| {
+            let Some(turns) = self.store.coordinator(id) else { return false };
+            r.turns = turns;
+            r.error = None;
+            true
+        });
+    }
+}
+
+impl Running {
     fn show_latest(&mut self) {
         self.search = None;
         self.scroll.scroll_to_bottom();
     }
 
-    fn pause(&mut self, message: Option<String>) {
-        self.turns = RoomCoordinator::new(self.store.room().clone());
-        self.owner = None;
-        self.stopping = false;
-        self.reviewing.clear();
-        self.flights.clear();
-        self.error = message;
-    }
-
-    fn lock(&self) -> Result<std::fs::File, StoreError> {
-        self.store.try_turn()
+    fn unread(&self) -> bool {
+        !self.saving && self.owner.is_none() && self.turns.pending() == 0
+            && self.turns.room().thread(self.turns.thread_id()).is_some_and(|t| t.unread() != 0)
     }
 }
 
@@ -180,14 +258,30 @@ impl Workspace {
         visible(&open.project, &self.room_project(cx)?).then_some(id)
     }
 
-    pub(super) fn room_summaries(&self, cx: &gpui_kit::App) -> Vec<(RoomId, String, usize, &'static str, bool)> {
+    pub(super) fn room_summaries(&self, cx: &gpui_kit::App) -> Vec<(RoomId, String, usize, String, bool, String)> {
         let Some(project) = self.room_project(cx) else { return Vec::new() };
         let focused = self.focused_room(cx);
         let host = &self.projects.rooms;
+        let people = self.assistants_seen().snapshot;
+        let name = |id: &AssistantId| people.get(id).map(|one| one.name.as_str()).unwrap_or(tr!("Bot"));
         host.summaries(&project, |row| {
-            let busy = host.live.get(&row.id).is_some_and(|r| r.turns.active().is_some());
-            let status = if row.archived { tr!("Archived") } else if busy { tr!("Working") } else { tr!("Idle") };
-            (row.id.clone(), row.title.clone(), row.count, status, focused == Some(&row.id))
+            let live = host.live.get(&row.id);
+            let latest = live.map_or(row.latest.as_ref(), |r| r.store.room().latest_message());
+            let age = latest.map_or_else(String::new, |entry| crate::sidebar::age(now().saturating_sub(entry.timestamp) / 1000));
+            let speaking = live.and_then(|r| r.threads.values().filter_map(|t| {
+                let lease = t.turns.active()?;
+                Some((lease, t.turns.partial(&lease.operation_id).unwrap_or_default()))
+            }).max_by_key(|(lease, _)| lease.expires_ms));
+            let preview = if row.archived { tr!("Archived").into() }
+                else if let Some((lease, words)) = speaking {
+                    if words.is_empty() { tr_f!("{name} is answering", name = name(&lease.speaker)) }
+                    else { format!("{} · {}", name(&lease.speaker), crate::graphemes::head(words, 100)) }
+                } else if let Some(entry) = latest {
+                    let who = match &entry.sender { Sender::User => tr!("You"), Sender::Assistant(id) => name(id) };
+                    format!("{who} · {}", crate::graphemes::head(&entry.text, 100))
+                } else { row.faces.iter().map(name).collect::<Vec<_>>().join(", ") };
+            (row.id.clone(), row.title.clone(), row.count, preview.split_whitespace().collect::<Vec<_>>().join(" "),
+                focused == Some(&row.id), age)
         })
     }
 
@@ -206,7 +300,8 @@ impl Workspace {
             return;
         };
         let Some(pane) = self.tabs.get(self.active).map(|t| t.focused) else { return };
-        let mut resume = None;
+        let mut resume = Vec::new();
+        let mut thread = RoomThreadId::Main;
         let host = &mut self.projects.rooms;
         host.open.retain(|pane, _| self.panes.contains_key(pane));
         host.creating.retain(|pane, _| self.panes.contains_key(pane));
@@ -223,48 +318,40 @@ impl Workspace {
                 return;
             };
             project = store.room().project_id.clone();
-            let live = host.live.entry(key.clone()).or_insert_with(|| {
-                let draft = cx.new(|cx| Field::new(tr!("Message all bots, or @name for one"), self.theme, crate::chat_ui::THREAD_ROW, window, cx));
-                cx.subscribe(&draft, |ws, field, _: &crate::field::FieldEvent, cx| {
-                    for open in ws.projects.rooms.open.values_mut().filter(|open| open.field == field) {
-                        open.selection = 0;
-                        open.dismissed = false;
-                        open.error = None;
-                    }
-                    cx.notify();
-                }).detach();
-                cx.observe(&draft, |_, _, cx| cx.notify()).detach();
-                Live {
-                    turns: RoomCoordinator::new(store.room().clone()), draft,
-                    scroll: ScrollHandle::new(), search: None, flights: HashMap::new(),
-                    files: Vec::new(), adding_files: false, drive: 0, store, error: None, owner: None,
-                    saving: false, stopping: false, people: None, reviewing: HashMap::new(),
-                }
+            let live = host.live.entry(key.clone()).or_insert_with(|| Live {
+                store, threads: HashMap::new(), queue: Default::default(), writing: false, changing_mode: false,
             });
-            if live.owner.is_none() && !live.saving {
-                match live.store.reload() {
-                    Ok(room) => {
-                        live.turns = RoomCoordinator::new(room.clone());
-                        live.error = None;
-                        if live.turns.next_speaker().is_some() { resume = Some(key.clone()); }
-                    }
-                    Err(error) => {
-                        self.say_here(problem(error), true, cx);
-                        return;
-                    }
+            if live.owner().is_none() && !live.writing {
+                if let Err(error) = live.store.reload() {
+                    self.say_here(problem(error), true, cx);
+                    return;
                 }
+                live.reset();
             }
+            let room = live.store.room();
             let search = if let Some(hit) = target {
-                let room = live.turns.room();
-                if hit.id != *key || room.id != hit.id || hit.project != project || room.project_id != project
-                    || hit.revision != room.revision {
+                if hit.id != *key || hit.project != project || hit.revision != room.revision {
                     return self.notice_error(tr!("Search bots again"), cx);
                 }
-                let Some(view) = SearchView::at(live.turns.history(), &hit.turn, hit.entry) else {
+                let Some((id, offset)) = room.locate(hit.entry, &hit.turn) else {
+                    return self.notice_error(tr!("Search bots again"), cx);
+                };
+                thread = id;
+                let Some(view) = room.thread(&thread).and_then(|t| SearchView::at(t.history, &hit.turn, offset)) else {
                     return self.notice_error(tr!("Search bots again"), cx);
                 };
                 Some(view)
-            } else { None };
+            } else {
+                thread = room.selected.clone();
+                None
+            };
+            let pending = room.threads().filter(|t| t.pending()).map(|t| t.id.clone()).collect::<Vec<_>>();
+            for id in pending {
+                if let Some(r) = live.ensure(&id, self.theme, window, cx)
+                    && r.owner.is_none() && !r.saving && r.turns.next_speaker().is_some()
+                { resume.push(Key(key.clone(), id)); }
+            }
+            let Some(live) = live.ensure(&thread, self.theme, window, cx) else { return };
             live.search = search;
             live.scroll = ScrollHandle::new();
             if live.search.is_none() { live.scroll.scroll_to_bottom(); }
@@ -275,7 +362,8 @@ impl Workspace {
             title
         };
         field.read(cx).focus.clone().focus(window, cx);
-        let open = Open { project, shown: RefCell::default(), managing: false, more: false, selection: 0, dismissed: false, returning: Cell::new(false),
+        let open = Open { thread, window: window.window_handle(), switching: false, rename: None,
+            project, shown: RefCell::default(), managing: false, more: false, selection: 0, dismissed: false, returning: Cell::new(false),
             read_error: None, editing: id.is_none().then(Vec::new), id, field, deleting: false, error: None };
         if open.id.is_some() {
             host.creating.remove(&pane);
@@ -283,10 +371,10 @@ impl Workspace {
         } else {
             host.creating.insert(pane, open);
         }
-        if let Some(id) = resume && let Err(message) = self.resume_room(&id, None, window, cx)
-            && let Some(live) = self.projects.rooms.live.get_mut(&id)
-        {
-            live.error = Some(message);
+        for id in resume {
+            if let Err(message) = self.resume_room(&id, None, window, cx)
+                && let Some(live) = self.projects.rooms.thread_mut(&id)
+            { live.error = Some(message); }
         }
         cx.notify();
     }
@@ -302,13 +390,19 @@ impl Workspace {
     fn saved_room_layer(&self, focused: PaneId, rect: Rect, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let open = self.projects.rooms.open.get(&focused)?;
         if !visible(&open.project, &self.room_project(cx)?) { return None; }
-        if let Some(id) = open.id.clone()
-            && open.read_error.is_none()
-            && self.projects.rooms.live.get(&id).is_some_and(|live| !live.saving && live.owner.is_none() && live.turns.pending() == 0 && live.store.room().unread() != 0)
+        if let Some(key) = open.key() && open.read_error.is_none()
+            && self.projects.rooms.thread(&key).is_some_and(Running::unread)
         {
             let view = cx.weak_entity();
+            let handle = open.window;
             cx.defer(move |cx| {
-                let _ = view.update(cx, |ws, cx| ws.read_room_replies(focused, id, cx));
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = view.update(cx, |ws, cx| {
+                        if ws.projects.rooms.open.get(&focused).is_some_and(|o| o.key().as_ref() == Some(&key) && o.read_error.is_none())
+                            && ws.projects.rooms.thread(&key).is_some_and(Running::unread)
+                        { ws.write_room(key, Write::Read(focused), window, cx); }
+                    });
+                });
             });
         }
         let shape = self.card_shape(focused);
@@ -321,46 +415,15 @@ impl Workspace {
         Some(card.absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).into_any_element())
     }
 
-    fn read_room_replies(&mut self, focused: PaneId, id: RoomId, cx: &mut Context<Self>) {
-        let host = &mut self.projects.rooms;
-        if !host.open.get(&focused).is_some_and(|open| open.id.as_ref() == Some(&id) && open.read_error.is_none()) { return; }
-        let Some(live) = host.live.get_mut(&id) else { return };
-        if live.saving || live.owner.is_some() || live.turns.pending() != 0 || live.store.room().unread() == 0 { return; }
-        live.saving = true;
-        let mut store = live.store.clone();
-        let work = cx.background_executor().spawn(async move {
-            let _lock = store.try_turn()?;
-            store.mark_read(store.room().revision)?;
-            Ok::<_, StoreError>(store)
-        });
-        cx.spawn(async move |this, cx| {
-            let result = work.await;
-            let _ = this.update(cx, |ws, cx| {
-                let host = &mut ws.projects.rooms;
-                let Some(live) = host.live.get_mut(&id) else { return };
-                live.saving = false;
-                let result = result.and_then(|store| {
-                    live.turns.sync(store.room()).map_err(|_| StoreError::Conflict)?;
-                    live.store = store;
-                    Ok(())
-                });
-                if let Some(open) = host.open.get_mut(&focused).filter(|open| open.id.as_ref() == Some(&id)) {
-                    open.read_error = result.err().map(problem);
-                }
-                cx.notify();
-            });
-        }).detach();
-    }
-
     fn room_panel(&self, open: &Open, focused: PaneId, rect: Rect, dialog: Option<&Window>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let people = self.assistants_seen().snapshot;
         // Parse addresses against exactly the roster shown. The writer checks it again.
         open.shown.replace(Some(people.clone()));
         let host = &self.projects.rooms;
-        let live = open.id.as_ref().and_then(|id| host.live.get(id));
+        let live = open.key().and_then(|key| host.thread(&key));
         let mut choices = Vec::new();
         let mut eligible = 0;
-        if let Some(selected) = open.editing.as_ref().or_else(|| live.filter(|_| open.managing).map(|r| &r.store.room().members)) {
+        if let Some(selected) = open.editing.as_ref().or_else(|| live.filter(|_| open.managing).map(|r| &r.turns.room().members)) {
             choices.extend(people.active().map(|one| one.id.clone()));
             // Stale picks stay visible for removal, but cannot enable creation.
             eligible = choices.len();
@@ -375,6 +438,7 @@ impl Workspace {
                 let trap = self.assistants.stop_of("room-dialog", cx);
                 (trap, open.field.read(cx).focus.is_focused(window))
             }),
+            switching: open.switching, rename: open.rename.clone(),
             pulses: &pulses, managing: open.managing, more: open.more,
             selection: open.selection, dismissed: open.dismissed,
             files: live.map_or(&[], |r| r.files.as_slice()),
@@ -401,21 +465,28 @@ impl Workspace {
         open.read_error = None;
         let saving = matches!(action, Action::Save);
         let result = match action {
-            Action::DismissMenu => { open.managing = false; open.more = false; Ok(()) }
-            Action::Edit => { open.managing = !open.managing; open.more = false; Ok(()) }
-            Action::More => { open.more = !open.more; open.managing = false; Ok(()) }
+            Action::DismissMenu => {
+                if open.rename.is_some() { open.field.read(cx).focus.clone().focus(window, cx); }
+                open.dismiss();
+                Ok(())
+            }
+            Action::Edit => { open.dismiss(); open.managing = true; Ok(()) }
+            Action::More => { open.dismiss(); open.more = true; Ok(()) }
+            Action::Threads => { open.dismiss(); open.switching = true; Ok(()) }
+            Action::NewThread | Action::Switch(_) | Action::Rename | Action::SaveName | Action::Mode(_) =>
+                self.edit_room_thread(pane, &mut open, action, window, cx),
             Action::Select(index) => { open.selection = index; Ok(()) }
             Action::Dismiss => { open.dismissed = true; Ok(()) }
-            Action::Retry(operation) => open.id.as_ref().map_or(Ok(()), |id| self.resume_room(id, operation.as_deref(), window, cx)),
+            Action::Retry(operation) => open.key().map_or(Ok(()), |id| self.resume_room(&id, operation.as_deref(), window, cx)),
             Action::Files(paths) => self.room_files(&open, paths, cx),
             Action::Remove(file) => {
-                if let Some(live) = open.id.as_ref().and_then(|id| self.projects.rooms.live.get_mut(id)) {
+                if let Some(live) = open.key().and_then(|id| self.projects.rooms.thread_mut(&id)) {
                     live.files.retain(|one| one.id != file);
                 }
                 Ok(())
             }
             Action::Reply(to) => self.room_reply(&open, to, window, cx),
-            Action::StopAll => open.id.as_ref().map_or(Ok(()), |id| self.stop_room(id, window, cx)),
+            Action::StopAll => open.key().map_or(Ok(()), |id| self.stop_room(&id, window, cx)),
             Action::Close => {
                 if let Some(previous) = self.projects.rooms.open.get(&pane) {
                     previous.field.read(cx).focus.clone().focus(window, cx);
@@ -468,17 +539,63 @@ impl Workspace {
         }
     }
 
+    fn edit_room_thread(&mut self, pane: PaneId, open: &mut Open, action: Action, window: &mut Window, cx: &mut Context<Self>)
+        -> Result<(), String>
+    {
+        let invalid = || problem(StoreError::Conflict);
+        let mut key = open.key().ok_or_else(invalid)?;
+        let live = self.projects.rooms.live.get_mut(&key.0).ok_or_else(invalid)?;
+        let write = match action {
+            Action::Switch(id) => {
+                let r = live.ensure(&id, self.theme, window, cx).ok_or_else(invalid)?;
+                open.thread = id.clone();
+                open.field = r.draft.clone();
+                open.selection = 0;
+                open.dismissed = false;
+                key.1 = id;
+                Write::Select
+            }
+            Action::NewThread => Write::New(pane, RoomThreadId::fresh().ok_or_else(invalid)?),
+            Action::Mode(mode) => {
+                if live.changing_mode { return Err(invalid()); }
+                live.changing_mode = true;
+                Write::Mode(mode)
+            }
+            Action::Rename => {
+                let title = live.store.room().thread(&key.1).ok_or_else(invalid)?.title;
+                let field = cx.new(|cx| Field::new(tr!("Thread"), self.theme, 13.0, window, cx));
+                field.update(cx, |f, cx| {
+                    f.preset(title, window, cx);
+                    f.focus.focus(window, cx);
+                    f.select_all(window, cx);
+                });
+                open.rename = Some(field);
+                return Ok(());
+            }
+            Action::SaveName => {
+                let name = open.rename.as_ref().ok_or_else(invalid)?.read(cx).text().trim();
+                if name.is_empty() { return Ok(()); }
+                Write::Rename(name.to_owned())
+            }
+            _ => return Err(invalid()),
+        };
+        open.dismiss();
+        open.field.read(cx).focus.clone().focus(window, cx);
+        self.write_room(key, write, window, cx);
+        Ok(())
+    }
+
     fn toggle_room_member(&mut self, open: &Open, member: AssistantId) -> Result<(), String> {
         let host = &mut self.projects.rooms;
         let live = open.id.as_ref().and_then(|id| host.live.get_mut(id)).ok_or_else(|| problem(StoreError::Conflict))?;
-        if live.saving { return Err(problem(StoreError::Conflict)); }
-        let _lock = if live.owner.is_none() { Some(live.lock().map_err(problem)?) } else { None };
+        if live.writing { return Err(problem(StoreError::Conflict)); }
+        let _lock = if live.owner().is_none() { Some(live.store.try_turn().map_err(problem)?) } else { None };
         let room = live.store.room();
         if room.archived { return Err(problem(StoreError::Conflict)); }
         let revision = room.revision;
-        let updated = if room.members.contains(&member) {
+        if room.members.contains(&member) {
             if room.members.len() == 1 { return Err(tr!("Keep at least one assistant in the room").into()); }
-            if live.turns.leases().any(|lease| lease.speaker == member) {
+            if live.threads.values().any(|r| r.turns.leases().any(|lease| lease.speaker == member)) {
                 return Err(tr!("Wait for this assistant to finish replying").into());
             }
             live.store.remove_member(revision, &member)
@@ -487,7 +604,7 @@ impl Workspace {
             let one = people.get(&member).ok_or_else(|| tr!("Check the room members").to_owned())?;
             live.store.add_selected(revision, one)
         }.map_err(problem)?;
-        live.turns.sync(updated).map_err(|_| problem(StoreError::Conflict))?;
+        live.sync().map_err(problem)?;
         host.index.borrow_mut().remove(&open.project);
         Ok(())
     }
@@ -513,8 +630,10 @@ impl Workspace {
             return Ok(());
         } else if let Some(id) = &open.id {
             let live = host.live.get_mut(id).ok_or_else(|| problem(StoreError::Conflict))?;
-            if live.saving || live.owner.is_some() { return Err(problem(StoreError::Conflict)); }
-            let _lock = live.lock().map_err(problem)?;
+            if live.writing || live.owner().is_some() || live.store.room().threads().any(|t| t.pending()) {
+                return Err(problem(StoreError::Conflict));
+            }
+            let _lock = live.store.try_turn().map_err(problem)?;
             match action {
                 Action::Archive => { live.store.archive(revision).map_err(problem)?; }
                 Action::Restore => { live.store.restore(revision).map_err(problem)?; }
@@ -529,7 +648,7 @@ impl Workspace {
                 }
                 _ => return Err(problem(StoreError::Invalid)),
             }
-            live.turns = RoomCoordinator::new(live.store.room().clone());
+            live.reset();
             open.managing = false;
             open.more = false;
             open.deleting = false;
@@ -620,8 +739,8 @@ fn answer(items: &[Item], prompt: &str, partial: &mut String) -> Result<Option<R
 
 impl Workspace {
     fn room_files(&mut self, open: &Open, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> Result<(), String> {
-        let Some(id) = open.id.clone() else { return Ok(()) };
-        let Some(live) = self.projects.rooms.live.get_mut(&id) else { return Ok(()) };
+        let Some(id) = open.key() else { return Ok(()) };
+        let Some(live) = self.projects.rooms.thread_mut(&id) else { return Ok(()) };
         if live.adding_files || live.saving { return Err(tr!("Review the updated draft and attachments before sending.").into()); }
         live.adding_files = true;
         let before = live.files.clone();
@@ -640,7 +759,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |ws, cx| {
-                let Some(live) = ws.projects.rooms.live.get_mut(&id) else { return };
+                let Some(live) = ws.projects.rooms.thread_mut(&id) else { return };
                 live.adding_files = false;
                 if let Some(files) = result.filter(|_| live.files == before) {
                     live.files = files;
@@ -655,10 +774,10 @@ impl Workspace {
 
     fn room_reply(&mut self, open: &Open, to: AssistantId, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let invalid = || tr!("Check the assistant mention").to_owned();
-        let live = open.id.as_ref().and_then(|id| self.projects.rooms.live.get(id)).ok_or_else(invalid)?;
+        let live = open.key().and_then(|id| self.projects.rooms.thread(&id)).ok_or_else(invalid)?;
         let shown = open.shown.borrow();
         let people = shown.as_ref().ok_or_else(invalid)?;
-        let names = live.store.room().members.iter().filter_map(|id| Some((id.clone(), people.get(id)?.name.clone()))).collect::<Vec<_>>();
+        let names = live.turns.room().members.iter().filter_map(|id| Some((id.clone(), people.get(id)?.name.clone()))).collect::<Vec<_>>();
         let name = &people.get(&to).ok_or_else(invalid)?.name;
         let words = format!("@{name} {}", open.field.read(cx).text());
         if recipients(&words, &names) != Some(vec![to]) { return Err(invalid()); }
@@ -670,16 +789,19 @@ impl Workspace {
     }
 
     fn room_send(&mut self, open: &Open, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let Some(id) = open.id.clone() else { return Ok(()) };
+        let Some(id) = open.key() else { return Ok(()) };
         let text = open.field.read(cx).text().trim().to_owned();
         if text.is_empty() { return Ok(()); }
         if text.len() > 16384 { return Err(tr!("Shorten the room message").into()); }
         let shown = open.shown.borrow();
         let people = shown.as_ref().ok_or_else(|| problem(StoreError::Conflict))?;
-        let live = self.projects.rooms.live.get_mut(&id).ok_or_else(|| problem(StoreError::Conflict))?;
+        if self.projects.rooms.live.get(&id.0).is_some_and(|room| room.changing_mode) {
+            return Err(tr!("Check the assistant mention").into());
+        }
+        let live = self.projects.rooms.thread_mut(&id).ok_or_else(|| problem(StoreError::Conflict))?;
         if live.saving { return Err(problem(StoreError::Conflict)); }
         if live.adding_files { return Err(tr!("Review the updated draft and attachments before sending.").into()); }
-        let room = live.store.room();
+        let room = live.turns.room();
         if room.archived || live.owner.is_some() || room.project_id != open.project || self.machine.is_some() {
             return Err(problem(StoreError::Conflict));
         }
@@ -701,79 +823,126 @@ impl Workspace {
         Ok(())
     }
 
-    /// Keep a single writer per Room. Delivery cannot advance until the checkpoint
-    /// lands. Stop invalidates leases immediately, even while that write is running.
-    fn write_room(&mut self, id: RoomId, write: Write, window: &Window, cx: &mut Context<Self>) {
-        let Some(live) = self.projects.rooms.live.get_mut(&id) else { return };
-        live.saving = true;
-        let mut store = live.store.clone();
-        let turns = live.turns.clone();
-        let owner = live.owner.clone();
+    /// One Room file, one asynchronous writer. Take the snapshot only when
+    /// the preceding sibling checkpoint has supplied its committed revision.
+    fn write_room(&mut self, key: Key, write: Write, window: &Window, cx: &mut Context<Self>) {
+        let Some(room) = self.projects.rooms.live.get_mut(&key.0) else { return };
+        let Some(live) = room.threads.get_mut(&key.1) else { return };
+        if write.delivery() || matches!(write, Write::Read(_)) { live.saving = true; }
+        room.queue.push_back((key.1, write));
+        self.next_room_write(key.0, window, cx);
+    }
+
+    fn next_room_write(&mut self, id: RoomId, window: &Window, cx: &mut Context<Self>) {
+        let Some(room) = self.projects.rooms.live.get_mut(&id) else { return };
+        if room.writing { return; }
+        let Some((thread, write)) = room.queue.pop_front() else { return };
+        room.writing = true;
+        let mut store = room.store.clone();
+        let turns = write.delivery().then(|| room.threads[&thread].turns.clone());
+        let owner = room.owner();
         let assistants = self.assistants.store.clone();
         let job = cx.background_executor().spawn(async move {
-            let owner = match owner {
-                Some(owner) => owner,
-                None => Arc::new(store.try_turn()?),
-            };
-            let people = assistants.inspect();
-            if let Write::Post { names, .. } = &write
-                && names.iter().any(|(id, name)| people.get(id).is_none_or(|one| one.name != *name))
-            {
-                return Err(StoreError::Conflict);
-            }
-            store.save_turns(&turns)?;
-            Ok((store, owner, write, people))
+            let result = (|| {
+                let owner = match owner { Some(owner) => owner, None => Arc::new(store.try_turn()?) };
+                let revision = store.room().revision;
+                let mut people = None;
+                match &write {
+                    Write::New(_, id) => { store.create_thread(revision, id.clone())?; }
+                    Write::Select => { store.select_thread(revision, &thread)?; }
+                    Write::Rename(title) => { store.rename_thread(revision, &thread, title)?; }
+                    Write::Mode(mode) => { store.set_reply_mode(revision, mode.clone())?; }
+                    Write::Read(_) => { store.mark_thread_read(revision, &thread)?; }
+                    _ => {
+                        let snapshot = assistants.inspect();
+                        if let Write::Post { names, .. } = &write
+                            && names.iter().any(|(id, name)| snapshot.get(id).is_none_or(|one| one.name != *name))
+                        { return Err(StoreError::Conflict); }
+                        store.save_turns(turns.as_ref().ok_or(StoreError::Invalid)?)?;
+                        people = Some(Arc::new(snapshot));
+                    }
+                }
+                Ok((store, owner, people))
+            })();
+            (thread, write, result)
         });
         cx.spawn_in(window, async move |this, cx| {
-            let result = job.await;
+            let (thread, write, result) = job.await;
             let _ = this.update_in(cx, |ws, window, cx| {
-                let Some(live) = ws.projects.rooms.live.get_mut(&id) else { return };
-                live.saving = false;
-                cx.notify();
-                let result = result.and_then(|(store, owner, write, people)| {
-                    live.turns.sync(store.room()).map_err(|_| StoreError::Conflict)?;
-                    live.store = store;
-                    live.owner = Some(owner);
-                    live.people = Some(Arc::new(people));
-                    Ok(write)
+                let key = Key(id.clone(), thread);
+                let host = &mut ws.projects.rooms;
+                let Some(room) = host.live.get_mut(&id) else { return };
+                room.writing = false;
+                if matches!(write, Write::Mode(_)) { room.changing_mode = false; }
+                let result = result.and_then(|(store, owner, people)| {
+                    room.store = store;
+                    room.sync()?;
+                    Ok((owner, people))
                 });
-                let write = match result {
-                    Ok(write) => write,
+                let Some(live) = room.threads.get_mut(&key.1) else { return };
+                if write.delivery() || matches!(write, Write::Read(_)) { live.saving = false; }
+                match result {
                     Err(error) => {
-                        let flights = std::mem::take(&mut live.flights);
-                        live.pause(Some(problem(error)));
-                        for flight in flights.into_values() { ws.cancel_speaker(&flight, cx); }
-                        return;
+                        let message = problem(error);
+                        if let Write::Read(pane) = write
+                            && let Some(open) = host.open.get_mut(&pane).filter(|o| o.key().as_ref() == Some(&key))
+                        { open.read_error = Some(message); }
+                        else { live.error = Some(message); }
+                        if write.delivery() {
+                            live.turns = room.store.coordinator(&key.1).expect("stored Room Thread");
+                            live.owner = None;
+                            live.stopping = false;
+                            live.reviewing.clear();
+                            for flight in std::mem::take(&mut live.flights).into_values() { ws.cancel_speaker(&flight, cx); }
+                        }
                     }
-                };
-                if let Write::Post { draft, .. } = &write {
-                    if live.draft.read(cx).text().trim() == draft && live.files == live.turns.attachments() {
-                        live.draft.update(cx, |field, cx| field.clear(window, cx));
-                        live.files.clear();
+                    Ok((owner, people)) => {
+                        live.error = None;
+                        if let Write::New(pane, new) = write {
+                            if let Some(open) = host.open.get_mut(&pane).filter(|o| o.key().as_ref() == Some(&key))
+                                && let Some(r) = room.ensure(&new, ws.theme, window, cx)
+                            {
+                                open.thread = new;
+                                open.field = r.draft.clone();
+                                open.selection = 0;
+                                open.dismissed = false;
+                                if ws.tabs.get(ws.active).is_some_and(|t| t.focused == pane) {
+                                    open.field.read(cx).focus.clone().focus(window, cx);
+                                }
+                            }
+                        } else if write.delivery() {
+                            live.owner = Some(owner);
+                            live.people = people;
+                            if let Write::Post { draft, .. } = &write {
+                                if live.draft.read(cx).text().trim() == draft && live.files == live.turns.attachments() {
+                                    live.draft.update(cx, |field, cx| field.clear(window, cx));
+                                    live.files.clear();
+                                }
+                                live.show_latest();
+                            }
+                            if live.search.is_none() { live.scroll.scroll_to_bottom(); }
+                            if live.stopping && !matches!(write, Write::Stop) {
+                                ws.write_room(key, Write::Stop, window, cx);
+                            } else if live.turns.active().is_none() {
+                                live.owner = None;
+                                live.stopping = false;
+                            } else if !matches!(write, Write::Checkpoint) {
+                                ws.drive_room(key, window, cx);
+                            }
+                        }
                     }
-                    live.show_latest();
                 }
-                live.error = None;
-                if live.stopping && !matches!(write, Write::Stop) {
-                    ws.write_room(id, Write::Stop, window, cx);
-                    return;
-                }
-                if live.search.is_none() { live.scroll.scroll_to_bottom(); }
-                if live.turns.active().is_none() {
-                    live.owner = None;
-                    live.stopping = false;
-                } else if !matches!(write, Write::Checkpoint) {
-                    ws.drive_room(id, window, cx);
-                }
+                ws.next_room_write(id, window, cx);
+                cx.notify();
             });
         }).detach();
     }
 
-    fn resume_room(&mut self, id: &RoomId, operation: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let live = self.projects.rooms.live.get_mut(id).ok_or_else(|| problem(StoreError::Conflict))?;
+    fn resume_room(&mut self, id: &Key, operation: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let live = self.projects.rooms.thread_mut(id).ok_or_else(|| problem(StoreError::Conflict))?;
         if self.machine.is_some() { return Err(problem(StoreError::Conflict)); }
         let starting = live.owner.is_none();
-        if live.saving || live.store.room().archived { return Err(problem(StoreError::Conflict)); }
+        if live.saving || live.turns.room().archived { return Err(problem(StoreError::Conflict)); }
         if let Some(operation) = operation {
             live.turns.retry_one(operation, now()).ok_or_else(|| problem(StoreError::Conflict))?;
         }
@@ -786,8 +955,8 @@ impl Workspace {
         Ok(())
     }
 
-    fn stop_room(&mut self, id: &RoomId, window: &Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let live = self.projects.rooms.live.get_mut(id).ok_or_else(|| problem(StoreError::Conflict))?;
+    fn stop_room(&mut self, id: &Key, window: &Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let live = self.projects.rooms.thread_mut(id).ok_or_else(|| problem(StoreError::Conflict))?;
         if live.stopping { return Ok(()); }
         live.drive += 1;
         live.turns.interrupt();
@@ -817,8 +986,8 @@ impl Workspace {
         }
     }
 
-    fn drive_room(&mut self, id: RoomId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(live) = self.projects.rooms.live.get_mut(&id) else { return };
+    fn drive_room(&mut self, id: Key, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(live) = self.projects.rooms.thread_mut(&id) else { return };
         live.drive += 1;
         let drive = live.drive;
         cx.spawn_in(window, async move |this, cx| {
@@ -830,8 +999,8 @@ impl Workspace {
         }).detach();
     }
 
-    fn room_step(&mut self, id: &RoomId, drive: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(live) = self.projects.rooms.live.get(id) else { return false };
+    fn room_step(&mut self, id: &Key, drive: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(live) = self.projects.rooms.thread(id) else { return false };
         if live.owner.is_none() || live.drive != drive { return false; }
         if live.saving {
             if live.turns.leases().any(|lease| now() >= lease.expires_ms) {
@@ -844,7 +1013,7 @@ impl Workspace {
         let mut changed = false;
         let leases = live.turns.leases().cloned().collect::<Vec<_>>();
         for lease in leases {
-            let Some(live) = self.projects.rooms.live.get_mut(id) else { return false };
+            let Some(live) = self.projects.rooms.thread_mut(id) else { return false };
             let mut flight = live.flights.remove(&lease.operation_id);
             let mut partial = String::new();
             let result = if now() >= lease.expires_ms || self.machine.is_some() {
@@ -865,7 +1034,7 @@ impl Workspace {
             if (at >= lease.expires_ms || result.is_err()) && let Some(sent) = &flight {
                 self.cancel_speaker(sent, cx);
             }
-            let Some(live) = self.projects.rooms.live.get_mut(id) else { return false };
+            let Some(live) = self.projects.rooms.thread_mut(id) else { return false };
             if live.owner.is_none() || live.drive != drive { return false; }
             if matches!(result, Ok(None)) && at < lease.expires_ms && let Some(sent) = flight {
                 live.flights.insert(lease.operation_id.clone(), sent);
@@ -876,7 +1045,7 @@ impl Workspace {
                 continue;
             }
             live.reviewing.remove(&lease.operation_id);
-            let names = live.store.room().members.iter().filter_map(|id| {
+            let names = live.turns.room().members.iter().filter_map(|id| {
                 Some((id.clone(), live.people.as_ref()?.get(id)?.name.clone()))
             }).collect::<Vec<_>>();
             match result {
@@ -888,7 +1057,7 @@ impl Workspace {
             }
             changed = true;
         }
-        let Some(live) = self.projects.rooms.live.get_mut(id) else { return false };
+        let Some(live) = self.projects.rooms.thread_mut(id) else { return false };
         changed |= live.turns.fill_ready(now());
         if changed {
             self.write_room(id.clone(), Write::Checkpoint, window, cx);
@@ -901,11 +1070,11 @@ impl Workspace {
         false
     }
 
-    fn room_target(&mut self, id: &RoomId, lease: &TurnReservation, window: &mut Window, cx: &mut Context<Self>)
+    fn room_target(&mut self, id: &Key, lease: &TurnReservation, window: &mut Window, cx: &mut Context<Self>)
         -> Result<Option<Flight>, ()>
     {
         use futures::FutureExt;
-        let live = self.projects.rooms.live.get(id).ok_or(())?;
+        let live = self.projects.rooms.thread(id).ok_or(())?;
         let one = live.people.as_ref().and_then(|people| people.get(&lease.speaker)).ok_or(())?;
         let agent = one.talks.agent.clone();
         let scope = lease.session.clone();
@@ -917,7 +1086,7 @@ impl Workspace {
         let entry = if existing.is_none() { Some(self.assistant_entry(&agent).ok_or(())?) } else { None };
         let line = entry.as_ref().map(|entry| self.assistant_launch_line(entry, &one.talks));
         let seat = one.talks.clone();
-        let live = self.projects.rooms.live.get_mut(id).ok_or(())?;
+        let live = self.projects.rooms.thread_mut(id).ok_or(())?;
         if !live.reviewing.contains_key(&lease.operation_id) {
             let turns = live.turns.clone();
             let reserved = lease.clone();
@@ -991,7 +1160,7 @@ impl Workspace {
         Ok(Some(Flight { scope, root, agent, preview, pane, prompt, checkpointed: false, sent_from: None, dispatch: Default::default() }))
     }
 
-    fn room_answer(&mut self, id: &RoomId, flight: &mut Flight, lease: &TurnReservation, partial: &mut String,
+    fn room_answer(&mut self, id: &Key, flight: &mut Flight, lease: &TurnReservation, partial: &mut String,
         window: &mut Window, cx: &mut Context<Self>) -> Result<Option<Reply>, ()>
     {
         let pane = self.panes.get(&flight.pane).ok_or(())?;
@@ -1010,7 +1179,7 @@ impl Workspace {
         if log.over || log.working.is_some() || log.asked().is_some() || !chat.read(cx).handover_clear(cx) { return Err(()); }
         if !chat.read(cx).room_ready(cx) { return Ok(None); }
         if !flight.checkpointed {
-            let live = self.projects.rooms.live.get_mut(id).ok_or(())?;
+            let live = self.projects.rooms.thread_mut(id).ok_or(())?;
             live.turns.sending(lease).map_err(|_| ())?;
             flight.checkpointed = true;
             return Ok(None);
@@ -1039,7 +1208,7 @@ impl Workspace {
             chat.send_room_after(flight.prompt.clone(), flight.dispatch.clone(), verify, move |cx| {
                 let Some(owner) = owner.upgrade() else { return false };
                 let ws = owner.read(cx);
-                let Some(live) = ws.projects.rooms.live.get(&room_id) else { return false };
+                let Some(live) = ws.projects.rooms.thread(&room_id) else { return false };
                 live.owner.is_some() && live.turns.leases().any(|lease| lease == &reserved)
                     && now() < reserved.expires_ms && ws.machine.is_none()
                     && ws.assistant_health_of(&agent) == Some((health, off))

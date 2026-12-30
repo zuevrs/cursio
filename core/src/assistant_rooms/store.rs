@@ -1,6 +1,9 @@
 //! One file per room. Lock a stable sibling because atomic replacement changes the data file's identity.
 
 use super::record::Room;
+use super::delivery::RoomCoordinator;
+use super::threads::{ReplyMode, RoomThread, RoomThreadId, initial_title};
+use std::sync::Arc;
 use crate::assistants::id::AssistantId;
 use crate::atomic_file;
 use std::fs::{self, File};
@@ -27,7 +30,7 @@ impl From<io::Error> for StoreError {
 #[derive(Clone)]
 pub struct RoomStore {
     path: PathBuf,
-    current: Room,
+    current: Arc<Room>,
 }
 
 impl RoomStore {
@@ -67,17 +70,18 @@ impl RoomStore {
 
     pub fn open(path: PathBuf) -> Result<Self, StoreError> {
         let current = Self::read(&path)?;
-        Ok(Self { path, current })
+        Ok(Self { path, current: Arc::new(current) })
     }
 
-    pub fn create(path: PathBuf, room: Room) -> Result<Self, StoreError> {
+    pub fn create(path: PathBuf, mut room: Room) -> Result<Self, StoreError> {
         if room.revision != 0 {
             return Err(StoreError::Invalid);
         }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut store = Self { path, current: room };
+        room.migrate();
+        let mut store = Self { path, current: Arc::new(room) };
         store.commit(0, |_| {})?;
         Ok(store)
     }
@@ -90,7 +94,7 @@ impl RoomStore {
         let room = Self::read(&self.path)?;
         if room.id != self.current.id || room.project_id != self.current.project_id
             || room.revision < self.current.revision
-            || (room.revision == self.current.revision && room != self.current)
+            || (room.revision == self.current.revision && room != *self.current)
         {
             return Err(StoreError::Conflict);
         }
@@ -98,7 +102,7 @@ impl RoomStore {
     }
 
     pub fn reload(&mut self) -> Result<&Room, StoreError> {
-        self.current = self.checked_read()?;
+        self.current = Arc::new(self.checked_read()?);
         Ok(self.room())
     }
 
@@ -116,12 +120,12 @@ impl RoomStore {
         } else if self.checked_read()?.revision != expected {
             return Err(StoreError::Conflict);
         }
-        let mut next = self.current.clone();
+        let mut next = self.room().clone();
         change(&mut next);
         if !next.valid() {
             return Err(StoreError::Invalid);
         }
-        if expected != 0 && next == self.current {
+        if expected != 0 && next == *self.current {
             return Ok(self.room());
         }
         next.revision = expected.checked_add(1).ok_or(StoreError::Invalid)?;
@@ -130,35 +134,96 @@ impl RoomStore {
             return Err(StoreError::Invalid);
         }
         atomic_file::write(&self.path, &bytes, atomic_file::PRIVATE)?;
-        self.current = next;
+        self.current = Arc::new(next);
         Ok(self.room())
     }
 
-    pub fn save_history(&mut self, revision: u64, history: &super::transcript::Transcript) -> Result<&Room, StoreError> {
-        self.commit(revision, |room| room.history = history.clone())
+    pub fn coordinator(&self, id: &RoomThreadId) -> Option<RoomCoordinator> {
+        RoomCoordinator::for_thread(self.current.clone(), id)
     }
 
-    /// Checkpoint before a Thread can observe a prompt and after each answer.
-    /// The file lock and revision check also fence stale owners after a reopen.
-    pub fn save_turns(&mut self, turns: &super::delivery::RoomCoordinator) -> Result<&Room, StoreError> {
-        if turns.room() != &self.current { return Err(StoreError::Conflict); }
-        let turn = turns.checkpoint();
+    pub fn sync(&self, turns: &mut RoomCoordinator) -> Result<Vec<super::record::TurnReservation>, StoreError> {
+        turns.sync_snapshot(self.current.clone()).map_err(|_| StoreError::Conflict)
+    }
+
+    pub fn create_thread(&mut self, revision: u64, id: RoomThreadId) -> Result<&Room, StoreError> {
+        if self.current.archived || self.current.thread(&id).is_some() { return Err(StoreError::Invalid); }
+        self.commit(revision, |room| {
+            room.selected = id.clone();
+            room.history.threads.push(RoomThread {
+                id, title: String::new(), history: Default::default(), generation: 0, last_read_seq: 0, turn: None,
+            });
+        })
+    }
+
+    pub fn select_thread(&mut self, revision: u64, id: &RoomThreadId) -> Result<&Room, StoreError> {
+        self.commit(revision, |room| room.selected = id.clone())
+    }
+
+    pub fn rename_thread(&mut self, revision: u64, id: &RoomThreadId, title: &str) -> Result<&Room, StoreError> {
+        let title = crate::graphemes::head(title.trim(), 120);
+        if self.current.archived || title.is_empty() || self.current.thread(id).is_none() { return Err(StoreError::Invalid); }
+        self.commit(revision, |room| {
+            if let Some(t) = room.history.threads.iter_mut().find(|t| &t.id == id) { t.title = title.into(); }
+            else { room.main_title = title.into(); }
+        })
+    }
+
+    pub fn set_reply_mode(&mut self, revision: u64, mode: ReplyMode) -> Result<&Room, StoreError> {
+        if self.current.archived { return Err(StoreError::Invalid); }
+        self.commit(revision, |room| room.reply_mode = mode)
+    }
+
+    pub fn save_history(&mut self, revision: u64, history: &super::transcript::Transcript) -> Result<&Room, StoreError> {
+        self.commit(revision, |room| {
+            let (target, title) = if let Some(t) = room.history.threads.iter_mut().find(|t| t.id == room.selected) {
+                (&mut t.history, &mut t.title)
+            } else { (&mut room.history.main, &mut room.main_title) };
+            if title.is_empty() { *title = initial_title(history); }
+            *target = history.clone();
+        })
+    }
+
+    /// The revision fences stale owners. A completion always updates the
+    /// coordinator's own Thread, even after another one has been selected.
+    pub fn save_turns(&mut self, turns: &RoomCoordinator) -> Result<&Room, StoreError> {
+        if turns.room() != self.room() { return Err(StoreError::Conflict); }
         self.commit(turns.room().revision, |room| {
-            room.history = turns.history().clone();
-            room.turn = turn;
-            room.generation = turns.generation();
+            let (history, title, turn, generation) = if turns.thread_id() == &RoomThreadId::Main {
+                (&mut room.history.main, &mut room.main_title, &mut room.turn, &mut room.generation)
+            } else {
+                let t = room.history.threads.iter_mut().find(|t| &t.id == turns.thread_id()).expect("stored Thread");
+                (&mut t.history, &mut t.title, &mut t.turn, &mut t.generation)
+            };
+            *history = turns.history().clone();
+            if title.is_empty() { *title = initial_title(history); }
+            *turn = turns.checkpoint();
+            *generation = turns.generation();
         })
     }
 
     pub fn mark_read(&mut self, revision: u64) -> Result<&Room, StoreError> {
-        self.commit(revision, |room| room.last_read_seq = room.history.reply_seq)
+        self.mark_thread_read(revision, &self.current.selected.clone())
+    }
+
+    pub fn mark_thread_read(&mut self, revision: u64, id: &RoomThreadId) -> Result<&Room, StoreError> {
+        if self.current.thread(id).is_none() { return Err(StoreError::Invalid); }
+        self.commit(revision, |room| {
+            if let Some(t) = room.history.threads.iter_mut().find(|t| &t.id == id) { t.last_read_seq = t.history.reply_seq; }
+            else { room.last_read_seq = room.history.reply_seq; }
+        })
     }
 
     pub fn set_members(&mut self, revision: u64, members: Vec<AssistantId>) -> Result<&Room, StoreError> {
         self.commit(revision, |room| {
-            if let Some(turn) = &mut room.turn {
-                turn.retain(&members);
-                if turn.deliveries.is_empty() { room.turn = None; }
+            for slot in std::iter::once(&mut room.turn).chain(room.history.threads.iter_mut().map(|t| &mut t.turn)) {
+                if let Some(turn) = slot {
+                    turn.retain(&members);
+                    if turn.deliveries.is_empty() { *slot = None; }
+                }
+            }
+            if matches!(&room.reply_mode, ReplyMode::Single(id) if !members.contains(id)) {
+                room.reply_mode = ReplyMode::Mentions;
             }
             room.scopes.retain(|id, _| members.contains(id));
             room.members = members;
@@ -167,7 +232,7 @@ impl RoomStore {
 
     pub fn delete(&self) -> Result<(), StoreError> {
         let _lock = self.try_lock("lock")?;
-        if !self.current.archived || self.checked_read()? != self.current {
+        if !self.current.archived || self.checked_read()? != *self.current {
             return Err(StoreError::Conflict);
         }
         fs::remove_file(&self.path)?;
@@ -198,6 +263,7 @@ impl RoomStore {
     pub fn archive(&mut self, revision: u64) -> Result<&Room, StoreError> {
         self.commit(revision, |room| {
             room.archived = true;
+            for t in &mut room.history.threads { t.turn = None; }
             room.turn = None;
         })
     }

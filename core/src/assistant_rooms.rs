@@ -5,6 +5,7 @@ pub mod mentions;
 pub mod record;
 pub mod store;
 pub mod transcript;
+pub mod threads;
 
 #[cfg(test)]
 mod tests {
@@ -253,7 +254,7 @@ mod parallel {
         room.revision = 3;
         let mut turns = RoomCoordinator::new(room.clone());
         turns.address(&room.members, "old", "question", 1).unwrap();
-        room.history = turns.history().clone();
+        room.history.main = turns.history().clone();
         let mut old = serde_json::to_value(&room).unwrap();
         old.as_object_mut().unwrap().remove("generation");
         old["history"].as_object_mut().unwrap().remove("audiences");

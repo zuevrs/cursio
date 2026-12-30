@@ -56,11 +56,23 @@ pub struct Transcript {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     dividers: Vec<(usize, TopicDivider)>,
     entries: VecDeque<RoomEntry>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[serde(default, deserialize_with = "audiences", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     audiences: std::collections::BTreeMap<usize, Vec<AssistantId>>,
     // Only incoming replies advance the cursor. Older transcripts start read.
     #[serde(default)]
     pub(super) reply_seq: u64,
+}
+
+// Flattening the legacy transcript into RoomHistory buffers JSON keys as
+// strings. Parse offsets explicitly so old private audiences round-trip too.
+fn audiences<'de, D: serde::Deserializer<'de>>(input: D)
+    -> Result<std::collections::BTreeMap<usize, Vec<AssistantId>>, D::Error>
+{
+    let rows = std::collections::BTreeMap::<String, Vec<AssistantId>>::deserialize(input)?;
+    rows.into_iter().map(|(key, ids)| {
+        let offset = key.parse().map_err(serde::de::Error::custom)?;
+        Ok((offset, ids))
+    }).collect()
 }
 
 fn clean(value: &str) -> String {
@@ -190,6 +202,12 @@ impl Transcript {
     pub fn dividers(&self) -> &[(usize, TopicDivider)] {
         &self.dividers
     }
+
+    pub(super) fn all(&self) -> impl DoubleEndedIterator<Item = &RoomEntry> {
+        self.past.iter().chain(&self.entries)
+    }
+
+    pub(super) fn len(&self) -> usize { self.past.len() + self.entries.len() }
 
     /// The entry index is stable across context eviction and corresponds to divider offsets.
     pub fn search<'a>(&'a self, query: &str) -> impl Iterator<Item = (usize, &'a RoomEntry)> + 'a {

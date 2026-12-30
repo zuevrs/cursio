@@ -2,6 +2,7 @@
 
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::{record::Assistant, snapshot::Snapshot, store::is_home};
+use super::threads::{ReplyMode, RoomHistory, RoomThreadId, ThreadRef};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -42,7 +43,13 @@ pub struct Room {
     #[serde(default)]
     pub(super) generation: u64,
     #[serde(default)]
-    pub history: super::transcript::Transcript,
+    pub history: RoomHistory,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) main_title: String,
+    #[serde(default)]
+    pub reply_mode: ReplyMode,
+    #[serde(default)]
+    pub selected: RoomThreadId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) turn: Option<RoomTurn>,
 }
@@ -60,6 +67,9 @@ impl Room {
             last_read_seq: 0,
             generation: 0,
             history: Default::default(),
+            main_title: String::new(),
+            reply_mode: ReplyMode::All,
+            selected: RoomThreadId::Main,
             turn: None,
         }
     }
@@ -119,24 +129,25 @@ impl Room {
     }
 
     pub fn unread(&self) -> u64 {
-        self.history.reply_seq.saturating_sub(self.last_read_seq)
+        self.threads().fold(0, |sum, t| sum.saturating_add(t.unread()))
     }
 
-    pub(super) fn session(&self, id: &AssistantId) -> String {
-        self.session_at(id, self.history.dividers().len())
-    }
-
-    pub(super) fn session_at(&self, id: &AssistantId, topic: usize) -> String {
+    pub(super) fn session_at(&self, thread: &RoomThreadId, id: &AssistantId, topic: usize) -> String {
         let project = self.scopes.get(id).unwrap_or(&self.project_id);
-        format!("{}:{}:{}:{}", self.id.as_str(), topic, id, project)
+        match thread {
+            RoomThreadId::Main => format!("{}:{}:{}:{}", self.id.as_str(), topic, id, project),
+            RoomThreadId::Branch(key) => format!("{}:{}:{topic}:{id}:{project}", self.id.as_str(), key.as_str()),
+        }
     }
 
     pub(super) fn migrate(&mut self) {
+        if self.main_title.is_empty() { self.main_title = super::threads::initial_title(&self.history); }
         let Some(mut turn) = self.turn.take() else { return };
         if let Some(old) = turn.legacy.take() {
             self.generation = old.generation;
             for (index, speaker) in old.remaining.into_iter().enumerate() {
-                let mut row = Delivery::root(self, speaker, format!("{}:{index}", turn.request_id));
+                let mut row = Delivery::root(speaker.clone(), format!("{}:{index}", turn.request_id), old.generation,
+                    self.session_at(&RoomThreadId::Main, &speaker, self.history.dividers().len()));
                 if index == 0 && old.uncertain { row.state = State::Uncertain; }
                 turn.deliveries.push(row);
             }
@@ -145,12 +156,17 @@ impl Room {
     }
 
     pub(super) fn valid(&self) -> bool {
+        let mut ids = HashSet::new();
         RoomId::parse(self.id.as_str()).is_some()
             && !self.members.is_empty()
             && self.scopes.iter().all(|(id, scope)| self.members.contains(id) && scope != &self.project_id)
-            && self.last_read_seq <= self.history.reply_seq
-            && self.history.valid()
-            && self.turn.as_ref().is_none_or(|turn| turn.valid(self))
+            && self.threads().all(|t| ids.insert(t.id)
+                && (t.id == &RoomThreadId::Main || RoomId::parse(t.id.as_str()).is_some())
+                && crate::graphemes::head(t.title, 120) == t.title
+                && t.last_read_seq <= t.history.reply_seq && t.history.valid()
+                && t.turn.is_none_or(|turn| turn.valid(self, &t)))
+            && ids.contains(&self.selected)
+            && !matches!(&self.reply_mode, ReplyMode::Single(id) if !self.members.contains(id))
             && !self.title.trim().is_empty()
             && crate::graphemes::head(&self.title, 120) == self.title
             && self.members.iter().collect::<HashSet<_>>().len() == self.members.len()
@@ -181,10 +197,10 @@ pub struct Delivery {
 }
 
 impl Delivery {
-    pub(super) fn root(room: &Room, speaker: AssistantId, operation_id: String) -> Self {
+    pub(super) fn root(speaker: AssistantId, operation_id: String, generation: u64, session: String) -> Self {
         Self {
-            session: room.session(&speaker), chain: HandoffChain::start(speaker.clone()), speaker,
-            operation_id, generation: room.generation, state: State::Queued, parent: None,
+            session, chain: HandoffChain::start(speaker.clone()), speaker,
+            operation_id, generation, state: State::Queued, parent: None,
         }
     }
 }
@@ -254,19 +270,19 @@ impl RoomTurn {
         self.deliveries.retain(|row| members.contains(&row.speaker));
     }
 
-    fn valid(&self, room: &Room) -> bool {
+    fn valid(&self, room: &Room, thread: &ThreadRef<'_>) -> bool {
         let mut operations = HashSet::new();
         let mut roots = HashSet::new();
         let mut handoffs = HashSet::new();
-        !room.archived && !self.request_id.trim().is_empty() && self.request_id.len() <= 200
-            && room.generation < u64::MAX && !self.deliveries.is_empty()
-            && room.history.request(&self.request_id).is_some_and(|text| !text.trim().is_empty())
+        self.legacy.is_none() && !room.archived && !self.request_id.trim().is_empty() && self.request_id.len() <= 200
+            && thread.generation < u64::MAX && !self.deliveries.is_empty()
+            && thread.history.request(&self.request_id).is_some_and(|text| !text.trim().is_empty())
             && self.audience.iter().all(|id| room.members.contains(id))
             && self.attachments.len() <= 8 && self.attachments.iter().all(|file| RoomId::parse(file.id.as_str()).is_some())
             && self.deliveries.iter().all(|row| {
                 let chain = &row.chain.0;
-                room.members.contains(&row.speaker) && row.session == room.session(&row.speaker)
-                    && row.generation <= room.generation && !row.operation_id.is_empty() && row.operation_id.len() <= 256
+                room.members.contains(&row.speaker) && row.session == room.session_at(thread.id, &row.speaker, thread.history.dividers().len())
+                    && row.generation <= thread.generation && !row.operation_id.is_empty() && row.operation_id.len() <= 256
                     && operations.insert(&row.operation_id) && chain.last() == Some(&row.speaker)
                     && chain.len() <= 5 && chain.iter().collect::<HashSet<_>>().len() == chain.len()
                     && if row.parent.is_some() {
@@ -274,7 +290,7 @@ impl RoomTurn {
                     } else {
                         chain.len() == 1 && roots.insert(&row.speaker)
                             && (!matches!(row.state, State::Queued | State::Uncertain)
-                                || room.history.unanswered(&self.request_id, std::slice::from_ref(&row.speaker)))
+                                || thread.history.unanswered(&self.request_id, std::slice::from_ref(&row.speaker)))
                     }
             })
     }

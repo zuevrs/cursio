@@ -498,18 +498,20 @@ impl super::Workspace {
         let rooms = self.room_summaries(cx);
         if rooms.is_empty() { return Vec::new() }
         let people = self.assistants_seen().snapshot;
-        rooms.into_iter().map(|(id, title, count, status, selected)| {
+        rooms.into_iter().map(|(id, title, count, preview, selected, age)| {
             let key = format!("side-{}", id.as_str());
             let faces = room_pair(&self.room_faces(&id, cx), count, &people, theme);
             let row = div().id(SharedString::from(key.clone())).flex().w_full().min_w_0().flex_none()
                 .role(gpui_kit::Role::Button)
-                .aria_label(SharedString::from(format!("{} · {title} · {count} · {status}", tr!("Room"))))
+                .aria_label(SharedString::from(format!("{} · {title} · {count} · {preview}", tr!("Room"))))
                 .h(px(ROW)).items_center().gap(px(design::SM)).px(px(design::SM))
                 .shaped(Form::Control).cursor_pointer()
                 .map(|row| if selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
                 .child(faces)
-                .child(div().min_w_0().flex_1().truncate().text_size(px(NAME)).text_color(theme.text).child(title))
-                .child(div().flex_none().text_size(px(WORDS)).text_color(theme.text_dim).child(status))
+                .child(div().flex().flex_col().min_w_0().flex_1()
+                    .child(div().truncate().text_size(px(NAME)).line_height(px(ROW / 2.0)).text_color(theme.text).child(title))
+                    .child(div().truncate().text_size(px(WORDS)).line_height(px(ROW / 2.0)).text_color(theme.text_dim).child(preview)))
+                .child(div().flex_none().text_size(px(WORDS)).text_color(theme.text_dim).child(age))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.open_room(Some(id.clone()), window, cx);

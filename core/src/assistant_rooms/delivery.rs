@@ -1,9 +1,11 @@
-//! The runtime owns one coordinator per room. Only a finished reply releases its mentions for dispatch.
+//! The runtime owns one coordinator per Room Thread. Only a finished reply releases its mentions for dispatch.
 
 use super::record::{Attachment, Delivery, HandoffError, Room, RoomId, RoomTurn, State, TurnReservation};
 use super::transcript::{RoomEntry, Sender, TopicDivider, Transcript};
 use crate::assistants::id::AssistantId;
 use std::collections::HashSet;
+use std::sync::Arc;
+use super::threads::RoomThreadId;
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum DeliveryError {
@@ -33,7 +35,8 @@ pub struct RoomRecap {
 
 #[derive(Clone)]
 pub struct RoomCoordinator {
-    room: Room,
+    room: Arc<Room>,
+    thread: RoomThreadId,
     generation: u64,
     active: Vec<Active>,
     turn: Option<RoomTurn>,
@@ -44,12 +47,19 @@ pub struct RoomCoordinator {
 impl RoomCoordinator {
     pub fn new(mut room: Room) -> Self {
         room.migrate();
-        Self {
-            history: room.history.clone(), generation: room.generation, turn: room.turn.clone(),
-            active: Vec::new(), completed: Vec::new(), room,
-        }
+        let id = room.selected.clone();
+        Self::for_thread(Arc::new(room), &id).expect("selected Room Thread")
     }
 
+    pub(super) fn for_thread(room: Arc<Room>, id: &RoomThreadId) -> Option<Self> {
+        let t = room.thread(id)?;
+        Some(Self {
+            history: t.history.clone(), generation: t.generation, turn: t.turn.cloned(), thread: id.clone(),
+            active: Vec::new(), completed: Vec::new(), room,
+        })
+    }
+
+    pub fn thread_id(&self) -> &RoomThreadId { &self.thread }
     pub fn room(&self) -> &Room { &self.room }
     pub fn history(&self) -> &Transcript { &self.history }
     pub fn generation(&self) -> u64 { self.generation }
@@ -155,19 +165,27 @@ impl RoomCoordinator {
 
     /// Parallel hosts stop every returned lease, including siblings removed in the same edit.
     pub fn sync_all(&mut self, room: &Room) -> Result<Vec<TurnReservation>, DeliveryError> {
+        if !room.valid() { return Err(DeliveryError::Stale); }
+        self.sync_snapshot(Arc::new(room.clone()))
+    }
+
+    /// The store has validated this revision on the writer. Do not rescan
+    /// every transcript on the window thread for each open composer.
+    pub(super) fn sync_snapshot(&mut self, snapshot: Arc<Room>) -> Result<Vec<TurnReservation>, DeliveryError> {
+        let room = snapshot.as_ref();
         if room.id != self.room.id || room.project_id != self.room.project_id
-            || room.revision < self.room.revision || !room.valid()
-            || (room.revision == self.room.revision && room != &self.room)
+            || room.revision < self.room.revision
+            || (room.revision == self.room.revision && !Arc::ptr_eq(&snapshot, &self.room) && room != self.room.as_ref())
         {
             return Err(DeliveryError::Stale);
         }
-        if room.generation > self.generation {
+        if room.thread(&self.thread).ok_or(DeliveryError::Stale)?.generation > self.generation {
             // Another owner has superseded these leases, including a committed Stop.
             let cancelled = self.cancel_where(|_| true);
-            *self = Self::new(room.clone());
+            *self = Self::for_thread(snapshot, &self.thread).ok_or(DeliveryError::Stale)?;
             return Ok(cancelled);
         }
-        self.room = room.clone();
+        self.room = snapshot.clone();
         if room.archived {
             return Ok(self.interrupt());
         }
@@ -219,9 +237,8 @@ impl RoomCoordinator {
         let mut deliveries = Vec::new();
         for speaker in targets {
             let id = RoomId::fresh().ok_or(DeliveryError::Unavailable)?;
-            let mut row = Delivery::root(&self.room, speaker.clone(), id.as_str().into());
-            row.session = self.room.session_at(speaker, self.history.dividers().len());
-            deliveries.push(row);
+            let session = self.room.session_at(&self.thread, speaker, self.history.dividers().len());
+            deliveries.push(Delivery::root(speaker.clone(), id.as_str().into(), self.generation, session));
         }
         self.completed.clear();
         let mut turn = RoomTurn::new(request.into(), deliveries, audience);
@@ -253,7 +270,7 @@ impl RoomCoordinator {
     pub fn post(&mut self, names: &[(AssistantId, String)], request: &str, text: &str, now: u64,
         attachments: Vec<Attachment>) -> Result<(), DeliveryError>
     {
-        let (targets, general) = super::mentions::audience(text, names).ok_or(DeliveryError::Unavailable)?;
+        let (targets, general) = super::mentions::route(text, names, &self.room.reply_mode).ok_or(DeliveryError::Unavailable)?;
         let audience = if general { targets.clone() } else { Vec::new() };
         self.start(&targets, request, text, now, audience, attachments)?;
         self.fill_ready(now);
@@ -332,8 +349,8 @@ impl RoomCoordinator {
         }
         let one = self.active.iter_mut().find(|one| one.lease == *lease).ok_or(DeliveryError::Stale)?;
         let id = RoomId::fresh().ok_or(DeliveryError::Unavailable)?;
-        let mut row = Delivery::root(&self.room, peer, id.as_str().into());
-        row.session = self.room.session_at(&row.speaker, self.history.dividers().len());
+        let session = self.room.session_at(&self.thread, &peer, self.history.dividers().len());
+        let mut row = Delivery::root(peer, id.as_str().into(), self.generation, session);
         row.parent = Some(lease.operation_id.clone());
         row.chain = chain;
         one.mentions.push(row);

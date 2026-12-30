@@ -1,10 +1,15 @@
 use crate::assistants::id::AssistantId;
+use super::threads::ReplyMode;
 
-/// Only a word starting at a message boundary is an address.
+/// Accept punctuation around addresses without treating an e-mail as a mention.
+pub fn address_start(prefix: &str) -> bool {
+    prefix.is_empty() || prefix.ends_with(char::is_whitespace)
+        || prefix.ends_with([',', ';', ':', '(', '[', '{', '"', '“', '«'])
+}
+
 pub fn query(before: &str) -> Option<&str> {
     let (prefix, token) = before.rsplit_once('@')?;
-    (prefix.is_empty() || prefix.ends_with(char::is_whitespace) || prefix.ends_with(','))
-        .then_some(token).filter(|s| !s.contains(char::is_whitespace))
+    address_start(prefix).then_some(token).filter(|s| !s.contains(char::is_whitespace))
 }
 
 pub fn matches(name: &str, token: &str) -> bool {
@@ -16,15 +21,21 @@ pub fn recipients(text: &str, names: &[(AssistantId, String)]) -> Option<Vec<Ass
     audience(text, names).map(|(ids, _)| ids)
 }
 
-pub(super) fn audience(text: &str, names: &[(AssistantId, String)]) -> Option<(Vec<AssistantId>, bool)> {
+fn audience(text: &str, names: &[(AssistantId, String)]) -> Option<(Vec<AssistantId>, bool)> {
+    route(text, names, &ReplyMode::All)
+}
+
+/// Resolve every address before applying a default. A single recipient is a
+/// ceiling, including for @all and handoffs, until the user changes the mode.
+pub fn route(text: &str, names: &[(AssistantId, String)], mode: &ReplyMode) -> Option<(Vec<AssistantId>, bool)> {
     let mut ids = Vec::new();
     let mut broadcast = false;
     let lower = text.to_lowercase();
     for (at, _) in lower.match_indices('@') {
-        if at != 0 && !lower[..at].ends_with(char::is_whitespace) && !lower[..at].ends_with(',') { continue; }
+        if !address_start(&lower[..at]) { continue; }
         let tail = &lower[at + 1..];
         let boundary = |rest: &str| rest.is_empty() || rest.starts_with(char::is_whitespace)
-            || rest.starts_with([',', ':', '!', '?']) || rest.strip_prefix('.').is_some_and(|tail| {
+            || rest.starts_with([',', ':', '!', '?', ';', ')', ']', '}', '"', '”', '»']) || rest.strip_prefix('.').is_some_and(|tail| {
                 tail.is_empty() || tail.starts_with(char::is_whitespace)
             });
         let mut matches = names.iter().filter(|(_, name)| {
@@ -39,6 +50,14 @@ pub(super) fn audience(text: &str, names: &[(AssistantId, String)]) -> Option<(V
         let (id, name) = *matches.first()?;
         if matches.get(1).is_some_and(|other| other.1.to_lowercase() == name.to_lowercase()) { return None; }
         if !ids.contains(id) { ids.push(id.clone()); }
+    }
+    match mode {
+        ReplyMode::Single(id) => {
+            if broadcast || ids.iter().any(|other| other != id) || !names.iter().any(|(bot, _)| bot == id) { return None; }
+            return Some((vec![id.clone()], false));
+        }
+        ReplyMode::Mentions if ids.is_empty() && !broadcast => return None,
+        _ => {}
     }
     if broadcast || ids.is_empty() { return Some((names.iter().map(|(id, _)| id.clone()).collect(), true)); }
     Some((ids, false))
@@ -124,6 +143,9 @@ mod tests {
         assert_eq!(recipients("@Lee Jin, ask @MO @mo", &names), Some(vec![names[1].0.clone(), names[2].0.clone()]));
         assert_eq!(recipients("@ALL: check @Mo", &names), recipients("check", &names));
         assert_eq!(recipients("@all @missing", &names), None);
+        assert_eq!(recipients("review (@missing)", &names), None);
+        assert_eq!(recipients("@all;@missing", &names), None);
+        assert_eq!(recipients("review (@Mo)", &names), Some(vec![names[2].0.clone()]));
         assert_eq!(recipients("@allies", &names), None);
         assert_eq!(recipients("@all.example", &names), None);
         assert_eq!(recipients("@Lee,@Mo", &names), Some(vec![names[0].0.clone(), names[2].0.clone()]));
