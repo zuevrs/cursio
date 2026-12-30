@@ -163,7 +163,7 @@ impl ChatView {
     pub(super) fn in_conversation(&self) -> bool {
         match self.call.as_ref().map(|model| &model.what) {
             Some(What::Call { .. }) => self.screen_call().is_some(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             Some(What::Direct { stage, .. }) => {
                 use crate::codex_bridge::subscription::Stage;
                 matches!(stage, Stage::Connecting | Stage::Listening)

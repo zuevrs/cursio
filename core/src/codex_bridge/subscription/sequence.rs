@@ -14,7 +14,7 @@ pub(super) struct Plan {
 }
 
 pub(super) fn plan(line: &str, parse: fn(&str) -> Option<String>) -> Option<Plan> {
-    if line.len() > 512 || line.contains(char::is_control) { return None }
+    if line.contains(char::is_control) { return None }
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
     let line = line.trim_end_matches(['.', '!']);
     let ru = line.starts_with("нажми ") || line.starts_with("сначала нажми ");

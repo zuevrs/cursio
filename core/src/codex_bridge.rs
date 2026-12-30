@@ -74,7 +74,7 @@ const MOST_IN_A_LINE: usize = 16 << 20;
 /// How long a client of the steering socket is given to send its line: `cursio acp` sends it the moment it connects.
 const STEER_LINE_WITHIN: Duration = Duration::from_secs(2);
 
-/// The voice call of Codex itself: the requests that begin or feed one are refused at both doors of the relay, and what a call would need is built only against a synthetic server in tests.
+/// Adapter and steering inputs stay separate from the private voice controls.
 mod live;
 mod owner;
 pub mod presets;
@@ -91,7 +91,7 @@ pub fn catalog_config(command: &mut Command, own: &dyn Fn(&str) -> bool) {
 pub fn thread_request() -> Option<String> {
     owner::nonce()
 }
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 pub mod subscription;
 
 // ---- WebSocket, the client's half --------------------------------------------------------------
@@ -1083,7 +1083,7 @@ impl CommandExec for Command {
 /// `cursio codex-bridge [--resume ID] -- ADAPTER...`: runs the adapter of Codex, as the daemon's client when the daemon
 /// holds the session it is to go back to, and as it always was otherwise.
 pub fn command(args: &[String]) -> i32 {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if args == ["--voice-check"] || args == ["--voice-call"] {
         return subscription::run(args[0] == "--voice-call");
     }
@@ -1142,6 +1142,8 @@ fn remember<T>(list: &mut Vec<T>, item: T) {
 /// cleared the turn, and a steer of the chat named a thread that has no turn that runs (the server refused it: "no active turn to steer").
 #[derive(Default)]
 struct ActiveTurn {
+    #[cfg(any(target_os = "macos", windows))]
+    voice: Option<live::lane::Lane>,
     owner: Option<owner::Owner>,
     thread_id: Option<String>,
     turn_id: Option<String>,
@@ -1197,6 +1199,12 @@ fn note_client_line(active: &Mutex<ActiveTurn>, line: &str, reply_to: Option<Uni
     let mut state = active.lock().unwrap_or_else(|e| e.into_inner());
     if reply_to.is_none() && let ActiveTurn { owner: Some(owner), ephemeral, .. } = &mut *state {
         owner.adapter(&value, ephemeral);
+        #[cfg(any(target_os = "macos", windows))]
+        if let Some(lane) = &state.voice && (matches!(method.as_str(), "initialize" | "thread/resume" | "thread/fork"
+            | "account/logout" | "account/login/start") || method == "thread/start" && value["params"]["ephemeral"] != true
+            || method == "thread/unsubscribe" && value["params"]["threadId"].as_str() == state.thread_id.as_deref()) {
+            lane.revoke();
+        }
     }
     if matches!(method.as_str(), "thread/resume" | "thread/start" | "turn/start")
         && let Some(tid) = value.pointer("/params/threadId").and_then(Value::as_str).filter(|s| !s.is_empty())
@@ -1392,6 +1400,8 @@ fn pump_on(
                         }
                         if let Some(answer) = owner::answer(&steer_active, line.trim(), &steer_flag, &steer_out, &reply_copy) {
                             if !answer.is_null() {
+                                #[cfg(any(target_os = "macos", windows))]
+                                let _ = live::lane::offer(&steer_active, &steer_flag, &steer_out, line.trim(), &answer);
                                 let mut reply = reply_copy;
                                 let _ = writeln!(reply, "{answer}");
                             }
@@ -1413,6 +1423,8 @@ fn pump_on(
                     true => serde_json::from_str::<Value>(&text).map_or(text, |value| value.to_string()),
                     false => text,
                 };
+                #[cfg(any(target_os = "macos", windows))]
+                if live::lane::route(&active, &line) { continue }
                 if owner::catalog_reply(&active, &line) {
                     continue;
                 }

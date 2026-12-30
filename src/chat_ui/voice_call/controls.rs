@@ -6,7 +6,7 @@ use crate::voice::turns::{CutIn, Phase};
 pub(super) enum Owner {
     Intro,
     Thread(u64, u64, u64),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     Direct(u64),
 }
 
@@ -14,7 +14,7 @@ pub(super) fn owner(model: &Model) -> Owner {
     match &model.what {
         What::Intro { .. } => Owner::Intro,
         What::Call { snapshot } => Owner::Thread(snapshot.binding.thread, snapshot.binding.generation, snapshot.call.0),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         What::Direct { call, .. } => Owner::Direct(*call),
     }
 }
@@ -30,7 +30,7 @@ fn badge(model: &Model, gear: Option<&Gear>) -> String {
             } else { crate::call_panel::stage_word(snapshot) };
             format!("{voice} · {state}")
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         What::Direct { .. } => {
             use crate::codex_bridge::presets::{self, State};
             if let State::Ready(list) = presets::view().state && !list.selected.is_empty() {
@@ -49,7 +49,7 @@ fn actions(model: &Model) -> Vec<(&'static str, &'static str, Event)> {
             Event::StopSpeaking | Event::Listen | Event::StopListening | Event::Resume |
             Event::End | Event::Close | Event::Retry | Event::NotNow |
             Event::Choose(crate::call_panel::CallChoice::SoundSettings) => {}
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             Event::DirectMute { .. } => {}
             _ => return None,
         }

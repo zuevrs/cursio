@@ -70,11 +70,11 @@ impl Signal {
                 _ if s.listening => Self::Listening(rms(&s.levels)),
                 _ => Self::Idle,
             },
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             What::Direct { stage, mic, .. } => {
                 use crate::codex_bridge::subscription::Stage;
                 match stage {
-                    Stage::Offer | Stage::Connecting | Stage::Ended => Self::Idle,
+                    Stage::Offer | Stage::Connecting | Stage::Reconnecting | Stage::Ended => Self::Idle,
                     Stage::Listening if mic.applied || mic.requested => Self::Muted,
                     Stage::Listening => Self::Listening(rms(&mic.levels())),
                     _ => Self::Error,
@@ -84,7 +84,11 @@ impl Signal {
     }
 
     pub(super) fn status(self, model: &Model) -> &'static str {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
+        if matches!(model.what, What::Direct { stage: crate::codex_bridge::subscription::Stage::Reconnecting, .. }) {
+            return tr!("Reconnecting…")
+        }
+        #[cfg(any(target_os = "macos", windows))]
         if let What::Direct { stage: crate::codex_bridge::subscription::Stage::Listening, mic, .. } = &model.what
             && mic.applied != mic.requested {
             return tr!("Updating microphone…");
@@ -176,11 +180,11 @@ fn face(model: &Model, theme: Theme) -> Option<Face> {
             let off = s.muted || (!s.listening && !s.armed);
             (s.mode == Mode::HandsFree && s.phase != Phase::Editing || s.listening).then_some(off)
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         What::Direct { stage, mic, .. } => {
             use crate::codex_bridge::subscription::Stage;
             match stage {
-                Stage::Connecting => None,
+                Stage::Connecting | Stage::Reconnecting => None,
                 Stage::Listening => Some(mic.requested),
                 _ => return None,
             }

@@ -9,7 +9,7 @@ impl Model {
     pub(in crate::chat_ui) fn user_muted(&self) -> bool {
         match &self.what {
             What::Call { snapshot } => snapshot.muted || snapshot.phase == Phase::Paused(Pause::Person),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             What::Direct { mic, .. } => mic.requested,
             _ => false,
         }
@@ -27,10 +27,10 @@ impl Model {
 pub(in crate::chat_ui) fn actions(model: &Model) -> Vec<Pressing> {
     let (end, mic) = match &model.what {
         What::Call { snapshot } if !matches!(snapshot.phase, Phase::Ended(_)) => ("call-end", microphone(snapshot)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         What::Direct { call, stage, .. } => {
             use crate::codex_bridge::subscription::Stage;
-            if !matches!(stage, Stage::Listening | Stage::Connecting) { return Vec::new() }
+            if !matches!(stage, Stage::Listening | Stage::Connecting | Stage::Reconnecting) { return Vec::new() }
             let mic = (*stage == Stage::Listening).then(|| Pressing {
                 probe: "call-direct-mic", label: if model.user_muted() { tr!("Unmute") } else { tr!("Mute") },
                 event: Some(CallPanelEvent::DirectMute { call: *call, muted: !model.user_muted() }), main: true, danger: false,

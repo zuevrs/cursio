@@ -36,6 +36,26 @@ pub(crate) fn voice_agent_of(who: &str) -> Option<Agent> {
 }
 
 impl ChatView {
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn ask_live_owner(&self, cx: &App) -> Option<String> {
+        let terminal = self.terminal.read(cx);
+        let log = terminal.chat()?;
+        let said = log.declared.as_ref()?;
+        if !self.local || !log.ready || log.over || log.login || log.asleep || log.awaiting_declaration
+            || !said.spoke || said.agent != "codex" || !said.account_watched || !said.account.is_empty() { return None }
+        let request = crate::codex_bridge::thread_request()?;
+        terminal.send_chat(&crate::chat::Input::ReadCodexThread { request: request.clone() }).then_some(request)
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn live_owner(&self, request: &str, cx: &App) -> Result<Option<crate::codex_bridge::ConfirmedThread>, ()> {
+        let log = self.terminal.read(cx).chat().ok_or(())?;
+        let said = log.declared.as_ref().ok_or(())?;
+        if !self.local || !said.account.is_empty() || !said.account_watched { return Err(()) }
+        if !said.codex_thread.as_ref().is_some_and(|(asked, _)| asked == request) { return Ok(None) }
+        log.confirmed_codex_thread(request).cloned().map(Some).ok_or(())
+    }
+
     /// The agent of this Thread that a conversation can be held with, if it is one.
     pub(crate) fn voice_agent(&self, cx: &App) -> Option<Agent> {
         self.terminal.read(cx).chat().and_then(|log| voice_agent_of(&log.who))

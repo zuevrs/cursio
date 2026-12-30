@@ -1,7 +1,7 @@
 //! Call actions and live captions. Consent, downloads and interrupted sessions
 //! keep their original cards. The shell owns capture and delivery.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod direct;
 mod header;
 pub(super) use header::actions as header_actions;
@@ -74,7 +74,7 @@ pub(super) fn pausable(snapshot: &Snapshot) -> bool {
 fn automatic_start(model: &Model) -> bool {
     match &model.what {
         What::Intro { place, lack: None, .. } => !matches!(place, Where::Checking | Where::Nowhere),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         What::Direct { stage: crate::codex_bridge::subscription::Stage::Offer, scoped: false, .. } => true,
         _ => false,
     }
@@ -121,6 +121,16 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
             live = snapshot.listening && !snapshot.muted;
             if live { levels.clone_from(&snapshot.levels); }
             ways.extend(microphone(snapshot));
+            // Keep reply notices visible without opening another reader.
+            use crate::voice::turns::{How, Notice};
+            note = match &snapshot.notice {
+                Some(Notice::NothingToSay) => tr!("The answer is in the Thread. There is no text to read aloud."),
+                Some(Notice::CutShort) => tr!("The rest is in the Thread."),
+                Some(Notice::NoReply(How::Failed)) => tr!("The agent failed or declined the request. Check the Thread for details."),
+                Some(Notice::NoReply(How::Stopped)) => tr!("The agent stopped before finishing. Check the Thread for partial results."),
+                Some(Notice::NoReply(How::Empty)) => tr!("The agent finished without a written answer."),
+                _ => "",
+            }.to_owned();
             if let Some(kept) = &snapshot.kept {
                 note = kept.text.clone();
                 let available = snapshot.kept_ways;
@@ -169,7 +179,7 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
                 tr!("Unavailable")
             } else if *place == Where::Nowhere { tr!("Unavailable") } else { tr!("Checking…") }
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         What::Direct { call, stage, mic, history, window, scoped } => {
             end_probe = "call-direct-end";
             match direct::action(*stage, *mic, *history, *window) {
@@ -180,8 +190,18 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
                         CallPanelEvent::DirectMute { call: *call, muted: !muted }));
                     if live { tr!("Listening") } else { tr!("Muted") }
                 }
+                direct::Action::Cancel if *stage == crate::codex_bridge::subscription::Stage::Reconnecting => tr!("Reconnecting…"),
                 direct::Action::Cancel => tr!("Working"),
-                direct::Action::Offer { .. } if !scoped => tr!("Checking…"),
+                direct::Action::Offer { history, .. } if !scoped => {
+                    end = CallPanelEvent::Close;
+                    note = format!("{} · {}", tr!("Codex subscription voice"), if history { tr!("This Thread") } else { tr!("Thread access unavailable") });
+                    ways.push(action("call-local", tr!("Local Voice"), CallPanelEvent::Begin));
+                    ways.push(action("call-codex", tr!("Audio only"), CallPanelEvent::Direct));
+                    if history {
+                        ways.push(Pressing { main: true, ..action("call-codex-task", tr!("This Thread"), CallPanelEvent::DirectTask) });
+                    }
+                    tr!("Codex Live")
+                }
                 direct::Action::Offer { window, .. } => {
                     note = tr!("Codex receives audio. Allow control also lets this Thread operate the selected window and share task status.").into();
                     ways.push(action("call-codex", tr!("Audio only"), CallPanelEvent::Direct));
@@ -225,14 +245,14 @@ pub(super) fn plan(model: &Model, _width: f32) -> Plan {
     Plan { sign, title, note, said: String::new(), warn, ways, levels, live, field: false }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 enum AccountCheck {
     SignIn,
     Network(String),
     Unknown,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn codex_account_check(name: &str, signed_out: impl FnOnce() -> bool) -> AccountCheck {
     use crate::limits::{self, at_hand};
     // Direct calls use the default login. Never show another profile's failure or
@@ -247,7 +267,7 @@ fn codex_account_check(name: &str, signed_out: impl FnOnce() -> bool) -> Account
     AccountCheck::Unknown
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn account_network_issue(words: &str) -> AccountCheck {
     use crate::thread_states::errors_form::{Cause, cause_of, parts_of};
     let parts = parts_of(words);
@@ -261,7 +281,7 @@ fn account_network_issue(words: &str) -> AccountCheck {
 impl Plan {
     /// The bridge can report a failed connection without a reason. Check known
     /// blockers only on failure. The account action belongs to the Thread.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     fn direct_access(&mut self, stage: crate::codex_bridge::subscription::Stage,
         microphone: impl FnOnce() -> crate::speech::Grant, host_available: impl FnOnce() -> bool,
         account: impl FnOnce() -> AccountCheck) -> bool {
@@ -270,7 +290,7 @@ impl Plan {
         if matches!(stage, Stage::Failed | Stage::DeviceUnavailable) && matches!(microphone(), Grant::Refused | Grant::Restricted) {
             self.title = tr!("No microphone access").into();
             self.ways.retain(|way| way.event != Some(CallPanelEvent::Choose(CallChoice::SoundSettings)));
-            self.ways.insert(0, Pressing { probe: "call-open-access", label: tr!("Open System Settings"),
+            self.ways.insert(0, Pressing { probe: "call-open-access", label: by_system(|| tr!("Open System Settings"), || tr!("Open Windows Settings")),
                 event: Some(CallPanelEvent::OpenAccess), main: false, danger: false });
             return false;
         }
@@ -308,10 +328,10 @@ fn holds_to_talk(model: Option<&Model>) -> bool {
     matches!(model.map(|model| &model.what), Some(What::Call { snapshot }) if microphone(snapshot).is_some_and(|way| way.event.is_none()))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 type DirectStamp = (u64, crate::codex_bridge::subscription::Stage, bool, bool);
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn direct_stamp(model: &Model) -> Option<DirectStamp> {
     match &model.what {
         What::Direct { call, stage, history, window, .. } => Some((*call, *stage, *history, *window)),
@@ -319,20 +339,20 @@ fn direct_stamp(model: &Model) -> Option<DirectStamp> {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn accepts_press(displayed: Option<DirectStamp>, current: Option<DirectStamp>, event: &CallPanelEvent) -> bool {
     use crate::codex_bridge::subscription::Stage;
     // End can also dismiss this call if it failed during the click.
     // Retry gets a fresh seat. Consent still needs the exact offer.
     if let CallPanelEvent::End = event
-        && let Some((before, Stage::Connecting | Stage::Listening, ..)) = displayed
+        && let Some((before, Stage::Connecting | Stage::Reconnecting | Stage::Listening, ..)) = displayed
     {
         return current.is_some_and(|(after, ..)| before == after);
     }
     displayed == current
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[cfg(test)]
 mod direct_presses {
     use super::*;
@@ -429,7 +449,7 @@ fn can_offer_download(model: &Model) -> bool {
 pub(super) fn identity(model: Option<&Model>) -> Option<(bool, u64)> {
     match &model?.what {
         What::Call { snapshot } => Some((false, snapshot.call.0)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         What::Direct { call, .. } => Some((true, *call)),
         _ => None,
     }
@@ -559,7 +579,7 @@ impl ChatView {
         let begin = model.as_ref().is_some_and(automatic_start) && !matches!((&self.call, &model),
             (Some(before), Some(after)) if before.what == after.what);
         self.call = model;
-        if begin {
+        if begin && matches!(self.call.as_ref().map(|m| &m.what), Some(What::Intro { .. })) {
             // Begin selects the ordinary Thread route. Never grant history or window access.
             cx.emit(ChatEvent::Call(CallPanelEvent::Begin));
         }
@@ -775,7 +795,7 @@ impl ChatView {
         {
             strip.title = tr!("The speech model is not downloaded yet").into();
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let account_settings = if let What::Direct { stage, .. } = &model.what {
             strip.direct_access(*stage, || crate::speech::standing().microphone, crate::codex_bridge::subscription::available, || {
                 let codex = crate::vendors::VendorId::Codex;
@@ -797,7 +817,7 @@ impl ChatView {
         let sharing = hud.is_some();
         if let Some(hud) = hud {
             // An independent share can outlive a failed call. Keep both diagnostics visible.
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             let hud = if matches!(model.what, What::Direct { .. }) && strip.warn && !strip.note.is_empty() {
                 super::call_screen::ScreenHud { status: format!("{} · {}", strip.note, hud.status), ..hud }
             } else { hud };
@@ -830,7 +850,7 @@ impl ChatView {
         let phrase = kept(model);
         // An offer may change while a pointer is down. Its consent belongs to
         // the displayed call and choices, never to the next offer in this pane.
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let displayed = direct_stamp(model);
         let tell = |event: CallPanelEvent| {
             let view = view.clone();
@@ -840,7 +860,7 @@ impl ChatView {
                     if shown != this.call.as_ref().and_then(thread_call) { return }
                     if matches!(event, CallPanelEvent::Resend | CallPanelEvent::Queue | CallPanelEvent::Steer | CallPanelEvent::Discard)
                         && this.call.as_ref().and_then(kept) != phrase { return }
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(target_os = "macos", windows))]
                     if !accepts_press(displayed, this.call.as_ref().and_then(direct_stamp), &event) {
                         return;
                     }
@@ -864,7 +884,7 @@ impl ChatView {
             }.stop(stop);
             Some(if pressing.main { way.main() } else { way })
         }).collect();
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if account_settings {
             let view = cx.entity().downgrade();
             ways.insert(0, Way::new("call-codex-settings", tr!("Open settings"), move |_, _, cx| {

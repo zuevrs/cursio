@@ -11,7 +11,7 @@ use super::turns::{Binding, Facts, Fix, Look, Mode, Pause, Phase, Snapshot, Voic
 impl crate::call_panel::Model {
     pub fn voice_engine(&self) -> VoiceEngine {
         match &self.what {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             crate::call_panel::What::Direct { .. } => VoiceEngine::Realtime,
             _ => VoiceEngine::Local,
         }

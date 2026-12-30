@@ -13,7 +13,7 @@ pub(in crate::chat_ui) fn captions_enabled(cx: &App) -> bool {
 /// channel is Codex Live. Keep an external transcription provider visible.
 pub(in crate::chat_ui) fn engine(model: &Model, input: Option<Provider>) -> &'static str {
     match &model.what {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         What::Direct { .. } => tr!("Codex Live"),
         _ => match input {
             Some(provider @ Provider::External(_)) => provider.label(),
@@ -39,7 +39,8 @@ fn engines(view: WeakEntity<ChatView>, session: Session, current: &'static str, 
     let open = view.clone();
     menu_item(move |_, _| {
         let options = [("chat-call-gear-live", tr!("Codex Live")), ("chat-call-gear-local", tr!("Local Voice"))];
-        let buttons = options.map(|(id, label)| {
+        let live = current == tr!("Codex Live") || crate::speech::providers::bridge_installed("codex-v3");
+        let buttons = options.into_iter().skip(usize::from(!live)).map(|(id, label)| {
             let view = view.clone();
             let button = crate::controls::segment(id, label, label == current, theme)
                 .min_w_0().flex_1().px(px(S1)).justify_center()
@@ -145,7 +146,7 @@ fn choose_microphone(mut order: Vec<String>, id: String) -> Result<(), String> {
 }
 
 impl ChatView {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn pin_direct_input(call: u64, order: &[String], cx: &mut App) {
         *cx.default_global::<DirectInput>() = DirectInput { call: Some((true, call)), order: order.to_vec() };
     }

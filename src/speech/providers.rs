@@ -24,9 +24,9 @@ pub(crate) struct Bridge {
 
 pub(crate) const BRIDGES: &[Bridge] = &[
     Bridge { id: "codex-v3", installed: || {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         { crate::codex_bridge::subscription::installed() }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         { false }
     }},
     Bridge { id: "claude", installed: || false },

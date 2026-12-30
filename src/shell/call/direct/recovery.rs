@@ -1,14 +1,3 @@
-use std::sync::mpsc::{SyncSender, TrySendError};
-
-/// Keep the final transition until the audio loop drains earlier approvals.
-/// Blocking the window here would also prevent Stop from reaching the call.
-pub(super) fn pending<T>(sender: &SyncSender<T>, value: T) -> Option<T> {
-    match sender.try_send(value) {
-        Err(TrySendError::Full(value)) => Some(value),
-        _ => None,
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Recovery {
     live: bool,
@@ -43,7 +32,6 @@ impl Recovery {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::sync_channel;
 
     #[test]
     fn station_loss_needs_fresh_consent_and_cannot_reopen_thread_tools() {
@@ -76,24 +64,5 @@ mod tests {
             call.listening();
             assert!(!call.retry(args.0, args.1));
         }
-    }
-
-    #[test]
-    fn several_actions_release_playback_in_order() {
-        let (send, receive) = sync_channel(2);
-        for turn in 0..4 {
-            send.try_send((turn, 0)).unwrap();
-            send.try_send((turn, 1)).unwrap();
-            let local = pending(&send, (turn, 2)).unwrap();
-            assert_eq!(receive.recv().unwrap(), (turn, 0));
-            assert_eq!(pending(&send, local), None);
-            let finished = pending(&send, (turn, 3)).unwrap();
-            assert_eq!(receive.recv().unwrap(), (turn, 1));
-            assert_eq!(pending(&send, finished), None);
-            assert_eq!(receive.recv().unwrap(), (turn, 2));
-            assert_eq!(receive.recv().unwrap(), (turn, 3));
-        }
-        drop(receive);
-        assert_eq!(pending(&send, (5, 0)), None);
     }
 }

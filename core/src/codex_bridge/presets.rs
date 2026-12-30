@@ -40,7 +40,7 @@ impl Catalog {
 
     // Display metadata never changes the id used for matching a requirement.
     // Ignore unsafe labels, including direction overrides and invisible controls.
-    #[cfg(any(target_os = "macos", any(test, test_support)))]
+    #[cfg(any(target_os = "macos", windows, test, test_support))]
     pub fn with_names<'a>(mut self, options: impl Iterator<Item = (&'a str, &'a str)>) -> Self {
         for (id, name) in options {
             if let Some(at) = self.voices.iter().position(|v| v == id)

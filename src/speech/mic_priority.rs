@@ -93,6 +93,21 @@ impl WindowsEndpoint {
     }
 }
 
+#[cfg(all(windows, feature = "gui"))]
+pub(crate) fn install_live_audio() {
+    use crate::codex_bridge::subscription::{Audio, Microphone, install_audio};
+    install_audio(Audio {
+        claim: || Some(Box::new(AUDIO.claim(Duration::from_secs(2))?)),
+        input: |order| {
+            let input = WindowsEndpoint::current(order)?;
+            let devices = WindowsEndpoint::devices();
+            let mic = devices.iter().find(|mic| mic.connected && mic.id == input.id)?;
+            if devices.iter().filter(|other| other.connected && other.name == mic.name).count() != 1 { return None }
+            Some(Microphone { uid: input.id, name: mic.name.clone(), handle: 0, source: None })
+        },
+    });
+}
+
 #[cfg(all(target_os = "macos", feature = "gui"))]
 pub(crate) fn install_live_audio() {
     use crate::codex_bridge::subscription::{Audio, Microphone, install_audio};

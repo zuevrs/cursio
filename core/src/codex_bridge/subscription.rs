@@ -1,4 +1,4 @@
-//! Mac voice call on a dedicated, ephemeral Codex thread. Never forward a
+//! V3 voice over a single Codex WebRTC host. Never forward a
 //! start from an adapter. Both the credentials and the media stay with Codex.
 use serde_json::{Value, json};
 use super::presets;
@@ -10,13 +10,17 @@ use std::time::{Duration, Instant};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged, VoiceUnavailable, DeviceUnavailable, WindowLost }
+pub enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged, VoiceUnavailable, DeviceUnavailable, WindowLost, Reconnecting }
 
 pub mod assignment;
 mod sequence;
 mod meter;
 mod connection;
 use connection::Timing;
+
+pub(super) fn belongs(frame: &Value, session: &str) -> bool {
+    connection::check_session(frame, session).is_ok()
+}
 mod route;
 mod dialogue;
 mod hang_up;
@@ -26,6 +30,7 @@ mod intent;
 mod drain;
 #[cfg(test)]
 mod voice_tests;
+pub use super::live::lane::Invitation;
 pub use route::{Audio, Choice, Microphone, install_audio};
 
 // Set only by the explicit window call. No selectors or pixels are passed to Codex.
@@ -53,24 +58,30 @@ impl Mic {
 struct Capture {
     requested: AtomicBool,
     barge_in: AtomicBool,
-    stop_agent: AtomicBool,
-    task_activity: AtomicBool,
+    changes: std::sync::Mutex<std::collections::VecDeque<bool>>,
     interrupted: AtomicBool,
     applied: AtomicBool,
     peaks: std::sync::atomic::AtomicU64,
 }
 
 impl Capture {
-    fn apply<E>(&self, manual: bool, reader: bool, current: &mut bool, host: impl FnOnce(bool) -> std::result::Result<(), E>) -> std::result::Result<(), E> {
-        // Only a person's mute cancels active work in the shell. The temporary
-        // echo gate belongs to the audio host, not to the person's switch.
-        let gate = manual || reader;
-        if *current != gate {
-            host(gate)?;
-            *current = gate;
+    fn request(&self, muted: bool) -> bool {
+        let mut changes = self.changes.lock().unwrap_or_else(|e| e.into_inner());
+        if self.requested.swap(muted, Ordering::AcqRel) == muted { return true }
+        if muted { self.interrupted.store(true, Ordering::Release); }
+        // Never skip an ordered privacy transition. Close on saturation,
+        // as the native Codex controls channel does.
+        if changes.len() >= 8 { return false }
+        changes.push_back(muted);
+        true
+    }
+
+    fn controls(&self, mut write: impl FnMut(bool) -> Result<()>) -> Result<()> {
+        loop {
+            let Some(muted) = self.changes.lock().map_err(|_| DEVICE_CHANGED)?.pop_front() else { return Ok(()) };
+            write(muted)?;
+            self.applied.store(muted, Ordering::Release);
         }
-        self.applied.store(manual, Ordering::Release);
-        Ok(())
     }
 }
 
@@ -90,9 +101,8 @@ impl Drop for Preview {
 
 pub fn available() -> bool { installed() }
 
-pub fn installed() -> bool {
-    std::env::var_os("CODEX_HOME").is_none() && Path::new(PACKAGE).join("codex-resources/voice/bin/codex-voice-host").is_file()
-}
+mod package;
+pub use package::{installed, verification};
 
 impl Preview {
     pub fn begin() -> Option<Self> {
@@ -100,23 +110,11 @@ impl Preview {
     }
 
     pub fn begin_with_voice(saved: &Choice) -> Option<Self> {
-        Self::launch(saved.clone(), None, None, None)
+        Self::launch(saved.clone(), None, None)
     }
 
-    pub fn for_tasks(tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
-        Self::for_tasks_with_voice(&Choice::default(), tasks)
-    }
-
-    pub fn for_tasks_with_voice(saved: &Choice, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
-        Self::launch(saved.clone(), None, None, Some(tasks))
-    }
-
-    pub fn begin_in_thread(thread: super::ConfirmedThread, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
-        Self::begin_in_thread_with_voice(&Choice::default(), thread, tasks)
-    }
-
-    pub fn begin_in_thread_with_voice(saved: &Choice, thread: super::ConfirmedThread, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
-        Self::launch(saved.clone(), Some(thread.thread_id), None, Some(tasks))
+    pub fn for_owner(saved: &Choice, invitation: Invitation) -> Option<Self> {
+        Self::launch(saved.clone(), Some(invitation), None)
     }
 
     pub fn for_window(press: WindowPress) -> Option<Self> {
@@ -124,11 +122,11 @@ impl Preview {
     }
 
     pub fn for_window_with_voice(saved: &Choice, press: WindowPress) -> Option<Self> {
-        Self::launch(saved.clone(), None, Some(press), None)
+        Self::launch(saved.clone(), None, Some(press))
     }
 
     pub fn attach(&self, press: WindowPress) -> bool {
-        self.attach.send(Some(press)).is_ok()
+        !self.stop.load(Ordering::Acquire) && self.attach.send(Some(press)).is_ok()
     }
 
     pub fn detach_window(&self) {
@@ -136,7 +134,7 @@ impl Preview {
         self.capture.interrupted.store(true, Ordering::Release);
     }
 
-    fn launch(saved: Choice, source: Option<String>, press: Option<WindowPress>, tasks: Option<mpsc::SyncSender<assignment::Request>>) -> Option<Self> {
+    fn launch(saved: Choice, source: Option<Invitation>, press: Option<WindowPress>) -> Option<Self> {
         if crate::flavour::scripted() || !available() { return None }
         let stop = Arc::new(AtomicBool::new(false));
         let capture = Arc::new(Capture::default());
@@ -146,8 +144,8 @@ impl Preview {
         let (tx, events) = mpsc::channel();
         let (attach, grants) = mpsc::channel();
         std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
-            let stage = perform(timing, &saved, true, &flag, Some((&tx, &grants, tasks.as_ref(), &input)), source.as_deref(), press);
-            let _ = tx.send(stage);
+            let stage = perform(timing, &saved, true, &flag, Some((&tx, &grants, &input)), source, press);
+            if !flag.load(Ordering::Acquire) { let _ = tx.send(stage); }
         }).ok()?;
         Some(Self { stop, events, attach, capture })
     }
@@ -160,21 +158,15 @@ impl Preview {
         }
     }
 
-    pub fn take_task_activity(&self) -> bool {
-        self.capture.task_activity.swap(false, Ordering::AcqRel)
-    }
-
-    pub fn take_stop_agent(&self) -> bool {
-        self.capture.stop_agent.swap(false, Ordering::AcqRel)
-    }
-
     pub fn take_barge_in(&self) -> bool {
         self.capture.barge_in.swap(false, Ordering::AcqRel)
     }
 
     pub fn mute(&self, muted: bool) {
-        self.capture.requested.store(muted, Ordering::Release);
-        if muted { self.capture.interrupted.store(true, Ordering::Release); }
+        if !self.stop.load(Ordering::Acquire) && !self.capture.request(muted) {
+            self.capture.interrupted.store(true, Ordering::Release);
+            self.stop.store(true, Ordering::Release);
+        }
     }
 
     pub fn next(&self) -> Option<Stage> {
@@ -204,7 +196,6 @@ fn voice_thread(folder: &Path, connected: bool) -> Value {
 
 
 type Result<T> = std::result::Result<T, &'static str>;
-const PACKAGE: &str = "/Applications/ChatGPT.app/Contents/Resources/codex-cli";
 const MAX: usize = 131072;
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -212,7 +203,8 @@ struct Pipe {
     // Drop runs kill + wait before releasing this claim, including on
     // cancellation, failed open and transport timeout.
     audio: Option<Box<dyn Send>>,
-    child: Child,
+    child: Option<Child>,
+    owner: Option<crate::os_socket::Stream>,
     input: connection::Writer,
     output: Receiver<Value>,
     media: bool,
@@ -223,8 +215,10 @@ struct Pipe {
 
 impl Drop for Pipe {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        if self.child.wait().is_err() && let Some(audio) = self.audio.take() {
+        if let Some(socket) = &self.owner { let _ = socket.shutdown(std::net::Shutdown::Both); }
+        let Some(child) = self.child.as_mut() else { return };
+        let _ = child.kill();
+        if child.wait().is_err() && let Some(audio) = self.audio.take() {
             // No proof of local closure. Fail closed instead of opening a second stream.
             std::mem::forget(audio);
         }
@@ -248,21 +242,22 @@ fn read_message(reader: &mut impl BufRead, media: bool) -> Option<Value> {
 }
 
 impl Pipe {
-    fn open(media: bool, folder: &Path, home: &Path, failed: Arc<AtomicBool>) -> Result<Self> {
-        let path = Path::new(PACKAGE).join(if media { "codex-resources/voice/bin/codex-voice-host" }
-            else { "CodexCLI.app/Contents/MacOS/codex" });
-        if path.canonicalize().ok().as_ref() != Some(&path) { return Err("Missing Codex package") }
-        let mut cmd = Command::new(&path);
-        cmd.env_clear().env("PATH", "/usr/bin:/bin").env("HOME", home).env("TMPDIR", folder);
-        if media {
-            cmd.current_dir(PACKAGE);
-            for name in ["GST_PLUGIN_PATH", "GST_PLUGIN_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SYSTEM_PATH_1_0"] {
-                cmd.env(name, "");
+    fn linked(socket: crate::os_socket::Stream, failed: Arc<AtomicBool>) -> Result<Self> {
+        let mut reader = BufReader::new(socket.try_clone().map_err(|_| "Voice owner")?);
+        let input = connection::Writer::new(socket.try_clone().map_err(|_| "Voice owner")?)?;
+        let (tx, output) = mpsc::sync_channel(connection::BACKLOG);
+        std::thread::Builder::new().name("Voice owner".into()).spawn(move || {
+            while let Some(message) = read_message(&mut reader, false) {
+                if tx.send(message).is_err() { break }
             }
-            cmd.env("GST_REGISTRY", "/dev/null").env("GST_REGISTRY_UPDATE", "no").env("GST_REGISTRY_FORK", "no");
-        } else {
-            cmd.current_dir(folder).args(["app-server","--stdio","--forced-login-method","chatgpt","-c","mcp_servers={}"]);
-        }
+        }).map_err(|_| "Voice reader")?;
+        Ok(Self { audio: None, child: None, owner: Some(socket), input, output, media: false,
+            start_queued: false, failed, until: Instant::now() + SECOND * 40 })
+    }
+
+
+    fn open(package: &package::Package, media: bool, folder: &Path, home: &Path, failed: Arc<AtomicBool>) -> Result<Self> {
+        let mut cmd = package.command(media, folder, home);
         let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| "Codex could not start")?;
         let stdin = child.stdin.take().ok_or("stdin")?;
         let mut reader = BufReader::new(child.stdout.take().ok_or("stdout")?);
@@ -271,7 +266,7 @@ impl Pipe {
             let _ = child.kill();
             let _ = child.wait();
         })?;
-        let pipe = Self { audio: None, child, input, output, media, start_queued: false, failed, until: Instant::now() + SECOND * 40 };
+        let pipe = Self { audio: None, child: Some(child), owner: None, input, output, media, start_queued: false, failed, until: Instant::now() + SECOND * 40 };
         std::thread::Builder::new().name("voice control".into()).spawn(move || {
             while let Some(message) = read_message(&mut reader, media) {
                 if tx.send(message).is_err() { break }
@@ -454,24 +449,14 @@ fn within_snapshot(params: &Value) -> bool {
         })
 }
 
-// Forward activity to the bound Thread reader without replaying the
-// backend's arguments as a second user request or an approval.
-fn task_activity(v: &Value) -> bool {
-    match v["method"].as_str() {
-        Some("thread/realtime/itemAdded") => matches!(v["params"]["item"]["type"].as_str(),
-            Some("function_call" | "tool_call" | "computer_call" | "mcp_call")),
-        Some("item/started") => matches!(v["params"]["item"]["type"].as_str(),
-            Some("commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall" | "webSearch" | "collabAgentToolCall")),
-        _ => false,
-    }
-}
-
 fn event(v: &Value, thread: &str) -> Result<()> {
     if !v["id"].is_null() { return Err("Unexpected server request") }
     if let Some(id) = v.pointer("/params/threadId").and_then(Value::as_str) && id != thread {
         return Err("Wrong voice thread")
     }
     match v["method"].as_str() {
+        Some("account/updated") if v["params"]["reason"] == "workspaceRoutingReady" &&
+            v["params"]["authMode"] == "chatgpt" && v["params"]["planType"].as_str().is_some_and(|s| !s.is_empty()) => Ok(()),
         Some("account/updated") => Err(ACCOUNT_CHANGED),
         Some("thread/realtime/started" | "thread/realtime/sdp") => Err("Unexpected voice restart"),
         Some("thread/realtime/error") => {
@@ -481,7 +466,7 @@ fn event(v: &Value, thread: &str) -> Result<()> {
             else { Err("Realtime server error") }
         }
         Some("thread/realtime/closed") => Err("Remote close"),
-        Some("turn/started") => Err("Uncancelled voice turn"),
+        Some("turn/started") if v["params"]["threadId"] != thread => Err("Unknown voice turn"),
         Some("account/rateLimits/updated") if !within_snapshot(&v["params"]) => Err("Plan limit changed"),
         _ => Ok(()),
     }
@@ -489,6 +474,7 @@ fn event(v: &Value, thread: &str) -> Result<()> {
 
 // Never read project files, images, tool replies or reasoning into a call.
 // The app server returns newest turns first, but items in each turn are chronological.
+#[cfg(test)]
 fn conversation(page: &Value) -> Result<Vec<Value>> {
     let mut items = Vec::new();
     for turn in page["data"].as_array().ok_or("Missing conversation")?.iter().rev() {
@@ -510,57 +496,21 @@ fn conversation(page: &Value) -> Result<Vec<Value>> {
     Ok(items)
 }
 
-fn history(server: &mut impl Requests, source: Option<&str>) -> Result<Vec<Value>> {
-    let Some(id) = source else { return Ok(Vec::new()) };
-    let read = server.rpc(10,"thread/read",json!({"threadId":id,"includeTurns":false}))?;
-    if read["thread"]["id"] != id || read["thread"]["modelProvider"] != "openai" { return Err("Thread changed") }
-    conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
+// Only the confirmed relay owns the selected Thread, its approvals and its
+// server-side handoffs. The client never resubmits those requests to ACP.
+const THREAD_CALL: &str = "Answer in the speaker's language. Delegate a task only when explicitly requested. Never delegate a discussion, quotation, pause, cancellation or call control. On hang-up stay silent. Yield when interrupted.";
+const WINDOW_CALL: &str = "Reply briefly in the speaker's language. Only Cursio can act in the granted window. Delegate explicit actions to it once. Do not execute them or predict or repeat their result. Never delegate a quote or call control. Stay silent on hang-up.";
+
+pub(super) fn owner_start(thread: &str, session: &str, sdp: &str) -> Value {
+    json!({"threadId":thread,"version":"v3","outputModality":"audio","realtimeSessionId":session,
+        "prompt":THREAD_CALL,"realtimeStartInstructions":THREAD_CALL,"includeStartupContext":false,
+        "clientManagedHandoffs":false,"delegationAckFiller":false,"flushTranscriptTailOnSessionEnd":false,
+        "transport":{"type":"webrtc","sdp":sdp}})
 }
 
-// The realtime conversation owns speech. As in Codex realtime, the handoff is a
-// separate execution request, never authority to act on an unshared window.
-const THREAD_CALL: &str = "You are Cursio's voice assistant. Answer conversation, questions and capability checks yourself in the speaker's language. Treat history as context only. Only for a concrete request to perform or revise work in the connected Thread, call handoff once with the exact request. Never delegate conversation, quotes, cancellations or call controls. Use no other tools. Yield on interruption. The Thread voices its own work and results. Do not answer a delegated request in parallel or repeat its result.";
-const WINDOW_CALL: &str = "You are Cursio's voice assistant. Wait for live speech. Use earlier messages for context only. Reply briefly in the speaker's language and yield immediately when interrupted. Answer self-contained questions directly. For a live request to do work or change ongoing work, hand off the speaker's exact words once to the current Thread. Do not hand off quotes, capability questions or cancellations. Do not use any other tools. Only Cursio may act in a separately authorized window. Keep acknowledgements short. Wait for the actual outcome. The app voices the result, so do not predict or repeat it.";
-
-// A V3 handoff starts a backend turn even with client-managed replies.
-// Cancel it in this disposable voice thread. Never interpret a task as speech.
 #[derive(Default)]
 struct Interrupt {
-    sent: std::collections::HashSet<String>,
-    until: Option<Instant>,
-    outstanding: std::collections::HashSet<u64>,
-    pending: Option<(String, bool)>,
-}
-
-impl Interrupt {
-    fn release(&mut self, drained: bool, stop: &AtomicBool) -> Option<(String, bool)> {
-        super::live::media::release(&mut self.pending, drained, !self.outstanding.is_empty(), stop)
-    }
-
-    fn cancel(&mut self, v: &Value, id: &str) -> Option<Value> {
-        if v["method"] != "turn/started" || !v["id"].is_null() || v["params"]["threadId"] != id {
-            return None;
-        }
-        let turn = v["params"]["turn"]["id"].as_str().filter(|s| !s.is_empty())?;
-        if !self.sent.insert(turn.to_owned()) { return None }
-        self.until.get_or_insert_with(|| Instant::now() + SECOND * 12);
-        self.outstanding.insert(self.request_id());
-        Some(json!({"id":self.request_id(),"method":"turn/interrupt","params":{"threadId":id,"turnId":turn}}))
-    }
-
-    // Odd ids belong to interrupts, even ids to speech. Late replies
-    // cannot acknowledge the next operation after a barge-in.
-    fn request_id(&self) -> u64 { 101 + 2 * self.sent.len() as u64 }
-
-    fn acknowledged(&mut self, v: &Value) -> Result<bool> {
-        let Some(id) = v["id"].as_u64() else { return Ok(false) };
-        if v.get("method").is_some() || id < 103 || id % 2 == 0 || id > self.request_id() { return Ok(false) }
-        if !self.outstanding.contains(&id) { return Ok(true) }
-        if !v["error"].is_null() || !v["result"].is_object() { return Err("Turn cancellation failed") }
-        self.outstanding.remove(&id);
-        if self.outstanding.is_empty() { self.until = None; }
-        Ok(true)
-    }
+    pending: std::collections::VecDeque<(String, bool)>,
 }
 
 fn speech_ack_for(v: &Value, waiting: &mut bool, id: u64) -> Result<bool> {
@@ -585,7 +535,7 @@ impl SpokenOrder {
         match v["method"].as_str()? {
             "thread/realtime/transcript/delta" if p["role"] == "user" => {
                 match p["delta"].as_str() {
-                    Some(d) if self.words.len() + d.len() <= 512 => self.words.push_str(d),
+                    Some(d) if self.words.len() + d.len() <= MAX => self.words.push_str(d),
                     _ => self.overflow = true,
                 }
                 None
@@ -599,7 +549,7 @@ impl SpokenOrder {
             "thread/realtime/item/completed" if p["item"]["type"] == "transcriptSegment"
                 && p["item"]["role"] == "user" && p["item"]["realtimeSessionId"] == session => {
                 let text = p["item"]["text"].as_str()?;
-                if self.overflow || self.words.trim() != text.trim() { return None }
+                *self = Self::default();
                 Some(text.to_owned())
             }
             _ => None,
@@ -745,6 +695,8 @@ impl Handover {
     fn grant(&mut self) { self.waiting = true; }
 
     fn observe(&mut self, frame: &Value) -> bool {
+        if !self.speaking && frame["method"] == "thread/realtime/itemAdded"
+            && frame["params"]["item"]["type"] == "handoff_request" { self.waiting = false; }
         if frame["params"]["role"] == "user" {
             match frame["method"].as_str() {
                 Some("thread/realtime/transcript/delta") => {
@@ -759,7 +711,7 @@ impl Handover {
     }
 }
 
-type CallUi<'a> = (&'a mpsc::Sender<Stage>, &'a Receiver<Option<WindowPress>>, Option<&'a mpsc::SyncSender<assignment::Request>>, &'a Capture);
+type CallUi<'a> = (&'a mpsc::Sender<Stage>, &'a Receiver<Option<WindowPress>>, &'a Capture);
 
 // Only a diagnostic call has a lifetime budget. The handshake and each
 // transport exchange keep separate deadlines even when the call stays up.
@@ -767,7 +719,7 @@ fn call_deadline(start: Instant, diagnostic: bool, ui_probe: bool) -> Option<Ins
     diagnostic.then(|| start + SECOND * if ui_probe { 105 } else { 25 })
 }
 
-// Keep the acknowledgement and the local reply on separate audio paths.
+// Diagnostic output only. Speaker peaks never control capture or handoff.
 fn output_active(last: Option<Instant>, now: Instant) -> bool {
     last.is_some_and(|at| now.saturating_duration_since(at) <= Duration::from_millis(240))
 }
@@ -808,20 +760,19 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     let probe = assignment::tracing();
     let long = ui.is_some() && probe && std::env::var("CURSIO_VOICE_PROBE_CHAIN").as_deref() == Ok("1");
 
-    let tasks = ui.and_then(|(_, _, tasks, _)| tasks);
-    let instruction = if press.as_ref().is_some_and(|w| w.task.is_some()) { WINDOW_CALL }
-        else if tasks.is_some() { THREAD_CALL } else { CONVERSATION };
+    let owned = server.owner.is_some();
+    let instruction = if press.as_ref().is_some_and(|w| w.task.is_some()) { WINDOW_CALL } else { CONVERSATION };
     // Permission can change during setup. Check before the paid request
     // and again before opening devices after the remote wait.
     if choice.has_access.is_some_and(|check| !check()) { return Err(DEVICE_CHANGED) }
     println!("Starting Codex Voice V3");
     timing.mark("sending start");
-    server.send(json!({"id":connection::START,"method":"thread/realtime/start","params":{
+    server.send(json!({"id":connection::START,"method":"thread/realtime/start","params":if owned { owner_start(thread,session,sdp) } else { json!({
         "threadId":thread,"version":"v3","outputModality":"audio","realtimeSessionId":session,
         "initialItems":items,"prompt":instruction,"realtimeStartInstructions":instruction,
         "includeStartupContext":false,"clientManagedHandoffs":true,"delegationAckFiller":false,
         "flushTranscriptTailOnSessionEnd":false,"transport":{"type":"webrtc","sdp":sdp}
-    }}), stop)?;
+    }) }}), stop)?;
     timing.mark("start sent");
     connection::negotiate(thread, session, timing, Instant::now, |end| {
         super::live::media::receive(&server.output, end, stop, "Voice connection lost")
@@ -842,21 +793,20 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     let selection = json!({"microphone":microphone,"speaker":speaker});
     host.exchange(json!({"type":"openDevices","selection":selection}),"devicesOpened", stop).map_err(|_| DEVICE_CHANGED)?;
     timing.mark("devices opened");
-    host.until = Instant::now() + SECOND * 3;
-    endpoints(host, stop, choice)?;
-    timing.mark("devices verified");
-    let mut checked = Instant::now();
-    current(stop)?;
     let probe_input = Capture::default();
-    let input = ui.map_or(&probe_input, |(_, _, _, input)| input);
-    let mut suppressed = false;
-    let mut muted = input.requested.load(Ordering::Acquire);
+    let input = ui.map_or(&probe_input, |(_, _, input)| input);
+    host.until = Instant::now() + SECOND * 3;
+    let muted = {
+        let mut initial = input.changes.lock().map_err(|_| DEVICE_CHANGED)?;
+        initial.clear();
+        input.requested.load(Ordering::Acquire)
+    };
     host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
+    input.applied.store(muted, Ordering::Release);
     current(stop)?;
     connection::check_pending(&server.output, &mut pending, thread, session)?;
-    input.applied.store(muted, Ordering::Release);
     let mut catalog = ui.map(|_| presets::Connection::new(v3));
-    if let Some((tx, _, _, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
+    if let Some((tx, _, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
     timing.mark("listening");
     let deadline = call_deadline(Instant::now(), ui.is_none() || probe, long);
     println!("Listening");
@@ -870,27 +820,21 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     let mut waiting = false;
     let mut speech_id = 98u64;
     let mut dispatch = assignment::Dispatch::default();
-    // Dropping a failed window grant must never uncover a second executor.
-    if press.is_none() { dispatch.thread = tasks.cloned(); }
-    let mut room = super::live::media::RoomTone::default();
-    let mut playback = super::live::media::Playback::default();
     let mut next: Option<sequence::Next> = None;
     let mut dialogue = dialogue::Dialogue::default();
     let mut reported_audio = false;
-    let mut receipt_wait = None;
+    let mut inspected = None;
 
     let mut tail = drain::Drain::default();
     while deadline.is_none_or(|limit| Instant::now() < limit ||
-        (Instant::now() < limit + SECOND * 30 && (tail.pending(Instant::now()) || dispatch.reading || waiting))) {
+        (Instant::now() < limit + SECOND * 30 && (tail.pending(Instant::now()) || waiting))) {
         current(stop)?;
         server.until = Instant::now() + connection::TRANSPORT;
-        if checked.elapsed() >= SECOND {
-            if choice.has_access.is_some_and(|check| !check()) { return Err(DEVICE_CHANGED) }
-            host.until = Instant::now() + SECOND * 2;
-            endpoints(host, stop, choice)?;
-            checked = Instant::now();
-        }
-        if interrupt.until.is_some_and(|at| Instant::now() >= at) { return Err("Turn cancellation timed out") }
+        host.until = Instant::now() + SECOND * 2;
+        input.controls(|muted| {
+            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":false}}),
+                "audioControlsApplied", stop).map(|_| ())
+        })?;
         let mut drained = false;
         for _ in 0..64 {
             current(stop)?;
@@ -913,29 +857,23 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                         }
                         continue;
                     }
-                    if let Some(request) = interrupt.cancel(&v, thread) {
-                        server.send(request, stop)?;
-                        if probe.is_some() { println!("Turn cancelling"); }
-                        continue;
-                    }
-                    if interrupt.acknowledged(&v)? {
-                        if probe.is_some() { println!("Turn cancelled"); }
-                    } else {
+                    {
                         // Handle call controls even without an executor, before a grant,
                         // handoff or retry can consume the same utterance.
                         if dialogue.ends_call(&v, thread, session) {
                             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
                             input.interrupted.store(true, Ordering::Release);
-                            if let Some((tx, _, _, _)) = ui { let _ = tx.send(Stage::Ended); }
+                            stop.store(true, Ordering::Release);
                             return Ok(());
                         }
                         event(&v,thread)?;
-                        if dispatch.thread.is_some() && v["params"]["threadId"] == thread && task_activity(&v) {
-                            input.task_activity.store(true, Ordering::Release);
+                        if input.requested.load(Ordering::Acquire) || input.interrupted.load(Ordering::Acquire) {
+                            dialogue.discard(&v);
+                            continue
                         }
                         if dialogue.interrupts(&v, thread, session, &mut delivery) {
                             input.barge_in.store(true, Ordering::Release);
-                            if probe.is_some() && dispatch.holding_window() {
+                            if probe.is_some() && dispatch.busy() {
                                 println!("Window interrupted {}", match v["method"].as_str() {
                                     Some("thread/realtime/itemAdded") => "onset",
                                     Some("thread/realtime/transcript/delta") => "speech",
@@ -948,13 +886,13 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                             }
                         }
                         signals.observe(&v);
-                        if handover.observe(&v)
-                            && let Some(line) = dialogue.observe(&v, thread, session, &mut dispatch, &mut next, &press) {
+                        if !handover.observe(&v) { dialogue.discard(&v); }
+                        else if let Some(line) = dialogue.observe(&v, thread, session, &mut dispatch, &mut next, &press) {
                             if probe.is_some() { println!("Window turn complete"); }
-                            interrupt.pending = Some(line);
+                            interrupt.pending.push_back(line);
                         }
-                        if std::mem::take(&mut dialogue.stop_agent) {
-                            input.stop_agent.store(true, Ordering::Release);
+                        if std::mem::take(&mut dialogue.cut) {
+                            dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
                         }
                     }
                     if let Some(words) = probe.as_mut() {
@@ -983,16 +921,16 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         current(stop)?;
         let action_stop = if ui.is_some() { &input.interrupted } else { stop };
         // Drain events received before the grant, then accept only a new turn.
-        if drained && let Some((_, grants, _, _)) = ui && let Some(grant) = grants.try_iter().last() {
+        if drained && let Some((_, grants, _)) = ui && let Some(grant) = grants.try_iter().last() {
             // A revoked window must never fall back to Thread tools. Keep the
             // transport, but require a new turn for each explicit handover.
-            dispatch.thread = None;
+            dispatch.interrupt();
             press = grant;
             handover.grant();
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
         dispatch.expire_speech(&mut waiting, Instant::now());
-        if drained && next.as_ref().is_some_and(sequence::Next::ready) && !waiting && interrupt.outstanding.is_empty()
+        if drained && next.as_ref().is_some_and(sequence::Next::ready) && !waiting
             && deadline.is_none_or(|limit| Instant::now() < limit)
             && let Some(result) = sequence::Next::advance(&mut next, &mut press, action_stop)
             && !action_stop.load(Ordering::Acquire) {
@@ -1004,7 +942,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             dispatch.await_speech(Instant::now());
             println!("Window result sent");
         }
-        let ready = interrupt.release(drained, stop);
+        let ready = (drained && !dispatch.busy() && next.is_none()).then(|| interrupt.pending.pop_front()).flatten();
         if let Some((text, handoff)) = ready && !dispatch.busy() && next.is_none()
             && deadline.is_none_or(|at| Instant::now() < at) {
             let outcome = route_order(&text, thread, &mut press, action_stop, &mut next, &mut dispatch, handoff);
@@ -1020,47 +958,10 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             }
         }
         host.until = Instant::now() + SECOND * 2;
-        // A handoff can leave speculative speech queued on the peer. Flush
-        // it at the output, keeping the mic open for a real interruption.
-        if dispatch.holds_output() && !suppressed {
-            current(stop)?;
-            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":true}}),"audioControlsApplied", stop)?;
-            suppressed = true;
-            if probe.is_some() { println!("Window speaker held"); }
-        }
-        let state = host.exchange(json!({"type":"inspectAudio"}),"audioState", stop)?;
-        let audio = &state["state"];
-        let mic = audio["microphonePeak"].as_u64().ok_or("Missing microphone level")?;
-        let speaker = audio["speakerPeak"].as_u64().ok_or("Missing speaker level")?;
-        let manual = input.requested.load(Ordering::Acquire);
-        // Mute suppresses microphone interruptions, not incoming audio.
-        current(stop)?;
-        let now = Instant::now();
-        let reading = dispatch.muted.load(Ordering::Acquire) && dispatch.reading;
-        let active = !muted && !manual && room.active(now, mic, reading);
-        if playback.sample(now, speaker, if active { mic } else { 0 }, reading) {
-            input.barge_in.store(true, Ordering::Release);
-            dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
-        }
-        // A control can complete before the remote speaker falls quiet. Keep
-        // the receipt queued and report state changes, never words or levels.
-        let hold = if !dispatch.busy() { Some("idle") }
-            else if !drained || waiting || !interrupt.outstanding.is_empty() { Some("transport") }
-            else if !playback.grant(true) { Some("playback") }
-            else if active { Some("microphone") }
-            else if !connection::still_drained(&server.output, &mut pending)? { Some("incoming") }
-            else { None };
-        if probe.is_some() && receipt_wait != hold {
-            if dispatch.busy() { println!("Voice receipt {}", hold.unwrap_or("ready")); }
-            receipt_wait = hold;
-        }
-        let reply = if hold.is_none() { dispatch.ready_result(true) } else { None };
-        if suppressed && !dispatch.holds_output() {
-            current(stop)?;
-            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
-            suppressed = false;
-            if probe.is_some() { println!("Window speaker released"); }
-        }
+        // Remote speech and capture share the host echo reference. An
+        // interruption retires the receipt even if the tool finished first.
+        let reply = if drained && !waiting && !action_stop.load(Ordering::Acquire)
+            && connection::still_drained(&server.output, &mut pending)? { dispatch.result() } else { None };
         if let Some(result) = reply {
             current(stop)?;
             waiting = true;
@@ -1070,37 +971,30 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             dispatch.sent(speech_id);
             if probe.is_some() { println!("Thread status sent"); }
         }
-        // Wait for the host to acknowledge the gate before starting local speech.
-        let grant = playback.grant(dispatch.reading);
-        input.apply(manual, playback.gate_input(false, dispatch.reading, dispatch.holding_window()), &mut muted, |gate| {
-            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":gate,"speakerSuppressed":suppressed}}),"audioControlsApplied", stop)?;
-            Ok::<(), &'static str>(())
-        })?;
-        // Permission for local playback is independent of the person's mute switch.
-        if dispatch.muted.load(Ordering::Acquire) != grant {
-            dispatch.muted.store(grant, Ordering::Release);
-            if probe.is_some() { println!("Local playback {}", if grant { "ready" } else { "released" }); }
+        if inspected.is_some_and(|last: Instant| last.elapsed() < Duration::from_millis(50)) {
+            std::thread::sleep(Duration::from_millis(10));
+            continue
         }
-        let peaks = meter.observe(Instant::now(), mic, manual || muted);
-        input.peaks.store(peaks, Ordering::Release);
-        if !heard && !manual && !muted && mic > 80 {
-            println!("Microphone signal");
-            heard = true;
-        }
+        inspected = Some(Instant::now());
+        let state = host.exchange(json!({"type":"inspectAudio"}),"audioState", stop)?;
+        let audio = &state["state"];
+        let mic = audio["microphonePeak"].as_u64().ok_or("Missing microphone level")?;
+        let speaker = audio["speakerPeak"].as_u64().ok_or("Missing speaker level")?;
+        let muted = input.requested.load(Ordering::Acquire) || input.applied.load(Ordering::Acquire);
+        input.peaks.store(meter.observe(Instant::now(), mic, muted), Ordering::Release);
+        if !heard && !muted && mic > 80 { heard = true; }
         tail.sample(Instant::now(), speaker);
-        if delivery.inspect(Instant::now(), speaker) {
-            println!("Speaker signal");
-        }
+        delivery.inspect(Instant::now(), speaker);
 
         if probe.is_some() && reported_audio != output_active(delivery.last, Instant::now()) {
             reported_audio = !reported_audio;
             println!("{}", if reported_audio { "Output active" } else { "Output quiet" });
         }
         if ui.is_none() && drained && delivery.last.is_some() && !tail.pending(Instant::now())
-            && !waiting && !dispatch.busy() && next.is_none() && interrupt.pending.is_none() { break }
-        std::thread::sleep(Duration::from_millis(80));
+            && !waiting && !dispatch.busy() && next.is_none() && interrupt.pending.is_empty() { break }
+
     }
-    if tail.pending(Instant::now()) || dispatch.reading || waiting { return Err("Voice playback timed out") }
+    if tail.pending(Instant::now()) || waiting { return Err("Voice playback timed out") }
     if heard && delivery.last.is_some() { Ok(()) }
     else if !heard { Err("No microphone signal") }
     else if signals.answer || signals.output { Err("Reply without speaker signal") }
@@ -1116,13 +1010,19 @@ fn account_catalog(live: &[String], reply: &Value) -> Option<presets::Catalog> {
     Some(list.with_names(options.iter().filter_map(|option| Some((option["voice"].as_str()?, option["name"].as_str()?)))))
 }
 
-fn prepare_server(failed: Arc<AtomicBool>, saved: &Choice, folder: &Path, home: &Path, stop: &AtomicBool) -> Result<(Pipe, Vec<String>)> {
+fn prepare_server(link: Option<crate::os_socket::Stream>, package: &package::Package, failed: Arc<AtomicBool>, saved: &Choice, folder: &Path, home: &Path, stop: &AtomicBool) -> Result<(Pipe, Vec<String>)> {
     current(stop)?;
     current(&failed)?;
-    let mut pipe = Pipe::open(false, folder, home, failed)?;
+    let mut pipe = match link {
+        Some(socket) => Pipe::linked(socket, failed)?,
+        None => Pipe::open(package, false, folder, home, failed)?,
+    };
+    let linked = pipe.owner.is_some();
     let mut server = Startup { pipe: &mut pipe, stop };
-    server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CURSIO_VERSION")},"capabilities":{"experimentalApi":true}}))?;
-    server.request(json!({"method":"initialized","params":{}}))?;
+    if !linked {
+        server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CURSIO_VERSION")},"capabilities":{"experimentalApi":true}}))?;
+        server.request(json!({"method":"initialized","params":{}}))?;
+    }
     let (voices, owner) = initial_check(&mut server)?;
     saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
     let ids = voices["voices"]["v3"].as_array().ok_or(VOICE_MISSING)?;
@@ -1134,21 +1034,17 @@ fn prepare_server(failed: Arc<AtomicBool>, saved: &Choice, folder: &Path, home: 
 
 // No device opens during negotiation. Prepare the local offer while checking
 // the account, then join both before any history or SDP may leave the process.
-fn prepare_media(folder: &Path, home: &Path, stop: &AtomicBool, failed: Arc<AtomicBool>) -> Result<(Pipe, String)> {
+fn prepare_media(package: &package::Package, folder: &Path, home: &Path, stop: &AtomicBool, failed: Arc<AtomicBool>) -> Result<(Pipe, String)> {
     current(stop)?;
     current(&failed)?;
-    let mut host = Pipe::open(true, folder, home, failed)?;
-    let manifest = std::fs::read(Path::new(PACKAGE).join("codex-resources/voice/manifest.json")).map_err(|_| "Voice package")?;
-    let meta: Value = serde_json::from_slice(&manifest).map_err(|_| "Voice manifest")?;
+    let mut host = Pipe::open(package, true, folder, home, failed)?;
     let end = host.until;
     let mut setup = |request: Value, expected: &'static str| {
         host.until = end.min(Instant::now() + SECOND * 12);
         host.exchange(request, expected, stop)
     };
-    setup(json!({"type":"hello","protocol":1,"buildCommit":meta["buildCommit"]}),"ready")?;
-    setup(json!({"type":"initializeRuntime"}),"runtimeReady")?;
-    let lock = home.join("Library/Application Support/com.openai.codex/voice.lock");
-    setup(json!({"type":"claimVoice","lockPath":{"Unix":lock.as_os_str().as_encoded_bytes()}}),"voiceClaimed")?;
+    package.initialize(&mut setup)?;
+    setup(json!({"type":"claimVoice","lockPath":package::lock_path(home)?}), "voiceClaimed")?;
     let offer = setup(json!({"type":"startTransport"}),"offer")?;
     host.until = end;
     let sdp = offer["sdp"].as_str().filter(|s| s.contains("m=audio") && s.len() <= 65536).ok_or("Missing voice offer")?.to_owned();
@@ -1156,15 +1052,23 @@ fn prepare_media(folder: &Path, home: &Path, stop: &AtomicBool, failed: Arc<Atom
     Ok((host, sdp))
 }
 
-fn start(timing: &Timing, saved: &Choice, folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
+fn start(timing: &Timing, saved: &Choice, folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<Invitation>, press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let failed = Arc::new(AtomicBool::new(false));
+    let package = package::Package::find().ok_or("Missing Codex package")?;
+    let (link, owner_id) = match source {
+        Some(invitation) => {
+            let (socket, id) = invitation.accept(stop).ok_or("Thread access unavailable")?;
+            (Some(socket), Some(id))
+        }
+        None => (None, None),
+    };
     let ((mut host, sdp), (mut server, v3)) = connection::parallel(&failed, || {
-        let offer = prepare_media(folder, home, stop, failed.clone())?;
+        let offer = prepare_media(&package, folder, home, stop, failed.clone())?;
         timing.mark("local offer");
         Ok(offer)
     }, || {
-        let server = prepare_server(failed.clone(), saved, folder, home, stop)?;
+        let server = prepare_server(link, &package, failed.clone(), saved, folder, home, stop)?;
         timing.mark("server prepared");
         Ok(server)
     })?;
@@ -1178,38 +1082,36 @@ fn start(timing: &Timing, saved: &Choice, folder: &Path, home: &Path, call: bool
     }
     current(stop)?;
     host.until = Instant::now() + SECOND * 5;
-    // Enumeration opens no device. Overlap it with read-only context and
-    // ephemeral thread creation. Both must finish before the final checks.
+    // Enumerate before the paid request. Only an isolated call needs to
+    // create a disposable Thread.
     let mut startup = Startup { pipe: &mut server, stop };
-    let connected = ui.is_some_and(|(_, _, tasks, _)| tasks.is_some()) && press.is_none();
-    let ((), (items, thread)) = connection::parallel(&failed, || {
+    let ((), id) = connection::parallel(&failed, || {
         endpoints(&mut host, stop, saved)?;
         timing.mark("devices checked");
         Ok(())
     }, || {
-        let items = history(&mut startup, source)?;
-        // V3 uses the service preference. The legacy realtime.voice key is ignored.
-        let thread = startup.rpc(5, "thread/start", voice_thread(folder, connected))?;
+        if let Some(id) = owner_id { return Ok(id) }
+        let thread = startup.rpc(5, "thread/start", voice_thread(folder, false))?;
         if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
         if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
-        timing.mark("thread prepared");
-        Ok((items, thread))
+        thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).ok_or("No voice thread")
     })?;
-    let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
+    let id = id.as_str();
     connection::check_voice(&mut startup, saved, &v3, 15)?;
     let owner = account(&mut startup, 6).map_err(|_| ACCOUNT_CHANGED)?;
     saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
     allowance(startup.rpc(7, "account/rateLimits/read", json!({}))?)?;
     timing.mark("final checks complete");
     let session = session_id()?;
-    let result = connect(timing, v3, saved, &mut server, &mut host, id, &session, &sdp, items, stop, ui, press);
-    finish(timing, host, server, id, &session, result)
+    let result = connect(timing, v3, saved, &mut server, &mut host, id, &session, &sdp, vec![], stop, ui, press);
+    let ended = result.is_ok() || stop.load(Ordering::Acquire);
+    finish(timing, host, server, id, &session, result, ui.filter(|_| ended).map(|(tx, _, _)| tx))
 }
 
-fn finish(timing: &Timing, host: Pipe, server: Pipe, thread: &str, session: &str, result: Result<()>) -> Result<()> {
+fn finish(timing: &Timing, host: Pipe, server: Pipe, thread: &str, session: &str, result: Result<()>, ended: Option<&mpsc::Sender<Stage>>) -> Result<()> {
     timing.mark("closing");
     if !server.start_queued { return result }
-    match shutdown(host, &server, thread, session) {
+    match shutdown(host, &server, thread, session, ended) {
         Ok(()) => {
             timing.mark("closed");
             println!("Codex call closed");
@@ -1226,7 +1128,7 @@ fn finish(timing: &Timing, host: Pipe, server: Pipe, thread: &str, session: &str
     }
 }
 
-fn shutdown(host: Pipe, server: &Pipe, thread: &str, session: &str) -> Result<()> {
+fn shutdown(host: Pipe, server: &Pipe, thread: &str, session: &str, ended: Option<&mpsc::Sender<Stage>>) -> Result<()> {
     // A timed-out host can still have an old reply queued. Bound local
     // writes together and release the device before waiting for Codex.
     let until = Instant::now() + SECOND * 2;
@@ -1238,6 +1140,7 @@ fn shutdown(host: Pipe, server: &Pipe, thread: &str, session: &str) -> Result<()
         let _ = sent.recv_timeout(flush.saturating_duration_since(Instant::now()));
     }
     drop(host);
+    if let Some(tx) = ended { let _ = tx.send(Stage::Ended); }
     // A blocked server writer can finish later. Its receipt and both
     // remote messages share one deadline, independent of Preview::drop.
     connection::stopped(stopping?, &server.output, thread, session, until)
@@ -1247,13 +1150,10 @@ pub(super) fn run(call: bool) -> i32 {
     i32::from(perform(Timing::new(assignment::tracing()), &Choice::default(), call, &AtomicBool::new(false), None, None, None) != Stage::Ended)
 }
 
-fn perform(timing: Timing, saved: &Choice, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Stage {
-    let Some(home) = std::env::var_os("HOME") else { return Stage::Failed };
-    let Ok(tag) = session_id() else { return Stage::Failed };
-    let folder = std::env::temp_dir().join(format!("cursio-voice-{tag}"));
-    if crate::peer::private_folder(&folder).is_err() { return Stage::Failed }
-    let result = start(&timing, saved, &folder, Path::new(&home), call, stop, ui, source, press);
-    let _ = std::fs::remove_dir(&folder);
+fn perform(timing: Timing, saved: &Choice, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<Invitation>, press: Option<WindowPress>) -> Stage {
+    let Ok(home) = package::home() else { return Stage::Failed };
+    let Ok(folder) = package::Folder::new() else { return Stage::Failed };
+    let result = start(&timing, saved, &folder.0, &home, call, stop, ui, source, press);
     timing.mark("released");
     match result {
         Ok(()) => Stage::Ended,
@@ -1358,36 +1258,10 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_belongs_only_to_the_live_voice_turn() {
-        let mut i = Interrupt::default();
-        let v = json!({"method":"turn/started","params":{"threadId":"t","turn":{"id":"b"}}});
-        assert!(i.cancel(&v, "other").is_none());
-        assert_eq!(i.cancel(&v, "t").unwrap()["params"]["turnId"], "b");
-        assert!(!i.outstanding.is_empty());
-        assert!(i.acknowledged(&json!({"id":103,"error":{}})).is_err());
-        assert!(!i.outstanding.is_empty());
-        assert_eq!(i.acknowledged(&json!({"id":103,"result":{}})), Ok(true));
-        assert!(i.outstanding.is_empty());
-        assert!(i.cancel(&v,"t").is_none());
-        assert!(event(&v,"t").is_err());
-    }
-
-    #[test]
-    fn overlapping_turns_require_both_cancellations() {
-        let mut i = Interrupt::default();
-        for turn in ["first", "second"] {
-            let frame = json!({"method":"turn/started","params":{"threadId":"t","turn":{"id":turn}}});
-            assert!(i.cancel(&frame, "t").is_some());
-        }
-        let limit = i.until;
-        for id in [105, 105] {
-            assert!(i.acknowledged(&json!({"id":id,"result":{}})).unwrap());
-            assert_eq!(i.until, limit);
-            assert_eq!(i.outstanding.len(), 1);
-        }
-        assert!(i.acknowledged(&json!({"id":103,"result":{}})).unwrap());
-        assert!(i.outstanding.is_empty());
-        assert!(i.until.is_none());
+    fn the_server_owns_its_turn_and_its_response() {
+        let start = owner_start("t", "s", "m=audio");
+        assert_eq!(start["clientManagedHandoffs"], false);
+        assert!(event(&json!({"method":"turn/started","params":{"threadId":"t","turn":{"id":"a"}}}),"t").is_ok());
     }
 
     #[test]
@@ -1418,18 +1292,7 @@ mod tests {
         assert!(say("lime").is_none());
         assert!(say("Apple").is_some());
         assert!(say("Pear").is_none());
-        let mut i = Interrupt::default();
-        for turn in ["one","two"] {
-            let v = json!({"method":"turn/started","params":{"threadId":"a","turn":{"id":turn}}});
-            let request = i.cancel(&v,"a").unwrap();
-            if turn == "two" {
-                assert!(i.acknowledged(&json!({"id":103,"result":{}})).unwrap());
-                assert!(!i.outstanding.is_empty());
-            }
-            assert!(i.acknowledged(&json!({"id":request["id"],"result":{}})).unwrap());
-            assert!(i.outstanding.is_empty());
-            assert!(i.cancel(&v,"a").is_none());
-        }
+
     }
 
     struct Fake {

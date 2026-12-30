@@ -343,7 +343,7 @@ impl ChatView {
     /// The gear as a way of the strip, a quiet button that stands beside End, while a conversation that has begun goes on: it is never a button that has nothing to open. It is a stop of the Tab key
     /// like the words beside it, so the keyboard reaches it, opens the menu with Enter or Space and finds itself on it again when the menu goes.
     pub(super) fn call_gear_way(&self, cx: &mut Context<Self>) -> Option<Way> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(What::Direct { call, stage, .. }) = self.call.as_ref().map(|model| &model.what) {
             use crate::codex_bridge::subscription::Stage;
             if !matches!(stage, Stage::Offer | Stage::Listening | Stage::VoiceUnavailable) {

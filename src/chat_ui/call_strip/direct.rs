@@ -13,7 +13,7 @@ pub(super) enum Action {
 pub(super) fn action(stage: Stage, mic: Mic, history: bool, window: bool) -> Action {
     match stage {
         Stage::Offer => Action::Offer { history: history && !window, window },
-        Stage::Connecting => Action::Cancel,
+        Stage::Connecting | Stage::Reconnecting => Action::Cancel,
         Stage::Listening => Action::Talk { muted: mic.requested },
         Stage::Failed | Stage::VoiceUnavailable | Stage::AccountChanged | Stage::DeviceUnavailable | Stage::WindowLost => Action::Retry,
         Stage::Ended => Action::Close,

@@ -56,15 +56,15 @@ pub enum CallPanelEvent {
     Choose(CallChoice),
     /// Under what a conversation lacks before it begins: the system is read once more, in the same Thread, and the conversation begins if it can now. Nothing reads it for the person meanwhile.
     Retry,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     Direct,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     DirectWithHistory,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     DirectWindow,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     DirectMute { call: u64, muted: bool },
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     DirectTask,
 }
 
@@ -137,7 +137,7 @@ pub enum What {
     Intro { place: Where, input: Option<String>, language: String, hands_free: bool, lack: Option<Lack> },
     /// A conversation that is going.
     Call { snapshot: Box<Snapshot> },
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     Direct { scoped: bool, call: u64, mic: crate::codex_bridge::subscription::Mic, stage: crate::codex_bridge::subscription::Stage, history: bool, window: bool },
 }
 

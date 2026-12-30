@@ -184,12 +184,15 @@ impl SettingsView {
             modes = modes.child(self.provider_button("voice-source-local", tr!("On this computer"), Choice::Local, cx));
         }
         let mut rows = vec![self.calm_drawn(tr!("Recognition"), Some((active, self.theme.text_dim)), WORDS, modes)];
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         {
             let hint = if crate::codex_bridge::subscription::available() {
                 tr!("Codex receives audio. Control shares window actions and task status.")
             } else { tr!("Unavailable here") };
             rows.push(self.calm_drawn(tr!("Codex Voice"), Some((hint.to_owned(), self.theme.text_dim)), WORDS, div()));
+        }
+        #[cfg(target_os = "macos")]
+        {
             let mut providers = buttons();
             for (provider, id, label, reference) in PROVIDERS {
                 let kind = if form.selected == Some(provider) { Kind::Primary } else { Kind::Secondary };
@@ -231,8 +234,6 @@ impl SettingsView {
                 rows.push(self.field_row(tr!("Environment"), Some((hint.to_owned(), self.theme.text_dim)), WORDS, field));
             }
         }
-        #[cfg(windows)]
-        rows.push(self.calm_drawn(tr!("Codex Voice"), Some((tr!("Not available on Windows").to_owned(), self.theme.text_dim)), WORDS, div()));
         if local {
             let mut idle = buttons();
             for (id, title, seconds) in [

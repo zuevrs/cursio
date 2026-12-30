@@ -52,6 +52,9 @@ pub(super) fn catalog_reply(
 // Wait on the setup worker, never on the UI or on the remote stop RPC.
 struct MediaClaim;
 
+#[cfg(test)]
+pub(super) static HOST_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 static HOST: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 static RELEASED: std::sync::Condvar = std::sync::Condvar::new();
 
@@ -400,6 +403,7 @@ mod tests {
 
     #[test]
     fn immediate_redial_waits_for_the_local_host_only() {
+        let _guard = HOST_TEST.lock().unwrap();
         let server = Writer::new(std::io::sink()).unwrap();
         server.queue(b"{}\n".to_vec()).unwrap();
         let host = Writer::new(std::io::sink()).unwrap();

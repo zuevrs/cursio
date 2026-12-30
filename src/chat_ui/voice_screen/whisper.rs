@@ -44,7 +44,7 @@ impl ChatView {
         let call = self.screen_call()?;
         let snapshot = match &model.what {
             What::Call { snapshot } => Some(snapshot.as_ref()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             What::Direct { .. } => None,
             _ => return None,
         };

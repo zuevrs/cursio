@@ -11,7 +11,7 @@
 
 mod inbox;
 mod carried;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod direct;
 mod ears;
 mod gear;
@@ -48,7 +48,7 @@ pub(super) struct Talk {
     reconnect: Option<Instant>,
     turns: Option<Turns>,
     seat: Option<Seat>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     direct: Option<direct::Direct>,
     beating: bool,
     task: Option<Task<()>>,
@@ -91,7 +91,7 @@ impl Talk {
     // Drop the recognizer and speaker before opening the realtime channel.
     // The seat keeps HasTheVoice across connection, retry and local fallback.
     fn take_voice(&mut self) -> HasTheVoice {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if self.direct.is_some() {
             self.checking = None;
             self.reconnect = None;
@@ -254,11 +254,13 @@ impl Shell {
             }
         };
         let language = self.call_language();
-        #[cfg(target_os = "macos")]
-        {
+        #[cfg(any(target_os = "macos", windows))]
+        let checking_runtime = if direct::Direct::eligible(&target) {
             crate::speech::mic_priority::install_live_audio();
-            self.talk.direct = direct::Direct::offer(&target);
-        }
+            let ready = crate::codex_bridge::subscription::verification();
+            self.talk.direct = (ready == Some(true)).then(|| direct::Direct::new(target.binding.clone()));
+            ready.is_none()
+        } else { false };
         let chosen = self.input_lack();
         // Only a pending device check or an actionable failure needs the setup strip.
         let reading = if chosen.is_some() { None } else { self.call_reading() };
@@ -304,7 +306,41 @@ impl Shell {
             helpers: Vec::new(),
             _voice: self.talk.take_voice(),
         });
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
+        if checking_runtime {
+            let language = self.call_language();
+            let Some(seat) = self.talk.seat.as_mut() else { return };
+            let number = seat.number;
+            let saved = seat.intro.replace(Intro { place: Where::Checking, input: None,
+                language, hands_free, lack: None, again: false, before: None });
+            self.talk.checking = Some(cx.spawn_in(window, async move |this, cx| {
+                let ready = loop {
+                    if let Some(ok) = crate::codex_bridge::subscription::verification() { break ok }
+                    cx.background_executor().timer(BEAT).await;
+                };
+                this.update_in(cx, |this, window, cx| {
+                    let Some(seat) = this.talk.seat.as_mut().filter(|s| s.number == number) else { return };
+                    seat.intro = saved;
+                    let Some(current) = seat.workspace.read(cx).voice_target(seat.pane, cx).ok()
+                        .filter(|t| t.binding == target.binding) else { return this.end_call(window, cx) };
+                    this.talk.checking = None;
+                    if ready && direct::Direct::eligible(&current) {
+                        this.talk.turns = None;
+                        this.talk.reconnect = None;
+                        this.talk.direct = Some(direct::Direct::new(current.binding));
+                        this.direct_launch(window, cx);
+                    } else if let Some(reading) = reading {
+                        this.call_read_system(reading, window, cx);
+                    } else if seat.intro.is_none() {
+                        this.call_start(window, cx);
+                    }
+                    this.call_refresh(this.call_clock(), cx);
+                }).ok();
+            }));
+            self.call_refresh(now, cx);
+            return
+        }
+        #[cfg(any(target_os = "macos", windows))]
         if self.talk.direct.is_some() {
             self.direct_launch(window, cx);
             return;
@@ -524,7 +560,7 @@ impl Shell {
 
     /// The conversation begins: its engine is tied to the Thread that was found, and the Thread starts to keep what its agent says.
     fn call_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if self.talk.direct.is_some() { return }
         let Some((workspace, pane)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane)) else { return };
         // However a conversation comes to begin (a system that was read, an explanation that was answered), it never begins over the system's recognizer for a person who chose the one on this
@@ -584,7 +620,7 @@ impl Shell {
         }
         // What is said is heard by the screen control of the Thread first, where the host has one (`ears.rs`).
         turns.conversation(self.config.voice.conversation_port, &self.config.voice.conversation_model);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         turns.reply_voice(&self.config.voice);
         // The first sound can arrive before the first periodic look. Give the controller this Thread's actual state before opening the microphone.
         self.call_works(&workspace, pane, &target.look(), cx);
@@ -651,11 +687,8 @@ impl Shell {
     // A live call captured the old port and voice. Drop the current reply without replaying it.
     #[cfg(any(target_os = "macos", windows))]
     pub(super) fn revoke_speech_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(target_os = "macos")]
-        if let Some(direct) = self.talk.direct.as_mut() {
-            direct.stop_synthesis();
-            return;
-        }
+        #[cfg(any(target_os = "macos", windows))]
+        if self.talk.direct.is_some() { return }
         let voice = self.config.voice.clone();
         self.call_do(window, cx, move |turns, now| {
             if !turns.local_service() { return None; }
@@ -667,7 +700,7 @@ impl Shell {
 
     fn finish_call(&mut self, now: Instant, cx: &mut Context<Self>) {
         self.talk.reconnect = None;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         { self.talk.direct = None; }
         // What the person put together in the conversation and did not send is asked for before it ends, which lets go of it: the Thread keeps it below, over its field (`voice_keep_unsent`).
         let unsent = self.talk.turns.as_ref().and_then(Turns::unsent);
@@ -794,7 +827,7 @@ impl Shell {
 
     /// A conversation is on and it is not standing still or over: the key of dictation is its.
     pub(super) fn call_owns_the_key(&self) -> bool {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if self.talk.direct.as_ref().is_some_and(direct::Direct::busy) { return true }
         let Some(seat) = &self.talk.seat else { return false };
         if seat.intro.is_some() {
@@ -850,7 +883,7 @@ impl Shell {
 
     /// Does what the person asked of the engine, hands on what it gives back, and draws.
     fn call_do(&mut self, window: &mut Window, cx: &mut Context<Self>, act: impl FnOnce(&mut Turns, Instant) -> Option<Submission>) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if self.talk.direct.is_some() { return }
         let now = self.call_clock();
         if self.talk.seat.as_ref().is_none_or(|seat| seat.intro.is_some()) {
@@ -885,7 +918,7 @@ impl Shell {
     /// The words of a conversation go to the Thread, by the way that is the conversation's alone, and the Thread's answer is waited for on the next beats.
     fn call_submit(&mut self, submission: Submission, _window: &mut Window, cx: &mut Context<Self>) {
         // Direct accepts work only through its call-bound handoff inbox.
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if self.talk.direct.is_some() { return }
         let mut next = Some(submission);
         let mut turns_taken = 0;
@@ -1013,7 +1046,7 @@ impl Shell {
             }
             OrbAction::End => self.end_call(window, cx),
             OrbAction::Mute(on) => {
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 if self.talk.direct.is_some() {
                     self.direct_mute(number, on, cx);
                     self.sync_voice_orb(window, cx);
@@ -1034,7 +1067,7 @@ impl Shell {
 
     fn advance_call(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((workspace, pane, listened)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane, seat.intro.is_none())) else { return false };
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if self.talk.direct.is_some() { return self.direct_tick(now, window, cx) }
         if !listened || self.talk.turns.is_none() {
             return false;
@@ -1259,7 +1292,7 @@ impl Shell {
 
     fn call_model(&self, now: Instant) -> Option<Model> {
         let seat = self.talk.seat.as_ref()?;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(direct) = &self.talk.direct {
             let elapsed = seat.begun.map(|t| Duration::from_secs(seat.over.unwrap_or(now).saturating_duration_since(t).as_secs()));
             return Some(Model { agent: seat.agent.clone(), thread: seat.thread.clone(), computer: seat.computer.clone(),
@@ -1285,7 +1318,7 @@ impl Shell {
     pub(super) fn describe_call(&self) -> String {
         let Some(model) = self.call_model(self.call_clock()) else { return String::new() };
         match &model.what {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             What::Direct { stage, .. } => format!("{stage:?}\n"),
             What::Intro { .. } => format!("call: {}, {}, first time\n", model.agent, model.thread),
             What::Call { snapshot } => format!(
@@ -1313,7 +1346,7 @@ impl Shell {
 
     /// What a press on the strip asks, done (a test makes the asks of the strip without its buttons).
     pub(super) fn call_panel_does(&mut self, event: &CallPanelEvent, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(direct) = &self.talk.direct {
             match event {
                 CallPanelEvent::Choose(CallChoice::SoundSettings) => {
@@ -1351,7 +1384,7 @@ impl Shell {
             self.cut_speech();
         }
         match event {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             CallPanelEvent::Direct | CallPanelEvent::DirectTask | CallPanelEvent::DirectWithHistory | CallPanelEvent::DirectWindow | CallPanelEvent::DirectMute { .. } => {}
             CallPanelEvent::TalkDown => self.call_talk(true, window, cx),
             CallPanelEvent::TalkUp => self.call_talk(false, window, cx),
@@ -1415,7 +1448,7 @@ impl Shell {
     /// The window is quitting or closing: the microphone is let go of.
     pub(super) fn call_quit(&mut self, cx: &mut Context<Self>) {
         let now = self.call_clock();
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         { self.talk.direct = None; }
         if let Some(turns) = self.talk.turns.as_mut() {
             turns.quit(now);
