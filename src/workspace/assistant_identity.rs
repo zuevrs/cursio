@@ -1,6 +1,7 @@
 //! Local picture preferences. One file per stable id keeps independent edits independent.
 use super::*;
 use crate::assistants::id::AssistantId;
+use crate::design::{Lit, Surface};
 use choices::{Choice, Picker};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -62,6 +63,53 @@ pub(super) fn live_avatar(id: &AssistantId, state: BloubState, size: f32, theme:
     widgets::bloub_tile(place, preset, Some((state, stagger(id.as_str()))), theme)
 }
 
+fn poster(preset: Preset, size: f32, theme: Theme) -> gpui_kit::Div {
+    widgets::bloub_tile(widgets::Place::square(size), preset, None, theme).bg(gpui_kit::transparent_black())
+}
+
+pub(crate) fn still_avatar(id: &AssistantId, size: f32, theme: Theme) -> gpui_kit::Div {
+    poster(picked(id.as_str()).preset(), size, theme)
+}
+
+/// Only the stack animates. A turn in the transcript keeps its poster, even for the current speaker.
+#[derive(IntoElement)]
+pub(crate) struct RoomFace {
+    pub id: AssistantId,
+    pub speaking: bool,
+    pub size: f32,
+    pub theme: Theme,
+}
+
+impl gpui_kit::RenderOnce for RoomFace {
+    fn render(self, window: &mut Window, cx: &mut gpui_kit::App) -> impl IntoElement {
+        let Self { id, speaking, size, theme } = self;
+        let mut face = div().relative().size(px(size));
+        let target = if speaking { 1.0 } else { 0.0 };
+        let mut speech = target;
+        if widgets::moves() && !crate::flavour::scripted() {
+            let now = widgets::now();
+            let saved = window.use_state(cx, |_, _| (target, target, now));
+            let (from, to, start) = *saved.read(cx);
+            let elapsed = now.saturating_duration_since(start).as_secs_f32();
+            let t = (elapsed / crate::design::motion::NORMAL.as_secs_f32()).min(1.0);
+            speech = from + (to - from) * t;
+            if to != target {
+                // A short interruption reverses the fade from the currently visible mix.
+                saved.update(cx, |saved, _| *saved = (speech, target, now));
+            }
+            if speech != target { window.request_animation_frame(); }
+        }
+        // Separate state keys keep each live clip's wake timer independent during a crossfade.
+        for (state, opacity) in [(BloubState::Idle, 1.0 - speech), (BloubState::Speak, speech)] {
+            if opacity > 0.0 {
+                let tile = live_avatar(&id, state, size, theme).bg(gpui_kit::transparent_black());
+                face = face.child(tile.id(("room-clip", state as usize)).absolute().inset_0().opacity(opacity));
+            }
+        }
+        face
+    }
+}
+
 /// Page and addressee carry a static asset slot. An empty slot follows the current name.
 pub(crate) fn face(path: &'static str, name: &str) -> widgets::Face {
     if Preset::read(path).is_some() || (!path.is_empty() && !path.starts_with("bloub:")) {
@@ -76,14 +124,16 @@ pub(crate) fn face(path: &'static str, name: &str) -> widgets::Face {
 
 type Save = Rc<dyn Fn(Choice, &mut Window, &mut gpui_kit::App)>;
 
-fn grid(picker: &Rc<Cell<Picker>>, current: Choice, theme: Theme, save: &Save) -> gpui_kit::Div {
+fn grid(picker: &Rc<Cell<Picker>>, current: Choice, theme: Theme, save: &Save, window: &Window) -> gpui_kit::Div {
     let cursor = picker.get();
+    let by_key = window.last_input_was_keyboard();
     let mut finishes = controls::segmented(theme);
     for index in 0..bloub::FINISHES {
         let label = bloub::finish_name(index);
         let picker = picker.clone();
+        let focused = cursor.row == 0 && cursor.column == index;
         let item = controls::segment(("assistant-avatar-finish", index), label, index == cursor.finish, theme)
-            .when(cursor.row == 0 && cursor.column == index, |item| item.border_1().border_color(theme.accent))
+            .when(controls::ring_shown(focused, by_key), |item| item.shadow(controls::focus_ring(&theme)))
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 picker.set(Picker { finish: index, row: 0, column: index });
@@ -97,17 +147,17 @@ fn grid(picker: &Rc<Cell<Picker>>, current: Choice, theme: Theme, save: &Save) -
         for column in 0..(Picker { row, ..cursor }).width() {
             let choice = Picker { row, column, ..cursor }.choice();
             let preset = choice.preset();
-            let selected = preset == current.preset();
+            let selected = choice == current;
             let focused = cursor.row == row && cursor.column == column;
             let save = save.clone();
             let label = preset.label();
-            let picture = widgets::bloub_tile(widgets::Place::square(32.0), preset, None, theme);
+            let picture = poster(preset, 32.0, theme);
             let item = div().id(("assistant-avatar-choice", row * 7 + column))
                 .flex().items_center().justify_center().size(px(40.0)).shaped(crate::design::Form::Control)
-                .cursor_pointer().hover(move |item| item.bg(theme.pill_hover))
+                .cursor_pointer()
                 .when(selected, |item| item.bg(crate::design::chosen(&theme)))
-                .when(selected, |item| item.border_2().border_color(theme.accent))
-                .when(focused, |item| item.shadow(controls::focus_ring(&theme)))
+                .lit_shaped(&theme, Lit::Row)
+                .when(controls::ring_shown(focused, by_key), |item| item.shadow(controls::focus_ring(&theme)))
                 .child(picture).tooltip(widgets::tip(label, None, None, theme))
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
@@ -185,10 +235,10 @@ impl Workspace {
                 }
             });
             // Only the children handle clicks. The menu row itself has no selection or hover fill.
-            menu.min_w(px(362.0)).item(controls::menu_item(move |_, _| {
+            menu.min_w(px(362.0)).max_w(px(362.0)).item(controls::menu_item(move |window, _| {
                 // Dropping the popup also drops the keyboard subscription.
                 let _keep = &keys;
-                grid(&picker, current, theme, &save)
+                grid(&picker, current, theme, &save, window)
             }).disabled(true))
         });
         self.show_tab_menu("assistant-avatar", None, window.mouse_position(), popup, window, cx);

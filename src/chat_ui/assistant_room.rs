@@ -5,7 +5,7 @@ use super::{THREAD_META, THREAD_ROW, THREAD_SMALL, column_cap, field, glyph, in_
 use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, record::{Attachment, Room, RoomId, State}, transcript::{DisplayRow, Sender, TopicDivider, Transcript}};
 use crate::assistant_rooms::threads::{RoomThreadId, ReplyMode};
 use crate::assistants::{id::AssistantId, lines::Pulse, snapshot::Snapshot};
-use crate::design::{self, Form, Shaped, Tone, LG, MD, SM, XS};
+use crate::design::{self, Form, Lit, Shaped, Surface, Tone, LG, MD, SM, XS};
 use crate::field::Field;
 use crate::scale::px;
 use crate::theme::Theme;
@@ -212,6 +212,7 @@ pub(crate) struct Panel<'a> {
     pub height: f32,
     pub reserved: f32,
     pub button: f32,
+    pub veil: (Hsla, f32),
     pub deleting: bool,
     pub error: Option<&'a str>,
     pub theme: Theme,
@@ -246,6 +247,56 @@ fn invalid_address(text: &str, names: &[(AssistantId, String)]) -> Option<String
     Some(tr!("Check the assistant mention").to_owned())
 }
 
+/// Only the header needs the window to follow the same hover fade as the other heads.
+#[derive(IntoElement)]
+struct RoomHead {
+    workspace: Entity<Workspace>,
+    head: Div,
+    mode: Option<(Div, bool)>,
+    managing: bool,
+    more: bool,
+    theme: Theme,
+}
+
+impl gpui_kit::RenderOnce for RoomHead {
+    fn render(self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) -> impl IntoElement {
+        let Self { workspace, head, mode, managing, more, theme } = self;
+        workspace.update(cx, |_, cx| {
+            let (pointed, shown) = Workspace::room_head_reveal(window, cx);
+            let leaving = !*pointed.read(cx) && shown > 0.0;
+            let head_group = "room-head";
+            let mut head = head.id(head_group).group(head_group).on_hover(move |now, _, cx| {
+                pointed.update(cx, |pointed, cx| {
+                    if *pointed != *now {
+                        *pointed = *now;
+                        cx.notify();
+                    }
+                });
+            });
+            let icon = |key: &'static str, icon, label, action, selected| {
+                let action = if selected { Action::DismissMenu } else { action };
+                // Keep the picture through the fade out and while its menu owns the pointer.
+                let group = if selected || leaving { controls::NO_GROUP } else { head_group };
+                let button = controls::icon_button(key, icon, theme).chrome().shown_with(group).selected(selected)
+                    .opacity(if selected { 1.0 } else { shown }).tip_said(label, None)
+                    .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        ws.room_action(action.clone(), window, cx);
+                    }));
+                probe::named(button, || key.into())
+            };
+            let mut buttons = div().flex_none().flex().items_center().gap(px(design::rhythm::BETWEEN_BUTTONS));
+            if let Some((chip, constrained)) = mode {
+                head = head.child(chip.opacity(if constrained || more { 1.0 } else { shown }));
+                buttons = buttons
+                    .child(icon("room-new-thread", assets::PLUS, tr!("New Thread"), Action::NewThread, false))
+                    .child(icon("room-members", assets::BOT, tr!("Members"), Action::Edit, managing));
+            }
+            head.child(buttons.child(icon("room-more", assets::MORE, tr!("More"), Action::More, more)))
+        })
+    }
+}
+
 impl Panel<'_> {
     fn name(&self, id: &AssistantId) -> String {
         self.people.get(id).map(|one| one.name.clone()).unwrap_or_else(|| id.as_str().to_owned())
@@ -269,51 +320,35 @@ impl Panel<'_> {
         self.room.is_some_and(|room| room.leases().any(|lease| &lease.speaker == id))
     }
 
-    fn status(&self, id: &AssistantId) -> (u8, &'static str, Hsla) {
-        let theme = self.theme;
+    fn status(&self, id: &AssistantId) -> &'static str {
         match self.pulses.get(id) {
-            Some(Pulse::Waiting) => (4, tr!("Waiting"), theme.waiting),
-            Some(Pulse::Failed) => (3, tr!("Failed"), theme.danger),
-            Some(Pulse::Working) => (2, tr!("Working"), theme.text),
-            _ if self.speaking(id) => (2, tr!("Working"), theme.text),
-            Some(Pulse::Done) => (1, tr!("Done"), theme.done),
-            _ => (0, tr!("Idle"), theme.text_dim),
+            Some(Pulse::Waiting) => tr!("Waiting"),
+            Some(Pulse::Failed) => tr!("Failed"),
+            Some(Pulse::Working) => tr!("Working"),
+            _ if self.speaking(id) => tr!("Working"),
+            Some(Pulse::Done) => tr!("Done"),
+            _ => tr!("Idle"),
         }
     }
 
     fn face(&self, id: &AssistantId) -> Div {
-        let name = self.name(id);
-        let face = assistant_identity::face(assistant_identity::avatar(id.as_str()).unwrap_or_default(), &name);
-        let place = widgets::Place { corner: Form::Round.corner(), ..widgets::Place::square(FACE) };
-        let tint = widgets::Tint { rgb: Workspace::room_colour(id, &name), chosen: true };
-        let tile = widgets::brand_card_in(place, tint, face, None, true, self.theme);
-        if self.speaking(id) { tile.border_2().border_color(self.theme.text) } else { tile }
+        assistant_identity::still_avatar(id, FACE, self.theme)
     }
 
     fn stack(&self, members: &[AssistantId]) -> Div {
         let mut stack = div().id("room-people").flex().flex_none().items_center();
         for (index, id) in members.iter().take(3).enumerate() {
-            let tile = self.face(id);
-            let tile = if self.speaking(id) { tile } else { tile.border(px(1.5)).border_color(self.theme.card_on_ground()) };
-            stack = stack.child(tile.ml(px(if index == 0 { 0.0 } else { -6.0 })));
+            let mut tile = div().id(SharedString::from(id.as_str().to_owned())).relative().flex_none().size(px(FACE));
+            if index != 0 { tile = tile.ml(px(-6.0)).child(Workspace::room_cutout(FACE, self.theme)); }
+            stack = stack.child(tile.child(assistant_identity::RoomFace {
+                id: id.clone(), speaking: self.speaking(id), size: FACE, theme: self.theme,
+            }));
         }
         if members.len() > 3 {
-            let (_, _, ink) = members[3..].iter().map(|id| self.status(id)).max_by_key(|s| s.0).unwrap();
-            stack = stack.child(div().relative().ml(px(XS)).text_size(px(THREAD_SMALL)).pr(px(SM))
-                .child(format!("+{}", members.len() - 3)).child(widgets::dot(ink, 6.0).absolute().top_0().right_0()));
+            stack = stack.child(div().ml(px(XS)).text_size(px(THREAD_SMALL)).text_color(self.theme.text_dim)
+                .child(format!("+{}", members.len() - 3)));
         }
         div().flex_none().child(stack)
-    }
-
-    fn icon(&self, key: &'static str, icon: &'static str, label: &'static str, action: Action, selected: bool,
-        cx: &Context<Workspace>) -> AnyElement {
-        let action = if selected { Action::DismissMenu } else { action };
-        let button = controls::icon_button(key, icon, self.theme).boxed(self.button).selected(selected).tip_said(label, None)
-            .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                ws.room_action(action.clone(), window, cx);
-            }));
-        probe::named(button, || key.into()).into_any_element()
     }
 
     fn mode_label(&self, mode: &ReplyMode) -> String {
@@ -324,36 +359,35 @@ impl Panel<'_> {
         }
     }
 
-    fn header(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> Div {
+    fn header(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> RoomHead {
         let style = design::pane_head();
-        let mut head = div().h(px(style.height)).flex().flex_none().items_center().gap(px(style.gap))
+        let mut head = div().absolute().top_0().left_0().right_0().occlude().h(px(style.height)).flex().items_center().gap(px(style.gap))
             .pl(px(style.left)).pr(px(style.right + self.reserved));
         let room = turns.room();
         let available = self.width - self.reserved;
         if available > 360.0 { head = head.child(self.stack(&room.members)); }
         let title = room.thread(turns.thread_id()).map(|t| t.title).filter(|s| !s.is_empty()).unwrap_or(tr!("New Thread"));
         let title = if available > 440.0 { format!("{} · {title}", room.title) } else { title.to_owned() };
-        let trigger = div().id("room-threads").flex().flex_1().min_w_0().items_center().gap(px(XS))
-            .shaped(Form::Control).cursor_pointer().focusable().tab_stop(true)
+        let trigger = div().id("room-threads").flex().h(px(self.button)).min_w_0().items_center().gap(px(XS))
+            .shaped(Form::Control).lit_shaped(&self.theme, Lit::Tab).cursor_pointer().focusable().tab_stop(true)
             .role(gpui_kit::Role::Button).aria_label(SharedString::from(format!("{} · {title}", tr!("Threads"))))
             .focus_visible({ let theme = self.theme; move |style| style.shadow(design::focus_ring(&theme)) })
-            .child(div().min_w_0().truncate().font_weight(crate::theme::medium()).child(title))
-            .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, self.theme.text_dim));
+            .child(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(self.theme.text)
+                .font_weight(crate::theme::medium()).child(title))
+            .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, self.theme.text_faint));
         let switch = if self.switching { Action::DismissMenu } else { Action::Threads };
-        let trigger = controls::fade_fill(trigger, design::hover(&self.theme, Tone::Raised))
-            .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| ws.room_action(switch.clone(), window, cx)));
-        head = head.child(probe::named(trigger, || "room-threads".into()));
-        if !room.archived {
-            head = head.child(self.icon("room-new-thread", assets::PLUS, tr!("New Thread"), Action::NewThread, false, cx));
-            if available > 330.0 {
-                let mode = controls::chip("room-mode", self.mode_label(&room.reply_mode), self.theme)
-                    .on_click(cx.listener(|ws, _: &ClickEvent, window, cx| ws.room_action(Action::More, window, cx)));
-                head = head.child(div().max_w(px(available * 0.3)).overflow_hidden()
-                    .child(probe::named(mode, || "room-mode".into())));
-            }
-            head = head.child(self.icon("room-members", assets::BOT, tr!("Members"), Action::Edit, self.managing, cx));
-        }
-        head.child(self.icon("room-more", assets::MORE, tr!("More"), Action::More, self.more, cx))
+        let trigger = trigger.on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| ws.room_action(switch.clone(), window, cx)));
+        head = head.child(div().flex_1().min_w_0().flex().child(probe::named(trigger, || "room-threads".into())));
+        let mode = (!room.archived).then(|| {
+            let action = if self.more { Action::DismissMenu } else { Action::More };
+            let chip = controls::chip("room-mode", self.mode_label(&room.reply_mode), self.theme).chrome().chevron()
+                .max_w(px(available * 0.3)).on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                    ws.room_action(action.clone(), window, cx);
+                }));
+            let slot = div().flex_none().child(probe::named(chip, || "room-mode".into()));
+            (slot, !matches!(room.reply_mode, ReplyMode::All))
+        });
+        RoomHead { workspace: cx.entity(), head, mode, managing: self.managing, more: self.more, theme: self.theme }
     }
 
     fn row(&self, key: String, label: String, hint: Option<SharedString>, lead: Option<Div>, selected: bool,
@@ -438,7 +472,8 @@ impl Panel<'_> {
             menu = menu.child(self.row("room-close".into(), tr!("Close room").into(), None,
                 Some(div().child(glyph(assets::CLOSE, controls::ICON, theme.text_dim))), false, Action::Close, cx));
         }
-        menu.on_mouse_down_out(cx.listener(|ws, _, window, cx| ws.room_action(Action::DismissMenu, window, cx))).into_any_element()
+        let menu = menu.on_mouse_down_out(cx.listener(|ws, _, window, cx| ws.room_action(Action::DismissMenu, window, cx)));
+        controls::mount(menu, "room-menu")
     }
 
     fn answer(&self, key: &str, words: &str) -> AnyElement {
@@ -452,18 +487,19 @@ impl Panel<'_> {
 
     fn messages(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> AnyElement {
         let theme = self.theme;
-        let mut stream = div().flex_1().min_h_0().px(px(MD));
+        let inset = px(design::pane_head().height);
+        let mut stream = div().flex_1().min_h_0().px(px(MD)).pt(inset);
         let mut previous = None;
         let now = super::running_card::now_secs();
         let history = self.search.and_then(|hit| hit.past.as_ref()).unwrap_or_else(|| turns.history());
         if let Some(row) = self.search.and_then(|hit| hit.row.take()) {
-            // GPUI aligns children against the previous frame's viewport.
-            // Reapply once with the measured origin when opening a fresh panel.
-            self.scroll.scroll_to_top_of_item(row);
+            // Align a search hit below the overlaid header once GPUI has measured the rows.
             let scroll = self.scroll.clone();
             let view = cx.entity().downgrade();
             stream = stream.on_children_prepainted(move |_, _, cx| {
-                scroll.scroll_to_top_of_item(row);
+                if let Some(hit) = scroll.bounds_for_item(row) {
+                    scroll.set_offset(gpui_kit::point(px(0.0), scroll.bounds().top() + inset - hit.top()));
+                }
                 let view = view.clone();
                 cx.defer(move |cx| { let _ = view.update(cx, |_, cx| cx.notify()); });
             });
@@ -621,7 +657,7 @@ impl Panel<'_> {
         for (i, (id, name)) in choices.iter().enumerate() {
             if id.is_some() && !(first..first + visible).contains(&i) { continue; }
             let (key, hint, face) = match id {
-                Some(id) => (id.as_str(), self.status(id).1, Some(self.face(id))),
+                Some(id) => (id.as_str(), self.status(id), Some(self.face(id))),
                 None => ("all", tr!("Everyone in room"), None),
             };
             list = list.child(self.row(format!("room-suggest-{key}"), format!("@{name}"), Some(hint.into()), face,
@@ -640,7 +676,7 @@ impl Panel<'_> {
             .flex_none().shaped(Form::Control).cursor_pointer().focusable().tab_stop(true)
             .role(gpui_kit::Role::Button).aria_label(SharedString::from(name.clone()))
             .focus_visible(move |style| style.shadow(design::focus_ring(&theme)));
-        let mut row = controls::fade_fill(row, design::hover(&theme, Tone::Floating));
+        let mut row = row.lit_shaped(&theme, Lit::Row);
         if let Some(id) = member {
             let picked = selected.contains(id);
             let mut label = div().flex_1().min_w_0().flex().items_center().gap(px(XS))
@@ -682,32 +718,37 @@ impl Panel<'_> {
             tr_n!(selected.len(), "{n} bot · Room lives in Cursio", "{n} bots · Room lives in Cursio")
         });
         let count = tr_f!("{selected} of {total}", selected = selected.len(), total = self.eligible);
-        let head = div().flex().flex_none().h(px(46.0)).items_center().pl(px(LG)).pr(px(SM))
+        let close = controls::small_button("room-close", assets::CLOSE, theme).tip_said(tr!("Close"), None)
+            .on_click(cx.listener(|ws, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                ws.room_action(Action::Close, window, cx);
+            }));
+        let head = div().flex().flex_none().h(px(46.0)).items_center().px(px(LG))
             .child(div().flex_1().text_size(px(14.0)).font_weight(crate::theme::medium()).child(tr!("New room")))
-            .child(self.icon("room-close", assets::CLOSE, tr!("Close"), Action::Close, false, cx));
+            .child(probe::named(close, || "room-close".into()));
         let state = if focused { controls::FieldState::Focused } else { controls::FieldState::Rest };
-        let input = controls::field_well(&theme, state).h(px(32.0)).mx(px(LG)).flex_none().child(self.field.clone());
+        let input = controls::field_well(&theme, state).h(px(controls::CONTROL)).mx(px(LG)).flex_none().child(self.field.clone());
         let members = div().flex().flex_none().items_center().mt(px(LG)).mb(px(XS)).px(px(LG))
             .text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
             .child(div().flex_1().child(tr!("Members"))).child(count);
         let list = div().id("room-stream").min_h_0().overflow_y_scroll().mx(px(SM))
-            .children(self.choices.iter().map(|id| self.pick_row(Some(id), selected, cx)));
+            .children(self.choices.iter().map(|id| self.pick_row(Some(id), selected, cx)))
+            .child(self.pick_row(None, selected, cx));
         let cancel = widgets::button("room-cancel", tr!("Cancel"), widgets::Kind::Quiet, theme).px(px(SM))
             .on_click(cx.listener(|ws, _: &ClickEvent, window, cx| ws.room_action(Action::Close, window, cx)));
         let create = widgets::button("room-save", tr!("Create room"), widgets::Kind::Primary, theme).px(px(MD))
             .disabled(!ready).on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
                 if ready { ws.room_action(Action::Save, window, cx); }
             }));
-        let footer = div().flex().flex_none().items_center().gap(px(XS)).pl(px(LG)).pr(px(MD)).py(px(10.0))
+        let footer = div().flex().flex_none().items_center().gap(px(XS)).px(px(LG)).pt(px(MD)).pb(px(LG))
             .child(div().flex_1().min_w_0().text_size(px(THREAD_SMALL)).line_height(px(LG)).text_color(theme.text_dim).child(hint))
             .child(probe::named(cancel, || "room-cancel".into())).child(probe::named(create, || "room-save".into()));
         let field = self.field.read(cx).focus.clone();
         let sheet = widgets::card_of(theme, design::SHEET).w(px(400.0)).max_w_full().max_h_full()
             .text_size(px(THREAD_META)).text_color(theme.text)
             .child(head).child(probe::named(input, || "room-name".into())).child(members).child(list)
-            .child(div().mx(px(SM)).mb(px(XS)).flex_none().child(self.pick_row(None, selected, cx)))
             .children(self.error.map(|message| div().px(px(LG)).pb(px(XS)).text_color(theme.warn).child(message.to_owned())))
-            .child(design::divider(&theme, Tone::Floating)).child(footer)
+            .child(footer)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let scrim = div().id("room-scrim").w(px(self.width)).h(px(self.height)).occlude().bg(theme.scrim)
             .flex().items_center().justify_center().p(px(SM))
@@ -737,14 +778,15 @@ impl Panel<'_> {
         }
         let (Some(turns), Some(model)) = (self.room, model) else { return div().into_any_element() };
         let theme = self.theme;
+        let (ink, peak) = self.veil;
+        let veil = design::veil_with(ink, design::pane_head().height + 28.0, move |_| peak);
         let mut body = div().relative().flex().flex_col().size_full().text_size(px(THREAD_META)).text_color(theme.text)
-            .child(self.header(turns, cx)).child(design::divider(&theme, Tone::Raised));
+            .child(self.messages(turns, cx)).child(veil).child(self.header(turns, cx));
         let mut foot = div().relative().flex().flex_col().gap(px(XS));
         let mut submit = None;
         let mut picker = None;
         let mut menu = None;
         let mut warning = self.error.map(str::to_owned);
-        body = body.child(self.messages(turns, cx));
         if self.more || self.managing || self.switching { menu = Some(self.menu(turns, model.can_stop_all, cx)); }
         if turns.room().archived {
             body = body.track_focus(&self.field.read(cx).focus);

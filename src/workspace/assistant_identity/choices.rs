@@ -60,7 +60,8 @@ pub(super) struct Picker {
 
 impl Picker {
     pub(super) fn new(current: Choice) -> Self {
-        let preset = current.preset();
+        // Legacy keys still render their mapped picture, but no preset has been picked yet.
+        let Choice::Bloub(preset) = current else { return Self { finish: 0, row: 1, column: 0 } };
         Self { finish: preset.finish(), row: 1 + preset.shape() / 7, column: preset.shape() % 7 }
     }
 
@@ -195,11 +196,18 @@ mod tests {
     }
 
     #[test]
-    fn arrows_and_finish_switches_can_reach_only_the_56_presets() {
+    fn legacy_keys_open_at_the_first_preset_without_selecting_it() {
         for legacy in Choice::ALL {
-            let mut picker = Picker::new(legacy);
-            assert_eq!(picker.key("space", false), Some(Choice::Bloub(legacy.preset())));
+            let current = Choice::read(legacy.key().as_bytes());
+            let mut picker = Picker::new(current);
+            assert_eq!((picker.finish, picker.row, picker.column), (0, 1, 0));
+            assert_ne!(current, picker.choice());
+            assert_eq!(picker.key("space", false), Some(Choice::Bloub(Preset::at(0, 0))));
         }
+    }
+
+    #[test]
+    fn arrows_and_finish_switches_can_reach_only_the_56_presets() {
         let mut picker = Picker::new(Choice::Bloub(Preset::at(0, 0)));
         let mut keys = std::collections::HashSet::new();
 

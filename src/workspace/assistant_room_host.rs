@@ -230,8 +230,14 @@ impl Running {
 }
 
 impl Workspace {
-    pub(crate) fn room_colour(id: &AssistantId, name: &str) -> u32 {
-        super::assistant_sheet::bot_colour(id, name)
+    pub(crate) fn room_cutout(side: f32, theme: Theme) -> gpui_kit::Div {
+        sidebar::cutout_ring(side, theme)
+    }
+
+    pub(crate) fn room_head_reveal(window: &mut Window, cx: &mut Context<Self>) -> (Entity<bool>, f32) {
+        let pointed = window.use_keyed_state("room-head-pointed", cx, |_, _| false);
+        let shown = quiet::reveal(("room-head-shown", 0), *pointed.read(cx), window, cx);
+        (pointed, shown)
     }
 
     fn room_project(&self, cx: &gpui_kit::App) -> Option<ProjectId> {
@@ -445,7 +451,8 @@ impl Workspace {
             paused: live.is_some_and(|r| r.owner.is_none() && r.turns.pending() != 0),
             width: rect.w, height: rect.h,
             reserved: if dialog.is_some() { 0.0 } else { self.head_under_the_group(focused, rect) },
-            button: if dialog.is_some() { controls::CONTROL } else { head_row::THREAD_BUTTON },
+            button: controls::ICON_BUTTON,
+            veil: chrome_scrim::veil_ink(&self.theme, chrome_scrim::HEAD_VEIL),
             theme: self.theme, people: &people, project: &open.project, choices: &choices, eligible, editing: open.editing.as_deref(),
             field: open.field.clone(), room: live.map(|r| &r.turns), deleting: open.deleting,
             scroll: live.map_or(&scroll, |r| &r.scroll), search: live.and_then(|r| r.search.as_ref()),
