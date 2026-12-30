@@ -2832,6 +2832,8 @@ struct Pane {
     /// The page is cold: the agent that a new tab would take opens in its own screen where its person said so (`opens_in`), so no Thread of it was started under the page, and what holds
     /// the page is a Thread with no agent (`start_tab::open_page_tab_in`). Its lit tile is that agent all the same (`Lit::NewTab`), and a choice of it makes the screen. False once the page is answered.
     cold_page: bool,
+    /// The bot Thread that opened this blank split. A page alone never grants access to the bot.
+    bot_split: Option<(PaneId, assistants::Of)>,
     /// Whether the pane has been told that a picture is not pasted into the program it runs (`paste_picture`): said once for the pane (b907).
     picture_told: bool,
     /// Where the keyboard is when the pane is the Browser (`browser_view::pane`): the pane is a tab of the Browser kind, which shows the window's one browser, and the shell

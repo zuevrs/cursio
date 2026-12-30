@@ -717,10 +717,12 @@ impl Workspace {
         let cwd = terminal.cwd.clone().or_else(|| log.folder());
         let last = if cold { self.memory_key_of(cwd.as_deref()).and_then(|root| self.projects.agents.of(&root).map(str::to_string)) } else { None };
         // A Thread that has no agent is the host of the page of a split of a Terminal: its Terminal is the lit tile, and no agent is.
-        let lit = match (cold, log.agentless) {
-            (true, _) => Lit::NewTab { last: last.as_deref() },
-            (false, true) => Lit::Shell,
-            (false, false) => Lit::Thread(&log.who),
+        let parent = self.panes.get(&id)?.bot_split.as_ref().and_then(|(_, tie)| crate::vendors::by_key(&tie.agent));
+        let lit = match (cold, log.agentless, parent) {
+            (true, _, Some(agent)) => Lit::Thread(agent.spec().display_name),
+            (true, _, None) => Lit::NewTab { last: last.as_deref() },
+            (false, true, _) => Lit::Shell,
+            (false, false, _) => Lit::Thread(&log.who),
         };
         let mut list = self.start_rows(named.as_deref(), lit);
         list.split = self.is_split_pane(id);
@@ -933,6 +935,11 @@ impl Workspace {
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
             self.replace_with_program(pane, cwd, Some(format!("{line}\r")), window, cx);
             return;
+        }
+        if !alt && !matches!(agent, agent_list::ADD_AGENT | agent_list::TERMINAL | agent_list::BROWSER)
+            && self.panes.get(&pane).is_some_and(|p| p.page && p.bot_split.is_some())
+        {
+            return self.pick_split_bot(pane, agent, window, cx);
         }
         self.pick_agent_with(pane, agent, None, false, alt, window, cx);
     }

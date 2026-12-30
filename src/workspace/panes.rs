@@ -1284,6 +1284,7 @@ impl Workspace {
                 omp_sheet: None,
                 page: false,
                 cold_page: false,
+                bot_split: None,
                 picture_told: false,
                 browser: None,
                 offer_closed: None,
@@ -2960,6 +2961,59 @@ pub(crate) fn nearest_agent_pane_in_tab(
 mod tests {
     use super::*;
     use crate::project::{ProcStat, ProjectService, ServiceSource};
+
+    #[gpui_kit::test]
+    fn split_bot_tile_checks_the_folder_then_binds_a_separate_session(cx: &mut gpui_kit::TestAppContext) {
+        use crate::testkit::assistants::of_project;
+        use crate::wire::AgentState;
+        use crate::workspace::assistants_tests::{changed, claude_thread, found_agents, project_folder, scene, tie, with};
+        let _no_path = crate::workspace::profile_tab::NoProgramsOnPath::new();
+        let (opened, store) = scene(cx, "bot-split-pick", &[(71391, "bot")]);
+        let (_guard, handle, ws, _clock) = opened;
+        found_agents(cx, &ws, &["claude"]);
+        let root = project_folder("bot-split-pick");
+        let outside = project_folder("bot-split-elsewhere");
+        let owner = store.create(of_project("River", &root.to_string_lossy())).unwrap();
+        tie(&store, &owner, &root, "claude", "original");
+        claude_thread(cx, &ws, 71391, &root, "original", AgentState::Done);
+        changed(cx, &ws);
+        let sibling = with(cx, handle, &ws, |ws, window, cx| {
+            ws.chat_changed(71391, window, cx);
+            ws.start_page_split_here(Axis::Columns, window, cx);
+            let page = ws.tabs[0].focused;
+            assert_ne!(page, 71391);
+            ws.session.unregister(page);
+            let entry = ws.assistant_entry("claude").unwrap();
+            let held = &ws.panes[&page];
+            assert!(held.page && held.cold_page && held.bot_split.is_some());
+            let terminal = held.terminal.clone();
+            terminal.update(cx, |t, _| t.cwd = Some(outside.clone()));
+            ws.page_pick_in(page, &entry.id, crate::agents::Form::Chat, window, cx);
+            assert!(ws.panes[&page].page);
+            assert!(ws.space_tie(page, cx).is_none());
+            terminal.update(cx, |t, _| t.cwd = Some(root.clone()));
+            ws.page_pick_in(page, &entry.id, crate::agents::Form::Chat, window, cx);
+            let next = ws.tabs[0].focused;
+            assert_eq!(ws.tabs.len(), 1);
+            assert_eq!(ws.tabs[0].root.leaves(), [71391, next]);
+            assert!(!ws.panes[&next].page);
+            ws.session.unregister(next);
+            assert_eq!(ws.space_tie(next, cx).unwrap().assistant, owner);
+            assert!(ws.panes[&next].terminal.read(cx).session().is_none());
+            next
+        });
+        claude_thread(cx, &ws, sibling, &root, "sibling", AgentState::Done);
+        with(cx, handle, &ws, |ws, window, cx| ws.chat_changed(sibling, window, cx));
+        changed(cx, &ws);
+        ws.read_with(cx, |ws, cx| {
+            let from = ws.space_tie(71391, cx).unwrap();
+            let to = ws.space_tie(sibling, cx).unwrap();
+            assert_eq!(from.assistant, owner);
+            assert_eq!(to.assistant, owner);
+            assert_eq!(from.project, to.project);
+            assert_ne!(from.binding.unwrap(), to.binding.unwrap());
+        });
+    }
 
     #[gpui_kit::test]
     fn split_threads_and_terminals_stay_in_the_bot_tab_without_borrowing_its_session(cx: &mut gpui_kit::TestAppContext) {

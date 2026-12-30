@@ -860,13 +860,29 @@ impl Workspace {
 
     #[allow(clippy::too_many_arguments)]
     fn begin_bot(&mut self, id: &AssistantId, cleared: &Cleared, seat: &Seat, parent: Option<Parent>,
-        entry: &catalogue::Entry, line: String, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId>
+        entry: &catalogue::Entry, line: String, page: Option<PaneId>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId>
     {
-        self.cold_bot_pane(|this| this.open_tab(Some(cleared.folder.clone()), Some(format!("{line}\r")), window, cx));
-        let pane = self.tabs.get(self.active)?.focused;
+        let draft = page.and_then(|id| {
+            let chat = self.panes.get(&id)?.chat.as_ref()?;
+            Some((chat.clone(), chat.read(cx).carry_over(cx)))
+        });
+        let pane = self.cold_bot_pane(|this| {
+            let folder = Some(cleared.folder.clone());
+            let input = format!("{line}\r");
+            if let Some(page) = page {
+                this.replace_pane(page, input, folder, None, window, cx)
+            } else {
+                this.open_tab(folder, Some(input), window, cx);
+                Some(this.tabs.get(this.active)?.focused)
+            }
+        })?;
         let who = Identity { host: String::new(), agent: seat.agent.clone(), account: String::new() };
         self.assistants.pending.push(Pending { resume: None, parent, retry: None, pane, id: id.clone(), cleared: cleared.clone(), who });
         self.seed_bot(pane, id, cleared, seat, entry, &line, window, cx);
+        if let Some((old, draft)) = draft && let Some(chat) = &self.panes[&pane].chat {
+            chat.update(cx, |chat, cx| chat.restore_after_restart(draft, None, window, cx));
+            old.read(cx).draft_forget(cx);
+        }
         if let Some(root) = self.memory_key_of(Some(&cleared.folder)) && self.projects.agents.note(&root, &entry.id) {
             self.touch(cx);
         }
@@ -1046,8 +1062,55 @@ impl Workspace {
         self.pick_bot_thread(one, source, window, cx);
     }
 
+    /// Only the original neighbour can authorize a new bot Thread. Moving the page, changing
+    /// its folder or retiring the parent must not give an unrelated conversation bot access.
+    pub(super) fn pick_split_bot(&mut self, page: PaneId, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let snapshot = self.assistants.store.read();
+        let checked = || {
+            let held = self.panes.get(&page).filter(|p| p.page && p.cold_page)?;
+            let (parent, original) = held.bot_split.as_ref()?;
+            let tab = self.tabs.get(self.active)?;
+            if tab.focused != page || !tab.root.leaves().contains(parent) { return None }
+            let tie = self.tie_of_pane(*parent, &snapshot, cx)?;
+            if original.assistant != tie.assistant || original.project != tie.project || original.agent != tie.agent
+                || original.account != tie.account || original.host != tie.host
+                || original.binding.is_some() && original.binding != tie.binding { return None }
+            let one = snapshot.get(&tie.assistant)?;
+            let terminal = held.terminal.read(cx);
+            let log = terminal.chat().filter(|log| log.agentless && !super::agent_switch::said_under_a_page(log))?;
+            let cwd = terminal.cwd.clone().or_else(|| log.folder())?;
+            if one.check_use("", &cwd).ok()?.project != tie.project { return None }
+            let binding = tie.binding?;
+            let source = one.bindings.iter().find(|b| b.id == binding && b.project == tie.project)?;
+            let entries = catalogue::merged(&self.config);
+            let entry = entries.entries.iter().find(|e| e.id == agent && e.kind == EntryKind::Acp)?;
+            let key = vendors::by_name(&entry.name)?.spec().key;
+            if self.assistant_entry(key)?.id != agent { return None }
+            let inherited = one.thread_seat(source)?;
+            let seat = if key == inherited.agent { inherited }
+                else if key == one.talks.agent { one.talks.clone() }
+                else { Seat { agent: key.into(), model: None } };
+            Some((one, source, (seat != one.talks).then_some(seat)))
+        };
+        let Some((one, source, choice)) = checked() else {
+            return self.notice_error(tr!("Check the assistant's agent and Project, then try again."), cx);
+        };
+        if self.assistant_pulses(&snapshot, cx).get(&one.id).is_some_and(|p| matches!(p, Pulse::Working | Pulse::Waiting))
+            || self.unregistered_bot_thread(&one.id, &source.project, cx).is_some() {
+            return self.notice_error(tr!("Wait until the bot is idle and try again."), cx);
+        }
+        self.launch_bot_thread_in(&one.id, one.revision, source, choice, Some(page), window, cx);
+    }
+
     pub(super) fn launch_bot_thread(&mut self, id: &AssistantId, revision: u64, source: &crate::assistants::binding::Binding,
         choice: Option<Seat>, window: &mut Window, cx: &mut Context<Self>)
+    {
+        self.launch_bot_thread_in(id, revision, source, choice, None, window, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn launch_bot_thread_in(&mut self, id: &AssistantId, revision: u64, source: &crate::assistants::binding::Binding,
+        choice: Option<Seat>, page: Option<PaneId>, window: &mut Window, cx: &mut Context<Self>)
     {
         let snapshot = self.assistants.store.read();
         let Some(one) = snapshot.get(id).filter(|o| o.revision == revision && self.machine.is_none()
@@ -1113,7 +1176,7 @@ impl Workspace {
             return;
         };
         let parent = Parent { id: parent, picked };
-        if let Some(pane) = self.begin_bot(id, &cleared, seat, Some(parent), &entry, line, window, cx) {
+        if let Some(pane) = self.begin_bot(id, &cleared, seat, Some(parent), &entry, line, page, window, cx) {
             self.assistants.branches.launched(id.as_str(), pane);
             self.space_conversation(pane, id, cx);
             self.focus_pane(pane, window, cx);
@@ -1347,7 +1410,7 @@ impl Workspace {
                 let Some(line) = super::assistant_toolbox::access::launch(id.as_str(), line) else {
                     return self.assistant_cannot(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
                 };
-                match self.begin_bot(&id, &cleared, &talks, None, &entry, line, window, cx) {
+                match self.begin_bot(&id, &cleared, &talks, None, &entry, line, None, window, cx) {
                     Some(pane) => {
                         self.space_show(pane, cx);
                         self.let_blank_tab_go(blank, window, cx);

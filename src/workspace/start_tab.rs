@@ -123,8 +123,11 @@ impl Workspace {
     fn split_page_beside(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A float is in no tree, so a split from it is the split of the pane it floats over: that pane's Thread is the one that is split.
         let Some(target) = self.tabs.get(self.active).map(|tab| self.float.lead(tab)) else { return false };
-        if !self.is_switchable_thread(target, cx) || self.session.is_manager(target) {
-            return self.split_terminal_page(axis, window, cx);
+        // An ordinary warm Thread would start before the bot could check its folder, agent and tools.
+        // Leave the page cold until a tile is chosen, including when Return accepts the lit agent.
+        let parent = self.space_tie(target, cx).map(|tie| (target, tie));
+        if parent.is_some() || !self.is_switchable_thread(target, cx) || self.session.is_manager(target) {
+            return self.split_terminal_page(axis, parent, window, cx);
         }
         let Some(who) = self.panes.get(&target).and_then(|held| held.terminal.read(cx).chat().map(|log| log.who.clone())) else { return false };
         let cwd = self.current_directory(cx);
@@ -164,7 +167,9 @@ impl Workspace {
     /// (`seed_agentless`, as a new tab with no agent found has), which is only what holds the page: nothing is warmed and no agent is noted as the one used last. Return is the
     /// shell (`pick_agent`, `replace_with_shell`), another tile is that agent's empty Thread in the same pane. Not on another computer (what an agent there is made of is not known
     /// from here) and not where no agent can be started: then the split is the shell and the page is not there. Whether a pane was made is the answer, and it is always the page.
-    fn split_terminal_page(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn split_terminal_page(
+        &mut self, axis: Axis, parent: Option<(PaneId, super::assistants::Of)>, window: &mut Window, cx: &mut Context<Self>,
+    ) -> bool {
         if self.machine.is_some() || !self.has_an_agent_to_choose() {
             return false;
         }
@@ -172,8 +177,10 @@ impl Workspace {
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         // A pane that has no room for two is not split and says so (`split_into_program`): the pane that has the keyboard is the one that was there, and it is not made a page.
         let Some(pane) = self.split_into(axis, cwd, None, window, cx) else { return true };
-        if let Some(terminal) = self.panes.get(&pane).map(|held| held.terminal.clone()) {
-            terminal.update(cx, |terminal, cx| terminal.seed_agentless(folder, cx));
+        if let Some(held) = self.panes.get_mut(&pane) {
+            held.cold_page = parent.is_some();
+            held.bot_split = parent;
+            held.terminal.update(cx, |terminal, cx| terminal.seed_agentless(folder, cx));
         }
         self.chat_changed(pane, window, cx);
         self.show_page(pane, window, cx);
@@ -245,6 +252,7 @@ impl Workspace {
         if let Some(held) = self.panes.get_mut(&pane) {
             held.page = false;
             held.cold_page = false;
+            held.bot_split = None;
         }
         self.touch(cx);
         cx.notify();
