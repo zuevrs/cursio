@@ -605,7 +605,7 @@ pub fn command(args: &[String]) -> i32 {
     std::hint::black_box(ttyio::TTY_SAFE);
     let tty = ttyio::is_tty(0) && ttyio::is_tty(1);
     let color = ttyio::is_tty(1) && std::env::var_os("NO_COLOR").is_none();
-    let mut options = match parse_args(args, tty, color, ttyio::columns(1)) {
+    let LaunchOptions { mut options, assistant } = match parse_launch(args, tty, color, ttyio::columns(1)) {
         Ok(options) => options,
         Err(message) if message.is_empty() => {
             print!("{USAGE}");
@@ -627,7 +627,7 @@ pub fn command(args: &[String]) -> i32 {
         return super::list::run(options);
     }
     // The tools that were asked for are this program, started by the agent: they are known now, and not before.
-    options.mcp_servers = servers_here(options.tools);
+    options.mcp_servers = servers_here_for(options.tools, assistant.as_deref());
     // `--warm`: this program only holds the agent's adapter, ready for a Thread to take; `--warm-take`: this Thread may take one. Both are read once the tools are known,
     // for the environment that a holder gives the adapter has the tools in it, as a Thread's does.
     match take_parsed_warm() {
@@ -643,7 +643,7 @@ pub fn command(args: &[String]) -> i32 {
     // A start on a computer that is busy is given a longer wait for `initialize` (`computer_load::start_factor`). It is read here, once, on the computer the agent runs on, and carried in the
     // options, so that the engine asks the machine nothing and its tests keep the usual wait.
     options.start_factor = super::computer_load::start_factor_here();
-    run(options)
+    run(options, assistant)
 }
 
 /// How much of what is said to an agent may be waiting to be written to it, in bytes. The largest thing said to an agent is a
@@ -1053,6 +1053,24 @@ pub(super) fn fenced(cmd: Command, words: &[String], cwd: &Path) -> Command {
     fenced
 }
 
+/// Named variables and headers can carry arbitrary secrets that a pattern-based scrub cannot recognize.
+pub(super) fn outgoing_record(line: &str) -> std::borrow::Cow<'_, str> {
+    if !line.contains("mcpServers") {
+        return line.into();
+    }
+    let Ok(mut message) = serde_json::from_str::<Value>(line) else { return crate::report::GONE.into() };
+    if let Some(servers) = message.pointer_mut("/params/mcpServers").and_then(Value::as_array_mut) {
+        for server in servers {
+            for field in ["env", "headers"] {
+                if let Some(pairs) = server.get_mut(field) {
+                    *pairs = json!([]);
+                }
+            }
+        }
+    }
+    message.to_string().into()
+}
+
 /// `start_agent_in`, with the record that the lines of the agent's three pipes are written to (`traffic`: none unless the person asked for one).
 pub(super) fn start_agent_logged(
     start: &Start,
@@ -1175,7 +1193,7 @@ fn start_guarded(
             let mut wrote = Ok(());
             for out_line in out_lines {
                 if let Some(traffic) = traffic {
-                    traffic.line(Way::To, &out_line);
+                    traffic.line(Way::To, &outgoing_record(&out_line));
                 }
                 // The first line of a Thread that took a warm adapter is one the adapter has been asked already, and has answered: nothing is written, and what it
                 // answered is given now, after the engine has said the line (the engine is waiting for it from this moment on, and not before). A first line that is
@@ -1209,7 +1227,7 @@ fn start_guarded(
             let last = b.lock().unwrap_or_else(|e| e.into_inner()).on_input_closed();
             for out_line in last {
                 if let Some(traffic) = traffic {
-                    traffic.line(Way::To, &out_line);
+                    traffic.line(Way::To, &outgoing_record(&out_line));
                 }
                 if stdin.write_all(format!("{out_line}\n").as_bytes()).and_then(|()| stdin.flush()).is_err() {
                     break;
@@ -1929,7 +1947,7 @@ pub(super) fn launch_place(options: &Options, places: &super::places::Places) ->
     places.for_a_launch()
 }
 
-fn run(mut options: Options) -> i32 {
+fn run(mut options: Options, assistant: Option<String>) -> i32 {
     // What this start notes for the clock of the window (`switch_timeline`): the time is counted from here.
     let begun = Instant::now();
     let mut stages = super::stages::Stages::here(crate::switch_timeline::unix_ms());
@@ -2169,7 +2187,11 @@ fn run(mut options: Options) -> i32 {
     // A request to go into a mode that lets the agent do no more than it may now is answered for the person while the config's `agents_may_switch_mode` is on (`mode_switch`), asked at each request.
     engine.switches_modes_by(super::mode_switch::by_config);
     // `Restart agent` reads the tool servers anew, so that the agent that comes back is given the ones that are current and not the list this Thread began with (`engine/restart.rs`).
-    engine.reads_servers_by(servers_here);
+    if let Some(id) = assistant {
+        engine.reads_assistant_servers_by(move |level| servers_here_for(level, Some(&id)));
+    } else {
+        engine.reads_servers_by(servers_here);
+    }
     let mut outs = engine.on(Ev::Start, started.elapsed());
     // A Stop of a Thread of dsh on its SDK ends the process and begins another behind it: what is left to do once the engine has said `Stopped` (`dsh_sdk::Stopped`).
     let mut again: Option<Again> = None;

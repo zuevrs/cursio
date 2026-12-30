@@ -341,6 +341,7 @@ usage: cursio acp [options] -- AGENT [ARGS…]
                       nothing) before anything is said to it, and the chat ends
                       if the agent does not take that. What was said in the first
                       session is not shown again
+  --assistant ID      use this assistant’s tool servers and Library permissions
   --tools LEVEL       give the agent of this chat Cursio's own tools (the panes,
                       other agents, the browser), through the session itself:
                       Cursio is named as a tool server in the request that begins
@@ -391,9 +392,9 @@ pub fn folder_line(cwd: &Path) -> Option<String> {
 
 /// The options of `cursio acp` that take the next word for their value, WHATEVER the word is: `--name --` is a name, and the `--` that stands there ends nothing. They are the arms of
 /// `parse_args` that ask for a value, and a test holds the two together (`vendors::power_acp_cut_tests`).
-const TAKE_A_WORD: [&str; 17] = [
+const TAKE_A_WORD: [&str; 18] = [
     "--cwd", "--approve", "--prompt", "--prompt-file", "--auth", "--name", "--model", "--effort", "--mode", "--resume", "--fork", "--fork-point", "--side", "--tools", "--warm-take", "--add-dir",
-    "--project-folder",
+    "--project-folder", "--assistant",
 ];
 
 /// The words that follow `cursio acp`, cut where `cursio acp` cuts them (`walk_options`).
@@ -429,8 +430,19 @@ pub fn walk_options(words: &[String]) -> Walked<'_> {
     Walked { own, agent_at: words.len(), dashed: false }
 }
 
-/// What the command line comes to.
+/// The owner stays with the launch, including when the adapter reconnects.
+pub(super) struct LaunchOptions {
+    pub options: Options,
+    pub assistant: Option<String>,
+}
+
+#[cfg(any(test, test_support))]
 pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize) -> Result<Options, String> {
+    parse_launch(args, interactive, color, width).map(|launch| launch.options)
+}
+
+pub(super) fn parse_launch(args: &[String], interactive: bool, color: bool, width: usize) -> Result<LaunchOptions, String> {
+    let mut assistant = None;
     super::tools::remember_parsed_scope(None);
     remember_parsed_model(None);
     remember_parsed_choices(None, None);
@@ -548,6 +560,13 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                     _ => return Err(format!("`{word}` is not a setting and its value, as in --side mode=plan")),
                 }
             }
+            "--assistant" => {
+                let id = value("--assistant")?;
+                if !crate::agents::valid_assistant_id(&id) || assistant.is_some() {
+                    return Err("--assistant wants one valid assistant id".into());
+                }
+                assistant = Some(id);
+            }
             "--tools" => {
                 let word = value("--tools")?;
                 let scope = super::tools::ToolScope::parse(&word)?;
@@ -656,5 +675,5 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     remember_parsed_project_folders(project_ids);
     remember_parsed_warm(warm_asked);
     remember_parsed_held(held_asked);
-    Ok(options)
+    Ok(LaunchOptions { options, assistant })
 }

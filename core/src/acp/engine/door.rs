@@ -129,6 +129,23 @@ impl Engine {
     /// what a person reads and has no `address` and no name of a tool in it; the second is the reason, for the one who opens it. The agent is
     /// named as its card names it (`Codex`), not as the command line spelt it.
     pub(super) fn say_no_address(&mut self, card: Option<&VendorSpec>) {
+        // The ordinary stdio request serializes the list directly. Filter once at initialize,
+        // before any new, resume or load request and its retries.
+        let one_window = self.own_server().is_some_and(|s| s.args.iter().any(|arg| arg == "--attended"));
+        if one_window {
+            self.opts.mcp_servers.retain(|s| s.name == crate::mcp_setup::NAME);
+        } else if !self.doorway.takes_an_address {
+            let mut skipped = Vec::new();
+            self.opts.mcp_servers.retain(|s| {
+                if s.http_url().is_none() { return true }
+                skipped.push(s.name.clone());
+                false
+            });
+            if !skipped.is_empty() {
+                let names = skipped.iter().map(String::as_str).collect::<Vec<_>>();
+                self.skipped_mcp_notes.push(format!("{} does not take tools at an address. Left out: {}.", self.who, left_out_names(&names)));
+            }
+        }
         let wanted = card.is_some_and(|card| card.tools_door == ToolsDoor::Http && card.lacks_question_tool && !card.refuses_programs) && !self.asks_itself;
         if !wanted || self.doorway.takes_an_address || self.doorway.no_address_said || self.own_server().is_none() {
             return;
@@ -173,13 +190,18 @@ impl Engine {
         true
     }
 
-    /// The tool servers of a request that begins a session, when they are told as an address: Cursio's own with the door's address and key,
-    /// and nothing else (what is not Cursio's is a program, and the agent starts none). `[]` where the Thread has no tools of its own, and
-    /// where the door could not be opened (the footer says why).
+    /// External addresses work even when this agent cannot start programs or the bot has no workspace tools.
+    fn external_servers(&self) -> impl Iterator<Item = Value> {
+        self.opts.mcp_servers.iter().filter(|s| s.name != crate::mcp_setup::NAME && match s.http_url() {
+            Some(_) => self.doorway.takes_an_address,
+            None => self.doorway.programs_too,
+        }).map(McpServerSpec::to_json)
+    }
+
     pub(super) fn door_servers(&mut self) -> Value {
         self.say_left_out();
         let Some(own) = self.own_server().cloned() else {
-            return json!([]);
+            return Value::Array(self.external_servers().collect());
         };
         // What `cursio mcp` is given after its own name says which tools; the pane is the one the Thread is in. The scope of one window (`ToolScope::attended`) is read from it, as the door reads it.
         let args = own.args.split_first().map(|(_, flags)| flags.to_vec()).unwrap_or_default();
@@ -208,9 +230,8 @@ impl Engine {
         match self.doorway.door.as_ref() {
             Some(door) => {
                 let mut servers = vec![door.entry(crate::mcp_setup::NAME)];
-                // An agent that starts programs is given the person's own beside Cursio's address, as it is given them where it is told no address.
-                if self.doorway.programs_too && !one_window {
-                    servers.extend(self.opts.mcp_servers.iter().filter(|server| server.name != crate::mcp_setup::NAME).map(McpServerSpec::to_json));
+                if !one_window {
+                    servers.extend(self.external_servers());
                 }
                 Value::Array(servers)
             }
@@ -272,9 +293,12 @@ impl Engine {
         if self.doorway.left_out_said || self.doorway.programs_too {
             return;
         }
-        let others: Vec<&str> = self.opts.mcp_servers.iter().filter(|server| server.name != crate::mcp_setup::NAME).map(|server| server.name.as_str()).collect();
+        let others: Vec<&str> = self.opts.mcp_servers.iter().filter(|server| server.name != crate::mcp_setup::NAME && server.http_url().is_none()).map(|server| server.name.as_str()).collect();
         let words = match others.as_slice() {
             [] => return,
+            names if self.own_server().is_none() || self.opts.mcp_servers.iter().any(|s| s.http_url().is_some()) => {
+                format!("{} takes tools only at an address. Left out: {}.", self.who, left_out_names(names))
+            }
             names => tr_n!(
                 names.len(),
                 "{who} takes tools only at an address, so {names} is left out: only Cursio's own tools are given to it.",

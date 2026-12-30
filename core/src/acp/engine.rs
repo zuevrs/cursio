@@ -1182,6 +1182,8 @@ pub struct Engine {
     /// Where the tool servers are read anew when the agent is restarted, so that it is given the ones that are current and not the list the Thread began with. `cursio acp` sets it
     /// (`reads_servers_by`); an engine that nobody set it for goes back with the list it has.
     servers_by: Option<fn(crate::config::ChatTools) -> Vec<super::tools::McpServerSpec>>,
+    /// A bot binds its identity to this engine. Its policy can change during any disconnection.
+    assistant_servers: Option<Box<dyn Fn(crate::config::ChatTools) -> Vec<McpServerSpec> + Send + Sync>>,
     /// A message of the person was told while a session that was gone back to was being told again: that session has had a turn (`with_instructions_note`).
     replay_told_person: bool,
     /// The session was gone back to by a load that told no message of the person and did not fail to tell: it was made and never spoken to, so the note of the first turn is still owed to it (`with_instructions_note`).
@@ -1581,6 +1583,7 @@ impl Engine {
             restart_after_stop: false,
             begun_again: false,
             servers_by: None,
+            assistant_servers: None,
             replay_told_person: false,
             resumed_unprompted: false,
             rows_held: super::options::take_parsed_held(),
@@ -1885,6 +1888,10 @@ impl Engine {
         self.ask_ids
     }
 
+    pub(super) fn reads_assistant_servers_by(&mut self, read: impl Fn(crate::config::ChatTools) -> Vec<McpServerSpec> + Send + Sync + 'static) {
+        self.assistant_servers = Some(Box::new(read));
+    }
+
     fn enter(&mut self, phase: Phase) {
         // The HTTP key, scope and catalog belong to the process we are retiring.
         if phase == Phase::Asleep {
@@ -1893,6 +1900,11 @@ impl Engine {
         // The agent is begun again (after a sign-in at the terminal, or the fall back of omp): that is another start, and what was said of
         // the characters that it drops is said once more (`still_starting`).
         if matches!(phase, Phase::Init(_)) {
+            // Every new connection passes here, including wake and sign-in retries.
+            if self.runs > 0 && let Some(read) = &self.assistant_servers {
+                self.opts.mcp_servers = read(self.opts.tools);
+                self.skipped_mcp_notes.extend(tools::take_skipped_mcp_notes());
+            }
             self.still_starting_said = false;
             self.models_kept = None;
         }

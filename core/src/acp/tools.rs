@@ -333,18 +333,30 @@ pub(super) fn active_scope_for(level: ChatTools) -> ToolScope {
     })
 }
 
-/// A tool server that the agent is to start, as the protocol words it (`McpServerStdio`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// ACP server. A resolved program has a filesystem path, an address has an HTTP scheme.
+/// Keep the stdio fields for existing callers and adapt both transports at the wire boundary.
+#[derive(Clone, PartialEq, Eq)]
 pub struct McpServerSpec {
     pub name: String,
-    /// The program, by its whole path: the agent does not look for it.
+    /// The whole program path or a validated endpoint.
     pub command: String,
     pub args: Vec<String>,
-    /// What the program is started with besides what the agent gives it by itself.
+    /// Launch variables for a program, or named request headers for an address.
     pub env: Vec<(String, String)>,
 }
 
+impl std::fmt::Debug for McpServerSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpServerSpec").field("name", &self.name).finish_non_exhaustive()
+    }
+}
+
 impl McpServerSpec {
+    pub(super) fn http_url(&self) -> Option<&str> {
+        (self.command.starts_with("https://") || self.command.starts_with("http://")).then_some(&self.command)
+    }
+
+
     /// The server as the requests carry it. The variables are a list of `{name, value}` pairs and not an object: an agent that
     /// is given an object does not take the request. `args` and `env` are there even when empty, as the schema wants them. A variable that is named
     /// twice goes once, in the place of its first, with the value of the later: an environment has one value for a name, and ACP has an agent refuse a
@@ -357,11 +369,15 @@ impl McpServerSpec {
                 None => env.push((name, value)),
             }
         }
+        let pairs = env.iter().map(|(name, value)| json!({"name": name, "value": value})).collect::<Vec<_>>();
+        if let Some(url) = self.http_url() {
+            return json!({"type": "http", "name": self.name, "url": url, "headers": pairs});
+        }
         json!({
             "name": self.name,
             "command": self.command,
             "args": self.args,
-            "env": env.iter().map(|(name, value)| json!({"name": name, "value": value})).collect::<Vec<_>>(),
+            "env": pairs,
         })
     }
     /// Converts an enabled stdio `library::Server` into an `McpServerSpec`.
@@ -489,18 +505,98 @@ pub fn servers_for_session(
     if scope.attended {
         return (vec![cursio], Vec::new());
     }
-    let path_var = env("PATH");
-    let mut seen = BTreeSet::new();
-    seen.insert(cursio.name.clone());
     let mut servers = vec![cursio];
     let mut notes = Vec::new();
+    let mut seen = BTreeSet::from([crate::mcp_setup::NAME.to_owned()]);
+    let path = env("PATH");
     for spec in discover_library_mcp(library) {
-        if !seen.insert(spec.name.clone()) {
+        if seen.insert(spec.name.clone()) {
+            add_program(spec, path.as_deref(), &mut servers, &mut notes);
+        }
+    }
+    (servers, notes)
+}
+
+fn add_program(mut spec: McpServerSpec, path: Option<&str>, servers: &mut Vec<McpServerSpec>, notes: &mut Vec<String>) {
+    match command_can_start(&spec.command, path) {
+        Ok(()) => {
+            spec.command = whole_command(&spec.command, path);
+            servers.push(spec);
+        }
+        Err(why) => notes.push(format!("MCP server {} could not start ({why}) and was left out.", spec.name)),
+    }
+}
+
+/// Bot settings have already checked the complete URL for credentials and unsafe components.
+/// Only a loopback service may receive headers over cleartext.
+fn secure_endpoint(url: &str) -> bool {
+    if url.starts_with("https://") {
+        return true;
+    }
+    let Some(rest) = url.strip_prefix("http://") else { return false };
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = if let Some(ip) = authority.strip_prefix('[') {
+        ip.split(']').next().unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
+    host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// A bot's Library permissions are independent of its access to Cursio's workspace tools.
+/// Missing or damaged settings must never turn a bot into an ordinary unrestricted Thread.
+pub fn servers_for_assistant(
+    scope: &ToolScope,
+    exe: &Path,
+    library: &crate::library::Library,
+    assistant_id: &str,
+    store: &crate::assistants::store::Store,
+    env: impl Fn(&str) -> Option<String>,
+) -> (Vec<McpServerSpec>, Vec<String>) {
+    use crate::assistants::{connectors::Transport, id::AssistantId, opening};
+    let mut servers: Vec<_> = server_for_scope(scope, exe, &env).into_iter().collect();
+    let mut notes = Vec::new();
+    if scope.attended {
+        return (servers, notes);
+    }
+    let snapshot = store.inspect();
+    let settings = AssistantId::parse(assistant_id)
+        .and_then(|id| snapshot.get(&id))
+        .filter(|one| opening::readable(&snapshot) && one.is_active() && one.host.is_empty())
+        .and_then(|one| one.bot_settings().ok());
+    let Some(settings) = settings else {
+        notes.push("The assistant’s tool servers are unavailable.".into());
+        return (servers, notes);
+    };
+    let connectors = settings.connectors;
+    let mut seen = BTreeSet::from([crate::mcp_setup::NAME.to_owned()]);
+    let path = env("PATH");
+    if connectors.inherit_host_mcp_servers {
+        for spec in discover_library_mcp(library) {
+            if connectors.allows_host(&spec.name) && seen.insert(spec.name.clone()) {
+                add_program(spec, path.as_deref(), &mut servers, &mut notes);
+            }
+        }
+    }
+    for server in connectors.servers.into_iter().filter(|s| s.enabled) {
+        let name = server.name;
+        if !seen.insert(name.clone()) {
             continue;
         }
-        match command_can_start(&spec.command, path_var.as_deref()) {
-            Ok(()) => servers.push(McpServerSpec { command: whole_command(&spec.command, path_var.as_deref()), ..spec }),
-            Err(why) => notes.push(format!("MCP server {} could not start ({why}) and was left out.", spec.name)),
+        let variables = || server.env_var_names.iter().filter_map(|key| {
+            env(key).filter(|value| !value.is_empty()).map(|value| (key.clone(), value))
+        });
+        match server.transport {
+            Transport::Stdio { command, args } => {
+                let spec = McpServerSpec { name, command, args, env: variables().collect() };
+                add_program(spec, path.as_deref(), &mut servers, &mut notes);
+            }
+            Transport::StreamableHttp { url } if secure_endpoint(&url) => {
+                // There is no separate header mapping. Preserve the configured names and reject control bytes.
+                let headers = variables().filter(|(_, value)| value.bytes().all(|b| (32..=126).contains(&b))).collect();
+                servers.push(McpServerSpec { name, command: url, args: Vec::new(), env: headers });
+            }
+            Transport::StreamableHttp { .. } => notes.push(format!("MCP server {name} has an unsafe address and was left out.")),
         }
     }
     (servers, notes)
@@ -510,16 +606,24 @@ pub fn servers_for_session(
 /// followed by the enabled Library MCP servers (`library.rs`). The files of the folder the chat works in are the agent's own to read
 /// and are not looked at. Where this program cannot find where it is, there are none, and it is said.
 pub(super) fn servers_here(level: ChatTools) -> Vec<McpServerSpec> {
+    servers_here_for(level, None)
+}
+
+pub(super) fn servers_here_for(level: ChatTools, assistant: Option<&str>) -> Vec<McpServerSpec> {
     remember_skipped_mcp_notes(Vec::new());
     let scope = active_scope_for(level);
     remember_thread_tools_env(level, &scope);
-    if scope.is_none() {
+    if scope.is_none() && assistant.is_none() {
         return Vec::new();
     }
     match std::env::current_exe() {
         Ok(exe) => {
             let library = crate::library::Library::current();
-            let (servers, notes) = servers_for_session(&scope, &exe, &library, |name| std::env::var(name).ok());
+            let env = |name: &str| std::env::var(name).ok();
+            let (servers, notes) = match assistant {
+                Some(id) => servers_for_assistant(&scope, &exe, &library, id, &crate::assistants::store::Store::here(), env),
+                None => servers_for_session(&scope, &exe, &library, env),
+            };
             remember_skipped_mcp_notes(notes);
             servers
         }
@@ -751,3 +855,7 @@ mod tests {
         assert!(scope_gives_tools("screen") && !scope_gives_tools("none") && ToolScope::parse("screen").is_ok());
     }
 }
+
+#[cfg(test)]
+#[path = "tools_bot_tests.rs"]
+mod tools_bot_tests;

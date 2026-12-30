@@ -61,6 +61,8 @@ fn folder() -> std::path::PathBuf {
 pub(in crate::workspace) struct Policy {
     pub(super) keys: BTreeSet<String>,
     revision: u64,
+    // A reviewed restart or agent switch carries this snapshot instead of calling launch again.
+    owner: Option<String>,
 }
 
 impl Policy {
@@ -78,12 +80,12 @@ fn regular(path: &Path) -> Result<bool, ()> {
 }
 
 fn load(root: &Path, id: &str) -> Result<Policy, ()> {
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) || root.is_symlink() {
+    if !crate::agents::valid_assistant_id(id) || root.is_symlink() {
         return Err(());
     }
     let file = root.join(format!("{id}.blocked"));
     if !regular(&file)? {
-        return Ok(Policy::default());
+        return Ok(Policy { owner: Some(id.to_owned()), ..Policy::default() });
     }
     let text = fs::read_to_string(file).map_err(|_| ())?;
     let (header, body) = text.split_once('\n').ok_or(())?;
@@ -109,7 +111,7 @@ fn load(root: &Path, id: &str) -> Result<Policy, ()> {
     if count.is_some_and(|count| count != keys.len() || revision == 0) {
         return Err(());
     }
-    Ok(Policy { keys, revision })
+    Ok(Policy { keys, revision, owner: Some(id.to_owned()) })
 }
 
 pub(in crate::workspace) fn blocked(id: &str) -> Result<Policy, ()> {
@@ -119,10 +121,12 @@ pub(in crate::workspace) fn blocked(id: &str) -> Result<Policy, ()> {
 // Apply the ceiling after resolving the assistant, before normal project defaults.
 // The last Cursio scope wins. Never edit adapter arguments or a quoted separator.
 pub(in crate::workspace) fn restrict_line(policy: Result<Policy, ()>, line: String) -> Option<String> {
-    if policy.is_ok_and(|policy| !policy.blocks_launch_tools()) {
-        return Some(line);
-    }
-    without_tools(line)
+    let Ok(policy) = policy else { return without_tools(line) };
+    let line = match policy.owner {
+        Some(ref owner) => crate::agents::with_assistant(line, owner)?,
+        None => line,
+    };
+    if policy.blocks_launch_tools() { without_tools(line) } else { Some(line) }
 }
 
 pub(in crate::workspace) fn without_tools(line: String) -> Option<String> {
@@ -144,7 +148,10 @@ fn insert_option(mut line: String, option: &str) -> Option<String> {
 }
 
 pub(crate) fn launch(id: &str, line: String) -> Option<String> {
-    restrict_line(blocked(id), line)
+    match blocked(id) {
+        Ok(policy) => restrict_line(Ok(policy), line),
+        Err(()) => without_tools(crate::agents::with_assistant(line, id)?),
+    }
 }
 
 /// A queued worker cannot change its launch scope after ACP has started.
@@ -156,22 +163,18 @@ pub(super) fn worker(id: &str, line: String) -> Option<(String, Policy)> {
 }
 
 pub(crate) fn resume(id: &str, model: Option<&str>, past: &crate::sessions::Past, line: Option<String>) -> Option<Option<String>> {
-    let policy = blocked(id);
-    if model.is_none() && policy.as_ref().is_ok_and(|policy| !policy.keys.contains(NO_LAUNCH_TOOLS)) {
-        return Some(line);
-    }
     let line = line.or_else(|| past.product.resume_as_chat(&past.id))?;
-    resume_line(policy, model, line).map(Some)
+    launch(id, resume_line(model, line)?).map(Some)
 }
 
-fn resume_line(policy: Result<Policy, ()>, model: Option<&str>, mut line: String) -> Option<String> {
+fn resume_line(model: Option<&str>, mut line: String) -> Option<String> {
     if let Some(model) = model {
         if !super::super::assistant_models::usable(model) {
             return None;
         }
         line = insert_option(line, &format!(" --model {}", crate::agents::quoted(model)))?;
     }
-    restrict_line(policy, line)
+    Some(line)
 }
 
 pub(crate) fn permits(id: &str, key: &str) -> bool {
@@ -264,16 +267,32 @@ mod tests {
     #[test]
     fn resuming_an_explicit_model_preserves_confinement_and_adapter_options() {
         let start = r#"cursio acp --resume local-94 --mode review -- driver --model local --tools extra"#;
-        let mut policy = Policy::default();
+        let mut policy = Policy { owner: Some("bot_1".into()), ..Policy::default() };
         policy.keys.insert(NO_LAUNCH_TOOLS.into());
-        let again = |model| resume_line(Ok(policy.clone()), model, start.into());
+        let again = |model| restrict_line(Ok(policy.clone()), resume_line(model, start.into())?);
         for model in ["cloud/pro-8", "alternate:compact", "cloud/pro-8"] {
             let line = again(Some(model)).unwrap();
-            assert_eq!(line, start.replace(" -- driver", &format!(" --model {model} --tools none -- driver")));
+            assert_eq!(line, start.replace(" -- driver", &format!(" --model {model} --assistant bot_1 --tools none -- driver")));
         }
-        assert_eq!(resume_line(Ok(Policy::default()), None, start.into()).as_deref(), Some(start));
+        assert_eq!(again(None), Some(start.replace(" -- driver", " --assistant bot_1 --tools none -- driver")));
         assert!(again(Some("provider\n--tools all")).is_none());
-        assert!(resume_line(Ok(policy), Some("m"), "cursio acp --name '--'".into()).is_none());
+        assert!(resume_line(Some("m"), "cursio acp --name '--'".into()).is_none());
+    }
+
+    #[test]
+    fn bot_launch_and_resume_keep_the_owner_even_without_an_explicit_line_or_model() {
+        let id = crate::assistants::id::AssistantId::fresh(|_| false).unwrap();
+        let past = crate::sessions::Past {
+            product: crate::sessions::Product::Claude, id: "local-94".into(), cwd: "/tmp".into(),
+            title: String::new(), file: None, at: std::time::UNIX_EPOCH, archived: false, named: false,
+        };
+        let line = resume(id.as_str(), None, &past, None).unwrap().unwrap();
+        let fresh = crate::workspace::forms::exact_chat_command(past.product, Some(&line)).unwrap();
+        assert_eq!(fresh, launch(id.as_str(), past.product.chat(None).unwrap()).unwrap());
+        assert_eq!(launch(id.as_str(), fresh.clone()), Some(fresh.clone()));
+        assert!(fresh.contains(&format!(" --assistant {id} -- ")));
+        assert!(launch("other", fresh.clone()).is_none());
+        assert!(launch("../bad", fresh).is_none());
     }
 
     #[test]
@@ -284,15 +303,16 @@ mod tests {
         change(&root, "alpha", NO_LAUNCH_TOOLS, false).unwrap();
         let capped = run("alpha");
         assert_eq!(capped, run("alpha"));
-        assert_eq!(capped, line.replace(" -- adapter", " --tools none -- adapter"));
-        assert_eq!(run("beta"), line);
+        // Reset removes only the workspace ceiling. The owner still limits Library access.
+        assert_eq!(capped, line.replace(" -- adapter", " --assistant alpha --tools none -- adapter"));
+        assert_eq!(run("beta"), line.replace(" -- adapter", " --assistant beta -- adapter"));
         assert!(restrict_line(Err(()), "other -- adapter".into()).is_none());
-        assert_eq!(restrict_line(Err(()), line.into()).unwrap(), capped);
+        assert_eq!(restrict_line(Err(()), line.into()).unwrap(), line.replace(" -- adapter", " --tools none -- adapter"));
         let before = load(&root, "alpha").unwrap();
         assert!(super::change(&root, "alpha", &before, None, || false).is_err());
         assert_eq!(run("alpha"), capped);
         super::change(&root, "alpha", &before, None, || true).unwrap();
-        assert_eq!(run("alpha"), line);
+        assert_eq!(run("alpha"), line.replace(" -- adapter", " --assistant alpha -- adapter"));
         fs::remove_dir_all(root).unwrap();
     }
 

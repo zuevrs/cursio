@@ -432,11 +432,41 @@ pub fn cap_restored_tools(saved: &str, command: &mut String, limit: ChatTools) {
     }
 }
 
+/// Safe as one unquoted argument and one file name. The store checks the full identity on lookup.
+pub fn valid_assistant_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id != "--"
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 /// Verify the boundary again before using a saved line as a ceiling. A
 /// label may contain a separator or consume a word that looks like a flag.
 /// Do not parse the adapter's words as permissions.
 pub fn verified_chat_options(command: &str) -> Option<(&str, Option<&str>)> {
-    let adapter = acp_command_of(command)?;
+    let parts = chat_options(command)?;
+    (parts.adapter == acp_command_of(command)?).then_some((parts.adapter, parts.scope))
+}
+
+/// Keep an existing owner only when it is the one the window has checked.
+pub fn with_assistant(mut command: String, id: &str) -> Option<String> {
+    if !valid_assistant_id(id) { return None }
+    acp_command_of(&command)?;
+    let parts = chat_options(&command)?;
+    match parts.assistant {
+        Some(owner) if owner != id => return None,
+        Some(_) => {}
+        None => command.insert_str(parts.separator, &format!(" --assistant {id}")),
+    }
+    Some(command)
+}
+
+struct ChatOptions<'a> {
+    adapter: &'a str,
+    scope: Option<&'a str>,
+    assistant: Option<&'a str>,
+    separator: usize,
+}
+
+fn chat_options(command: &str) -> Option<ChatOptions<'_>> {
     let mut rest = command;
     loop {
         let (word, quoted, after) = first_word(rest)?;
@@ -446,29 +476,34 @@ pub fn verified_chat_options(command: &str) -> Option<(&str, Option<&str>)> {
     rest = first_word(rest)?.2;
     let mut options = Vec::new();
     let mut values = Vec::new();
-    loop {
+    let adapter = loop {
         let (word, quoted, after) = first_word(rest)?;
         if !quoted && word == "--" {
-            if after.trim() != adapter { return None }
-            break;
+            break after.trim();
         }
         options.push(word.to_owned());
         values.push(word);
         rest = after;
-    }
+    };
+    if adapter.is_empty() { return None }
     // A synthetic separator ensures it was not consumed as an option value.
     options.push("--".to_string());
     let walked = crate::acp::walk_options(&options);
     if !walked.dashed || walked.agent_at != options.len() { return None }
     let mut at = 0;
     let mut scope = None;
+    let mut assistant = None;
     for (flag, value) in walked.own {
+        if flag == "--assistant" {
+            let id = *values.get(at + 1)?;
+            if !valid_assistant_id(id) || assistant.replace(id).is_some() { return None }
+        }
         if flag == "--tools" {
             scope = Some(if value.is_some() { values[at + 1] } else { "none" });
         }
         at += 1 + usize::from(value.is_some());
     }
-    Some((adapter, scope))
+    Some(ChatOptions { adapter, scope, assistant, separator: command.len() - rest.len() })
 }
 
 pub fn saved_tools_scope(saved: &str) -> Option<&str> {
