@@ -538,16 +538,20 @@ fn an_assistant_that_talks_with_an_agent_the_person_wrote_goes_back_by_that_entr
     });
     assert_eq!(counts(cx, &ws).0, tabs + 1, "its Thread is open in a tab of its own");
     let typed = ws.read_with(cx, |ws, cx| ws.panes[&ws.tabs[ws.active].focused].terminal.read(cx).initial_command().unwrap_or_default().to_string());
-    // The window adds the tools that it gives a Thread (`--tools LEVEL`, from its config) to a line that starts one: what is read is which program is run, and for which conversation.
+    // The window adds the assistant owner (`--assistant ID`) and the tools that it gives a Thread (`--tools LEVEL`, from its config) to a line that starts one: what is read is which program is run, for which assistant and conversation.
     let mut words = typed.trim_end().split(' ');
     let mut kept = Vec::new();
+    let mut owner = None;
     while let Some(word) = words.next() {
         if word == "--tools" {
             words.next();
+        } else if word == "--assistant" {
+            owner = words.next();
         } else {
             kept.push(word);
         }
     }
+    assert_eq!(owner, Some(mine.as_str()), "the pane carries the assistant identity for per-bot tool servers");
     assert_eq!(kept.join(" "), want, "what the pane was given to run: the entry's line and no other");
 
     // An agent that the person did not write goes back as it always did: its card's own way.
