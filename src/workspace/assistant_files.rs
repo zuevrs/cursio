@@ -95,6 +95,23 @@ fn result_reference(scope: &Scope, people: &crate::assistants::snapshot::Snapsho
     candidates.next().is_none().then_some(page)
 }
 
+// Grants record canonical paths, but CURSIO_HOME may use a system alias such
+// as /tmp on macOS. Resolve only the data directory. The store and bot folders
+// below it must still pass Directory::personal's exact path and link checks.
+fn personal_base(base: &Path) -> Option<PathBuf> {
+    let store = base.parent()?;
+    let data = crate::os_fs::canonical(store.parent()?).ok()?;
+    Some(data.join(store.file_name()?).join(base.file_name()?))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn personal_base_resolves_the_mac_temp_alias_without_following_bot_folders() {
+    let base = Path::new("/tmp/assistants/assistant-homes");
+    let expected = crate::os_fs::canonical("/tmp").unwrap().join("assistants/assistant-homes");
+    assert_eq!(personal_base(base), Some(expected));
+}
+
 impl Workspace {
     fn files_for_assistant(&self, pane: PaneId, selected: Option<usize>, cx: &gpui_kit::App) -> Option<Scope> {
         if self.tabs.get(self.active)?.focused != pane { return None }
@@ -122,7 +139,7 @@ impl Workspace {
             if place.folder != place.root || crate::assistants::store::owner_of_home(&grant.root).as_ref() != Some(&tie.assistant) {
                 return None;
             }
-            path::Directory::personal(home.parent()?.parent()?, &place.root, tie.assistant.as_str())?
+            path::Directory::personal(&personal_base(home.parent()?.parent()?)?, &place.root, tie.assistant.as_str())?
         } else {
             path::Directory::cleared(&place)?
         };
