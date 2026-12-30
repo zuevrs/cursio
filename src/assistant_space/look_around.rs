@@ -225,7 +225,7 @@ pub fn scan(store: Store, tasks: crate::assistant_tasks::store::Tasks, owner: &A
         let scope = key(place);
         let due = state.projects.get(&scope).and_then(|b| b.next);
         let next = state.cadence.next(now, &zone);
-        if only.is_none() && due.is_none_or(|at| at > now || period.is_some_and(|since| at <= since)) {
+        if only.is_none() && (next.is_none() || due.is_none_or(|at| at > now || period.is_some_and(|since| at <= since))) {
             if next.is_some() && (due.is_none() || due <= period) {
                 state = Activity::change(&file, |s| {
                     let board = s.projects.entry(scope.clone()).or_default();

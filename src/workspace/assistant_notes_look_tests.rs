@@ -1,0 +1,466 @@
+//! The live Look around schedule and the Up next card: a cold start hydrates
+//! saved suggestions, due projects scan on their own, paused and Off bots stay
+//! quiet, and opening Up next or starting a suggestion does what the card says.
+//! A real window of GPUI's test platform with stand-in panes and a temporary
+//! Git repository; no agent is started.
+
+use super::*;
+use crate::assistant_grants::ledger::Grants;
+use crate::assistant_memory::history::Row;
+use crate::assistant_memory::store::Memory;
+use crate::assistant_space::activity::Suggestion;
+use crate::assistant_tasks::record::Operation;
+use crate::assistant_tasks::store::Tasks;
+use crate::assistant_triggers::record::TriggerId;
+use crate::assistant_triggers::Fault as WakeFault;
+use crate::assistants::id::{AssistantId, ProjectId};
+use crate::assistants::record::Allowed;
+use crate::assistants::store::Store;
+use crate::testkit::assistants::of_project;
+use crate::wire::AgentState;
+use crate::workspace::assistant_notes_background::{Do, Wake, Wakes};
+use crate::workspace::assistants_tests::{changed, claude_thread, found_agents, project_folder, scene, tie, with};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+const MAIN: PaneId = 9777;
+const HELD: PaneId = 9778;
+
+/// What wakes an assistant in these tests: nothing is listed and nothing is started.
+struct Quiet;
+
+impl Wake for Quiet {
+    fn inspect(&self, _: &AssistantId, _: i64) -> Vec<Wakes> { Vec::new() }
+
+    fn journal(&self, _: &AssistantId, _: &ProjectId) -> crate::workspace::assistant_space::run_history::Journal {
+        Default::default()
+    }
+
+    fn rows(&self, _: &AssistantId) -> Vec<Row> { Vec::new() }
+
+    fn project_runs(&self, _: &AssistantId, _: &ProjectId, _: &[Operation]) -> Vec<Row> { Vec::new() }
+
+    fn act(&self, _: &TriggerId, _: Do, _: i64) -> Result<(), WakeFault> { Ok(()) }
+}
+
+fn bot(store: &Store, tag: &str) -> (AssistantId, PathBuf, ProjectId) {
+    let root = project_folder(&format!("look-{tag}"));
+    let id = store.create(of_project("Mira", &root.to_string_lossy())).expect("made");
+    let project = ProjectId::of("", &root);
+    (id, root, project)
+}
+
+fn isolate(cx: &mut TestAppContext, ws: &Entity<Workspace>, tag: &str) {
+    let dir = crate::testkit::scratch::fresh(&format!("look-stores-{tag}"));
+    let tasks = Tasks::at(crate::assistant_tasks::file::place_in(&dir));
+    let grants = Grants::at(crate::assistant_grants::file::place_in(&dir));
+    let memory = Memory::at(crate::assistant_memory::file::place_in(&dir));
+    cx.update(|cx| ws.update(cx, |ws, _| {
+        ws.delegate.stores.tasks = tasks;
+        ws.delegate.stores.grants = grants;
+        ws.assistants.notes.memory = memory;
+        ws.assistants.notes.wake = Rc::new(Quiet);
+    }));
+}
+
+fn clock_at(cx: &mut TestAppContext, ws: &Entity<Workspace>, start: i64) -> Rc<Cell<i64>> {
+    let clock = Rc::new(Cell::new(start));
+    let hand = clock.clone();
+    cx.update(|cx| ws.update(cx, |ws, _| ws.assistants.notes.at = Rc::new(move || hand.get())));
+    clock
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let out = crate::os_exec::command("git").current_dir(root)
+        .args(["-c", "user.name=Stand In", "-c", "user.email=local@example.invalid", "-c", "core.hooksPath=/dev/null"])
+        .args(args).output().expect("git runs");
+    assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+}
+
+fn repo(root: &Path) {
+    git(root, &["init", "-q"]);
+    git(root, &["commit", "--allow-empty", "-qm", "initial"]);
+}
+
+fn dirty_file(root: &Path, name: &str) {
+    crate::atomic_file::write(&root.join(name), b"local", crate::atomic_file::PRIVATE).expect("file written");
+}
+
+fn place_of(store: &Store, id: &AssistantId) -> Allowed {
+    store.read().get(id).expect("kept").allowed[0].clone()
+}
+
+fn scope_of(store: &Store, id: &AssistantId) -> String {
+    look::key(&place_of(store, id))
+}
+
+fn seed(store: &Store, id: &AssistantId, cadence: Cadence, next: Option<i64>, last: Option<i64>, items: Vec<Suggestion>) -> String {
+    let scope = scope_of(store, id);
+    Activity::change(&look::path(id), |s| {
+        s.cadence = cadence;
+        s.projects.insert(scope.clone(), Board { next, last, items, ..Default::default() });
+        Ok(())
+    }).expect("activity written");
+    scope
+}
+
+fn suggestion(source: &str, now: i64) -> Suggestion {
+    Suggestion::new("dirty", source, tr!("Review local changes").into(), tr!("Git reports uncommitted changes.").into(),
+        source.into(), tr_f!("Review the local changes in {path} and flag risks before committing.", path = source), now)
+}
+
+fn step(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>) {
+    with(cx, handle, ws, |ws, _, cx| ws.step_look_around(cx));
+}
+
+fn park(cx: &mut TestAppContext) {
+    cx.run_until_parked();
+}
+
+fn scanning(cx: &mut TestAppContext, ws: &Entity<Workspace>, id: &AssistantId) -> bool {
+    ws.read_with(cx, |ws, _| ws.assistants.notes.scanning.contains(id))
+}
+
+fn unseen(cx: &mut TestAppContext, ws: &Entity<Workspace>, id: &AssistantId) -> usize {
+    ws.read_with(cx, |ws, _| ws.unseen_up_next_count(id))
+}
+
+fn board(cx: &mut TestAppContext, ws: &Entity<Workspace>, id: &AssistantId, scope: &str) -> Board {
+    ws.read_with(cx, |ws, _| ws.assistants.notes.activity.get(id).and_then(|data| data.projects.get(scope)).cloned())
+        .expect("the board is hydrated")
+}
+
+#[test]
+fn look_status_reads_checking_due_and_never_next_in_zero() {
+    let now = 1_000;
+    assert_eq!(super::Workspace::look_next_when(true, Cadence::Weekdays, false, Some(now - 5), now), tr!("This assistant is paused"));
+    assert_eq!(super::Workspace::look_next_when(false, Cadence::Weekdays, true, Some(now - 5), now), tr!("Checking…"));
+    assert_eq!(super::Workspace::look_next_when(false, Cadence::Off, false, Some(now - 5), now), tr!("Off"));
+    assert_eq!(super::Workspace::look_next_when(false, Cadence::Weekdays, false, Some(now + 30), now),
+        tr_f!("Next in {time}", time = crate::elapsed::span(30)));
+    for next in [Some(now), Some(now - 50), None] {
+        let words = super::Workspace::look_next_when(false, Cadence::Weekdays, false, next, now);
+        assert_eq!(words, tr!("Due now"));
+        assert!(!words.contains("Next in"));
+    }
+}
+
+#[gpui_kit::test]
+fn cold_start_hydrates_saved_suggestions_for_off_and_future_bots(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "look-hydrate", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    isolate(cx, &ws, "hydrate");
+    let start = super::now() + 7200;
+    clock_at(cx, &ws, start);
+    let (off, _, _) = bot(&store, "hydrate-off");
+    let (on, _, _) = bot(&store, "hydrate-on");
+    changed(cx, &ws);
+    let created = start - 30;
+    let off_scope = seed(&store, &off, Cadence::Off, Some(start + 3600), Some(created), vec![suggestion("saved-off.txt", created)]);
+    let on_scope = seed(&store, &on, Cadence::Weekdays, Some(start + 3600), Some(created), vec![suggestion("saved-on.txt", created)]);
+    assert_eq!((unseen(cx, &ws, &off), unseen(cx, &ws, &on)), (0, 0), "nothing is loaded before the first tick");
+
+    step(cx, handle, &ws);
+    assert!(scanning(cx, &ws, &off) && scanning(cx, &ws, &on), "the first tick hydrates every active bot, including Off and future ones");
+    park(cx);
+    assert!(!scanning(cx, &ws, &off) && !scanning(cx, &ws, &on));
+    assert_eq!(unseen(cx, &ws, &off), 1, "a saved suggestion of an Off bot appears right after startup");
+    assert_eq!(unseen(cx, &ws, &on), 1, "a saved suggestion of a future cadence appears right after startup");
+    assert_eq!(board(cx, &ws, &off, &off_scope).next, Some(start + 3600));
+    assert_eq!(board(cx, &ws, &on, &on_scope).next, Some(start + 3600));
+
+    step(cx, handle, &ws);
+    assert!(!scanning(cx, &ws, &off) && !scanning(cx, &ws, &on), "neither an Off bot nor a future bot scans on the next tick");
+    park(cx);
+    assert_eq!((unseen(cx, &ws, &off), unseen(cx, &ws, &on)), (1, 1));
+}
+
+#[gpui_kit::test]
+fn overdue_project_scans_once_and_advances_its_next_slot(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "look-overdue", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    isolate(cx, &ws, "overdue");
+    let start = super::now() + 7200;
+    clock_at(cx, &ws, start);
+    let (id, root, _) = bot(&store, "overdue");
+    repo(&root);
+    dirty_file(&root, "change.txt");
+    changed(cx, &ws);
+    let scope = seed(&store, &id, Cadence::Weekdays, Some(start - 60), None, Vec::new());
+    assert_eq!(unseen(cx, &ws, &id), 0);
+
+    step(cx, handle, &ws);
+    assert!(scanning(cx, &ws, &id), "an overdue project starts its scan");
+    park(cx);
+    assert!(!scanning(cx, &ws, &id));
+    assert_eq!(unseen(cx, &ws, &id), 1, "the dirty file becomes one unseen suggestion");
+    let first = board(cx, &ws, &id, &scope);
+    assert_eq!(first.items.len(), 1);
+    assert_eq!(first.items[0].source, "change.txt");
+    assert_eq!(first.items[0].title, tr!("Review local changes"));
+    assert_eq!(first.last, Some(start));
+    assert!(first.next.is_some_and(|at| at > start), "the next slot moves into the future: {:?}", first.next);
+
+    dirty_file(&root, "second.txt");
+    step(cx, handle, &ws);
+    assert!(!scanning(cx, &ws, &id), "a second tick right after does not scan again");
+    park(cx);
+    let again = board(cx, &ws, &id, &scope);
+    assert_eq!(unseen(cx, &ws, &id), 1);
+    assert_eq!(again.last, Some(start), "the board was not refreshed");
+    assert_eq!(again.next, first.next);
+    assert_eq!(again.items.iter().map(|s| s.source.as_str()).collect::<Vec<_>>(), ["change.txt"]);
+}
+
+#[gpui_kit::test]
+fn off_cadence_never_scans_automatically_after_hydration(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "look-off", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    isolate(cx, &ws, "off");
+    let start = super::now() + 7200;
+    let clock = clock_at(cx, &ws, start);
+    let (id, root, _) = bot(&store, "off");
+    repo(&root);
+    dirty_file(&root, "change.txt");
+    changed(cx, &ws);
+    let created = start - 100;
+    let scope = seed(&store, &id, Cadence::Off, Some(start - 60), Some(created), vec![suggestion("saved.txt", created)]);
+
+    step(cx, handle, &ws);
+    assert!(scanning(cx, &ws, &id), "the first tick still loads what was saved");
+    park(cx);
+    let hydrated = board(cx, &ws, &id, &scope);
+    assert_eq!(unseen(cx, &ws, &id), 1);
+    assert_eq!(hydrated.last, Some(created), "an Off bot runs no Git scan on startup");
+    assert_eq!(hydrated.next, Some(start - 60));
+    assert_eq!(hydrated.items.iter().map(|s| s.source.as_str()).collect::<Vec<_>>(), ["saved.txt"]);
+
+    clock.set(start + 10_000);
+    step(cx, handle, &ws);
+    assert!(!scanning(cx, &ws, &id), "Off never starts a scheduled scan");
+    park(cx);
+    let later = board(cx, &ws, &id, &scope);
+    assert_eq!(unseen(cx, &ws, &id), 1);
+    assert_eq!(later.last, Some(created));
+    assert_eq!(later.items.iter().map(|s| s.source.as_str()).collect::<Vec<_>>(), ["saved.txt"]);
+}
+
+#[gpui_kit::test]
+fn pause_hides_and_resume_restores_look_without_scanning_the_paused_window(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "look-pause", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    isolate(cx, &ws, "pause");
+    let start = super::now() + 7200;
+    clock_at(cx, &ws, start);
+    let (id, root, _) = bot(&store, "pause");
+    repo(&root);
+    dirty_file(&root, "one.txt");
+    changed(cx, &ws);
+    let scope = seed(&store, &id, Cadence::Weekdays, Some(start - 60), None, Vec::new());
+    step(cx, handle, &ws);
+    park(cx);
+    assert_eq!(unseen(cx, &ws, &id), 1);
+    let looked = board(cx, &ws, &id, &scope);
+    assert!(looked.next.is_some_and(|at| at > start));
+
+    let availability = crate::assistant_availability::folder();
+    crate::assistant_availability::save(&availability, id.as_str(), true).expect("paused");
+    assert_eq!(unseen(cx, &ws, &id), 0, "pausing hides the count");
+    dirty_file(&root, "two.txt");
+    step(cx, handle, &ws);
+    assert!(!scanning(cx, &ws, &id), "a paused bot is not scanned by the schedule");
+    park(cx);
+    assert_eq!(unseen(cx, &ws, &id), 0);
+    assert_eq!(board(cx, &ws, &id, &scope).last, Some(start));
+
+    crate::assistant_availability::save(&availability, id.as_str(), false).expect("resumed");
+    let since = crate::assistant_availability::active_since(id.as_str()).expect("active period").expect("resume stamp");
+    assert_eq!(unseen(cx, &ws, &id), 1, "resuming shows the cached suggestion at once");
+    let old_due = since - 10;
+    with(cx, handle, &ws, |ws, _, _| {
+        ws.assistants.notes.activity.get_mut(&id).expect("hydrated").projects.get_mut(&scope).expect("board").next = Some(old_due);
+    });
+    Activity::change(&look::path(&id), |s| {
+        s.projects.get_mut(&scope).expect("board").next = Some(old_due);
+        Ok(())
+    }).expect("activity written");
+    with(cx, handle, &ws, |ws, _, cx| ws.refresh_bot_look(id.clone(), cx));
+    assert!(scanning(cx, &ws, &id), "a due bot looks again right after resume");
+    park(cx);
+    let resumed = board(cx, &ws, &id, &scope);
+    assert_eq!(resumed.last, Some(start), "the old paused due time does not scan the new file");
+    assert_eq!(resumed.next, looked.next, "the slot is only rescheduled to the future");
+    assert!(resumed.next.is_some_and(|at| at > start));
+    assert_eq!(resumed.items.iter().map(|s| s.source.as_str()).collect::<Vec<_>>(), ["one.txt"]);
+    assert_eq!(unseen(cx, &ws, &id), 1);
+}
+
+#[gpui_kit::test]
+fn new_bot_schedules_a_slot_and_scans_on_its_first_due_tick(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "look-new", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    isolate(cx, &ws, "new");
+    let start = super::now() + 7200;
+    let clock = clock_at(cx, &ws, start);
+    let (id, root, _) = bot(&store, "new");
+    repo(&root);
+    dirty_file(&root, "fresh.txt");
+    changed(cx, &ws);
+    let scope = scope_of(&store, &id);
+
+    step(cx, handle, &ws);
+    assert!(scanning(cx, &ws, &id), "a new bot is loaded on the first tick");
+    park(cx);
+    let first = board(cx, &ws, &id, &scope);
+    let due = first.next.expect("a non-Off cadence records its next slot");
+    assert!(due > start, "the first slot is in the future");
+    assert_eq!(first.last, None, "the first pass records the slot without scanning");
+    assert!(first.items.is_empty());
+    assert_eq!(unseen(cx, &ws, &id), 0);
+
+    clock.set(due);
+    step(cx, handle, &ws);
+    assert!(scanning(cx, &ws, &id), "the first due tick runs the scan");
+    park(cx);
+    let looked = board(cx, &ws, &id, &scope);
+    assert_eq!(looked.last, Some(due));
+    assert!(looked.next.is_some_and(|at| at > due));
+    assert_eq!(unseen(cx, &ws, &id), 1);
+    assert_eq!(looked.items[0].source, "fresh.txt");
+}
+
+#[gpui_kit::test]
+fn committing_a_dirty_file_drops_its_suggestion_on_the_next_due_scan(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "look-resolved", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    isolate(cx, &ws, "resolved");
+    let start = super::now() + 7200;
+    let clock = clock_at(cx, &ws, start);
+    let (id, root, _) = bot(&store, "resolved");
+    repo(&root);
+    dirty_file(&root, "change.txt");
+    changed(cx, &ws);
+    let scope = seed(&store, &id, Cadence::Weekdays, Some(start - 60), None, Vec::new());
+    step(cx, handle, &ws);
+    park(cx);
+    assert_eq!(unseen(cx, &ws, &id), 1);
+    let first = board(cx, &ws, &id, &scope);
+
+    git(&root, &["add", "change.txt"]);
+    git(&root, &["commit", "-qm", "record change"]);
+    let next = first.next.expect("next slot") + 60;
+    clock.set(next);
+    step(cx, handle, &ws);
+    assert!(scanning(cx, &ws, &id), "the due tick runs again");
+    park(cx);
+    let looked = board(cx, &ws, &id, &scope);
+    assert_eq!(unseen(cx, &ws, &id), 0, "the resolved file leaves the list");
+    assert!(looked.items.is_empty());
+    assert_eq!(looked.last, Some(next));
+    assert!(looked.next.is_some_and(|at| at > next));
+}
+
+#[gpui_kit::test]
+fn distinct_dirty_files_keep_distinct_readable_items(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "look-distinct", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    isolate(cx, &ws, "distinct");
+    let start = super::now() + 7200;
+    clock_at(cx, &ws, start);
+    let (id, root, _) = bot(&store, "distinct");
+    repo(&root);
+    dirty_file(&root, "alpha.txt");
+    dirty_file(&root, "beta.txt");
+    changed(cx, &ws);
+    let scope = seed(&store, &id, Cadence::Weekdays, Some(start - 60), None, Vec::new());
+
+    step(cx, handle, &ws);
+    park(cx);
+    let data = board(cx, &ws, &id, &scope);
+    assert_eq!(unseen(cx, &ws, &id), 2);
+    assert_eq!(data.items.len(), 2);
+    assert!(data.items.iter().all(|s| s.title == tr!("Review local changes")), "the title stays short and readable");
+    let mut sources: Vec<&str> = data.items.iter().map(|s| s.source.as_str()).collect();
+    sources.sort();
+    assert_eq!(sources, ["alpha.txt", "beta.txt"], "each item names its own file without a hover");
+    assert_ne!(data.items[0].id, data.items[1].id);
+    assert_ne!(data.items[0].ask, data.items[1].ask);
+}
+
+#[gpui_kit::test]
+fn opening_automations_on_an_overdue_project_starts_a_look(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "look-open-due", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    isolate(cx, &ws, "open-due");
+    let start = super::now() + 7200;
+    clock_at(cx, &ws, start);
+    let (id, root, project) = bot(&store, "open-due");
+    repo(&root);
+    dirty_file(&root, "change.txt");
+    changed(cx, &ws);
+    let scope = seed(&store, &id, Cadence::Weekdays, Some(start - 60), None, Vec::new());
+
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_notes_in(id.clone(), View::Background, Some(&project), window, cx));
+    assert!(scanning(cx, &ws, &id), "an overdue board starts checking as soon as Automations opens");
+    park(cx);
+    assert!(!scanning(cx, &ws, &id));
+    let data = board(cx, &ws, &id, &scope);
+    assert_eq!(data.last, Some(start));
+    assert!(data.next.is_some_and(|at| at > start));
+    assert_eq!(data.items.len(), 1);
+    assert_eq!(data.items[0].source, "change.txt");
+    assert!(data.items[0].seen, "what Automations shows is marked seen");
+    assert_eq!(unseen(cx, &ws, &id), 0);
+}
+
+#[gpui_kit::test]
+fn opening_up_next_marks_seen_and_starting_a_suggestion_leaves_an_unsent_draft(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "look-open", &[(MAIN, "one"), (HELD, "two")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let root = project_folder("look-open");
+    let root_text = root.to_string_lossy().to_string();
+    let id = store.create(of_project("Mira", &root_text)).expect("made");
+    let project = ProjectId::of("", &root);
+    tie(&store, &id, &root, "claude", "conversation-1");
+    claude_thread(cx, &ws, HELD, &root, "conversation-1", AgentState::Done);
+    with(cx, handle, &ws, |ws, window, cx| ws.chat_changed(HELD, window, cx));
+    isolate(cx, &ws, "open");
+    let start = super::now() + 7200;
+    clock_at(cx, &ws, start);
+    repo(&root);
+    dirty_file(&root, "change.txt");
+    changed(cx, &ws);
+    let scope = seed(&store, &id, Cadence::Weekdays, Some(start - 60), None, Vec::new());
+    step(cx, handle, &ws);
+    park(cx);
+    assert_eq!(unseen(cx, &ws, &id), 1);
+
+    with(cx, handle, &ws, |ws, window, cx| ws.open_up_next(&id, window, cx));
+    park(cx);
+    let (view, opened_id, opened_project, key, ask) = ws.read_with(cx, |ws, _| {
+        let card = ws.assistants.notes.card.as_ref().expect("the card is open");
+        let scope = card.activity.scope.clone().expect("the shown project");
+        let item = card.activity.data.projects.get(&scope).expect("the board").items.iter()
+            .find(|item| item.visible()).expect("a visible suggestion").clone();
+        (card.view, card.id.clone(), card.project().cloned(), item.id, item.ask)
+    });
+    assert_eq!(view, View::Background);
+    assert_eq!(opened_id, id);
+    assert_eq!(opened_project.as_ref(), Some(&project));
+    assert_eq!(unseen(cx, &ws, &id), 0, "opening Up next shows the suggestions and marks them seen");
+    let data = board(cx, &ws, &id, &scope);
+    assert!(data.items.iter().all(|s| s.seen), "what is shown is marked seen");
+
+    with(cx, handle, &ws, |ws, window, cx| ws.start_suggestion(&key, window, cx));
+    park(cx);
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.notes.card.is_none()), "the card gives way to the Thread");
+    let focused = ws.read_with(cx, |ws, _| ws.tabs[ws.active].focused);
+    assert_eq!(focused, HELD);
+    let chat = ws.read_with(cx, |ws, _| ws.panes.get(&HELD).and_then(|pane| pane.chat.clone())).expect("the Thread is up");
+    let draft = chat.read_with(cx, |chat, cx| chat.draft(cx));
+    assert_eq!(draft, ask, "the suggestion waits in the field as an unsent draft");
+    assert!(chat.read_with(cx, |chat, cx| chat.has_draft(cx)));
+}

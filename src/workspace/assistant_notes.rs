@@ -2358,16 +2358,52 @@ impl Workspace {
         if cfg!(test) || self.machine.is_some() || self.assistants.notes.timer.replace(true) { return }
         cx.spawn(async move |this, cx| {
             loop {
-                if this.update(cx, |ws, cx| {
-                    if ws.machine.is_some() { return }
-                    let people = ws.assistants_seen().snapshot;
-                    for one in people.active().filter(|o| o.host.is_empty() && !o.allowed.is_empty()) {
-                        ws.start_look(one.id.clone(), None, cx);
-                    }
-                }).is_err() { break }
+                if this.update(cx, |ws, cx| ws.step_look_around(cx)).is_err() { break }
                 cx.background_executor().timer(std::time::Duration::from_secs(60)).await;
             }
         }).detach();
+    }
+
+    /// One turn of the background Look around schedule. A bot that was never
+    /// hydrated in this window loads its saved findings at once; after that a
+    /// scan starts only when its cadence is on and a project is due.
+    pub(in crate::workspace) fn step_look_around(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() { return }
+        let people = self.assistants_seen().snapshot;
+        if !crate::assistants::opening::readable(&people) { return }
+        self.assistants.notes.activity.retain(|id, _| people.get(id).is_some_and(|one| {
+            one.is_active() && one.host.is_empty() && !one.allowed.is_empty()
+        }));
+        let now = self.notes_now();
+        let starts: Vec<AssistantId> = people.active()
+            .filter(|one| one.host.is_empty() && !one.allowed.is_empty())
+            .filter(|one| !crate::assistant_availability::paused(one.id.as_str()))
+            .filter(|one| match self.assistants.notes.activity.get(&one.id) {
+                None => true,
+                Some(data) => data.cadence != Cadence::Off && Self::look_due(&people, one, data, now),
+            })
+            .map(|one| one.id.clone())
+            .collect();
+        for id in starts { self.start_look(id, None, cx); }
+    }
+
+    /// Give one bot a look now when it was just resumed or its cadence is due.
+    pub(in crate::workspace) fn refresh_bot_look(&mut self, id: AssistantId, cx: &mut Context<Self>) {
+        if self.machine.is_some() || crate::assistant_availability::paused(id.as_str()) { return }
+        let people = self.assistants_seen().snapshot;
+        let Some(one) = people.get(&id).filter(|one| one.is_active() && one.host.is_empty() && !one.allowed.is_empty()) else { return };
+        let now = self.notes_now();
+        let due = match self.assistants.notes.activity.get(&id) {
+            None => true,
+            Some(data) => data.cadence != Cadence::Off && Self::look_due(&people, one, data, now),
+        };
+        if due { self.start_look(id, None, cx); }
+    }
+
+    /// Whether any project this bot may read is uninitialized or due now.
+    fn look_due(people: &Snapshot, one: &crate::assistants::record::Assistant, data: &Activity, now: i64) -> bool {
+        one.allowed.iter().filter(|p| look::grant(people, &one.id, &p.project).is_some())
+            .any(|p| data.projects.get(&look::key(p)).is_none_or(|board| board.next.is_none_or(|at| at <= now)))
     }
 
     fn start_look(&mut self, id: AssistantId, project: Option<ProjectId>, cx: &mut Context<Self>) {
@@ -2378,6 +2414,7 @@ impl Workspace {
         let now = self.notes_now();
         let owner = id.clone();
         let manual = project.is_some();
+        let notify = manual || self.assistants.notes.card.as_ref().is_some_and(|c| c.view == View::Background && c.id == id);
         let work = cx.background_executor().spawn(async move {
             look::scan(store, tasks, &owner, project.as_ref(), now, &live)
         });
@@ -2399,7 +2436,7 @@ impl Workspace {
                 }
             });
         }).detach();
-        if manual { cx.notify(); }
+        if notify { cx.notify(); }
     }
 
     pub(super) fn unseen_up_next_count(&self, id: &AssistantId) -> usize {
@@ -2434,6 +2471,13 @@ impl Workspace {
             let text = card.activity.data.focus.clone();
             card.focus_prompt.update(cx, |field, cx| field.preset(&text, window, cx));
         }
+        let now = self.notes_now();
+        let due = self.assistants.notes.card.as_ref().filter(|c| c.view == View::Background).and_then(|card| {
+            let board = card.activity.scope.as_ref().and_then(|scope| card.activity.data.projects.get(scope))?;
+            (card.activity.data.cadence != Cadence::Off && !crate::assistant_availability::paused(card.id.as_str())
+                && board.next.is_some_and(|at| at <= now)).then(|| card.id.clone())
+        });
+        if let Some(id) = due { self.refresh_bot_look(id, cx); }
     }
 
     fn refresh_activity(&mut self) {
@@ -2548,12 +2592,14 @@ impl Workspace {
         let editor = card.focus_prompt.entity_id();
         let scope = card.activity.scope.clone();
         let selected = card.activity.data.cadence;
+        let id = card.id.clone();
         let theme = self.theme;
         let owner = cx.weak_entity();
         let popup = controls::build_menu(window, cx, None, move |mut menu, _, _| {
             for (i, (value, label)) in Self::look_cadences().into_iter().enumerate() {
                 let owner = owner.clone();
                 let scope = scope.clone();
+                let id = id.clone();
                 let item = controls::menu_item(move |_, _| {
                     let look = controls::MenuLook { icon: (value == selected).then_some(assets::CHECK), ..Default::default() };
                     let line = controls::menu_line(label, look, true, theme);
@@ -2567,10 +2613,14 @@ impl Workspace {
                             if s.cadence != value {
                                 s.cadence = value;
                                 let next = value.next(now, &crate::zone::Zone::local());
-                                for board in s.projects.values_mut() { board.next = next; }
+                                for board in s.projects.values_mut() {
+                                    let due = board.next.is_none_or(|at| at <= now);
+                                    board.next = if value != Cadence::Off && due { Some(now) } else { next };
+                                }
                             }
                             Ok(())
                         });
+                        if value != Cadence::Off { this.refresh_bot_look(id.clone(), cx); }
                     });
                 });
                 menu = menu.item(item);
@@ -2578,6 +2628,16 @@ impl Workspace {
             menu
         });
         self.show_tab_menu("bot-look-cadence-menu", None, window.mouse_position(), popup, window, cx);
+    }
+
+    fn look_next_when(paused: bool, cadence: Cadence, running: bool, next: Option<i64>, now: i64) -> String {
+        if paused { return tr!("This assistant is paused").to_owned() }
+        if running { return tr!("Checking…").to_owned() }
+        if cadence == Cadence::Off { return tr!("Off").to_owned() }
+        match next {
+            Some(at) if at > now => tr_f!("Next in {time}", time = crate::elapsed::span(at - now)),
+            _ => tr!("Due now").to_owned(),
+        }
     }
 
     fn look_section(&self, card: &Card, board: &Board, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -2610,11 +2670,7 @@ impl Workspace {
         if let Some(at) = board.last {
             times.push(tr_f!("Last looked {age}", age = crate::elapsed::ago(now.saturating_sub(at).max(0))));
         }
-        if paused { times.push(tr!("This assistant is paused").to_owned()); }
-        else if data.cadence == Cadence::Off { times.push(tr!("Off").to_owned()); }
-        else if let Some(at) = board.next {
-            times.push(tr_f!("Next in {time}", time = crate::elapsed::span(at.saturating_sub(now).max(0))));
-        }
+        times.push(Self::look_next_when(paused, data.cadence, running, board.next, now));
         if data.cadence != Cadence::Off {
             let prompt = self.notes_well(&card.focus_prompt, "bot-look-focus", window, cx);
             let save = self.notes_chip("bot-look-save".into(), tr!("Save focus"), cx, |this, _, cx| {
@@ -2921,3 +2977,7 @@ impl Workspace {
         });
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "assistant_notes_look_tests.rs"]
+mod look_tests;

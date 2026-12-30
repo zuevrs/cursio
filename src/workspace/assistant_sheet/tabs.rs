@@ -247,7 +247,7 @@ impl Workspace {
                 if sheet.fault.is_none() {
                     this.delegate.forget();
                     this.mend_waiting_hand_offs();
-                    if !*next { this.keep_triggers_stepped(window, cx); }
+                    if !*next { this.keep_triggers_stepped(window, cx); this.refresh_bot_look(owner.clone(), cx); }
                     cx.refresh_windows();
                 }
                 cx.notify();
