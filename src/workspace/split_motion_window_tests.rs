@@ -89,7 +89,7 @@ fn count_changes<T: PartialEq>(seen: &[T]) -> usize {
 }
 
 /// What a program that began a conversation would have told: the pane shows a Thread.
-fn make_a_thread(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) {
+pub(super) fn make_a_thread(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) {
     cx.update(|cx| {
         let terminal = view.read(cx).panes[&pane].terminal.clone();
         terminal.update(cx, |terminal, cx| {

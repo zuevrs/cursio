@@ -681,7 +681,7 @@ impl gpui_kit::RenderOnce for NewRoom {
         workspace.update(cx, |ws, cx| {
             let behind = ws.saved_room_layer(focused, rect, cx).unwrap_or_else(|| {
                 if ws.is_browser_pane(focused) { ws.render_browser_pane(focused, rect, true, window, cx) }
-                else { ws.render_pane(focused, rect, true, window, cx).into_any_element() }
+                else { ws.render_pane(focused, rect, true, None, window, cx).into_any_element() }
             });
             let Some(open) = ws.projects.rooms.creating.get(&focused) else { return behind };
             if open.returning.replace(false) { open.field.read(cx).focus.clone().focus(window, cx); }

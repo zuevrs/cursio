@@ -247,11 +247,12 @@ impl Workspace {
         layer.reserve(panes.len());
         for (id, rect) in panes {
             if moving.iter().all(|(moves, ..)| moves != id) && sliding.iter().all(|slide| slide.pane != *id) {
-                layer.push(self.render_pane_card(*id, *rect, *id == focused, window, cx));
+                layer.push(self.render_pane_card(*id, *rect, *id == focused, None, window, cx));
             }
         }
+        let mut heads = Vec::new();
         for slide in &sliding {
-            layer.push(self.slide_card(slide, slide.pane == focused, window, cx));
+            layer.push(self.slide_card(slide, slide.pane == focused, &mut heads, window, cx));
         }
         // What a pane's ring (`pane_ring`) is drawn round: its card, or the box that it is in on its way. While the zoom moves a pane the rings wait:
         // a box that grows over the others, or the panes that come back under a box that shrinks, would have the line of a ring float over them.
@@ -265,7 +266,7 @@ impl Workspace {
         for (id, glide, to, run) in moving {
             // The card is laid out at the size it will have, at the corner of the box: a box that shrinks or grows round
             // it shows more or less of it, and the program in it is asked to be one size.
-            let card = self.render_pane_card(id, Rect::new(0.0, 0.0, to.w, to.h), id == focused, window, cx);
+            let card = self.render_pane_card(id, Rect::new(0.0, 0.0, to.w, to.h), id == focused, Some((to, &mut heads)), window, cx);
             // The box has the corners of the place the pane is going to: all four of a card, and on a sheet the ones that are the sheet's (`sheet_look`).
             let shape = self.card_shape(id);
             // The box is where the move is now, which is where the last run left it when this one turns it half way; the animation is as long as
@@ -285,6 +286,7 @@ impl Workspace {
         }
         // On a sheet: the line on each seam, which a hand takes hold of, and the line of a card round the whole (`sheet_look`). Nothing on cards, which have the gap of each divider.
         layer.extend(self.sheet_over(at_rest, cx));
+        layer.extend(heads);
         // A pane whose agent ended out of sight wears a ring until it is seen, over the panes (`pane_ring`).
         layer.extend(self.render_rings(&ring_panes, window, cx));
         // No strip comes to the pane that gets the keyboard: it did (`focus_cue`, 0.26 s along the top edge and 0.24 s of fade) and was taken out at his word (A669,

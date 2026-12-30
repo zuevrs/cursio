@@ -295,7 +295,9 @@ impl Workspace {
     /// came in), and the box (which hides what is outside it, and is the colour of a card where it is larger than the card) is what grows, shrinks or
     /// clears. It has no element id: the pane inside it keeps the one it has when it stands still, so its state does not begin again for the
     /// length of a move. A pane that went out has no card, only the box.
-    pub(super) fn slide_card(&self, slide: &Slide, focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn slide_card(
+        &self, slide: &Slide, focused: bool, heads: &mut Vec<gpui_kit::AnyElement>, window: &Window, cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         let Slide { pane, at, to, clear, kind } = *slide;
         // The box is as round as the card will be where it ends: every card is round at all four corners (`one_surface.rs`), and a pane of a sheet at the corners that are the sheet's (`sheet_look`).
         let shape = self.card_shape(pane);
@@ -307,7 +309,7 @@ impl Workspace {
             .when(!bare, |boxed| boxed.child(shape.skin().fill(self.theme.card_on_ground()).element()));
         if kind != BoxKind::Out {
             let (x, y) = if kind == BoxKind::Pop { ((at.w - to.w) / 2.0, (at.h - to.h) / 2.0) } else { (0.0, 0.0) };
-            boxed = boxed.child(self.render_pane_card(pane, Rect::new(x, y, to.w, to.h), focused, window, cx));
+            boxed = boxed.child(self.render_pane_card(pane, Rect::new(x, y, to.w, to.h), focused, Some((to, heads)), window, cx));
         }
         let boxed = probe::named(boxed, move || if kind == BoxKind::Out { format!("pane-motion-gone-{pane}") } else { format!("pane-motion-{pane}") });
         // The box has the opacity of its own drawing; the probe is told it as well, so that a script can follow the fade.

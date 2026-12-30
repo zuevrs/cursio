@@ -72,6 +72,28 @@ fn with_the_list_shown_the_row_comes_from_the_gutter_and_not_from_over_the_rows_
     assert!(!up(cx, &workspace), "and it goes when the pointer has left it");
 }
 
+// Closing the right split used to clip the Files button until the neighbouring Thread finished growing.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn files_takes_a_click_on_the_first_frame_after_closing_the_right_split(cx: &mut TestAppContext) {
+    use crate::workspace::split_motion_window_tests::{A, B, make_a_thread};
+
+    let (_guard, handle, workspace) = open(cx, 1180.0, ChromeWhenListAway::Hover, false, &[A, B]);
+    make_a_thread(cx, &workspace, A);
+    point_at(cx, handle, (600.0, 3.0));
+    settle(cx);
+    assert!(motion(cx, true));
+    let close = middle_of(names(cx, handle)[&format!("pane-close-{B}")]);
+    point_at(cx, handle, close);
+    press_at(cx, handle, MouseButton::Left, close, 1);
+    let frame = names(cx, handle);
+    assert!(frame.contains_key(&format!("pane-motion-gone-{B}")));
+    assert_eq!(read(cx, &workspace, |ws| ws.thread_files_head()), Some(A));
+    assert!(!read(cx, &workspace, |ws| ws.files.open));
+    press_at(cx, handle, MouseButton::Left, middle_of(frame["files"]), 1);
+    assert!(read(cx, &workspace, |ws| ws.files.open), "Files must be reachable before the animation advances");
+}
+
 #[gpui_kit::test]
 fn plain_text_under_the_top_band_does_not_keep_the_row_from_coming(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);

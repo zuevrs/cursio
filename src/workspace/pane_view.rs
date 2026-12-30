@@ -1693,14 +1693,19 @@ impl Workspace {
     }
 
     /// The card of a pane as the layer draws it: a pane of the Browser kind is its own card (`browser_view::pane`), and every other is `render_pane`.
-    pub(super) fn render_pane_card(&self, id: PaneId, rect: Rect, focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn render_pane_card(
+        &self, id: PaneId, rect: Rect, focused: bool, motion: Option<(Rect, &mut Vec<gpui_kit::AnyElement>)>,
+        window: &Window, cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         if focused && let Some(room) = self.room_layer(&[(id, rect)], id, cx) {
             return room;
         }
         if self.is_browser_pane(id) {
             return self.render_browser_pane(id, rect, focused, window, cx);
         }
-        self.render_pane(id, rect, focused, window, cx).into_any_element()
+        // A window control belongs to the final row even while the pane below it is clipped or fading in.
+        let over = motion.filter(|_| self.thread_files_head() == Some(id) || self.list_door_in_head(id));
+        self.render_pane(id, rect, focused, over, window, cx).into_any_element()
     }
 
     /// The card of a pane, `rect` big and at `rect`'s corner (a card drawn at the corner of a box that is on its way, `zoom` and `split_motion`, is `rect` at the box's own corner).
@@ -1709,9 +1714,11 @@ impl Workspace {
         id: PaneId,
         rect: Rect,
         focused: bool,
+        over: Option<(Rect, &mut Vec<gpui_kit::AnyElement>)>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let head_rect = over.as_ref().map_or(rect, |(at, _)| *at);
         let theme = self.theme;
         let pane = &self.panes[&id];
         let shows_chat = pane.shows_chat();
@@ -1956,7 +1963,7 @@ impl Workspace {
         // end of the row take what they lie over from its width.
         let in_row = self.head_in_row(id, rect);
         // In the Glass of a Mac the head stays in its card and the bar's buttons stand over its right end: it is as much narrower (`head_row.rs`, `HeadRow::over`).
-        let under_group = self.head_under_the_group(id, rect);
+        let under_group = self.head_under_the_group(id, head_rect);
         let row_taken = in_row.map_or(0.0, |row| row.taken) + under_group;
         // What the head has of the pane that began this one (`helper_doors.rs`): the chip that goes to it, or the button that takes this one out of its tab.
         let doors = self.head_doors(id, cx);
@@ -2865,7 +2872,7 @@ impl Workspace {
         let card = (!menu_open && !card_open && !on_a_button && !find_open)
             .then(|| self.pane_card(id, cx))
             .flatten()
-            .map(|card| super::strip_card::hung_from_head(card, super::opens_from::head_edge(rect), (crate::scale::px(rect.x), crate::scale::px(rect.x + rect.w))));
+            .map(|card| super::strip_card::hung_from_head(card, super::opens_from::head_edge(head_rect), (crate::scale::px(head_rect.x), crate::scale::px(head_rect.right()))));
         let header = probe::named(
             controls::key_stop(
                     header
@@ -2893,8 +2900,8 @@ impl Workspace {
         // is no sliding row. The same still-pointer rule guards the controls and their veil.
         let pointer = window.mouse_position();
         let hovered = !top_room.released && self.heads_still.lights(id) && window.is_window_hovered()
-            && pointer.x >= px(rect.x) && pointer.x < px(rect.right() - under_group)
-            && pointer.y >= px(rect.y) && pointer.y < px(rect.y + head_style.height);
+            && pointer.x >= px(head_rect.x) && pointer.x < px(head_rect.right() - under_group)
+            && pointer.y >= px(head_rect.y) && pointer.y < px(head_rect.y + head_style.height);
         let head_shown = if head_hidden || in_row.is_some() {
             0.0
         } else if head_asks || (hovered && !row_is_in) {
@@ -2945,11 +2952,19 @@ impl Workspace {
         };
         let (room, inside, above) = match in_row {
             Some(_) => (None, None, Some(header)),
-            None => (
-                (!top_room.released).then_some(div().h(px(head_style.height)).flex_none()),
-                Some(header.absolute().top_0().left_0().when(under_group <= 0.0, |head| head.right_0())),
-                None,
-            ),
+            None => {
+                let room = (!top_room.released).then_some(div().h(px(head_style.height)).flex_none());
+                if let Some((at, heads)) = over {
+                    // Move the existing header out of the animation mask. Its hit targets, hover and reveal
+                    // stay together, and the body still gets its final size just once.
+                    let edge = super::one_row::PANE_EDGE;
+                    heads.push(header.absolute().left(px(at.x + edge)).top(px(at.y + edge))
+                        .w(px((at.w - 2.0 * edge - under_group).max(0.0))).into_any_element());
+                    (room, None, None)
+                } else {
+                    (room, Some(header.absolute().top_0().left_0().when(under_group <= 0.0, |head| head.right_0())), None)
+                }
+            }
         };
         // Every card has its line on all four sides and a round corner at all four corners, wherever it stands (`one_surface.rs`).
         // The corner bends continuously, as Rex Beta's do, and a box of GPUI can only be round: the box keeps the card's place, room and lift (what it holds is clipped by the box inside it, `held`), and its fill and its line are the two skins
