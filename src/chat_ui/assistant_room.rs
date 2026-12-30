@@ -328,14 +328,16 @@ impl Panel<'_> {
                 DisplayRow::Message(entry) => entry,
                 DisplayRow::Topic(topic, _) => {
                     let title = if topic.title.is_empty() { tr!("New topic") } else { topic.title.as_str() };
-                    let mut boundary = div().flex().flex_col().gap(px(XS)).py(px(SM)).text_color(theme.text_dim);
-                    if let Some(summary) = &topic.carry_summary {
-                        let excerpt = crate::graphemes::head(summary, 160);
-                        boundary = boundary.child(div().truncate().text_size(px(THREAD_SMALL))
-                            .child(format!("{} · {excerpt}", tr!("Summary"))));
-                    }
-                    boundary = boundary.child(design::divider(&theme, Tone::Raised))
-                        .child(div().truncate().font_weight(crate::theme::medium()).child(title.to_owned()));
+                    let label = match topic.carry_summary.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        Some(summary) => format!("{title} · {}", crate::graphemes::head(summary, 160)),
+                        None => title.to_owned(),
+                    };
+                    let rule = || div().flex_1().h(px(1.0)).bg(design::line(&theme, Tone::Raised));
+                    let boundary = div().flex().items_center().gap(px(SM)).py(px(SM))
+                        .child(rule())
+                        .child(div().min_w_0().max_w(gpui_kit::relative(0.8)).truncate()
+                            .text_size(px(THREAD_SMALL)).text_color(theme.text_dim).child(label))
+                        .child(rule());
                     stream = stream.child(in_column(boundary));
                     previous = None;
                     continue;

@@ -11,6 +11,7 @@ pub(super) mod worker;
 enum Door {
     Group(names::Group),
     Agent,
+    Advanced,
     Back,
     Refresh,
     Search,
@@ -20,6 +21,42 @@ enum Door {
 }
 
 struct Row(String, &'static str, Option<Door>);
+
+#[derive(Default)]
+struct Rules {
+    query: String,
+    filter: Option<names::Group>,
+    reset: Option<(u64, access::Policy)>,
+}
+
+// Only the current Thread's mount report describes its servers. Configured tools
+// and earlier calls are useful in the detailed report, never a connection status.
+fn overview(servers: Option<&[String]>, available: bool, editable: bool) -> Vec<(String, String, Option<Door>)> {
+    let mut actions = Vec::new();
+    if available {
+        actions.push((tr!("Cursio tools").to_owned(), "launch".to_owned(), editable.then_some(Door::Launch)));
+        if !editable {
+            actions.push((tr!("Reopen the saved Thread to verify the assistant and Project.").to_owned(), "unbound".into(), None));
+        }
+    } else {
+        actions.push((tr!("Assistant permissions are unavailable. Retry").to_owned(), "access-error".into(), Some(Door::Refresh)));
+    }
+    let status = match servers {
+        None => Some(tr!("Not listed")),
+        Some([]) => Some(tr!("None seen")),
+        Some(_) => None,
+    };
+    let heading = match status {
+        Some(status) => format!("{} · {status}", tr!("MCP servers")),
+        None => tr!("MCP servers").to_owned(),
+    };
+    actions.push((heading, "section-0".into(), None));
+    for (index, server) in servers.into_iter().flatten().enumerate() {
+        actions.push((server.clone(), format!("entry-0-{index}"), None));
+    }
+    actions.push((tr!("Advanced tool rules…").to_owned(), "advanced".into(), Some(Door::Advanced)));
+    actions
+}
 
 // Do not re-enter Workspace during a queued send. The persisted conversation
 // must still identify exactly the same local assistant, provider and project.
@@ -96,14 +133,16 @@ impl Workspace {
             Some(Kind::Commands) => names::Group::Command,
             _ => names::Group::Mcp,
         };
-        self.toolbox_report(pane, String::new(), Some(group), None, window, cx);
+        self.toolbox_report(pane, Some(Rules { filter: Some(group), ..Default::default() }), window, cx);
     }
 
     pub(super) fn assistant_toolbox(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        self.toolbox_report(pane, String::new(), None, None, window, cx);
+        self.toolbox_report(pane, None, window, cx);
     }
 
-    fn toolbox_report(&mut self, pane: PaneId, query: String, filter: Option<names::Group>, reset: Option<(u64, access::Policy)>, window: &mut Window, cx: &mut Context<Self>) {
+    fn toolbox_report(&mut self, pane: PaneId, rules: Option<Rules>, window: &mut Window, cx: &mut Context<Self>) {
+        let compact = rules.is_none();
+        let Rules { query, filter, reset } = rules.unwrap_or_default();
         let Some(tie) = self.space_tie(pane, cx).filter(|tie| self.toolbox_here(pane, tie, cx)) else {
             return self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
         };
@@ -168,6 +207,7 @@ impl Workspace {
             let id = tie.assistant.as_str().to_owned();
             let restrictions = cx.background_executor().spawn(async move { access::blocked(&id) });
             let skills = cx.background_executor().spawn(async move {
+                if compact { return None }
                 let own = crate::chat_offer::own_source(&who);
                 let home = crate::os_paths::home_var().map(std::path::PathBuf::from)?;
                 let root = root.as_deref().map(crate::disk::root_of);
@@ -241,7 +281,8 @@ impl Workspace {
                 let mut launch_action = None;
                 let mut choices = Vec::new();
                 let mut reset_action = None;
-                if let Ok(blocked) = restrictions {
+                let summary = compact.then(|| overview(listed.then_some(servers.as_slice()), restrictions.is_ok(), editable));
+                if !compact && let Ok(blocked) = restrictions {
                     // A denial stays reachable after a server disappears or the agent goes offline.
                     let mut keys = blocked.keys.clone();
                     keys.remove(access::NO_LAUNCH_TOOLS);
@@ -305,7 +346,7 @@ impl Workspace {
                         let label = if confirm { tr!("Confirm removing all assistant blocks") } else { tr!("Reset to inherited access…") };
                         reset_action = Some((label.to_string(), "reset".to_owned(), Some(Door::Reset)));
                     }
-                } else {
+                } else if !compact {
                     rows.insert(0, Row(tr!("Assistant permissions are unavailable. Retry").to_string(), "access-error", Some(Door::Refresh)));
                 }
                 rows.push(Row(tr!("Running Threads keep their launch tools. Skill blocks apply to slash commands.").to_string(), "read-only", None));
@@ -321,10 +362,10 @@ impl Workspace {
                 ];
                 let popup = controls::build_menu(window, cx, Some(410.0), move |menu, _, _| {
                     let mut menu = menu.min_w(px(230.0));
-                    let mut actions = vec![
+                    let mut actions = summary.unwrap_or_else(|| vec![
                         (tr!("Search tools and shortcuts…").to_string(), "search".to_owned(), Some(Door::Search)),
                         (tr!("Inherited access follows agent rules and approvals").to_string(), "inherit".to_owned(), None),
-                    ];
+                    ]);
                     if filter.is_some() || !query.is_empty() {
                         actions.push((tr!("Show all").to_string(), "clear".to_owned(), Some(Door::Refresh)));
                     }
@@ -340,10 +381,12 @@ impl Workspace {
                         }));
                     }
                     let scoped = actions.len();
-                    actions.extend(rows.into_iter().map(|Row(label, key, door)| (label, key.to_owned(), door)));
+                    if !compact {
+                        actions.extend(rows.into_iter().map(|Row(label, key, door)| (label, key.to_owned(), door)));
+                    }
                     let mut probed = std::collections::BTreeSet::new();
                     for (index, (label, key, door)) in actions.into_iter().enumerate() {
-                        if index == scoped && scoped > 0 {
+                        if (index == scoped && scoped > 0) || (compact && matches!(key.as_str(), "section-0" | "advanced")) {
                             menu = menu.separator();
                         }
                         let enabled = door.is_some();
@@ -364,8 +407,22 @@ impl Workspace {
                             let status = if *denied { "blocked" } else { "open" };
                             probed.insert((kind, status)).then(|| format!("assistant-toolbox-{kind}-{status}"))
                         } else { None };
+                        let look = if compact && key == "launch" {
+                            let status = if off { tr!("Off") } else { tr!("Enabled") };
+                            controls::MenuLook {
+                                icon: Some(if off { assets::BLANK } else { assets::CHECK }),
+                                note: Some(format!("{} · {status}", tr!("Next launch")).into()),
+                                ..Default::default()
+                            }
+                        } else if compact && key.starts_with("entry-0-") {
+                            controls::MenuLook { note: Some(tr!("Reported by Thread").into()), ..Default::default() }
+                        } else if matches!(door, Some(Door::Advanced)) {
+                            controls::MenuLook { icon: Some(assets::CHEVRON_RIGHT), ..Default::default() }
+                        } else {
+                            controls::MenuLook::default()
+                        };
                         let item = controls::menu_item(move |_, _| {
-                            let line = controls::menu_line(label.clone(), Default::default(), enabled, theme);
+                            let line = controls::menu_line(label.clone(), look.clone(), enabled, theme);
                             let line = match state.clone() {
                                 Some(name) => probe::named(line, move || name),
                                 None => line,
@@ -402,7 +459,8 @@ impl Workspace {
                                     return this.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
                                 }
                                 match &door {
-                                    Door::Refresh => this.assistant_toolbox(pane, window, cx),
+                                    Door::Refresh if compact => this.assistant_toolbox(pane, window, cx),
+                                    Door::Refresh | Door::Advanced => this.toolbox_report(pane, Some(Rules::default()), window, cx),
                                     Door::Search => {
                                         use crate::palette::{Ask, Palette, PaletteEvent};
                                         let ask = Ask {
@@ -418,7 +476,8 @@ impl Workspace {
                                         cx.subscribe_in(&palette, window, move |this, _, event: &PaletteEvent, window, cx| {
                                             if let PaletteEvent::Answer { what: "assistant-toolbox-filter", text, .. } = event
                                                 && this.toolbox_here(pane, &tie, cx) {
-                                                this.toolbox_report(pane, text.trim().to_lowercase(), filter, None, window, cx);
+                                                let rules = Rules { query: text.trim().to_lowercase(), filter, reset: None };
+                                                this.toolbox_report(pane, Some(rules), window, cx);
                                             }
                                         }).detach();
                                     }
@@ -441,7 +500,8 @@ impl Workspace {
                                         };
                                         if matches!(door, Door::Reset) && !confirm {
                                             if current() && access::blocked(id).as_ref() == Ok(policy) {
-                                                return this.toolbox_report(pane, String::new(), None, Some((revision, policy.clone())), window, cx);
+                                                let rules = Rules { reset: Some((revision, policy.clone())), ..Default::default() };
+                                                return this.toolbox_report(pane, Some(rules), window, cx);
                                             }
                                             return this.say_here(tr!("Access changed. Reopen to review and retry.").to_string(), true, cx);
                                         }
@@ -460,13 +520,17 @@ impl Workspace {
                                         this.say_here(message.to_string(), result.is_err(), cx);
                                         cx.notify();
                                     }
-                                    Door::Group(group) => this.toolbox_report(pane, String::new(), Some(*group), None, window, cx),
+                                    Door::Group(group) => {
+                                        let rules = Rules { filter: Some(*group), ..Default::default() };
+                                        this.toolbox_report(pane, Some(rules), window, cx);
+                                    }
                                     Door::Agent => this.open_assistant_preferences(expected.assistant.clone(), true, window, cx),
                                     Door::Back => this.focus_current(window, cx),
                                 }
                             }).ok();
                         }));
                     }
+                    if compact { return menu }
                     for (index, (heading, mut list)) in sections.into_iter().enumerate() {
                         if let Some(items) = &mut list {
                             items.retain(|name| names::matches_query(name, &query));
@@ -492,6 +556,22 @@ impl Workspace {
                 this.show_tab_menu("assistant-toolbox", None, at, popup, window, cx);
             });
         }).detach();
+    }
+}
+
+#[test]
+fn overview_keeps_individual_rules_behind_advanced_and_requires_a_bound_owner() {
+    let (servers, _) = names::inventory(&[("docs".into(), vec!["search".into(), "fetch".into()])]);
+    let actions = overview(Some(&servers), true, true);
+    assert_eq!(actions.iter().filter(|(label, _, _)| label == "docs").count(), 1);
+    let mut doors = actions.iter().filter_map(|(_, _, door)| door.as_ref());
+    assert!(matches!(doors.next(), Some(Door::Launch)));
+    assert!(matches!(doors.next(), Some(Door::Advanced)));
+    assert!(doors.next().is_none());
+    for (available, editable) in [(false, true), (true, false)] {
+        let actions = overview(None, available, editable);
+        assert!(!actions.iter().any(|(_, _, door)| matches!(door, Some(Door::Launch | Door::Change(..) | Door::Reset))));
+        assert!(actions.iter().any(|(_, _, door)| matches!(door, Some(Door::Advanced))));
     }
 }
 

@@ -352,7 +352,7 @@ impl Workspace {
     fn assistant_row(&self, line: &Line, group: Option<u64>, current: bool, branch: &Branch, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let stem = format!("side-assistant-{}", line.id.as_str());
-        let front = current && branch.selected.is_none();
+        let front = current && branch.selected.is_none() && self.focused_room(cx).is_none();
         let has_workers = branch.active > 0;
         let first = branch.first.clone();
         // Two assistants of one name are told apart by whose they are.

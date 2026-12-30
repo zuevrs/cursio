@@ -228,7 +228,7 @@ impl Workspace {
             };
             project = store.room().project_id.clone();
             let live = host.live.entry(key.clone()).or_insert_with(|| {
-                let draft = cx.new(|cx| Field::new(tr!("Message the room — @ to address"), self.theme, crate::chat_ui::THREAD_ROW, window, cx));
+                let draft = cx.new(|cx| Field::new(tr!("Message all bots, or type @ to address one…"), self.theme, crate::chat_ui::THREAD_ROW, window, cx));
                 cx.subscribe(&draft, |ws, field, _: &crate::field::FieldEvent, cx| {
                     for open in ws.projects.rooms.open.values_mut().filter(|open| open.field == field) {
                         open.selection = 0;

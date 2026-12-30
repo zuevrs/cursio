@@ -228,7 +228,7 @@ impl Workspace {
         let mut skills = div().w_full().flex_none().flex().flex_col().child(row().justify_between()
             .child(anatomy::label(&theme, tr!("Skills"))).child(probe::named(sync, || "assistant-own-skills-sync".into())));
         if items.is_empty() || !status.is_empty() {
-            skills = skills.child(anatomy::sub(theme.text_dim).child(if status.is_empty() { tr!("No skills yet").to_owned() } else { status }));
+            skills = skills.child(anatomy::sub(theme.text_dim).child(if status.is_empty() { tr!("No skills installed yet").to_owned() } else { status }));
         }
         for (slug, enabled) in items {
             let owner = id.clone();

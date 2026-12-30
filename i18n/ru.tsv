@@ -13434,7 +13434,7 @@ Revoke	Отозвать
 Standing rules did not load	Не удалось загрузить постоянные правила
 Sync skills	Синхронизировать навыки
 Skills synced	Навыки синхронизированы
-No skills yet	Навыков пока нет
+No skills installed yet	Навыки пока не установлены
 Skills left unchanged: {names}	Навыки без изменений: {names}
 Check skills in assistant settings	Проверьте навыки в настройках ассистента
 Choose a repeating time and check the watch target and task.	Выберите периодичность и проверьте цель наблюдения и задачу.
@@ -13462,7 +13462,7 @@ New room	Новая комната
 Members	Участники
 Delete room permanently	Удалить комнату навсегда
 Room name	Название комнаты
-Message the room — @ to address	Сообщение в комнату — @ для обращения
+Message all bots, or type @ to address one…	Напишите всем ботам или введите @, чтобы выбрать одного…
 No member named @{name}	Нет участника с именем @{name}
 In room	В комнате
 Add assistant	Добавить ассистента
@@ -13699,6 +13699,11 @@ Weekdays 09:00	По будням в 09:00
 Daily 09:00	Ежедневно в 09:00
 When src/** changes	При изменениях в src/**
 Custom…	Свой вариант…
+Cursio tools	Инструменты Cursio
+Enabled	Вкл.
+Next launch	При следующем запуске
+Reported by Thread	По данным Треда
+Advanced tool rules…	Расширенные правила инструментов…
 MCP servers and commands	Серверы MCP и команды
 PR head changed	Коммит PR изменился
 Check policy unavailable	Правила проверок недоступны

@@ -65,7 +65,13 @@ impl Choices {
             ("assistant-notify-failed", tr!("Failed"), Kind::Failed, self.failed),
         ] {
             let change = change.clone();
-            let chip = controls::chip(name, label, theme).selected(on).px(px(design::XS))
+            // Reserve the dot and border in both states so toggling never moves the next target.
+            let chip = controls::chip(name, label, theme).capsule(controls::ICON_BUTTON).px(px(design::SM))
+                .role(gpui_kit::Role::Button).aria_label(controls::choice_spoken(label, on))
+                .tint(if on { theme.text } else { theme.text_dim })
+                .border_1().border_color(theme.accent.opacity(if on { 0.8 } else { 0.0 }))
+                .when(on, |chip| chip.bg(theme.accent.opacity(0.18)))
+                .child(crate::widgets::dot(theme.accent, 6.0).opacity(if on { 1.0 } else { 0.0 }))
                 .when(self.mute, |chip| chip.opacity(controls::DISABLED).cursor_default())
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();

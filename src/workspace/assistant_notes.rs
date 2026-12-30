@@ -101,11 +101,7 @@ use crate::design::{self, Tone, card as anatomy};
 use crate::field::{Field, FieldEvent};
 use crate::keymap::modes;
 
-/// How wide the card is: kept inside the window by the room of its margins.
-use super::assistant_sheet::{CARD_WIDTH, CARD_HEIGHT, Tab as BotTab};
-
-/// The room that the card leaves at the sides and at the foot of the window.
-const INSET: f32 = 12.0;
+use super::assistant_sheet::Tab as BotTab;
 
 /// The most rows of the history that the card draws: the rest is older than anyone reads.
 const MOST_HISTORY: usize = 200;
@@ -2170,10 +2166,6 @@ impl Workspace {
             return None;
         };
         let theme = self.theme;
-        let (width, height) = size;
-        let wide = (width - 2.0 * INSET).clamp(0.0, CARD_WIDTH);
-        let room = (height - self.bar_height() - design::LG - INSET).clamp(180.0, CARD_HEIGHT);
-        let top = ((height - room) / 2.0).max(INSET);
         let active = if card.view == View::Decisions { BotTab::Memory } else { BotTab::Automations };
         let head = self.bot_heading(card.base.get(&card.id)?, active, cx);
         let body: Vec<gpui_kit::AnyElement> = match card.view {
@@ -2213,17 +2205,7 @@ impl Workspace {
             }
         } else { None };
 
-        let frame = anatomy::sheet_frame(&theme)
-            .absolute()
-            .top(px(top))
-            .left(px(((width - wide) / 2.0).max(0.0)))
-            .w(px(wide))
-            .h(px(room))
-            .min_h_0()
-            .p(px(anatomy::SHEET_PAD))
-            .gap(px(controls::MD))
-            // A press on the card is not a press on the pane under it, nor the click away that leaves.
-            .occlude()
+        let frame = self.bot_settings_frame(size)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(head.flex_none())
             .children(location)
@@ -2240,11 +2222,12 @@ impl Workspace {
                 .left_0()
                 .size_full()
                 .occlude()
+                .bg(theme.scrim)
                 .track_focus(&card.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.assistant_notes_key(event, window, cx)))
                 // A click away leaves, and what was typed is not kept.
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| { window.prevent_default(); this.leave_assistant_notes(window, cx); }))
-                .child(controls::mount(probe::named(frame, || "assistant-notes".to_string()), "assistant-notes"))
+                .child(probe::named(frame, || "assistant-notes".to_string()))
                 .into_any_element(),
         )
     }

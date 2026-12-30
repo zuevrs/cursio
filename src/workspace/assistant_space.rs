@@ -950,6 +950,22 @@ mod tests {
     }
 
     #[test]
+    fn opening_and_refreshing_an_unseeded_bot_leave_skills_empty() {
+        let root = crate::testkit::scratch::fresh("assistant-space-no-skills").canonicalize().unwrap();
+        let store = AssistantStore::at(root.join("assistants.json"));
+        let id = store.create(crate::testkit::assistants::personal("Reader")).unwrap();
+        for sync in [false, true] {
+            let (rows, report) = update_skills(&store, &id, sync, None);
+            assert!(rows.unwrap().is_empty());
+            assert!(report.unwrap().is_none());
+        }
+        let skills = store.home_of(&id, "Reader").join("skills");
+        assert!(!skills.exists());
+        Home::new(&store, &id, "Reader").save("review", "my instructions").unwrap();
+        assert_eq!(update_skills(&store, &id, false, None).0.unwrap(), [("review".to_owned(), true)]);
+    }
+
+    #[test]
     fn paused_skills_survive_rename_and_resync_without_losing_edits() {
         let root = crate::testkit::scratch::fresh("assistant-space-skills").canonicalize().unwrap();
         let project = root.join("project");
@@ -1087,7 +1103,7 @@ fn update_skills(store: &AssistantStore, id: &AssistantId, sync: bool, toggle: O
         Err(error) => return (Err(error), Err(ErrorKind::InvalidData.into())),
     };
     let result = (|| {
-        if sync && !folders.exists()? { return Err(ErrorKind::NotFound.into()); }
+        if sync && toggle.is_none() && !folders.exists()? { return Ok(None); }
         if let Some((slug, enabled)) = toggle { folders.toggle(&slug, enabled)?; }
         sync.then(|| folders.sync(one, None)).transpose()
     })();

@@ -48,8 +48,8 @@ use gpui_kit::component::{Sizable as _, input::{InputEvent, Textarea, TextareaSt
 use std::collections::BTreeMap;
 
 /// How wide the sheet is: kept inside the window by the room of its margins.
-pub(super) const CARD_WIDTH: f32 = 540.0;
-pub(super) const CARD_HEIGHT: f32 = 462.0;
+const CARD_WIDTH: f32 = 540.0;
+const CARD_HEIGHT: f32 = 480.0;
 
 /// How far the left edge of a sheet that stands over a plus at the foot lies before the press: the plus is at the right of the list, and the card reaches over its pane.
 const ANCHOR_BACK: f32 = 100.0;
@@ -1637,6 +1637,18 @@ impl Workspace {
         self.assistant_pick_card_of(name, width, Some(head), Some(&sheet.scroll), limit, rows, None)
     }
 
+    // The four settings tabs have two view models. Both draw this same opaque frame
+    // without replaying the opening animation when focus passes between them.
+    pub(super) fn bot_settings_frame(&self, (width, height): (f32, f32)) -> gpui_kit::Div {
+        let wide = (width - 2.0 * INSET).clamp(0.0, CARD_WIDTH);
+        let room = (height - self.bar_height() - design::LG - INSET).clamp(180.0, CARD_HEIGHT);
+        anatomy::sheet_frame(&self.theme).absolute().min_h_0()
+            .bg(Hsla { a: 1.0, ..self.theme.overlay })
+            .w(px(wide)).h(px(room))
+            .top(px(((height - room) / 2.0).max(INSET))).left(px(((width - wide) / 2.0).max(0.0)))
+            .p(px(anatomy::SHEET_PAD)).gap(px(controls::MD)).occlude()
+    }
+
     /// The sheet, or nothing while none is open.
     pub(super) fn render_assistant_sheet(&self, size: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let Some(sheet) = &self.assistants.sheet else {
@@ -1667,7 +1679,6 @@ impl Workspace {
         let available = (height - 2.0 * INSET - 2.0 * PICK_TALL).max(PICK_TALL);
         let model_limit = available.min(MODEL_ROWS * controls::ROW);
         let folder_limit = available.min(FOLDER_ROWS * controls::ROW);
-        let room = if editing { room.min(CARD_HEIGHT) } else { room };
         let mine = |stop: Stop| sheet.stop == stop;
         let label = |text: &'static str, stop: Stop| anatomy::label(&theme, text).text_color(if mine(stop) { theme.text_dim } else { theme.text_faint });
         let section = |label: gpui_kit::Div, body: gpui_kit::AnyElement| anatomy::fact(label, body).into_any_element();
@@ -2028,7 +2039,7 @@ impl Workspace {
         let model = self.assistant_model_line(Stop::Model, "assistant-sheet-model", line_width, model_limit, cx);
         let mut body = div().id("assistant-sheet-body").track_scroll(&sheet.body_scroll)
             .min_h_0().flex().flex_col().gap(px(design::SM)).overflow_y_scroll()
-            .max_h(px((room - 2.0 * anatomy::SHEET_PAD - 96.0).max(0.0)));
+            .when(!editing, |body| body.max_h(px((room - 2.0 * anatomy::SHEET_PAD - 96.0).max(0.0))));
         let mut footer = None;
         if let Which::Edit { id, seen } = &sheet.form {
             body = body.flex_1().gap(px(design::MD));
@@ -2087,31 +2098,27 @@ impl Workspace {
                     save.into_any_element(),
                 ]));
         }
-        let card = anatomy::sheet_frame(&theme)
-            .absolute()
-            .w(px(wide))
-            .max_h(px(room))
-            .p(px(anatomy::SHEET_PAD))
-            .gap(px(controls::MD))
-            // A press on the card is not a press on the pane under it, nor the click away that leaves. A list that is open is put away by a press anywhere on the card that is none of the list's own.
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.assistant_sheet_put_list_away(window, cx);
-                }),
-            );
-        let inside = |left: f32| left.clamp(INSET, (width - wide - INSET).max(INSET));
-        let card = match (at_foot, anchored) {
-            (Some((x, y)), _) => card.left(px(inside(x - ANCHOR_BACK))).bottom(px((height - y + design::LG + design::SM).max(INSET))),
-            (None, Some((x, y))) => card.left(px(inside(x - wide + ANCHOR_BACK))).top(px(y + design::LG)),
-            (None, None) if editing => card.h(px(room)).top(px(((height - room) / 2.0).max(INSET))).left(px(((width - wide) / 2.0).max(0.0))),
-            (None, None) => card.top(px(top)).left(px(((width - wide) / 2.0).max(0.0))),
+        let card = if editing {
+            self.bot_settings_frame(size)
+        } else {
+            let card = anatomy::sheet_frame(&theme).absolute().w(px(wide)).max_h(px(room))
+                .p(px(anatomy::SHEET_PAD)).gap(px(controls::MD)).occlude();
+            let inside = |left: f32| left.clamp(INSET, (width - wide - INSET).max(INSET));
+            match (at_foot, anchored) {
+                (Some((x, y)), _) => card.left(px(inside(x - ANCHOR_BACK))).bottom(px((height - y + design::LG + design::SM).max(INSET))),
+                (None, Some((x, y))) => card.left(px(inside(x - wide + ANCHOR_BACK))).top(px(y + design::LG)),
+                (None, None) => card.top(px(top)).left(px(((width - wide) / 2.0).max(0.0))),
+            }
         }
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            this.assistant_sheet_put_list_away(window, cx);
+        }))
         .child(head)
         .child(probe::named(body, || "assistant-sheet-body".to_string()))
         .children(footer);
+        let card = probe::named(card, || "assistant-sheet".to_string());
+        let card = if editing { card.into_any_element() } else { controls::mount(card, "assistant-sheet") };
         Some(
             div()
                 .id("assistant-sheet-layer")
@@ -2122,6 +2129,7 @@ impl Workspace {
                 .left_0()
                 .size_full()
                 .occlude()
+                .when(editing, |layer| layer.bg(theme.scrim))
                 .track_focus(&sheet.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.assistant_sheet_key(event, window, cx)))
                 // A click away is Cancel: what was typed is not kept. A list that is open is put away first, and the sheet is left by the next click: a press that means the list must not lose a name that
@@ -2136,7 +2144,7 @@ impl Workspace {
                         }
                     }),
                 )
-                .child(controls::mount(probe::named(card, || "assistant-sheet".to_string()), "assistant-sheet"))
+                .child(card)
                 .into_any_element(),
         )
     }
