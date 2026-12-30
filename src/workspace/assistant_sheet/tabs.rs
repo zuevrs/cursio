@@ -275,6 +275,8 @@ impl Workspace {
                 .map(|p| if crate::assistants::store::is_home(&p.root) { tr!("Its own folder").to_owned() }
                     else { self.config.project_label(std::path::Path::new(&p.root)) }).unwrap_or_default();
             format!("{} · {project} · {label}", agent_name(&sheet.fields.agent))
+        } else if source.is_some() {
+            tr!("No permission level reported").to_owned()
         } else { tr!("Open the assistant’s Thread and try again").to_owned() };
         let mut permissions = controls::segmented(theme);
         for (index, label) in labels.into_iter().enumerate() {

@@ -2672,7 +2672,15 @@ impl Workspace {
                     move |this, window, cx| this.start_suggestion(&start, window, cx)))
                 .child(probe::named(close, move || key));
             let age = crate::elapsed::ago(self.notes_now().saturating_sub(suggestion.created_at).max(0));
-            let detail = tr_f!("From Look around · {age}", age = age);
+            // The title describes the action. Show the file or commit before the age so identical actions are distinguishable.
+            let source = suggestion.source.trim();
+            let detail = if source.is_empty() {
+                tr_f!("From Look around · {age}", age = age)
+            } else {
+                let tail = crate::graphemes::tail(source, 40);
+                let prefix = if tail.len() < source.len() { "…" } else { "" };
+                format!("{prefix}{tail} · {age}")
+            };
             let row = anatomy::row(&theme, suggestion.title.clone(), Some(detail), actions)
                 .id(SharedString::from(format!("bot-next-{i}")))
                 .tooltip(widgets::tip_with(suggestion.reason.clone(), suggestion.source.clone(), theme));
