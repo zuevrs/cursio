@@ -87,6 +87,14 @@ fn server_input(text: &str, old: Option<&BotMcpServer>) -> Option<Change> {
     Some(if old.is_some() { Change::Edit(row) } else { Change::Add(row) })
 }
 
+/// Only the intersection of this bot's enabled settings and this Thread's
+/// current report counts. A successful local check is not a connection.
+pub(super) fn connected_count(settings: &connectors::Connectors, reported: &[String]) -> usize {
+    reported.iter().filter(|name| {
+        settings.allows_host(name) || settings.servers.iter().any(|server| server.enabled && server.name == **name)
+    }).count()
+}
+
 struct Row(String, &'static str, Option<Door>);
 
 #[derive(Default)]
@@ -184,7 +192,7 @@ impl Workspace {
         let (hint, preset) = match &action {
             ConnectorAction::Change(change) => {
                 let result = connectors::apply(&self.assistants.store, &opened, change.clone(), &self.update.dirs);
-                return self.connector_saved(pane, result, window, cx);
+                return self.connector_saved(pane, &opened, result, window, cx);
             }
             ConnectorAction::Paths => (tr!("Project paths separated by commas · Use * for all"),
                 opened.bot_settings().map(|settings| settings.route_paths.join(", ")).unwrap_or_default()),
@@ -222,7 +230,7 @@ impl Workspace {
                 },
                 ConnectorAction::Change(_) => return,
             };
-            this.connector_saved(pane, result, window, cx);
+            this.connector_saved(pane, &opened, result, window, cx);
         }).detach();
     }
 
@@ -233,11 +241,14 @@ impl Workspace {
         })
     }
 
-    fn connector_saved(&mut self, pane: PaneId, result: Result<(), crate::assistants::Fault>, window: &mut Window, cx: &mut Context<Self>) {
+    fn connector_saved(&mut self, pane: PaneId, opened: &Assistant, result: Result<(), crate::assistants::Fault>, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(fault) = result { return self.say_here(super::assistant_sheet::fault_words(&fault), true, cx) }
         self.assistants.forget();
+        if let Some(sheet) = &mut self.assistants.sheet {
+            sheet.after_connector_change(opened, self.assistants.store.read());
+        }
         cx.refresh_windows();
-        self.toolbox_report(pane, Some(Rules { filter: Some(names::Group::Mcp), ..Default::default() }), window, cx);
+        self.bot_connectors(pane, window, cx);
     }
 
     fn toolbox_here(&self, pane: PaneId, expected: &super::assistants::Of, cx: &gpui_kit::App) -> bool {
@@ -272,6 +283,10 @@ impl Workspace {
 
     pub(super) fn assistant_toolbox(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.toolbox_report(pane, None, window, cx);
+    }
+
+    pub(super) fn bot_connectors(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.toolbox_report(pane, Some(Rules { filter: Some(names::Group::Mcp), ..Default::default() }), window, cx);
     }
 
     pub(super) fn assistant_tool_rules(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
@@ -732,6 +747,20 @@ mod isolation_tests;
 #[cfg(test)]
 mod connector_tests {
     use super::*;
+
+    #[test]
+    fn only_enabled_and_reported_connectors_count() {
+        let add = server_input("docs helper", None).unwrap();
+        let config = connectors::Connectors::default().changed(add, &[]).unwrap();
+        let reported = ["docs".to_owned(), "other".to_owned()];
+        assert_eq!(connected_count(&config, &reported), 0);
+        let enabled = config.changed(Change::Enable("docs".into(), true), &[]).unwrap();
+        assert_eq!(connected_count(&enabled, &[]), 0);
+        assert_eq!(connected_count(&enabled, &reported), 1);
+        let inherited = enabled.changed(Change::Inherit(true), &[]).unwrap()
+            .changed(Change::Host("other".into(), true), &[]).unwrap();
+        assert_eq!(connected_count(&inherited, &reported), 2);
+    }
 
     #[test]
     fn connector_edits_keep_identity_and_never_promote_the_live_roster() {

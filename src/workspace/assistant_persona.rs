@@ -80,7 +80,20 @@ impl Workspace {
     }
 
     pub(super) fn open_persona(&mut self, id: AssistantId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.machine.is_some() || self.assistants.sheet.is_some() || self.assistants.persona.is_some() || self.assistants.notes.card.as_ref().is_some_and(|card| card.id != id) {
+        if self.assistants.sheet.is_some() { return }
+        self.begin_persona(id, window, cx);
+    }
+
+    pub(super) fn open_sheet_soul(&mut self, id: AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin_persona(id, window, cx);
+        if let Some(form) = &self.assistants.persona {
+            let focus = form.soul.as_ref().map_or_else(|| form.focus.clone(), |editor| editor.area.focus_handle(cx));
+            window.focus(&focus, cx);
+        }
+    }
+
+    fn begin_persona(&mut self, id: AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() || self.assistants.persona.is_some() || self.assistants.notes.card.as_ref().is_some_and(|card| card.id != id) {
             return;
         }
         let snapshot = self.assistants.store.read();
@@ -140,7 +153,9 @@ impl Workspace {
         let Some(form) = self.assistants.persona.take() else { return };
         probe::forget_named("persona-");
         probe::forget_named("assistant-notes-instructions");
-        if self.assistants.notes.card.as_ref().is_some_and(|card| card.id == form.id) {
+        if let Some(sheet) = &self.assistants.sheet {
+            window.focus(&sheet.focus, cx);
+        } else if self.assistants.notes.card.as_ref().is_some_and(|card| card.id == form.id) {
             self.resume_persona_notes(window, cx);
         } else {
             self.focus_current(window, cx);
@@ -292,34 +307,82 @@ impl Workspace {
     pub(super) fn render_soul_section(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let form = self.assistants.persona.as_ref().filter(|f| f.preview.is_none())?;
         let theme = self.theme;
-        let mut section = div().flex().flex_col().gap(px(controls::MD)).child(card::label(&theme, tr!("Persona · SOUL.md")));
+        let inline = self.assistants.sheet.is_some();
+        let mut section = div().flex_none().flex().flex_col().gap(px(controls::MD))
+            .when(!inline, |body| body.child(card::caption(&theme, tr!("Persona · SOUL.md"))));
         let Some(soul) = &form.soul else {
             return Some(section.child(card::sub(theme.text_dim).child(tr!("SOUL.md is unavailable in this assistant’s home."))).into_any_element());
         };
         let editor = soul.area.entity_id();
         let generation = soul.generation;
         let state = if soul.area.focus_handle(cx).is_focused(window) { FieldState::Focused } else { FieldState::Rest };
-        let well = controls::field_well(&theme, state)
-            .child(Textarea::new(&soul.area).xsmall().appearance(false).bordered(false).text_size(px(12.5)).line_height(px(18.0)));
+        let well = controls::field_well(&theme, state).h_auto().min_h(px(72.0)).py(px(design::XS))
+            .child(div().min_w_0().flex_1().font_family(SharedString::from(self.config.font.code_mono().to_string()))
+                .child(Textarea::new(&soul.area).xsmall().appearance(false).bordered(false).text_size(px(13.0)).line_height(px(18.0))));
         section = section.child(probe::named(well, || "persona-soul".into()));
         if soul.dirty(cx) {
+            if inline { return Some(section.into_any_element()) }
             let save = widgets::button("persona-soul-save", tr!("Save persona"), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.commit_soul(editor, generation, None, window, cx)));
             section = section.child(probe::named(save, || "persona-soul-save".into()));
         } else if !soul.doc.revisions.is_empty() {
             let zone = crate::zone::Zone::local();
+            let mut rows = Vec::new();
             for (index, revision) in soul.doc.revisions.iter().enumerate() {
                 let stamp = super::assistant_notes_background::precise_time(&zone, revision.at as i64);
                 let preview = revision.text.lines().find(|line| !line.trim().is_empty()).unwrap_or(tr!("Empty"));
                 let preview = crate::graphemes::head(preview, 52);
-                let button = widgets::button(("persona-soul-restore", index), tr!("Restore"), widgets::Kind::Quiet, theme)
+                let button = controls::chip(("persona-soul-restore", index), tr!("Restore"), theme).on(design::Tone::Floating)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.commit_soul(editor, generation, Some(index), window, cx)));
-                section = section.child(div().flex().items_center().gap(px(controls::MD))
-                    .child(card::sub(theme.text_dim).flex_1().min_w_0().child(format!("{stamp} · {preview}")))
-                    .child(probe::named(button, move || format!("persona-soul-restore-{index}"))));
+                rows.push(card::row(&theme, stamp, Some(preview.to_owned()),
+                    probe::named(button, move || format!("persona-soul-restore-{index}"))).into_any_element());
             }
+            section = section.child(card::section(card::caption(&theme, tr!("History")), card::rows(&theme, rows)));
         }
         Some(section.into_any_element())
+    }
+
+    /// Keep the Access lease and its scroll position while the document owns the keyboard.
+    pub(super) fn render_sheet_soul(&self, size: (f32, f32), window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let form = self.assistants.persona.as_ref()?;
+        let theme = self.theme;
+        let back = controls::small_button("persona-back", assets::ARROW_LEFT, theme).on(design::Tone::Floating)
+            .tip(tr!("Back"), None).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.escape_persona(window, cx);
+            }));
+        let head = div().flex_none().flex().items_center().gap(px(design::SM))
+            .child(probe::named(back, || "persona-back".into())).child(card::head(&theme, tr!("SOUL.md"), []));
+        let body = div().id("persona-body").min_h_0().flex_1().overflow_y_scroll().child(self.render_soul_section(window, cx)?);
+        let save = form.soul.as_ref().map(|soul| {
+            let editor = soul.area.entity_id();
+            let generation = soul.generation;
+            let dirty = soul.dirty(cx);
+            let button = widgets::button("persona-soul-save", tr!("Save"), widgets::Kind::Primary, theme)
+                .when(!dirty, |b| b.opacity(controls::DISABLED).cursor_default())
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    if dirty { this.commit_soul(editor, generation, None, window, cx); }
+                }));
+            probe::named(button, || "persona-soul-save".into()).into_any_element()
+        });
+        let panel = self.bot_settings_frame(size).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(head).child(body)
+            .children(form.error.as_ref().map(|error| probe::named(card::sub(theme.warn).child(error.clone()), || "persona-warning".into())))
+            .child(card::foot(save));
+        Some(div().id("persona-layer").absolute().top_0().left_0().size_full().occlude().bg(theme.scrim)
+            .key_context(modes::ASSISTANT_SHEET).track_focus(&form.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    if !event.is_held { this.escape_persona(window, cx); }
+                }
+            }))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                window.prevent_default();
+                this.escape_persona(window, cx);
+            }))
+            .child(probe::named(panel, || "assistant-sheet".into())).into_any_element())
     }
 
     pub(super) fn render_persona(&self, size: (f32, f32), window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -327,6 +390,7 @@ impl Workspace {
             probe::forget_named("persona-");
             return None;
         };
+        if self.assistants.sheet.is_some() { return None }
         let theme = self.theme;
         let width = (size.0 - 24.0).clamp(0.0, 480.0);
         let top = self.bar_height() + design::LG;

@@ -13645,7 +13645,6 @@ Checked without a model. Wakes on change.	Проверяет без модели
 
 # Bot sheets and inspector
 Create bot	Создать бота
-Bot name	Имя бота
 Asks	Запросы
 Permissions	Разрешения
 Share a window with {agent}	Открыть доступ к окну для {agent}
@@ -13754,7 +13753,6 @@ Home has an unsent draft. Finish it before starting this suggestion.	В осно
 Look around	Обзор
 Look now	Проверить сейчас
 Mark seen	Отметить просмотренными
-Next run	Следующий запуск
 No recent task activity.	Давно не было изменений в задаче.
 Open evidence	Показать подтверждения
 Partial evidence	Неполные подтверждения
@@ -13812,3 +13810,28 @@ Not started	Не запущено
 Four handoffs already requested in this turn.	За этот ход уже запрошены четыре передачи задач.
 Wait for a task to finish before starting another.	Дождитесь завершения одной из задач перед запуском следующей.
 A handoff can go at most three levels deep.	Задачу можно передавать не глубже трёх уровней.
+
+# Bot settings and creation
+Purpose	Назначение
+Workspace	Рабочее пространство
+Made and kept by Cursio	Cursio создаёт и хранит эту папку
+Nothing changes until you approve	Без вашего одобрения ничего не изменится
+See what it would merge or retire	Что можно объединить или убрать из памяти
+Upkeep	Уход за памятью
+Topics	Темы
+Group decisions by subject	Объединяйте решения по темам
+Every approved change, newest first	Все одобренные изменения, начиная с последних
+Reads its folder and suggests what to do next	Изучает папку и предлагает следующие шаги
+Last looked {age}	Последний обзор — {age}
+Next in {time}	Следующий через {time}
+Last ran {age}	Последний запуск — {age}
+Look now to check its folder	Нажмите «Проверить сейчас», чтобы просмотреть папку
+From Look around · {age}	Из обзора · {age}
+Tools & context	Инструменты и контекст
+Reported by this Thread · {servers}	По данным Треда · {servers}
+Connectors	Подключения
+{n} connected	Подключено {n}
+Add…	Добавить…
+SOUL.md	SOUL.md
+Personality and standing rules	Характер и постоянные правила
+Notify me	Уведомлять меня

@@ -118,3 +118,64 @@ pub fn foot(actions: impl IntoIterator<Item = AnyElement>) -> Div {
 pub fn foot_column(actions: impl IntoIterator<Item = AnyElement>) -> Div {
     div().flex().flex_col().items_end().gap(px(GAP)).children(actions)
 }
+
+/// A sheet supplies its own margins. Only captions with actions need a taller line.
+pub fn caption(theme: &Theme, text: impl Into<SharedString>) -> Div {
+    label(theme, text).line_height(px(SUB_LINE)).text_color(theme.text_dim)
+}
+
+pub fn caption_with(theme: &Theme, text: impl Into<SharedString>, action: impl IntoElement) -> Div {
+    div().flex_none().flex().items_center().justify_between().h(px(crate::controls::ICON_BUTTON))
+        .child(caption(theme, text)).child(action)
+}
+
+pub fn count(theme: &Theme, n: usize) -> Div {
+    label(theme, n.to_string()).font_features(crate::controls::card_kit::tabular())
+}
+
+pub fn section(heading: impl IntoElement, body: impl IntoElement) -> Div {
+    div().flex_none().w_full().flex().flex_col().gap(px(SM)).child(heading).child(body)
+}
+
+pub fn group(theme: &Theme) -> Div {
+    div().flex_none().w_full().flex().flex_col().shaped(Form::Control).bg(super::group_fill(theme))
+}
+
+pub fn rule(theme: &Theme) -> Div {
+    div().absolute().top_0().left(px(MD)).right(px(MD)).h(px(1.0)).bg(super::line(theme, Tone::Floating))
+}
+
+/// Draw the rule inside the following row so expansion and filtering cannot leave a trailing line.
+pub fn rows(theme: &Theme, items: impl IntoIterator<Item = AnyElement>) -> Div {
+    group(theme).children(items.into_iter().enumerate().map(|(i, item)| {
+        div().relative().flex_none().w_full().children((i > 0).then(|| rule(theme))).child(item)
+    }))
+}
+
+pub fn row_title(theme: &Theme, text: impl Into<SharedString>) -> Div {
+    title(theme, text).text_size(px(13.0)).line_height(px(17.0))
+}
+
+pub fn row(theme: &Theme, title: impl Into<SharedString>, hint: Option<String>, control: impl IntoElement) -> Div {
+    div().flex_none().w_full().min_h(px(if hint.is_some() { 44.0 } else { 36.0 }))
+        .flex().items_center().px(px(MD)).gap(px(MD))
+        .child(div().min_w_0().flex_1().flex().flex_col().child(row_title(theme, title))
+            .children(hint.map(|text| sub(theme.text_dim).truncate().child(text))))
+        .child(div().flex_none().flex().items_center().child(control))
+}
+
+/// Input wells take the remaining width, unlike switches and action chips.
+pub fn field_row(theme: &Theme, title: impl Into<SharedString>, field: impl IntoElement) -> Div {
+    div().flex_none().w_full().min_h(px(36.0)).flex().items_center().gap(px(MD)).px(px(MD))
+        .child(row_title(theme, title).flex_none()).child(div().flex_1().min_w_0().flex().child(field))
+}
+
+pub fn navigation(theme: &Theme, id: &'static str, title: impl Into<SharedString>, hint: Option<String>) -> gpui_kit::Stateful<Div> {
+    use gpui_kit::InteractiveElement as _;
+    div().id(id).shaped(Form::Control).cursor_pointer().lit_shaped(theme, super::Lit::Row)
+        .child(row(theme, title, hint, crate::workspace::glyph(crate::assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint)))
+}
+
+pub fn footnote(theme: &Theme, text: impl Into<SharedString>) -> Div {
+    sub(theme.text_faint).mt(px(6.0)).px(px(MD)).child(text.into())
+}

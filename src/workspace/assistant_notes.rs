@@ -97,7 +97,7 @@ use crate::assistants::lines::agent_name;
 use crate::assistants::snapshot::Snapshot;
 use crate::assistants::store::is_home;
 use crate::controls::{self, FieldState};
-use crate::design::{self, Tone, card as anatomy};
+use crate::design::{self, Surface as _, Tone, card as anatomy};
 use crate::field::{Field, FieldEvent};
 use crate::keymap::modes;
 
@@ -108,7 +108,7 @@ use crate::assistant_space::{activity::{Action as TaskAction, Activity, Board, C
 struct ActivityPanel {
     data: Activity,
     scope: Option<String>,
-    showing: bool,
+    tasks: bool,
     all: bool,
     evidence: Option<String>,
     unavailable: Option<String>,
@@ -1392,6 +1392,21 @@ impl Workspace {
         .into_any_element()
     }
 
+    pub(super) fn notes_chip(&self, id: String, words: impl Into<SharedString>, cx: &mut Context<Self>,
+        act: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let stop = self.assistants.stop_of(&id, cx);
+        let chip = controls::chip(SharedString::from(id.clone()), words, theme).on(Tone::Floating)
+            .track_focus(&stop).tab_stop(true).key_context(controls::stop_context(id.clone()))
+            .focus_visible(move |style| style.shadow(controls::focus_ring(&theme)))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                act(this, window, cx);
+            }));
+        probe::named(chip, move || id).into_any_element()
+    }
+
     /// A word on a button that does `act` when it is pressed, named for a script.
     pub(super) fn notes_button(
         &self,
@@ -1471,9 +1486,9 @@ impl Workspace {
                     }
                 }));
             let age = crate::elapsed::span(crate::manager_notes::now().saturating_sub(one.changed));
-            let row = div().id(group.clone()).group(group.clone()).w_full().flex().min_h(px(controls::ROW))
-                .items_center().gap(px(design::SM)).px(px(design::XS)).text_size(px(13.0)).shaped(design::Form::Control)
-                .hover(|style| style.bg(design::wash(&theme))).child(text)
+            let row = div().id(group.clone()).group(group.clone()).w_full().flex().min_h(px(36.0))
+                .items_center().gap(px(design::MD)).px(px(design::MD)).text_size(px(13.0)).shaped(design::Form::Control)
+                .lit_shaped(&theme, design::Lit::Row).child(text.font_weight(crate::theme::medium()))
                 .child(anatomy::sub(theme.text_dim).child(age))
                 .when(card.edit.is_none(), |row| row.child(div().invisible().group_hover(group, |style| style.visible())
                     .child(probe::named(remove, move || format!("assistant-notes-remove-{at}")))));
@@ -1561,7 +1576,7 @@ impl Workspace {
                 None => tr!("Open Thread").to_string(),
             };
             let shown = one.clone();
-            let button = self.notes_button(format!("assistant-notes-source-{at}"), jump, widgets::Kind::Secondary, cx, move |this, window, cx| {
+            let button = self.notes_chip(format!("assistant-notes-source-{at}"), jump, cx, move |this, window, cx| {
                 this.return_to_decision(&shown, window, cx);
             });
             let label = anatomy::sub(theme.text_dim).flex_1().min_w_0().truncate().id(SharedString::from(format!("assistant-notes-origin-{at}")))
@@ -1591,14 +1606,14 @@ impl Workspace {
                     this.notes_save_edit(window, cx);
                 }
             }));
-            acts.push(self.notes_button(format!("assistant-notes-edit-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| this.notes_end_edit(window, cx)));
+            acts.push(self.notes_chip(format!("assistant-notes-edit-cancel-{at}"), tr!("Cancel"), cx, |this, window, cx| this.notes_end_edit(window, cx)));
         } else if card.edit.is_some() {
             // The open editor owns this revision until Save or Escape.
         } else if card.removing.as_ref().is_some_and(|(key, revision)| key == &id && *revision == seen) {
             let gone = id.clone();
             acts.push(self.notes_button(format!("assistant-notes-confirm-{at}"), tr!("Remove required rule"), widgets::Kind::Primary, cx,
                 move |this, _, cx| this.notes_remove(gone.clone(), seen, cx)));
-            acts.push(self.notes_button(format!("assistant-notes-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| {
+            acts.push(self.notes_chip(format!("assistant-notes-cancel-{at}"), tr!("Cancel"), cx, |this, window, cx| {
                 if let Some(card) = this.assistants.notes.card.as_mut() {
                     card.removing = None;
                     window.focus(&card.focus, cx);
@@ -1608,21 +1623,19 @@ impl Workspace {
         } else if can_limit && card.choosing.as_ref() == Some(&id) {
             for agent in &card.agents {
                 let (narrow, key) = (id.clone(), agent.clone());
-                acts.push(self.notes_button(
+                acts.push(self.notes_chip(
                     format!("assistant-notes-narrow-{at}-{key}"),
-                    tr_f!("Only for {agent}", agent = agent_name(agent)),
-                    widgets::Kind::Quiet,
-                    cx,
+                    tr_f!("Only for {agent}", agent = agent_name(agent)), cx,
                     move |this, _, cx| this.notes_narrow(narrow.clone(), seen, key.clone(), cx),
                 ));
             }
-            acts.push(self.notes_button(format!("assistant-notes-scope-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| {
+            acts.push(self.notes_chip(format!("assistant-notes-scope-cancel-{at}"), tr!("Cancel"), cx, |this, window, cx| {
                 this.notes_choose_agent(None, window, cx);
             }));
         } else {
             if in_reach && card.topics.ready() && !card.topics.index.names.is_empty() && card.recovery.is_none() {
                 let key = id.clone();
-                acts.push(self.notes_button(format!("assistant-notes-topic-move-{at}"), tr!("Move to topic"), widgets::Kind::Quiet, cx,
+                acts.push(self.notes_chip(format!("assistant-notes-topic-move-{at}"), tr!("Move to topic"), cx,
                     move |this, _, cx| {
                         if let Some(card) = this.assistants.notes.card.as_mut() {
                             card.topics.panel = Some(topic::Panel::Move(key.clone(), seen));
@@ -1633,7 +1646,7 @@ impl Workspace {
             if in_reach && one.state == State::Proposed {
                 if review.due {
                     let pending = id.clone();
-                    acts.push(self.notes_button(format!("assistant-notes-renew-{at}"), tr!("Renew proposal"), widgets::Kind::Quiet, cx, move |this, _, cx| {
+                    acts.push(self.notes_chip(format!("assistant-notes-renew-{at}"), tr!("Renew proposal"), cx, move |this, _, cx| {
                         let _ = this.notes_change(|book, now, snapshot, who, project| {
                             let anchor = anchor_of(snapshot, who, project)?;
                             book.renew_proposal(&anchor, &pending, seen, now, days)
@@ -1641,11 +1654,11 @@ impl Workspace {
                     }));
                 }
                 let keep = one.clone();
-                acts.push(self.notes_button(format!("assistant-notes-keep-{at}"), tr!("Approve"), widgets::Kind::Primary, cx, move |this, _, cx| this.notes_accept(&keep, cx)));
+                acts.push(self.notes_chip(format!("assistant-notes-keep-{at}"), tr!("Approve"), cx, move |this, _, cx| this.notes_accept(&keep, cx)));
             }
             if in_reach && card.recovery.is_none() && (card.topics.document.is_none() || !one.text.contains('\n')) {
                 let edit = id.clone();
-                acts.push(self.notes_button(format!("assistant-notes-edit-{at}"), tr!("Edit"), widgets::Kind::Quiet, cx, move |this, window, cx| this.notes_begin_edit(edit.clone(), window, cx)));
+                acts.push(self.notes_chip(format!("assistant-notes-edit-{at}"), tr!("Edit"), cx, move |this, window, cx| this.notes_begin_edit(edit.clone(), window, cx)));
             }
             if in_reach && !one.before.is_empty() {
                 let back = id.clone();
@@ -1654,24 +1667,24 @@ impl Workspace {
                 } else {
                     tr!("Undo")
                 };
-                acts.push(self.notes_button(format!("assistant-notes-undo-{at}"), label, widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_undo(back.clone(), seen, cx)));
+                acts.push(self.notes_chip(format!("assistant-notes-undo-{at}"), label, cx, move |this, _, cx| this.notes_undo(back.clone(), seen, cx)));
             }
             if in_reach && one.is_accepted() && (one.reach == Reach::Project || one.required) {
                 let (rule, require) = (id.clone(), !one.required);
                 let words = if require { tr!("Make required") } else { tr!("Make optional") };
-                acts.push(self.notes_button(format!("assistant-notes-require-{at}"), words, widgets::Kind::Quiet, cx, move |this, window, cx| {
+                acts.push(self.notes_chip(format!("assistant-notes-require-{at}"), words, cx, move |this, window, cx| {
                     this.notes_require(rule.clone(), seen, require, window, cx);
                 }));
             }
             if can_limit {
                 let rule = id.clone();
-                acts.push(self.notes_button(format!("assistant-notes-scope-{at}"), tr!("Scope"), widgets::Kind::Quiet, cx, move |this, window, cx| {
+                acts.push(self.notes_chip(format!("assistant-notes-scope-{at}"), tr!("Scope"), cx, move |this, window, cx| {
                     this.notes_choose_agent(Some(rule.clone()), window, cx);
                 }));
             }
             if in_reach && !review.due && (one.state == State::Proposed || one.is_accepted()) {
                 let current = id.clone();
-                acts.push(self.notes_button(format!("assistant-notes-stale-{at}"), tr!("Mark stale"), widgets::Kind::Quiet, cx, move |this, _, cx| {
+                acts.push(self.notes_chip(format!("assistant-notes-stale-{at}"), tr!("Mark stale"), cx, move |this, _, cx| {
                     let _ = this.notes_change(|book, _, snapshot, who, project| {
                         let anchor = anchor_of(snapshot, who, project)?;
                         book.mark_stale(&anchor, &current, seen)
@@ -1680,7 +1693,7 @@ impl Workspace {
             }
             if in_reach && one.is_accepted() && review.due {
                 let current = id.clone();
-                acts.push(self.notes_button(format!("assistant-notes-review-{at}"), tr!("Still current"), widgets::Kind::Quiet, cx, move |this, _, cx| {
+                acts.push(self.notes_chip(format!("assistant-notes-review-{at}"), tr!("Still current"), cx, move |this, _, cx| {
                     let _ = this.notes_change(|book, now, snapshot, who, project| {
                         let anchor = anchor_of(snapshot, who, project)?;
                         book.reaffirm_after(&anchor, &current, seen, now, days)
@@ -1690,7 +1703,7 @@ impl Workspace {
             let words = if one.state == State::Proposed { tr!("Dismiss") } else { tr!("Forget") };
             let gone = id.clone();
             let one_required = one.required && one.is_accepted();
-            acts.push(self.notes_button(format!("assistant-notes-remove-{at}"), words, widgets::Kind::Quiet, cx, move |this, window, cx| {
+            acts.push(self.notes_chip(format!("assistant-notes-remove-{at}"), words, cx, move |this, window, cx| {
                 if in_reach && one_required {
                     if let Some(card) = this.assistants.notes.card.as_mut() {
                         card.removing = Some((gone.clone(), seen));
@@ -1713,7 +1726,7 @@ impl Workspace {
             acts = self.topic_targets(card, one, cx);
         }
         if card.expanded_note.as_ref() == Some(&id) && card.edit.is_none() && card.removing.is_none() && card.topics.panel.is_none() {
-            acts.push(self.notes_button(format!("assistant-notes-collapse-{at}"), tr!("Show less"), widgets::Kind::Quiet, cx, |this, _, cx| {
+            acts.push(self.notes_chip(format!("assistant-notes-collapse-{at}"), tr!("Show less"), cx, |this, _, cx| {
                 if let Some(card) = this.assistants.notes.card.as_mut() { card.expanded_note = None; }
                 cx.notify();
             }));
@@ -1727,10 +1740,8 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(design::XS))
-            .px(px(design::SM))
+            .px(px(design::MD))
             .py(px(design::SM))
-            .bg(design::wash(&theme))
-            .shaped(design::Form::Control)
             .child(text)
             .children(origin)
             .children(said)
@@ -1758,7 +1769,7 @@ impl Workspace {
     }
 
     /// The icon buttons keep the same keyboard stops as the actions they replace.
-    fn notes_icon(&self, key: &'static str, icon: &'static str, label: &'static str, cx: &mut Context<Self>) -> controls::IconButton {
+    pub(super) fn notes_icon(&self, key: &'static str, icon: &'static str, label: &'static str, cx: &mut Context<Self>) -> controls::IconButton {
         let theme = self.theme;
         let stop = self.assistants.stop_of(key, cx);
         let button = controls::icon_button(key, icon, theme).on(Tone::Floating).tip(label, None)
@@ -1988,24 +1999,6 @@ impl Workspace {
         // proposal cannot be presented under an approved topic heading.
         let approved = matches.split_off(matches.partition_point(|(_, one)| one.state == State::Proposed));
         let waiting = matches.len();
-        if waiting > 0 || query.is_empty() && matches!(card.filter, Filter::All | Filter::Proposed) {
-            let heading = format!("{} · {waiting}", tr!("Waiting for approval"));
-            out.push(anatomy::label(&theme, heading).into_any_element());
-            out.extend(matches.into_iter().map(|(at, one)| self.notes_decision(card, at, one, window, cx)));
-            if manage && query.is_empty() && card.topics.panel.is_none() && let Some(project) = card.project() {
-                self.answer_choices(&card.id, project, &card.book, &mut out, cx);
-            }
-        }
-        let mut matches = approved;
-        if manage && query.is_empty() && card.topics.panel.is_none() {
-            let count = shown.iter().filter(|one| expired(one)).count();
-            if count > 0 {
-                out.push(Self::notes_line(tr_f!("Stale proposals in Proposed: {n}", n = count), theme.warn));
-            }
-        }
-        if card.filter != Filter::Proposed {
-            out.push(anatomy::label(&theme, tr!("Approved memory")).into_any_element());
-        }
         if card.clearing.is_none() && card.edit.is_none() && card.topics.panel.is_none() {
             let search = self.notes_well(&card.search, "assistant-notes-search", window, cx);
             let search = div().min_w_0().flex_1().child(search)
@@ -2033,6 +2026,22 @@ impl Workspace {
             out.push(row.into_any_element());
             if card.adding { out.extend(self.notes_new_decision(card, window, cx)); }
         }
+        if waiting > 0 {
+            let heading = anatomy::caption_with(&theme, tr!("Waiting for approval"), anatomy::count(&theme, waiting));
+            let proposals = matches.into_iter().map(|(at, one)| self.notes_decision(card, at, one, window, cx));
+            out.push(anatomy::section(heading, anatomy::rows(&theme, proposals)).into_any_element());
+        }
+        // A live reply can be saved before there are any persisted proposals.
+        if manage && query.is_empty() && card.topics.panel.is_none() && let Some(project) = card.project() {
+            self.answer_choices(&card.id, project, &card.book, &mut out, cx);
+        }
+        let mut matches = approved;
+        if manage && query.is_empty() && card.topics.panel.is_none() {
+            let count = shown.iter().filter(|one| expired(one)).count();
+            if count > 0 {
+                out.push(Self::notes_line(tr_f!("Stale proposals in Proposed: {n}", n = count), theme.warn));
+            }
+        }
         if manage && card.topics.panel.is_none() && card.topics.has_feedback() {
             out.push(self.topic_tools(card, window, cx));
         }
@@ -2054,11 +2063,6 @@ impl Workspace {
         }
         if card.count() == 0 {
             out.push(Self::notes_line(tr!("It is allowed in no Project yet, so nothing can be kept for it: allow one in its settings first").to_string(), theme.text_dim));
-        } else if shown.is_empty() && query.is_empty() && card.filter == Filter::All {
-            out.push(div().flex().flex_col().items_center().gap(px(design::XS)).py(px(design::LG))
-                .child(glyph(assets::BOOK, controls::ICON, theme.text_dim))
-                .child(anatomy::head(&theme, tr!("No decisions yet"), []))
-                .child(anatomy::sub(theme.text_dim).child(tr!("New work follows what you add here"))).into_any_element());
         }
         let mut rows = Vec::new();
         if card.project().is_some() && !card.topics.index.names.is_empty() {
@@ -2099,26 +2103,40 @@ impl Workspace {
                 }
             }
         }
-        if waiting == 0 && rows.is_empty() && (!query.is_empty() || card.filter != Filter::All) {
-            out.push(Self::notes_line(tr!("No matching decisions").to_string(), theme.text_dim));
+        if rows.is_empty() && card.count() > 0 && query.is_empty() && card.filter == Filter::All {
+            rows.push(div().flex().flex_col().items_center().gap(px(design::XS)).py(px(design::LG))
+                .child(glyph(assets::BOOK, controls::ICON, theme.text_faint))
+                .child(anatomy::row_title(&theme, tr!("No decisions yet")))
+                .child(anatomy::sub(theme.text_dim).child(tr!("New work follows what you add here"))).into_any_element());
+        } else if rows.is_empty() && waiting == 0 && (!query.is_empty() || card.filter != Filter::All) {
+            rows.push(anatomy::sub(theme.text_dim).p(px(design::MD)).child(tr!("No matching decisions")).into_any_element());
         }
         if !rows.is_empty() {
-            out.push(div().id("assistant-notes-list").flex_none().flex().flex_col().gap(px(design::XS)).children(rows).into_any_element());
+            let list = anatomy::rows(&theme, rows).id("assistant-notes-list");
+            if card.filter == Filter::Proposed { out.push(list.into_any_element()); }
+            else { out.push(anatomy::section(anatomy::caption(&theme, tr!("Approved memory")), list).into_any_element()); }
         }
+        let mut upkeep = Vec::new();
         if manage && card.topics.panel.is_none() && card.topics.ready() && let Some(project) = card.project() {
-            let mut tools = div().flex_none().flex().items_center().flex_wrap().gap(px(design::XS))
-                .child(self.notes_button("assistant-memory-topic".into(), tr!("New topic"), widgets::Kind::Quiet, cx,
-                    |this, window, cx| this.topic_editor(None, window, cx)))
-                .child(self.notes_button("assistant-memory-journal".into(), tr!("Change journal"), widgets::Kind::Quiet, cx,
-                    |this, window, cx| this.show_memory_journal(window, cx)));
             if let Some(prefs) = &card.review_settings {
-                tools = tools.child(self.memory_period(&card.id, project, prefs, cx));
+                upkeep.push(anatomy::row(&theme, tr!("Tidy up"), Some(tr!("Nothing changes until you approve").into()),
+                    self.memory_period(&card.id, project, prefs, cx)).into_any_element());
             }
-            out.push(div().flex_none().w_full().flex().items_center().justify_between()
-                .child(anatomy::label(&theme, tr!("Tidy up")))
-                .child(self.notes_button("assistant-memory-tidy".into(), tr!("Review tidy-up"), widgets::Kind::Secondary, cx,
-                    |this, _, cx| this.review_tidy(cx))).into_any_element());
-            out.push(tools.into_any_element());
+            upkeep.push(anatomy::row(&theme, tr!("Review tidy-up"), Some(tr!("See what it would merge or retire").into()),
+                self.notes_chip("assistant-memory-tidy".into(), tr!("Review"), cx, |this, _, cx| this.review_tidy(cx))).into_any_element());
+            upkeep.push(anatomy::row(&theme, tr!("Topics"), Some(tr!("Group decisions by subject").into()),
+                self.notes_chip("assistant-memory-topic".into(), tr!("New topic"), cx,
+                    |this, window, cx| this.topic_editor(None, window, cx))).into_any_element());
+            let journal = anatomy::navigation(&theme, "assistant-memory-journal", tr!("Change journal"), Some(tr!("Every approved change, newest first").into()))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.show_memory_journal(window, cx);
+                }));
+            upkeep.push(self.bot_navigation(journal, "assistant-memory-journal", cx));
+        }
+        if card.topics.panel.is_none() {
+            upkeep.push(self.memory_suggestions(card, cx));
+            out.push(anatomy::section(anatomy::caption(&theme, tr!("Upkeep")), anatomy::rows(&theme, upkeep)).into_any_element());
         }
         out
     }
@@ -2248,7 +2266,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .min_h_0()
-            .gap(px(controls::MD))
+            .gap(px(design::LG))
             .overflow_y_scroll()
             .flex_1()
             .when(card.view == View::History, |body| body.track_scroll(&card.history_scroll))
@@ -2260,7 +2278,7 @@ impl Workspace {
             } else if card.topics.document.is_some() {
                 Some(self.topic_back(cx))
             } else {
-                Some(self.memory_suggestions(card, cx))
+                None
             }
         } else { None };
 
@@ -2400,11 +2418,6 @@ impl Workspace {
                 .and_then(|s| s.projects.get(&look::key(p))).is_some_and(|b| b.unseen() > 0)
         })).map(|p| &p.project);
         self.open_assistant_notes_in(id.clone(), View::Background, project, window, cx);
-        if let Some(card) = self.assistants.notes.card.as_mut().filter(|c| &c.id == id && c.view == View::Background) {
-            card.activity.showing = true;
-            self.refresh_activity();
-            cx.notify();
-        }
     }
 
     fn activity_error(&mut self, why: String, cx: &mut Context<Self>) {
@@ -2432,7 +2445,7 @@ impl Workspace {
         let Some(project) = card.project().cloned() else { return };
         let Some(place) = look::grant(&people, id, &project) else { return };
         let scope = look::key(place);
-        let shown = if !card.activity.showing { 0 } else if card.activity.all { 5 } else { 3 };
+        let shown = if card.activity.all { 5 } else { 3 };
         let book = self.delegate.stores.tasks.read();
         if !matches!(book.found(), crate::assistant_tasks::file::Found::Read | crate::assistant_tasks::file::Found::Nothing) || !book.unread().is_empty() {
             card.activity.unavailable = Some(tr!("Bot activity did not load.").to_owned());
@@ -2479,7 +2492,7 @@ impl Workspace {
 
     fn start_suggestion(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         use super::assistants::Act;
-        let Some(card) = self.assistants.notes.card.as_ref().filter(|c| c.view == View::Background && c.activity.showing) else { return };
+        let Some(card) = self.assistants.notes.card.as_ref().filter(|c| c.view == View::Background) else { return };
         let (id, Some(project), Some(scope)) = (card.id.clone(), card.project().cloned(), card.activity.scope.clone()) else { return };
         let people = self.assistants.store.inspect();
         if self.machine.is_some() || !look::grant(&people, &id, &project).is_some_and(|p| look::key(p) == scope) {
@@ -2524,134 +2537,234 @@ impl Workspace {
 }
 
 impl Workspace {
-    fn activity_view(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        use widgets::Kind::{Quiet, Secondary};
+    fn look_cadences() -> [(Cadence, &'static str); 5] {
+        [(Cadence::Off, tr!("Off")), (Cadence::Weekdays, tr!("Every 4 hours (weekdays)")),
+            (Cadence::TwoHours, tr!("Every 2 hours")), (Cadence::Twice, tr!("Twice daily")),
+            (Cadence::Morning, tr!("Every morning"))]
+    }
+
+    fn cadence_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let editor = card.focus_prompt.entity_id();
+        let scope = card.activity.scope.clone();
+        let selected = card.activity.data.cadence;
         let theme = self.theme;
-        let panel = &card.activity;
-        let data = &panel.data;
-        let board = panel.scope.as_ref().and_then(|scope| data.projects.get(scope));
-        let unseen = board.map_or(0, Board::unseen);
-        let label = if panel.showing { tr!("Automations").to_owned() } else {
-            format!("{} · {} ({unseen})", tr!("Activity"), tr!("Up next"))
-        };
-        let mut out = vec![self.notes_button("bot-activity".into(), label, Secondary, cx, |this, window, cx| {
-            if let Some(card) = this.assistants.notes.card.as_mut() {
-                card.activity.showing = !card.activity.showing;
-                this.load_activity(window, cx);
-                cx.notify();
+        let owner = cx.weak_entity();
+        let popup = controls::build_menu(window, cx, None, move |mut menu, _, _| {
+            for (i, (value, label)) in Self::look_cadences().into_iter().enumerate() {
+                let owner = owner.clone();
+                let scope = scope.clone();
+                let item = controls::menu_item(move |_, _| {
+                    let look = controls::MenuLook { icon: (value == selected).then_some(assets::CHECK), ..Default::default() };
+                    let line = controls::menu_line(label, look, true, theme);
+                    probe::named(line, move || format!("bot-look-cadence-{i}"))
+                }).on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        if !this.assistants.notes.card.as_ref().is_some_and(|c| c.focus_prompt.entity_id() == editor
+                            && c.activity.scope == scope && c.view == View::Background) { return }
+                        this.edit_activity(cx, |s, _, now| {
+                            if s.cadence != value {
+                                s.cadence = value;
+                                let next = value.next(now, &crate::zone::Zone::local());
+                                for board in s.projects.values_mut() { board.next = next; }
+                            }
+                            Ok(())
+                        });
+                    });
+                });
+                menu = menu.item(item);
             }
-        })];
-        if !panel.showing {
-            out.extend(self.notes_background_view(card, window, cx));
-            return out;
-        }
-        let Some(board) = board else {
-            out.push(Self::notes_line(panel.unavailable.clone().unwrap_or_else(look::unavailable), theme.warn));
-            out.push(self.notes_button("bot-activity-retry".into(), tr!("Retry"), Quiet, cx,
-                |this, window, cx| { this.load_activity(window, cx); cx.notify(); }));
-            return out;
-        };
-        if panel.version != self.delegate.task_revision.get() {
-            let owner = cx.weak_entity();
-            cx.defer(move |cx| {
-                let _ = owner.update(cx, |this, cx| { this.refresh_activity(); cx.notify(); });
-            });
-        }
+            menu
+        });
+        self.show_tab_menu("bot-look-cadence-menu", None, window.mouse_position(), popup, window, cx);
+    }
+
+    fn look_section(&self, card: &Card, board: &Board, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let data = &card.activity.data;
         let paused = crate::assistant_availability::paused(card.id.as_str());
         let running = self.assistants.notes.scanning.contains(&card.id);
-        let head = div().flex_none().flex().items_center().justify_between()
-            .child(anatomy::label(&theme, tr!("Look around")))
-            .child(self.notes_button("bot-look-now".into(), if running { tr!("Looking…") } else { tr!("Look now") }, Secondary, cx,
-                |this, _, cx| {
-                    let Some(c) = this.assistants.notes.card.as_ref() else { return };
-                    let Some(project) = c.project().cloned() else { return };
-                    this.start_look(c.id.clone(), Some(project), cx);
-                }));
-        out.push(head.into_any_element());
-        let mut cadence = div().flex_none().flex().flex_wrap().gap(px(design::SM));
-        for (i, (value, label)) in [
-            (Cadence::Off, tr!("Off")), (Cadence::Weekdays, tr!("Every 4 hours (weekdays)")),
-            (Cadence::TwoHours, tr!("Every 2 hours")), (Cadence::Twice, tr!("Twice daily")),
-            (Cadence::Morning, tr!("Every morning")),
-        ].into_iter().enumerate() {
-            cadence = cadence.child(self.notes_button(format!("bot-look-cadence-{i}"), label,
-                if data.cadence == value { Secondary } else { Quiet }, cx, move |this, _, cx| {
-                    this.edit_activity(cx, |s, _, now| {
-                        if s.cadence != value {
-                            s.cadence = value;
-                            let next = value.next(now, &crate::zone::Zone::local());
-                            for b in s.projects.values_mut() { b.next = next; }
-                        }
-                        Ok(())
-                    });
-                }));
-        }
-        out.push(cadence.into_any_element());
+        let key = "bot-look-now";
+        let look = controls::chip(key, if running { tr!("Looking…") } else { tr!("Look now") }, theme)
+            .icon(assets::EYE).on(Tone::Floating)
+            .when(paused || running, |chip| chip.opacity(controls::DISABLED).cursor_default())
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                if paused || running { return }
+                let Some(c) = this.assistants.notes.card.as_ref() else { return };
+                let Some(project) = c.project().cloned() else { return };
+                this.start_look(c.id.clone(), Some(project), cx);
+            }));
+        let head = anatomy::caption_with(&theme, tr!("Look around"), probe::named(look, move || key.into()));
+        let label = Self::look_cadences().into_iter().find(|(value, _)| *value == data.cadence).map_or(tr!("Off"), |(_, name)| name);
+        let cadence = controls::select_chip("bot-look-cadence", label, false, &theme).max_w(px(200.0))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.cadence_menu(window, cx);
+            }));
+        let mut rows = vec![anatomy::row(&theme, tr!("Look around"), Some(tr!("Reads its folder and suggests what to do next").into()),
+            probe::named(cadence, || "bot-look-cadence".into())).into_any_element()];
+        let now = self.notes_now();
         let mut times = Vec::new();
-        if let Some(at) = board.last { times.push(format!("{} · {}", tr!("Last checked"), card.history_zone.show(at))); }
+        if let Some(at) = board.last {
+            times.push(tr_f!("Last looked {age}", age = crate::elapsed::ago(now.saturating_sub(at).max(0))));
+        }
         if paused { times.push(tr!("This assistant is paused").to_owned()); }
-        else if let Some(at) = board.next { times.push(format!("{} · {}", tr!("Next run"), card.history_zone.show(at))); }
-        if !times.is_empty() { out.push(Self::notes_line(times.join("   "), if paused { theme.warn } else { theme.text_dim })); }
-        let prompt = self.notes_well(&card.focus_prompt, "bot-look-focus", window, cx);
-        out.push(div().flex_none().flex().items_center().gap(px(design::SM))
-            .child(div().flex_1().min_w_0().child(prompt))
-            .child(self.notes_button("bot-look-save".into(), tr!("Save focus"), Secondary, cx, |this, _, cx| {
+        else if data.cadence == Cadence::Off { times.push(tr!("Off").to_owned()); }
+        else if let Some(at) = board.next {
+            times.push(tr_f!("Next in {time}", time = crate::elapsed::span(at.saturating_sub(now).max(0))));
+        }
+        if data.cadence != Cadence::Off {
+            let prompt = self.notes_well(&card.focus_prompt, "bot-look-focus", window, cx);
+            let save = self.notes_chip("bot-look-save".into(), tr!("Save focus"), cx, |this, _, cx| {
                 let Some(card) = this.assistants.notes.card.as_ref() else { return };
                 let focus = card.focus_prompt.read(cx).text().trim().to_owned();
                 if crate::graphemes::head(&focus, 500) != focus || crate::assistant_grants::scrub::text(&focus) != focus {
                     return this.activity_error(tr!("Use up to 500 characters without private information.").into(), cx);
                 }
                 this.edit_activity(cx, |s, _, _| { s.focus = focus; Ok(()) });
-            })).into_any_element());
-        let shown = if panel.all { 5 } else { 3 };
-        let rows: Vec<_> = board.items.iter().filter(|s| s.visible()).collect();
-        out.push(anatomy::label(&theme, tr!("Up next")).into_any_element());
-        if rows.is_empty() { out.push(Self::notes_line(tr!("No pending suggestions").into(), theme.text_dim)); }
-        for (i, s) in rows.iter().take(shown).enumerate() {
-            let (start, dismiss) = (s.id.clone(), s.id.clone());
-            let text = div().flex_1().min_w_0().flex().flex_col()
-                .child(Self::notes_line(s.title.clone(), theme.text))
-                .child(Self::notes_line(format!("{} · {}", s.reason, s.source), theme.text_dim));
-            out.push(div().flex_none().flex().items_center().gap(px(design::SM)).child(text)
-                .child(self.notes_button(format!("bot-next-start-{i}"), tr!("Start"), Secondary, cx,
-                    move |this, window, cx| this.start_suggestion(&start, window, cx)))
-                .child(self.notes_button(format!("bot-next-dismiss-{i}"), tr!("Dismiss"), Quiet, cx, move |this, _, cx| {
-                    this.edit_activity(cx, |state, scope, _| state.projects.get_mut(scope).ok_or_else(look::unavailable)?.hide(&dismiss, false));
-                })).into_any_element());
+            });
+            rows.push(div().px(px(design::MD)).min_h(px(36.0)).flex().items_center().gap(px(design::SM))
+                .child(div().flex_1().min_w_0().child(prompt)).child(save).into_any_element());
         }
-        if rows.len() > 3 {
-            out.push(self.notes_button("bot-next-more".into(), if panel.all { tr!("Show less") } else { tr!("Show all") }, Quiet, cx, |this, _, cx| {
+        let block = div().flex().flex_col().child(anatomy::rows(&theme, rows))
+            .when(!times.is_empty(), |block| block.child(anatomy::footnote(&theme, times.join(" · "))
+                .when(paused, |note| note.text_color(theme.warn))));
+        anatomy::section(head, block).into_any_element()
+    }
+
+    fn activity_view(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        let panel = &card.activity;
+        let board = panel.scope.as_ref().and_then(|scope| panel.data.projects.get(scope));
+        let mut out = Vec::new();
+        let mut pending = self.pending_automation_rows(card, cx);
+        if let Some(board) = board {
+            if panel.version != self.delegate.task_revision.get() {
+                let owner = cx.weak_entity();
+                cx.defer(move |cx| {
+                    let _ = owner.update(cx, |this, cx| { this.refresh_activity(); this.refresh_up_next(); cx.notify(); });
+                });
+            }
+            out.push(self.look_section(card, board, window, cx));
+        } else {
+            let retry = self.notes_chip("bot-activity-retry".into(), tr!("Retry"), cx,
+                |this, window, cx| { this.load_activity(window, cx); cx.notify(); });
+            let why = panel.unavailable.clone().unwrap_or_else(look::unavailable);
+            out.push(anatomy::section(anatomy::caption(&theme, tr!("Look around")),
+                anatomy::group(&theme).child(anatomy::row(&theme, why, None, retry))).into_any_element());
+        }
+        let visible: Vec<_> = board.into_iter().flat_map(|b| &b.items).filter(|s| s.visible()).collect();
+        let count = pending.len() + visible.len();
+        let shown = if panel.all { 5 } else { 3 };
+        for (i, suggestion) in visible.iter().take(shown).enumerate() {
+            let (start, dismiss) = (suggestion.id.clone(), suggestion.id.clone());
+            let key = format!("bot-next-dismiss-{i}");
+            let close = controls::icon_button(SharedString::from(key.clone()), assets::CLOSE, theme)
+                .on(Tone::Floating).tip_said(tr!("Dismiss"), None)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.edit_activity(cx, |state, scope, _| state.projects.get_mut(scope).ok_or_else(look::unavailable)?.hide(&dismiss, false));
+                }));
+            let actions = div().flex().items_center().gap(px(design::XS))
+                .child(self.notes_chip(format!("bot-next-start-{i}"), tr!("Start"), cx,
+                    move |this, window, cx| this.start_suggestion(&start, window, cx)))
+                .child(probe::named(close, move || key));
+            let age = crate::elapsed::ago(self.notes_now().saturating_sub(suggestion.created_at).max(0));
+            let detail = tr_f!("From Look around · {age}", age = age);
+            let row = anatomy::row(&theme, suggestion.title.clone(), Some(detail), actions)
+                .id(SharedString::from(format!("bot-next-{i}")))
+                .tooltip(widgets::tip_with(suggestion.reason.clone(), suggestion.source.clone(), theme));
+            pending.push(row.into_any_element());
+        }
+        if count == 0 {
+            pending.push(anatomy::row(&theme, tr!("No pending suggestions"),
+                Some(tr!("Look now to check its folder").into()), div()).into_any_element());
+        }
+        if visible.len() > 3 {
+            pending.push(self.notes_chip("bot-next-more".into(), if panel.all { tr!("Show less") } else { tr!("Show all") }, cx, |this, _, cx| {
                 if let Some(card) = this.assistants.notes.card.as_mut() { card.activity.all = !card.activity.all; }
                 this.refresh_activity();
                 cx.notify();
             }));
         }
-        if unseen > 0 {
-            out.push(self.notes_button("bot-next-seen".into(), tr!("Mark seen"), Quiet, cx, |this, _, cx| {
+        if board.is_some_and(|b| b.unseen() > 0) {
+            pending.push(self.notes_chip("bot-next-seen".into(), tr!("Mark seen"), cx, |this, _, cx| {
                 this.edit_activity(cx, |s, scope, _| {
                     s.projects.get_mut(scope).ok_or_else(look::unavailable)?.mark_seen(5);
                     Ok(())
                 });
             }));
         }
-        out.extend(self.task_board(card, board, cx));
+        let heading = anatomy::caption_with(&theme, tr!("Up next"), anatomy::count(&theme, count));
+        out.push(anatomy::section(heading, anatomy::rows(&theme, pending)).into_any_element());
+        out.push(self.automation_section(card, window, cx));
+        let mut tabs = controls::segmented(theme);
+        for (key, label, tasks) in [("bot-activity", tr!("Activity"), false), ("bot-tasks", tr!("Tasks"), true)] {
+            let button = controls::segment(key, label, tasks == panel.tasks, theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(card) = this.assistants.notes.card.as_mut() {
+                        card.activity.tasks = tasks;
+                        cx.notify();
+                    }
+                }));
+            tabs = tabs.child(probe::named(button, move || key.into()));
+        }
+        let content = if panel.tasks {
+            match board {
+                Some(board) => self.task_board(card, board, cx),
+                None => vec![anatomy::sub(theme.warn).p(px(design::MD)).child(panel.unavailable.clone().unwrap_or_else(look::unavailable)).into_any_element()],
+            }
+        } else { self.recent_activity(card, board) };
+        out.push(anatomy::section(anatomy::caption_with(&theme, tr!("Activity"), tabs), anatomy::rows(&theme, content)).into_any_element());
         out
     }
 
+    fn recent_activity(&self, card: &Card, board: Option<&Board>) -> Vec<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        let mut events: Vec<_> = card.history.rows.iter().map(|row| {
+            let what = if row.what.is_empty() { tr!("Background work that was removed") } else { &row.what };
+            (row.at, format!("{what} · {}", super::assistant_space::run_history::outcome(row)))
+        }).collect();
+        if let Some(board) = board {
+            if let Some(at) = board.last { events.push((at, tr!("Look around").to_owned())); }
+            for task in &board.tasks {
+                if board.marks.get(&task.id).is_some_and(|mark| mark.cleared) { continue }
+                events.extend(task.attempts.iter().map(|a| (a.at as i64, format!("{} · {}", task.title, a.outcome))));
+            }
+        }
+        if events.is_empty() {
+            return vec![anatomy::sub(theme.text_dim).p(px(design::MD)).child(tr!("Nothing yet")).into_any_element()];
+        }
+        events.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        let now = self.notes_now();
+        events.into_iter().take(MOST_HISTORY).map(|(at, text)| {
+            div().min_h(px(36.0)).px(px(design::MD)).flex().items_center().gap(px(design::SM))
+                .child(anatomy::label(&theme, crate::elapsed::span(now.saturating_sub(at).max(0))).w(px(44.0)).flex_none()
+                    .font_features(controls::card_kit::tabular()))
+                .child(div().truncate().min_w_0().text_size(px(13.0)).text_color(theme.text).child(text)).into_any_element()
+        }).collect()
+    }
+
     fn task_board(&self, card: &Card, board: &Board, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        use widgets::Kind::{Quiet, Secondary};
         let theme = self.theme;
         let now = self.notes_now().max(0) as u64;
         let stale = card.activity.data.stale;
-        let mut out = vec![anatomy::label(&theme, tr!("Tasks")).into_any_element()];
-        let mut choices = div().flex_none().flex().flex_wrap().items_center().gap(px(design::SM))
-            .child(Self::notes_line(tr!("Stale after").into(), theme.text_dim));
+        let mut out = Vec::new();
+        let mut choices = controls::segmented(theme);
         for (i, value) in [Stale::Three, Stale::Five, Stale::Seven, Stale::Fourteen, Stale::Never].into_iter().enumerate() {
             let label = value.days().map_or_else(|| tr!("Never").to_owned(), |days| crate::elapsed::span_fine(days * 86_400));
-            choices = choices.child(self.notes_button(format!("bot-stale-{i}"), label, if stale == value { Secondary } else { Quiet }, cx,
-                move |this, _, cx| this.edit_activity(cx, |s, _, _| { s.stale = value; Ok(()) })));
+            let key = format!("bot-stale-{i}");
+            let segment = controls::segment(SharedString::from(key.clone()), label, stale == value, theme).px(px(design::SM))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.edit_activity(cx, |s, _, _| { s.stale = value; Ok(()) });
+                }));
+            choices = choices.child(probe::named(segment, move || key));
         }
-        out.push(choices.into_any_element());
+        out.push(anatomy::row(&theme, tr!("Stale after"), None, choices).into_any_element());
         let live = self.live_workers(cx);
         let mut rows: Vec<_> = board.tasks.iter().filter_map(|task| {
             let mark = board.marks.get(&task.id).cloned().unwrap_or_default();
@@ -2660,29 +2773,33 @@ impl Workspace {
             Some((group, task, mark.until))
         }).collect();
         rows.sort_by_key(|(group, task, until)| (*group, if *group == Group::Snoozed { *until } else { 0 }, std::cmp::Reverse(task.changed)));
-        if rows.is_empty() { out.push(Self::notes_line(crate::assistant_space::empty_words(crate::assistant_space::Tab::Tasks).into(), theme.text_dim)); }
-        let mut last = None;
+        if rows.is_empty() {
+            out.push(anatomy::sub(theme.text_dim).p(px(design::MD)).child(tr!("Nothing yet")).into_any_element());
+        }
+        let mut closed = Vec::new();
         for (i, &(group, task, until)) in rows.iter().enumerate() {
-            if last != Some(group) {
-                last = Some(group);
-                let name = match group {
-                    Group::NeedsYou => tr!("Needs you"), Group::Working => tr!("Working"), Group::Waiting => tr!("Waiting"),
-                    Group::Planned => tr!("Planned"), Group::Snoozed => tr!("Snoozed"), Group::Stale => tr!("Stale"), Group::Closed => tr!("Closed"),
-                };
-                out.push(anatomy::label(&theme, name).into_any_element());
-                if group == Group::Closed {
-                    let closed = rows.iter().filter(|(g, _, _)| *g == Group::Closed).map(|(_, t, _)| (t.id.clone(), t.changed)).collect::<Vec<_>>();
-                    out.push(self.notes_button("bot-tasks-clear".into(), tr!("Clear closed"), Quiet, cx, move |this, _, cx| {
-                        this.task_marks(&closed, TaskAction::Clear, cx);
-                    }));
-                }
-            }
+            let name = match group {
+                Group::NeedsYou => tr!("Needs you"), Group::Working => tr!("Working"), Group::Waiting => tr!("Waiting"),
+                Group::Planned => tr!("Planned"), Group::Snoozed => tr!("Snoozed"), Group::Stale => tr!("Stale"), Group::Closed => tr!("Closed"),
+            };
+            let (dot, ink) = match group {
+                Group::NeedsYou => (theme.waiting, theme.warn),
+                Group::Working => (theme.working(), theme.text_dim),
+                Group::Waiting => (theme.waiting, theme.text_dim),
+                Group::Closed => (theme.done, theme.ok),
+                Group::Stale => (theme.failed_mark(), theme.warn),
+                Group::Planned | Group::Snoozed => (theme.text_faint, theme.text_dim),
+            };
+            if group == Group::Closed { closed.push((task.id.clone(), task.changed)); }
             let key = task.id.clone();
             let changed = task.changed;
             let title = if group == Group::Snoozed { format!("{} · {}", task.title, card.history_zone.show(until as i64)) } else { task.title.clone() };
-            out.push(Self::notes_line(title, theme.text));
+            let heading = div().flex().items_center().gap(px(design::SM))
+                .child(widgets::dot(dot, 6.0)).child(anatomy::row_title(&theme, title).flex_1())
+                .child(anatomy::sub(ink).flex_none().child(name));
+            let mut block = div().flex().flex_col().gap(px(design::XS)).px(px(design::MD)).py(px(design::SM)).child(heading);
             let mut tools = div().flex_none().flex().flex_wrap().gap(px(design::SM))
-                .child(self.notes_button(format!("bot-task-thread-{i}"), tr!("Open Thread"), Quiet, cx, move |this, window, cx| {
+                .child(self.notes_chip(format!("bot-task-thread-{i}"), tr!("Open Thread"), cx, move |this, window, cx| {
                     let Some(card) = this.assistants.notes.card.as_ref() else { return };
                     let people = this.assistants.store.inspect();
                     let tasks = this.delegate.stores.tasks.read();
@@ -2698,8 +2815,8 @@ impl Workspace {
             let open = card.activity.evidence.as_ref() == Some(&task.id);
             if !task.attempts.is_empty() {
                 let key = task.id.clone();
-                tools = tools.child(self.notes_button(format!("bot-task-evidence-{i}"),
-                    if open { tr!("Show less") } else { tr!("Open evidence") }, Quiet, cx, move |this, _, cx| {
+                tools = tools.child(self.notes_chip(format!("bot-task-evidence-{i}"),
+                    if open { tr!("Show less") } else { tr!("Open evidence") }, cx, move |this, _, cx| {
                         if let Some(c) = this.assistants.notes.card.as_mut() { c.activity.evidence = (!open).then(|| key.clone()); }
                         this.refresh_activity();
                         cx.notify();
@@ -2708,7 +2825,7 @@ impl Workspace {
             if let Some(stamp) = task.attempts.last().filter(|a| !a.evidence.paths.is_empty())
                 .and_then(|a| a.evidence.receipt.clone()) {
                 let key = task.id.clone();
-                tools = tools.child(self.notes_button(format!("bot-task-changes-{i}"), tr!("View changes"), Quiet, cx,
+                tools = tools.child(self.notes_chip(format!("bot-task-changes-{i}"), tr!("View changes"), cx,
                     move |this, window, cx| this.activity_changes(&key, &stamp, window, cx)));
             }
             let mut actions = Vec::new();
@@ -2723,27 +2840,33 @@ impl Workspace {
             }
             for (j, (label, action)) in actions.into_iter().enumerate() {
                 let ticket = [(task.id.clone(), task.changed)];
-                tools = tools.child(self.notes_button(format!("bot-task-{i}-{j}"), label, Quiet, cx,
+                tools = tools.child(self.notes_chip(format!("bot-task-{i}-{j}"), label, cx,
                     move |this, _, cx| this.task_marks(&ticket, action, cx)));
             }
-            out.push(tools.into_any_element());
+            block = block.child(tools);
             if open {
-                out.push(Self::notes_line(format!("{} · {}", tr!("Goal"), task.goal), theme.text));
+                block = block.child(Self::notes_line(format!("{} · {}", tr!("Goal"), task.goal), theme.text));
                 for a in task.attempts.iter().rev() {
                     let when = card.history_zone.show(a.at as i64);
-                    out.push(Self::notes_line(format!("{} {} · {} · {when}", tr!("Attempt"), a.number, a.outcome), theme.text));
-                    if !a.summary.is_empty() { out.push(Self::notes_line(a.summary.clone(), theme.text_dim)); }
+                    block = block.child(Self::notes_line(format!("{} {} · {} · {when}", tr!("Attempt"), a.number, a.outcome), theme.text));
+                    if !a.summary.is_empty() { block = block.child(Self::notes_line(a.summary.clone(), theme.text_dim)); }
                     if let Some(thread) = &a.evidence.thread {
-                        out.push(Self::notes_line(format!("{} · {thread}", tr!("Thread")), theme.text_dim));
+                        block = block.child(Self::notes_line(format!("{} · {thread}", tr!("Thread")), theme.text_dim));
                     }
                     if let Some(c) = &a.evidence.checks {
-                        out.push(Self::notes_line(tr_f!("Recorded checks · {ok} passed · {bad} failed · {other} skipped, stale or unknown",
+                        block = block.child(Self::notes_line(tr_f!("Recorded checks · {ok} passed · {bad} failed · {other} skipped, stale or unknown",
                             ok = c.passed, bad = c.failed, other = c.stale + c.unknown + c.not_run + c.skipped), theme.text_dim));
                     }
-                    if a.evidence.partial { out.push(Self::notes_line(tr!("Partial evidence").into(), theme.warn)); }
-                    for path in &a.evidence.paths { out.push(Self::notes_line(path.clone(), theme.text_dim)); }
+                    if a.evidence.partial { block = block.child(Self::notes_line(tr!("Partial evidence").into(), theme.warn)); }
+                    for path in &a.evidence.paths { block = block.child(Self::notes_line(path.clone(), theme.text_dim)); }
                 }
             }
+            out.push(block.into_any_element());
+        }
+        if !closed.is_empty() {
+            out.push(self.notes_chip("bot-tasks-clear".into(), tr!("Clear closed"), cx, move |this, _, cx| {
+                this.task_marks(&closed, TaskAction::Clear, cx);
+            }));
         }
         out
     }

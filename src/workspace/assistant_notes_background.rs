@@ -45,7 +45,8 @@ use crate::assistants::binding::Binding;
 use crate::assistants::id::{AssistantId, BindingId, ProjectId};
 use crate::assistants::lines::agent_name;
 use crate::assistants::snapshot::Snapshot;
-use crate::design;
+use crate::design::{self, Tone, card as anatomy};
+use crate::controls;
 
 const INSPECT: &str = tr_const!("Inspect recent Project changes and report risks and follow-up checks. Do not change files.");
 
@@ -911,7 +912,7 @@ impl Workspace {
         let summary = summary_of(wake, moment, &actions);
         let id = wake.status.id.clone();
         let label = if expanded { tr!("Show less") } else { tr!("Details") };
-        let details = self.notes_button(format!("assistant-notes-wake-details-{at}"), label, widgets::Kind::Quiet, cx, move |this, _, cx| {
+        let details = self.notes_chip(format!("assistant-notes-wake-details-{at}"), label, cx, move |this, _, cx| {
             if let Some(card) = this.assistants.notes.card.as_mut() {
                 card.expanded_wake = (card.expanded_wake.as_ref() != Some(&id)).then(|| id.clone());
                 card.inspected_rule = card.expanded_wake.as_ref().and_then(|id| this.assistants.notes.wake.original(id));
@@ -925,7 +926,7 @@ impl Workspace {
         let can_remove = removable(wake.status.said, wake.status.last_run.as_ref().map(|line| line.stage));
         let removing = can_remove.then(|| {
             let rule = key.clone();
-            self.notes_button(format!("assistant-notes-wake-remove-{at}"), tr!("Remove"), widgets::Kind::Quiet, cx, move |this, _, cx| {
+            self.notes_chip(format!("assistant-notes-wake-remove-{at}"), tr!("Remove"), cx, move |this, _, cx| {
                 if let Some(card) = this.assistants.notes.card.as_mut()
                     && card.wakes.iter().any(|w| w.status.id == rule.0 && w.status.revision == rule.1) {
                     card.removing_wake = Some(rule.clone());
@@ -935,7 +936,7 @@ impl Workspace {
         });
         let copy_id = wake.status.id.clone();
         let copy_revision = wake.status.revision;
-        let copy = self.notes_button(format!("assistant-notes-wake-copy-{at}"), tr!("Copy to draft"), widgets::Kind::Quiet, cx, move |this, window, cx| {
+        let copy = self.notes_chip(format!("assistant-notes-wake-copy-{at}"), tr!("Copy to draft"), cx, move |this, window, cx| {
             this.notes_copy_rule(&copy_id, copy_revision, window, cx);
         });
         let review = wake.status.last_run.as_ref().map(|run| run.n).zip(waiting_operation(&wake.status)).map(|(receipt, op)| {
@@ -987,7 +988,7 @@ impl Workspace {
                 })
             });
         let acts: Vec<gpui_kit::AnyElement> = if confirming && can_remove {
-            let keep = self.notes_button(format!("assistant-notes-wake-keep-{at}"), tr!("Keep"), widgets::Kind::Quiet, cx, |this, _, cx| {
+            let keep = self.notes_chip(format!("assistant-notes-wake-keep-{at}"), tr!("Keep"), cx, |this, _, cx| {
                 if let Some(card) = this.assistants.notes.card.as_mut() {
                     card.removing_wake = None;
                     cx.notify();
@@ -1023,7 +1024,7 @@ impl Workspace {
             ].into_iter().filter_map(|(key, label, when)| {
                 if rule.when == when { return None }
                 let saved = (*rule).clone();
-                Some(self.notes_button(format!("assistant-notes-interval-{at}-{key}"), label, widgets::Kind::Quiet, cx,
+                Some(self.notes_chip(format!("assistant-notes-interval-{at}-{key}"), label, cx,
                     move |this, _, cx| this.notes_change_interval(&saved, when, cx)))
             }).collect::<Vec<_>>();
             let replacement = check_in_tasks().contains(&rule.brief.trim()).then(|| {
@@ -1042,10 +1043,6 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(design::XS))
-            .px(px(design::SM))
-            .py(px(design::SM))
-            .bg(design::wash(&theme))
-            .shaped(design::Form::Control)
             .child(head)
             .child(self.automation_target(wake, at, cx))
             .child(buttons)
@@ -1311,7 +1308,7 @@ impl Workspace {
     fn automation_target(&self, wake: &Wakes, at: usize, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let (id, revision) = (wake.status.id.clone(), wake.status.revision);
         let source = wake.preview.as_ref().ok().map(|p| p.made_in.clone());
-        self.notes_button(format!("assistant-wake-thread-{at}"), tr!("Open Thread"), widgets::Kind::Quiet, cx, move |this, window, cx| {
+        self.notes_chip(format!("assistant-wake-thread-{at}"), tr!("Open Thread"), cx, move |this, window, cx| {
             let Some(card) = this.assistants.notes.card.as_ref() else { return };
             let base = this.assistants.store.inspect();
             if let Some(rule) = this.assistants.notes.wake.original(&id)
@@ -1341,16 +1338,13 @@ impl Workspace {
         })
     }
 
-    pub(super) fn notes_background_view(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        let moment = self.notes_now();
+    /// Pending approvals and queued patrols share Up next with folder suggestions.
+    pub(super) fn pending_automation_rows(&self, card: &Card, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
-        let mut out = vec![design::card::label(&theme, tr!("Up next")).into_any_element()];
-        if card.up_next.paused {
-            out.push(Self::notes_line(tr!("This assistant is paused").into(), theme.warn));
-        }
+        let mut out = Vec::new();
         for (at, (key, changed, title)) in card.up_next.tasks.iter().enumerate() {
             let (key, changed) = (key.clone(), *changed);
-            let review = self.notes_button(format!("assistant-next-task-{at}"), tr!("Review request"), widgets::Kind::Secondary, cx,
+            let review = self.notes_chip(format!("assistant-next-task-{at}"), tr!("Review request"), cx,
                 move |this, window, cx| {
                     let Some(card) = this.assistants.notes.card.as_ref() else { return };
                     let people = this.assistants.store.inspect();
@@ -1370,32 +1364,38 @@ impl Workspace {
                         cx.notify();
                     }
                 });
-            out.push(div().flex_none().flex().items_center().gap(px(design::SM))
-                .child(design::card::sub(theme.text).flex_1().min_w_0().truncate().child(title.clone())).child(review).into_any_element());
+            out.push(anatomy::row(&theme, title.clone(), Some(tr!("Needs you").into()), review).into_any_element());
         }
         for (at, (id, revision, count)) in card.up_next.patrols.iter().enumerate() {
             let Some(item) = card.wakes.iter().find(|wake| wake.status.id == *id) else { continue };
             let (id, revision) = (id.clone(), *revision);
-            let title = format!("{} · {}", item.status.name, tr_f!("{n} queued", n = count));
-            out.push(self.notes_button(format!("assistant-next-patrol-{at}"), title, widgets::Kind::Secondary, cx,
-                move |this, _, cx| this.expand_automation(&id, revision, cx)));
+            let review = self.notes_chip(format!("assistant-next-patrol-{at}"), tr!("Review"), cx,
+                move |this, _, cx| this.expand_automation(&id, revision, cx));
+            out.push(anatomy::row(&theme, item.status.name.clone(), Some(tr_f!("{n} queued", n = count)), review).into_any_element());
         }
-        if card.up_next.tasks.is_empty() && card.up_next.patrols.is_empty() {
-            out.push(Self::notes_line(tr!("No pending suggestions").into(), theme.text_dim));
-        }
-        out.push(div().flex_none().flex().items_center().justify_between()
-            .child(design::card::label(&theme, tr!("Automations")))
-            .child(self.notes_button("assistant-automation-history".into(), tr!("History"), widgets::Kind::Quiet, cx,
-                |this, window, cx| this.notes_pick_view(super::assistant_notes::View::History, window, cx))).into_any_element());
+        out
+    }
+
+    pub(super) fn automation_section(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let moment = self.notes_now();
+        let key = "assistant-automation-history";
+        let history = controls::chip(key, tr!("History"), theme).icon(assets::HISTORY).on(Tone::Floating)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.notes_pick_view(super::assistant_notes::View::History, window, cx);
+            }));
+        let head = anatomy::caption_with(&theme, tr!("Automations"), probe::named(history, move || key.into()));
+        let mut out = Vec::new();
         for (at, wake) in card.wakes.iter().enumerate() {
             if card.expanded_wake.as_ref() == Some(&wake.status.id) {
-                out.push(self.notes_wake_block(wake, at, moment, true, cx));
+                out.push(div().p(px(design::MD)).child(self.notes_wake_block(wake, at, moment, true, cx)).into_any_element());
             } else {
                 out.push(self.automation_row(wake, at, cx));
             }
         }
         out.push(self.automation_builder(card, window, cx));
-        out
+        anatomy::section(head, anatomy::rows(&theme, out)).into_any_element()
     }
 }
 

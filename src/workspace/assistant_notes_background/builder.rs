@@ -1,8 +1,7 @@
 //! Only a saved and previously tried rule may be armed from the compact list.
 use super::*;
 use crate::assistant_triggers::event::{WHEN_DAILY, WHEN_MINUTE};
-use crate::controls;
-use crate::design::{Tone, card as anatomy};
+use crate::design::{Lit, Surface as _};
 use gpui_kit::component::{Disableable as _, Sizable as _, switch::Switch};
 
 fn caption(when: &str) -> &str {
@@ -59,11 +58,8 @@ impl Workspace {
                 }
                 cx.notify();
             }));
-        div().flex_none().w_full().border_t_1().border_color(self.theme.card_border).pt(px(design::MD))
-            .flex().items_center().gap(px(design::SM))
-            .child(div().flex_1().min_w_0().flex().flex_col().child(anatomy::label(&self.theme, label))
-                .child(anatomy::sub(self.theme.text_dim).truncate().child(subtitle)))
-            .child(probe::named(div().child(switch), || "assistant-memory-capture".into())).into_any_element()
+        anatomy::row(&self.theme, label, Some(subtitle),
+            probe::named(div().child(switch), || "assistant-memory-capture".into())).into_any_element()
     }
 
     pub(super) fn automation_row(&self, wake: &Wakes, at: usize, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -81,16 +77,6 @@ impl Workspace {
         let held = wake.status.counts.held;
         let identity = wake.preview.as_ref().ok().map(|preview| preview.who.clone());
         let key = format!("assistant-notes-wake-{at}");
-        let button = div().id(SharedString::from(format!("assistant-notes-wake-details-{at}"))).flex_1().min_w_0()
-            .flex().items_center().gap(px(design::SM)).cursor_pointer()
-            .child(glyph(assets::CALENDAR_CLOCK, controls::ICON_SMALL, theme.text_dim))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text).child(wake.status.name.clone()))
-            .child(div().max_w(px(180.0)).truncate().rounded_full().px(px(design::SM)).py(px(2.0))
-                .bg(design::wash(&theme)).text_size(px(12.0)).text_color(theme.text_dim).child(caption(&wake.status.when).to_owned()))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.expand_automation(&show, revision, cx);
-            }));
         let switch_key = format!("{key}-switch");
         let toggle = Switch::new(SharedString::from(switch_key.clone())).small().checked(active)
             .accessibility_label(SharedString::from(wake.status.name.clone()))
@@ -117,19 +103,29 @@ impl Workspace {
                     cx.notify();
                 }
             }));
-        let mut facts = vec![wake.status.last_run.as_ref().map_or_else(|| tr!("No runs yet").to_owned(), last_words)];
+        let mut facts = vec![caption(&wake.status.when).to_owned()];
+        if let Some(run) = &wake.status.last_run {
+            facts.push(tr_f!("Last ran {age}", age = crate::elapsed::ago(self.notes_now().saturating_sub(run.at).max(0))));
+            facts.push(last_words(run));
+        } else { facts.push(tr!("No runs yet").to_owned()); }
         if let Some((why, _)) = wake.status.paused.as_ref() { facts.push(pause_words(*why)); }
         if let Some((missed, _)) = missed_notice(&wake.status) { facts.push(missed); }
         if let Some((_, count)) = wake.status.counts.held && let Some(last) = &wake.status.last {
             facts.push(tr_f!("Skipped: {count} · {reason}", count = count, reason = last_words(last)));
         }
-        let row = div().flex_none().w_full().flex().flex_col().border_b_1().border_color(theme.card_border).pb(px(design::XS))
-            .child(div().flex().items_center().gap(px(design::SM)).min_h(px(controls::ROW))
-                .child(probe::named(button, move || format!("assistant-notes-wake-details-{at}")))
-                .child(probe::named(div().child(toggle), move || switch_key)))
-            .child(div().flex().items_center().gap(px(design::SM))
-                .child(anatomy::sub(theme.text_dim).flex_1().min_w_0().child(facts.join(" · ")))
-                .child(self.automation_target(wake, at, cx)));
+        let details = format!("assistant-notes-wake-details-{at}");
+        let button = div().id(SharedString::from(details.clone())).flex_1().min_w_0().flex().flex_col().cursor_pointer()
+            .shaped(design::Form::Control).lit_shaped(&theme, Lit::Row)
+            .tooltip(widgets::tip_with(wake.status.name.clone(), facts.join(" · "), theme))
+            .child(anatomy::row_title(&theme, wake.status.name.clone()))
+            .child(anatomy::sub(theme.text_dim).truncate().child(facts.join(" · ")))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.expand_automation(&show, revision, cx);
+            }));
+        let row = div().flex_none().w_full().flex().items_center().min_h(px(44.0)).gap(px(design::MD)).px(px(design::MD))
+            .child(probe::named(button, move || details)).child(self.automation_target(wake, at, cx))
+            .child(probe::named(div().child(toggle), move || switch_key));
         probe::named(row, move || key).into_any_element()
     }
 
@@ -205,8 +201,9 @@ impl Workspace {
 
     pub(super) fn automation_builder(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let new = div().id("assistant-notes-wake-new").flex().items_center().gap(px(design::SM)).min_h(px(controls::ROW))
-            .cursor_pointer().text_color(theme.text_dim).text_size(px(13.0))
+        let new = div().id("assistant-notes-wake-new").flex().items_center().gap(px(design::SM)).min_h(px(36.0))
+            .shaped(design::Form::Control).lit_shaped(&theme, Lit::Row)
+            .cursor_pointer().text_color(theme.text).font_weight(crate::theme::medium()).text_size(px(13.0))
             .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_dim)).child(tr!("New automation")).child(div().flex_1())
             .child(glyph(if card.builder { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_dim))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -217,7 +214,8 @@ impl Workspace {
                     cx.notify();
                 }
             }));
-        let block = div().w_full().flex_none().flex().flex_col().gap(px(design::SM))
+        let block = div().w_full().flex_none().flex().flex_col().gap(px(design::SM)).px(px(design::MD))
+            .when(card.builder, |block| block.pb(px(design::MD)))
             .child(probe::named(new, || "assistant-notes-wake-new".into()));
         if !card.builder { return block.into_any_element() }
         if !matches!(card.making(), Making::Ready(_)) {
