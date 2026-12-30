@@ -1962,8 +1962,9 @@ impl Workspace {
         // The speaker of the scene that the Thread wears, where the scene has a sound.
         let speaker = self.head_speaker(id, cx);
         let width = (rect.w - corner_taken - door_taken - row_taken).max(0.0);
-        let ([call_width, share_width, inspector_width], media_width) = if thread.is_some() && !head_hidden {
-            head_row::thread_tools(width, call, share)
+        // Keep the one-row Files toggle in place as the header is revealed. The header hides its contents as a unit.
+        let ([call_width, share_width, inspector_width], media_width) = if thread.is_some() && (!head_hidden || files_door) {
+            head_row::thread_tools(width, call, share, bot.is_some())
         } else {
             ([0.0; 3], 0.0)
         };
@@ -2126,18 +2127,25 @@ impl Workspace {
                 None => door.into_any_element(),
             }
         });
-        let files_door = files_door.then(|| self.files_door(id, buttons.clone(), menu_open, cx));
+        let files_door = files_door.then(|| {
+            // In one-row mode the first header carries the window toggle. Respect hidden chrome.
+            let group = if !self.top_row_concealed() && self.tab_shows_thread() { controls::NO_GROUP.into() } else { buttons.clone() };
+            let door = self.files_door(id, group, menu_open, cx);
+            #[cfg(feature = "offscreen")]
+            let door = self.files_probes(div().relative().flex_none().child(door), cx).into_any_element();
+            door
+        });
         // A list at the right edge that is out of the layout has its door at the right end of the head at the window's right end, after the head's own buttons (`list_door_in_the_head`).
         let list_door = self.list_door_in_the_head(id, buttons.clone(), menu_open, cx);
         let call_button = thread.filter(|_| call_width > 0.0).map(|view| ChatView::header_button(view, true, call_width, head_row::THREAD_BUTTON));
         let share_button = thread.filter(|_| share_width > 0.0).map(|view| ChatView::header_button(view, false, share_width, head_row::THREAD_BUTTON));
-        let inspector = thread.filter(|_| inspector_width > 0.0).map(|_| {
-            let open = if bot.is_some() { self.assistants.sheet.is_some() || self.assistants.notes.card.is_some() } else { self.files.open };
-            let (icon, tip) = if bot.is_some() { (assets::SLIDERS_HORIZONTAL, tr!("Bot settings")) } else { (assets::PANEL_RIGHT, tr!("Inspector")) };
+        // Files belongs to the window. Only Bot settings has a separate pane action.
+        let inspector = bot.as_ref().filter(|_| inspector_width > 0.0).map(|_| {
+            let open = self.assistants.sheet.is_some() || self.assistants.notes.card.is_some();
             let key = crate::keymap::live::chord_or("⌘I", "ctrl-i");
-            let button = controls::icon_button(("pane-inspector", id), icon, theme)
+            let button = controls::icon_button(("pane-inspector", id), assets::SLIDERS_HORIZONTAL, theme)
                 .chrome().boxed(inspector_width).selected(open)
-                .when(!menu_open, |button| button.tip(tip, Some(key)))
+                .when(!menu_open, |button| button.tip(tr!("Bot settings"), Some(key)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.toggle_thread_inspector(id, window, cx);

@@ -1836,24 +1836,55 @@ impl Workspace {
         self.files_button_in(at_left, false, cx)
     }
 
+    /// The window's Files toggle stays visible across focus changes in a split with a Thread.
+    pub(super) fn tab_shows_thread(&self) -> bool {
+        self.tabs.get(self.active).is_some_and(|tab| {
+            let shows_thread = |id: &PaneId| self.panes.get(id).is_some_and(Pane::shows_chat);
+            shows_thread(&tab.focused) || self.float.panes(tab).iter().any(shows_thread)
+        })
+    }
+
+    fn thread_uses_files(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.panes.get(&id).is_some_and(Pane::shows_chat) && self.space_tie(id, cx).is_none()
+    }
+
+    /// Keep scripts targeting a Thread inspector on the shared Files button. Bots own their probe.
+    #[cfg(feature = "offscreen")]
+    pub(super) fn files_probes<E: gpui_kit::ParentElement>(&self, mut button: E, cx: &gpui_kit::App) -> E {
+        if let Some(tab) = self.tabs.get(self.active) {
+            for id in self.float.panes(tab) {
+                if self.thread_uses_files(id, cx) {
+                    button = probe::named(button, || format!("pane-inspector-{id}"));
+                }
+            }
+        }
+        button
+    }
+
     /// `files_button`, and whether it stands in a capsule of the bar's right end (`bar_capsules.rs`).
     pub(super) fn files_button_in(&self, at_left: bool, in_plate: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = self.theme;
         let open = self.files.open;
-        let tip = files_tip(at_left, open);
+        let mut tips = vec![(files_tip(at_left, open).into(), tip_keys("toggle-files", "\u{2318}B").map(Into::into))];
+        if self.tabs.get(self.active).is_some_and(|tab| self.thread_uses_files(tab.focused, cx)) {
+            let key = crate::keymap::live::chord_or("⌘I", "ctrl-i");
+            tips.push((tr!("Inspector").into(), Some(key.into())));
+        }
         // Over the head of the open panel it is the panel's own toggle and stands there as a plain icon, with no plate lit round it: the head says the panel is open (design65, his A949j).
         let over_the_head = !at_left && self.head_under_the_buttons().is_some();
-        probe::named(
+        let button = probe::named(
             controls::bar_button("files", files_sign(at_left), theme)
                 .in_plate(in_plate)
                 .selected(open && !over_the_head)
-                // Over a head it comes with that head while the panel is closed and is drawn whenever the panel is open (`reveal_over_the_head`, his A949f); at the left end it lies over none.
-                .when_some(self.reveal_over_the_head().filter(|_| !at_left), |btn, group| btn.shown_with(group))
-                .tooltip(widgets::tip(tip, None, tip_keys("toggle-files", "\u{2318}B"), theme))
+                .when_some(self.reveal_over_the_head().filter(|_| !at_left && !self.tab_shows_thread()), |btn, group| btn.shown_with(group))
+                .tooltip(widgets::tip_rows_of(tips, None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
                 .on_mouse_down(MouseButton::Right, self.hide_on_right_press("files", cx)),
             || "files".to_string(),
-        )
+        );
+        #[cfg(feature = "offscreen")]
+        let button = self.files_probes(button, cx);
+        button
     }
 
     /// What the bar keeps for the person's own flows, next to the search: the door to the agents' overview, the Board, with the number of what waits for the person said on it in words and in the
@@ -2460,6 +2491,31 @@ pub(super) struct StripThumbCard {
 mod tests {
     use super::*;
     use gpui_kit::AssetSource;
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn threads_share_the_files_button_when_the_dock_opens_and_closes(cx: &mut gpui_kit::TestAppContext) {
+        use crate::workspace::asleep_watch_tests::{a_thread, hear, thread_window};
+        for ids in [&[19732][..], &[19733, 19734]] {
+            let (_guard, handle, ws) = thread_window(cx, ids);
+            for &id in ids {
+                hear(cx, &ws, id, &a_thread(id));
+            }
+            for open in [false, true] {
+                assert_eq!(cx.update(|cx| ws.read(cx).files.open), open);
+                controls::forget_pictures();
+                let drawn = popover_kit::spots(cx, handle, "");
+                let pictures = controls::pictures_drawn();
+                for id in ids {
+                    let name = format!("pane-inspector-{id}");
+                    assert_eq!(drawn[&name], drawn["files"]);
+                    assert!(!pictures.contains_key(&name));
+                }
+                popover_kit::click(cx, handle, "", "files");
+            }
+            assert!(!cx.update(|cx| ws.read(cx).files.open));
+        }
+    }
 
     #[test]
     fn the_cockpit_buttons_have_their_pictures_in_the_kits_set() {

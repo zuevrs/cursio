@@ -74,10 +74,10 @@ impl Workspace {
 
 /// Give the live controls priority in a split. Expand them only after the
 /// title, the pane menu and each available action have a place.
-pub(super) fn thread_tools(width: f32, call: Option<bool>, share: Option<bool>) -> ([f32; 3], f32) {
+pub(super) fn thread_tools(width: f32, call: Option<bool>, share: Option<bool>, bot: bool) -> ([f32; 3], f32) {
     let mut room = (width - HEAD_LEAST).max(0.0);
     let initial = room;
-    let states = [call, share, Some(false)];
+    let states = [call, share, bot.then_some(false)];
     let mut sizes = [0.0; 3];
     for live in [true, false] {
         for (index, state) in states.iter().enumerate() {
@@ -373,13 +373,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn single_and_split_threads_share_one_files_toggle_and_only_bots_take_an_inspector_slot() {
+        for bots in [&[false][..], &[true], &[false, false], &[false, true], &[true, false], &[true, true]] {
+            let bar = bar::bar_draws_with(true, 1000.0, &crate::chrome_buttons::Hidden::default(), false, false);
+            let mut files = usize::from(bar.files);
+            let mut settings = 0;
+            for &bot in bots {
+                let ([_, _, inspector], used) = thread_tools(500.0, None, None, bot);
+                if inspector > 0.0 {
+                    if bot { settings += 1 } else { files += 1 }
+                }
+                assert_eq!(used > 0.0, bot);
+            }
+            assert_eq!(files, 1);
+            assert_eq!(settings, bots.iter().filter(|&&bot| bot).count());
+        }
+    }
+
+    #[test]
     fn in_a_split_a_live_share_keeps_a_way_back_before_an_idle_call() {
         let one = HEAD_LEAST + THREAD_BUTTON + design::rhythm::BETWEEN_BUTTONS;
-        let ([call, share, _], used) = thread_tools(one, Some(false), Some(true));
+        let ([call, share, _], used) = thread_tools(one, Some(false), Some(true), true);
         assert!(share > 0.0 && call == 0.0 && used <= one - HEAD_LEAST);
         for width in 0..800 {
             let width = width as f32;
-            let (_, used) = thread_tools(width, Some(true), Some(true));
+            let (_, used) = thread_tools(width, Some(true), Some(true), true);
             assert!(used <= (width - HEAD_LEAST).max(0.0));
         }
     }
@@ -389,8 +407,8 @@ mod tests {
         let mut previous = 0.0;
         for width in 0..800 {
             let width = width as f32;
-            let ([_, share, _], _) = thread_tools(width, Some(true), Some(true));
-            let ([_, idle_call, _], _) = thread_tools(width, Some(false), Some(true));
+            let ([_, share, _], _) = thread_tools(width, Some(true), Some(true), true);
+            let ([_, idle_call, _], _) = thread_tools(width, Some(false), Some(true), true);
             assert!(share >= previous);
             // A lone icon goes to the active call. Once the name fits, starting a call must keep it.
             if idle_call > THREAD_BUTTON {

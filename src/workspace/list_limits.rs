@@ -657,6 +657,20 @@ mod tests {
         assert_eq!((windows(&lines[0]), windows(&lines[1])), (3, 2), "the tooltip says a line for each window that the agent told: Codex told three, Claude Code two");
     }
 
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn quiet_subscriptions_stay_above_the_footer_when_the_thread_defers_to_the_list(cx: &mut gpui_kit::TestAppContext) {
+        let _on = agent_switch::on_in_test(&[("Claude Code", false), ("Codex", false)]);
+        let _claude = crate::testkit::limits::told_in_test("Claude Code", said(Some(0), None, None));
+        let _codex = crate::testkit::limits::told_in_test("Codex", said(Some(23), Some(41), None));
+        let (_guard, handle, ws, _clock) = tab_list_rows_tests::open(cx, &[(19731, "Thread")], false);
+        let drawn = popover_kit::spots(cx, handle, "");
+        for (agent, probe) in [("Claude Code", "side-limits-claude-code"), ("Codex", "side-limits-codex")] {
+            assert!(cx.update(|cx| ws.read(cx).limits_here(agent).in_list));
+            assert!(drawn[probe][1] < drawn["side-eye"][1]);
+        }
+    }
+
     #[test]
     fn two_agents_that_press_alike_keep_the_order_they_came_in() {
         let told = [one("Claude Code", Tells::OnItsOwn, Some(said(Some(30), None, None))), one("Codex", Tells::ByItself, Some(said(Some(30), None, None)))];

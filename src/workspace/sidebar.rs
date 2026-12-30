@@ -2852,9 +2852,8 @@ impl Workspace {
         self.sidebar.chip_apart.set(apart);
         // The chip says which project the list is narrowed to when it has its words, in the title row or in the row of its own: with none, the heading does (`sections_in_mode`).
         self.sidebar.chip_says_scope.set(apart || strip_scope::chip_form(head.room) == strip_scope::ChipForm::Words);
-        // Quiet plans stay in the limits card. Measure only the warnings we actually draw.
-        let mut limit_lines = self.list_limit_lines();
-        limit_lines.retain(|line| line.head.percent >= 80);
+        // The Thread defers to this strip for every reported plan, including zero usage.
+        let limit_lines = self.list_limit_lines();
         let limit_rows = self.list_limit_rows(&limit_lines, width, window);
         // The standing agents stand over the limits, a line `Talk to NAME` for each (`standing_strip.rs`), and take no room where the person has none.
         let standing_lines = self.standing_lines();
