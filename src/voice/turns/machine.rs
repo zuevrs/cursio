@@ -2190,6 +2190,7 @@ impl Machine {
     /// The reply is no longer said: from now on what is heard is looked at for it.
     fn heard_over(&mut self, now: Instant) {
         let protected = self.sound.route.isolated()
+            || self.sound.processing == super::barge::Processing::On
             || (self.measuring_speakers() && matches!(self.cut_in(), super::barge::CutIn::On(super::barge::Way::Cancelled)));
         if let Some(spoken) = &mut self.spoken {
             // A failed route reading is still an audio session. Only a

@@ -251,12 +251,13 @@ impl ChatView {
         {
             return;
         }
+        let stopped = matches!(&command, share::Command::Stop);
         super::screen_strip::follow(self.theme, cx);
         if let Err(why) = share::command(&owner, command) {
             self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx));
         }
         screen_share::changed(cx);
-        if crate::controls::stop_here(window).is_some_and(|here| here.starts_with("voice-")) {
+        if stopped || crate::controls::stop_here(window).is_some_and(|here| here.starts_with("voice-")) {
             window.focus(&self.focus, cx);
         }
         cx.notify();
