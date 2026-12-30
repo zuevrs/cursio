@@ -433,3 +433,74 @@ fn missing_switch_receipt_recovers_only_through_a_fresh_read() {
         assert_eq!(rig.desk.asked("act").len(), 1);
     }
 }
+
+#[test]
+fn timeout_after_the_button_event_allows_reads_but_never_a_second_event() {
+    let rig = Rig::new();
+    *held(&rig.desk.root) = json!({"id":"b1","role":"Button","name":"Open"});
+    let inner = rig.desk.core();
+    rig.attended.connect(move |request: &Value| {
+        let reply = inner.ask(request);
+        if request["op"] == "act" { json!({"ok":false,"evidence":{"code":"timeout"}}) } else { reply }
+    });
+    let press = json!({"op":"act","button":"Open"});
+    let (answer, failed) = rig.call_error(press.clone());
+    assert!(failed, "{answer}");
+    assert_eq!(answer["evidence"]["dispatch"], "unknown");
+    assert_eq!(answer["evidence"]["result"]["status"], "unverified");
+    assert_eq!(answer["evidence"]["recovery"], "observe_only_do_not_repeat");
+    rig.look();
+    assert!(rig.call_error(press).1);
+    assert_eq!(rig.desk.presses(), 1);
+}
+
+#[test]
+fn canvas_form_continues_on_the_new_observation_without_retyping_or_extra_images() {
+    for (button, edit) in [("AXButton", "AXTextField"), ("Button", "Edit")] {
+        let rig = Rig::new();
+        let mut children: Vec<_> = (0..5).map(|id| json!({"id":format!("b{id}"),"role":button,
+            "name":format!("Option {id}")})).collect();
+        children.push(json!({"id":"canvas","role":"Canvas","scrollable":true}));
+        children.push(json!({"id":"search","role":edit,"name":"Search","focused":true,"value":""}));
+        *held(&rig.desk.root) = json!({"id":"window","role":"window","children":children});
+        let desk = rig.desk.clone();
+        let inner = desk.core();
+        rig.attended.connect(move |request: &Value| {
+            let mut answer = inner.ask(request);
+            if request["op"] != "act" { return answer }
+            let mut root = held(&desk.root);
+            let index = desk.asked("act").len();
+            match request["action"]["kind"].as_str() {
+                Some("scroll") => root["children"][5]["name"] = json!(format!("page {index}")),
+                Some("set_value") => root["children"][6]["value"] = request["action"]["value"].clone(),
+                Some("press") => root["children"][0]["enabled"] = false.into(),
+                _ => panic!("unexpected action"),
+            }
+            answer["tree"] = json!({"frame":format!("receipt{index}"),"window":request["window"],
+                "generation":request["generation"],"root":*root});
+            answer["evidence"]["verified"] = true.into();
+            answer["evidence"]["result"] = json!({"status":"changed"});
+            answer
+        });
+        let (missing, failed) = rig.call_error(json!({"op":"act","button":"Export"}));
+        assert!(failed && missing["evidence"]["dispatch"] == "not_sent");
+        let mut frame = missing["evidence"]["missing_target"]["frame"].clone();
+        for index in 0..12 {
+            let (id, action, effect) = match index {
+                10 => ("search", json!({"kind":"set_value","value":"Москва 42"}), "text_entered"),
+                11 => ("b0", json!({"kind":"press"}), "disabled"),
+                _ => ("canvas", json!({"kind":"scroll","value":"down"}), "scrolled"),
+            };
+            let (answer, failed) = rig.call_error(json!({"op":"act","frame":frame,"selector":{"id":id},
+                "action":action,"return_observation":true}));
+            assert!(!failed, "{answer}");
+            assert_eq!(answer["evidence"]["result"]["effect"], effect, "{answer}");
+            assert_eq!(answer["evidence"]["dispatch"], "sent");
+            assert_eq!(answer["next_observation"]["frame"], answer["tree"]["frame"]);
+            frame = answer["next_observation"]["frame"].clone();
+        }
+        assert_eq!(held(&rig.desk.typed).len(), 1);
+        assert_eq!(rig.desk.asked("act").len(), 12);
+        assert_eq!(rig.attended.counts().pictures, 0);
+    }
+}

@@ -302,6 +302,11 @@ impl Attended {
                 }
                 self.tally().frames += 1;
                 if let Some(map) = out.as_object_mut() {
+                    if let Some(id) = tree["frame"].as_str() {
+                        map.insert("observation_id".into(), context::observation_id(&request.thread,
+                            request.lease.as_deref().unwrap_or_default(), request.window.as_deref().unwrap_or_default(),
+                            generation, id).into());
+                    }
                     map.insert("tree".into(), tree);
                 }
                 out
@@ -356,17 +361,32 @@ impl Attended {
         }
         match images::check(&said, bound, hide.needs_a_word()) {
             Ok(image) => {
-                self.enrich_ocr(request, frame, ticket, &image, &mut out);
+                if request.scope == Scope::Window && hide.ids.is_empty() && image["mime"] == "image/png" {
+                    self.enrich_ocr(request, frame, ticket, &image, &mut out);
+                    let evidence = &mut out["evidence"];
+                    let hits = evidence["ocr_hits"].take();
+                    let status = match hits.as_array() {
+                        Some(lines) if lines.is_empty() => "empty",
+                        Some(_) => "ready",
+                        None => hits["status"].as_str().unwrap_or_else(|| crate::screen::ocr::unavailable_reason()),
+                    };
+                    evidence["ocr_status"] = status.into();
+                    // Only the merged projection can expose a point. Raw lines
+                    // include duplicates and labels of disabled controls.
+                    evidence.as_object_mut().unwrap().remove("ocr_hits");
+                }
                 // The core took its time, and the Thread may not be the one that asked: nothing goes out to a Thread that was bound again, let go of or made to look again meanwhile.
                 if let Err(why) = self.hands_over(request, frame, ticket, recipient, &hide) {
                     give_back(why);
                     return reply::refusal(&stale_recipient());
                 }
-                self.tally().pictures += 1;
+                if !mcp::is_local() { self.tally().pictures += 1; }
                 let cut = images::Bound::cuts(ask);
                 if let Some(map) = out.as_object_mut() {
                     let evidence = map.entry("evidence").or_insert_with(|| Value::Object(Map::new()));
                     if let Some(evidence) = evidence.as_object_mut() {
+                        evidence.insert("protected_regions".into(), (!hide.ids.is_empty()).into());
+                        evidence.insert("mask_id".into(), crate::sha256::hex(json!(hide.ids).to_string().as_bytes()).into());
                         evidence.insert("image".into(), image);
                         evidence.insert("bound".into(), json!({ "side": bound.side, "bytes": bound.bytes, "cut": cut }));
                     }
@@ -397,11 +417,12 @@ impl Attended {
         let Some(held) = threads.get_mut(&request.thread).filter(|held| held.recipient == recipient) else {
             return Err(Cause::Recipient);
         };
-        let same = held.ticket == ticket && held.picture_mask(request, frame).is_ok_and(|now| now == *hide);
+        let same = held.ticket == ticket && held.frames.of(frame, request.window.as_deref(), request.generation.as_deref())
+            .is_ok_and(|f| !f.superseded) && held.picture_mask(request, frame).is_ok_and(|now| now == *hide);
         if !same {
             return Err(Cause::Stale);
         }
-        held.frames.pictured(frame);
+        if !mcp::is_local() { held.frames.pictured(frame); }
         Ok(())
     }
 
@@ -418,7 +439,8 @@ impl Attended {
         let (node, alike) = match self.resolve(request, frame, selector, ticket) {
             Ok(found) => found,
             Err(refused) if refused.code == "stale" && request.op == Op::Act && selector.index.is_none()
-                && selector.name.is_some() && selector.role.is_some() && request.action.as_ref().is_some_and(|a| a.kind == Kind::Press) => {
+                && selector.name.is_some() && selector.role.is_some()
+                && request.action.as_ref().is_some_and(|a| matches!(a.kind, Kind::Press | Kind::Focus | Kind::Scroll)) => {
                 // A superseded frame may identify the intended control, never authorize it.
                 let Some(old) = self.bound_frame(request, ticket) else { return reply::refusal(&refused) };
                 let Ok(node) = old.identify(selector) else { return reply::refusal(&refused) };
@@ -471,7 +493,11 @@ impl Attended {
             renewed.frame = preview["tree"]["frame"].as_str().map(str::to_owned);
             let Some(fresh) = self.bound_frame(&renewed, ticket) else { return reply::refusal(&unbound()) };
             let Some(current) = after::corresponding(&before, &fresh, &node).filter(|n| n.enabled) else {
-                return reply::refusal(&Refused::new("no_match", "No input sent. The control changed or is ambiguous."));
+                let mut answer = reply::refusal(&Refused::new("no_match", "No input sent. The control changed or is ambiguous."));
+                answer["tree"] = preview["tree"].clone();
+                answer["observation_id"] = preview["observation_id"].clone();
+                answer["evidence"]["dispatch"] = "not_sent".into();
+                return answer;
             };
             if let Some(expected) = action.and_then(|a| a.expected_checked) {
                 let Some(on) = after::checked(current) else {
@@ -490,7 +516,7 @@ impl Attended {
         let raw = self.ask_frame(request, ticket, to_core(request, Some(&node)));
         let mut said = reply::action(&raw, request);
         let unknown_delivery = !raw["ok"].is_boolean() || (raw["ok"] == false && raw["evidence"].get("sent").is_none()
-            && matches!(raw["evidence"]["code"].as_str(), Some("lost" | "timeout" | "unconfirmed")));
+            && matches!(raw["evidence"]["code"].as_str(), Some("lost" | "timeout" | "unconfirmed" | "failed" | "perform_failed")));
         if action.is_some() && unknown_delivery {
             // A malformed or lost reply gives no evidence that input failed.
             if let Some(held) = self.threads().get_mut(&request.thread).filter(|held| held.ticket == ticket) {
@@ -498,6 +524,9 @@ impl Attended {
                 held.journal.gap();
                 held.invalidate(&self.bindings);
             }
+            said["evidence"]["dispatch"] = "unknown".into();
+            said["evidence"]["completed_steps"] = 0.into();
+            said["evidence"]["result"] = json!({"status":"unverified"});
             said["evidence"]["next"] = "stop_unverified".into();
             said["evidence"]["recovery"] = "observe_only_do_not_repeat".into();
             return said;
@@ -555,7 +584,17 @@ impl Attended {
                     if request.return_observation { said["tree"] = preview["tree"].clone(); }
                 }
             }
-            return self.finish_step(request, next_ticket, &gate, step, result, said);
+            let mut answer = self.finish_step(request, next_ticket, &gate, step, result, said);
+            answer["evidence"]["dispatch"] = "sent".into();
+            answer["evidence"]["completed_steps"] = 1.into();
+            if let Some(frame) = answer["tree"]["frame"].as_str() {
+                let id = context::observation_id(&request.thread, lease, request.window.as_deref().unwrap_or_default(),
+                    request.generation.as_deref().unwrap_or_default(), frame);
+                answer["next_observation"] = json!({"observation_id":id,"frame":frame});
+            } else if answer["evidence"]["next"] == "check_goal" {
+                answer["next_observation"] = json!({"tool":"screen_attended","op":"preview"});
+            }
+            return answer;
         }
         said
     }

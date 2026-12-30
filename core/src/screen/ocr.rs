@@ -78,6 +78,26 @@ pub(super) fn available() -> bool {
     { cfg!(target_os = "macos") }
 }
 
+pub(super) fn failure(error: &str) -> &'static str {
+    match error {
+        "OCR busy" => "busy",
+        "OCR timed out" => "timeout",
+        "OCR language unavailable" => "missing_language",
+        _ => "unavailable",
+    }
+}
+
+pub(super) fn unavailable_reason() -> &'static str {
+    #[cfg(all(windows, feature = "windows-automation"))]
+    match windows_capability().status {
+        OcrStatus::Busy => return "busy",
+        OcrStatus::Timeout => return "timeout",
+        OcrStatus::NoLanguage | OcrStatus::NoProfileLanguage => return "missing_language",
+        _ => {}
+    }
+    "unavailable"
+}
+
 const MAX_MS: u64 = 400;
 
 pub fn recognize_png(png: &[u8], timeout_ms: u64) -> Result<Vec<TextHit>, String> {
@@ -244,6 +264,14 @@ mod tests {
         assert_eq!(hits.len(), 32);
         assert_eq!(hits[0].text, full);
         assert!(hits.iter().all(|h| h.text.len() <= 800));
+    }
+
+    #[test]
+    fn ocr_failures_do_not_masquerade_as_empty_text() {
+        assert_eq!(failure("OCR busy"), "busy");
+        assert_eq!(failure("OCR timed out"), "timeout");
+        assert_eq!(failure("OCR language unavailable"), "missing_language");
+        assert_eq!(failure("unknown"), "unavailable");
     }
 
     #[test]

@@ -41,7 +41,10 @@ pub(super) fn recognize(png: &[u8], timeout_ms: u64) -> Result<Vec<TextHit>, Str
     let png = png.to_vec();
     local::run(&BUSY, deadline, move || {
         let apartment = Apartment::open().map_err(|_| UNAVAILABLE)?;
-        let engine = apartment.engine(None).map_err(|_| UNAVAILABLE)?;
+        let engine = apartment.engine(None).map_err(|reason| match reason {
+            OcrStatus::NoLanguage | OcrStatus::NoProfileLanguage => "OCR language unavailable",
+            _ => UNAVAILABLE,
+        })?;
         let bitmap = apartment.decode(&png, deadline)?;
         let mut width = 0;
         let mut height = 0;

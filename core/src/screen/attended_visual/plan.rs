@@ -5,7 +5,7 @@ pub enum SurfaceError {
     InvalidBatch, DeadlineExceeded, InvalidKeyboard, InvalidPoint, InvalidBounds, InvalidScale, InvalidFrame, InvalidScroll, InvalidAnnotation, TooManyShapes,
     CursioOwnWindow, PasswordFieldActive, OptInRequired, WindowGone, WindowMismatch, GenerationMismatch,
     FrameStale, DisplayChanged, ScaleChanged, BoundsMoved, NotForeground, TakeoverDetected, NotCalm,
-    ReviewMismatch, ApprovalRequired, ReviewExpired, ReviewClosed, DriverUnavailable, TakeoverAfterDispatch, ViewChanged,
+    ReviewMismatch, ApprovalRequired, ReviewExpired, ReviewClosed, DriverUnavailable, TakeoverAfterDispatch, ViewChanged, DispatchUncertain,
 }
 
 use SurfaceError::*;
@@ -203,9 +203,10 @@ pub(super) fn check_key(key: &str, modifiers: &[String]) -> Result<(), SurfaceEr
 }
 
 impl VisualAction {
-    /// Keep the proposing call open through review so the relay can return the next picture.
-    pub(in crate::screen) fn returns_picture(&self) -> bool {
-        matches!(self, Self::Batch(_) | Self::Hover { .. })
+    /// Every mutation needs a scoped successor. Only hover explicitly asks
+    /// to see new pixels. Other steps return the new tree ticket.
+    pub(in crate::screen) fn needs_readback(&self) -> bool {
+        !matches!(self, Self::Wait { .. })
     }
 
     pub fn checked(mut self) -> Result<Self, SurfaceError> {

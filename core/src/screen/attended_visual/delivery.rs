@@ -13,6 +13,7 @@ impl SurfaceError {
     pub fn recovery(self) -> &'static str {
         use SurfaceError::*;
         match self {
+            DispatchUncertain => "observe_only_do_not_repeat",
             DeadlineExceeded | DriverUnavailable => "wait_for_response_then_inspect",
             ViewChanged => "resolve_targets_in_new_observation",
             WindowGone => "restore_or_reselect_window",
@@ -67,6 +68,11 @@ impl<T> Drop for Held<T> {
     }
 }
 
+/// Only an explicit pre-dispatch refusal permits the physical lane.
+/// Err includes lost acknowledgements and always ends the step.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Press { Sent, Unsupported }
+
 /// The host samples current lease and window facts on demand. An unavailable backend refuses delivery.
 pub trait SurfaceDriver {
     fn observe(&mut self) -> Result<LiveSurface, SurfaceError>;
@@ -76,6 +82,7 @@ pub trait SurfaceDriver {
     fn type_text(&mut self, _: &str) -> Outcome { Err(SurfaceError::DriverUnavailable) }
     fn press_key(&mut self, _: &str, _: &[String]) -> Outcome { Err(SurfaceError::DriverUnavailable) }
     fn takeover(&mut self) -> bool;
+    fn native_press(&mut self, _: Point) -> Result<Press, SurfaceError> { Ok(Press::Unsupported) }
     fn click(&mut self, at: Point) -> Outcome;
     fn double_click(&mut self, at: Point) -> Outcome;
     fn drag(&mut self, from: Point, to: Point) -> Outcome;
@@ -226,7 +233,14 @@ impl<D: SurfaceDriver> VisualExecutor<D> {
             VisualAction::TypeText { text } => self.driver.type_text(&text),
             VisualAction::Key { key, modifiers } => self.driver.press_key(&key, &modifiers),
             VisualAction::Hover { .. } => self.driver.hover(at),
-            VisualAction::Click { .. } => self.driver.click(at),
+            VisualAction::Click { .. } => match self.driver.native_press(at)? {
+                Press::Sent => Ok(()),
+                Press::Unsupported => {
+                    check_time(review)?;
+                    if self.driver.takeover() { return Err(SurfaceError::TakeoverDetected) }
+                    self.driver.click(at)
+                }
+            },
             VisualAction::DoubleClick { .. } => self.driver.double_click(at),
             VisualAction::Drag { .. } => self.driver.drag(at, end.ok_or(SurfaceError::InvalidPoint)?),
             VisualAction::Scroll { delta_y, .. } => self.driver.scroll(at, delta_y),
@@ -286,6 +300,8 @@ mod batch_tests {
         interrupt: Option<SurfaceError>,
         changed: bool,
         late: bool,
+        native: Option<Result<Press, SurfaceError>>,
+        attempts: usize,
     }
 
     impl SurfaceDriver for Driver {
@@ -307,6 +323,10 @@ mod batch_tests {
             Ok(sample)
         }
         fn takeover(&mut self) -> bool { false }
+        fn native_press(&mut self, _: Point) -> Result<Press, SurfaceError> {
+            self.attempts += 1;
+            self.native.unwrap_or(Ok(Press::Unsupported))
+        }
         fn click(&mut self, _: Point) -> Outcome {
             self.clicks += 1;
             if self.late { std::thread::sleep(std::time::Duration::from_millis(130)); }
@@ -325,6 +345,24 @@ mod batch_tests {
         let mut review = VisualReview::prepare(anchor(), VisualAction::Batch(batch.clone()), &batch.summary()).unwrap();
         review.approve(review.token(), now_ms()).unwrap();
         review
+    }
+
+    #[test]
+    fn one_reviewed_click_only_falls_back_before_dispatch() {
+        for (native, physical, reads) in [(Ok(Press::Unsupported), 1, 1), (Ok(Press::Sent), 0, 1),
+            (Err(DispatchUncertain), 0, 0), (Err(PasswordFieldActive), 0, 0), (Err(DeadlineExceeded), 0, 0)] {
+            let action = clicks().actions.remove(0);
+            let mut review = VisualReview::prepare(anchor(), action.clone(), "").unwrap();
+            let token = review.token();
+            review.approve(token, now_ms()).unwrap();
+            let mut executor = VisualExecutor::new(Driver { native: Some(native), ..Driver::default() });
+            let mut captures = 0;
+            let result = executor.execute_observed(&mut review, token, &anchor(), action,
+                Some(&mut || { captures += 1; Ok(live()) }));
+            assert_eq!((executor.driver.attempts, executor.driver.clicks, captures), (1, physical, reads));
+            assert_eq!(result.completed_steps, reads);
+            assert_eq!(result.outcome.err(), native.err());
+        }
     }
 
     #[test]

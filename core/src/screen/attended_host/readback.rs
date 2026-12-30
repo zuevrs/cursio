@@ -45,6 +45,80 @@ fn focused(node: &Value) -> Option<Value> {
     node["children"].as_array()?.iter().find_map(focused)
 }
 
+/// Only compare observations of the same kind. Keep names and values
+/// local, and ignore frame-local element numbers.
+#[derive(PartialEq)]
+struct Control {
+    role: String,
+    name: String,
+    enabled: bool,
+    focused: bool,
+    checked: Option<u8>,
+    value: String,
+}
+
+#[derive(Default, PartialEq)]
+pub(super) struct State {
+    controls: Vec<Control>,
+    pub(super) incomplete: bool,
+}
+
+impl State {
+    pub(super) fn read(tree: &Value) -> Self {
+        let mut state = Self::default();
+        let outline = tree.as_str().and_then(|s| attended::parse_outline(s, ""));
+        let mut stack = vec![outline.as_ref().unwrap_or(tree)];
+        while let Some(node) = stack.pop() {
+            let role = node["role"].as_str().unwrap_or_default();
+            if !node.is_object() || node["protected"] == true || node["secure"] == true
+                || crate::screen::attended_agent::scoped::is_secure_role(role)
+                || node["partial"] == true || node["truncated"] == true || node.get("omitted").is_some_and(|v| v != 0) {
+                state.incomplete = true;
+                continue;
+            }
+            let name = node["name"].as_str().unwrap_or_default();
+            let checked = attended::control::readback::toggle(node);
+            let value = match &node["value"] {
+                _ if checked.is_some() => String::new(),
+                Value::String(v) => v.clone(),
+                v @ (Value::Bool(_) | Value::Number(_)) => v.to_string(),
+                _ => String::new(),
+            };
+            state.controls.push(Control { role: role.into(), name: name.into(),
+                enabled: node["enabled"] != false, focused: node["focused"] == true, checked, value });
+            stack.extend(node["children"].as_array().into_iter().flatten().rev());
+        }
+        state
+    }
+
+    pub(super) fn editing(&self) -> bool {
+        !self.incomplete && self.controls.iter().filter(|c| c.focused).count() == 1
+            && self.controls.iter().any(|c| c.enabled && c.focused && matches!(c.role.as_str(), "AXTextField" | "AXTextArea" | "Edit"))
+    }
+
+    pub(super) fn change(&self, next: &Self, pixels_changed: bool) -> Value {
+        let status = if self.incomplete || next.incomplete { "unverified" }
+            else if self != next { "changed" }
+            else if pixels_changed { "unverified" }
+            else { "unchanged" };
+        let mut result = json!({"dispatch":"sent","status":status,"pixels_changed":pixels_changed});
+        if status != "changed" { return result }
+        let mut switches = self.controls.iter().filter_map(|old| {
+            let old_state = old.checked?;
+            if old.name.is_empty() || old_state > 1 { return None }
+            let same = |c: &&Control| c.role == old.role && c.name == old.name;
+            let mut matches = next.controls.iter().filter(same);
+            let new_state = matches.next()?.checked?;
+            (new_state <= 1 && old_state != new_state && matches.next().is_none()
+                && self.controls.iter().filter(same).count() == 1).then_some(new_state == 1)
+        });
+        if let Some(on) = switches.next() && switches.next().is_none() {
+            result["observed_checked"] = on.into();
+        }
+        result
+    }
+}
+
 /// Native calls can block inside another process. Keep only the evidence
 /// received before a single wall-clock deadline, including partial results.
 fn bounded(read: impl FnOnce(mpsc::Sender<Value>, Instant) + Send + 'static) -> Value {
@@ -93,13 +167,28 @@ pub(super) fn inspect(platform: Arc<dyn Platform>, grant: attended::LeaseFacts, 
 
 pub(super) fn timeout_reply(completed: usize, error: SurfaceError, state: Option<Value>) -> Value {
     let text = json!({"ok":false,"completed_steps":completed,"reason":format!("{error:?}"),
-        "post_timeout":state,"partial_input_possible":true,"next":"inspect_before_continuing_do_not_repeat"});
+        "dispatch":"unknown","effect":"unverified","retryable":false,"post_timeout":state,"partial_input_possible":true,"next":"inspect_before_continuing_do_not_repeat"});
     json!({"content":[{"type":"text","text":text.to_string()}],"isError":true})
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pixels_alone_never_prove_a_click_or_reveal_a_field() {
+        let before = State::read(&json!({"role":"CheckBox","name":"Share","checked":false}));
+        let after = State::read(&json!({"role":"CheckBox","name":"Share","checked":true}));
+        assert_eq!(before.change(&before, false)["status"], "unchanged");
+        assert_eq!(before.change(&before, true)["status"], "unverified");
+        let receipt = before.change(&after, true);
+        assert_eq!(receipt["status"], "changed");
+        assert_eq!(receipt["observed_checked"], true);
+        let secret = State::read(&json!({"role":"Edit","focused":true,"protected":true,"value":"sample"}));
+        assert!(!secret.editing());
+        assert_eq!(before.change(&secret, true)["status"], "unverified");
+        assert!(!before.change(&secret, true).to_string().contains("sample"));
+    }
 
     #[test]
     fn readback_reports_only_focus_and_hash_and_keeps_a_partial_result() {

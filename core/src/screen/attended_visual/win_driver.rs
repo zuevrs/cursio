@@ -293,9 +293,155 @@ mod native {
             single(&motion(absolute))
         }
 
+        fn recheck(&mut self) -> Result<(), SurfaceError> {
+            let expected = self.anchor.clone().ok_or(SurfaceError::FrameStale)?;
+            let live = (self.sample)(false)?;
+            super::super::plan::validate_anchor(&expected, &live)
+        }
+
         fn tap(&self, at: Pixel) -> Result<(), SurfaceError> {
             self.check(at, false, true)?;
             press()?.finish()
+        }
+    }
+
+    mod access {
+        use super::*;
+        use windows::Win32::{System::Com::*, UI::Accessibility::*};
+        use crate::screen::attended_visual::delivery::{Press, remaining_ms};
+        use SurfaceError::*;
+
+        struct Apartment;
+        impl Drop for Apartment {
+            fn drop(&mut self) {
+                // SAFETY: balances exactly one successful initialization on this worker.
+                unsafe { CoUninitialize() }
+            }
+        }
+
+        fn client() -> Result<(Apartment, IUIAutomation2), SurfaceError> {
+            // SAFETY: apartment and all interfaces remain on the dispatch worker.
+            unsafe {
+                CoInitializeEx(None, COINIT_MULTITHREADED).ok().map_err(|_| DriverUnavailable)?;
+                let apartment = Apartment;
+                let client: IUIAutomation2 = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
+                    .map_err(|_| DriverUnavailable)?;
+                client.SetTransactionTimeout(250).map_err(|_| DriverUnavailable)?;
+                client.SetConnectionTimeout(250).map_err(|_| DriverUnavailable)?;
+                Ok((apartment, client))
+            }
+        }
+
+        fn resolve(driver: &WinSurfaceDriver<'_>, client: &IUIAutomation2, at: Option<Pixel>)
+            -> Result<IUIAutomationElement, SurfaceError>
+        {
+            driver.keyboard_ready()?;
+            // SAFETY: compare the raw parent chain with this exact HWND. A
+            // process alone can host several overlapping windows.
+            unsafe {
+                let root = client.ElementFromHandle(driver.hwnd).map_err(|_| WindowGone)?;
+                let node = match at {
+                    Some((x,y)) => client.ElementFromPoint(POINT { x, y }),
+                    None => client.GetFocusedElement(),
+                }.map_err(|_| ViewChanged)?;
+                let walker = client.RawViewWalker().map_err(|_| DriverUnavailable)?;
+                let mut parent = node.clone();
+                for _ in 0..=crate::screen::tree::MOST_TREE_DEPTH {
+                    if parent.CurrentProcessId().ok() != Some(driver.pid as i32) { return Err(WindowMismatch) }
+                    if !parent.CurrentIsPassword().is_ok_and(|v| !v.as_bool()) { return Err(PasswordFieldActive) }
+                    if !parent.CurrentIsEnabled().is_ok_and(|v| v.as_bool()) { return Err(ViewChanged) }
+                    if client.CompareElements(&root, &parent).is_ok_and(|v| v.as_bool()) {
+                        if remaining_ms() == 0 { return Err(DeadlineExceeded) }
+                        if let Some(pixel) = at { driver.check(pixel, false, false)?; }
+                        else if !node.CurrentHasKeyboardFocus().is_ok_and(|v| v.as_bool()) { return Err(InvalidKeyboard) }
+                        return Ok(node)
+                    }
+                    parent = walker.GetParentElement(&parent).map_err(|_| WindowMismatch)?;
+                }
+            }
+            Err(WindowMismatch)
+        }
+
+        pub(super) fn press(driver: &WinSurfaceDriver<'_>, at: Pixel) -> Result<Press, SurfaceError> {
+            let (_apartment, client) = client()?;
+            let node = resolve(driver, &client, Some(at))?;
+            // SAFETY: the provider must explicitly report no Invoke pattern.
+            // Failure to obtain or call an advertised pattern never falls through.
+            unsafe {
+                let recheck = || {
+                    let fresh = resolve(driver, &client, Some(at))?;
+                    if !client.CompareElements(&fresh, &node).is_ok_and(|v| v.as_bool()) { return Err(ViewChanged) }
+                    driver.check(at, false, false)
+                };
+                let has = |property| {
+                    let flag = node.GetCurrentPropertyValue(property).map_err(|_| DriverUnavailable)?;
+                    bool::try_from(&flag).map_err(|_| DriverUnavailable)
+                };
+                if has(UIA_IsInvokePatternAvailablePropertyId)? {
+                    let invoke: IUIAutomationInvokePattern = node.GetCurrentPatternAs(UIA_InvokePatternId).map_err(|_| DriverUnavailable)?;
+                    recheck()?;
+                    invoke.Invoke().map_err(|_| DispatchUncertain)?;
+                } else if has(UIA_IsTogglePatternAvailablePropertyId)? {
+                    let toggle: IUIAutomationTogglePattern = node.GetCurrentPatternAs(UIA_TogglePatternId).map_err(|_| DriverUnavailable)?;
+                    let before = toggle.CurrentToggleState().map_err(|_| DriverUnavailable)?;
+                    recheck()?;
+                    if toggle.CurrentToggleState().ok() != Some(before) { return Err(ViewChanged) }
+                    toggle.Toggle().map_err(|_| DispatchUncertain)?;
+                } else { return Ok(Press::Unsupported) }
+                Ok(Press::Sent)
+            }
+        }
+
+        fn selection(node: &IUIAutomationElement) -> windows::core::Result<(String, String, String)> {
+            // SAFETY: the ranges belong to this field, not the global selection.
+            unsafe {
+                let text: IUIAutomationTextPattern = node.GetCurrentPatternAs(UIA_TextPatternId)?;
+                let selected = text.GetSelection()?;
+                if selected.Length()? != 1 { return Err(windows::core::Error::from(windows::Win32::Foundation::E_FAIL)) }
+                let r = selected.GetElement(0)?;
+                let left = text.DocumentRange()?;
+                let right = text.DocumentRange()?;
+                left.MoveEndpointByRange(TextPatternRangeEndpoint_End, &r, TextPatternRangeEndpoint_Start)?;
+                right.MoveEndpointByRange(TextPatternRangeEndpoint_Start, &r, TextPatternRangeEndpoint_End)?;
+                Ok((left.GetText(4097)?.to_string(), r.GetText(4097)?.to_string(), right.GetText(4097)?.to_string()))
+            }
+        }
+
+        pub(super) fn insert(driver: &WinSurfaceDriver<'_>, text: &str, physical: impl FnOnce() -> Result<(), SurfaceError>)
+            -> Result<(), SurfaceError>
+        {
+            let (_apartment, client) = client()?;
+            let node = resolve(driver, &client, None)?;
+            // SAFETY: use only the verified focused edit and its own private
+            // value. No selection, value or text is copied to the receipt.
+            unsafe {
+                if node.CurrentControlType().ok() != Some(UIA_EditControlTypeId) { return Err(InvalidKeyboard) }
+                let value: IUIAutomationValuePattern = node.GetCurrentPatternAs(UIA_ValuePatternId).map_err(|_| InvalidKeyboard)?;
+                if !value.CurrentIsReadOnly().is_ok_and(|v| !v.as_bool()) { return Err(InvalidKeyboard) }
+                let old = selection(&node).map_err(|_| InvalidKeyboard)?;
+                let original = format!("{}{}{}", old.0, old.1, old.2);
+                if original.len() > 4096 || value.CurrentValue().map_err(|_| InvalidKeyboard)?.to_string() != original {
+                    return Err(InvalidKeyboard)
+                }
+                let expected = format!("{}{}{}", old.0, text, old.2);
+                let current = || resolve(driver, &client, None).is_ok_and(|fresh|
+                    client.CompareElements(&node, &fresh).is_ok_and(|v| v.as_bool()));
+                if !current() || selection(&node).ok().as_ref() != Some(&old) { return Err(ViewChanged) }
+                driver.keyboard_ready()?;
+                if old.0.is_empty() && old.2.is_empty() {
+                    value.SetValue(&windows::core::BSTR::from(text)).map_err(|_| DispatchUncertain)?;
+                } else {
+                    // ValuePattern replaces the entire value. It cannot insert
+                    // at a partial selection, so leave surrounding text intact.
+                    physical().map_err(|_| DispatchUncertain)?;
+                }
+                for attempt in 0..2 {
+                    if attempt != 0 { std::thread::sleep(Duration::from_millis(80)); }
+                    if current() && value.CurrentValue().is_ok_and(|v| v.to_string() == expected)
+                        && selection(&node).is_ok_and(|(_, selected, _)| selected.is_empty()) { return Ok(()) }
+                }
+            }
+            Err(DispatchUncertain)
         }
     }
 
@@ -318,12 +464,11 @@ mod native {
 
         fn type_text(&mut self, text: &str) -> Result<(), SurfaceError> {
             check_text(text)?;
-            for c in text.chars() {
-                let events = unicode(c);
+            access::insert(self, text, || {
+                let events: Vec<_> = text.chars().flat_map(unicode).collect();
                 self.keyboard_ready()?;
-                batch(&events, submit, single)?;
-            }
-            Ok(())
+                batch(&events, submit, single)
+            })
         }
 
         fn press_key(&mut self, key: &str, modifiers: &[String]) -> Result<(), SurfaceError> {
@@ -348,9 +493,14 @@ mod native {
             self.check(at, false, true)
         }
 
+        fn native_press(&mut self, at: Point) -> Result<crate::screen::attended_visual::delivery::Press, SurfaceError> {
+            access::press(self, self.pixel(at)?)
+        }
+
         fn click(&mut self, at: Point) -> Result<(), SurfaceError> {
             let at = self.pixel(at)?;
             self.move_to(at, false)?;
+            self.recheck()?;
             self.tap(at)
         }
 
@@ -364,6 +514,8 @@ mod native {
             self.check(end, false, false)?;
             to_absolute_input(self.layout, end.0, end.1)?;
             self.move_to(start, false)?;
+            self.recheck()?;
+            self.check(end, false, false)?;
             self.check(start, false, true)?;
             let mut held = press()?;
             for next in drag_points(start, end, 24).skip(1) {
@@ -378,6 +530,7 @@ mod native {
             if delta_y == 0 || !(-200..=200).contains(&delta_y) { return Err(SurfaceError::InvalidScroll); }
             let at = self.pixel(at)?;
             self.move_to(at, false)?;
+            self.recheck()?;
             self.check(at, false, true)?;
             send(MOUSEEVENTF_WHEEL, (0, 0), delta_y as u32)
         }

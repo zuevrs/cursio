@@ -197,8 +197,13 @@ fn route(session: &mut VisualSession, arguments: &Value, now_ms: u64) -> Result<
                     _ => return Err("invalid_visual_request"),
                 };
             }
+            if session.anchor().is_none() { return Err("image_not_delivered"); }
             session.propose(proposal, &summary, now_ms).map_err(|error| match error {
                 SurfaceError::NotCalm => "repeated_action",
+                SurfaceError::OptInRequired => "visual_opt_in_required",
+                SurfaceError::ReviewExpired => "review_expired",
+                SurfaceError::ReviewMismatch => "review_in_progress",
+                SurfaceError::PasswordFieldActive => "protected_input",
                 _ => "fresh_frame_required",
             })?;
             let mut reply = json!({"ok":true,"pending":true,"status":"awaiting_human_approval"});

@@ -96,6 +96,52 @@ pub struct FrameGate {
 }
 
 impl FrameGate {
+    /// Compare the full-resolution target before considering any window-wide
+    /// exception. Downsampling can hide a one-pixel change under a pointer.
+    pub(in crate::screen) fn check_step(original: &[u8], next: &[u8], action: &super::plan::VisualAction,
+        anchor: &SurfaceAnchor, advancing: bool, editing: bool) -> Result<(), SurfaceError>
+    {
+        if original == next { return Ok(()) }
+        let (w, h, old) = super::pixels(original).ok_or(SurfaceError::InvalidFrame)?;
+        let (nw, nh, new) = super::pixels(next).ok_or(SurfaceError::InvalidFrame)?;
+        if (w, h) != (nw, nh) { return Err(SurfaceError::ViewChanged) }
+        Self::check_pixels((w, h), &old, &new, action, anchor, advancing, editing)
+    }
+
+    fn check_pixels((w, h): (u32, u32), old: &[u8], new: &[u8], action: &super::plan::VisualAction,
+        anchor: &SurfaceAnchor, advancing: bool, editing: bool) -> Result<(), SurfaceError>
+    {
+        use super::plan::VisualAction::*;
+        let pins = match action {
+            Drag { from, to } => [Some(*from), Some(*to)],
+            Click { at } | DoubleClick { at } | Scroll { at, .. } | Hover { at } => [Some(*at), None],
+            _ => [None, None],
+        };
+        let sx = f64::from(w) / anchor.bounds.width;
+        let sy = f64::from(h) / anchor.bounds.height;
+        let (mut left, mut top, mut right, mut bottom, mut count) = (w, h, 0, 0, 0u64);
+        for (i, (a, b)) in old.chunks_exact(4).zip(new.chunks_exact(4)).enumerate() {
+            if a == b { continue }
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            if pins.iter().flatten().any(|p| {
+                (f64::from(x) - p.u * f64::from(w)).abs() <= (12. * sx).max(3.)
+                    && (f64::from(y) - p.v * f64::from(h)).abs() <= (12. * sy).max(3.)
+            }) { return Err(SurfaceError::ViewChanged) }
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x);
+            bottom = bottom.max(y);
+            count += 1;
+        }
+        // After a completed step the broader page check runs separately.
+        if count == 0 || advancing { return Ok(()) }
+        let (width, height) = (right + 1 - left, bottom + 1 - top);
+        let caret = editing && pins[0].is_some() && f64::from(width) <= (2. * sx).ceil()
+            && height >= 5 * width && (6. * sy..=36. * sy).contains(&f64::from(height))
+            && count == u64::from(width) * u64::from(height);
+        if caret { Ok(()) } else { Err(SurfaceError::FrameStale) }
+    }
+
     /// Only a completed step may advance the pixel baseline. Keep the original
     /// geometry throughout the batch so small movements cannot accumulate.
     pub(super) fn after_step(anchor: &SurfaceAnchor, sample: &LiveSurface) -> Result<SurfaceAnchor, SurfaceError> {
@@ -169,6 +215,30 @@ impl FrameGate {
 mod tests {
     use super::*;
     use super::super::session::tests::anchor;
+
+    #[test]
+    fn only_a_caret_outside_both_endpoints_can_change_before_dispatch() {
+        use super::super::plan::{NormPoint, VisualAction};
+        let mut a = anchor();
+        a.bounds.width = 200.;
+        a.bounds.height = 100.;
+        let old = vec![0; 200 * 100 * 4];
+        let stroke = |x: usize| {
+            let mut next = old.clone();
+            for y in 44..56 { next[(200 * y + x) * 4] = 255; }
+            next
+        };
+        let from = NormPoint { u: 0.1, v: 0.5 };
+        let to = NormPoint { u: 0.9, v: 0.5 };
+        let action = VisualAction::Drag { from, to };
+        let check = |next: &[u8], edit| FrameGate::check_pixels((200,100), &old, next, &action, &a, false, edit);
+        assert!(check(&stroke(100), true).is_ok());
+        assert!(check(&stroke(100), false).is_err());
+        for x in [20, 180] { assert_eq!(check(&stroke(x), true), Err(SurfaceError::ViewChanged)); }
+        let mut overlay = stroke(100);
+        overlay[4] = 255;
+        assert!(check(&overlay, true).is_err());
+    }
 
     fn patch(width: usize, height: usize) -> LumaFrame {
         let mut pixels = vec![0; CELLS * 4];

@@ -4,8 +4,6 @@ use super::super::scoped::{Node, looks_secret, same, says_secret};
 use crate::screen::ocr::TextHit;
 use serde_json::{Value, json};
 
-const CONTROL_LIMIT: usize = 4;
-
 impl TextHit {
     /// Both Vision and Windows boxes use fractions of the source image.
     pub fn center(&self) -> Option<(f64, f64)> {
@@ -24,9 +22,8 @@ fn label(node: &Node) -> Option<&str> {
 }
 
 pub(super) fn needs_ocr(nodes: &[Node]) -> bool {
-    !nodes.iter().any(|n| n.protected) && nodes.iter()
-        .filter(|n| n.enabled && super::super::context::interactive(&n.role) && label(n).is_some())
-        .take(CONTROL_LIMIT).count() < CONTROL_LIMIT
+    // Even a complete toolbar says nothing about a canvas below it.
+    !nodes.iter().any(|n| n.protected)
 }
 
 /// Keep distinct controls and repeated lines in reading order. Even a disabled
@@ -43,6 +40,10 @@ pub(super) fn merge(nodes: &[Node], hits: &[TextHit]) -> Vec<Value> {
         if looks_secret(&hit.text) || says_secret(&hit.text) || nodes.iter().any(|node| {
             same(&node.name, &hit.text) || node.label.as_ref().is_some_and(|s| same(s, &hit.text))
         }) { continue }
+        if hits.iter().filter(|other| same(&other.text, &hit.text)).count() != 1 {
+            targets.push(json!({"source":"ocr","text":hit.text,"ambiguous":true}));
+            continue;
+        }
         targets.push(json!({"source":"ocr","text":hit.text,"at":{"u":u,"v":v},"confidence":hit.confidence}));
     }
     targets
@@ -76,12 +77,13 @@ mod tests {
         assert_eq!(targets.len(), 3);
         assert_eq!(targets[0]["id"], "e1");
         assert!(targets[0].get("at").is_none());
-        assert_eq!(targets[1]["at"], json!({"u":0.5,"v":0.125}));
+        // A repeated label cannot identify either point.
+        assert!(targets[1]["at"].is_null() && targets[2]["ambiguous"] == true);
         assert!(targets[1].get("id").is_none());
     }
 
     #[test]
-    fn four_enabled_controls_or_one_protected_control_disable_fallback() {
+    fn a_toolbar_does_not_hide_canvas_targets_but_protection_still_blocks_them() {
         let mut nodes = ["A", "B", "C", ""].map(node);
         assert!(needs_ocr(&nodes));
         nodes[3].label = Some("D".into());
@@ -91,11 +93,27 @@ mod tests {
         assert!(needs_ocr(&nodes));
         assert_eq!(merge(&nodes, &[hit("Open")])[4]["source"], "ocr");
         for n in &mut nodes { n.role = "Button".into(); }
-        assert!(!needs_ocr(&nodes));
-        assert_eq!(merge(&nodes, &[hit("Open")]).len(), 4);
+        // A full toolbar can coexist with controls drawn into a canvas.
+        assert!(needs_ocr(&nodes));
+        assert_eq!(merge(&nodes, &[hit("Export")])[4]["at"], json!({"u":0.5,"v":0.125}));
         nodes[0].protected = true;
         assert!(!needs_ocr(&nodes[..1]));
         assert!(merge(&nodes[..1], &[hit("Open")]).is_empty());
+    }
+
+    #[test]
+    fn five_buttons_search_and_canvas_keep_export_only_as_a_visual_hint() {
+        let mut nodes = ["One","Two","Three","Four","Five","Search",""].map(node);
+        for n in &mut nodes { n.enabled = true; }
+        nodes[5].role = "Edit".into();
+        nodes[6].role = "Canvas".into();
+        let targets = merge(&nodes, &[hit("Export"), hit("Search")]);
+        assert_eq!(targets.len(), 7);
+        assert_eq!(targets[6]["source"], "ocr");
+        assert_eq!(targets[6]["text"], "Export");
+        assert!(targets[6].get("id").is_none());
+        nodes[5].protected = true;
+        assert!(merge(&nodes, &[hit("Export")]).is_empty());
     }
 
     #[test]

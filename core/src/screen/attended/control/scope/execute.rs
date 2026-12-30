@@ -140,15 +140,16 @@ impl<F: FnMut(&Value) -> Value> Window for Session<'_, F> {
             desk.delegated.get_mut(self.thread).ok_or(None)?.bind_goal(control.name.to_lowercase(),
                 seen.frame.clone(), control.key.clone(), control.role.clone(), control.state);
         }
-        let mut request = json!({"op":"act","frame":seen.frame,"selector":{"id":control.key},"action":{"kind":"press"}});
-        if !control.toggle { request["return_observation"] = true.into(); }
+        let request = crate::screen::attended_agent::mcp::resolved_press(&seen.frame, json!({"id":control.key}), true);
         let reply = (self.call)(&request);
         if changed_window(&reply, &self.origin.1) { return Err(Some(SpokenResult::NeedsNewWindow)) }
         if let Some(n) = self.turn.covered_after() { return Err(Some(SpokenResult::Covered(n as u8))) }
         let change = observed_change(&reply);
         let verified = change.as_ref().is_some_and(|body| {
             let effect = body["evidence"]["result"]["effect"].as_str();
-            if control.toggle { effect == Some("toggled") } else {
+            if control.toggle {
+                effect == Some("toggled") && control.state.is_some_and(|was| body["evidence"]["result"]["checked"] == !was)
+            } else {
                 matches!(effect, Some("disabled" | "replaced" | "selection_changed" | "page_changed"))
             }
         });
@@ -158,7 +159,7 @@ impl<F: FnMut(&Value) -> Value> Window for Session<'_, F> {
         let live = self.current(&mut desk)?;
         // Resolve the next clause against the exact page the adapter confirmed.
         // A later unrelated redraw must not supply a substitute target.
-        if change.is_some_and(|body| body["evidence"]["result"]["effect"] == "page_changed") {
+        if control.toggle || change.is_some_and(|body| body["evidence"]["result"]["effect"] == "page_changed") {
             let page = live.seen.as_ref().filter(|p| p.frame != seen.frame && live.frame.as_ref() == Some(&p.frame)).ok_or(None)?;
             let root = suggestion::scoped_tree(&reply, &page.frame, &live.window, &live.generation).ok_or(None)?;
             self.page = Some(controls(&page.tree, &root).ok_or(None)?);

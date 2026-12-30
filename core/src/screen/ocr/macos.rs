@@ -107,6 +107,10 @@ unsafe fn recognize_lines(png: &[u8]) -> Result<Vec<TextHit>, String> {
         send!(request, c"autorelease"; Id);
         send!(request, c"setRecognitionLevel:", isize => 1; ()); // VNRequestTextRecognitionLevelFast
         send!(request, c"setUsesLanguageCorrection:", i8 => 0; ());
+        let languages = send!(request, c"recognitionLanguages"; Id);
+        if !languages.is_null() && send!(languages, c"count"; usize) == 0 {
+            return Err("OCR language unavailable".into());
+        }
         let allocated = send!(class(c"VNImageRequestHandler"), c"alloc"; Id);
         let handler = send!(allocated, c"initWithData:options:", Id => data, Id => options; Id);
         if handler.is_null() { return Err("Invalid OCR image".into()); }

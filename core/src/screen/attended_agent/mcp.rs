@@ -11,6 +11,32 @@ use super::request::Refused;
 use super::{Attended, adapter, images, reply};
 use serde_json::{Map, Value, json};
 
+thread_local! {
+    static LOCAL_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static TRANSFORM: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Only the relay can supply a desktop transform. It checks the same
+/// geometry again before offering and after delivering the picture.
+pub(in crate::screen) fn with_surface<T>(surface: Option<&Value>, read: impl FnOnce() -> T) -> T {
+    struct Reset(Option<String>);
+    impl Drop for Reset { fn drop(&mut self) { TRANSFORM.replace(self.0.take()); } }
+    let id = surface.and_then(|s| s["transform_id"].as_str()).map(str::to_owned);
+    let _reset = Reset(TRANSFORM.replace(id));
+    read()
+}
+
+/// Only the host can start a private capture. This scope cannot be set by
+/// arguments on the wire and the image never enters the delivery ledger.
+pub(in crate::screen) fn local_read<T>(read: impl FnOnce() -> T) -> T {
+    struct Reset(bool);
+    impl Drop for Reset { fn drop(&mut self) { LOCAL_READ.set(self.0); } }
+    let _reset = Reset(LOCAL_READ.replace(true));
+    read()
+}
+
+pub(in crate::screen) fn is_local() -> bool { LOCAL_READ.get() }
+
 /// The host supplies the authenticated lease. Visual requests never enter boundary v1.
 pub fn visual_tool(session: &VisualSession) -> Option<Value> {
     mcp_route::listed_tool(session)
@@ -287,6 +313,14 @@ fn result(answer: Value) -> Value {
     json!({ "content": content, "isError": !ok || uncertain })
 }
 
+/// The spoken plan and the named tool enter the same frame-bound dispatcher.
+/// A plan can ask for its next tree without another action or picture.
+pub(in crate::screen) fn resolved_press(frame: &str, selector: Value, continuation: bool) -> Value {
+    let mut request = json!({"op":"act","frame":frame,"selector":selector,"action":{"kind":"press"}});
+    if continuation { request["return_observation"] = true.into(); }
+    request
+}
+
 /// A named press still goes through both calls. The window does the lookup between them,
 /// so a spoken instruction need not travel back to the model just to read a button id. `go_on` is asked once, after the look has found the one button and right before the press is asked for:
 /// where it says no, nothing is asked of the window and the press is refused as taken back. A call of an agent has nothing to take it back with and always goes on.
@@ -321,7 +355,16 @@ fn named_press(attended: &Attended, host: &Host, arguments: &Value, go_on: &dyn 
         let held = threads.get(&host.thread).filter(|held| held.ticket == ticket).ok_or_else(super::unbound)?;
         let seen = held.frames.of(frame, host.window.as_deref(), Some(&host.generation))?;
         let mut matches = seen.nodes.iter().filter(|n| (same(&n.role, "AXButton") || same(&n.role, "button")) && same(&n.name, title));
-        let button = matches.next().ok_or_else(|| Refused::new("no_match", "no button has that name"))?;
+        let Some(button) = matches.next() else {
+            let mut answer = reply::refusal(&Refused::new("no_match", "No matching button. Inspect the current controls."));
+            answer["evidence"]["dispatch"] = "not_sent".into();
+            answer["tree"] = tree.clone();
+            if seen.nodes.iter().all(|n| !n.protected && !same(&n.name, title)) && held.caps.images {
+                answer["evidence"]["missing_target"] = json!({"tool":"screen_attended","op":"preview",
+                    "frame":frame,"image":{"max_bytes":1048576},"then":"screen_visual_with_permission"});
+            }
+            return Ok(answer);
+        };
         if matches.next().is_some() {
             return Err(Refused::new("ambiguous", "more than one button has that name"));
         }
@@ -330,7 +373,7 @@ fn named_press(attended: &Attended, host: &Host, arguments: &Value, go_on: &dyn 
         }
         json!({"id":button.id, "role":button.role, "name":button.name})
     };
-    let act = json!({"op":"act","frame":frame,"selector":selector,"action":{"kind":"press"}});
+    let act = resolved_press(frame, selector, false);
     // The look took its time, and whoever asked for the press may have taken it back meanwhile: this is the last place where that is still told as nothing done.
     if !go_on() {
         return Err(Refused::new("cancelled", "the press was taken back before it was sent: nothing was done"));
@@ -360,6 +403,9 @@ struct Picture {
     hash: String,
     gate: FrameGate,
     delivered: bool,
+    acknowledged: Option<String>,
+    raster: String,
+    observation: String,
 }
 
 static PICTURE: std::sync::Mutex<Option<Picture>> = std::sync::Mutex::new(None);
@@ -396,6 +442,13 @@ pub(in crate::screen) fn baseline(hash: &str) -> Option<Baseline> {
     Some(Baseline { ticket: p.ticket, host: p.host.clone(), frame: p.gate.latest()?.clone() })
 }
 
+pub(in crate::screen) fn acknowledge_picture(id: &str, hash: &str) {
+    let mut slot = PICTURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(p) = slot.as_mut().filter(|p| p.observation == id && p.hash == hash) {
+        p.acknowledged = Some(id.to_owned());
+    }
+}
+
 pub fn forget_picture() {
     *PICTURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
@@ -414,16 +467,32 @@ fn picture_result(host: &Host, ticket: u64, arguments: &Value, mut answer: Value
         if slot.as_ref().is_some_and(|p| p.host != *host || p.ticket != ticket) { *slot = None }
         let picture = slot.get_or_insert_with(|| Picture {
             host: host.clone(), ticket, hash: String::new(), gate: FrameGate::default(), delivered: false,
+            acknowledged: None, raster: String::new(), observation: String::new(),
         });
         let verify = std::mem::take(&mut picture.delivered);
         let since = if verify { None } else { arguments["since_observation_id"].as_str() };
-        let (id, skip) = picture.gate.observe(frame, since);
-        let id = id.to_owned();
-        picture.hash = hash;
+        picture.gate.observe(frame, None);
+        let tree_id = super::context::observation_id(&host.thread, &host.lease, host.window.as_deref().unwrap_or_default(),
+            &host.generation, arguments["frame"].as_str().unwrap_or_default());
+        // A canvas can change without a new accessibility frame.
+        let transform = TRANSFORM.with_borrow(Clone::clone);
+        let raster = crate::sha256::hex(json!([hash, transform, answer["evidence"]["mask_id"],
+            answer["evidence"]["masked"]]).to_string().as_bytes());
+        let id = crate::sha256::hex(json!([tree_id, raster]).to_string().as_bytes());
+        // Reuse only acknowledged pixels in the same coordinate system.
+        // The new tree still has its own frame. No new point is authorized.
+        let skip = since.is_some() && since == picture.acknowledged.as_deref() && picture.raster == raster;
         if skip {
-            answer = json!({"ok":true, "unchanged":true, "observation_id":id});
+            answer = json!({"ok":true,"unchanged":true,"observation_id":since,"tree_observation_id":tree_id,
+                "tree":{"frame":arguments["frame"]}});
         } else {
+            picture.acknowledged = None;
+            picture.raster = raster;
+            picture.observation.clone_from(&id);
+            picture.hash.clone_from(&hash);
             answer["observation_id"] = json!(id);
+            answer["tree_observation_id"] = json!(tree_id);
+            answer["frame_sha256"] = json!(hash);
             if verify && let Some(delta) = picture.gate.delta() {
                 answer["screen_delta"] = json!(delta);
                 if delta == ScreenDelta::NoChange {
@@ -447,6 +516,7 @@ pub fn call_with(attended: &Attended, host: &Host, arguments: &Value) -> Value {
         Ok(request) if arguments["op"] == "preview" && arguments.get("image").is_some() => {
             let ticket = attended.threads().get(&host.thread).map(|held| held.ticket);
             let answer = attended.handle_at(&request, ticket);
+            if is_local() { return result(answer) }
             if let Some(ticket) = ticket && answer["ok"] == true {
                 return picture_result(host, ticket, arguments, answer);
             }

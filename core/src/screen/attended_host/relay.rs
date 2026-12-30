@@ -23,12 +23,13 @@ pub(super) fn successor_frame(reply: &Value) -> Option<crate::screen::attended_u
     seen::frame_of(reply)
 }
 
-/// A local OCR pass has no remote picture recipient. Return the offer
-/// immediately, even when recognition failed or the lease was revoked.
+/// Keep the same host checks and masks without offering a picture to MCP.
 pub(super) fn local_picture(live: &attended::Live, owner: &str, frame: &str) -> Value {
-    let (reply, ids) = offered::watching(|| live.call(owner, &json!({"op":"preview","frame":frame,"image":{"max_bytes":1048576}})));
-    offered::refuse(live.controller(), owner, &ids);
-    reply
+    crate::screen::attended_agent::mcp::local_read(|| {
+        let mut reply = live.call(owner, &json!({"op":"preview","frame":frame,"image":{"max_bytes":1048576}}));
+        if let Some(parts) = reply["content"].as_array_mut() { parts.truncate(1); }
+        reply
+    })
 }
 
 pub use offered::Noting;
@@ -77,6 +78,63 @@ fn grant_of(thread: &str) -> Option<String> {
     attended::live()?.controller().lease_of(thread)
 }
 
+/// Only one preview can own the window snapshot. Replacing the waiting
+/// sender wakes the superseded caller without touching the active read.
+#[derive(Default)]
+struct Reads(std::sync::Mutex<Queue>);
+
+#[derive(Default)]
+struct Queue {
+    active: bool,
+    waiting: Option<std::sync::mpsc::Sender<()>>,
+}
+
+struct Reading<'a>(&'a Reads);
+
+impl Queue {
+    fn replace_pending(&mut self) -> std::sync::mpsc::Receiver<()> {
+        let (send, receive) = std::sync::mpsc::channel();
+        self.waiting = Some(send);
+        receive
+    }
+}
+
+#[test]
+fn the_active_preview_hands_off_to_only_the_newest_waiter() {
+    let reads = Reads::default();
+    let active = reads.enter().unwrap();
+    let first = reads.0.lock().unwrap().replace_pending();
+    let latest = reads.0.lock().unwrap().replace_pending();
+    assert_eq!(first.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
+    assert_eq!(latest.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
+    drop(active);
+    assert_eq!(latest.try_recv(), Ok(()));
+    assert!(reads.0.lock().unwrap().active);
+    drop(Reading(&reads));
+    assert!(!reads.0.lock().unwrap().active);
+}
+
+impl Reads {
+    fn enter(&self) -> Option<Reading<'_>> {
+        let mut state = self.0.lock().ok()?;
+        if state.active {
+            let receive = state.replace_pending();
+            drop(state);
+            receive.recv().ok()?;
+        } else {
+            state.active = true;
+        }
+        Some(Reading(self))
+    }
+}
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.active = state.waiting.take().is_some_and(|next| next.send(()).is_ok());
+    }
+}
+
 /// What answers the calls that come to the window's process.
 pub struct Relay {
     station: Arc<Station>,
@@ -84,6 +142,7 @@ pub struct Relay {
     seats: Arc<dyn Seats>,
     /// What steps came to whose answer could not be written back, for the Thread and the yes whose they were (see `missed`).
     missed: Missed,
+    reads: Reads,
 }
 
 /// The answer to a call, with what is needed to tell what became of it: written back, or not.
@@ -111,7 +170,7 @@ impl Answered {
 
 impl Relay {
     pub fn new(station: Arc<Station>, kin: Arc<dyn Kin>, seats: Arc<dyn Seats>) -> Arc<Relay> {
-        Arc::new(Relay { station, kin, seats, missed: Missed::default() })
+        Arc::new(Relay { station, kin, seats, missed: Missed::default(), reads: Reads::default() })
     }
 
     /// The answer, as one line, to the call that is `line` (one JSON object: the arguments of the tool) on a connection that the system says `peer` is on the other end of. The
@@ -168,7 +227,17 @@ impl Relay {
         let agents_own = !says_a_host_key(&arguments);
         let before = if agents_own { grant_of(&thread) } else { None };
         // The call is served as it is watched for the pictures that the controller offers it (`offered`), so that an answer that is never written can say that they were never given.
-        let (mut envelope, mut pictures) = offered::watching(|| self.station.relay(&thread, &arguments));
+        let preview = arguments["op"] == "preview" && before.is_some();
+        let _read = if preview {
+            let Some(read) = self.reads.enter() else {
+                return Answered::refusal(refused(Code::Busy, "A newer preview replaced this request."));
+            };
+            if grant_of(&thread) != before { return Answered::refusal(refused(Code::Stale, "The share changed.")) }
+            Some(read)
+        } else { None };
+        let surface = before.as_deref().filter(|_| preview).and_then(|lease| self.station.preview_surface(&thread, lease));
+        let (mut envelope, mut pictures) = crate::screen::attended_agent::mcp::with_surface(surface.as_ref(),
+            || offered::watching(|| self.station.relay(&thread, &arguments)));
         // The answer is of the yes that the Thread held when the call came and holds still. A call that lived through a stop, a replaced agent, a lapse or a new yes is of no one yes: what was
         // missed under the one that went is over with it and is let go of, and none of it goes into an answer that another yes is given.
         let grant = before.filter(|before| grant_of(&thread).as_deref() == Some(before.as_str()));
@@ -185,6 +254,31 @@ impl Relay {
                 .is_some_and(|f| !f.paused && Some(&f.id) == grant.as_ref() && f.frame.as_ref() == Some(&frame))
             {
                 envelope = refusal(Code::Stale, "The window changed. Request a new preview.");
+            }
+        }
+        if preview && let Some(id) = &grant && envelope["isError"] == false {
+            if surface != self.station.preview_surface(&thread, id) {
+                envelope = refusal(Code::Stale, "The window moved. Request a new preview.");
+            } else if let Some(mut data) = envelope["content"][0]["text"].as_str()
+                .and_then(|s| serde_json::from_str::<Value>(s).ok()) {
+                let visual = self.station.visual_tool(&thread, id).is_some();
+                let can_act = attended::live().and_then(|live| live.controller().lease_facts(&thread))
+                    .is_some_and(|f| f.id == *id && !f.paused && f.authority == attended::Authority::Do);
+                let image = envelope["content"][1]["type"] == "image";
+                let (_, safe) = crate::screen::attended_agent::context::controls(&data["tree"]["root"]);
+                let safe = safe && data["evidence"]["protected_regions"] != true;
+                let next = if !can_act { "request_control" } else if !safe { "leave_protected_input_to_person" }
+                    else if !visual { "request_visual_access_then_preview" }
+                    else if image { "screen_visual.propose" }
+                    else if data["unchanged"] == true { "screen_visual.status" }
+                    else { "screen_attended.preview_with_image" };
+                data["capabilities"] = json!({"act":can_act,"visual":visual,"image_in_response":image,
+                    "missing_target":next,"coordinates":"normalized_window","requires_review":true});
+                if next == "screen_attended.preview_with_image" && data["tree"]["frame"].is_string() {
+                    data["capabilities"]["request"] = json!({"op":"preview","frame":data["tree"]["frame"],"image":{"max_bytes":1048576}});
+                }
+                if let Some(surface) = surface { data["surface"] = surface; }
+                envelope["content"][0]["text"] = data.to_string().into();
             }
         }
         if !pictures.is_empty() && (grant.is_none() || envelope["isError"] != false || envelope["content"][1]["type"] != "image") {
@@ -210,6 +304,14 @@ impl Relay {
         let Some(grant) = told.grant.as_deref() else { return };
         let Some(frame) = seen::frame_of(&told.envelope) else { return };
         if grant_of(thread).as_deref() == Some(grant) {
+            if let Some(data) = told.envelope["content"][0]["text"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()) {
+                if let Some(surface) = data.get("surface") && self.station.preview_surface(thread, grant).as_ref() != Some(surface) {
+                    return;
+                }
+                if let Some(id) = data["observation_id"].as_str() {
+                    crate::screen::attended_agent::mcp::acknowledge_picture(id, &crate::sha256::hex(&frame.png));
+                }
+            }
             self.station.looked_at(thread, frame);
         }
     }

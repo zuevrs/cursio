@@ -38,6 +38,10 @@ pub fn guidance() -> Value {
                    "type_text": "text", "key": ["key", "modifiers"],
                    "point": ["u", "v"], "range": [0, 1], "drag": ["from", "to"],
                    "target": "at", "scroll": "delta_y"},
+        "tool": "screen_visual",
+        "request": {"op":"propose","frame_sha256":"from the delivered preview","action":{"kind":"click","at":{"u":"target.u","v":"target.v"}}},
+        "after_input":"Inspect dispatch, effect, steps and next_observation. A changed window does not prove the goal.",
+        "on_unknown_delivery":"observe_only_do_not_repeat",
         "on_refusal": "request_fresh_frame_and_review",
         "on_takeover": "pause"
     })

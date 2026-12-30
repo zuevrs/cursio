@@ -82,8 +82,9 @@ impl Used {
     /// A picture of the screen the agent holds (`frame`, the one whose tree it has been given) may be asked for, if this lease has pictures left and none was
     /// given for that screen already.
     pub fn may_picture(&self, frame: &str) -> Result<(), Refusal> {
+        if crate::screen::attended_agent::mcp::is_local() { return Ok(()) }
         if self.images >= MOST_IMAGES {
-            return Err(Refusal::new(Code::Budget, "the pictures for this yes are used up: work from the tree"));
+            return Err(Refusal::new(Code::Budget, "Image limit reached (8). Use the current tree or ask the person to share the window again."));
         }
         if self.image_frame.as_deref() == Some(frame) {
             return Err(Refusal::new(Code::Budget, "the picture of this screen was given: look again for another, or work from the tree"));
@@ -211,7 +212,8 @@ pub(super) fn shape(tree: Option<Value>, evidence: Option<Value>, asked: Option<
             kept.insert(key, scrub(&value, 0, false));
         }
     }
-    let given = picture.is_some();
+    // A masked local OCR read has no external recipient or refund.
+    let given = picture.is_some() && !crate::screen::attended_agent::mcp::is_local();
     if let Some(picture) = picture {
         kept.insert("image".to_string(), picture);
     }

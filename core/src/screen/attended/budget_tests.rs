@@ -172,6 +172,27 @@ fn a_picture_is_of_the_screen_the_agent_last_saw() {
 }
 
 #[test]
+fn twelve_local_checks_leave_all_remote_offers_and_refunds_available() {
+    let (rig, grant) = over(super::fake::Fake::new("Fixture").with_picture(10));
+    for _ in 0..12 {
+        let frame = rig.look(THREAD, &grant)["frame"].clone();
+        let reply = crate::screen::attended_agent::mcp::local_read(|| picture(&rig, &grant, &frame));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert!(reply["evidence"]["receipt"].is_null());
+        rig.fake.change();
+    }
+    let used = rig.controller.stats(THREAD);
+    assert_eq!((used.images, used.images_given_back), (0, 0));
+    for _ in 0..MOST_IMAGES {
+        let frame = rig.look(THREAD, &grant)["frame"].clone();
+        assert_eq!(picture(&rig, &grant, &frame)["ok"], true);
+        rig.fake.change();
+    }
+    let frame = rig.look(THREAD, &grant)["frame"].clone();
+    assert_eq!(code(&picture(&rig, &grant, &frame)), "budget");
+}
+
+#[test]
 fn a_yes_has_so_many_pictures_and_a_new_yes_has_as_many_again() {
     let (rig, grant) = over(super::fake::Fake::new("Fixture").with_picture(10));
     let mut frame = rig.look(THREAD, &grant)["frame"].clone();
