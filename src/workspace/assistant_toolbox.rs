@@ -137,7 +137,8 @@ pub(crate) fn bound_owner(store: &Store, terminal: &crate::terminal::Terminal, s
     let folder = terminal.chat()?.folder()?;
     let seen = store.read();
     let (id, project) = crate::assistants::reopen::draft_owner(&seen, session, provider, &folder)?;
-    if !worker::model_matches(terminal, seen.get(id)?.talks.model.as_deref()) {
+    let (owner, tie) = seen.sole_holder_of(session)?;
+    if &owner.id != id || !worker::model_matches(terminal, owner.thread_seat(tie)?.model.as_deref()) {
         return None;
     }
     if scope != format!("{}:{}", id.as_str(), project.as_str()) {
