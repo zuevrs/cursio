@@ -1951,7 +1951,7 @@ impl Workspace {
         // (`files_door`): that much less room for the rest.
         let (door_taken, files_door) = self.doors_taken(id, rect.w);
         let after_close = self.thread_files_head() == Some(id);
-        let door_taken = if after_close { door_taken + super::one_row::FILES_DOOR_ROOM } else { door_taken };
+        let door_taken = if after_close { door_taken + super::one_row::END_DOOR_ROOM } else { door_taken };
         // With the list at the left the head of a pane at the top stands in the bar's row, over its card (`head_row.rs`): as tall as the row, and the bar's buttons at the right
         // end of the row take what they lie over from its width.
         let in_row = self.head_in_row(id, rect);
@@ -2132,7 +2132,7 @@ impl Workspace {
         });
         let files_door = (files_door || after_close).then(|| {
             // In one-row mode the first header carries the window toggle. Respect hidden chrome.
-            let group = if !self.top_row_concealed() && self.tab_shows_thread() { controls::NO_GROUP.into() } else { buttons.clone() };
+            let group = if after_close || (!self.top_row_concealed() && self.tab_shows_thread()) { controls::NO_GROUP.into() } else { buttons.clone() };
             let door = self.files_door(id, group, menu_open, cx);
             #[cfg(feature = "offscreen")]
             let door = self.files_probes(div().relative().flex_none().child(door), cx).into_any_element();
@@ -2302,10 +2302,7 @@ impl Workspace {
                     move || format!("pane-close-{id}"),
                 )
                 .into_any_element()
-            })
-            // The list's door, where this head is the one at the window's right end and the list at the right is out of the layout: the last button of the window, after the cross (`list_door_in_the_head`).
-            .children(end_files)
-            .children(list_door);
+            });
         // The chip of a chat that ended badly has no more to say of it than its word: the feed has the rest.
         let told = if keeps_line {
             line.clone()
@@ -2837,7 +2834,12 @@ impl Workspace {
                             cx.notify();
                         }
                     }))
-                    .child(controls),
+                    // Window doors remain visible when the pane tools dim or stop following the pointer.
+                    .gap(px(design::rhythm::BETWEEN_BUTTONS))
+                    .child(controls)
+                    .children(end_files.map(|door| div().flex_none()
+                        .ml(px(design::rhythm::BETWEEN_GROUPS - design::rhythm::BETWEEN_BUTTONS)).child(door)))
+                    .children(list_door),
             )
             .when_some(progress, |head, (shown, since)| head.child(crate::progress_bar::bar(shown, since, id, &theme)))
             // The line that sweeps along the foot of the head while the pane's other form is on its way (`switch_wait`).

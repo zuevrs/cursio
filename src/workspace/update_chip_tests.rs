@@ -226,9 +226,9 @@ fn the_chip_of_five_agents_stands_inside_a_window_from_480_points_with_the_clock
     assert!(over.is_empty(), "{over:#?}");
 }
 
-// The footer now gives spare room to more vendors while retaining the total of all offers.
+// More room now changes only padding. The first vendor represents all offers at every width.
 #[test]
-fn a_wider_footer_never_loses_a_vendor() {
+fn the_footer_keeps_the_first_vendor_at_every_width() {
     for board_count in [false, true] {
         for count in 1..=12 {
             let mut previous = 0;
@@ -239,7 +239,7 @@ fn a_wider_footer_never_loses_a_vendor() {
                 assert_eq!(shown == Shown::Dot, update_notice::foot_dot(count, column, board_count));
                 previous = drawn;
             }
-            assert_eq!(previous, count.min(3));
+            assert_eq!(previous, 1);
         }
     }
 }

@@ -36,7 +36,6 @@ impl Target {
 #[derive(Clone)]
 struct Entry {
     parent: Option<String>,
-    suggestion: Option<suggestions::Kind>,
     active: bool,
     worker: Option<(String, String, String)>,
     completed: Option<u64>,
@@ -111,8 +110,6 @@ impl Workspace {
                 });
                 entries.push(Entry {
                     parent: conversation(&book, task),
-                    suggestion: suggestions::pending(false, task.origin.scheduled_key().is_some(),
-                        Stand::of(task) == Stand::NeedsYou(Need::Yes)),
                     active: task.is_active(), worker, completed: (Stand::of(task) == Stand::Done).then_some(task.changed),
                     project: project.clone(), title, target,
                 });
@@ -120,8 +117,8 @@ impl Workspace {
             for note in memory.of(&one.id, project) {
                 let proposed = note.state == crate::assistant_memory::record::State::Proposed
                     && !prefs.as_ref().is_some_and(|prefs| prefs.stale_offer(note, time));
-                let Some(kind) = suggestions::pending(proposed, false, false) else { continue };
-                entries.push(Entry { parent: None, suggestion: Some(kind),
+                if !proposed { continue }
+                entries.push(Entry { parent: None,
                     active: false, worker: None, completed: None, project: project.clone(),
                     title: crate::graphemes::on_one_line(note.text.trim()).into_owned(),
                     target: Target::Decision(note.id.as_str().to_owned(), note.revision) });
@@ -133,18 +130,6 @@ impl Workspace {
         pages.work.entries.retain(|_, (at, ..)| at.elapsed() < Duration::from_secs(1));
         pages.work.entries.insert(one.id.to_string(), (Instant::now(), revision, change, entries.clone()));
         entries
-    }
-
-    pub(super) fn pending_offers(&self, one: &Assistant) -> Vec<suggestions::Offer> {
-        self.branch_work(one).iter().filter_map(|entry| {
-            let kind = entry.suggestion?;
-            let label = if one.allowed.len() > 1 {
-                let folder = one.allowed.iter().find(|grant| grant.project == entry.project)
-                    .map(|grant| self.assistant_folder_choice(one, &grant.root)).unwrap_or_default();
-                format!("{folder} · {}", entry.title)
-            } else { entry.title.clone() };
-            Some((kind, label, entry.project.clone(), entry.target.clone()))
-        }).collect()
     }
 
     /// Decisions and proposed work are search destinations, not running workers.
@@ -167,7 +152,6 @@ impl Workspace {
         for entry in self.branch_work(one).iter() {
             let waiting = entry.target.waiting();
             branch.waiting |= waiting;
-            if entry.suggestion.is_some() { branch.suggestions += 1; }
             if waiting || entry.active { branch.activity_text.get_or_insert_with(|| entry.title.clone()); }
             if let Some(key) = &entry.parent {
                 if waiting { branch.questions.insert(key.clone()); }
@@ -203,10 +187,10 @@ impl Workspace {
             let pulse = if waiting { Pulse::Waiting } else { Pulse::Working };
             let row = div().id(SharedString::from(key.clone())).w_full().h(px(LINE)).flex_none().flex().items_center()
                 .pl(px(if entry.parent.is_some() { 60.0 } else { 44.0 })).pr(px(design::SM)).gap(px(design::SM))
-                .shaped(Form::Control).cursor_pointer()
-                .map(|row| if selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
+                .rounded_by(design::row_corner(LINE)).cursor_pointer()
+                .when(selected, |row| row.bg(design::picked_tab(&theme))).lit_shaped(&theme, Lit::Row)
                 .child(div().w(px(1.0)).h_full().flex_none().bg(design::row_rule(&theme, Tone::Ground)))
-                .child(self.assistant_mark(pulse, &key))
+                .children(assistant_mark(pulse, &key, &theme))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(NAME)).text_color(theme.text_dim).child(title.clone()))
                 .tooltip(widgets::tip_with(title, stand.words().to_owned(), theme))
                 .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {

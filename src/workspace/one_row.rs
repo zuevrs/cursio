@@ -263,6 +263,14 @@ pub(super) const DOOR_ROOM: f32 = controls::ICON_BUTTON + design::rhythm::BETWEE
 /// What the door to Files and Changes takes from the right group of the first head that draws it (`files_door`): the button and the gap after it, as the window's door takes.
 pub(super) const FILES_DOOR_ROOM: f32 = DOOR_ROOM;
 
+/// A window control after Close starts a separate group.
+pub(super) const END_DOOR_ROOM: f32 = controls::ICON_BUTTON + design::rhythm::BETWEEN_GROUPS;
+
+fn last_top_pane(panes: &[(PaneId, Rect)], top: f32) -> Option<PaneId> {
+    panes.iter().filter(|(_, rect)| rect.y <= top + 0.5)
+        .max_by(|a, b| a.1.right().total_cmp(&b.1.right())).map(|(id, _)| *id)
+}
+
 /// Whether the first head of a window in one row, `room` wide once the corner has taken its own, has room for the door to Files and Changes beside the window's door (`DOOR_ROOM`) and still
 /// keeps what a head cannot do without (`head_row::HEAD_LEAST`: its mark, a name, the `...` and the cross). The door is the first sign to give way: a head that is narrower than that
 /// has the window's door, its name and its own buttons, and the line `Files and changes` in the window's menu (`one_row_away`) is the door.
@@ -277,7 +285,7 @@ fn files_in_overlay_head(row: &super::head_row::HeadRow) -> Option<PaneId> {
         return None;
     }
     let (id, rect) = row.top.iter().max_by(|a, b| a.1.right().total_cmp(&b.1.right()))?;
-    (rect.w >= super::head_row::HEAD_LEAST + FILES_DOOR_ROOM).then_some(*id)
+    (rect.w >= super::head_row::HEAD_LEAST + END_DOOR_ROOM).then_some(*id)
 }
 
 /// How wide the card of the first head must be for that head to hold what it cannot do without: the corner's room (`corner_room`), the head's own least
@@ -484,27 +492,27 @@ impl Workspace {
         self.panes.get(&id).is_some_and(Pane::shows_chat).then_some(id)
     }
 
-    /// Whether this head draws the list's door at its right end: the list is at the right and out of the layout, and this is the head at the window's right end (`OneRow::last`).
+    /// Use the same zoomed or docked layout as the pane renderer. A previous frame's
+    /// last pane may already have closed or belong to a different tab.
     pub(super) fn list_door_in_head(&self, id: PaneId) -> bool {
-        self.corner_files_door() && self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| !row.bare && row.last == Some(id))
+        self.corner_files_door() && self.one_row(self.sidebar.window_now) && !self.bar_at_foot()
+            && last_top_pane(&self.layout.panes, self.surface.get().panes.y) == Some(id)
     }
 
-    /// What the list's door takes from the right group of the head that draws it: the button and the gap after it.
     pub(super) fn far_door_room(&self, id: PaneId) -> f32 {
-        if self.list_door_in_head(id) { DOOR_ROOM } else { 0.0 }
+        if self.list_door_in_head(id) { END_DOOR_ROOM } else { 0.0 }
     }
 
     /// The list's door at the right end of the head at the window's right end (`list_door_in_head`): the same two jobs as the corner's door for a list at the left, by the same names (a list that a
-    /// hand put away is brought back into the layout, `side-show`; a list that hides has its drawer brought, `tabs-list`) and the sign of a panel at the right edge (`panel_sign`). It is drawn at
-    /// rest, unless the window's buttons come only as a pill (`OneRow::hover`): then it comes with the head, as the head's other signs do.
-    pub(super) fn list_door_in_the_head(&self, id: PaneId, group: SharedString, menu_open: bool, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    /// hand put away is brought back into the layout, `side-show`; a list that hides has its drawer brought, `tabs-list`).
+    /// The window control stays available independently of the pane's hover group.
+    pub(super) fn list_door_in_the_head(&self, id: PaneId, _group: SharedString, menu_open: bool, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if !self.list_door_in_head(id) {
             return None;
         }
         let theme = self.theme;
-        let hover = self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.hover);
-        let group = if hover { group } else { SharedString::from(controls::NO_GROUP) };
-        let door = controls::icon_button(("pane-list-door", id), self.panel_sign(), theme).chrome().shown_with(group);
+        let door = controls::icon_button(("pane-list-door", id), self.panel_sign(), theme).chrome()
+            .ml(px(design::rhythm::BETWEEN_GROUPS - design::rhythm::BETWEEN_BUTTONS));
         Some(if self.tabs_hide_on() {
             let up = self.sidebar.hiding.drawer.is_up();
             probe::named(
@@ -594,7 +602,7 @@ impl Workspace {
         }
         let in_top_row: Vec<(PaneId, f32)> = panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).map(|(id, rect)| (*id, rect.x)).collect();
         let first = in_top_row.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| *id);
-        let last = panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).max_by(|a, b| a.1.right().total_cmp(&b.1.right())).map(|(id, _)| *id);
+        let last = last_top_pane(panes, top);
         let head = design::pane_head();
         let fullscreen = window.is_fullscreen();
         // The card's own margin at the left: the list is away in a window in one row, so it is the gutter of 8 (`Margins::of`).
@@ -829,6 +837,19 @@ mod tests {
         assert_eq!(notices_line(0).label, "Notices");
         assert_eq!(notices_line(2).label, "Notices (2)");
         assert!(notices_line(0).icon.is_some() && notices_line(0).enabled, "the list of notices has its picture and can always be opened");
+    }
+
+    #[test]
+    fn list_door_follows_the_current_last_pane() {
+        let card = |x, y| Rect::new(x, y, 300.0, 300.0);
+        let mut panes = vec![(3, card(600.0, 8.0)), (4, card(600.0, 316.0)), (1, card(0.0, 8.0)), (2, card(300.0, 8.0))];
+        assert_eq!(last_top_pane(&panes, 8.0), Some(3));
+        panes.retain(|(id, _)| *id != 3 && *id != 4);
+        assert_eq!(last_top_pane(&panes, 8.0), Some(2));
+        panes.retain(|(id, _)| *id != 2);
+        assert_eq!(last_top_pane(&panes, 8.0), Some(1));
+        assert_eq!(last_top_pane(&[(9, card(0.0, 8.0))], 8.0), Some(9));
+        assert_eq!(last_top_pane(&[], 8.0), None);
     }
 
     #[test]

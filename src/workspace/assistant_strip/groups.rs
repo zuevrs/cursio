@@ -476,8 +476,8 @@ mod tests {
 /// The second member sits in the opposite corner and cuts a narrow gap through the first.
 fn room_pair(members: &[super::AssistantId], count: usize, people: &crate::assistants::snapshot::Snapshot, theme: super::Theme) -> gpui_kit::Div {
     use super::*;
-    const MINI: f32 = 13.0;
-    div().relative().flex_none().size(px(TILE)).children((0..2).map(|i| {
+    const MINI: f32 = crate::sidebar::fan::MARK;
+    div().relative().flex_none().size(px(tile())).children((0..2).map(|i| {
         let person = members.get(i).and_then(|id| people.get(id)).filter(|one| one.is_active());
         let face = match person {
             Some(one) => Workspace::bot_picture(&one.id, &one.name, MINI, theme),
@@ -498,20 +498,28 @@ impl super::Workspace {
         let rooms = self.room_summaries(cx);
         if rooms.is_empty() { return Vec::new() }
         let people = self.assistants_seen().snapshot;
-        rooms.into_iter().map(|(id, title, count, preview, selected, age)| {
+        rooms.into_iter().zip(self.room_unread(cx)).map(|((id, title, count, preview, selected, age), unread)| {
             let key = format!("side-{}", id.as_str());
             let faces = room_pair(&self.room_faces(&id, cx), count, &people, theme);
             let row = div().id(SharedString::from(key.clone())).flex().w_full().min_w_0().flex_none()
                 .role(gpui_kit::Role::Button)
                 .aria_label(SharedString::from(format!("{} · {title} · {count} · {preview}", tr!("Room"))))
-                .h(px(ROW)).items_center().gap(px(design::SM)).px(px(design::SM))
-                .shaped(Form::Control).cursor_pointer()
-                .map(|row| if selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
+                .h(px(card())).mb(px(CARD_GAP)).items_center().gap(px(design::SM)).pl(px(design::XS + 1.0)).pr(px(design::SM))
+                .rounded_by(design::row_corner(card())).cursor_pointer()
+                .when(selected, |row| row.bg(design::picked_tab(&theme)))
+                .lit_shaped(&theme, Lit::Row)
                 .child(faces)
                 .child(div().flex().flex_col().min_w_0().flex_1()
-                    .child(div().truncate().text_size(px(NAME)).line_height(px(ROW / 2.0)).text_color(theme.text).child(title))
-                    .child(div().truncate().text_size(px(WORDS)).line_height(px(ROW / 2.0)).text_color(theme.text_dim).child(preview)))
-                .child(div().flex_none().text_size(px(WORDS)).text_color(theme.text_dim).child(age))
+                    .child(div().flex().items_center().gap(px(design::XS)).h(px(20.0))
+                        .child(div().min_w_0().flex_1().truncate().text_size(px(NAME)).line_height(px(20.0))
+                            .font_weight(crate::theme::medium()).text_color(theme.text).child(title))
+                        .child(div().flex_none().font_features(controls::card_kit::tabular()).text_size(px(10.5)).text_color(theme.text_faint).child(age)))
+                    .child(div().flex().items_center().gap(px(design::XS)).h(px(16.0))
+                        .child(div().min_w_0().flex_1().truncate().text_size(px(12.0)).line_height(px(16.0)).text_color(theme.text_dim).child(preview))
+                        .when(unread > 0, |row| row.child(div().flex_none().rounded(px(design::SM)).px(px(design::XS))
+                            .text_size(px(WORDS)).line_height(px(16.0)).font_weight(crate::theme::medium())
+                            .bg(theme.accent).text_color(theme.on_fill)
+                            .child(if unread > 99 { "99+".to_owned() } else { unread.to_string() })))))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.open_room(Some(id.clone()), window, cx);

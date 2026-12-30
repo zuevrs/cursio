@@ -176,23 +176,30 @@ mod ui {
             }
             if older > 0 {
                 let words = if show_all { tr!("Show less").to_owned() } else { tr_f!("Show {n} older", n = older) };
-                branch.rows.push((THREAD, self.bot_thread_action(line, words, false, cx)));
+                branch.rows.push((THREAD, self.bot_thread_action(line, words, Some(show_all), cx)));
                 branch.height += THREAD;
             }
-            branch.rows.push((THREAD, self.bot_thread_action(line, tr!("New Thread").to_owned(), true, cx)));
-            branch.height += THREAD;
+            branch.rows.push((THREAD + design::XS, self.bot_thread_action(line, tr!("New Thread").to_owned(), None, cx)));
+            branch.height += THREAD + design::XS;
         }
 
-        fn bot_thread_action(&self, line: &Line, label: String, new: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        fn bot_thread_action(&self, line: &Line, label: String, older_expanded: Option<bool>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
             let id = line.id.clone();
             let theme = self.theme;
+            let new = older_expanded.is_none();
+            let icon = match older_expanded {
+                None => assets::PLUS,
+                Some(true) => assets::CHEVRON_UP,
+                Some(false) => assets::CHEVRON_DOWN,
+            };
             let key = format!("assistant-{}-{}", id.as_str(), if new { "new" } else { "older" });
             let row = div().id(SharedString::from(key.clone())).w_full().h(px(THREAD)).flex_none().flex().items_center()
-                .pl(px(44.0)).gap(px(design::XS)).shaped(Form::Control).cursor_pointer()
-                .map(|row| controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
-                .text_size(px(12.0)).text_color(theme.text_dim)
-                .when(new, |row| row.child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_dim)))
-                .child(label)
+                .group(key.clone()).gap(px(design::SM)).rounded_by(design::row_corner(THREAD)).cursor_pointer()
+                .when(new, |row| row.mb(px(design::XS)))
+                .lit_shaped(&theme, Lit::Row)
+                .child(tree_slot().child(glyph(icon, controls::ICON_SMALL, theme.text_faint)))
+                .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint)
+                    .group_hover(key.clone(), move |s| s.text_color(theme.text_dim)).child(label))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     if new { return this.new_bot_thread(&id, None, event.position(), window, cx) }
@@ -229,13 +236,13 @@ mod ui {
             let label = if order.archived { format!("{} · {}", tr!("Archived"), item.title) }
                 else if order.home { format!("{} · {}", tr!("Home"), item.title) } else { item.title.clone() };
             let mut row = div().id(SharedString::from(key.clone())).group(key.clone()).flex_none().flex().items_center()
-                .w_full().h(px(THREAD)).pl(px(44.0)).pr(px(design::SM)).gap(px(design::XS)).shaped(Form::Control)
-                .cursor_pointer().map(|row| if order.selected { row.bg(design::picked_tab(&theme)) }
-                    else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
-                .child(self.assistant_mark(pulse, &key))
-                .when(order.pinned, |row| row.child(glyph(assets::PINNED, 11.0, theme.text_dim)))
-                .child(div().min_w_0().flex_1().truncate().text_size(px(NAME))
-                    .text_color(if order.archived { theme.text_dim } else { theme.text }).child(label.clone()))
+                .w_full().h(px(THREAD)).pr(px(design::SM)).gap(px(design::SM)).rounded_by(design::row_corner(THREAD))
+                .cursor_pointer().when(order.selected, |row| row.bg(design::picked_tab(&theme)))
+                .lit_shaped(&theme, Lit::Row)
+                .child(tree_slot().children(assistant_mark(pulse, &key, &theme)))
+                .child(div().min_w_0().flex_1().truncate().text_size(px(NAME)).font_weight(gpui_kit::FontWeight::NORMAL)
+                    .text_color(if order.selected || order.unread { theme.text } else { theme.text_dim }).child(label.clone()))
+                .when(order.pinned, |row| row.child(glyph(assets::PINNED, controls::ICON_SMALL, theme.text_dim)))
                 .children((children > 0).then(|| div().flex_none().text_color(theme.text_dim).text_size(px(WORDS))
                     .child(tr_n!(children, "{words} worker", "{words} workers", words = children.to_string()))))
                 .tooltip(widgets::tip_with(label, item.detail.clone(), theme))
@@ -256,14 +263,14 @@ mod ui {
                     }
                     this.visit_destination(&dest, window, cx);
                 }));
-            let mut end = div().relative().flex_none().min_w(px(MORE)).h(px(MORE)).flex().items_center().justify_end()
+            let mut end = div().relative().flex_none().min_w(px(HEAD_BUTTON)).h(px(HEAD_BUTTON)).flex().items_center().justify_end()
                 .child(div().text_size(px(10.5)).font_features(controls::card_kit::tabular()).text_color(theme.text_faint)
                     .when(target.is_some(), |el| el.group_hover(key.clone(), |s| s.opacity(0.0)))
                     .child(crate::elapsed::short(order.age)));
             if let Some(ticket) = target.clone() {
                 let context = ticket.clone();
-                let more = controls::icon_button(SharedString::from(format!("{key}-more")), assets::MORE, theme)
-                    .boxed(MORE).icon_size(controls::ICON_SMALL).on(Tone::Ground).tip_said(tr!("Thread actions"), None)
+                let more = head_button(SharedString::from(format!("{key}-more")), assets::MORE, theme)
+                    .tooltip(widgets::tip(tr!("Thread actions"), None, None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.thread_menu(ticket.clone(), event.position(), window, cx);

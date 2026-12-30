@@ -31,7 +31,7 @@ use super::*;
 use crate::chrome_buttons;
 use crate::controls::limits_card::{self, Headline};
 use crate::design::springs::{self, Glide};
-use crate::design::{self, Tone};
+use crate::design::{self, Lit, Surface, Tone};
 use crate::design::{Form, Shaped};
 use crate::limits::at_hand::{self, Outcome, Tells};
 use crate::limits::{self, Ask, Said};
@@ -50,9 +50,8 @@ pub(super) const PIECE: f32 = 24.0;
 const GAP: f32 = design::XS;
 /// The size of the words of a piece: the size of the small words of the list's rows.
 pub(super) const WORDS: f32 = 11.5;
-/// How big the thin ring is that a mark stands in: a point less than the piece on each side, so that the fill that lights the piece and the ring of the keyboard, which stands just inside the piece's edge, are
-/// clear of it.
-const RING_BOX: f32 = PIECE - 2.0;
+/// Centre the ring within the full pointer target.
+const RING_BOX: f32 = crate::sidebar::fan::MARK;
 /// The room between the last piece of the row (or the chip) and the words that a lit piece brings.
 const REVEAL_GAP: f32 = design::SM;
 /// What the parts of the card that a piece opens are named from: `limits-menu-head`, `limits-menu-0`, `limits-menu-refresh`.
@@ -190,10 +189,36 @@ pub(super) fn keeps_figure(line: &Line) -> bool {
     line.head.level == Level::Danger
 }
 
-/// The ink of a piece's ring: quiet where the numbers are old, the small words' own ink where all is well, and the words' pair where the plan is going (`warn`, `danger`), never a dot's token. The bar of the
-/// plan's card is drawn in the same tone (`limits_card::ring_tone`).
+/// The gauge reflects usage even when the figure shows remaining capacity.
 fn ring_ink(line: &Line, theme: &Theme) -> gpui_kit::Hsla {
-    limits_card::ring_tone(line.head.level, line.old.is_some(), theme)
+    if line.old.is_some() { return theme.text_faint }
+    match line.head.percent {
+        95.. => theme.danger,
+        80.. => theme.warn,
+        _ => theme.text_dim,
+    }
+}
+
+/// Keep the track independent of the fill, even for an exhausted plan.
+fn limit_ring(line: &Line, left: bool, theme: &Theme) -> gpui_kit::Div {
+    let ink = ring_ink(line, theme);
+    let share = limits_card::ring_share(line.head.percent, left) as f32 / 100.0;
+    let inset = px((PIECE - RING_BOX) / 2.0);
+    div().absolute().top(inset).left(inset).size(px(RING_BOX))
+        .child(div().absolute().inset_0().shaped(Form::Round).border(px(2.0)).border_color(design::line(theme, Tone::Ground)))
+        .child(gpui_kit::canvas(|_, _, _| (), move |bounds, (), window, _| {
+            let centre = bounds.center();
+            let radius = f32::from((bounds.size.width - px(2.0)) / 2.0);
+            let points = crate::progress_ring::arc((centre.x.into(), centre.y.into()), radius, share);
+            let mut path = gpui_kit::PathBuilder::stroke(px(2.0));
+            for (i, (x, y)) in points.into_iter().enumerate() {
+                let point = gpui_kit::point(crate::scale::raw(x), crate::scale::raw(y));
+                if i == 0 { path.move_to(point) } else { path.line_to(point) }
+            }
+            if share > 0.0 && let Ok(path) = path.build() {
+                window.paint_path(path, ink);
+            }
+        }).absolute().inset_0())
 }
 
 /// The ink of the figure that a piece says: the same as its ring where the plan is going, and the text's own where all is well (the figure of a piece that is pointed at is read, as the ink of any row that is
@@ -388,11 +413,7 @@ impl Workspace {
         let stem = format!("side-limits-{}", probe::slug(who, || "agent".to_string()));
         // Numbers that are old are drawn quietly: the agent's own words are in the tip and the card, with how long ago they were told.
         let ink = if line.old.is_some() { theme.text_faint } else { theme.text_dim };
-        let ring = div().absolute().top(px((PIECE - RING_BOX) / 2.0)).left(px((PIECE - RING_BOX) / 2.0)).size(px(RING_BOX)).child(crate::widgets::thin_ring(
-            limits_card::ring_share(line.head.percent, left),
-            RING_BOX,
-            ring_ink(line, &theme),
-        ));
+        let ring = limit_ring(line, left, &theme);
         let face = div()
             .relative()
             .flex_none()
@@ -418,7 +439,7 @@ impl Workspace {
             .when(words.is_some(), |piece| piece.pr(px(design::SM)).gap(px(design::XS)))
             .shaped(Form::Press)
             .cursor_pointer()
-            .map(|piece| crate::controls::fade_fill(piece, design::hover(&theme, Tone::Ground)))
+            .lit_shaped(&theme, Lit::Row)
             .role(gpui_kit::Role::Button)
             .aria_label(SharedString::from(limits_card::spoken(who, &line.said, left)))
             .child(face)
@@ -475,7 +496,7 @@ impl Workspace {
             .justify_center()
             .shaped(Form::Press)
             .cursor_pointer()
-            .map(|chip| crate::controls::fade_fill(chip, design::hover(&theme, Tone::Ground)))
+            .lit_shaped(&theme, Lit::Row)
             .text_size(px(WORDS))
             .text_color(theme.text_dim)
             .role(gpui_kit::Role::Button)

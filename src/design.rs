@@ -713,6 +713,11 @@ pub trait Surface: Styled + Sized {
     /// Keep the rim inside the selected face so the first and last choices have the same
     /// clearance as the middle ones. Derive its ink from the actual fill, including Glass.
     fn choice_face(self, theme: &Theme, fill: Hsla) -> Self {
+        // Glass segments and chips can supply an actual panel material. Keep its transparency.
+        if theme.glass && fill.a < 0.999 && (fill == chosen(theme) || fill == selected(theme, Tone::Panel) || fill == selected(theme, Tone::Well)) {
+            return self.bg(fill);
+        }
+        debug_assert!(fill.a >= 0.999, "choice_face is for solid fills; a wash takes bg() alone");
         self.bg(fill).edged(edge_on(theme, fill))
     }
 
@@ -2042,3 +2047,11 @@ mod sheet_tests;
 mod soft_glass_tests;
 #[cfg(test)]
 mod soft_glass_words_tests;
+
+#[cfg(all(test, debug_assertions))]
+#[test]
+#[should_panic(expected = "choice_face is for solid fills")]
+fn choice_face_rejects_translucent_washes() {
+    let theme = Theme::new(Appearance::Dark);
+    let _ = div().choice_face(&theme, picked_tab(&theme));
+}

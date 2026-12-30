@@ -7,35 +7,32 @@ use super::list_limits::{LINE, TOP, WORDS};
 use super::*;
 use crate::assistants::id::AssistantId;
 use crate::assistants::lines::{Line, Pulse};
-use crate::design::{self, Form, Tone, Surface};
-use crate::rail_ui;
+use crate::design::{self, Form, Lit, Shaped, Tone, Surface};
+use super::sidebar::{HEAD_BUTTON, HEADING, HEADING_TOP, head_button};
 
 /// How many assistants the section names: including the current assistant. A person who has more finds the rest in the list that the last line opens.
 pub(super) const MOST: usize = 4;
 
-pub(super) const ROW: f32 = controls::CONTROL;
-/// How tall the heading is.
-const HEAD: f32 = 28.0;
 /// The air under the last row, between the assistants and the tabs.
 const AFTER: f32 = 17.0;
 const CARD: f32 = 46.0;
 const THREAD: f32 = 28.0;
 const CARD_GAP: f32 = 2.0;
-const CORNER: f32 = 7.0;
+const AVATAR_COLUMN: f32 = design::XS + 1.0 + 32.0;
+
+fn avatar_column() -> f32 { if compact() { AVATAR_COLUMN - design::XS } else { AVATAR_COLUMN } }
+fn tree_slot() -> gpui_kit::Div {
+    div().flex_none().w(px(avatar_column())).pl(px(design::XS + 1.0)).flex().items_center().justify_center()
+}
 
 fn compact() -> bool { crate::scale::density() == crate::config::Density::Compact }
 fn card() -> f32 { if compact() { 40.0 } else { CARD } }
-fn tile() -> f32 { if compact() { 28.0 } else { 32.0 } }
+fn tile() -> f32 { avatar_column() - (design::XS + 1.0) }
 /// How large the picture of an assistant is in its row.
 const TILE: f32 = crate::sidebar::fan::MARK;
 /// The size of the name, which is the size of the name of a tab.
 const NAME: f32 = 13.0;
-/// A shared slot for the waiting dot and the running ring.
-const MARK: f32 = 12.0;
-/// How large the dot of a row that is quiet, asks, finished or failed is.
-const DOT: f32 = 7.0;
-/// Width of the settings button at the end of each assistant row.
-const MORE: f32 = 20.0;
+const DOT: f32 = 6.0;
 
 /// Whether the section is drawn for `lines` assistants: where there are some, and where there are none in a window in which one can be made (`can_make`), as the heading alone.
 fn shown(lines: usize, can_make: bool) -> bool {
@@ -47,7 +44,7 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
     if !shown(lines, can_make) {
         return 0.0;
     }
-    TOP + HEAD + lines.min(MOST) as f32 * (card() + CARD_GAP) + if lines > MOST { LINE } else { 0.0 } + AFTER
+    TOP + HEADING + lines.min(MOST) as f32 * (card() + CARD_GAP) + if lines > MOST { LINE } else { 0.0 } + AFTER
 }
 
 mod conversations;
@@ -88,16 +85,20 @@ fn portrait(id: &str, name: &str, icon: Option<&'static str>, size: f32, letters
     }
 }
 
-/// Leave a point of the row showing between the status and the bot colour.
-fn bot_ring(pulse: Pulse, size: f32, theme: &Theme) -> Option<gpui_kit::AnyElement> {
-    if matches!(pulse, Pulse::Quiet | Pulse::Working) { return None }
-    let colour = rail_ui::tone(look_of(pulse), theme);
-    let outset = if size == preview::FACE { 1.5 } else { 2.5 };
-    let frame = div().absolute().top(px(-outset)).left(px(-outset)).size(px(size + 2.0 * outset))
-        .rounded(px(if size == preview::FACE { size } else { CORNER + outset }));
-    Some(frame.border(px(1.5)).border_color(colour)
-        .when(pulse == Pulse::Waiting, |ring| ring.child(widgets::dot(colour, DOT).absolute().top(px(-2.0)).right(px(-2.0))))
-        .into_any_element())
+fn assistant_mark(pulse: Pulse, stem: &str, theme: &Theme) -> Option<gpui_kit::AnyElement> {
+    let colour = match pulse {
+        Pulse::Quiet => return None,
+        Pulse::Working => return Some(widgets::breathing(widgets::dot(theme.working(), DOT), SharedString::from(format!("{stem}-working")))),
+        Pulse::Waiting => theme.waiting,
+        Pulse::Done => theme.done,
+        Pulse::Failed => theme.failed_mark(),
+    };
+    Some(widgets::dot(colour, DOT).into_any_element())
+}
+
+pub(super) struct Heading {
+    pointed: gpui_kit::Entity<bool>,
+    shown: f32,
 }
 
 /// Resolve ownership once for both the bot row and the list of ordinary tabs.
@@ -146,12 +147,21 @@ impl Workspace {
 
     /// The section above the tabs: the heading and a row for each of `lines`, named `side-assistants` and, for each, `side-assistant-NAME`. With no line it is the heading alone where an assistant can be made
     /// (`assistants_can_be_made`), and None in the window of another Computer, where no name is left behind.
+    #[cfg(test)]
     pub(super) fn assistant_strip(&self, lines: &[Line], cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        self.assistant_strip_with(lines, &self.bot_tabs(lines, cx), cx, &mut |_, _, _| None)
+        self.assistant_strip_with(lines, &self.bot_tabs(lines, cx), None, cx, &mut |_, _, _| None)
+    }
+
+    /// Resolve the hover before the live Thread rows borrow the window for their own controls.
+    pub(super) fn bot_strip_heading(&self, window: &mut Window, cx: &mut Context<Self>) -> Heading {
+        let handle = self.assistants.stop_of("side-assistants-toggle", cx);
+        let pointed = window.use_keyed_state("side-assistants-pointed", cx, |_, _| false);
+        let brought = super::quiet::brought(*pointed.read(cx), handle.is_focused(window) && window.last_input_was_keyboard(), false);
+        Heading { pointed, shown: super::quiet::reveal(("side-assistants-shown", 0), brought, window, cx) }
     }
 
     pub(super) fn assistant_strip_with(
-        &self, lines: &[Line], tabs: &BotTabs, cx: &mut Context<Self>, live_row: &mut LiveRow<'_>,
+        &self, lines: &[Line], tabs: &BotTabs, visibility: Option<Heading>, cx: &mut Context<Self>, live_row: &mut LiveRow<'_>,
     ) -> Option<gpui_kit::AnyElement> {
         // The look that these lines were made from is what finds out that another window, or the command line, wrote the file of the assistants: the lines under the results of helpers follow it, after this frame.
         self.delegate_follow_people(cx);
@@ -163,7 +173,7 @@ impl Workspace {
         branches.previews.borrow_mut().retain(|pane, _| self.panes.contains_key(pane));
         let mut rows = Vec::new();
         let mut previews = Vec::new();
-        let mut drawn = TOP + HEAD + AFTER;
+        let mut drawn = TOP + HEADING + AFTER;
         let mut reveal: Option<(String, usize)> = None;
         let groups = std::rc::Rc::new(group_menu::snapshot());
         let input: Vec<_> = lines.iter().map(|line| (line.id.as_str(), line.pulse)).collect();
@@ -210,19 +220,11 @@ impl Workspace {
             drawn += LINE;
             rows.push((LINE, self.assistant_more_row(lines.len(), pulse, cx)));
         }
-        let rooms = (!collapsed).then(|| self.room_rows(cx).into_iter().zip(self.room_unread(cx)));
-        for (row, unread) in rooms.into_iter().flatten() {
-            drawn += ROW;
-            if unread == 0 {
-                rows.push((ROW, row));
-                continue;
+        if !collapsed {
+            for row in self.room_rows(cx) {
+                drawn += card() + CARD_GAP;
+                rows.push((card() + CARD_GAP, row));
             }
-            let badge = div().flex_none().rounded(px(design::SM)).px(px(design::XS))
-                .text_size(px(WORDS)).font_weight(crate::theme::medium())
-                .bg(self.theme.accent).text_color(self.theme.on_fill)
-                .child(if unread > 99 { "99+".to_owned() } else { unread.to_string() });
-            rows.push((ROW, div().flex().flex_none().items_center().pr(px(design::SM))
-                .child(div().flex_1().min_w_0().child(row)).child(badge).into_any_element()));
         }
         if branches.queued.replace(false) {
             let owner = cx.weak_entity();
@@ -239,7 +241,7 @@ impl Workspace {
             }
             branches.revealed.replace(reveal);
         }
-        let mut top = TOP + HEAD + crate::scale::design(f32::from(branches.scroll.offset().y));
+        let mut top = TOP + HEADING + crate::scale::design(f32::from(branches.scroll.offset().y));
         let content = rows.into_iter().map(|(h, row)| {
             let item = self.bot_fade(top, h, true, row);
             top += h;
@@ -247,19 +249,18 @@ impl Workspace {
         });
         let strip = div().id("side-assistant-tree").overflow_y_scroll().track_scroll(&branches.scroll)
             .flex_1().min_h_0().w_full().flex().flex_col().children(content);
-        let head = self.bot_fade(TOP, HEAD, false, self.assistant_head(previews, cx));
-        let divider = div().flex_none().mx(px(design::SM)).my(px(design::SM)).h(px(1.0))
-            .bg(design::line(&self.theme, Tone::Ground));
+        let head = self.bot_fade(TOP, HEADING, false, self.assistant_head(previews, visibility, cx));
+        let spacer = div().flex_none().h(px(AFTER));
         let section = div().h(px(branches.drawn.get())).flex_none().w_full().px(px(design::XS))
-            .pt(px(TOP)).flex().flex_col().child(head).child(strip).child(divider);
+            .pt(px(TOP)).flex().flex_col().child(head).child(strip).child(spacer);
         Some(probe::named(section, || "side-assistants".to_string()).into_any_element())
     }
 
     fn bot_fade(&self, top: f32, height: f32, scrolls: bool, row: gpui_kit::AnyElement) -> gpui_kit::AnyElement {
         let branches = &self.assistants.branches;
         let mut opacity = branches.cover.get().opacity(top + height / 2.0);
-        if self.theme.glass && top < TOP + HEAD && scrolls {
-            opacity *= ((top + height / 2.0 - TOP - HEAD) / 18.0).clamp(0.0, 1.0);
+        if self.theme.glass && top < TOP + HEADING && scrolls {
+            opacity *= ((top + height / 2.0 - TOP - HEADING) / 18.0).clamp(0.0, 1.0);
         }
         if opacity >= 1.0 { return row }
         div().flex_none().flex().flex_col().w_full().opacity(opacity).child(row).into_any_element()
@@ -290,7 +291,7 @@ impl Workspace {
             .pl(px(design::SM * (1 + depth.min(4)) as f32)).pr(px(design::SM))
             .shaped(Form::Control)
             .cursor_pointer()
-            .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
+            .lit_shaped(&theme, Lit::Row)
             .child(glyph(icon, controls::ICON_SMALL, theme.text_faint))
             .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text)
                 .child(SharedString::from(groups.title(n, tr!("Group")))));
@@ -299,7 +300,7 @@ impl Workspace {
                 let state = crate::activity::state_word(look_of(pulse).state());
                 details.push(format!("{state} · {count}"));
                 let badge = div().flex_none().flex().items_center().text_size(px(WORDS)).text_color(theme.text)
-                    .child(self.assistant_mark(pulse, &key))
+                    .gap(px(design::XS)).children(assistant_mark(pulse, &key, &theme))
                     .child(SharedString::from(count.to_string()));
                 row = row.child(probe::named(badge, || format!("{key}-{pulse:?}-{count}").to_lowercase()));
             }
@@ -315,18 +316,16 @@ impl Workspace {
         probe::named(row, move || key).into_any_element()
     }
 
-    fn assistant_head(&self, mut previews: Vec<(&Line, Pulse, bool, BloubState)>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn assistant_head(&self, mut previews: Vec<(&Line, Pulse, bool, BloubState)>, visibility: Option<Heading>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let search = controls::small_button("side-assistants-search", assets::SEARCH, theme)
-            .on(Tone::Ground)
-            .tip_said(tr!("Search bots"), None)
+        let search = head_button("side-assistants-search", assets::SEARCH, theme)
+            .tooltip(widgets::tip(tr!("Search bots"), None, None, theme))
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.open_assistant_search(event.position(), window, cx);
             }));
-        let plus = controls::small_button("side-assistants-add", assets::PLUS, theme)
-            .on(Tone::Ground)
-            .tip_said(tr!("Create"), None)
+        let plus = head_button("side-assistants-add", assets::PLUS, theme)
+            .tooltip(widgets::tip(tr!("Create"), None, None, theme))
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 let at = event.position();
@@ -358,16 +357,29 @@ impl Workspace {
             }));
         let closed = self.assistants.branches.collapsed;
         let key = "side-assistants-toggle";
-        let toggle = div().id(key).group(key).flex().items_center().gap(px(design::XS)).h_full().cursor_pointer()
+        let handle = self.assistants.stop_of(key, cx);
+        let mut heading = div().id("side-assistants-heading").w_full().flex_none().h(px(HEADING)).pt(px(HEADING_TOP))
+            .flex().items_center().justify_between().px(px(sidebar::SIDE + design::SM - design::XS));
+        let shown = if let Some(Heading { pointed, shown }) = visibility {
+            heading = heading.on_hover(move |now, _, cx| {
+                pointed.update(cx, |pointed, cx| {
+                    if *pointed != *now {
+                        *pointed = *now;
+                        cx.notify();
+                    }
+                });
+            });
+            shown
+        } else { 0.0 };
+        let toggle = div().id(key).flex().items_center().gap(px(design::XS)).h_full().cursor_pointer()
             .text_size(px(12.0)).text_color(theme.text_dim).font_weight(crate::theme::medium()).child(tr!("Bots"))
-            .child(div().when(!closed, |el| el.opacity(0.0).group_hover(key, |s| s.opacity(1.0)))
-                .child(glyph(if closed { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, 10.0, theme.text_dim)))
+            .child(div().when(!closed, |el| el.opacity(shown))
+                .child(glyph(if closed { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_dim)))
             .tooltip(widgets::tip_with(tr!("Bots").into(), if closed { tr!("Expand") } else { tr!("Show less") }.into(), theme))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.toggle_bot_section(cx);
             }));
-        let handle = self.assistants.stop_of(key, cx);
         let toggle = controls::key_stop(toggle, &handle, key, &theme);
         let mut end = div().flex_none().flex().items_center().gap(px(design::SM));
         if closed {
@@ -380,7 +392,9 @@ impl Workspace {
                 let id = line.id.clone();
                 let face = div().id(SharedString::from(key.clone())).relative().size(px(preview::FACE)).flex_none().cursor_pointer()
                     .child(live_avatar(&id, state, preview::FACE, theme))
-                    .children(bot_ring(pulse, preview::FACE, &theme))
+                    .children(assistant_mark(pulse, &key, &theme).map(|dot| {
+                        div().absolute().bottom_0().right_0().size(px(DOT)).child(sidebar::cutout_ring(DOT, theme)).child(dot)
+                    }))
                     .tooltip(widgets::tip_with(line.name.clone(), line.agent.clone(), theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
@@ -400,11 +414,11 @@ impl Workspace {
                 let handle = self.assistants.stop_of(key, cx);
                 end = end.child(probe::named(controls::key_stop(more, &handle, key, &theme), || key.to_owned()));
             }
-        } else {
-            end = end.child(probe::named(search, || "side-assistants-search".to_string()))
+        } else if shown > 0.0 {
+            end = end.opacity(shown).child(probe::named(search, || "side-assistants-search".to_string()))
                 .child(probe::named(plus, || "side-assistants-add".to_string()));
         }
-        div().w_full().flex_none().h(px(HEAD)).flex().items_center().justify_between().px(px(design::MD))
+        heading
             .child(probe::named(toggle, || key.to_owned())).child(end).into_any_element()
     }
 
@@ -412,16 +426,6 @@ impl Workspace {
         self.assistants.branches.toggle_section();
         self.save_disclosure(cx);
         cx.notify();
-    }
-
-    fn assistant_mark(&self, pulse: Pulse, _stem: &str) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let look = look_of(pulse);
-        let inside = match pulse {
-            Pulse::Quiet => widgets::dot(theme.text_faint, DOT).into_any_element(),
-            Pulse::Working | Pulse::Waiting | Pulse::Done | Pulse::Failed => widgets::dot(rail_ui::tone(look, &theme), DOT).into_any_element(),
-        };
-        div().flex_none().w(px(MARK)).h(px(MARK)).flex().items_center().justify_center().child(inside).into_any_element()
     }
 
     fn assistant_row(&self, line: &Line, group: Option<u64>, current: bool, branch: &Branch, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -452,21 +456,21 @@ impl Workspace {
         let key_id = line.id.clone();
         let (menu_id, revision) = (line.id.clone(), line.revision);
         let more_id = id.clone();
-        let more = controls::icon_button(SharedString::from(format!("{stem}-more")), assets::MORE, theme)
-            .boxed(MORE).icon_size(controls::ICON_SMALL).on(Tone::Ground).tip_said(tr!("Settings"), None)
+        let more = head_button(SharedString::from(format!("{stem}-more")), assets::MORE, theme)
+            .tooltip(widgets::tip(tr!("Settings"), None, None, theme))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.open_assistant_menu(more_id.clone(), revision, event.position(), window, cx);
             }));
         let new_id = id.clone();
-        let plus = controls::icon_button(SharedString::from(format!("{stem}-new")), assets::PLUS, theme)
-            .boxed(MORE).icon_size(controls::ICON_SMALL).on(Tone::Ground).tip_said(tr!("New Thread"), None)
+        let plus = head_button(SharedString::from(format!("{stem}-new")), assets::PLUS, theme)
+            .tooltip(widgets::tip(tr!("New Thread"), None, None, theme))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.new_bot_thread(&new_id, None, event.position(), window, cx);
             }));
         let slug = branch_slug(line);
-        let actions = div().absolute().right_0().top_0().flex().items_center().opacity(0.0)
+        let actions = div().absolute().right_0().top_0().flex().items_center().gap(px(design::XS)).opacity(0.0)
             .group_hover(stem.clone(), |style| style.opacity(1.0))
             .child(self.branch_toggle(line, cx))
             .child(probe::named(plus, || format!("assistant-new-thread-{}", line.id.as_str())))
@@ -477,11 +481,10 @@ impl Workspace {
         let side = if self.list_at_right() { widgets::TipSide::Left } else { widgets::TipSide::Right };
         let anchor = widgets::Anchor::default().beside(side);
         let mut picture = div().relative().flex_none().size(px(tile()))
-            .child(live_avatar(&line.id, branch.bloub(pulse), tile(), theme).rounded(px(CORNER)).overflow_hidden())
+            .child(live_avatar(&line.id, branch.bloub(pulse), tile(), theme))
             .id(SharedString::from(avatar_key.clone()))
             .role(gpui_kit::Role::Button)
             .aria_label(tr!("Change avatar"))
-            .children(bot_ring(pulse, tile(), &theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.pick_avatar(avatar_id.clone(), revision, window, cx);
@@ -503,13 +506,13 @@ impl Workspace {
             .child(div().min_w_0().flex_1().flex().overflow_hidden()
                 .child(div().min_w_0().truncate().child(SharedString::from(name)))
                 .children(whose.map(|whose| div().flex_none().whitespace_nowrap().child(format!(" · {whose}")))))
-            .child(div().flex_none().min_w(px(3.0 * MORE)).justify_end().flex().items_center().gap(px(design::XS))
+            .child(div().flex_none().min_w(px(3.0 * HEAD_BUTTON + 2.0 * design::XS)).justify_end().flex().items_center().gap(px(design::XS))
                 .font_features(controls::card_kit::tabular()).text_size(px(10.5)).text_color(theme.text_faint)
                 .group_hover(stem.clone(), |s| s.opacity(0.0))
                 .children(branch.split.map(|panes| {
-                    let count = div().flex().items_center().child(glyph(assets::SPLIT_RIGHT, 11.0, theme.text_dim)).child(panes.to_string());
-                    count
+                    div().flex().items_center().child(glyph(assets::SPLIT_RIGHT, controls::ICON_SMALL, theme.text_dim)).child(panes.to_string())
                 }))
+                .children(assistant_mark(pulse, &stem, &theme))
                 .children(branch.age.map(crate::elapsed::short)))
             .child(actions);
         let (words, ink) = if let Some(blocked) = &line.repair {
@@ -525,12 +528,13 @@ impl Workspace {
         let second = div().w_full().h(px(16.0)).flex().items_center().gap(px(design::XS))
             .text_size(px(12.0)).line_height(px(16.0)).text_color(ink)
             .child(div().flex_1().min_w_0().truncate().child(crate::graphemes::on_one_line(&words).into_owned()))
-            .children((branch.suggestions > 0).then(|| self.suggestion_badge(line, branch.suggestions, cx)));
-        let hover = crate::theme::wash_of(theme.text, if theme.appearance == crate::theme::Appearance::Dark { 0.055 } else { 0.045 });
-        let mut row = div().id(SharedString::from(stem.clone())).relative().child(anchor.mark()).group(stem.clone())
+            .children(self.suggestion_badge(line, cx));
+        let mut row = div().id(SharedString::from(stem.clone())).relative().group(stem.clone())
             .w_full().flex_none().h(px(card())).mb(px(CARD_GAP)).flex().items_center().gap(px(design::SM))
-            .pl(px(5.0)).pr(px(6.0)).rounded(px(design::SM)).cursor_pointer()
-            .map(|row| if front { row.choice_face(&theme, design::picked_tab(&theme)) } else { controls::fade_fill(row, hover) })
+            .pl(px(design::XS + 1.0)).pr(px(design::SM)).rounded_by(design::row_corner(card())).cursor_pointer()
+            .when(front, |row| row.bg(design::picked_tab(&theme)))
+            .lit_shaped(&theme, Lit::Row)
+            .child(anchor.mark())
             .child(picture)
             .child(div().flex_1().min_w_0().flex().flex_col().child(first_line).child(second))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
@@ -582,9 +586,9 @@ impl Workspace {
             .px(px(design::SM))
             .shaped(Form::Control)
             .cursor_pointer()
-            .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
+            .lit_shaped(&theme, Lit::Row)
             .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_faint).child(SharedString::from(words)))
-            .children(matches!(hidden, Pulse::Waiting | Pulse::Done).then(|| self.assistant_mark(hidden, "side-assistants-more")))
+            .children(assistant_mark(hidden, "side-assistants-more", &theme))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.open_assistant_list(window, cx);
@@ -718,7 +722,6 @@ pub(super) struct Branch {
     rows: Vec<(f32, gpui_kit::AnyElement)>,
     height: f32,
     active: usize,
-    suggestions: usize,
     unread: bool,
     activity_text: Option<String>,
     expression: Option<BloubState>,
@@ -995,15 +998,13 @@ impl Workspace {
         let icon = if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT };
         let name = format!("assistant-toggle-{}", branch_slug(line));
         let stable = format!("assistant-toggle-{key}");
-        let button = controls::icon_button(SharedString::from(format!("assistant-toggle-{key}")), icon, self.theme)
-            .boxed(MORE).icon_size(controls::ICON_SMALL)
-            .on(Tone::Ground)
-            .tip_said(if open { tr!("Show less") } else { tr!("Expand") }, None)
+        let button = head_button(SharedString::from(stable.clone()), icon, self.theme)
+            .tooltip(widgets::tip(if open { tr!("Show less") } else { tr!("Expand") }, None, None, self.theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.toggle_threads(&key, cx);
             }));
-        let toggle = div().flex_none().w(px(MORE)).flex().items_center().child(button);
+        let toggle = div().flex_none().w(px(HEAD_BUTTON)).flex().items_center().child(button);
         let toggle = probe::named(toggle, move || stable);
         probe::named(toggle, move || name).into_any_element()
     }
@@ -1294,8 +1295,8 @@ impl Workspace {
             let name = format!("assistant-{}-ready", branch_slug(line));
             let id = line.id.clone();
             let row = div().id(SharedString::from(name.clone())).flex_none().h(px(LINE)).flex().items_center()
-                .pl(px(TILE + design::SM * 2.0)).text_size(px(WORDS)).text_color(theme.text_faint)
-                .shaped(Form::Control).cursor_pointer().map(|row| controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
+                .pl(px(avatar_column() + design::SM)).text_size(px(WORDS)).text_color(theme.text_faint)
+                .rounded_by(design::row_corner(LINE)).cursor_pointer().lit_shaped(&theme, Lit::Row)
                 .child(tr_f!("{count} ready", count = branch.ready))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -1477,17 +1478,38 @@ mod tests {
         assert!(can_begin(Pulse::Failed));
     }
 
-    /// Bot cards now reserve their full pitch, including the gap after each card.
+    #[test]
+    fn quiet_rows_draw_no_mark() {
+        let theme = Theme::new(crate::theme::Appearance::Dark);
+        assert!(assistant_mark(Pulse::Quiet, "quiet", &theme).is_none());
+    }
+
+    #[test]
+    fn pulse_maps_to_bloub_state() {
+        let mut branch = Branch::default();
+        for (pulse, expected) in [(Pulse::Quiet, BloubState::Idle), (Pulse::Working, BloubState::Work),
+            (Pulse::Waiting, BloubState::Listen), (Pulse::Done, BloubState::Idle), (Pulse::Failed, BloubState::Idle)] {
+            assert_eq!(branch.bloub(pulse), expected);
+        }
+        branch.expression = Some(BloubState::Think);
+        assert_eq!(branch.bloub(Pulse::Working), BloubState::Think);
+        branch.expression = Some(BloubState::Speak);
+        assert_eq!(branch.bloub(Pulse::Working), BloubState::Speak);
+        branch.age = Some(86_400);
+        assert_eq!(branch.bloub(Pulse::Quiet), BloubState::Sleep);
+    }
+
+    /// The Bots heading now shares the Project heading's height, including its top inset.
     /// Mended to the new fact: the strip that stood at the foot of the sidebar counted its own rows and the line of the rest, and this section (a title with a plus, the rows, the line of the rest) now stands
     /// above the list. What the window sets aside for it is still the sum of what is drawn in it. Mended again: where nobody has made an assistant it used to take no room in any window, and it is now the
     /// heading alone in a window of this Mac (the way to make the first), still nothing in the window of another Computer.
     #[test]
     fn the_section_is_as_tall_as_what_is_drawn_in_it_and_only_its_heading_where_there_are_no_rows() {
         assert_eq!(height(0, false), 0.0, "the window of another Computer has no section");
-        assert_eq!(height(0, true), TOP + HEAD + AFTER, "where none is made the heading alone is left, with no room kept for rows");
-        assert_eq!(height(1, true), TOP + HEAD + card() + CARD_GAP + AFTER);
-        assert_eq!(height(MOST, true), TOP + HEAD + MOST as f32 * (card() + CARD_GAP) + AFTER);
-        assert_eq!(height(MOST + 1, true), TOP + HEAD + MOST as f32 * (card() + CARD_GAP) + LINE + AFTER, "the rest are one line that opens the list");
+        assert_eq!(height(0, true), TOP + HEADING + AFTER, "where none is made the heading alone is left, with no room kept for rows");
+        assert_eq!(height(1, true), TOP + HEADING + card() + CARD_GAP + AFTER);
+        assert_eq!(height(MOST, true), TOP + HEADING + MOST as f32 * (card() + CARD_GAP) + AFTER);
+        assert_eq!(height(MOST + 1, true), TOP + HEADING + MOST as f32 * (card() + CARD_GAP) + LINE + AFTER, "the rest are one line that opens the list");
         assert_eq!(height(MOST + 40, true), height(MOST + 1, true), "the section does not grow with the number of assistants");
         assert_eq!(height(1, false), height(1, true), "an assistant that is there is drawn whatever else is said");
     }

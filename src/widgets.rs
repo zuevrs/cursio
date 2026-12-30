@@ -2064,10 +2064,43 @@ fn bloub_wake(ms: u64, wait: u64, window: &mut Window, cx: &mut App) {
     wake.read(cx).replace(Some((deadline, task)));
 }
 
-pub(crate) fn bloub_tile(place: Place, preset: BloubPreset, live: Option<(BloubState, u64)>, theme: Theme) -> Div {
-    let ground = crate::theme::mix(theme.ground, gpui_kit::rgb(preset.accent()).into(), 0.12);
-    let (state, offset) = live.unwrap_or((BloubState::Idle, 0));
-    let animate = live.is_some() && moves() && !crate::flavour::scripted();
+/// Crossfade only when the expression changes. Blinks and scans keep their own frame timing.
+#[derive(IntoElement)]
+struct LiveBloub {
+    preset: BloubPreset,
+    state: BloubState,
+    offset: u64,
+    side: f32,
+}
+
+impl RenderOnce for LiveBloub {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { preset, state, offset, side } = self;
+        let time = now();
+        let pose = window.use_state(cx, |_, _| Cell::new((state, None)));
+        let pose = pose.read(cx);
+        let (current, mut previous) = pose.get();
+        if current != state {
+            previous = Some((current, time));
+        }
+        let mut tile = div().relative().flex_none().size(px(side));
+        let mut level = 1.0;
+        if let Some((old, start)) = previous {
+            level = (time.saturating_duration_since(start).as_secs_f32() / design::motion::NORMAL.as_secs_f32()).min(1.0);
+            if level < 1.0 && window.is_window_active() {
+                window.request_animation_frame();
+                tile = tile.child(bloub_frame(preset, old, offset, false, side).absolute().inset_0().opacity(1.0 - level));
+            } else {
+                previous = None;
+                level = 1.0;
+            }
+        }
+        pose.set((state, previous));
+        tile.child(bloub_frame(preset, state, offset, true, side).opacity(level))
+    }
+}
+
+fn bloub_frame(preset: BloubPreset, state: BloubState, offset: u64, animate: bool, side: f32) -> Div {
     let avatar = canvas(move |bounds, window, cx| {
         if !bounds.intersects(&window.content_mask().bounds) { return None }
         let elapsed = (animate && window.is_window_active()).then(|| clock_elapsed().as_millis() as u64);
@@ -2081,9 +2114,18 @@ pub(crate) fn bloub_tile(place: Place, preset: BloubPreset, live: Option<(BloubS
             window.paint_image(bounds, bounds, Default::default(), image, 0, false).ok();
         }
     });
-    div().relative().flex_none().w(px(place.w)).h(px(place.h)).rounded_by(place.corner)
-        .bg(ground).flex().items_center().justify_center()
-        .child(avatar.size(px(place.w.min(place.h))).flex_none())
+    div().flex_none().size(px(side)).child(avatar.size_full())
+}
+
+pub(crate) fn bloub_tile(place: Place, preset: BloubPreset, live: Option<(BloubState, u64)>, _theme: Theme) -> Div {
+    let tile = div().relative().flex_none().w(px(place.w)).h(px(place.h)).flex().items_center().justify_center();
+    let side = place.w.min(place.h);
+    let (state, offset) = live.unwrap_or((BloubState::Idle, 0));
+    if live.is_some() && moves() && !crate::flavour::scripted() {
+        tile.child(LiveBloub { preset, state, offset, side })
+    } else {
+        tile.child(bloub_frame(preset, state, offset, false, side))
+    }
 }
 
 /// `brand_tile_in` for a card that is not a square or is not the one in front: the same paint, from the same rule, on a box of `place`.

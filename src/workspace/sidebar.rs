@@ -76,8 +76,18 @@ const HEAD_ICON_GAP: f32 = fan::GAP;
 pub(super) const HEADING: f32 = 33.0;
 /// How much of a heading is left clear over its word, which sits in the line under it.
 pub(super) const HEADING_TOP: f32 = 14.0;
-/// The size of the `+` that a project's heading draws under the pointer (his A858, R7): the heading's line without its top padding (`HEADING` less `HEADING_TOP`), so that it fills the line.
-const HEADING_PLUS: f32 = HEADING - HEADING_TOP;
+pub(super) const HEAD_BUTTON: f32 = fan::MARK;
+
+/// Keep the face on the row grid while giving the pointer the full control target.
+pub(super) fn head_button(id: impl Into<gpui_kit::ElementId>, icon: &'static str, theme: Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let id = id.into();
+    let group = SharedString::from(format!("{id}-box"));
+    let face = div().id("head-face").size(px(HEAD_BUTTON)).flex_none().flex().items_center().justify_center()
+        .text_color(theme.text_faint).lit(&theme, Lit::IconButton)
+        .child(glyph(icon, controls::ICON_SMALL, theme.text_faint).group_hover(group.clone(), move |s| s.text_color(theme.text)));
+    controls::own_press(controls::hit_box(id, (HEAD_BUTTON, HEAD_BUTTON)).group(group).role(gpui_kit::Role::Button).cursor_pointer().child(face))
+}
+
 const MACHINE: f32 = HEADING;
 /// The most that the words a computer's heading says of how it stands may take (`says.rs`, 11 points): the longest of them, `Other build there`, is about 90, so the name keeps the rest of the line and
 /// is the part that gives way when it is long.
@@ -149,9 +159,8 @@ pub(super) const FOOT_SIDE: f32 = SIDE;
 /// `99+` is a little wider.
 pub(super) const FUNNEL_COUNT_GAP: f32 = 2.0;
 pub(super) const FUNNEL_COUNT_LEAST: f32 = 20.0;
-/// What the foot keeps for that count at the most: the gap and the widest button (`99+` takes 32 points), so that the mark of an update in the foot (`update_notice::foot_dot`) is
-/// judged in the room that is left.
-pub(super) const FUNNEL_COUNT_ROOM: f32 = FUNNEL_COUNT_GAP + 32.0;
+/// Reserve the widest count, its urgent dot and the gap beside the funnel.
+pub(super) const FUNNEL_COUNT_ROOM: f32 = FUNNEL_COUNT_GAP + 32.0 + design::XS + 6.0;
 /// The menu sits two points above the controls, including the margin below them.
 pub(super) const FOOT_MENU_RISE: f32 = FOOT + 2.0;
 pub(super) const LIST_END: f32 = 20.0;
@@ -2669,19 +2678,9 @@ impl Workspace {
     fn project_new_tab_button(&self, root: PathBuf, at: usize, name: &str, shown: f32, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = self.theme;
         probe::named(
-            div()
-                .id(("side-project-new", at))
-                .flex_none()
-                .size(px(HEADING_PLUS))
+            head_button(("side-project-new", at), assets::PLUS, theme)
                 .opacity(shown)
-                .flex()
-                .items_center()
-                .justify_center()
-                .shaped(Form::Chip)
-                .cursor_pointer()
-                .lit_shaped(&theme, Lit::IconButton)
                 .tooltip(widgets::tip_of(tr_f!("New tab in {}", widgets::tip_words(name, 40)), None, theme))
-                .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_faint))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     // The heading under it folds on a press: this one is not that.
                     cx.stop_propagation();
@@ -2723,18 +2722,8 @@ impl Workspace {
             return None;
         }
         Some(probe::named(
-            div()
-                .id(("side-machine-new", ix))
-                .flex_none()
-                .size(px(HEADING_PLUS))
-                .flex()
-                .items_center()
-                .justify_center()
-                .shaped(Form::Chip)
-                .cursor_pointer()
-                .map(|button| controls::fade_fill(button, controls::hover_fill(&theme)))
+            head_button(("side-machine-new", ix), assets::PLUS, theme)
                 .tooltip(widgets::tip_of(tr_f!("New tab on {name}", name = widgets::tip_words(name, 40)), None, theme))
-                .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_faint))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     // The heading under it goes to the computer or folds on a press: this one is not that.
                     cx.stop_propagation();
@@ -2943,7 +2932,10 @@ impl Workspace {
         // fails in (`plugin_list.rs`).
         let own_list = if draw_rows { self.plugin_list_rows(column, window, cx) } else { None };
         let own = own_list.is_some();
-        let mut assistants = if draw_rows && !own { None } else { self.assistant_strip(&assistant_lines, cx) };
+        let mut assistants = None;
+        if !draw_rows || own {
+            assistants = self.assistant_strip_with(&assistant_lines, &self.bot_tabs(&assistant_lines, cx), Some(self.bot_strip_heading(window, cx)), cx, &mut |_, _, _| None);
+        }
         let list = if draw_rows && !own {
             let rows = self.sidebar_rows(cx);
             let bot_tabs = self.bot_tabs(&assistant_lines, cx);
@@ -3002,7 +2994,7 @@ impl Workspace {
             // Move complete helper families when their Project controls are not needed.
             let mut moved = std::collections::HashSet::new();
             let mut snapshot = None;
-            assistants = self.assistant_strip_with(&assistant_lines, &bot_tabs, cx, &mut |claim, branch, cx| {
+            assistants = self.assistant_strip_with(&assistant_lines, &bot_tabs, Some(self.bot_strip_heading(window, cx)), cx, &mut |claim, branch, cx| {
                 let (pane, assistant, project, binding) = match claim {
                     assistant_strip::Claim::Conversation { pane, assistant, project, binding } => (pane, assistant, project, binding),
                     assistant_strip::Claim::Worker(pane) => {

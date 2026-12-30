@@ -1401,7 +1401,7 @@ impl Workspace {
         // The Thread already reserved its own Files slot beside Close. Exclude
         // it from the bar's slots as for a button carried by the left corner.
         let in_head = self.thread_files_head().is_some();
-        let room = if in_head { room - super::one_row::FILES_DOOR_ROOM } else { room };
+        let room = if in_head { room - super::one_row::END_DOOR_ROOM } else { room };
         let mut draws = bar_draws_for(in_the_strip, files_left || in_head, carried, room, &bar_hidden_now, waits_in_the_bar, project_asked);
         // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
         // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered. (Where the column holds the search
@@ -1941,9 +1941,7 @@ impl Workspace {
         div().flex_none().flex().items_center().gap(px(design::rhythm::BETWEEN_BUTTONS)).child(board)
     }
 
-    /// The Board's count by the funnel in the foot of the list (his A858, the study `research95`, R6): the number of what waits for the person, in the words and the colour that the
-    /// bar's Board button says it in (the warn ink while a tab asks, the dim one while work only waits to be looked over), as a button of its own with no fill at rest. A press opens
-    /// the Board (and puts it away again) and leaves the filter as it is; the tip says what waits. None while nothing waits.
+    /// The count opens the Board independently of the filter. A dot marks urgent tabs.
     pub(super) fn funnel_count(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let text = alerts.badge()?;
         let theme = self.theme;
@@ -1960,14 +1958,16 @@ impl Workspace {
             .shaped(Form::Control)
             .cursor_pointer()
             .font_features(controls::card_kit::tabular())
-            .text_size(px(11.5))
+            .text_size(px(12.0))
             .font_weight(crate::theme::medium())
-            .text_color(if alerts.urgent() { theme.warn } else { theme.text_dim })
+            .text_color(theme.text_dim)
+            .gap(px(design::XS))
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
         let count = controls::lit_on(count, ElementId::from("side-eye-badge"), open, Form::Control.corner(), Tone::Ground, &theme, window, cx);
         Some(
             probe::named(
                 count
+                    .when(alerts.urgent(), |count| count.child(widgets::dot(theme.waiting, 6.0)))
                     .child(SharedString::from(text))
                     .tip_beside(door_tip(alerts, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_overview(window, cx))),

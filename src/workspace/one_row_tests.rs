@@ -57,6 +57,31 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hidden: Option<
     (guard, handle, view)
 }
 
+/// The layout already describes the next header before the old one-row record is replaced.
+#[gpui_kit::test]
+fn the_list_door_ignores_the_previous_frames_owner(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1400.0, TabsLayout::Vertical, None, &[100, 101, 102], |ws| {
+        ws.config.tabs_side = crate::config::TabsSide::Right;
+    });
+    run(cx, handle, &workspace, Command::HideTabList);
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            assert!(ws.list_door_in_head(102));
+            let area = ws.surface.get().panes;
+            for (closed, next) in [(102, 101), (101, 100)] {
+                ws.close_pane_by_id(closed, window, cx);
+                ws.layout = ws.tabs[ws.active].root.layout_zoomed(area, pane_gap(), None);
+                assert!(ws.list_door_in_head(next));
+                assert!(!ws.list_door_in_head(closed));
+            }
+            ws.select_tab_at(1, window, cx);
+            ws.layout = ws.tabs[ws.active].root.layout_zoomed(area, pane_gap(), None);
+            assert!(ws.list_door_in_head(500));
+            assert!(!ws.list_door_in_head(100));
+        });
+    }).expect("the window is open");
+}
+
 /// Every control that the last frame drew, by name: its left and top edge, its width and its height.
 fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
     settle(cx);
