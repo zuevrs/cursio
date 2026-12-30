@@ -357,6 +357,7 @@ pub(super) struct FootCard {
     ways: Vec<Way>,
     width: f32,
     one_line: bool,
+    quiet: bool,
     frame: Option<&'static str>,
     also: Vec<String>,
     title_also: Vec<String>,
@@ -385,6 +386,7 @@ impl FootCard {
             ways: Vec::new(),
             width: AT_MOST,
             one_line: false,
+            quiet: false,
             frame: None,
             also: Vec::new(),
             title_also: Vec::new(),
@@ -397,6 +399,12 @@ impl FootCard {
     /// speaks, which grow while the card stands), where the ways going under the head in mid-talk would make the card jump.
     pub(super) fn one_line(mut self) -> Self {
         self.one_line = true;
+        self
+    }
+
+    /// The sentence in the quiet ink: for a card that only tells and asks nothing, so that it is not as loud as the cards that need the person.
+    pub(super) fn quiet(mut self) -> Self {
+        self.quiet = true;
         self
     }
 
@@ -500,7 +508,7 @@ impl FootCard {
 
     /// What the card is made of before it stands in a frame: its head and what is under it, as the parts of a card, with the name of the frame and the other names that a script knows it by.
     fn made(self) -> (ThreadCard, &'static str, Vec<String>) {
-        let FootCard { theme, name, sign, title, note, before, chip, said, said_warns, said_most, field, lines, rows, ways, width, one_line, frame, also, title_also, note_also, then: _ } = self;
+        let FootCard { theme, name, sign, title, note, before, chip, said, said_warns, said_most, field, lines, rows, ways, width, one_line, quiet, frame, also, title_also, note_also, then: _ } = self;
         let sign = match sign {
             Sign::Dot => widgets::dot(theme.waiting, DOT).into_any_element(),
             Sign::Warn => glyph(assets::ALERT, crate::controls::ICON_SMALL, theme.warn).into_any_element(),
@@ -514,7 +522,7 @@ impl FootCard {
         let wide: Vec<f32> = ways.iter().map(Way::wide).collect();
         let laid = shape(width, title.chars().count(), note.as_ref().map_or(0, |note| note.chars().count()), chip.as_ref().map_or(0, |(_, letters)| *letters), &wide, one_line);
         let ways: Vec<AnyElement> = ways.into_iter().map(|way| way.element(theme)).collect();
-        let mut head = Head::new((name, 0), title).title_ink(theme.text).sign(sign).mark(format!("{name}-head")).title_mark(format!("{name}-title"));
+        let mut head = Head::new((name, 0), title).title_ink(if quiet { dim(theme) } else { theme.text }).sign(sign).mark(format!("{name}-head")).title_mark(format!("{name}-title"));
         if laid.wraps {
             head = head.wraps();
         }
