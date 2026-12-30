@@ -94,6 +94,41 @@ fn files_takes_a_click_on_the_first_frame_after_closing_the_right_split(cx: &mut
     assert!(read(cx, &workspace, |ws| ws.files.open), "Files must be reachable before the animation advances");
 }
 
+// A second click where Files was before the row appeared must still reach it after the right Thread closes.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn files_stays_under_the_pointer_when_the_row_appears(cx: &mut TestAppContext) {
+    use crate::workspace::split_motion_window_tests::{A, B, make_a_thread};
+    let (_guard, handle, workspace) = open(cx, 1180.0, ChromeWhenListAway::Hover, false, &[A, B]);
+    make_a_thread(cx, &workspace, A);
+    make_a_thread(cx, &workspace, B);
+    // Match the shipped calm bar. The test platform shows every optional
+    // button, including Board, which legitimately occupies the trailing slot.
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| {
+        ws.config.bar_buttons_hidden = Some(vec!["bar-board".to_string()]);
+        ws.set_glass(true, window, cx);
+        ws.focus_pane(B, window, cx);
+    })).expect("the window is open");
+    point_at(cx, handle, (600.0, 360.0));
+    pass(cx, handle, 1300);
+    let resting = names(cx, handle);
+    assert_eq!(read(cx, &workspace, |ws| ws.thread_files_head()), Some(B));
+    let at = middle_of(resting["files"]);
+    assert!(motion(cx, true));
+    point_at(cx, handle, (600.0, 3.0));
+    pass(cx, handle, 600);
+    let close = middle_of(names(cx, handle)[&format!("pane-close-{B}")]);
+    point_at(cx, handle, close);
+    press_at(cx, handle, MouseButton::Left, close, 1);
+    // Move from Close to the original target before pressing, as the pointer does in the window.
+    point_at(cx, handle, at);
+    let after = names(cx, handle);
+    assert_eq!(read(cx, &workspace, |ws| ws.thread_files_head()), Some(A));
+    assert!(!read(cx, &workspace, |ws| ws.files.open));
+    press_at(cx, handle, MouseButton::Left, at, 1);
+    assert!(read(cx, &workspace, |ws| ws.files.open), "unreachable at {at:?} after closing at {close:?}: {:?}", after["files"]);
+}
+
 #[gpui_kit::test]
 fn plain_text_under_the_top_band_does_not_keep_the_row_from_coming(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);

@@ -3003,7 +3003,10 @@ mod tests {
             next
         });
         claude_thread(cx, &ws, sibling, &root, "sibling", AgentState::Done);
-        with(cx, handle, &ws, |ws, window, cx| ws.chat_changed(sibling, window, cx));
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.assistant_thread_told(sibling, cx);
+            ws.chat_changed(sibling, window, cx);
+        });
         changed(cx, &ws);
         ws.read_with(cx, |ws, cx| {
             let from = ws.space_tie(71391, cx).unwrap();
@@ -3012,6 +3015,41 @@ mod tests {
             assert_eq!(to.assistant, owner);
             assert_eq!(from.project, to.project);
             assert_ne!(from.binding.unwrap(), to.binding.unwrap());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn split_from_a_terminal_can_choose_a_bot_thread_without_lending_the_shell_access(cx: &mut gpui_kit::TestAppContext) {
+        use crate::testkit::assistants::of_project;
+        use crate::wire::AgentState;
+        use crate::workspace::assistants_tests::{changed, claude_thread, found_agents, project_folder, scene, tie, with};
+        let _no_path = crate::workspace::profile_tab::NoProgramsOnPath::new();
+        let (opened, store) = scene(cx, "bot-terminal-pick", &[(71392, "bot")]);
+        let (_guard, handle, ws, _clock) = opened;
+        found_agents(cx, &ws, &["claude"]);
+        let root = project_folder("bot-terminal-pick");
+        let owner = store.create(of_project("River", &root.to_string_lossy())).unwrap();
+        tie(&store, &owner, &root, "claude", "original");
+        claude_thread(cx, &ws, 71392, &root, "original", AgentState::Done);
+        changed(cx, &ws);
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.chat_changed(71392, window, cx);
+            let shell = ws.split_with(Axis::Columns, None, window, cx).unwrap();
+            ws.session.unregister(shell);
+            ws.panes[&shell].terminal.update(cx, |t, _| t.cwd = Some(root.clone()));
+            ws.start_page_split_here(Axis::Rows, window, cx);
+            let page = ws.tabs[0].focused;
+            assert_ne!(page, shell);
+            ws.session.unregister(page);
+            assert!(ws.panes[&page].page && !ws.panes[&page].cold_page);
+            assert!(ws.space_tie(shell, cx).is_none());
+            let entry = ws.assistant_entry("claude").unwrap();
+            ws.page_pick_in(page, &entry.id, crate::agents::Form::Chat, window, cx);
+            let child = ws.tabs[0].focused;
+            ws.session.unregister(child);
+            assert_eq!(ws.tabs[0].root.leaves(), [71392, shell, child]);
+            assert_eq!(ws.space_tie(child, cx).unwrap().assistant, owner);
+            assert!(ws.space_tie(shell, cx).is_none());
         });
     }
 

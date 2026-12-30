@@ -2929,8 +2929,9 @@ impl Workspace {
         // A Glass head shades the wallpaper continuously from the top of the card (y = 0)
         // whether hovering the header or reading scrolled content at rest, avoiding any
         // horizontal step at the bottom of the reserved header band.
-        // On Solid only a head over the content needs a plate to hold the text underneath.
-        let head_scrim = if theme.glass {
+        // When the Terminal uses the whole card its first line sits under the title.
+        // Cover that line during reveal without resizing the Terminal or moving its cursor.
+        let head_scrim = if theme.glass && !top_room.released {
             let (ink, head_peak) = chrome_scrim::veil_ink(&theme, chrome_scrim::HEAD_VEIL);
             let (_, rest_peak) = chrome_scrim::veil_ink(&theme, chrome_scrim::REST_VEIL);
             let chat = (shows_chat && in_row.is_none()).then(|| pane.chat.clone()).flatten();

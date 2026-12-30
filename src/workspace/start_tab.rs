@@ -119,13 +119,35 @@ impl Workspace {
         self.split_page_beside(axis, window, cx);
     }
 
+    /// A Terminal can have focus in a bot tab. It stays a Terminal, but a new Thread
+    /// chosen beside it can use the tab's bot when there is a single unambiguous owner.
+    fn split_bot_parent(&self, target: PaneId, cx: &gpui_kit::App) -> Option<(PaneId, super::assistants::Of)> {
+        let tab = self.tabs.get(self.active)?;
+        if self.machine.is_some() || self.session.is_manager(target) { return None }
+        let seen = self.assistants_seen().snapshot;
+        if let Some(tie) = self.tie_of_pane(target, &seen, cx) { return Some((target, tie)) }
+        let mut parent: Option<(PaneId, super::assistants::Of)> = None;
+        for pane in tab.root.leaves() {
+            let terminal = self.panes.get(&pane)?.terminal.read(cx);
+            if crate::chat_ui::assistant_room::room_scope(terminal.draft_scope()) { return None }
+            if pane == target { continue }
+            let Some(tie) = self.tie_of_pane(pane, &seen, cx) else { continue };
+            if let Some((_, first)) = &parent {
+                if tie.assistant != first.assistant || tie.project != first.project { return None }
+                if first.binding.is_some() { continue }
+            }
+            parent = Some((pane, tie));
+        }
+        parent
+    }
+
     /// `split_as_page` without the setting.
     fn split_page_beside(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A float is in no tree, so a split from it is the split of the pane it floats over: that pane's Thread is the one that is split.
         let Some(target) = self.tabs.get(self.active).map(|tab| self.float.lead(tab)) else { return false };
         // An ordinary warm Thread would start before the bot could check its folder, agent and tools.
         // Leave the page cold until a tile is chosen, including when Return accepts the lit agent.
-        let parent = self.space_tie(target, cx).map(|tie| (target, tie));
+        let parent = self.split_bot_parent(target, cx);
         if parent.is_some() || !self.is_switchable_thread(target, cx) || self.session.is_manager(target) {
             return self.split_terminal_page(axis, parent, window, cx);
         }
@@ -175,10 +197,11 @@ impl Workspace {
         }
         let cwd = self.current_directory(cx);
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
-        // A pane that has no room for two is not split and says so (`split_into_program`): the pane that has the keyboard is the one that was there, and it is not made a page.
+        // Return on a Terminal split still opens a Terminal. Only a Thread tile requests bot access.
+        let light_agent = parent.as_ref().is_some_and(|(source, _)| self.float.lead(&self.tabs[self.active]) == *source);
         let Some(pane) = self.split_into(axis, cwd, None, window, cx) else { return true };
         if let Some(held) = self.panes.get_mut(&pane) {
-            held.cold_page = parent.is_some();
+            held.cold_page = light_agent;
             held.bot_split = parent;
             held.terminal.update(cx, |terminal, cx| terminal.seed_agentless(folder, cx));
         }

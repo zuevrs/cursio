@@ -1067,7 +1067,7 @@ impl Workspace {
     pub(super) fn pick_split_bot(&mut self, page: PaneId, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
         let snapshot = self.assistants.store.read();
         let checked = || {
-            let held = self.panes.get(&page).filter(|p| p.page && p.cold_page)?;
+            let held = self.panes.get(&page).filter(|p| p.page)?;
             let (parent, original) = held.bot_split.as_ref()?;
             let tab = self.tabs.get(self.active)?;
             if tab.focused != page || !tab.root.leaves().contains(parent) { return None }

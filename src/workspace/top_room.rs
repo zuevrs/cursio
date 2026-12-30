@@ -78,7 +78,7 @@ impl Workspace {
         if self.list_head_concealed(window_width) { self.sidebar.chrome.shown() } else { 1.0 }
     }
 
-    /// On Solid, keep the card colour opaque under the head's words. Glass uses a neutral veil instead.
+    /// A header over the first Terminal line needs an opaque fill even on Glass.
     pub(super) fn head_over_fill(&self) -> Hsla {
         self.theme.pane_over(Hsla { a: 1.0, ..self.theme.window_ground() })
     }

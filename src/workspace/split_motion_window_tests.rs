@@ -385,6 +385,9 @@ fn the_boxes_are_there_while_a_run_is_on_and_gone_when_it_is_over_on_every_frame
 /// A tab split down twice and settled: three cards one above the other, the first the half of the room and the two under it a quarter each, as the owner's picture has them.
 fn three_in_a_column(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, view) = open(cx, &[&[A]]);
+    // Splits now open an agent picker by default. Start with bare panes so
+    // the injected sign-in question is shown in the middle Thread itself.
+    cx.update(|cx| view.update(cx, |ws, _| ws.config.new_tab = Some(crate::config::NewTabOpens::Terminal)));
     split(cx, handle, &view, Axis::Rows);
     pass(cx, 1000);
     split(cx, handle, &view, Axis::Rows);

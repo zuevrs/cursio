@@ -1717,20 +1717,10 @@ impl Workspace {
                     || "bar-drag-free".to_string(),
                 ))
             })
-            // In the row with the heads: a mark that takes no room and says where the buttons begin, so that the last head stops short of them (`head_row.rs`).
-            .when(merged, |this| this.child(self.group_marker()))
-            // The chips of the plugins that are running stand at the right end of the strip, before the project: they are the first
-            // thing to fold away behind one chip when the window is narrow.
-            .children(self.render_plugin_chips(f32::from(crate::scale::viewport(window).width), cx))
-            // With the sessions beside the panes, the project is told there, at the head of their panel.
-            .when(draws.project, |this| this.child(self.render_project_chip(cx)))
-            // A newer Cursio is out: its mark stands before the buttons, at the right end of the bar (in the foot of the list while the list is in the layout).
-            .children(if mark_in_the_foot { None } else { self.render_update_mark(mark_shown, true, window, cx) })
-            // A key mode is on (`keymap::modes`): its name stands there too, quietly, and a press on it turns the mode off.
-            .children(self.render_key_mode_chip(window, cx))
-            // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,
-            // the board of the agents), then the panel of files and changes and the one menu that has the rest.
-            .child({
+            .map(|this| {
+                let plugins = self.render_plugin_chips(window_width, cx);
+                let update = if mark_in_the_foot { None } else { self.render_update_mark(mark_shown, true, window, cx) };
+                let mode = self.render_key_mode_chip(window, cx);
                 // A group with nothing in it (the search and the eye hidden, and no new task or board) is not there, with its gap. Each group stands in a capsule of its own (`bar_capsules.rs`, b3302),
                 // unless the whole right end is one capsule already (a strip that hides, `capsules`, b3314).
                 let actions = self.bar_group(
@@ -1758,6 +1748,20 @@ impl Workspace {
                         (!carried).then(|| self.more_button_in("bar-more", in_plate, cx).into_any_element()),
                     ],
                 );
+                // A marker in front of an empty group would reserve the bar's trailing padding and a gap.
+                // Keep the Thread's Files button under the pointer when the row appears or a split closes.
+                if merged && in_head && plugins.is_none() && !draws.project && update.is_none() && mode.is_none()
+                    && actions.is_none() && window_group.is_none()
+                {
+                    self.sidebar.one_row.group_left.set(window_width);
+                    self.sidebar.one_row.measured.set(0.0);
+                    return this;
+                }
+                let this = this.when(merged, |this| this.child(self.group_marker()))
+                    .children(plugins)
+                    .when(draws.project, |this| this.child(self.render_project_chip(cx)))
+                    .children(update)
+                    .children(mode);
                 let groups = div()
                     .flex()
                     .items_center()
@@ -1800,11 +1804,11 @@ impl Workspace {
                 } else {
                     groups.flex_none().children(actions).children(window_group)
                 };
-                if capsules {
+                this.child(if capsules {
                     probe::named(strip_capsules::capsule(&theme, capsule_h, design::rhythm::PLATE_DISC, self.row_edge()).flex_none().child(groups), || "strip-capsule-buttons".to_string()).into_any_element()
                 } else {
                     groups.into_any_element()
-                }
+                })
             });
         // The bar at the window's foot is the same bar, put on the foot with what is the foot's own (`strip_bottom.rs`).
         if at_foot { self.bar_on_the_foot(bar) } else { bar.into_any_element() }
