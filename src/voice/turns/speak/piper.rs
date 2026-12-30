@@ -73,6 +73,14 @@ impl Source {
         Ok((command, rate))
     }
 
+    /// Only a catalog selection can use another installed catalog language.
+    /// Custom paths remain pinned to the exact pair the person selected.
+    fn for_sentence(&self, wanted: Option<&str>) -> Self {
+        let Some(language) = wanted.map(super::primary) else { return self.clone() };
+        let Some(model) = crate::speech::providers::packs::for_language(&self.model, &language) else { return self.clone() };
+        Self { binary: self.binary.clone(), model }
+    }
+
     #[cfg(all(test, target_os = "macos"))]
     fn start(self, id: SpeechId, text: &str, pace: Pace) -> Result<Reply, NoVoice> {
         self.start_for(id, text, pace, "")
@@ -90,7 +98,8 @@ impl Source {
         let start = Instant::now();
         std::thread::Builder::new().name("call-voice".into()).spawn(move || {
             if stopped.load(Ordering::Acquire) { return; }
-            let (command, rate) = match self.command_for(pace, wanted.as_deref()) {
+            let selected = self.for_sentence(wanted.as_deref());
+            let (command, rate) = match selected.command_for(pace, wanted.as_deref()) {
                 Ok(pair) => pair,
                 Err(reason) => {
                     let _ = send.try_send(reason);
@@ -98,14 +107,160 @@ impl Source {
                 }
             };
             let complete = pump(command, line, &stopped, start, |bytes| {
-                send.try_send(Chunk::Pcm(rate, bytes.to_vec())).is_ok()
+                send.send(Chunk::Pcm(rate, bytes.to_vec())).is_ok()
             });
             if complete {
-                let _ = send.try_send(Chunk::End);
+                let _ = send.send(Chunk::End);
             }
         }).map_err(|_| NoVoice::Failed(tr!("Check Piper and the audio output, then try again").to_string()))?;
         Ok(Reply { id, destination, receive, cancel, start, began: None, output: None, done: false })
     }
+}
+
+/// Only the foreground reply owns an output. A speculative sentence can
+/// synthesize into its private bounded pipe but cannot open a device.
+struct Prepared {
+    text: String,
+    hint: String,
+    pace: Pace,
+    reply: Reply,
+}
+
+struct Queue {
+    other: Box<dyn super::Speaker>,
+    source: Option<Source>,
+    active: Option<Reply>,
+    ahead: Option<Prepared>,
+    remaining: std::collections::VecDeque<String>,
+    hint: String,
+    pace: Pace,
+    began: bool,
+}
+
+pub(super) fn queued(other: Box<dyn super::Speaker>) -> Box<dyn super::Speaker> {
+    Box::new(Queue { other, source: None, active: None, ahead: None, remaining: Default::default(),
+        hint: String::new(), pace: Pace::Normal, began: false })
+}
+
+impl Queue {
+    fn clear(&mut self) {
+        // Invalidate both generations before stopping the hardware. Neither
+        // worker has a handle to the output, including across SpeechId reuse.
+        if let Some(active) = &self.active { active.cancel.store(true, Ordering::Release); }
+        if let Some(next) = &self.ahead { next.reply.cancel.store(true, Ordering::Release); }
+        self.ahead = None;
+        self.active = None;
+        self.remaining.clear();
+    }
+
+    fn advance(&mut self, id: SpeechId) -> Result<(), NoVoice> {
+        let text = self.remaining.pop_front().ok_or(NoVoice::Unavailable)?;
+        let ready = self.ahead.take().filter(|next| next.text == text && next.hint == self.hint && next.pace == self.pace);
+        let reply = if let Some(mut next) = ready {
+            // The producer has its own deadline. Time spent waiting for the
+            // previous sentence to drain is not a stalled audio destination.
+            next.reply.start = Instant::now();
+            next.reply.id = id;
+            next.reply
+        } else {
+            self.source.clone().ok_or(NoVoice::Unavailable)?.start_for(id, &text, self.pace, &self.hint)?
+        };
+        self.active = Some(reply);
+        Ok(())
+    }
+
+    fn prepare_one(&mut self, id: SpeechId, text: &str, hint: &str) {
+        let Some(source) = self.source.clone() else { return };
+        if !self.active.as_ref().is_some_and(|active| active.id == id && active.output.is_some()) { return }
+        if self.ahead.as_ref().is_some_and(|next| next.text == text && next.hint == hint) { return }
+        self.ahead = None;
+        if let Ok(reply) = source.start_for(id, text, self.pace, hint) {
+            self.ahead = Some(Prepared { text: text.into(), hint: hint.into(), pace: self.pace, reply });
+        }
+    }
+}
+
+impl super::Speaker for Queue {
+    fn local_service(&self) -> bool { self.other.local_service() }
+
+    fn call_voice(&mut self, config: &crate::config::VoiceConfig) {
+        let source = if config.speech_service_enabled || config.piper_disabled { None } else {
+            Source::from_paths(&config.piper_binary, &crate::speech::providers::packs::selected(&config.piper_model))
+        };
+        if self.source != source { self.clear(); self.source = source; }
+        self.other.call_voice(config);
+    }
+
+    fn prepare(&mut self) { self.clear(); self.other.prepare(); }
+    fn prepare_preview(&mut self, voices: &[super::Voice]) { self.clear(); self.other.prepare_preview(voices); }
+
+    fn speak(&mut self, id: SpeechId, text: &str, hint: &str) -> Result<(), NoVoice> {
+        if self.source.is_none() { return self.other.speak(id, text, hint) }
+        if self.active.is_some() { self.clear(); }
+        self.began = false;
+        self.pace = super::preferences().pace;
+        hint.clone_into(&mut self.hint);
+        self.remaining = super::sentences(text).map(str::to_owned).collect();
+        self.advance(id)
+    }
+
+    fn prefetch(&mut self, id: SpeechId, text: &str, hint: &str) {
+        if self.remaining.is_empty() { self.prepare_one(id, text, hint); }
+    }
+
+    fn discard_prefetch(&mut self) {
+        if self.remaining.is_empty() { self.ahead = None; }
+    }
+
+    fn stop(&mut self, id: SpeechId) {
+        if self.active.as_ref().is_some_and(|a| a.id == id) || self.ahead.as_ref().is_some_and(|a| a.reply.id == id) {
+            self.clear();
+        }
+        self.other.stop(id);
+    }
+
+    fn stop_with_progress(&mut self, id: SpeechId) -> Option<(u64, u32)> {
+        if let Some(active) = self.active.as_mut().filter(|a| a.id == id) {
+            active.cancel.store(true, Ordering::Release);
+            self.ahead = None;
+            let position = active.stop_with_progress();
+            self.clear();
+            return position;
+        }
+        self.other.stop_with_progress(id)
+    }
+
+    fn poll(&mut self) -> Vec<(SpeechId, Spoke)> {
+        let Some(reply) = &mut self.active else { return self.other.poll() };
+        if self.other.audible() { return Vec::new() }
+        let id = reply.id;
+        let Some(how) = reply.poll() else {
+            if self.ahead.is_none() && let Some(next) = self.remaining.front().cloned() {
+                self.prepare_one(id, &next, &self.hint.clone());
+            }
+            return Vec::new();
+        };
+        self.active = None;
+        if how != Spoke::Finished { self.clear(); }
+        if self.remaining.is_empty() { return vec![(id, how)] }
+        if let Err(why) = self.advance(id) {
+            self.clear();
+            return vec![(id, Spoke::Failed(why))];
+        }
+        Vec::new()
+    }
+
+    fn began(&mut self) -> Vec<(SpeechId, Instant)> {
+        let Some(reply) = &mut self.active else { return self.other.began() };
+        if !self.began && let Some(at) = reply.began.take() {
+            self.began = true;
+            return vec![(reply.id, at)];
+        }
+        Vec::new()
+    }
+
+    fn busy(&self) -> bool { self.active.is_some() || self.other.busy() }
+    fn audible(&self) -> bool { self.active.is_some() || self.other.audible() }
 }
 
 fn line(text: &str) -> Option<Vec<u8>> {
@@ -243,13 +398,12 @@ impl Reply {
         let failed = || Some(Spoke::Failed(NoVoice::Failed(
             tr!("Check Piper and the audio output, then try again").to_string()
         )));
-        if self.destination.changed() { return Some(Spoke::Cut); }
+        if self.cancel.load(Ordering::Acquire) || self.destination.changed() { return Some(Spoke::Cut); }
         #[cfg(target_os = "macos")]
         if self.output.as_ref().is_some_and(Output::stalled) { return failed(); }
         while !self.done {
             let limit = if self.output.is_none() { FIRST } else { TOTAL };
             if self.start.elapsed() >= limit { return failed(); }
-            #[cfg(windows)]
             if let Some(output) = &self.output {
                 output.busy();
                 if output.failed() { return failed() }

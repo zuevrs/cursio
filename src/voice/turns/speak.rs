@@ -8,6 +8,7 @@
 //! window reads when it asks (`Speaker::poll`), so nothing the system calls back from its own threads runs conversation logic or touches the window.
 
 use super::ids::SpeechId;
+use super::stream::sentences;
 use super::ports::Speaker;
 use super::state::{NoVoice, Spoke};
 use std::cell::RefCell;
@@ -123,7 +124,9 @@ pub fn choose_for(prefs: &Prefs, text: &str, hint: &str, installed: &[Voice]) ->
     if let Some(voice) = chosen.filter(|_| prefs.anywhere) {
         return Ok(Choice::Voice { id: voice.id.clone() });
     }
-    let Some(wanted) = language_of(text, hint) else {
+    // The Windows room and the caller must select the same first voice.
+    // The output selects the remaining voices as it queues each sentence.
+    let Some(wanted) = language_of(sentences(text).next().unwrap_or(text), hint) else {
         return Ok(match chosen {
             Some(voice) => Choice::Voice { id: voice.id.clone() },
             None => Choice::System,
@@ -244,6 +247,14 @@ fn primary(tag: &str) -> String {
 /// is told from the little words of the languages that use it. What the letters cannot tell goes to `hint`, the person's own language (`ru-RU`), when it
 /// is a language of the same script; and a Latin text that nothing tells is taken to be English, as most of what an agent says is.
 pub fn language_of(text: &str, hint: &str) -> Option<String> {
+    // Identifiers and file names are spoken as part of the surrounding
+    // sentence. They should not outvote the words that introduce them.
+    let prose = text.split('`').step_by(2).flat_map(str::split_whitespace).filter(|word| {
+        let token = word.trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '/' | '_' | '\\'));
+        !token.contains(['/', '\\', '_', '.', ':', '=']) && !token.starts_with("--")
+            && !token.as_bytes().windows(2).any(|s| s[0].is_ascii_lowercase() && s[1].is_ascii_uppercase())
+    }).collect::<Vec<_>>().join(" ");
+    let text = if prose.chars().any(char::is_alphabetic) { &prose } else { text };
     let mut count: Vec<(Script, usize)> = Vec::new();
     let mut unknown = false;
     for ch in text.chars().filter(|ch| ch.is_alphabetic()) {
@@ -419,6 +430,8 @@ fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 struct Relay {
     live: Mutex<Option<(usize, SpeechId)>>,
+    #[cfg(target_os = "macos")]
+    first: Mutex<Option<usize>>,
     ended: Mutex<VecDeque<(SpeechId, Spoke)>>,
     /// What began to sound and was not yet taken, with the moment that the system said so (the Mac's synthesizer tells it).
     #[cfg(target_os = "macos")]
@@ -429,6 +442,8 @@ impl Relay {
     /// The utterance at `key` is being said for `id`.
     fn begin(&self, key: usize, id: SpeechId) {
         *locked(&self.live) = Some((key, id));
+        #[cfg(target_os = "macos")]
+        { *locked(&self.first) = None; }
     }
 
     /// What is being said is let go of: what is told of it from now on is nothing.
@@ -444,7 +459,7 @@ impl Relay {
     #[cfg(target_os = "macos")]
     fn sounding(&self, key: usize, at: std::time::Instant) {
         if let Some((live, id)) = *locked(&self.live)
-            && live == key
+            && locked(&self.first).unwrap_or(live) == key
         {
             locked(&self.began).push_back((id, at));
         }
@@ -494,11 +509,11 @@ pub fn system() -> Box<dyn Speaker> {
     }
     #[cfg(target_os = "macos")]
     {
-        Box::new(mac::MacVoice::new())
+        piper::queued(Box::new(mac::MacVoice::new()))
     }
     #[cfg(windows)]
     {
-        Box::new(service::pc::Pc::new(Box::new(windows::WindowsVoice::system())))
+        piper::queued(Box::new(service::pc::Pc::new(Box::new(windows::WindowsVoice::system()))))
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -753,7 +768,7 @@ mod mac {
         relay: Arc<Relay>,
         voices: Arc<Voices>,
         /// What is being said, kept for as long as it is the live one.
-        utterance: Option<Retained<AVSpeechUtterance>>,
+        utterances: Vec<Retained<AVSpeechUtterance>>,
         local: Option<super::piper::Source>,
         reading: Option<super::piper::Reply>,
         service: Option<super::service::Source>,
@@ -762,7 +777,7 @@ mod mac {
 
     impl MacVoice {
         pub fn new() -> MacVoice {
-            MacVoice { destination: None, parts: OnceCell::new(), relay: Arc::new(Relay::default()), voices: Arc::new(Voices::default()), utterance: None, local: None, reading: None, service: None, synthesis: None }
+            MacVoice { destination: None, parts: OnceCell::new(), relay: Arc::new(Relay::default()), voices: Arc::new(Voices::default()), utterances: Vec::new(), local: None, reading: None, service: None, synthesis: None }
         }
 
         fn parts(&self) -> &Parts {
@@ -786,7 +801,7 @@ mod mac {
             self.synthesis = None;
             self.reading = None;
             self.relay.forget();
-            if self.utterance.take().is_some()
+            if !std::mem::take(&mut self.utterances).is_empty()
                 && let Some(parts) = self.parts.get()
             {
                 // SAFETY: the synthesizer is live, and stopping is what it is asked to do.
@@ -842,33 +857,41 @@ mod mac {
                 return Ok(());
             }
             let destination = destination::Destination::capture();
-            let choice = choose_for(&prefs, text, language, &self.voices.get(installed));
+            let voices = self.voices.get(installed);
             self.voices.refresh(installed);
-            let choice = choice?;
-            // SAFETY: the utterance is made and set on this thread; the voice is looked up by an id that the system gave a moment ago.
-            let utterance = unsafe {
-                let utterance = AVSpeechUtterance::speechUtteranceWithString(&NSString::from_str(text));
-                if let Some(rate) = rate_of(prefs.pace) {
-                    utterance.setRate(rate);
-                }
-                if let Choice::Voice { id: voice } = &choice {
-                    match AVSpeechSynthesisVoice::voiceWithIdentifier(&NSString::from_str(voice)) {
-                        Some(voice) => utterance.setVoice(Some(&voice)),
-                        // Listed and not there to be had: a voice that was not downloaded, or was taken away since.
-                        None => return Err(missing_selection(&prefs)),
+            let utterances = sentences(text).map(|sentence| {
+                let choice = choose_for(&prefs, sentence, language, &voices)?;
+                // SAFETY: the utterance is made and set on this thread; the voice is looked up by an id that the system gave a moment ago.
+                let utterance = unsafe {
+                    let utterance = AVSpeechUtterance::speechUtteranceWithString(&NSString::from_str(sentence));
+                    if let Some(rate) = rate_of(prefs.pace) {
+                        utterance.setRate(rate);
                     }
-                }
-                utterance
-            };
+                    if let Choice::Voice { id: voice } = &choice {
+                        match AVSpeechSynthesisVoice::voiceWithIdentifier(&NSString::from_str(voice)) {
+                            Some(voice) => utterance.setVoice(Some(&voice)),
+                            // Listed and not there to be had: a voice that was not downloaded, or was taken away since.
+                            None => return Err(missing_selection(&prefs)),
+                        }
+                    }
+                    utterance
+                };
+                Ok(utterance)
+            }).collect::<Result<Vec<_>, NoVoice>>()?;
+            let first = utterances.first().ok_or(NoVoice::Unavailable)?;
+            let last = utterances.last().ok_or(NoVoice::Unavailable)?;
             self.parts();
             if destination.changed() {
                 return Err(NoVoice::Unavailable);
             }
             self.destination = Some(destination);
-            self.relay.begin(Retained::as_ptr(&utterance) as usize, id);
-            // SAFETY: as above; the synthesizer queues the utterance and tells its delegate how it went.
-            unsafe { self.parts().synth.speakUtterance(&utterance) };
-            self.utterance = Some(utterance);
+            self.relay.begin(Retained::as_ptr(last) as usize, id);
+            *locked(&self.relay.first) = Some(Retained::as_ptr(first) as usize);
+            for utterance in &utterances {
+                // SAFETY: the same private synthesizer queues and purges the whole reply.
+                unsafe { self.parts().synth.speakUtterance(utterance) };
+            }
+            self.utterances = utterances;
             Ok(())
         }
 
@@ -892,7 +915,7 @@ mod mac {
 
         fn poll(&mut self) -> Vec<(SpeechId, Spoke)> {
             let mut ended = self.relay.take();
-            if let Some(utterance) = &self.utterance
+            if let Some(utterance) = self.utterances.last()
                 && self.destination.as_ref().is_some_and(destination::Destination::changed)
             {
                 self.relay.end(Retained::as_ptr(utterance) as usize, Spoke::Cut);
@@ -908,7 +931,7 @@ mod mac {
                 self.synthesis = None;
             }
             if !ended.is_empty() && self.relay.is_quiet() {
-                self.utterance = None;
+                self.utterances.clear();
                 self.destination = None;
             }
             ended
@@ -952,6 +975,13 @@ mod tests {
 
     fn voice(id: &str, language: &str, grade: Grade) -> Voice {
         Voice { id: id.into(), name: id.into(), language: language.into(), grade, skip: false, preferred: false }
+    }
+
+    #[test]
+    fn sentence_languages_ignore_identifiers_code_and_paths() {
+        let text = "Исправь `veryLongThing.run(). foo.bar` в /src/long/very_long_filename.rs. Open the window! Готово.";
+        let languages = sentences(text).map(|s| language_of(s, "ru").unwrap()).collect::<Vec<_>>();
+        assert_eq!(languages, ["ru", "en", "ru"]);
     }
 
     #[test]

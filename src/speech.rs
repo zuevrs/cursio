@@ -105,6 +105,9 @@ pub struct Settings {
 
 /// An open microphone, and the recognizer fed from it.
 pub trait Ear {
+    /// A closed local segment can account for quiet already captured. None
+    /// means this recognizer has no sample clock.
+    fn sample_clock(&self) -> Option<std::sync::Arc<local::ear::SampleClock>> { None }
     #[cfg(target_os = "macos")]
     fn audio_tap(&self, _tap: crate::voice::turns::realtime::Tap) {}
     /// What this running input reports. Closed inputs and recognizers that own their microphone cannot say.
@@ -389,6 +392,18 @@ fn language_of(settings: &Settings) -> &str {
 #[cfg(not(any(target_os = "macos", windows, test)))]
 fn language_of(_: &Settings) -> &str {
     ""
+}
+
+pub(crate) fn call_session() -> Result<local::session::Session, String> {
+    if let Some(why) = made_to_fail() { return Err(why) }
+    if cfg!(feature = "offscreen") { return Err(tr!("There is no microphone in a test window").to_string()) }
+    let host = local::live::app_host()?;
+    #[cfg(target_os = "macos")]
+    return local::session::Session::open(host, system::open_call);
+    #[cfg(windows)]
+    return local::session::Session::open(host, mic_priority::WindowsEndpoint::open_call);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    local::session::Session::open(host, |stream| { let _ = stream; Err(system::not_bundled()) })
 }
 
 /// Opens the microphone for the recognizer on this computer: the sound goes to the program that runs the model, and the words come as they do from `listen`. Where the program is not staged for this
@@ -1046,6 +1061,8 @@ mod system {
     }
 
     impl super::local::live::Mic for Open {
+        fn processing(&self) -> Option<bool> { processing_of(&self.capture.engine) }
+
         fn lost(&self) -> Option<String> {
             if self.closed.get() || self.capture.live() {
                 return None;
@@ -1073,6 +1090,19 @@ mod system {
 
     /// Opens the microphone for the recognizer on this computer: its first channel goes, as it comes, into `stream`, and into `keep` where the person asked for the sound of a talk that fails to be kept.
     pub fn open_microphone(stream: super::local::stream::Stream, keep: Option<crate::dictation::keep::Tap>) -> Result<Box<dyn super::local::live::Mic>, String> {
+        open_input(keep, move |rate, block| stream.push(rate, block))
+    }
+
+    pub(super) fn open_call(ring: Arc<super::local::session::Ring>) -> Result<Box<dyn super::local::live::Mic>, String> {
+        open_input(None, move |rate, block| {
+            ring.push(rate, block.iter().copied());
+            true
+        })
+    }
+
+    fn open_input(keep: Option<crate::dictation::keep::Tap>, push: impl Fn(f64, &[f32]) -> bool + 'static)
+        -> Result<Box<dyn super::local::live::Mic>, String>
+    {
         if !may_ask() {
             return Err(tr!(NOT_BUNDLED).to_string());
         }
@@ -1089,7 +1119,7 @@ mod system {
             // SAFETY: the buffer is live for the call.
             let buffer = unsafe { buffer.as_ref() };
             first_channel(buffer, |rate, samples| {
-                if !stream.push(rate, samples) {
+                if !push(rate, samples) {
                     return;
                 }
                 if let Some(keep) = &keep {

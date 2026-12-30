@@ -253,15 +253,28 @@ impl Output for Speech {
     fn say(&mut self, voice: Option<&str>, text: &str, wanted: &dyn Fn() -> bool) -> Result<Stream, Fault> {
         // SAFETY: plain calls on the interfaces that this value holds, from the thread that made them; the text is a zero-ended string that lives for the call, and `stream` is where SAPI puts one number.
         unsafe {
-            self.pick(voice)?;
-            // A token switch can reset the engine rate. Never read with a previous pace on failure.
-            self.voice.SetRate(self.requested_rate).map_err(|error| failed(&error))?;
-            let wide: Vec<u16> = text.replace('\0', " ").encode_utf16().chain(std::iter::once(0)).collect();
-            let mut stream = 0u32;
-            if self.moved() || !wanted() {
-                return Err(Fault::Unavailable);
+            let sentences: Vec<_> = super::super::sentences(text).collect();
+            if sentences.is_empty() { return Err(Fault::Unavailable) }
+            let mut stream = 0;
+            let mut selected = voice.map(str::to_owned);
+            let voices = if sentences.len() > 1 { list().map_err(|_| Fault::Unavailable)? } else { Vec::new() };
+            for (index, sentence) in sentences.into_iter().enumerate() {
+                if index > 0 {
+                    let hint = voices.iter().find(|v| Some(v.id.as_str()) == voice).map_or("", |v| v.language.as_str());
+                    let prefs = super::super::Prefs { voice: voice.unwrap_or_default().into(), ..Default::default() };
+                    selected = match super::choose_for(&prefs, sentence, hint, &voices).map_err(|_| Fault::Unavailable)? {
+                        super::super::Choice::System => None,
+                        super::super::Choice::Voice { id } => Some(id),
+                    };
+                }
+                self.pick(selected.as_deref())?;
+                self.voice.SetRate(self.requested_rate).map_err(|error| failed(&error))?;
+                let wide: Vec<u16> = sentence.replace('\0', " ").encode_utf16().chain([0]).collect();
+                if self.moved() || !wanted() { return Err(Fault::Unavailable) }
+                let flags = if index == 0 { SAY } else { SAY & !(SPF_PURGEBEFORESPEAK.0 as u32) };
+                self.voice.Speak(PCWSTR(wide.as_ptr()), flags, Some(&mut stream)).map_err(|error| failed(&error))?;
             }
-            self.voice.Speak(PCWSTR(wide.as_ptr()), SAY, Some(std::ptr::from_mut(&mut stream))).map_err(|error| failed(&error))?;
+            // Only the last stream completes the generation. Silence purges all.
             self.playback.start(stream);
             Ok(stream)
         }

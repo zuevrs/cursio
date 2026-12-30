@@ -76,10 +76,15 @@ pub struct Worker {
 impl Worker {
     /// Starts the thread of capture `id`. Nothing is opened here: the thread decides the way first, and opens nothing that the decision does not allow.
     pub fn spawn(provider: Arc<dyn Provider>, id: u64, ask: Ask, limits: Limits) -> Result<Worker, String> {
+        Self::spawn_for(provider, id, ask, limits, None)
+    }
+
+    pub(super) fn spawn_for(provider: Arc<dyn Provider>, id: u64, ask: Ask, limits: Limits,
+        call: Option<&Arc<super::provider::pcm::Call>>) -> Result<Worker, String> {
         // Resolve before queuing work. Never follow a changed default after
         // waiting for language enumeration or a previous stream to close.
         let pending = if ask.input.is_none() && provider.native_input() {
-            Some(Pcm::prepare(provider.as_ref(), false)?)
+            Some(Pcm::for_call(provider.as_ref(), false, call)?)
         } else { None };
         let pcm = ask.input.as_ref().map(|input| input.0.clone()).or_else(|| pending.clone());
         let (commands, command_rx) = channel();

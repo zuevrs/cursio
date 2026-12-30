@@ -26,6 +26,12 @@ pub enum MicEvent {
 
 /// The microphone and the recognizer that listens to it: the system's own, the one that ordinary dictation uses.
 pub trait Microphone {
+    /// Device ownership is independent of segment ownership in a hands-free call.
+    fn continuous(&mut self, _enabled: bool) {}
+    fn local_recognition(&self) -> bool { false }
+    fn playback(&mut self) {}
+    fn mute_input(&mut self, _muted: bool) {}
+    fn sample_clock(&self, _id: CaptureId) -> Option<std::sync::Arc<crate::speech::local::ear::SampleClock>> { None }
     #[cfg(target_os = "macos")]
     fn audio_tap(&self, _id: CaptureId, _tap: super::realtime::Tap) {}
     /// Whether the system lets Cursio listen.
@@ -122,6 +128,9 @@ pub trait Speaker {
     /// Begins to say `text`. `language` is the person's own language as a tie-breaker for a text that does not show its own; the voice follows the
     /// text. Fails where there is no voice that could say it, and then nothing is said.
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice>;
+    /// Prepare one complete delta, without authorizing it to play.
+    fn prefetch(&mut self, _id: SpeechId, _text: &str, _language: &str) {}
+    fn discard_prefetch(&mut self) {}
     /// Stops what is said, at once. What is not said is no matter.
     fn stop(&mut self, id: SpeechId);
     /// Rendered mono samples and sample rate at interruption. System voices without

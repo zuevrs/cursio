@@ -90,6 +90,7 @@ pub(super) fn poll_selected(
         // Close the receiver before the driver can act on this batch.
         mic.cancel(id);
         mic.unwatch(id);
+        mic.continuous(false);
         // A concurrent permission answer still belongs to the person.
         events.retain(|event| matches!(event, MicEvent::Access(_)));
         events.push(MicEvent::Lost(id, gone()));
@@ -97,6 +98,7 @@ pub(super) fn poll_selected(
         // The driver can detect a dead unit even when the UID and handle
         // already look healthy again. Reject its queued transcript as well.
         input.disconnect();
+        mic.continuous(false);
         events.retain(|event| matches!(event, MicEvent::Access(_) | MicEvent::Lost(..)));
     }
     events
@@ -119,6 +121,8 @@ const SETTLED: Duration = Duration::from_millis(1500);
 pub struct SenseMic {
     // Capture the exact destination approved for this call. No lookup of a new default on resume.
     selected: Option<(String, Option<crate::config::voice_provider::CloudInput>)>,
+    continuous: bool,
+    session: Option<crate::speech::local::session::Session>,
     senses: Senses,
     processed: Option<Listen>,
     open: Vec<Open>,
@@ -144,6 +148,7 @@ struct Watched {
 /// Only levels and an interruption signal leave here until the call accepts the handover.
 struct Duplex {
     input: Open,
+    require_processing: bool,
     reply: String,
     latest: Option<Heard>,
     frames: u32,
@@ -175,7 +180,7 @@ impl Duplex {
         if let Some(why) = input.ear.lost() {
             return Some(MicEvent::Lost(input.id, why));
         }
-        if input.ear.voice_processing() != Some(true) {
+        if self.require_processing && input.ear.voice_processing() != Some(true) {
             return Some(MicEvent::Heard(input.id, Heard::Failed(String::new())));
         }
         if self.latest.is_none() && (input.over || (adopting && !self.reply.trim().is_empty())) {
@@ -227,7 +232,9 @@ impl Open {
                     if let Some(playback) = &mut self.playback
                         && let Heard::Words(text) | Heard::Said(text) = &mut heard
                     {
+                        let original = self.ear.sample_clock().map(|clock| (clock, text.clone()));
                         playback.revise(text);
+                        if let Some((clock, before)) = original { clock.revise(&before, text); }
                     }
                     if let Heard::Level(level) = &heard {
                         levels.push(*level);
@@ -299,6 +306,10 @@ impl SenseMic {
         let quiet = if !live { SETTLED }
             else if open.shown.as_ref().is_some_and(|(text, _)| super::machine::quick_control(text)) { super::state::CONTROL_QUIET }
             else { super::state::LIVE_QUIET };
+        if self.continuous && open.ear.sample_clock().is_some() {
+            open.release(now);
+            return;
+        }
         match open.settled(now, quiet) {
             Some(still) => {
                 info!("voice mic: last words asked for at once, the words have stood still for {} ms", still.as_millis());
@@ -316,7 +327,7 @@ impl SenseMic {
     }
 
     pub fn new(senses: Senses) -> SenseMic {
-        SenseMic { senses, selected: None, duplex: None, processed: None, open: Vec::new(), watch: None, eyes: Vec::new(), asking: None, clock: Instant::now }
+        SenseMic { continuous: false, session: None, senses, selected: None, duplex: None, processed: None, open: Vec::new(), watch: None, eyes: Vec::new(), asking: None, clock: Instant::now }
     }
 
     /// The same, whose microphone can be opened for its level alone with `watch`, and handed to the recognizer when a person is found in it. Nothing is opened until a conversation asks.
@@ -344,20 +355,50 @@ impl SenseMic {
         mic
     }
 
+    fn local(&self) -> bool { self.continuous && matches!(self.selected, Some((_, None))) }
+
+    fn segment(&mut self, language: &str, sink: crate::speech::Sink, watch: bool) -> Result<Box<dyn Ear>, String> {
+        if self.session.is_none() { self.session = Some(crate::speech::call_session()?); }
+        let language = crate::speech::local::catalogue::asked_language(language, || crate::host::system_languages().into_iter().next());
+        let session = self.session.as_mut().ok_or_else(gone)?;
+        let result = session.listen(&language, sink, watch);
+        if result.is_err() { self.session = None; }
+        result
+    }
+
     fn listen(&mut self, id: CaptureId, language: &str, on_device: bool, input: Listen) -> Result<(), String> {
         let (sink, heard) = unbounded();
         let settings = settings(language, on_device);
-        let ear = match &self.selected {
+        let ear = if self.local() { self.segment(language, sink, false) } else { match &self.selected {
             Some((_, Some(cloud))) => crate::speech::providers::listen(cloud, &settings, sink),
             Some((_, None)) => crate::speech::listen_local(&settings, sink),
             None => input(&settings, sink),
-        }?;
+        } }?;
         self.open.push(Open::new(id, ear, heard));
         Ok(())
     }
 }
 
 impl Microphone for SenseMic {
+    fn continuous(&mut self, enabled: bool) {
+        self.continuous = enabled;
+        if !enabled { self.session = None; }
+    }
+
+    fn local_recognition(&self) -> bool { self.local() }
+
+    fn playback(&mut self) {
+        if let Some(session) = &self.session { session.playback(); }
+    }
+
+    fn mute_input(&mut self, muted: bool) {
+        if let Some(session) = &mut self.session { session.mute(muted); }
+    }
+
+    fn sample_clock(&self, id: CaptureId) -> Option<std::sync::Arc<crate::speech::local::ear::SampleClock>> {
+        self.open.iter().find(|c| c.id == id)?.ear.sample_clock()
+    }
+
     #[cfg(target_os = "macos")]
     fn audio_tap(&self, id: CaptureId, tap: super::realtime::Tap) {
         if let Some(open) = self.open.iter().find(|c| c.id == id) {
@@ -399,7 +440,8 @@ impl Microphone for SenseMic {
     fn processing(&self) -> Processing {
         // Never carry a previous engine's state across a stop, replacement or ambiguous overlap.
         let active = match (self.open.as_slice(), self.eyes.as_slice()) {
-            ([], []) => self.duplex.as_ref().and_then(|d| d.input.ear.voice_processing()),
+            ([], []) => self.duplex.as_ref().and_then(|d| d.input.ear.voice_processing())
+                .or_else(|| self.session.as_ref().and_then(|session| session.processing())),
             ([talk], []) if !talk.stopped && !talk.over => talk.ear.voice_processing(),
             ([], [watch]) => watch.eye.voice_processing(),
             _ => None,
@@ -412,10 +454,21 @@ impl Microphone for SenseMic {
     }
 
     fn can_watch(&self) -> bool {
-        self.watch.is_some()
+        self.watch.is_some() || self.local()
     }
 
     fn watch(&mut self, id: CaptureId) -> Result<(), String> {
+        if self.local() {
+            // Isolated routes can adopt on onset. The same decoder already
+            // owns the start of the word when the level detector fires.
+            let language = self.selected.as_ref().map(|(lang, _)| lang.clone()).unwrap_or_default();
+            if self.busy() { return Err(String::new()) }
+            let (sink, heard) = unbounded();
+            let ear = self.segment(&language, sink, true)?;
+            self.duplex = Some(Duplex { input: Open::new(id, ear, heard), require_processing: false,
+                reply: String::new(), latest: None, frames: 0, peak: 0.0 });
+            return Ok(());
+        }
         let Some(opener) = self.watch else { return Err(String::new()) };
         if self.eyes.iter().any(|seen| seen.id == id) {
             return Ok(());
@@ -435,8 +488,11 @@ impl Microphone for SenseMic {
         // Only a watch without reference words can use a level-only
         // fallback. A known reply needs the local recognizer to verify it.
         let (sink, heard) = unbounded();
-        let opened = self.processed.ok_or_else(String::new)
-            .and_then(|listen| listen(&settings(language, true), sink))
+        let opened = if self.local() {
+            self.segment(language, sink, true)
+        } else {
+            self.processed.ok_or_else(String::new).and_then(|listen| listen(&settings(language, true), sink))
+        }
             .and_then(|ear| {
                 if ear.voice_processing() == Some(true) { return Ok(ear) }
                 ear.cancel();
@@ -449,7 +505,7 @@ impl Microphone for SenseMic {
         };
         let mut input = Open::new(id, ear, heard);
         input.playback = Some(super::echo::Playback::new(reply));
-        self.duplex = Some(Duplex { input, reply: reply.into(), latest: None, frames: 0, peak: 0.0 });
+        self.duplex = Some(Duplex { input, require_processing: true, reply: reply.into(), latest: None, frames: 0, peak: 0.0 });
         Ok(())
     }
 
@@ -470,7 +526,7 @@ impl Microphone for SenseMic {
             // while the speaker stops. Only hand over its current words.
             let now = (self.clock)();
             let mut pending = Vec::new();
-            if !on_device {
+            if !on_device && !self.local() {
                 d.input.ear.cancel();
                 return Err(String::new());
             }
@@ -528,6 +584,7 @@ impl Microphone for SenseMic {
     fn poll(&mut self) -> Vec<MicEvent> {
         let mut events = Vec::new();
         let now = (self.clock)();
+        if let Some(session) = &mut self.session { session.poll(); }
         if let Some(duplex) = &mut self.duplex
             && let Some(terminal) = duplex.drain(now, &mut events, false)
         {

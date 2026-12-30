@@ -11,6 +11,29 @@ const SENTENCE: &str = "Another voice says this one instead.";
 const REPLY: &str = "The suite is green. Two files changed.";
 const SECOND_REPLY: &str = "Every test passes now.";
 
+#[test]
+fn local_endpoints_use_audio_time_including_the_pause_before_decode() {
+    use crate::speech::local::ear::SampleClock;
+    use std::sync::Arc;
+    for (text, grace) in [("Открой окно", 700), ("open the file and", 2200)] {
+        let mut b = Bench::new(hands_free_config().for_system_call());
+        b.m.conversation(0, "");
+        b.at(0, Input::Listen);
+        let id = b.id();
+        let clock = Arc::new(SampleClock::default());
+        b.m.local_clock(Some((id, clock.clone())));
+        clock.speech_then_silence(text, grace - 1);
+        b.at(4000, words(id, text));
+        assert!(b.at(4000, Input::Tick).is_empty());
+        // Wall time alone must not end an unfinished clause.
+        assert!(b.at(6000, Input::Tick).is_empty());
+        clock.speech_then_silence(text, grace);
+        assert_eq!(b.at(6001, Input::Tick), [Effect::Stop(id)]);
+        assert!(b.submitted().is_empty());
+        assert!(matches!(b.at(6010, super::fixtures::said(id, text)).as_slice(), [Effect::Submit { .. }]));
+    }
+}
+
 fn said(rig: &Rig) -> Vec<String> {
     rig.voice.borrow().said.iter().map(|(_, text, _)| text.clone()).collect()
 }

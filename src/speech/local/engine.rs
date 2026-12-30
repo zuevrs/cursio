@@ -68,6 +68,9 @@ impl Default for Limits {
 #[derive(Clone, Debug)]
 pub struct Setup {
     program: PathBuf,
+    /// Optional separately pinned sibling. The 0.6.0 batch CLI is never
+    /// probed with unknown arguments, even during background prewarm.
+    helper: Option<PathBuf>,
     /// Words that come before the engine's own on the command line: none in the app (a test runs a script by `sh` with this).
     leading: Vec<OsString>,
     /// What the program has to be, checked once before it is first run: always set in the app, so that a file that was swapped is not run.
@@ -93,14 +96,18 @@ impl Setup {
     pub fn staged_on(platform: Platform, system: Option<SystemVersion>, exe_dir: &Path, store: Store, work: PathBuf) -> Option<Setup> {
         let pin = pins::program(platform, system)?;
         let program = pins::program_path(exe_dir, platform)?;
-        Some(Setup { program, leading: Vec::new(), pin: Some(pin), model: pins::MODEL, store, work, backend: Backend::Auto, threads: None, limits: Limits::default() })
+        Some(Setup { helper: companion(&program), program, leading: Vec::new(), pin: Some(pin), model: pins::MODEL, store, work, backend: Backend::Auto, threads: None, limits: Limits::default() })
     }
+
+    #[cfg(test)]
+    pub(super) fn resident(&mut self) { self.helper = Some(self.program.clone()); }
 
     /// A script that stands in for the engine, run by `sh`, over the model `model`.
     #[cfg(test)]
     pub fn standing_in(script: &Path, model: Model, store: Store, work: PathBuf) -> Setup {
         Setup {
             program: PathBuf::from("sh"),
+            helper: None,
             leading: vec![script.into()],
             pin: None,
             model,
@@ -115,7 +122,7 @@ impl Setup {
     /// A program that is run as it stands, on the processor and held to no pin: for the test of the real engine, on the files that a person names.
     #[cfg(test)]
     pub fn running(program: &Path, model: Model, store: Store, work: PathBuf) -> Setup {
-        Setup { program: program.into(), leading: Vec::new(), pin: None, model, store, work, backend: Backend::Cpu, threads: None, limits: Limits::default() }
+        Setup { helper: companion(program), program: program.into(), leading: Vec::new(), pin: None, model, store, work, backend: Backend::Cpu, threads: None, limits: Limits::default() }
     }
 }
 
@@ -372,10 +379,8 @@ impl Host {
             return Err(error);
         }
         self.reap(session);
-        let resident = *session.resident.get_or_insert_with(|| {
-            let path = self.setup.leading.first().map(Path::new).unwrap_or(&self.setup.program);
-            advertises_residency(path)
-        });
+        let resident = self.setup.helper.is_some();
+        session.resident = Some(resident);
         if session.worker.is_none() {
             *lock(&self.state) = Some(if resident { RecognizerState::Verified } else { RecognizerState::VerifiedOneShot });
         }
@@ -531,31 +536,27 @@ struct Session {
     worker: Option<Worker>,
 }
 
-// The pinned program opts in with this literal flag. Inspect it once, without
-// starting a legacy CLI on prewarm. Only the live handshake establishes readiness.
 const RESIDENT: &str = "--resident-stdio-v1";
 
-pub(super) fn advertises_residency(path: &Path) -> bool {
-    let Ok(mut file) = std::fs::File::open(path) else { return false };
-    let mut buffer = vec![0; 64 * 1024];
-    let mut kept = 0;
-    while let Ok(n) = file.read(&mut buffer[kept..]) {
-        if n == 0 { break }
-        let end = kept + n;
-        if buffer[..end].windows(RESIDENT.len()).any(|part| part == RESIDENT.as_bytes()) { return true }
-        kept = end.min(RESIDENT.len() - 1);
-        buffer.copy_within(end - kept..end, 0);
-    }
-    false
+/// A release can stage the helper beside the CLI without changing the batch
+/// pin. Never execute a file just because it has the right name or a marker.
+pub(super) fn companion(program: &Path) -> Option<PathBuf> {
+    let digest = option_env!(stringify!(CURSIO_SPEECH_RESIDENT_SHA256))?;
+    let helper = program.with_file_name(if cfg!(windows) { "transcribe-resident.exe" } else { "transcribe-resident" });
+    if !helper.symlink_metadata().ok()?.is_file() { return None }
+    (verify::sha256_of(&helper, &mut |_| {}, &Cancel::new()).ok()? == digest).then_some(helper)
 }
 
 /// Version 1 uses a JSON line on stdout after the model loads (type ready, version 1).
-/// Each request is an ASCII line "id language wav_bytes" and exactly that many WAV bytes.
+/// A ready frame may specify audio="pcm_s16le", rate=16000, channels=1.
+/// Without this negotiation v1 means WAV. Each request is an ASCII line
+/// "id language bytes" and exactly that many bytes in the negotiated format.
 /// One JSON line echoes the numeric id with text and optional error. EOF ends the session.
 /// Pipe I/O runs separately so even a process that stops reading audio can be cancelled.
 #[derive(Debug)]
 struct Worker {
     child: Child,
+    pcm: bool,
     input: Option<mpsc::SyncSender<Vec<u8>>>,
     output: mpsc::Receiver<Result<serde_json::Value, Trouble>>,
     id: u64,
@@ -573,7 +574,9 @@ fn read_frame(reader: &mut impl BufRead, cap: usize) -> Result<serde_json::Value
 
 impl Worker {
     fn start(setup: &Setup, backend: Backend, ticket: Option<&Ticket>, stop: &Cancel) -> Result<Self, Trouble> {
-        let mut command = os_exec::command(&setup.program);
+        let helper = setup.helper.as_ref().ok_or(Trouble::ProgramMissing)?;
+        if setup.pin.is_some() && companion(&setup.program).as_ref() != Some(helper) { return Err(Trouble::ProgramWrong) }
+        let mut command = os_exec::command(helper);
         command.args(&setup.leading).arg(RESIDENT).arg("-m").arg(setup.store.path(&setup.model))
             .args(["--backend", backend.word()]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         if let Some(threads) = setup.threads { command.arg("--threads").arg(threads.to_string()); }
@@ -581,7 +584,7 @@ impl Worker {
         let child = command.spawn().map_err(not_started)?;
         let (input, requests) = mpsc::sync_channel::<Vec<u8>>(1);
         let (replies, output) = mpsc::sync_channel(1);
-        let mut worker = Self { child, input: Some(input), output, id: 0, _model: setup.store.use_model() };
+        let mut worker = Self { child, pcm: false, input: Some(input), output, id: 0, _model: setup.store.use_model() };
         let mut stdin = worker.child.stdin.take().ok_or(Trouble::NoAnswer)?;
         let mut stdout = BufReader::new(worker.child.stdout.take().ok_or(Trouble::NoAnswer)?);
         let limits = setup.limits;
@@ -601,6 +604,12 @@ impl Worker {
         if hello["type"] != "ready" || hello["version"] != 1 || !hello["error"].is_null() {
             return Err(hello["error"].as_str().and_then(classify).unwrap_or(Trouble::NoAnswer));
         }
+        worker.pcm = match hello.get("audio") {
+            None => false,
+            Some(audio) if audio == "wav" => false,
+            Some(audio) if audio == "pcm_s16le" && hello["rate"] == RATE && hello["channels"] == 1 => true,
+            _ => return Err(Trouble::NoAnswer),
+        };
         if !worker.alive() { return Err(Trouble::Crashed(tr!("ended by the system").to_string())) }
         Ok(worker)
     }
@@ -624,9 +633,15 @@ impl Worker {
     fn recognize(&mut self, ticket: &Ticket, samples: &[i16], language: &str, limits: Limits) -> Result<Transcript, Trouble> {
         self.id += 1;
         let language = super::catalogue::base_language(language).ok_or(Trouble::Language)?;
-        let wav = wav::encode(samples);
-        let mut request = format!("{} {language} {}\n", self.id, wav.len()).into_bytes();
-        request.extend_from_slice(&wav);
+        let mut request = if self.pcm {
+            format!("{} {language} {}\n", self.id, samples.len() * 2).into_bytes()
+        } else {
+            let wav = wav::encode(samples);
+            let mut frame = format!("{} {language} {}\n", self.id, wav.len()).into_bytes();
+            frame.extend_from_slice(&wav);
+            frame
+        };
+        if self.pcm { request.extend(samples.iter().flat_map(|sample| sample.to_le_bytes())); }
         self.input.as_ref().ok_or(Trouble::NoAnswer)?.try_send(request)
             .map_err(|_| Trouble::Crashed(tr!("ended by the system").to_string()))?;
         let timeout = limits.base + Duration::from_secs((samples.len() / RATE as usize) as u64);
@@ -901,7 +916,7 @@ done
 
     #[test]
     fn resident_loads_once_for_multiple_captures_and_times_only_the_first_words() {
-        let rig = rig(RESIDENT_SCRIPT);
+        let rig = rig_with(RESIDENT_SCRIPT, Setup::resident);
         let host = &rig.host;
         assert_eq!(host.state(), None);
         host.prewarm().unwrap();
@@ -922,6 +937,19 @@ done
         assert_eq!(std::fs::read_to_string(rig.path("loads")).unwrap().lines().count(), 1);
         assert_eq!(host.setup.store.users(), 1);
         assert_eq!(rig.work_entries(), 0);
+    }
+
+    #[test]
+    fn raw_pcm_requires_an_explicit_mono_16k_greeting() {
+        for rate in [16000, 24000] {
+            let hello = format!(r#""version":1,"audio":"pcm_s16le","channels":1,"rate":{rate}"#);
+            let script = RESIDENT_SCRIPT.replace(r#""version":1"#, &hello);
+            let rig = rig_with(&script, Setup::resident);
+            let answer = rig.host.recognize(&ticket(&rig), &[-256, 511], "ru");
+            if rate == 16000 { assert_eq!(answer.unwrap().text, "ru 4"); }
+            else { assert_eq!(answer, Err(Trouble::NoAnswer)); }
+            assert_eq!(rig.work_entries(), 0);
+        }
     }
 
     #[test]
@@ -946,7 +974,7 @@ done
         for always in [false, true] {
             let crash = if always { "exit 1" } else { "[ -f \"$root/failed\" ] || { touch \"$root/failed\"; exit 1; }" };
             let script = RESIDENT_SCRIPT.replace("    count=", &format!("    {crash}\n    count="));
-            let rig = rig_with(&script, |setup| setup.backend = Backend::Cpu);
+            let rig = rig_with(&script, |setup| { setup.resident(); setup.backend = Backend::Cpu; });
             let host = &rig.host;
             host.prewarm().unwrap();
             let result = host.recognize(&host.begin(), &[0; 800], "en");
@@ -966,7 +994,7 @@ done
 
     #[test]
     fn loading_needs_an_acknowledgement_and_can_be_cancelled() {
-        let rig = rig("# --resident-stdio-v1\nexec sleep 30\n");
+        let rig = rig_with("exec sleep 30\n", Setup::resident);
         let host = &rig.host;
         std::thread::scope(|scope| {
             let running = scope.spawn(|| host.prewarm());
@@ -984,7 +1012,7 @@ done
 
     #[test]
     fn cancellation_interrupts_a_worker_that_stops_reading_audio() {
-        let rig = rig(&RESIDENT_SCRIPT.replace("    count=", "    echo blocked > \"$root/reading\"\n    exec sleep 30\n    count="));
+        let rig = rig_with(&RESIDENT_SCRIPT.replace("    count=", "    echo blocked > \"$root/reading\"\n    exec sleep 30\n    count="), Setup::resident);
         let host = &rig.host;
         host.prewarm().unwrap();
         let claim = host.begin();
@@ -1011,7 +1039,7 @@ done
             RESIDENT_SCRIPT.replace("\"id\":%s", "\"id\":9%s"),
             RESIDENT_SCRIPT.replace("    count=", "    head -c 8192 /dev/zero\n    count="),
         ] {
-            let rig = rig_with(&script, |setup| setup.limits.most_output = 1024);
+            let rig = rig_with(&script, |setup| { setup.resident(); setup.limits.most_output = 1024; });
             assert_eq!(rig.host.recognize(&ticket(&rig), &[0; 800], "en"), Err(Trouble::NoAnswer));
             assert_eq!(rig.host.state(), Some(RecognizerState::Verified));
             assert_eq!(rig.host.setup.store.users(), 0);

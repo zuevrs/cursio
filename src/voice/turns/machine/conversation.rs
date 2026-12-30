@@ -13,7 +13,7 @@ pub(super) struct Conversation {
     dispatched: VecDeque<(TurnId, Instant, String)>,
     pub(super) sound_observed: bool,
     pub(super) speaker_tail: Option<Instant>,
-    local_clock: Option<CaptureId>,
+    local_clock: Option<(CaptureId, std::sync::Arc<crate::speech::local::ear::SampleClock>)>,
 }
 
 // Recognition can repeat a final under a new capture ID while a reply is
@@ -201,6 +201,10 @@ impl Machine {
         true
     }
 
+    pub(crate) fn local_clock(&mut self, clock: Option<(CaptureId, std::sync::Arc<crate::speech::local::ear::SampleClock>)>) {
+        self.conversation.local_clock = clock;
+    }
+
     pub(super) fn conversation_tick(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         if self.local_audio_pending(now) { return }
         if self.held.is_some() && self.quietly_listening(now) && self.sent.is_none() && self.is_conversation() {
@@ -214,8 +218,7 @@ impl Machine {
         if self.mode != Mode::HandsFree || !matches!(self.phase, Phase::Listening | Phase::Pending) { return false }
         let Some(cap) = &mut self.cap else { return false };
         if cap.over || cap.stopped.is_some() { return false }
-        let Some(clock) = crate::speech::local::live::take_clock(cap.since, now) else { return false };
-        self.conversation.local_clock = Some(cap.id);
+        let Some((_, clock)) = self.conversation.local_clock.as_ref().filter(|(id, _)| *id == cap.id) else { return false };
         let quiet = clock.quiet(&cap.words);
         if quiet.is_none() {
             self.listening_since = Some(now);
@@ -225,7 +228,12 @@ impl Machine {
         if !cap.words.is_empty() {
             // Do not charge a second pause after a slow decode, or advance
             // the endpoint through an underrun with no incoming samples.
-            cap.words_at = now.checked_sub(quiet.unwrap_or_default()).unwrap_or(cap.since).max(cap.since);
+            cap.words_at = now.checked_sub(quiet.unwrap_or_default()).unwrap_or(cap.since);
+            if let Some((due, _)) = &mut cap.grace {
+                // Incomplete clauses wait for actual samples, even if a
+                // callback stalls while the deadline is pending.
+                *due = cap.words_at + CLAUSE_QUIET;
+            }
         }
         quiet.is_none()
     }
@@ -236,12 +244,20 @@ impl Machine {
                 && !c.words.is_empty() && self.is_conversation())
     }
 
+    pub(super) fn local_segment(&self) -> bool {
+        self.cap.as_ref().is_some_and(|cap| !cap.over && cap.stopped.is_none()
+            && self.conversation.local_clock.as_ref().is_some_and(|(id, _)| *id == cap.id))
+    }
+
     // A short burst after a reply can still be the start of a longer
     // sentence. Only a recognized control gets the shorter deadline.
     pub(super) fn endpoint(&self, words: &str) -> (Duration, Duration) {
         let t = &self.cfg.timing;
-        let local = self.cap.as_ref().is_some_and(|cap| self.conversation.local_clock == Some(cap.id) && !cap.over);
-        let pause = if local { t.end_of_speech.max(super::super::state::LOCAL_QUIET) } else { t.end_of_speech };
+        if self.local_segment() {
+            let pause = super::super::state::LOCAL_QUIET;
+            return (pause, if incomplete_clause(words) { CLAUSE_QUIET } else { pause });
+        }
+        let pause = t.end_of_speech;
         if quick_control(words) || (self.is_conversation() && (intent(words).is_some()
             || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && goes_on::complete_lookup(words)))) {
             (CONTROL_QUIET, CONTROL_QUIET)

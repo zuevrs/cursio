@@ -153,7 +153,7 @@ impl BundleHealth {
         // The CLI usually inspects a fresh process with no cached Host.
         let recognizer = match runtime.recognizer(&program, &model) {
             Some(RecognizerState::Verified) if pins::program_path(exe_dir, platform)
-                .is_some_and(|path| !super::engine::advertises_residency(&path)) => Some(RecognizerState::VerifiedOneShot),
+                .is_some_and(|path| super::engine::companion(&path).is_none()) => Some(RecognizerState::VerifiedOneShot),
             state => state,
         };
         Self { program, notices, model, piper, runtime, recognizer, first_transcript }
@@ -262,7 +262,7 @@ mod tests {
         let scratch = Scratch::new("speech-voice");
         let root = scratch.create();
         let hashes = [digest(b"abc"), digest(b"{}")];
-        let voices = [packs::Pack { id: "voice", hashes: [&hashes[0], &hashes[1]], sizes: [3, 2] }];
+        let voices = [packs::Pack { path: "", id: "voice", hashes: [&hashes[0], &hashes[1]], sizes: [3, 2] }];
         let dir = root.join("piper-packs").join(hashes.join("-"));
         std::fs::create_dir_all(&dir).unwrap();
         write(&dir.join("voice.onnx"), b"abc");

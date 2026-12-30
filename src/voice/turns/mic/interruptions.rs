@@ -34,6 +34,22 @@ fn channel() -> Sink {
     CHANNEL.with(|channel| channel.borrow().clone().unwrap())
 }
 
+#[cfg(test)]
+#[test]
+fn twenty_bilingual_replies_offer_no_echo_to_the_driver() {
+    let mut mic = mic();
+    let call = Call::next();
+    for turn in 1..=20 {
+        let watch = CaptureId::new(call, turn);
+        let reply = ["Окно открыто", "The tests have finished", "Задача выполнена"][turn as usize % 3];
+        mic.watch_reply(watch, "", reply).unwrap();
+        channel().unbounded_send(Heard::Words(reply.into())).unwrap();
+        assert!(mic.poll().is_empty());
+        mic.unwatch(watch);
+        assert!(channel().unbounded_send(Heard::Said(reply.into())).is_err());
+    }
+}
+
 #[test]
 fn processed_playback_and_short_answers_share_a_signal_but_only_the_answer_cuts_in() {
     let mut mic = mic();

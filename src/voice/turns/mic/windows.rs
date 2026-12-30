@@ -76,6 +76,9 @@ impl WindowsInput {
 }
 
 impl Microphone for WindowsInput {
+    fn continuous(&mut self, enabled: bool) { self.mic.continuous(enabled); }
+    fn mute_input(&mut self, muted: bool) { self.mic.mute_input(muted); }
+
     fn access(&self) -> Access {
         self.mic.access()
     }

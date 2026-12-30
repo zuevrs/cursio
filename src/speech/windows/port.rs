@@ -49,6 +49,7 @@ struct Live {
 
 pub struct WindowsMic {
     provider: Arc<dyn Provider>,
+    call: Option<Arc<super::provider::pcm::Call>>,
     consent: Option<Consent>,
     limits: Limits,
     live: Vec<Live>,
@@ -77,14 +78,14 @@ impl WindowsMic {
             continues: std::mem::take(&mut self.going_on),
             watches: true,
         };
-        let worker = Worker::spawn(self.provider.clone(), next_stamp(), ask, self.limits.clone())?;
+        let worker = Worker::spawn_for(self.provider.clone(), next_stamp(), ask, self.limits.clone(), self.call.as_ref())?;
         self.live.push(Live { id, worker, watching: false });
         Ok(())
     }
 
     /// A port over `provider`: the system's (`system`), or a test's.
     pub fn with(provider: Arc<dyn Provider>) -> WindowsMic {
-        WindowsMic { provider, consent: None, limits: Limits::default(), live: Vec::new(), watch: None, language: None, ended: None, going_on: false }
+        WindowsMic { provider, call: None, consent: None, limits: Limits::default(), live: Vec::new(), watch: None, language: None, ended: None, going_on: false }
     }
 
     /// The port over this PC's own Windows: its recognizers, its microphone and its settings. Nothing is read or opened until a capture is.
@@ -119,6 +120,23 @@ impl WindowsMic {
 }
 
 impl Microphone for WindowsMic {
+    fn continuous(&mut self, enabled: bool) {
+        if enabled && self.provider.native_input() {
+            self.call.get_or_insert_with(Default::default);
+        } else { self.call = None; }
+    }
+
+    fn mute_input(&mut self, muted: bool) {
+        #[cfg(windows)]
+        if let Some(call) = &self.call
+            && let Some(source) = call.source.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        {
+            source.ring.gate(muted);
+        }
+        #[cfg(not(windows))]
+        let _ = muted;
+    }
+
     fn access(&self) -> Access {
         match self.provider.refusal() {
             Some(trouble) => Access::Refused(trouble.say()),
@@ -139,7 +157,11 @@ impl Microphone for WindowsMic {
 
     fn watch(&mut self, id: CaptureId) -> Result<(), String> {
         if self.watch.is_some() || !self.live.is_empty() { return Err(Trouble::Busy.say()) }
-        self.watch = Some((id, Input::start(self.provider.clone(), self.language.clone())?));
+        let input = if let Some(call) = &self.call {
+            let pcm = super::provider::pcm::Pcm::for_call(self.provider.as_ref(), true, Some(call))?;
+            Input::produce(self.provider.clone(), pcm, self.language.clone())?
+        } else { Input::start(self.provider.clone(), self.language.clone())? };
+        self.watch = Some((id, input));
         Ok(())
     }
 

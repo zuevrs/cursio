@@ -41,6 +41,7 @@ pub mod pins;
 pub mod ready;
 pub mod says;
 pub mod store;
+pub(crate) mod session;
 pub mod stream;
 pub mod verify;
 

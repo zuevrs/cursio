@@ -39,6 +39,10 @@ impl Default for Cut {
 }
 
 impl Cut {
+    /// Calls decode early. The conversation owns continuation grace. Dictation
+    /// keeps its longer cut because there is no turn controller behind the key.
+    pub(super) fn call() -> Self { Self::new(300, 12_000) }
+
     pub fn new(pause_ms: usize, longest_ms: usize) -> Cut {
         Cut { pause: ms(pause_ms), longest: ms(longest_ms), ..Cut::default() }
     }

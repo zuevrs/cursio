@@ -250,6 +250,7 @@ pub fn held_host() -> Option<Arc<Host>> {
 
 /// An open microphone, as the system's glue gives it. It feeds the `Stream` that it was opened with until it is closed.
 pub trait Mic {
+    fn processing(&self) -> Option<bool> { None }
     /// Closes it: nothing more comes from it. Closing it again is no harm.
     fn close(&self);
     /// The device stopped while the capture was still open.
@@ -259,21 +260,8 @@ pub trait Mic {
 }
 
 /// The words for a fault of the ear, or for a stop that nobody is waiting for.
-fn told(fault: &Fault, language: &str) -> String {
+pub(super) fn told(fault: &Fault, language: &str) -> String {
     says::fault(fault, language).map_or_else(|| tr!("It was stopped").to_string(), |said| said.line)
-}
-
-// SenseMic checks Ear::lost on each active ear after draining its events.
-// Its driver then delivers Tick on this same thread. A different poll or a
-// new capture must never inherit the old microphone's sample clock.
-thread_local! {
-    static POLLED: std::cell::Cell<Option<(Instant, std::sync::Weak<super::ear::SampleClock>)>> = const { std::cell::Cell::new(None) };
-}
-
-pub(crate) fn take_clock(since: Instant, tick: Instant) -> Option<Arc<super::ear::SampleClock>> {
-    let (polled, weak) = POLLED.take()?;
-    let clock = weak.upgrade()?;
-    (polled >= tick && clock.opened >= since).then_some(clock)
 }
 
 /// Opens the recognizer on this computer for a talk in `language`: `open_mic` opens the microphone and is given the stream that it feeds, and the ear reads that and has `host` answer each piece.
@@ -320,9 +308,10 @@ impl Live {
 }
 
 impl Ear for Live {
+    fn sample_clock(&self) -> Option<Arc<super::ear::SampleClock>> { self.ear.clock().upgrade() }
+
     fn lost(&self) -> Option<String> {
         let Some(why) = self.mic.lost() else {
-            POLLED.set(Some((Instant::now(), self.ear.clock())));
             return None;
         };
         // A delayed device loss must not invalidate a newer capture's host.
@@ -558,22 +547,18 @@ echo $n > "$root/count.txt"
     }
 
     #[test]
-    fn only_the_current_poll_can_supply_a_local_partial_clock() {
+    fn each_local_capture_has_its_own_clock() {
         let rig = rig(pieces());
-        let since = Instant::now();
         let mut talk = rig.open();
         talk.give(&[tone(800, 3000.), quiet(1800)]);
         assert_eq!(talk.told(|one| matches!(one, Heard::Words(_))), [Heard::Words("piece 1".into())]);
-        let tick = Instant::now();
-        let ear = talk.ear.as_ref().unwrap();
-        assert!(ear.lost().is_none());
-        let clock = take_clock(since, tick).unwrap();
+        let clock = talk.ear.as_ref().unwrap().sample_clock().unwrap();
         assert!(clock.quiet("piece 1").unwrap() >= Duration::from_millis(1600));
-        assert!(take_clock(since, tick).is_none());
-        assert!(ear.lost().is_none());
-        assert!(take_clock(since, tick + Duration::from_secs(30)).is_none());
-        assert!(ear.lost().is_none());
-        assert!(take_clock(tick, tick).is_none());
+        drop(talk);
+        let next = rig.open();
+        let other = next.ear.as_ref().unwrap().sample_clock().unwrap();
+        assert!(!Arc::ptr_eq(&clock, &other));
+        assert_eq!(other.quiet("piece 1"), None);
     }
 
     #[test]
@@ -754,7 +739,9 @@ echo '{"type":"ready","version":1}'
 while read -r line; do :; done
 echo released > "$(dirname "$0")/released"
 "#, atomic_file::PRIVATE).unwrap();
-    let host = Arc::new(Host::new(Setup::standing_in(&script, model, store.clone(), root.join("work"))));
+    let mut setup = Setup::standing_in(&script, model, store.clone(), root.join("work"));
+    setup.resident();
+    let host = Arc::new(Host::new(setup));
     let timeout = Duration::from_secs(3);
     let mut cache = Cache { host: Some(host.clone()), timeout: Some(timeout), ..Cache::default() };
     host.prewarm().unwrap();

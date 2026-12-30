@@ -79,6 +79,10 @@ impl Provider for System {
     fn open_online(&self, capture: u64, way: &Way, pending: &Pcm) -> Result<Box<dyn Recognizer>, Trouble> {
         apartment();
         let Way::Online { language } = way else { return Err(Trouble::Unavailable) };
+        // WinRT owns its implicit default input. Release a previous SAPI route first.
+        if let Some(call) = pending.call.as_ref().and_then(std::sync::Weak::upgrade) {
+            call.source.lock().unwrap_or_else(|e| e.into_inner()).take();
+        }
         Ok(Box::new(online::open(capture, language, pending)?))
     }
 

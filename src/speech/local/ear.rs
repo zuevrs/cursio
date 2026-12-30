@@ -11,10 +11,10 @@ use crate::speech::{Ear, Heard, Sink};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 mod timing;
-pub(crate) use timing::SampleClock;
+pub use timing::SampleClock;
 
 /// The pieces that wait for the engine: at the longest a piece is `Cut::longest`, so this is the most sound that is held, and it is a little over a minute and a half.
 const QUEUE: usize = 8;
@@ -26,6 +26,7 @@ const LEVEL_EVERY: usize = 640;
 /// Where the sound comes from: the microphone where there is one, and a file in a test. The samples are 16 kHz, mono, 16-bit, whatever the device gives (the source converts), and the
 /// source is dropped when the capture ends, which is when the microphone is let go.
 pub trait Pcm: Send {
+    fn meter_separate(&self) -> bool { false }
     /// Puts into `into` the samples that came since the last call, waiting up to `wait` for some, and says whether the sound goes on.
     fn read(&mut self, into: &mut Vec<i16>, wait: Duration) -> Result<Flow, Lost>;
 }
@@ -121,7 +122,7 @@ impl LocalEar {
     /// Starts listening to `pcm`. Whatever an earlier capture still has running at the engine is ended.
     pub fn start(host: Arc<Host>, pcm: Box<dyn Pcm>, listen: Listen, sink: Sink) -> Result<LocalEar, Fault> {
         let Listen { language, cut, say } = listen;
-        let shared = Arc::new(Shared { clock: Arc::new(SampleClock::new(Instant::now())), stopping: AtomicBool::new(false), cancelled: AtomicBool::new(false), over: Mutex::new(false), sink, say });
+        let shared = Arc::new(Shared { clock: Arc::new(SampleClock::default()), stopping: AtomicBool::new(false), cancelled: AtomicBool::new(false), over: Mutex::new(false), sink, say });
         let ticket = host.begin();
         let (jobs, queue) = mpsc::sync_channel(QUEUE);
         let reading = {
@@ -183,7 +184,8 @@ fn read(shared: &Shared, ticket: &Ticket, mut pcm: Box<dyn Pcm>, mut segmenter: 
         };
         let pieces = segmenter.push_timed(&samples);
         shared.clock.record(segmenter.position(), pieces.last().map(|(through, _)| *through));
-        for chunk in samples.chunks(LEVEL_EVERY) {
+        let meter = if pcm.meter_separate() { &[][..] } else { &samples[..] };
+        for chunk in meter.chunks(LEVEL_EVERY) {
             block.extend_from_slice(chunk);
             if block.len() >= LEVEL_EVERY {
                 shared.tell(Heard::Level(level(&block)));
@@ -235,6 +237,10 @@ fn answer(shared: &Shared, ticket: &Ticket, host: &Host, language: &str, queue: 
         }
         match queue.recv_timeout(LOOK) {
             Ok(Job::Piece(through, samples)) => match host.recognize(ticket, &samples, language) {
+                Ok(Transcript { cut: true, .. }) => {
+                    shared.fail(Fault::TooSlow);
+                    return;
+                }
                 Ok(Transcript { text, .. }) => {
                     if text.is_empty() {
                         shared.clock.decoded(through, None);

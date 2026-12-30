@@ -20,6 +20,7 @@ pub(super) fn fenced(binary: &Path) -> Command {
 
 pub(super) fn pump(mut command: Command, line: Vec<u8>, cancel: &AtomicBool, start: Instant,
     mut send: impl FnMut(&[u8]) -> bool) -> bool {
+    if cancel.load(Ordering::Acquire) || start.elapsed() >= FIRST { return false }
     let Ok(mut child) = command.spawn() else { return false };
     let mut input = child.stdin.take().unwrap();
     let mut output = child.stdout.take().unwrap();

@@ -507,6 +507,10 @@ impl Machine {
         self.mode
     }
 
+    pub(super) fn continuous_input(&self) -> bool {
+        self.mode == Mode::HandsFree && self.armed && !matches!(self.phase, Phase::Paused(_) | Phase::Ended(_))
+    }
+
     /// The capture that the microphone is open for now, if one is.
     pub fn open_capture(&self) -> Option<CaptureId> {
         self.cap.as_ref().map(|cap| cap.id)
@@ -1875,6 +1879,12 @@ impl Machine {
         }
     }
 
+    pub(super) fn next_sentence(&self) -> Option<(SpeechId, &str)> {
+        let early = self.early.as_ref()?;
+        if early.cut || self.talk.as_ref()?.id != early.speech || self.sent.as_ref()?.progress.defer_stream() { return None }
+        Some((early.speech, early.queue.peek()?))
+    }
+
     fn continue_reply(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         if self.phase != Phase::Waiting || self.talk.is_some() || self.cap.is_some() || self.ask_waits
             || self.held.is_some() || self.edit.is_some() || !self.is_ours() { return }
@@ -2444,6 +2454,7 @@ impl Machine {
                 let quiet = now.saturating_duration_since(cap.words_at);
                 let spoke = !cap.words.is_empty();
                 let held = cap.held;
+                let local = self.local_segment();
                 // Avoid reclassifying the utterance on every microphone beat.
                 let (endpoint, grace) = if spoke && self.mode == Mode::HandsFree && quiet >= CONTROL_QUIET.min(t.end_of_speech) {
                     if cap.before.is_empty() { self.endpoint(&cap.words) } else { self.endpoint(&joined(&cap.before, &cap.words)) }
@@ -2456,11 +2467,13 @@ impl Machine {
                 } else if age >= t.longest {
                     self.finalize(now, fx);
                 } else if spoke && quiet >= endpoint
-                    && !self.sound_holds_the_end(now)
+                    && (local || !self.sound_holds_the_end(now))
                 {
                     // The quiet that ended the phrase is inside its grace period, which is counted from the last words (`Cap::goes_at`).
                     if let Some(cap) = self.cap.as_mut() {
-                        let due = cap.goes_at(now, grace);
+                        // The local VAD already measured silence. UI meter
+                        // delivery can lag and must not start another timer.
+                        let due = if local { (cap.words_at + grace).max(now) } else { cap.goes_at(now, grace) };
                         if due == now {
                             return self.finalize(now, fx);
                         }
@@ -2482,7 +2495,7 @@ impl Machine {
             }
             Phase::Pending => {
                 // A person who speaks while the phrase waits to go puts its end off: what the recognizer has not made words of yet is not cut (`goes_on`).
-                self.put_off_by_sound(now);
+                if !self.local_segment() { self.put_off_by_sound(now); }
                 let Some(cap) = &self.cap else { return };
                 if cap.grace.as_ref().is_some_and(|(at, _)| now >= *at) {
                     if cap.over {

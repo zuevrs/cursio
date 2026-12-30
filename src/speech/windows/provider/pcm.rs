@@ -26,7 +26,14 @@ struct Buffer {
 }
 
 #[derive(Default)]
+pub(crate) struct Call {
+    #[cfg(windows)]
+    pub(crate) source: Mutex<Option<super::super::system::wasapi::Source>>,
+}
+
+#[derive(Default)]
 pub struct Pcm {
+    pub(crate) call: Option<std::sync::Weak<Call>>,
     #[cfg(windows)]
     pub(crate) endpoint: Option<crate::speech::mic_priority::WindowsEndpoint>,
     pub(crate) watch: bool,
@@ -36,6 +43,10 @@ pub struct Pcm {
 
 impl Pcm {
     pub(crate) fn prepare(provider: &dyn Provider, watch: bool) -> Result<Arc<Self>, String> {
+        Self::for_call(provider, watch, None)
+    }
+
+    pub(crate) fn for_call(provider: &dyn Provider, watch: bool, call: Option<&Arc<Call>>) -> Result<Arc<Self>, String> {
         #[cfg(windows)]
         let endpoint = if provider.native_input() {
             Some(crate::speech::mic_priority::WindowsEndpoint::saved().ok_or_else(|| Trouble::NoDevice.say())?)
@@ -45,6 +56,7 @@ impl Pcm {
         Ok(Arc::new(Self {
             #[cfg(windows)]
             endpoint,
+            call: call.map(Arc::downgrade),
             watch,
             ..Self::default()
         }))

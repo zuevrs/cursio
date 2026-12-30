@@ -626,7 +626,14 @@ impl Turns {
                 other => other,
             };
             let Some(machine) = self.machine.as_mut() else { break };
+            if let Input::Mute(on) = &input { self.mic.mute_input(*on); }
+            if matches!(input, Input::Tick) {
+                let active = machine.open_capture();
+                machine.local_clock(active.and_then(|id| self.mic.sample_clock(id).map(|clock| (id, clock))));
+            }
             let effects = machine.step(input, now);
+            let continuous = machine.continuous_input();
+            if continuous { self.mic.continuous(true); }
             // The end of what the person said is read while the talk is open: the effects below may be its end, and it is gone by then. A talk that ended without sending leaves nothing to count from.
             match machine.spoke_until() {
                 Some(at) => self.spoke = Some(at),
@@ -682,6 +689,7 @@ impl Turns {
                         }
                     }
                     Effect::Speak { id, text } => {
+                        self.mic.playback();
                         voiceless = false;
                         // The sentence that a person asked to hear the voice by is said by the voice that was chosen whatever its language, as the Settings' own sample is: it is that voice that is
                         // heard, not what the Mac would pick for the sentence. It is so for its own speech alone and the process is put back as it was at once: a sentence that cannot be said
@@ -717,7 +725,7 @@ impl Turns {
                                 queue.push_back(Input::MicLost { capture: id, why: super::mic::gone() });
                                 continue;
                             }
-                            let reply = self.machine.as_ref().and_then(Machine::duplex_reply).filter(|_| self.on_device);
+                            let reply = self.machine.as_ref().and_then(Machine::duplex_reply).filter(|_| self.on_device || self.mic.local_recognition());
                             let start = match reply {
                                 Some(text) => self.mic.watch_reply(id, &self.language, text),
                                 None => self.mic.watch(id),
@@ -781,6 +789,12 @@ impl Turns {
                     }
                 }
             }
+            if !continuous { self.mic.continuous(false); }
+        }
+        if let Some((id, next)) = self.machine.as_ref().and_then(Machine::next_sentence) {
+            self.speaker.prefetch(id, next, &self.language);
+        } else {
+            self.speaker.discard_prefetch();
         }
         out
     }
