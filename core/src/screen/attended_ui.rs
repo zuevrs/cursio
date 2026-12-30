@@ -553,9 +553,44 @@ enum ResumePress {
     Switch,
 }
 
+/// A picker choice applies to one new window only. Turning prompts off
+/// declines risky actions, never grants blanket approval.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowAccess {
+    Watch,
+    Point,
+    #[default]
+    Act,
+    ActBlockRisk,
+}
+
+impl WindowAccess {
+    pub fn for_scope(self, display: bool) -> Self {
+        if display { Self::Watch } else { self }
+    }
+
+    pub fn acts(self) -> bool {
+        matches!(self, Self::Act | Self::ActBlockRisk)
+    }
+}
+
+/// The picker grants exactly this window once. Host readiness and the
+/// first send may arrive in either order, even after the picker is gone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowGrant {
+    pub owner: String,
+    pub call: Option<u64>,
+    pub window: u32,
+    pub access: WindowAccess,
+    pub attempt: (u64, u64),
+    pub sent: Option<u64>,
+    pub armed: bool,
+}
+
 /// The screen's side of one share. One at a time: there is one lease on the desktop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ui {
+    grant: Option<WindowGrant>,
     review: Option<(u64, super::attended::Review)>,
     /// Only a choice made in a call belongs to it. A share opened from the Thread can outlive any call.
     call: Option<u64>,
@@ -619,7 +654,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { review: None, call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, voice_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, unverified: false, progress: hud::Progress::default(), strip_open: false, fronts: 0, fronting: false }
+        Ui { grant: None, review: None, call: None, point_area: PointArea::Standard, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, voice_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, unverified: false, progress: hud::Progress::default(), strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -808,7 +843,50 @@ impl Ui {
         (self.share_generation, self.access_epoch)
     }
 
+    pub fn track_window(&mut self, access: WindowAccess) {
+        let Step::Starting(Preview { scope: Scope::Window { id, .. }, .. }) = &self.step else { return };
+        let Some(owner) = self.owner.clone() else { return };
+        self.grant = Some(WindowGrant {
+            owner, call: self.call, window: *id, attempt: self.control_stamp(), access, sent: None, armed: false,
+        });
+    }
+
+    pub fn window_grant(&self) -> Option<&WindowGrant> {
+        let grant = self.grant.as_ref()?;
+        let scope = match &self.step {
+            Step::Starting(preview) => &preview.scope,
+            Step::Live(live) => &live.scope,
+            _ => return None,
+        };
+        (self.is_of(&grant.owner) && self.call == grant.call
+            && matches!(scope, Scope::Window { id, .. } if *id == grant.window)).then_some(grant)
+    }
+
+    pub fn queue_window_turn(&mut self, owner: &str, stamp: (u64, u64)) -> bool {
+        let Some(grant) = self.window_grant() else { return false };
+        if grant.owner != owner || (stamp != grant.attempt && stamp != self.control_stamp()) { return false }
+        self.grant.as_mut().unwrap().sent = Some(super::attended_guard::controls::input_generation());
+        true
+    }
+
+    pub(crate) fn window_armed(&mut self, attempt: (u64, u64)) -> bool {
+        if !matches!(self.step, Step::Starting(_))
+            || self.window_grant().is_none_or(|g| g.attempt != attempt || g.armed) { return false }
+        let grant = self.grant.as_mut().unwrap();
+        grant.armed = true;
+        let work = grant.access.acts();
+        self.apply(Event::Granted { frame: None });
+        if work { self.apply(Event::Reach(Reach::Work)); }
+        true
+    }
+
+    pub fn finish_window(&mut self) -> Option<WindowGrant> {
+        if !self.window_grant()?.armed || !self.strip_up() || self.live().is_none() { return None }
+        self.grant.take()
+    }
+
     fn set(&mut self, step: Step) {
+        if !matches!(step, Step::Live(_)) { self.grant = None; }
         self.clear_progress();
         self.unverified = false;
         self.share_generation += 1;

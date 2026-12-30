@@ -893,7 +893,7 @@ const DRIFT_POINTS: f64 = 10.0;
 const DRIFT_MS: u64 = 1_000;
 /// The key code of Esc, and how close together, in milliseconds, two of them are the person taking everything back.
 const KEY_ESCAPE: i64 = 53;
-const DOUBLE_ESCAPE_MS: u64 = 700;
+const DOUBLE_ESCAPE_MS: u64 = super::attended_guard::DOUBLE_ESCAPE_MS;
 
 /// What the person's hands did, judged against the lease. It holds nothing of the screen and never sleeps: whoever asks gives the time.
 struct Takeover {
@@ -1583,7 +1583,10 @@ pub fn disarm_to_replace() {
 
 /// Where the lease stands, for the mark that tells the person.
 pub fn state() -> State {
-    INTERLOCK.read().0
+    let state = INTERLOCK.read().0;
+    // The visual driver checks this before each post, including drag segments.
+    // The host polls state_and_cause separately for durable native holds.
+    if state == State::Running && controls::input_blocked() { State::Paused(Why::Asked) } else { state }
 }
 
 /// Where the lease stands, and whether it was Esc twice that took it back: the host says which of its words the person is told.
@@ -3186,7 +3189,7 @@ fn show(session: &mut Session, mac: &impl Mac, request: &Request) -> Result<Valu
 // The AX path walk can outlast the scene checked before it began.
 fn at_dispatch(mac: &impl Mac, armed: &Armed, window: &Window, seen: &Look, entry: &TreeRef, lock: &Interlock, epoch: u64,
     command: Option<&closed_menus::Command>) -> bool {
-    if controls::for_window(&armed.window).preview() { return false }
+    if controls::for_window(&armed.window).preview() || controls::input_blocked() { return false }
     let Ok((fresh, commands)) = with_commands(armed, mac, window, epoch) else { return false };
     if fresh.frame != seen.frame || !lock.unchanged_since(epoch) {
         return false;
@@ -3279,7 +3282,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
         }
         return Err(why);
     }
-    if !interlock.unchanged_since(epoch) || controls::for_window(&armed.window).preview() {
+    if !interlock.unchanged_since(epoch) || controls::input_blocked() || controls::for_window(&armed.window).preview() {
         return Err(Refusal::Interrupted);
     }
     let place = if !matches!(action, Action::Press) {
@@ -3606,14 +3609,15 @@ impl Mac for RealMac {
             return Err("The shared window is no longer available".into());
         }
         let front_pid = || platform::front().and_then(|app| app.pid);
-        let Some(origin) = front_pid() else {
+        let Some(origin) = front_pid().filter(|pid| *pid == std::process::id() as i32 || *pid == window.pid) else {
             return Err("The shared window is no longer available".into());
         };
         // Do not reclaim the keyboard from a third app during AX discovery or
         // after activation. Once the target appears, a return to the origin counts too.
         let arrived = std::cell::Cell::new(origin == window.pid);
+        let generation = controls::input_generation();
         let allowed = || {
-            if !wanted() || !platform::can_control() { return false }
+            if !wanted() || controls::input_generation() != generation || !platform::can_control() { return false }
             match front_pid() {
                 Some(pid) if pid == window.pid => {
                     arrived.set(true);
@@ -3863,6 +3867,7 @@ mod listen {
     ) {
         let takeover = Mutex::new(Takeover::new(i64::from(std::process::id())));
         let consumed = AtomicU64::new(0);
+        let local_drag = AtomicBool::new(false);
         let callback = |_: *const std::ffi::c_void, kind: CGEventType, event: &CGEvent| {
             if matches!(kind, CGEventType::KeyUp | CGEventType::KeyDown) {
                 let key = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE);
@@ -3893,11 +3898,21 @@ mod listen {
                 alive.store(false, Ordering::Release);
                 interlock.pause(Why::Manual);
             } else if let Some(input) = input_of(kind, event) {
-                if input.kind == Kind::KeyDown && input.key == KEY_ESCAPE {
+                if input.from_pid == i64::from(std::process::id()) && input.mark == OWN_INPUT_MARK {
+                    return CallbackResult::Keep;
+                }
+                let physical = input.from_pid == 0 && input.mark == 0
+                    && event.get_integer_value_field(EventField::EVENT_SOURCE_STATE_ID) == 1;
+                if physical && input.kind == Kind::Release && local_drag.swap(false, Ordering::Relaxed) {
+                    controls::pointer_up();
+                    return CallbackResult::Keep;
+                }
+                let escape = input.kind == Kind::KeyDown && input.key == KEY_ESCAPE;
+                if escape {
                     interlock.pause(Why::Manual);
                 }
                 let mut takeover = takeover.lock().unwrap_or_else(PoisonError::into_inner);
-                let reviewing = match kind {
+                let reviewing = physical && match kind {
                     CGEventType::MouseMoved => interlock.reviewing_pointer(None),
                     CGEventType::LeftMouseDown => {
                         let pt = event.location();
@@ -3905,6 +3920,25 @@ mod listen {
                     }
                     _ => false,
                 };
+                // Annotated events carry the receiving process. A captured
+                // panel drag stays local after crossing its moving edge.
+                let local = event.get_integer_value_field(EventField::EVENT_TARGET_UNIX_PROCESS_ID)
+                    == i64::from(std::process::id());
+                if physical && local && input.kind == Kind::Press && controls::reviewing() {
+                    return CallbackResult::Keep;
+                }
+                if !escape && !reviewing && physical && (local || input.kind == Kind::Drag && local_drag.load(Ordering::Relaxed)) {
+                    if input.kind == Kind::Press { local_drag.store(true, Ordering::Relaxed); }
+                    if !matches!(input.kind, Kind::Move | Kind::Release) || controls::releasing_input() {
+                        controls::local_input(input.kind == Kind::KeyDown, input.kind == Kind::Press);
+                        let mut cell = interlock.cell();
+                        if cell.state == State::Running { cell.epoch += 1; }
+                    }
+                    return CallbackResult::Keep;
+                }
+                if !reviewing && !matches!(input.kind, Kind::Move | Kind::Release) {
+                    interlock.pause(Why::Manual);
+                }
                 if !reviewing && takeover.hear(input, clock_ms(), interlock) == Heard::Revoked {
                     // Taken back for good: nothing more is listened to, and the host has to ask again for anything new.
                     alive.store(false, Ordering::Release);
@@ -3917,6 +3951,9 @@ mod listen {
             CGEventType::LeftMouseDown,
             CGEventType::RightMouseDown,
             CGEventType::OtherMouseDown,
+            CGEventType::LeftMouseUp,
+            CGEventType::RightMouseUp,
+            CGEventType::OtherMouseUp,
             CGEventType::LeftMouseDragged,
             CGEventType::RightMouseDragged,
             CGEventType::OtherMouseDragged,
@@ -3925,7 +3962,7 @@ mod listen {
             CGEventType::KeyUp,
         ];
         let tapped = CGEventTap::with_enabled(
-            CGEventTapLocation::HID,
+            CGEventTapLocation::AnnotatedSession,
             CGEventTapPlacement::HeadInsertEventTap,
             CGEventTapOptions::Default,
             kinds,
@@ -3951,6 +3988,7 @@ mod listen {
         let kind = match kind {
             CGEventType::MouseMoved => Kind::Move,
             CGEventType::LeftMouseDown | CGEventType::RightMouseDown | CGEventType::OtherMouseDown => Kind::Press,
+            CGEventType::LeftMouseUp | CGEventType::RightMouseUp | CGEventType::OtherMouseUp => Kind::Release,
             CGEventType::LeftMouseDragged | CGEventType::RightMouseDragged | CGEventType::OtherMouseDragged => Kind::Drag,
             CGEventType::ScrollWheel => Kind::Scroll,
             CGEventType::KeyDown => Kind::KeyDown,

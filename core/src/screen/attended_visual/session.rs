@@ -48,6 +48,13 @@ impl VisualSession {
         }
     }
 
+    /// A hold destroys the preview and approval, but only revocation ends consent.
+    pub(crate) fn suspend(&mut self) {
+        self.invalidate_frame();
+        self.gate = FrameGate::default();
+        crate::screen::attended_agent::mcp::forget_picture();
+    }
+
     pub fn on_pause_or_stop(&mut self) { self.set_opt_in(false); }
     pub fn on_thread_switch(&mut self) { self.set_opt_in(false); }
     pub fn on_takeover(&mut self) { self.set_opt_in(false); }

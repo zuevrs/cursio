@@ -330,8 +330,17 @@ impl Render for Strip {
         let call = call_mic(cx).map(|(_, mic, _)| mic);
         let paused = live.paused.is_some();
         let listening = call.map_or(live.listening, |mic| !mic.muted);
+        let extension = if !asking && !paused {
+            share::with(|ui| ui.owner().map(str::to_owned)).and_then(|owner| {
+                let app = station::the_app()?;
+                let (lease, ..) = app.session_options(&owner)?;
+                app.expiring(&lease).then_some((app, owner, lease))
+            })
+        } else { None };
         let subject = if asking {
             tr!("Needs you").to_string()
+        } else if extension.is_some() {
+            tr_f!("Expires in {time}", time = tr!("1 minute")).to_string()
         } else if refused {
             tr!("Message not sent").to_string()
         } else if hud.warn {
@@ -360,7 +369,7 @@ impl Render for Strip {
         let title = scope_words(&live.scope);
         let mut detail = format!("{} · {} · {}", head_words(&live), title, hud.status);
         if !hud.hint.is_empty() { detail.push_str(&format!(" · {}", hud.hint)); }
-        let warning = asking || refused || hud.warn;
+        let warning = asking || refused || hud.warn || extension.is_some();
         let dot = widgets::dot(if warning { theme.warn } else { theme.done }, 7.0);
         let drag = named(
             div().id("screen-strip-drag").w(px(150.0)).min_w_0().h_full().flex().items_center().gap(px(8.0))
@@ -594,7 +603,7 @@ impl Render for Strip {
                                         strip.granting = None;
                                         strip.failed = !host::change(&lease, current, next);
                                         if !strip.failed && next.preview() && let Some(app) = station::the_app() {
-                                            app.set_visual_control(false);
+                                            app.set_session_options(&owner, &lease, false, trace);
                                         }
                                     }
                                     cx.notify();
@@ -607,7 +616,7 @@ impl Render for Strip {
                 // On a control lease Marks only changes presentation. It must never
                 // grant visual input, even though the host shares one opt-in with annotations.
                 let visible = cx.try_global::<Panels>().is_none_or(|panels| panels.hidden_marks != Some(stamp.0));
-                let control = station::the_app().is_some_and(|app| app.visual_control_enabled());
+                let control = marks;
                 for (id, label, active) in [
                     ("screen-strip-marks", tr!("Marks"), if can_work { visible } else { marks }),
                     ("screen-strip-visual", tr!("Visual"), control),
@@ -625,7 +634,7 @@ impl Render for Strip {
                             {
                                 match id {
                                     "screen-strip-visual" => {
-                                        if app.visual_control_enabled() == control { app.set_visual_control(!control); }
+                                        app.set_session_options(&owner, &lease, !control, t);
                                     }
                                     "screen-strip-marks" if can_work => {
                                         cx.default_global::<Panels>().hidden_marks = visible.then_some(stamp.0);
@@ -655,6 +664,12 @@ impl Render for Strip {
                     bar.child(named(button, || "screen-strip-link-call".into()))
                 }))
             .when(expanded, |bar| bar.child(div().id("screen-strip-controls").flex_1().min_w_0().overflow_x_scroll().child(tools)))
+            .when_some(extension, |bar, (app, owner, lease)| {
+                let button = crate::controls::chip("screen-strip-extend", tr!("Extend"), theme)
+                    .on(crate::design::Tone::Floating).px(px(5.0))
+                    .on_click(move |_, _, _| app.extend(owner.clone(), lease.clone(), stamp));
+                bar.child(named(button, || "screen-strip-extend".into()))
+            })
             .child(mic).children(cancel)
             .when(available, |bar| bar.child(named(toggle, || "screen-strip-tools".into())))
             .child(pause).child(stop);
@@ -975,7 +990,6 @@ struct Opened {
 struct Panels {
     theme: Option<Theme>,
     selecting: Option<(WeakEntity<ChatView>, u64)>,
-    pending_access: Option<(u64, Access)>,
     choice: Option<(u64, Access)>,
     listening: bool,
     hidden_marks: Option<u64>,
@@ -1005,50 +1019,32 @@ pub(super) fn selected(session: u64, cx: &mut Context<ChatView>) {
     panels.choice = None;
 }
 
-/// A grant may arrive after the picker is gone. Consume its preference only
-/// on the direct Starting -> Live transition for the selecting conversation.
-pub(super) fn after_grant(starting: u64, access: Access, cx: &mut App) {
-    cx.default_global::<Panels>().pending_access = Some((starting, access));
-}
-
-fn apply_access(cx: &mut App) {
-    let Some((starting, access)) = cx.global::<Panels>().pending_access else { return };
-    let (generation, waiting) = share::with(|ui| (ui.control_stamp().0, matches!(ui.step(), share::Step::Starting(_))));
-    if generation == starting && waiting { return }
-    cx.global_mut::<Panels>().pending_access = None;
-    if starting.checked_add(1) != Some(generation) { return }
-    let Some(owner) = share::with(|ui| {
-        if ui.control_stamp().0 != generation || control_offer(ui, cx).is_none() { return None }
-        ui.owner().map(str::to_owned)
-    }) else { return };
-    cx.global_mut::<Panels>().choice = Some((generation, access));
-    match access {
-        Access::Act | Access::ActBlockRisk => {
-            // The picker press grants ordinary control of this window. It
-            // cannot answer an intervening question or override preview mode.
-            let preview = station::the_app().and_then(|app| app.session_options(&owner))
-                .and_then(|(lease, ..)| host::options(&lease)).is_some_and(|(opts, _)| opts.preview());
-            if preview { return }
-            let request = share::with(|ui| {
-                if ui.control_stamp().0 != generation || control_offer(ui, cx).is_none() || ui.live()?.asking.is_some() {
-                    return None;
-                }
-                ui.intend(share::Intent::Access(share::Reach::Work))
-            });
-            if let Some(request) = request {
-                share::send(request);
-                super::screen_share::changed(cx);
-            }
+/// The bridge confirms the native arm. A view or strip still opening
+/// cannot consume a queued send or grant a second lease.
+fn finish_window(cx: &mut App) {
+    let Some(grant) = share::with(|ui| ui.window_grant().cloned()) else { return };
+    let valid = cx.global::<Panels>().selecting.as_ref().is_some_and(|(view, session)| {
+        let Some(thread) = view.upgrade() else { return false };
+        let chat = thread.read(cx);
+        chat.attended_agent(cx).is_some() && chat.share_generation(cx) == *session
+            && (!grant.access.acts() || chat.can_hand_over_share(grant.call))
+    });
+    let mut stop = None;
+    let ready = share::with(|ui| {
+        if ui.window_grant()?.attempt != grant.attempt { return None }
+        if !valid || (grant.armed && ui.live().is_some() && !ui.strip_up()) {
+            let why = share::EndWhy::Refused(tr!("Choose window").to_string());
+            ui.apply(share::Event::Ended(why.clone()));
+            stop = Some(share::Request::Stop(why));
+            return None;
         }
-        Access::Point | Access::Watch => {
-            if let Some(app) = station::the_app()
-                && let Some((lease, marks, trace)) = app.session_options(&owner)
-                && marks != (access == Access::Point)
-            {
-                app.set_session_options(&owner, &lease, access == Access::Point, trace);
-            }
-        }
-    }
+        let done = ui.finish_window()?;
+        Some((done, ui.control_stamp()))
+    });
+    if let Some(stop) = stop { share::send(stop); }
+    let Some((done, stamp)) = ready else { return };
+    cx.global_mut::<Panels>().choice = Some((stamp.0, done.access));
+    if let Some(input) = done.sent && let Some(app) = station::the_app() { app.submitted_turn(&done.owner, stamp, input); }
 }
 
 /// Keep the opt-out local to the selected share. It never writes an
@@ -1368,6 +1364,7 @@ fn keep(displays_moved: bool, cx: &mut App) {
             }
             Some(wanted)
         }) {
+            None if host::releasing_input() => {}
             None => {
                 host::display(None);
                 held.hidden_marks = None;
@@ -1423,7 +1420,7 @@ fn keep(displays_moved: bool, cx: &mut App) {
         });
     }
     *cx.global_mut::<Panels>() = held;
-    apply_access(cx);
+    finish_window(cx);
     if lost {
         super::screen_share::press(share::Intent::Back, cx);
     }

@@ -158,7 +158,7 @@ impl<B: Backend> Adapter<B> {
             return backend.foreground() == Some(identity.hwnd) && identity::verify(backend, identity, Some(class)).is_ok();
         }
         let Ok((live, _)) = super::ops::vouched(backend, identity, Some(class), false) else { return false };
-        if backend.foreground() != Some(identity.hwnd) && live.window.enabled
+        if intent != Focus::Grant && backend.foreground() != Some(identity.hwnd) && live.window.enabled
             && !self.halts.waiting() && backend.now() < armed.until {
             backend.hand_back(&live.window, armed.until);
         }
@@ -616,6 +616,8 @@ impl<G: Gate> Door<G> {
             }
             inner.seen = None;
         }
+        #[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
+        if super::platform::interrupted() { return no("stale_frame", "look again before acting") }
         let done = self.gate.act_before(&Self::request(&armed, "act", both), armed.until);
         if !is_ok(&done) {
             return self.refused(&armed, &done);

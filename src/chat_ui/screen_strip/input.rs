@@ -97,10 +97,7 @@ impl Strip {
         if sent {
             draft.field.update(cx, |field, cx| field.clear(window, cx));
             #[cfg(all(windows, not(test)))]
-            {
-                window.blur(cx);
-                draft.restore(window);
-            }
+            { draft.give_back = None; }
         }
         cx.notify();
     }

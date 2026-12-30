@@ -80,6 +80,99 @@ pub mod controls {
         }
     }
 
+    /// One desktop, one current lease. The tap only records edges here.
+    /// No work or native lookup runs while this lock is held.
+    #[derive(Default)]
+    struct LocalInput {
+        lease: String,
+        generation: u64,
+        editing: bool,
+        pointer: bool,
+        dirty: bool,
+    }
+
+    impl LocalInput {
+        fn interrupt(&mut self, editing: bool, pointer: bool) {
+            self.generation = self.generation.wrapping_add(1);
+            self.editing |= editing;
+            self.pointer |= pointer;
+            self.dirty = true;
+        }
+
+        fn submitted(&mut self, generation: u64) {
+            if self.generation == generation { self.editing = false; }
+        }
+
+        fn blocked(&self) -> bool { self.editing || self.pointer || self.dirty }
+    }
+
+    static LOCAL: LazyLock<Mutex<LocalInput>> = LazyLock::new(Default::default);
+
+    // The driver owns the key/button releases. Keep the panel until the
+    // last native delivery returns and its held-input guard has unwound.
+    static DELIVERING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    thread_local! {
+        static FLIGHT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    }
+    pub(crate) struct Delivery(Option<u64>);
+    pub(crate) fn stale_delivery() -> bool { FLIGHT.get().is_some_and(|g| g != input_generation()) }
+    pub(crate) fn delivering() -> Delivery {
+        DELIVERING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Delivery(FLIGHT.replace(Some(input_generation())))
+    }
+    impl Drop for Delivery {
+        fn drop(&mut self) {
+            FLIGHT.set(self.0);
+            if DELIVERING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 { notify(); }
+        }
+    }
+    pub fn releasing_input() -> bool { DELIVERING.load(std::sync::atomic::Ordering::SeqCst) != 0 }
+
+    pub(crate) fn begin_input(lease: &str) {
+        let mut local = LOCAL.lock().unwrap_or_else(|e| e.into_inner());
+        *local = LocalInput { lease: lease.into(), generation: local.generation.wrapping_add(1), ..Default::default() };
+    }
+
+    pub(crate) fn end_input(lease: &str) {
+        let mut local = LOCAL.lock().unwrap_or_else(|e| e.into_inner());
+        if local.lease == lease {
+            *local = LocalInput { generation: local.generation.wrapping_add(1), ..Default::default() };
+        }
+    }
+
+    pub(crate) fn local_input(editing: bool, pointer: bool) {
+        if let Ok(mut local) = LOCAL.lock() { local.interrupt(editing, pointer); }
+    }
+
+    pub(crate) fn pointer_up() {
+        if let Ok(mut local) = LOCAL.lock() { local.pointer = false; }
+    }
+
+    pub(crate) fn reviewing() -> bool { KEYS.try_lock().is_ok_and(|keys| keys.shown.is_some()) }
+
+    pub(crate) fn input_generation() -> u64 {
+        LOCAL.lock().unwrap_or_else(|e| e.into_inner()).generation
+    }
+
+    pub(crate) fn input_blocked() -> bool {
+        LOCAL.lock().map_or(true, |local| local.blocked() || FLIGHT.get().is_some_and(|g| g != local.generation))
+    }
+
+    pub(crate) fn submitted(lease: &str, generation: u64) {
+        if let Ok(mut local) = LOCAL.lock() && local.lease == lease { local.submitted(generation); }
+    }
+
+    pub(crate) fn pending_input(lease: &str) -> Option<u64> {
+        let local = LOCAL.lock().ok()?;
+        (local.lease == lease && local.dirty).then_some(local.generation)
+    }
+
+    pub(crate) fn discarded(lease: &str, generation: u64) {
+        if let Ok(mut local) = LOCAL.lock() && local.lease == lease && local.generation == generation {
+            local.dirty = false;
+        }
+    }
+
     #[derive(Default)]
     struct Active {
         window: String,
@@ -262,6 +355,21 @@ pub mod controls {
         use super::*;
 
         #[test]
+        fn a_late_send_cannot_release_new_typing_or_an_unfinished_drag() {
+            let mut input = LocalInput::default();
+            input.interrupt(true, false);
+            let send = input.generation;
+            input.interrupt(true, true);
+            input.dirty = false;
+            input.submitted(send);
+            assert!(input.editing);
+            input.submitted(input.generation);
+            assert!(input.blocked());
+            input.pointer = false;
+            assert!(!input.blocked());
+        }
+
+        #[test]
         fn modes_and_policy_preserve_risk_review() {
             let mut options = Options::default();
             assert!(!options.automatic(false));
@@ -390,7 +498,7 @@ const MOST_SELECTED: usize = 256;
 pub const RESUME_QUIET_MS: Millis = 1_500;
 
 /// How close two presses of Escape must be to take the lease back, in milliseconds.
-pub const DOUBLE_ESCAPE_MS: Millis = 600;
+pub const DOUBLE_ESCAPE_MS: Millis = 700;
 
 /// How long a question to the person stays open, how long a yes to it can be used, and how long a no is remembered, in
 /// milliseconds. A yes is for what was just asked and is not kept for later.

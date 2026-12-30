@@ -9,6 +9,8 @@ struct Gestures {
     hotkeys: [bool; 4],
     #[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
     modifiers: u16,
+    #[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
+    local_drag: bool,
     held: bool,
     last: Option<Instant>,
 }
@@ -24,17 +26,18 @@ impl Gestures {
 
     fn escape(&mut self, down: bool, now: Instant) -> Option<bool> {
         if std::mem::replace(&mut self.held, down) || !down { return None }
-        Some(self.last.replace(now).is_some_and(|last| now.duration_since(last) <= Duration::from_millis(700)))
+        Some(self.last.replace(now).is_some_and(|last| now.duration_since(last) <= Duration::from_millis(crate::screen::attended_guard::DOUBLE_ESCAPE_MS)))
     }
 }
 
 #[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
 pub(super) use native::Watch;
 
-#[cfg(all(windows, feature = "windows-automation", not(test)))]
+#[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
 mod native {
     use super::{Gestures, Instant};
     use crate::screen::attended::{Standing, PausedBy};
+    use crate::screen::attended_guard::controls;
     use crate::screen::attended_visual::win_driver::OWN_INPUT_EXTRA_INFO;
     use std::cell::RefCell;
     use std::sync::{Arc, atomic::{AtomicU8, Ordering::SeqCst}, mpsc};
@@ -52,13 +55,41 @@ mod native {
         static INPUT: RefCell<Option<(Gestures, Arc<AtomicU8>)>> = const { RefCell::new(None) };
     }
 
+    fn local_window(hwnd: windows::Win32::Foundation::HWND) -> bool {
+        let mut pid = 0;
+        // SAFETY: the OS validates the handle and writes one process ID.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) != 0 && pid == std::process::id() }
+    }
+
     unsafe extern "system" fn mouse(code: i32, word: WPARAM, data: LPARAM) -> LRESULT {
-        if code == 0 && word.0 == WM_MOUSEMOVE as usize {
+        if code == 0 {
             // SAFETY: HC_ACTION supplies this structure for the callback's lifetime.
             let event = unsafe { &*(data.0 as *const MSLLHOOKSTRUCT) };
             INPUT.with_borrow_mut(|state| {
-                if let Some((gesture, signal)) = state
-                    && gesture.moved((event.pt.x, event.pt.y), event.dwExtraInfo == OWN_INPUT_EXTRA_INFO) {
+                let Some((gesture, signal)) = state else { return };
+                let own = event.dwExtraInfo == OWN_INPUT_EXTRA_INFO;
+                let kind = word.0 as u32;
+                let motion = kind == WM_MOUSEMOVE;
+                if motion && !gesture.moved((event.pt.x, event.pt.y), own) || own { return }
+                if event.flags & LLMHF_INJECTED != 0 {
+                    signal.fetch_max(PAUSE, SeqCst);
+                    return;
+                }
+                if matches!(kind, WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP | WM_XBUTTONUP) {
+                    if std::mem::take(&mut gesture.local_drag) { controls::pointer_up(); }
+                    return;
+                }
+                // SAFETY: low-level hooks give physical coordinates, including
+                // on secondary displays with a different scale or negative origin.
+                let local = local_window(unsafe { WindowFromPhysicalPoint(event.pt) });
+                if local || motion && gesture.local_drag {
+                    if kind == WM_LBUTTONDOWN && controls::reviewing() { return }
+                    let down = matches!(kind, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN);
+                    gesture.local_drag |= down;
+                    if !motion || gesture.local_drag || controls::releasing_input() {
+                        controls::local_input(false, down);
+                    }
+                } else if !motion || !controls::reviewing() {
                     signal.fetch_max(PAUSE, SeqCst);
                 }
             });
@@ -71,11 +102,13 @@ mod native {
         if code == 0 {
             // SAFETY: HC_ACTION supplies a live low-level keyboard event.
             let event = unsafe { &*(data.0 as *const KBDLLHOOKSTRUCT) };
-            if event.dwExtraInfo == OWN_INPUT_EXTRA_INFO || event.flags.contains(LLKHF_INJECTED) {
+            if event.dwExtraInfo == OWN_INPUT_EXTRA_INFO {
                 // SAFETY: pass through the original hook arguments.
                 return unsafe { CallNextHookEx(None, code, word, data) };
             }
-            if event.vkCode == u32::from(VK_ESCAPE.0) {
+            if event.flags.contains(LLKHF_INJECTED) {
+                INPUT.with_borrow(|state| { if let Some((_, signal)) = state { signal.fetch_max(PAUSE, SeqCst); } });
+            } else if event.vkCode == u32::from(VK_ESCAPE.0) {
                 INPUT.with_borrow_mut(|state| {
                     if let Some((gesture, signal)) = state
                         && let Some(stop) = gesture.escape(!event.flags.contains(LLKHF_UP), Instant::now()) {
@@ -83,7 +116,6 @@ mod native {
                     }
                 });
             } else if INPUT.with_borrow_mut(|state| {
-                use crate::screen::attended_guard::controls;
                 let Some((gesture, signal)) = state else { return false };
                 let down = !event.flags.contains(LLKHF_UP);
                 let key = event.vkCode;
@@ -115,6 +147,13 @@ mod native {
                 consumed
             }) {
                 return LRESULT(1);
+            } else if !event.flags.contains(LLKHF_UP) && !matches!(event.vkCode, 0xa0..=0xa5 | 0x5b..=0x5c) {
+                // SAFETY: this query returns the current foreground HWND or null.
+                if local_window(unsafe { GetForegroundWindow() }) {
+                    controls::local_input(true, false);
+                } else {
+                    INPUT.with_borrow(|state| { if let Some((_, signal)) = state { signal.fetch_max(PAUSE, SeqCst); } });
+                }
             }
         }
         // SAFETY: forward all other keys unchanged.

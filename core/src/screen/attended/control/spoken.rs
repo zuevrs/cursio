@@ -272,7 +272,12 @@ impl Controller {
             lease.thread == thread && lease.authority == Authority::Do && lease.pause.is_none()
                 && lease.went_on_ms.is_none_or(|resumed| opened_ms.is_some_and(|opened| opened >= resumed))
         });
-        if moving && !desk.is_at_rest(thread, now) {
+        if moving && desk.conversational {
+            desk.expire(now);
+            if desk.discard_plan(thread) { crate::screen::attended_guard::controls::local_input(true, false); }
+            drop(desk);
+            self.flush();
+        } else if moving && !desk.is_at_rest(thread, now) {
             // Invalidate a step already being checked under the same lock as the capture and lease checks.
             desk.expire(now);
             let held = desk.hold(Pause::Question, now);

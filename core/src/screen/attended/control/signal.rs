@@ -9,7 +9,7 @@ use super::{Asker, Caller, Controller, Desk, Ended, Op, Pause, Request};
 use crate::unpoisoned::Locked as _;
 
 /// The longest between two Escapes that are one double Escape.
-pub const DOUBLE_ESC_MS: u64 = 800;
+pub const DOUBLE_ESC_MS: u64 = crate::screen::attended_guard::DOUBLE_ESCAPE_MS;
 
 /// What happened that the lease must hear of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +51,17 @@ impl Desk {
 }
 
 impl Controller {
+    pub(in crate::screen) fn follow_conversation(&self) {
+        self.desk.locked().conversational = true;
+    }
+
+    pub(in crate::screen) fn discard_plan(&self, thread: &str, lease: &str) {
+        let mut desk = self.desk.locked();
+        if desk.lease.as_ref().is_some_and(|l| l.id == lease) { desk.discard_plan(thread); }
+        drop(desk);
+        self.flush();
+    }
+
     /// Tells the controller what happened on the person's side. It returns whether the lease was changed by it: a signal that finds no lease, or one that is
     /// already held back, changes nothing and costs nothing, so a monitor may send every input it sees. The words and the stop are met a moment more: while a yes is being made (`yes_begins`)
     /// they are kept for the lease that it makes, which a question holds back from the start and a stop does not let begin.
@@ -59,8 +70,17 @@ impl Controller {
             Signal::ManualInput => self.hold_for("manual input", Pause::Manual, None),
             Signal::FocusLost => self.hold_for("focus lost", Pause::Focus, None),
             Signal::Question { thread } => {
-                self.desk.locked().hold_the_making(&thread);
-                self.hold_for("a question", Pause::Question, Some(&thread))
+                let mut desk = self.desk.locked();
+                if desk.conversational {
+                    if desk.discard_plan(&thread) {
+                        crate::screen::attended_guard::controls::local_input(true, false);
+                        true
+                    } else { false }
+                } else {
+                    desk.hold_the_making(&thread);
+                    drop(desk);
+                    self.hold_for("a question", Pause::Question, Some(&thread))
+                }
             }
             Signal::Escape => self.escape(),
             Signal::Stop => self.take_away("stop", Ended::Stopped),

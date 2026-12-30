@@ -84,6 +84,19 @@ impl Under {
     }
 }
 
+/// One snapshot drives both list construction and the two transport watches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Published {
+    pub under: Under,
+    pub visual: bool,
+}
+
+pub(super) fn published(lent: &dyn Lent) -> Option<Published> {
+    let under = lent.visible_grant()?;
+    let visual = lent.marks();
+    Some(Published { under, visual })
+}
+
 /// The window of the Thread that a server serves, as the server asks of it.
 pub trait Lent: Send + Sync + std::fmt::Debug {
     /// Whether a window is lent to this Thread now. It is asked of the window each time and never remembered, so that what the person took back is not offered again from a memory of it.

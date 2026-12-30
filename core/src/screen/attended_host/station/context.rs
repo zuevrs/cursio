@@ -35,7 +35,7 @@ fn waiting(reason: &str) -> String {
 }
 
 fn transient(reason: ui::PauseWhy) -> bool {
-    matches!(reason, ui::PauseWhy::Away | ui::PauseWhy::Typing | ui::PauseWhy::Speaking)
+    matches!(reason, ui::PauseWhy::Speaking)
 }
 
 fn body(reply: &Value) -> Option<Value> {
@@ -91,69 +91,29 @@ fn current(live: &Live, owner: &str, lease: &str, frame: &str) -> bool {
 }
 
 impl Station {
-    /// This is a send receipt, never a draft change or microphone onset.
-    /// Keep focus changes and native preview reads off the composer thread.
+    /// A receipt releases only input that predates this submission.
+    /// Focus is borrowed at dispatch, never while a new draft is being typed.
     pub fn turn_sent(self: &Arc<Self>, owner: &str, stamp: (u64, u64)) {
-        let (station, owner) = (self.clone(), owner.to_owned());
-        (self.run)(Box::new(move || station.prepare_sent_turn(&owner, stamp)));
+        self.submitted_turn(owner, stamp, host::input_generation());
     }
 
-    fn prepare_sent_turn(&self, owner: &str, stamp: (u64, u64)) {
-        let (live, bridge, known, blocks, sessions) = {
-            let task = self.task.locked();
-            let Some(t) = task.as_ref().filter(|t| t.thread == owner) else { return };
-            (t.live.clone(), t.bridge.clone(), t.facts.clone(), t.blocks.clone(), t.sessions.clone())
-        };
-        let selected = || {
-            let seen = self.seen.locked();
-            seen.selected.as_deref() == Some(owner) && blocks.load(Ordering::SeqCst) == 0
-                && seen.threads.get(owner).is_some_and(|facts| Arc::ptr_eq(facts, &known))
-        };
-        if !selected() { return }
-        let Some(facts) = live.controller().lease_facts(owner).filter(|f| f.scope == attended::Scope::Window) else { return };
-        let lease = &facts.id;
-        let window = {
-            let held = sessions.locked();
-            let Some(s) = held.as_ref().filter(|s| s.lease == *lease && s.waiting.is_none()
-                && s.dispatching.is_none() && s.visual.review(now_ms()).is_none()) else { return };
-            s.window
-        };
-        let current = || selected() && live.controller().lease_of(owner).as_ref() == Some(lease);
-        let mut eligible = false;
-        self.face.with(&mut |ui| {
-            eligible = ui.is_of(owner) && ui.control_stamp() == stamp && ui.live().is_some_and(|l|
-                l.asking.is_none() && l.paused.is_none_or(transient));
-        });
-        if !eligible || !current() { return }
-        if facts.authority == attended::Authority::Do {
-            // Return can reach the composer before the next native takeover tick.
-            if matches!(self.platform.standing(), Standing::Paused(attended::PausedBy::Manual | attended::PausedBy::Focus)) {
-                live.poll();
-            }
-            let state = live.controller().state(owner);
-            let Some(lent) = state.lent else { return };
-            if state.asking.is_some() || matches!(lent.held, Some(attended::Pause::Person | attended::Pause::Agent)) { return }
-            let paused = lent.held.is_some();
-            let front = self.platform.lent_app_in_front();
-            if paused || front == Some(false) {
-                // A background send must not take the keyboard from a third app.
-                #[cfg(all(target_os = "macos", not(any(test, test_support))))]
-                if front != Some(true) && crate::screen::app_in_front().and_then(|f| f.pid) != Some(std::process::id() as i32) {
-                    return;
-                }
-                let mut ready = None;
-                self.face.with(&mut |ui| {
-                    if ui.is_of(owner) && ui.control_stamp().0 == stamp.0 && ui.live().is_some_and(|l|
-                        l.paused.is_none_or(transient) && l.paused.is_some() == paused) {
-                        ready = Some(ui.control_stamp());
-                    }
-                });
-                if let Some(ready) = ready && current() {
-                    bridge.return_for_turn(owner, window, ready, paused, current);
-                }
-            }
-        }
-        if current() { prime(self, &live, owner, lease); }
+    pub fn submitted_turn(self: &Arc<Self>, owner: &str, stamp: (u64, u64), generation: u64) {
+        let (station, owner) = (self.clone(), owner.to_owned());
+        (self.run)(Box::new(move || {
+            let mut eligible = false;
+            station.face.with(&mut |ui| {
+                eligible = ui.is_of(&owner) && ui.control_stamp() == stamp && ui.live().is_some_and(|l|
+                    l.paused.is_none() && !l.scope.is_display());
+            });
+            if !eligible { return }
+            let live = station.task.locked().as_ref().filter(|t| t.thread == owner).map(|t| t.live.clone());
+            let Some(live) = live else { return };
+            let Some(lease) = live.controller().lease_of(&owner) else { return };
+            if station.with_session(&owner, &lease, |_| ()).is_none() { return }
+            station.discard_input(&live, &owner, &lease);
+            host::submitted(&lease, generation);
+            prime(&station, &live, &owner, &lease);
+        }));
     }
 
     fn context_for(&self, owner: &str) -> Option<String> {
@@ -318,9 +278,9 @@ mod tests {
     }
 
     #[test]
-    fn sent_turn_recovers_the_same_act_window_and_a_new_preview_can_press() {
-        for signal in [attended::Signal::FocusLost, attended::Signal::ManualInput,
-            attended::Signal::Question { thread: THREAD.into() }]
+    fn a_sent_turn_never_resumes_a_manual_or_focus_hold() {
+        // The native tap now distinguishes local edits from a real takeover.
+        for signal in [attended::Signal::FocusLost, attended::Signal::ManualInput]
         {
             let app = super::super::isolated::Isolated::new(11);
             app.up(THREAD);
@@ -336,6 +296,8 @@ mod tests {
             station.turn_sent(THREAD, turn_stamp(&station));
             app.settle();
             assert_eq!(live.controller().lease_of(THREAD).as_ref(), Some(&lease));
+            assert!(live.controller().lease_facts(THREAD).unwrap().paused);
+            app.press(ui::Intent::Resume);
             let fresh = station.context_for(THREAD).unwrap();
             assert!(fresh.contains("Save") && fresh.contains("Observation ID"), "{fresh}");
             let (tree, failed) = app.looks();

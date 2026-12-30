@@ -120,7 +120,9 @@ impl<G: Gate> Platform for Looks<G> {
                     "ok":false, "reason":"Look at the shared window again", "evidence":{"code":"stale_frame"}
                 }));
             }
-            if !matches!(request["op"].as_str(), Some("pause" | "stop")) && interrupted() {
+            if !matches!(request["op"].as_str(), Some("pause" | "stop"))
+                && (native_interruption() || matches!(request["op"].as_str(), Some("act" | "replay"))
+                    && crate::screen::attended_guard::controls::input_blocked()) {
                 return serde_json::json!({"ok":false,"reason":"Window control was interrupted","evidence":{"code":"paused"}});
             }
         }
@@ -148,6 +150,14 @@ impl<G: Gate> Platform for Looks<G> {
         }
         *self.last.locked() = Some((window, hwnd));
         Ok(picked)
+    }
+
+    fn renew_choice(&self, window: u32, token: &str) {
+        let Some((ticket, hwnd)) = *self.last.locked() else { return };
+        if ticket != window { return }
+        let mut table = self.table.locked();
+        table.retain(|entry| entry.ticket != ticket);
+        table.push(Offered { ticket, hwnd, token: token.to_string(), at: self.door.now() });
     }
 
     fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String> {
@@ -264,7 +274,15 @@ pub fn interrupted() -> bool { true }
 
 #[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
 pub fn interrupted() -> bool {
-    super::HALTS.waiting() || ACTIVE.locked().as_ref().is_some_and(|active| {
+    use crate::screen::attended_guard::controls;
+    // UI Automation walks the same tree for observation and for dispatch.
+    // Local typing fences the latter, while native revocation fences both.
+    native_interruption() || controls::releasing_input() && controls::input_blocked()
+}
+
+#[cfg(all(windows, feature = "windows-automation", not(any(test, test_support))))]
+fn native_interruption() -> bool {
+    super::HALTS.waiting() || ACTIVE.locked().as_ref().is_none_or(|active| {
         active.watch.standing().is_some() || super::door::program_ms() >= active.until
     })
 }
@@ -310,7 +328,7 @@ fn picture(request: &Value) -> Option<Value> {
     let frame = request["frame"].as_str()?;
     let lease = request["lease"].as_str()?;
     let valid = || {
-        if interrupted() || the_shipped().standing() != Standing::Running { return None }
+        if native_interruption() || the_shipped().standing() != Standing::Running { return None }
         let guard = ACTIVE.locked();
         let active = guard.as_ref()?;
         if active.lease != lease || request["thread"] != active.thread || request["window"] != active.window
@@ -334,7 +352,7 @@ fn picture(request: &Value) -> Option<Value> {
     let adapter = ADAPTER.try_lock().ok()?;
     let binding = adapter.bindings.get(lease)?;
     binding.usable().ok()?;
-    if binding.frame.as_ref()?.token != frame || interrupted() { return None }
+    if binding.frame.as_ref()?.token != frame || native_interruption() { return None }
     Some(serde_json::json!({"ok":true,"reason":"looked","evidence":{
         "state":"running","window":request["window"],"generation":request["generation"],"frame":frame,
         "masked":true,"image":{"mime":"image/png","width":width,"height":height,"data":crate::mcp::base64(&png)}

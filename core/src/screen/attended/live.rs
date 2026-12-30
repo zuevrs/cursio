@@ -124,6 +124,9 @@ pub trait Platform: Send + Sync {
     /// it checks itself.
     fn window_chosen(&self, _window: u32, _listed: Option<Program>) {}
 
+    /// Revalidate a live ticket whose original picker list may have aged out.
+    fn renew_choice(&self, _window: u32, _token: &str) {}
+
     /// The person's yes, for this lease and this window: nothing is served before it, and only a lease that was told it may act acts.
     fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String>;
 
@@ -540,6 +543,18 @@ impl Live {
         self.share_locked(thread, pick, chosen, authority, ttl_ms, picture, None)
     }
 
+    /// Renew only the currently running grant. Re-pick and compare the
+    /// process and window generation before arming another bounded lease.
+    pub(in crate::screen) fn extend_window(&self, thread: &str, lease: &str, window: u32, app: &str) -> bool {
+        let _making = self.making.locked();
+        let Some(view) = self.controller.lease_facts(thread) else { return false };
+        if view.id != lease || view.scope != Scope::Window || view.paused || self.platform.standing() != Standing::Running
+            || !self.stood.locked().as_ref().is_some_and(|s| s.lease == lease && s.window == window) { return false }
+        self.platform.renew_choice(window, &view.window);
+        self.share_locked(thread, Pick::Window(window), Some(app), view.authority,
+            crate::screen::attended_guard::MOST_LEASE_MS, None, Some(&view)).is_ok()
+    }
+
     /// Keep the previous view, its replacement and the hand-over under one lock. A later grant cannot become the target of an earlier press.
     /// The controller announces a grant before the platform arms it. Only a successful arm may ask the caller to confirm the switch.
     pub fn work_and_front(
@@ -581,7 +596,7 @@ impl Live {
         {
             return Err(stale());
         }
-        self.hand_over(thread)?;
+        self.hand_over_if(thread, &current)?;
         let still_held = self.controller.lease_facts(thread).is_some_and(|now| now.id == facts.id && now.paused);
         let result = if still_held && self.is_handed(thread) && current() { self.go_on(thread) } else { Err(stale()) };
         if result.is_err() {
@@ -739,11 +754,21 @@ impl Live {
         held
     }
 
+    /// Fence native dispatch synchronously, before waiting for a worker or
+    /// dropping the panel that owns the Stop control.
+    pub(in crate::screen) fn interrupt_input(&self) {
+        self.platform.revoke();
+    }
+
     /// The person's stop: the platform lets go at once and takes back what was shown and said yes to, then the controller ends the lease and the platform is told, and the Mac's link lets go
     /// of the pick and of the agent that was seated with it.
     pub fn take_back(&self) {
+        self.interrupt_input();
+        self.finish_take_back();
+    }
+
+    pub(in crate::screen) fn finish_take_back(&self) {
         *self.handed.locked() = None;
-        self.platform.revoke();
         self.platform.withdraw_screen();
         self.controller.signal(Signal::Stop);
         self.mac.forget();
@@ -752,6 +777,9 @@ impl Live {
     /// The person's Pause: the lease of `thread` is held back as the person's own word, and only the person lets it go on (`go_on`). It is the controller's own `pause`, asked as
     /// the person: an agent's would hold the lease back as its own and say so (`Pause::Agent`).
     pub fn hold(&self, thread: &str) {
+        // A driver abort caused only by a local edit retires the action.
+        // Explicit presses arrive outside the delivery and always hold.
+        if crate::screen::attended_guard::controls::stale_delivery() && self.platform.standing() == Standing::Running { return }
         let _ = self.controller.handle(&Asker::new(thread, Caller::Person), &json!({ "v": 1, "op": "pause" }));
     }
 
@@ -801,7 +829,7 @@ impl Live {
     /// the lease stands as it was, a pause is left only by the person's `go_on` (which the platform lets through only for a window whose app has the keyboard), and what the agent may do is what it was.
     /// No word of an agent reaches it: the tool has none, and only a press of the person calls it.
     pub fn hand_over(&self, thread: &str) -> Result<(), Refusal> {
-        self.hand_over_if(thread, || true)
+        self.hand_over_if(thread, || !crate::screen::attended_guard::controls::input_blocked())
     }
 
     fn hand_over_if(&self, thread: &str, current: impl Fn() -> bool) -> Result<(), Refusal> {
@@ -812,6 +840,7 @@ impl Live {
         if facts.scope != Scope::Window {
             return Err(Refusal::new(Code::WrongWindow, "only a window is brought in front, and a screen is only looked at"));
         }
+        if !current() { return Err(Refusal::new(Code::Paused, "window control paused")) }
         self.platform.bring_forward().map_err(|why| Refusal::new(Code::Failed, why))?;
         // A superseded switch must never publish a hand-over. Publishing it
         // and then calling hand_back would cancel the person's newer press.

@@ -221,6 +221,7 @@ pub(super) struct Making {
 /// What the controller holds of leases: the live one, and how the last one ended, so that an agent that comes back with it is told why.
 #[derive(Debug, Default)]
 pub(super) struct Desk {
+    pub conversational: bool,
     pub lease: Option<Lease>,
     /// The yes that is being made now, if one is.
     pub making: Option<Making>,
@@ -319,6 +320,19 @@ impl Desk {
         self.slate.clear(&lease.thread, &mut self.outbox);
         self.outbox.push(Event::Ended { thread: lease.thread.clone(), why });
         Some(lease)
+    }
+
+    /// Drop every capability derived from the previous observation. A
+    /// clarification may still read this window under the original consent.
+    pub fn discard_plan(&mut self, thread: &str) -> bool {
+        let Some(lease) = self.lease.as_mut().filter(|l| l.thread == thread && l.pause.is_none()) else { return false };
+        lease.frame = None;
+        lease.seen = None;
+        lease.replaying = None;
+        self.epoch += 1;
+        self.slate.clear(thread, &mut self.outbox);
+        if let Some(plan) = self.delegated.get_mut(thread) { plan.refuse(); }
+        true
     }
 
     /// Holds the lease back, the first reason standing: a second does not hide the first, and the hold is as old as the first.

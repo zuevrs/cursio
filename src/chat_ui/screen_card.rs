@@ -36,26 +36,7 @@ pub(super) fn warns(preview: &share::Preview) -> bool {
     preview.notes.contains(&share::Note::WholeDisplay)
 }
 
-/// A picker choice applies to one new window only. Turning prompts off
-/// declines risky actions, never grants blanket approval.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Access {
-    Watch,
-    Point,
-    #[default]
-    Act,
-    ActBlockRisk,
-}
-
-impl Access {
-    pub(super) fn for_scope(self, display: bool) -> Self {
-        if display { Self::Watch } else { self }
-    }
-
-    pub(super) fn acts(self) -> bool {
-        matches!(self, Self::Act | Self::ActBlockRisk)
-    }
-}
+pub(super) use share::WindowAccess as Access;
 
 pub(super) fn access_control(active: Access, agent: &str, theme: Theme, change: impl Fn(Access, &mut App) + 'static) -> Div {
     use gpui_kit::component::switch::Switch;
@@ -63,7 +44,8 @@ pub(super) fn access_control(active: Access, agent: &str, theme: Theme, change: 
     let acting = active.acts();
     let mut track = crate::controls::segmented(theme);
     for (access, id, label, tip) in [
-        (Access::Act, "chat-screen-act", tr!("Act"), tr_f!("{agent} can control this window", agent = agent)),
+        (Access::Act, "chat-screen-act", tr!("Act"), format!("{} · {}. {}", tr!("Visual"),
+            tr_f!("{agent} can control this window", agent = agent), note_words(share::Note::PicturesLeave, agent))),
         (Access::Watch, "chat-screen-watch", tr!("Watch only"), note_words(share::Note::ViewOnly, agent)),
     ] {
         let change = change.clone();
@@ -88,7 +70,7 @@ pub(super) fn access_control(active: Access, agent: &str, theme: Theme, change: 
         });
     let setting = div().id("screen-access-setting").flex().items_center().gap(px(6.0))
         .text_size(px(12.0)).text_color(theme.text_dim).tooltip(widgets::tip_of(tip, None, theme))
-        .child(label).child(named(div().child(toggle), move || id.to_owned()));
+        .when(acting, |row| row.child(tr!("Visual")).child("·")).child(label).child(named(div().child(toggle), move || id.to_owned()));
     div().w_full().flex().flex_wrap().items_center().justify_between().gap(px(6.0)).child(track).child(setting)
 }
 
@@ -280,9 +262,8 @@ impl ChatView {
                 let (title, says) = screen_ask::over(&ended);
                 let dismiss = Way::new("chat-screen-dismiss", tr!("Dismiss"), cx.listener(|this, _: &ClickEvent, window, cx| this.dismiss_share(window, cx))).main();
                 let mut ways = vec![dismiss];
-                // The call owns the field while it is open. Reopen its picker without
-                // dismissing the reason or lending the previous window again.
-                if self.local && self.screen_call().is_some() && self.attended_agent(cx).is_some()
+                // Retry always opens a fresh list and never reuses a failed ticket.
+                if self.local && self.attended_agent(cx).is_some()
                     && let Some(agent) = self.share_agent(cx)
                     && share::with(|ui| ui.can_reselect(&owner, &agent))
                 {
@@ -293,7 +274,11 @@ impl ChatView {
                         if available && this.attended_agent(cx).is_some()
                             && picker.current(this.share_agent(cx).as_deref(), this.share_generation(cx), this.screen_call(), generation)
                         {
-                            this.call_screen_open(picker.agent.clone(), super::screen_share::Stand::Free, event.position(), window, cx);
+                            if picker.call.is_some() {
+                                this.call_screen_open(picker.agent.clone(), super::screen_share::Stand::Free, event.position(), window, cx);
+                            } else {
+                                this.header_share(event.position(), window, cx);
+                            }
                         }
                     })));
                 }

@@ -213,6 +213,8 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
     }
     match event {
         Heard::Lent { authority, .. } => {
+            // The grant is provisional until the exact native window arms.
+            if strip.window_grant().is_some_and(|g| !g.armed) { return }
             asks.forget_thread(thread);
             asks.work_asked = false;
             asks.unmark(strip);
@@ -596,42 +598,6 @@ impl Bridge {
         });
     }
 
-    /// A submitted turn can return the keyboard to the existing Act window.
-    /// Use the same pending press and native checks as the strip. A new
-    /// pause, grant, switch or stop invalidates the press during the switch.
-    pub(super) fn return_for_turn(&self, owner: &str, window: u32, stamp: (u64, u64), paused: bool, current: impl Fn() -> bool) {
-        let mut requested = false;
-        self.face.with(&mut |ui| {
-            if !ui.is_of(owner) || !ui.strip_up() || ui.fronting() || ui.control_stamp() != stamp { return }
-            let Some(live) = ui.live() else { return };
-            if live.reach != ui::Reach::Work || live.asking.is_some() || live.paused.is_some() != paused
-                || !matches!(live.scope, ui::Scope::Window { id, .. } if id == window) { return }
-            requested = ui.intend(if paused { ui::Intent::Resume } else { ui::Intent::Front }).is_some();
-        });
-        if !requested { return }
-        let Some(press) = focus::Press::capture(self, paused).filter(|p| p.owner == owner) else { return };
-        let valid = || current() && press.current(self);
-        if paused {
-            let result = self.live.front_and_resume(owner, window, valid);
-            match result {
-                Ok(()) if self.live.is_handed(owner) => self.face.with(&mut |ui| {
-                    if ui.is_of(owner) && ui.control_stamp().0 == stamp.0 && ui.live().is_some_and(|l| l.paused.is_none()) {
-                        ui.apply(ui::Event::Handed(true));
-                    }
-                }),
-                Err(why) => press.deliver(self, ui::Event::Turned(ui::Turned::Resume(why.reason))),
-                _ => {}
-            }
-        } else {
-            self.live.switch_if(owner, false, valid, |result| {
-                press.deliver(self, match result {
-                    Ok(()) => ui::Event::Handed(self.live.is_handed(owner)),
-                    Err(why) => ui::Event::Turned(ui::Turned::Front(why.reason)),
-                });
-            });
-        }
-    }
-
     /// The person's yes to a window, for a look or for work, or to a whole screen, for a look: the one lease of the desktop is made for it, a stop that came while it was being made undoes it,
     /// and a pause that came while it was being made is kept (`keep_the_pause`). A screen is looked at and never worked: a yes to work one is not taken, and what is shown goes on as it was. A
     /// screen is lent for the picture that the person was shown of it (`picture`, which the yes names) and for no press that names none: the picture is the station's, made before anything is lent.
@@ -646,9 +612,30 @@ impl Bridge {
             }
             ui::Scope::Display { id, .. } => (true, id, String::new()),
         };
+        let mut picked = None;
+        self.face.with(&mut |ui| {
+            if matches!(ui.step(), ui::Step::Starting(_)) {
+                picked = ui.window_grant().filter(|g| g.owner == owner && g.window == id).cloned();
+            }
+        });
+        if picked.is_some() { self.live.controller().follow_conversation(); }
+        let authority = if picked.as_ref().is_some_and(|g| g.access.acts()) { Authority::Do } else { authority };
         self.screen.store(screen, Ordering::SeqCst);
         let began = self.stops.load(Ordering::SeqCst);
         self.job(move |bridge| {
+            let current = |armed| {
+                if bridge.stops.load(Ordering::SeqCst) != began { return false }
+                let Some(grant) = &picked else { return true };
+                let paused = if armed { bridge.live.controller().state(&owner).lent.and_then(|l| l.held) } else { None };
+                let mut same = false;
+                bridge.face.with(&mut |ui| {
+                    same = if armed { ui.window_armed(grant.attempt) }
+                        else { ui.window_grant().is_some_and(|g| g.attempt == grant.attempt) };
+                    if same && let Some(why) = paused { ui.apply(ui::Event::Paused(pause_of(why))); }
+                });
+                same
+            };
+            if !current(false) { bridge.is_over(); return }
             let shared = match (screen, picture) {
                 (true, Some(picture)) => bridge.live.share_display(&owner, id, &picture, LEASE_MS),
                 (true, None) => Err(attended::Refusal::new(Code::Failed, "a whole screen is lent only after you were shown it and said yes to what you were shown: choose it again")),
@@ -656,14 +643,14 @@ impl Bridge {
             };
             match shared {
                 Ok(_) => {
-                    if bridge.stops.load(Ordering::SeqCst) != began {
+                    if !current(true) {
                         bridge.live.take_back();
                     } else {
                         bridge.keep_the_pause(&owner);
                     }
                 }
                 Err(refusal) => {
-                    bridge.ended(&owner, ui::EndWhy::Refused(refusal.reason));
+                    if current(false) { bridge.ended(&owner, ui::EndWhy::Refused(refusal.reason)); }
                     bridge.is_over();
                 }
             }
@@ -713,8 +700,10 @@ impl Bridge {
 
 impl ui::Controller for Bridge {
     fn request(&self, request: ui::Request) {
-        // A stop ends the strip's microphone first, before the platform is waited for, so that a talk that is still being asked for is never begun.
+        // Fence queued presses and native input before cancelling the microphone and the strip.
         if matches!(request, ui::Request::Stop(_)) {
+            self.stops.fetch_add(1, Ordering::SeqCst);
+            self.live.interrupt_input();
             self.mic.end(None, Ending::Cancel);
         }
         match request {
@@ -802,6 +791,7 @@ impl ui::Controller for Bridge {
                             }
                         }
                     });
+                    super::station::prime_window(&bridge.live, owner);
                 });
             }
             // The person's press of "Switch to": the app of the lent window, and no other, is asked to come in front. The lease is not touched: the person's go on is a press of its own, and the platform lets it
@@ -834,8 +824,7 @@ impl ui::Controller for Bridge {
                 });
             }
             ui::Request::Stop(_) => {
-                self.stops.fetch_add(1, Ordering::SeqCst);
-                self.job(|bridge| bridge.live.take_back());
+                self.job(|bridge| bridge.live.finish_take_back());
             }
             ui::Request::Answer { ask, allow } => self.answer(ask, allow),
             // The strip's microphone asks the Thread's own dictation for a talk and is lit only when that says its microphone is open (`mic.rs`); a press that shuts it hands over what was said.

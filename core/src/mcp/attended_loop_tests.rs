@@ -150,3 +150,36 @@ fn a_list_is_told_to_the_window_only_when_its_answer_reached_the_client() {
         assert_eq!(stand.listed(), told, "{what}: the window is told of the list that the client was given, and of none that it was not");
     }
 }
+
+#[test]
+fn visual_changes_are_published_once_per_transport_on_the_same_grant() {
+    #[derive(Debug)]
+    struct Window(AtomicBool);
+    impl window::Lent for Window {
+        fn is_lent(&self) -> bool { true }
+        fn lent_under(&self) -> Under { yes("same") }
+        fn marks(&self) -> bool { self.0.load(Ordering::SeqCst) }
+        fn call(&self, _: &Value, _: &AtomicBool) -> Result<Value, window::Lost> { unreachable!() }
+    }
+    let lent = Arc::new(Window(AtomicBool::new(false)));
+    let server = || Server::new(&Options { attended: true, ..Options::default() }, Box::new(Quiet))
+        .with_window(Some(lent.clone()));
+    let http = server();
+    let mut stream = http.watch_window();
+    let agent = Agent::start(server());
+    begins(&agent);
+    let visual = |id| {
+        let reply = agent.asks(&json!({"jsonrpc":"2.0","id":id,"method":"tools/list"}));
+        reply["result"]["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "screen_visual")
+    };
+    assert!(!visual(2));
+    for (number, enabled) in [(1, true), (2, false)] {
+        lent.0.store(enabled, Ordering::SeqCst);
+        assert!(http.window_moved(&mut stream));
+        assert!(!http.window_moved(&mut stream));
+        agent.waits_for_notices(number, TOLD_WITHIN);
+        assert_eq!(visual(number + 2), enabled);
+        assert_eq!(agent.notices(), number);
+    }
+    agent.ends();
+}

@@ -3531,7 +3531,7 @@ pub struct Server {
     /// time. None where there is no window to lend or no Thread to lend it to (the tool is then not one of this server's).
     window: Option<Arc<dyn window::Lent>>,
     /// Which grant the last list showed, so even a quick stop and restart is reported once (`check_window_changed`). None until a list was sent.
-    last_window: Mutex<Option<Option<window::Under>>>,
+    last_window: Mutex<Option<Option<window::Published>>>,
     /// The yes (the name that the window's process gave it) under which the last list of the tool was composed for the client, until the answer that carries it has been written (`settle_listed`).
     listed_under: Mutex<Option<String>>,
     /// Whether this is the server of one window and nothing else (`Options::attended`): it has no group of tools, takes no asker, and refuses a call of any other name than the window's.
@@ -3541,7 +3541,7 @@ pub struct Server {
 /// What a stream of the door was last told of the tool of the window: which grant was listed (`Server::watch_window`).
 #[derive(Debug)]
 pub struct WindowWatch {
-    told: Option<window::Under>,
+    told: Option<window::Published>,
 }
 
 /// The pane the environment says this program runs in.
@@ -3694,13 +3694,8 @@ impl Server {
         self.window.is_some()
     }
 
-    /// Whether the tool of the window is to be listed now: a window is lent to the Thread, and the server was not started to look and not to touch (the tool works the window).
-    fn window_listed(&self) -> bool {
-        !self.read_only && self.window.as_ref().is_some_and(|lent| lent.is_lent())
-    }
-
-    fn visible_grant(&self) -> Option<window::Under> {
-        if self.read_only { None } else { self.window.as_ref()?.visible_grant() }
+    fn published_window(&self) -> Option<window::Published> {
+        if self.read_only { None } else { window::published(self.window.as_deref()?) }
     }
 
     /// The tool of the window was listed in the answer to the client's own `tools/list`: the yes that the window was lent under is noted for the window's process, to be told once the answer has been
@@ -3736,12 +3731,11 @@ impl Server {
         if self.window.is_none() {
             return false;
         }
-        let Some(told) = locked(&self.last_window).clone() else { return false };
-        let now = self.visible_grant();
-        if now == told {
-            return false;
-        }
-        *locked(&self.last_window) = Some(now);
+        let mut last = locked(&self.last_window);
+        let Some(told) = last.as_mut() else { return false };
+        let now = self.published_window();
+        if *told == now { return false }
+        *told = now;
         true
     }
 
@@ -3749,16 +3743,16 @@ impl Server {
     /// stream's opening is said at once, and where no list was sent yet from what is so now. Each stream keeps its own, for `check_window_changed` is the one line of the stdio server and says a change
     /// once to whoever asks first.
     pub fn watch_window(&self) -> WindowWatch {
-        WindowWatch { told: locked(&self.last_window).clone().unwrap_or_else(|| self.visible_grant()) }
+        WindowWatch { told: locked(&self.last_window).clone().unwrap_or_else(|| self.published_window()) }
     }
 
     /// Whether the tool of the window is listed now and was not when `watch` last said so (or began), or the other way round; the watch then holds what is so now. It asks the window each time, and it
-    /// says nothing of any change but this one: the client that is told asks for the list again, and what the list says is what the window says then (`window_listed`).
+    /// says nothing of any change but this one: the client that is told asks for the list again, and what the list says is what the window says then (`published_window`).
     pub fn window_moved(&self, watch: &mut WindowWatch) -> bool {
         if self.window.is_none() {
             return false;
         }
-        let now = self.visible_grant();
+        let now = self.published_window();
         let changed = watch.told != now;
         watch.told = now;
         changed
@@ -4107,16 +4101,17 @@ impl Server {
                     }
                     // The tool of a window is listed while one is lent to the Thread, asked of the window now; what a client is told is kept to tell it when that changes.
                     if self.window.is_some() {
-                        let under = self.window.as_ref().map(|lent| lent.lent_under());
-                        let lent = self.window_listed();
-                        *locked(&self.last_window) = Some(if lent { under.clone() } else { None });
+                        let mut last = locked(&self.last_window);
+                        let published = self.published_window();
+                        *last = Some(published.clone());
+                        drop(last);
                         *locked(receipt) = None;
-                        if lent {
+                        if let Some(window::Published { under, visual }) = published {
                             list.push(window::listed());
-                            if self.window.as_ref().is_some_and(|w| w.marks()) {
+                            if visual {
                                 list.push(crate::screen::attended_visual::mcp_route::visual_tool_schema());
                             }
-                            self.note_the_list_for_the_window(under, receipt);
+                            self.note_the_list_for_the_window(Some(under), receipt);
                         }
                     }
                     reply(id, json!({ "tools": list }))

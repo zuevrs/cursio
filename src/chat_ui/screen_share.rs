@@ -85,45 +85,12 @@ impl ChatView {
         let Some(stamp) = stamp else { return };
         let Some(station) = crate::screen::attended_host::station::the_app() else { return };
         let owner = self.share_owner(cx);
-        let starting = share::with(|ui| {
-            if !ui.is_of(&owner) || ui.control_stamp() != stamp || !self.can_hand_over_share(ui.call_of(&owner))
-                || (cx.active_window().is_none() && !ui.handed_to(&owner)) { return None }
-            match ui.step() {
-                share::Step::Starting(_) => Some(true),
-                share::Step::Live(_) => Some(false),
-                _ => None,
-            }
+        let live = share::with(|ui| {
+            if !ui.is_of(&owner) || !self.can_hand_over_share(ui.call_of(&owner)) { return false }
+            if ui.queue_window_turn(&owner, stamp) { return false }
+            ui.control_stamp() == stamp && ui.live().is_some()
         });
-        match starting {
-            None => return,
-            Some(false) => return station.turn_sent(&owner, stamp),
-            Some(true) => {}
-        }
-        // The picker first grants a view, then applies the selected access.
-        // Follow only this transition. Never grant access on behalf of a prompt.
-        cx.spawn(async move |view, cx| {
-            for _ in 0..20 {
-                cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
-                let pending = view.update(cx, |chat, cx| {
-                    let mut ready = None;
-                    let wait = share::with(|ui| {
-                        if !ui.is_of(&owner) || !chat.can_hand_over_share(ui.call_of(&owner))
-                            || cx.active_window().is_none() { return false }
-                        let now = ui.control_stamp();
-                        if now == stamp { return matches!(ui.step(), share::Step::Starting(_)) }
-                        let Some(live) = ui.live() else { return false };
-                        if stamp.0.checked_add(1) != Some(now.0) || live.asking.is_some()
-                            || matches!(live.paused, Some(share::PauseWhy::Person | share::PauseWhy::Agent)) { return false }
-                        if live.reach == share::Reach::Look || !ui.strip_up() { return true }
-                        ready = Some(now);
-                        false
-                    });
-                    if let Some(now) = ready { station.turn_sent(&owner, now); }
-                    wait
-                });
-                if !matches!(pending, Ok(true)) { break }
-            }
-        }).detach();
+        if live { station.turn_sent(&owner, stamp); }
     }
 
     /// Who gets the pictures: the agent of this Thread by the name it is shown under, none where the Thread has no agent yet.
@@ -503,6 +470,10 @@ impl ChatView {
         let call = share::with(|ui| if ui.is_of(&owner) && ui.live().is_some() { ui.call_of(&owner) } else { picker.call });
         let agent = picker.agent;
         let display = scope.is_display();
+        if !display && access.acts() && !self.can_hand_over_share(call) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Choose window"), cx));
+            return;
+        }
         super::screen_strip::follow(self.theme, cx);
         // A share of this Thread that goes on is ended first and the card of the new choice takes its place (`Command::Select`): nothing of the old lease is lent to the new window.
         if let Err(why) = share::command(&owner, share::Command::Select { agent: agent.clone(), scope: scope.clone(), listed, call }) {
@@ -516,10 +487,10 @@ impl ChatView {
                     || !matches!(ui.step(), share::Step::Preview(preview) if preview.scope == scope
                         && preview.recipient.agent == agent && preview.picture.is_none()) { return None }
                 let request = ui.intend(share::Intent::Share)?;
-                Some((request, ui.control_stamp().0))
+                if !display { ui.track_window(access); }
+                Some(request)
             });
-            if let Some((request, generation)) = request {
-                if !display { super::screen_strip::after_grant(generation, access, cx); }
+            if let Some(request) = request {
                 share::send(request);
                 self.share_keyboard_back(window, cx);
             }

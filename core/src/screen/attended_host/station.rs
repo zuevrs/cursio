@@ -69,6 +69,7 @@ struct Session {
     waiting: Option<(Token, mpsc::Sender<()>)>,
     frame: Option<String>,
     can_act: bool,
+    expiring: bool,
     snapshot: Option<context::Snapshot>,
     preview_gate: Arc<Mutex<()>>,
 }
@@ -103,6 +104,9 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
     let held = sessions.clone();
     let controller = Arc::downgrade(live.controller());
     let reviewer = station.clone();
+    // Replacement within one task is either renewal or a change of access.
+    // Renewal must respect both an explicit Visual opt-out and Point mode.
+    let replacing = Mutex::new(None);
     live.controller().subscribe(move |event: &attended::Event| {
         use attended::Event;
         let tracing = held.locked().as_ref().is_some_and(|s| s.trace.state() != TraceState::Off);
@@ -120,11 +124,24 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
                     let p = reviewer.upgrade()?.platform.window_place(window)?;
                     Some(ui::Rect::new(p.x, p.y, p.w, p.h))
                 }).flatten();
+                host::begin_input(&facts.id);
+                let mut visual = VisualSession::new(facts.scope, window, facts.generation);
+                let mut point = false;
+                if let Some(station) = reviewer.upgrade() {
+                    station.face.with(&mut |ui| {
+                        point = ui.window_grant().is_some_and(|g| g.owner == *thread && g.window == window
+                            && g.access == ui::WindowAccess::Point);
+                    });
+                }
+                let work = facts.authority == attended::Authority::Do;
+                let opt_in = replacing.locked().take().filter(|(previous, _)| *previous == work)
+                    .map_or(point || work, |(_, enabled)| enabled);
+                visual.set_opt_in(opt_in);
                 let old = held.locked().replace(Session {
-                    window, waiting: None, dispatching: None, frame: None, can_act: facts.authority == attended::Authority::Do,
+                    window, waiting: None, dispatching: None, frame: None, expiring: false, can_act: facts.authority == attended::Authority::Do,
                     lease: facts.id, snapshot: None, preview_gate: Arc::default(),
                     place,
-                    visual: VisualSession::new(facts.scope, window, facts.generation),
+                    visual,
                     trace: TraceRecorder::default(),
                 });
                 if place.is_some() && let Some(station) = reviewer.upgrade() { station.refresh_overlay(); }
@@ -152,29 +169,31 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
             }
             Event::Held { why, .. } => {
                 if let Some(session) = held.locked().as_mut() {
-                    let kind = if *why == attended::Pause::Manual {
-                        session.visual.on_takeover();
-                        TraceEventKind::Takeover
-                    } else {
-                        session.visual.on_pause_or_stop();
-                        TraceEventKind::Pause
-                    };
-                    session.snapshot = None;
-                    session.waiting = None;
+                    let kind = if *why == attended::Pause::Manual { TraceEventKind::Takeover } else { TraceEventKind::Pause };
+                    session.invalidate();
+                    session.visual.suspend();
                     session.dispatching = None;
-                    session.frame = None;
                     session.record(kind, "succeeded", flags);
                 }
                 return;
             }
-            Event::Ended { .. } => held.locked().take(),
+            Event::Ended { why, .. } => {
+                let old = held.locked().take();
+                if let Some(s) = &old {
+                    if *why == attended::Ended::Replaced {
+                        *replacing.locked() = Some((s.can_act, s.visual.is_opted_in()));
+                    }
+                    host::end_input(&s.lease);
+                }
+                old
+            }
             Event::Resumed { thread } => {
                 if let Some(facts) = controller.upgrade().and_then(|c| c.lease_facts(thread))
                     && let Some(s) = held.locked().as_mut().filter(|s| s.lease == facts.id)
                 {
-                    s.visual = VisualSession::new(facts.scope, window, facts.generation);
-                    s.frame = None;
-                    s.waiting = None;
+                    host::begin_input(&facts.id);
+                    s.invalidate();
+                    s.visual.suspend();
                     s.dispatching = None;
                 }
                 return;
@@ -378,9 +397,10 @@ impl Station {
             let task = self.task.locked();
             let Some(task) = task.as_ref().filter(|task| except != Some(task.thread.as_str())) else { return };
             task.blocks.fetch_add(1, Ordering::SeqCst);
+            host::local_input(true, false);
             if let Some(session) = task.sessions.locked().as_mut() {
                 session.waiting = None;
-                if switched { session.visual.on_thread_switch(); } else { session.visual.on_pause_or_stop(); }
+                if switched { session.visual.on_thread_switch(); } else { session.visual.suspend(); }
             }
             let blocks = task.blocks.clone();
             let policy = task.policy.clone();
@@ -403,6 +423,12 @@ impl Station {
         let current = self.task.locked().as_ref().map(|t| (t.live.clone(), t.sessions.clone(), t.thread.clone()));
         let Some((live, sessions, thread)) = current else { return };
         live.poll();
+        if let Some(facts) = live.controller().lease_facts(&thread) {
+            self.discard_input(&live, &thread, &facts.id);
+            let warning = facts.left_ms <= 60_000 && sessions.locked().as_mut()
+                .is_some_and(|s| s.lease == facts.id && s.visual.is_window() && !std::mem::replace(&mut s.expiring, true));
+            if warning { self.refresh_overlay(); }
+        }
         // The controller announces the grant before arming the window. Read its first
         // position here on the worker, then follow movement notifications.
         let missing = sessions.locked().as_ref().filter(|s| s.visual.is_window() && s.place.is_none()).map(|s| s.lease.clone());
@@ -464,6 +490,43 @@ impl Station {
         let mut held = sessions.locked();
         let session = held.as_mut().filter(|s| s.lease == lease && blocks.load(Ordering::SeqCst) == 0)?;
         Some(use_it(session))
+    }
+
+    fn discard_input(&self, live: &Live, thread: &str, lease: &str) {
+        let Some(generation) = host::pending_input(lease) else { return };
+        live.controller().discard_plan(thread, lease);
+        if self.with_session(thread, lease, |s| {
+            s.invalidate();
+            s.dispatching = None;
+        }).is_some() {
+            host::discarded(lease, generation);
+            self.refresh_overlay();
+        }
+    }
+
+    pub fn expiring(&self, lease: &str) -> bool {
+        self.task.try_lock().ok().and_then(|task| {
+            Some(task.as_ref()?.sessions.try_lock().ok()?.as_ref().is_some_and(|s| s.lease == lease && s.expiring))
+        }).unwrap_or(false)
+    }
+
+    pub fn extend(self: &Arc<Self>, owner: String, lease: String, stamp: (u64, u64)) {
+        let station = self.clone();
+        (self.run)(Box::new(move || {
+            let mut choice = None;
+            station.face.with(&mut |ui| {
+                if ui.is_of(&owner) && ui.control_stamp() == stamp && ui.strip_up()
+                    && let Some(live) = ui.live().filter(|l| l.asking.is_none() && l.paused.is_none())
+                    && let ui::Scope::Window { id, app, .. } = &live.scope {
+                    choice = Some((*id, app.clone()));
+                }
+            });
+            let Some((id, app)) = choice else { return };
+            let Some(live) = station.task.locked().as_ref().filter(|t| t.thread == owner).map(|t| t.live.clone()) else { return };
+            if station.with_session(&owner, &lease, |s| s.expiring && s.window == id && s.waiting.is_none()
+                && s.dispatching.is_none() && s.visual.review(now_ms()).is_none()) != Some(true) { return }
+            if live.extend_window(&owner, &lease, id, &app) { prime_window(&live, &owner); }
+        }));
     }
 
     pub fn session_options(&self, owner: &str) -> Option<(String, bool, bool)> {
@@ -547,7 +610,7 @@ impl Station {
         let answer = self.with_session(sender, lease, |session| {
             let proposing = arguments["op"] == "propose";
             let options = host::options(lease).map(|v| v.0).unwrap_or_default();
-            if proposing && (session.dispatching.is_some() || options.preview()) { return closed() }
+            if proposing && (host::input_blocked() || session.dispatching.is_some() || options.preview()) { return closed() }
             if proposing && !session.can_act {
                 request_access = session.visual.requested_step(arguments, now_ms());
                 return visual_live::stopped(0, "view_only_wait_for_control_then_preview_again");
@@ -594,6 +657,8 @@ impl Station {
             self.reject_visual_token(token);
             return visual_live::stopped(0, "visual_review_closed");
         }
+        let _delivery = host::delivering();
+        if host::input_blocked() { self.reject_visual_token(token); return closed() }
         self.execute_visual(token, automatic)
     }
 
@@ -609,17 +674,28 @@ impl Station {
         }).map(|task| (task.live.clone(), task.bridge.clone()));
         Self::measured(arguments, || match live {
             Some((live, bridge)) => {
+                if let Some(lease) = live.controller().lease_of(sender) { self.discard_input(&live, sender, &lease); }
                 let count = arguments["buttons"].as_array().map_or(1, Vec::len);
                 if arguments == &json!({"op":"preview"}) {
                     return self.preview_window(&live, sender, arguments);
                 }
                 if arguments["op"] == "act" {
-                    let lease = live.controller().lease_of(sender);
+                    let Some(facts) = live.controller().lease_facts(sender) else { return closed() };
+                    let _delivery = host::delivering();
+                    if facts.authority == attended::Authority::Do {
+                        if host::input_blocked() || self.with_session(sender, &facts.id, |s| s.can_act) != Some(true) { return closed() }
+                        if facts.frame.is_some() && arguments["buttons"].as_array().is_some_and(|b| !b.is_empty())
+                            && self.platform.lent_app_in_front() == Some(false)
+                            && (live.hand_over(sender).is_err() || self.platform.lent_app_in_front() != Some(true)) {
+                            return closed();
+                        }
+                        if host::input_blocked() || live.controller().lease_of(sender).as_ref() != Some(&facts.id) { return closed() }
+                    }
                     let run = || live.call(sender, arguments);
                     #[cfg(target_os = "macos")]
                     let run = || super::mac::batch(run);
                     let reply = bridge.with_steps(sender, count, run);
-                    if let Some(lease) = lease { self.access_reply(&live, &bridge, sender, &lease, &reply); }
+                    self.access_reply(&live, &bridge, sender, &facts.id, &reply);
                     reply
                 } else {
                     live.call(sender, arguments)
@@ -767,6 +843,7 @@ impl Station {
         }
         let is_a_screen = matches!(&request, ui::Request::Grant { scope: ui::Scope::Display { .. }, .. });
         let mut task = self.task.locked();
+        if self.stops.load(Ordering::SeqCst) != pressed_at { return }
         // One task at a time: what the last Go made is over when the next one is pressed. The strip shows what this Go begins, so the end of the share that it replaces is no word for it.
         if let Some(old) = task.take() {
             old.bridge.leave_the_strip();
@@ -932,7 +1009,8 @@ impl ui::Controller for Station {
         let bridge = self.task.locked().as_ref().map(|task| {
             if matches!(request, ui::Request::Stop(_)) {
                 task.blocks.fetch_add(1, Ordering::SeqCst);
-                if let Some(session) = task.sessions.locked().as_mut() { session.waiting = None; session.visual.on_pause_or_stop(); }
+                host::local_input(true, false);
+                if let Some(session) = task.sessions.locked().as_mut() { session.waiting = None; }
             }
             task.bridge.clone()
         });
@@ -1218,11 +1296,106 @@ fn visual_consent_belongs_to_one_active_lease() {
     app.press(ui::Intent::Pause);
     assert!(station.visual_tool(owner, &lease).is_none());
     app.press(ui::Intent::Resume);
-    assert!(station.visual_tool(owner, &lease).is_none());
+    // Pause discarded all evidence. The same grant still owns its visual permission.
+    assert!(station.visual_tool(owner, &lease).is_some());
+    assert_eq!(station.with_session(owner, &lease, |s| s.frame.is_none()), Some(true));
     app.stop();
     app.go(owner);
     assert!(station.visual_tool(owner, &app.lease_of(owner).unwrap()).is_none());
     app.stop();
+}
+
+#[cfg(test)]
+#[test]
+fn the_picker_arms_once_and_a_send_waits_for_the_host_and_the_strip() {
+    use crate::screen::attended_host::tests::THREAD;
+    for access in [ui::WindowAccess::Act, ui::WindowAccess::Point, ui::WindowAccess::Watch] {
+        let scene = tests::scene();
+        scene.thread(THREAD);
+        scene.station.select(Some(THREAD));
+        let request = scene.card(THREAD, "Claude");
+        scene.station.face.with(&mut |ui| {
+            ui.track_window(access);
+            let start = ui.control_stamp();
+            assert!(ui.queue_window_turn(THREAD, start));
+            assert!(!ui.queue_window_turn("other", start));
+            assert!(!ui.window_armed((start.0, start.1 + 1)));
+            assert!(ui.finish_window().is_none());
+        });
+        let weak = Arc::downgrade(&scene.station);
+        *scene.machine.during_arm.locked() = Some(Arc::new(move || {
+            weak.upgrade().unwrap().face.with(&mut |ui| {
+                assert!(matches!(ui.step(), ui::Step::Starting(_)));
+                assert!(!ui.window_grant().unwrap().armed);
+            });
+        }));
+        scene.station.request(request);
+        // Keep the worker queued until after submission. No polling deadline.
+        assert!(matches!(scene.step(), ui::Step::Starting(_)));
+        scene.settle();
+        let live = scene.station.task.locked().as_ref().unwrap().live.clone();
+        let facts = live.controller().lease_facts(THREAD).unwrap();
+        assert_eq!(facts.authority == attended::Authority::Do, access.acts());
+        assert_eq!(scene.machine.said().iter().filter(|s| s.starts_with("arm ")).count(), 1);
+        assert_eq!(scene.station.visual_tool(THREAD, &facts.id).is_some(), access != ui::WindowAccess::Watch);
+        scene.station.face.with(&mut |ui| {
+            assert!(ui.finish_window().is_none());
+            ui.strip_is(true);
+            let done = ui.finish_window().unwrap();
+            assert_eq!((done.window, done.access), (7, access));
+            assert!(done.sent.is_some());
+            assert!(ui.finish_window().is_none());
+        });
+        scene.press(ui::Intent::Stop);
+        assert!(scene.station.visual_tool(THREAD, &facts.id).is_none());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_conversation_retires_steps_but_only_a_person_can_resume_after_takeover() {
+    use crate::screen::attended_host::tests::THREAD;
+    let scene = tests::scene();
+    scene.thread(THREAD);
+    scene.station.select(Some(THREAD));
+    let request = scene.card(THREAD, "Claude");
+    scene.station.face.with(&mut |ui| ui.track_window(ui::WindowAccess::Act));
+    scene.station.request(request);
+    scene.settle();
+    let live = scene.station.task.locked().as_ref().unwrap().live.clone();
+    let lease = live.controller().lease_of(THREAD).unwrap();
+    let mut stamp = (0, 0);
+    scene.station.face.with(&mut |ui| {
+        ui.strip_is(true);
+        ui.finish_window().unwrap();
+        stamp = ui.control_stamp();
+    });
+    let controller = live.controller();
+    controller.talk_began(THREAD, "speech", 0);
+    controller.talk_spoke(THREAD, "speech");
+    assert!(host::input_blocked());
+    assert!(controller.lease_facts(THREAD).is_some_and(|f| f.id == lease && !f.paused && f.frame.is_none()));
+    scene.station.turn_sent(THREAD, stamp);
+    scene.settle();
+    assert!(!host::input_blocked());
+    assert!(scene.station.visual_tool(THREAD, &lease).is_some());
+    assert!(controller.signal(attended::Signal::ManualInput));
+    scene.station.turn_sent(THREAD, stamp);
+    scene.settle();
+    assert!(controller.lease_facts(THREAD).unwrap().paused);
+    assert!(scene.station.visual_tool(THREAD, &lease).is_none());
+    scene.press(ui::Intent::Resume);
+    assert!(scene.station.visual_tool(THREAD, &lease).is_some());
+    scene.station.set_session_options(THREAD, &lease, false, false);
+    scene.station.with_session(THREAD, &lease, |s| s.expiring = true).unwrap();
+    scene.station.face.with(&mut |ui| stamp = ui.control_stamp());
+    scene.station.extend(THREAD.into(), lease.clone(), stamp);
+    scene.settle();
+    let renewed = controller.lease_facts(THREAD).unwrap();
+    assert_ne!(renewed.id, lease);
+    assert!(renewed.left_ms <= crate::screen::attended_guard::MOST_LEASE_MS);
+    assert!(scene.station.visual_tool(THREAD, &renewed.id).is_none());
+    scene.press(ui::Intent::Stop);
 }
 
 #[cfg(test)]
