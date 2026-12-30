@@ -13462,7 +13462,7 @@ New room	Новая комната
 Members	Участники
 Delete room permanently	Удалить комнату навсегда
 Room name	Название комнаты
-Message all bots, or type @ to address one…	Напишите всем ботам или введите @, чтобы выбрать одного…
+Message all bots, or @name for one	Напишите всем ботам или укажите @имя для одного
 No member named @{name}	Нет участника с именем @{name}
 In room	В комнате
 Add assistant	Добавить ассистента

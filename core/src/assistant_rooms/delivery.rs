@@ -16,6 +16,7 @@ pub enum DeliveryError {
 
 pub const PARALLEL_LIMIT: usize = 4;
 
+#[derive(Clone)]
 struct Active {
     lease: TurnReservation,
     mentions: Vec<Delivery>,
@@ -30,6 +31,7 @@ pub struct RoomRecap {
     pub omitted: usize,
 }
 
+#[derive(Clone)]
 pub struct RoomCoordinator {
     room: Room,
     generation: u64,
@@ -241,9 +243,9 @@ impl RoomCoordinator {
     pub fn address_parallel(&mut self, targets: &[AssistantId], request: &str, text: &str, now: u64)
         -> Result<Vec<TurnReservation>, DeliveryError>
     {
-        let mut leases = vec![self.address(targets, request, text, now)?];
-        while let Some(lease) = self.next_ready(now) { leases.push(lease); }
-        Ok(leases)
+        self.address(targets, request, text, now)?;
+        self.fill_ready(now);
+        Ok(self.leases().cloned().collect())
     }
 
     /// The parser distinguishes a general discussion from a list of private addresses,
@@ -254,7 +256,7 @@ impl RoomCoordinator {
         let (targets, general) = super::mentions::audience(text, names).ok_or(DeliveryError::Unavailable)?;
         let audience = if general { targets.clone() } else { Vec::new() };
         self.start(&targets, request, text, now, audience, attachments)?;
-        while self.next_ready(now).is_some() {}
+        self.fill_ready(now);
         Ok(())
     }
 
@@ -290,7 +292,18 @@ impl RoomCoordinator {
         Some(lease)
     }
 
+    /// Only fill the slots available at entry. Preparation, retries and completions
+    /// happen on later ticks, even when a session never becomes ready.
+    pub fn fill_ready(&mut self, now: u64) -> bool {
+        let before = self.active.len();
+        for _ in before..PARALLEL_LIMIT {
+            if self.next_ready(now).is_none() { break; }
+        }
+        self.active.len() != before
+    }
+
     pub fn next_ready(&mut self, now: u64) -> Option<TurnReservation> {
+        if self.active.len() >= PARALLEL_LIMIT { return None; }
         let operation = self.ready()?.operation_id.clone();
         self.activate(&operation, now)
     }
@@ -405,6 +418,53 @@ mod tests {
     use crate::assistant_rooms::{mentions::recipients, record::RoomId};
     use crate::assistants::id::ProjectId;
     use std::path::Path;
+
+    fn broadcast(count: usize) -> RoomCoordinator {
+        let names = (0..count).map(|i| (AssistantId::fresh(|_| false).unwrap(), format!("bot{i}"))).collect::<Vec<_>>();
+        let members = names.iter().map(|(id, _)| id.clone()).collect();
+        let mut turns = RoomCoordinator::new(Room::new(RoomId::fresh().unwrap(), "Review", ProjectId::of("", Path::new("repo")), members));
+        turns.post(&names, "r", "че бандиты", 1, Vec::new()).unwrap();
+        turns
+    }
+
+    #[test]
+    fn stalled_broadcast_does_not_reissue_a_speaker_or_spin_after_failure() {
+        for count in [2, PARALLEL_LIMIT + 2] {
+            let mut turns = broadcast(count);
+            let leases = turns.leases().cloned().collect::<Vec<_>>();
+            assert_eq!(leases.len(), count.min(PARALLEL_LIMIT));
+            let generation = turns.generation();
+            for tick in 2..16 {
+                assert!(!turns.fill_ready(tick));
+                assert!(turns.next_ready(tick).is_none());
+                assert_eq!(turns.generation(), generation);
+            }
+            turns.skip(&leases[0]); // Missing session.
+            turns.failed(&leases[1], 17).unwrap();
+            assert_eq!(turns.fill_ready(18), count > PARALLEL_LIMIT);
+            assert!(turns.leases().all(|l| !leases[..2].contains(l)));
+            turns.expire(300_019);
+            assert!(turns.active().is_none());
+            assert_eq!(turns.pending(), 0);
+            assert!(!turns.fill_ready(300_020));
+        }
+    }
+
+    #[test]
+    fn stop_all_invalidates_preparing_sent_and_waiting_speakers_at_once() {
+        let mut turns = broadcast(PARALLEL_LIMIT + 1);
+        let leases = turns.leases().cloned().collect::<Vec<_>>();
+        turns.sending(&leases[0]).unwrap();
+        assert_eq!(turns.interrupt(), leases);
+        assert!(turns.active().is_none());
+        assert_eq!(turns.pending(), 0);
+        assert!(turns.deliveries().iter().all(|d| d.state == State::Stopped));
+        for lease in leases {
+            assert_eq!(turns.sending(&lease), Err(DeliveryError::Stale));
+            assert_eq!(turns.finish(&lease, "late", 3), Err(DeliveryError::Stale));
+        }
+        assert!(!turns.fill_ready(4));
+    }
 
     #[test]
     fn directed_parallel_replies_cannot_widen_the_audience_or_outlive_an_interrupt() {

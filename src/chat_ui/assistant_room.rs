@@ -18,27 +18,68 @@ use gpui_kit::{AnyElement, ClickEvent, Context, Div, Entity, Hsla, InteractiveEl
 const FACE: f32 = 20.0;
 const MENU: f32 = 280.0;
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Dispatch {
+    #[default]
+    Checking,
+    Sent,
+    Rejected,
+}
+
+/// Only the reviewed paths can go. A converted picture would be a different file.
+pub(crate) fn reviewed_files(files: Vec<crate::assistants::handover::File>, no_images: bool) -> Option<Vec<String>> {
+    if files.len() > super::MOST_FILES { return None; }
+    files.into_iter().map(|file| {
+        let path = std::path::Path::new(&file.path);
+        let kind = super::picture_files::sniff(path);
+        if file.bytes > crate::chat::MOST_FILE || (no_images && (super::is_picture(path) || kind.is_some()))
+            || kind.is_some_and(|kind| super::picture_files::must_be_made(path, kind)) { return None; }
+        Some(file.path)
+    }).collect()
+}
+
 impl super::ChatView {
-    /// Stop can race with the deferred send. Recheck the lease and the exact draft
-    /// on the frame that dispatches it, before the Thread sees a user message.
-    pub(crate) fn send_room_after(&mut self, rejected: std::rc::Rc<std::cell::Cell<bool>>,
-        current: impl FnOnce(&gpui_kit::App, &[String]) -> bool + 'static,
+    /// A Room grant lasts for one synchronous send. The ordinary startup queue
+    /// cannot retain or recreate that grant when the agent later becomes ready.
+    pub(crate) fn room_ready(&self, cx: &gpui_kit::App) -> bool {
+        self.can_flush_held(cx) && self.held.is_empty() && !self.restarting && self.edit_session.is_none()
+            && self.terminal.read(cx).chat().is_some_and(|log| log.working.is_none() && super::rows::waiting_at_end(log) == 0)
+    }
+
+    /// The Room already journaled this exact prompt as uncertain. Keep its
+    /// recovery there, without creating a second draft or a held Thread send.
+    fn dispatch_room(&mut self, words: String, files: Vec<String>, cx: &mut Context<Self>) -> bool {
+        self.budget_look_again(cx);
+        if !self.room_ready(cx) || !self.handover_clear(cx) || self.attach.audio.is_some()
+            || self.isolation_now(cx).is_some_and(|choice| choice.worktree || choice.making.is_some())
+        {
+            return false;
+        }
+        self.room_dispatch = Some(words.clone());
+        let sent = self.tell(&crate::chat::Input::Say { text: words, files }, cx);
+        self.room_dispatch = None;
+        sent
+    }
+
+    pub(crate) fn send_room_after(&mut self, words: String, state: std::rc::Rc<std::cell::Cell<Dispatch>>,
+        verify: gpui_kit::Task<Option<Vec<String>>>, current: impl FnOnce(&gpui_kit::App) -> bool + 'static,
         window: &gpui_kit::Window, cx: &mut Context<Self>)
     {
-        let words = self.draft(cx);
-        let files = self.attached();
-        cx.defer_in(window, move |this, window, cx| {
-            if current(cx, &files) && this.handover_matches(&words, &files, cx) && this.attached() == files {
-                // Room sessions deliberately have no default Thread binding. Authorize only
-                // this reviewed message for the synchronous send, never a later manual retry.
-                this.room_dispatch = Some(words);
-                this.send_reviewed(window, cx);
-                this.room_dispatch = None;
-                if this.draft(cx).is_empty() { return; }
-            }
-            rejected.set(true);
-        });
+        cx.spawn_in(window, async move |this, cx| {
+            let paths = verify.await;
+            let sent = this.update_in(cx, |this, _, cx| {
+                let Some(paths) = paths else { return false };
+                current(cx) && this.dispatch_room(words, paths, cx)
+            });
+            state.set(if matches!(sent, Ok(true)) { Dispatch::Sent } else { Dispatch::Rejected });
+        }).detach();
     }
+}
+
+/// A recovered Room draft may still contain a startup row from an older build.
+/// Only the Room driver can authorize that session, never an ordinary queue flush.
+pub(super) fn room_scope(scope: Option<&str>) -> bool {
+    scope.and_then(|scope| scope.split_once(':')).and_then(|(id, _)| RoomId::parse(id)).is_some()
 }
 
 pub(super) fn reviewed_message(reviewed: Option<&str>, text: &str) -> bool {
@@ -51,6 +92,44 @@ fn room_dispatch_only_covers_the_current_reviewed_message() {
     assert!(!reviewed_message(Some("first"), "second"));
     assert!(!reviewed_message(None, "first"));
     assert!(!reviewed_message(Some(""), ""));
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+#[gpui_kit::test]
+fn a_cold_or_restored_room_never_retries_through_the_thread_queue(cx: &mut gpui_kit::TestAppContext) {
+    use crate::chat::Event;
+    let (_guard, _handle, terminal, view) = super::window_tests::chat_window(cx, true, Vec::new());
+    let _link = crate::terminal::pretend_link_up();
+    super::window_tests::forget_told();
+    let scope = format!("{}:0:bot:project", RoomId::fresh().unwrap().as_str());
+    terminal.update(cx, |terminal, _| {
+        terminal.set_draft_scope(Some(scope));
+        terminal.picks_wait = true;
+    });
+    view.update(cx, |chat, cx| {
+        assert!(!chat.dispatch_room("че бандиты".into(), Vec::new(), cx));
+        assert!(chat.held_words().is_empty());
+        chat.hold("че бандиты".into(), Vec::new(), cx);
+    });
+    terminal.update(cx, |terminal, cx| {
+        terminal.picks_wait = false;
+        cx.notify();
+    });
+    view.update(cx, |chat, cx| {
+        assert!(chat.can_flush_held(cx));
+        let before = chat.terminal.read(cx).chat().unwrap().items.len();
+        chat.flush_held(cx);
+        assert_eq!(chat.held_words(), ["че бандиты"]);
+        assert_eq!(chat.terminal.read(cx).chat().unwrap().items.len(), before);
+        assert!(super::window_tests::said_so().is_empty());
+        chat.give_up_held();
+        assert!(chat.dispatch_room("че бандиты".into(), Vec::new(), cx));
+        assert!(chat.room_dispatch.is_none());
+        assert_eq!(super::window_tests::said_so().len(), 1);
+    });
+    terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Reset,
+        Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: false, session: None }], cx));
+    assert!(!cx.update(|cx| view.read(cx).room_ready(cx)));
 }
 
 pub struct RoomViewModel {

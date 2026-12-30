@@ -24,12 +24,28 @@ impl From<io::Error> for StoreError {
     }
 }
 
+#[derive(Clone)]
 pub struct RoomStore {
     path: PathBuf,
     current: Room,
 }
 
 impl RoomStore {
+    fn try_lock(&self, extension: &str) -> Result<File, StoreError> {
+        let file = File::options().create(true).truncate(false).read(true).write(true)
+            .open(self.path.with_added_extension(extension))?;
+        file.try_lock().map_err(|error| match error {
+            std::fs::TryLockError::WouldBlock => StoreError::Conflict,
+            std::fs::TryLockError::Error(error) => StoreError::Io(error),
+        })?;
+        Ok(file)
+    }
+
+    /// Retain across a broadcast. Individual revisions have a separate, short writer lock.
+    pub fn try_turn(&self) -> Result<File, StoreError> {
+        self.try_lock("turn")
+    }
+
     pub fn folder(data: &std::path::Path, project: &crate::assistants::id::ProjectId) -> PathBuf {
         if project == Room::home_project() { data.join("rooms") }
         else { data.join("assistant_rooms").join(project.as_str()) }
@@ -90,9 +106,7 @@ impl RoomStore {
         if self.current.revision != expected {
             return Err(StoreError::Conflict);
         }
-        let lock = File::options().create(true).truncate(false).read(true).write(true)
-            .open(self.path.with_added_extension("lock"))?;
-        lock.lock()?;
+        let _lock = self.try_lock("lock")?;
         if expected == 0 {
             match fs::symlink_metadata(&self.path) {
                 Ok(_) => return Err(StoreError::Conflict),
@@ -152,8 +166,7 @@ impl RoomStore {
     }
 
     pub fn delete(&self) -> Result<(), StoreError> {
-        let lock = File::options().read(true).write(true).open(self.path.with_added_extension("lock"))?;
-        lock.lock()?;
+        let _lock = self.try_lock("lock")?;
         if !self.current.archived || self.checked_read()? != self.current {
             return Err(StoreError::Conflict);
         }
@@ -206,6 +219,50 @@ mod tests {
         let project = ProjectId::of("", path.parent().unwrap());
         let room = Room::new(RoomId::fresh().unwrap(), "Review", project, vec![AssistantId::fresh(|_| false).unwrap()]);
         RoomStore::create(path, room).unwrap()
+    }
+
+    #[test]
+    fn concurrent_delivery_and_writer_contention_return_without_waiting() {
+        let mut store = create("room-contention");
+        let owner = store.try_turn().unwrap();
+        let mut turns = RoomCoordinator::new(store.room().clone());
+        turns.reserve(store.room().members[0].clone(), "r", "ask", 0).unwrap();
+        let writer = store.try_lock("lock").unwrap();
+        let mut peer = store.clone();
+        let (send, receive) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let busy = matches!(peer.try_turn(), Err(StoreError::Conflict))
+                && matches!(peer.save_turns(&turns), Err(StoreError::Conflict))
+                && matches!(peer.delete(), Err(StoreError::Conflict));
+            let _ = send.send(busy);
+            turns
+        });
+        assert!(receive.recv_timeout(crate::testkit::slack_for(std::time::Duration::from_secs(2))).unwrap());
+        drop(writer);
+        let turns = worker.join().unwrap();
+        store.save_turns(&turns).unwrap();
+        drop(owner);
+        let _new_owner = store.try_turn().unwrap();
+        assert_eq!(RoomCoordinator::new(store.room().clone()).pending(), 1);
+    }
+
+    #[test]
+    fn stop_during_a_checkpoint_wins_over_the_late_save_and_reopen() {
+        let mut store = create("room-stop-save");
+        let _owner = store.try_turn().unwrap();
+        let mut turns = RoomCoordinator::new(store.room().clone());
+        let speaker = store.room().members[0].clone();
+        let lease = turns.reserve(speaker, "r", "ask", 0).unwrap();
+        turns.sending(&lease).unwrap();
+        let writing = turns.clone();
+        assert_eq!(turns.interrupt(), [lease.clone()]);
+        turns.sync(store.save_turns(&writing).unwrap()).unwrap();
+        assert_eq!(turns.finish(&lease, "late", 1), Err(DeliveryError::Stale));
+        store.save_turns(&turns).unwrap();
+        let mut reopened = RoomCoordinator::new(RoomStore::open(store.path).unwrap().room().clone());
+        assert_eq!(reopened.pending(), 0);
+        assert!(reopened.retry(2).is_none());
+        assert!(!reopened.fill_ready(2));
     }
 
     #[test]

@@ -202,7 +202,10 @@ impl ChatView {
         if self.held.is_empty() && self.edit_session.is_none() {
             return;
         }
-        if !self.held_destination_ready(cx) {
+        // A refused Room send posts a terminal note, which calls sync and
+        // flush_held again. Keep recovered words editable without ever retrying
+        // them outside the Room's one-shot grant.
+        if assistant_room::room_scope(self.terminal.read(cx).draft_scope()) || !self.held_destination_ready(cx) {
             return;
         }
         let owner = self.who_now(cx);
