@@ -3,12 +3,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 struct Changes {
+    section: bool,
     open: BTreeSet<String>,
     all: BTreeSet<String>,
     order: BTreeSet<String>,
 }
 
 pub struct Branches {
+    pub collapsed: bool,
+    pub(in crate::workspace) width: std::cell::Cell<f32>,
+    pub(in crate::workspace) cover: std::cell::Cell<crate::workspace::sidebar::Cover>,
+    pub(super) previews: std::cell::RefCell<BTreeMap<u32, (crate::chat::RowsMark, Option<String>)>>,
+    pub(super) conflicts: std::cell::RefCell<Option<(u64, std::collections::HashSet<String>)>>,
     dirty: std::cell::RefCell<Changes>,
     // Pending pane numbers are local to this window. Only committed ids go to disk.
     history: std::cell::RefCell<BTreeMap<String, Vec<String>>>,
@@ -42,6 +48,8 @@ fn path() -> std::path::PathBuf {
 impl Branches {
     fn decode(text: &str, valid: impl Fn(&str) -> bool) -> Self {
         let mut state = Self {
+            collapsed: false, width: Default::default(), cover: Default::default(),
+            previews: Default::default(), conflicts: Default::default(),
             room_faces: Default::default(),
             workers_closed: Default::default(),
             dirty: Default::default(),
@@ -53,6 +61,7 @@ impl Branches {
             drawn: Default::default(), limit: Default::default(), open: BTreeSet::new(), all: BTreeSet::new(),
         };
         for row in text.lines() {
+            if row == "collapsed" { state.collapsed = true; continue }
             if let Some(rest) = row.strip_prefix("order\t") {
                 if let Some((owner, ids)) = rest.split_once('\t').filter(|(owner, _)| valid(owner)) {
                     let keys: Vec<_> = ids.split('\t').collect();
@@ -80,6 +89,7 @@ impl Branches {
 
     fn encode(&self) -> String {
         let mut text = String::new();
+        if self.collapsed { text.push_str("collapsed\n"); }
         for (kind, set) in [("open", &self.open), ("all", &self.all)] {
             for id in set {
                 text.push_str(&format!("{kind}\t{id}\n"));
@@ -150,6 +160,13 @@ impl Branches {
         toggle(&mut self.workers_closed, owner);
     }
 
+    pub fn toggle_section(&mut self) {
+        self.collapsed = !self.collapsed;
+        self.dirty.get_mut().section = true;
+        self.scroll.set_offset(Default::default());
+        self.revealed.take();
+    }
+
     pub fn toggle_open(&mut self, owner: &str) {
         self.invalidate_reveal(owner);
         toggle(&mut self.open, owner);
@@ -166,6 +183,7 @@ impl Branches {
     // an old disclosure choice from before another window changed it.
     fn commit(&self, mut latest: Self, write: impl FnOnce(&str) -> std::io::Result<()>) -> std::io::Result<()> {
         let changes = self.dirty.borrow();
+        if changes.section { latest.collapsed = self.collapsed; }
         for (owners, local, disk) in [
             (&changes.open, &self.open, &mut latest.open),
             (&changes.all, &self.all, &mut latest.all),
@@ -446,6 +464,18 @@ mod tests {
         assert!(north.rank(&c) < north.rank(&a));
         assert_eq!(lists["south"].rank(&a), usize::MAX);
         assert_eq!(lists["south"].rank(&d), 0);
+    }
+
+    #[test]
+    fn section_and_thread_disclosure_merge_across_windows() {
+        let mut first = Branches::decode("", |_| true);
+        let mut second = Branches::decode("", |_| true);
+        first.toggle_section();
+        second.toggle_open("bot");
+        let mut text = String::new();
+        second.commit(first, |saved| { text = saved.to_owned(); Ok(()) }).unwrap();
+        let restored = Branches::decode(&text, |_| true);
+        assert!(restored.collapsed && restored.open.contains("bot"));
     }
 
     #[test]

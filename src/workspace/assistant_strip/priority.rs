@@ -56,10 +56,16 @@ fn urgency(branch: &Branch) -> usize {
 
 /// Build only from the current window's lines. Propagate each subtree once,
 /// even for a long chain of parents with no direct members.
-pub(super) fn tree(
+#[cfg(test)]
+fn tree(groups: &Groups, lines: &[(&str, Pulse)], selected: Option<usize>) -> (Vec<Row>, Option<Pulse>) {
+    tree_with(groups, lines, selected, |_| false)
+}
+
+pub(super) fn tree_with(
     groups: &Groups,
     lines: &[(&str, Pulse)],
     selected: Option<usize>,
+    required: impl Fn(usize) -> bool,
 ) -> (Vec<Row>, Option<Pulse>) {
     let mut nodes = BTreeMap::<Option<u64>, Branch>::new();
     for (i, &(id, pulse)) in lines.iter().enumerate() {
@@ -123,7 +129,7 @@ pub(super) fn tree(
             // The compact list may displace a question for the selected row.
             // Keep every live owner reachable in the same scroll container.
             let prefix = shown.len();
-            shown.extend(members.iter().copied().filter(|&i| live(lines[i].1)));
+            shown.extend(members.iter().copied().filter(|&i| live(lines[i].1) || required(i)));
             if shown.len() > prefix {
                 hidden = members.iter().copied().filter(|i| !shown.contains(i))
                     .map(|i| lines[i].1).min_by_key(|&pulse| rank(pulse));
@@ -151,6 +157,15 @@ pub(super) fn tree(
 mod tests {
     use super::*;
     use Pulse::*;
+
+    #[test]
+    fn even_a_quiet_owner_of_a_hidden_tab_keeps_its_tree() {
+        let groups = Groups::default();
+        let lines = [("a", Quiet), ("b", Quiet), ("c", Quiet), ("d", Quiet), ("e", Quiet), ("f", Quiet)];
+        let (rows, more) = tree_with(&groups, &lines, None, |i| i == 5);
+        assert!(rows.iter().any(|row| matches!(row, Row::Member(5))));
+        assert_eq!(more, Some(Quiet));
+    }
 
     #[test]
     fn overflow_cannot_bury_a_live_owner_or_steal_a_group_slot() {

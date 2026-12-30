@@ -17,14 +17,65 @@ use model::fan;
 use model::plate::{Plate, Spot};
 use crate::design::{Form, Shaped};
 
+/// The toolbar overlays both scroll areas. Fade content in place without
+/// tinting the desktop twice or moving the targets during a reveal.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Cover {
+    band: f32,
+    shown: f32,
+}
+
+impl Cover {
+    pub(super) fn opacity(self, middle: f32) -> f32 {
+        let t = ((middle - self.band) / super::chrome_scrim::FADE).clamp(0.0, 1.0);
+        1.0 - self.shown * (1.0 - t * t * (3.0 - 2.0 * t))
+    }
+}
+
+struct RowFade {
+    edges: fade::Fade,
+    cover: Cover,
+    origin: f32,
+}
+
+impl RowFade {
+    fn clearness(&self, top: f32, height: f32) -> f32 {
+        self.edges.clearness(top, height) * self.cover.opacity(self.origin + top + height / 2.0)
+    }
+
+    fn wrap(&self, top: f32, height: f32, row: gpui_kit::AnyElement) -> gpui_kit::AnyElement {
+        let opacity = self.cover.opacity(self.origin + top + height / 2.0);
+        if opacity >= 1.0 { return self.edges.wrap(top, height, row) }
+        div().w_full().flex_none().flex().flex_col().opacity(self.clearness(top, height)).child(row).into_any_element()
+    }
+}
+
+fn glass_veil(theme: Theme, band: f32) -> gpui_kit::Div {
+    use gpui_kit::{linear_gradient, linear_color_stop};
+    let (colour, peak) = match theme.appearance {
+        crate::theme::Appearance::Dark => (gpui_kit::black(), 0.22),
+        crate::theme::Appearance::Light => (gpui_kit::white(), 0.40),
+    };
+    let height = band + super::chrome_scrim::FADE;
+    let stops = [1.0, 0.94, 0.70, 0.36, 0.10, 0.0];
+    let tint = |amount: f32| Hsla { a: peak * amount, ..colour };
+    let mut veil = div().absolute().left_0().top_0().w_full().h(px(height));
+    for (i, pair) in stops.windows(2).enumerate() {
+        let edge = |n: usize| (height * n as f32 / 5.0).round();
+        veil = veil.child(div().absolute().left_0().w_full().top(px(edge(i))).h(px(edge(i + 1) - edge(i)))
+            .bg(linear_gradient(180.0, linear_color_stop(tint(pair[0]), 0.0), linear_color_stop(tint(pair[1]), 1.0))));
+    }
+    veil.child(div().absolute().left_0().top_0().w_full().h(px(band)).occlude())
+}
+
 /// The folder before a project's name in its heading, and the room between it and the name.
 const HEAD_ICON: f32 = fan::MARK;
 const HEAD_ICON_GAP: f32 = fan::GAP;
 
-/// The heading of a project, and the heading of a machine: one height, 25, which is what Rex's own list gives both.
-pub(super) const HEADING: f32 = 25.0;
+/// Keep the same line of controls below the larger Project gap.
+pub(super) const HEADING: f32 = 33.0;
 /// How much of a heading is left clear over its word, which sits in the line under it.
-pub(super) const HEADING_TOP: f32 = 6.0;
+pub(super) const HEADING_TOP: f32 = 14.0;
 /// The size of the `+` that a project's heading draws under the pointer (his A858, R7): the heading's line without its top padding (`HEADING` less `HEADING_TOP`), so that it fills the line.
 const HEADING_PLUS: f32 = HEADING - HEADING_TOP;
 const MACHINE: f32 = HEADING;
@@ -1052,12 +1103,12 @@ fn machine_step(first: bool) -> f32 {
     laid(MACHINE) + laid(if first { 2.0 } else { 14.0 })
 }
 
-/// A single line shares the bot and Room pitch. Keep space for optional activity, model and facts lines.
+/// Keep space for optional activity, model and facts lines.
 pub(super) fn row_height(two: bool, with_facts: bool) -> f32 {
     match (two, with_facts) {
         (true, _) => crate::scale::row_height(crate::scale::Row::Agent),
         (false, true) => crate::scale::row_height(crate::scale::Row::Two),
-        (false, false) => controls::CONTROL,
+        (false, false) => if crate::scale::density() == crate::config::Density::Compact { controls::CONTROL } else { controls::ROW },
     }
 }
 
@@ -2519,8 +2570,8 @@ impl Workspace {
                         move || format!("side-lock-{at}"),
                     ))
                 })
-                // A hairline from the name to the end of the line (the list's own: the one that stands after `Past sessions`).
-                .child(probe::named(div().flex_1().min_w(px(design::SM)).h(px(1.0)).bg(design::line(&theme, Tone::Ground)), move || format!("side-heading-line-{at}")))
+                // Keep the heading spacer and its probe transparent.
+                .child(probe::named(div().flex_1().min_w(px(design::SM)).h(px(1.0)), move || format!("side-heading-line-{at}")))
                 // What a fold says, at the end of the line: under the pointer, the chevron that a press turns. A heading carries no count (the one rule of the list's headings).
                 .when(foldable, |heading| {
                     heading
@@ -2867,6 +2918,11 @@ impl Workspace {
         let head_h = head_shown.map_or(bar_row(), |_| design::list_rest().min(bar_row()));
         let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
         self.reserve_branches(column);
+        let whole = bar_row() + if apart { CHIP_ROW } else { 0.0 };
+        let band = whole.max(self.chrome_zone().height) + design::XS;
+        let cover = Cover { band: band - head_h, shown: if theme.glass { head_shown.unwrap_or_default() } else { 0.0 } };
+        self.assistants.branches.cover.set(cover);
+        self.assistants.branches.width.set(width);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         let mut says = tab_hook::Says::of(hook.as_ref());
@@ -3247,7 +3303,10 @@ impl Workspace {
             let max_scroll = (want - view_height).max(0.0);
             let view_top = (-crate::scale::design(f32::from(self.sidebar.scroll.offset().y))).clamp(0.0, max_scroll);
             // The rows near an edge that more rows continue past fade (`sidebar_fade.rs`). How far the list can be scrolled is what the last frame laid out, not `max_scroll`.
-            let fade = fade::Fade::of_scroll(&self.sidebar.scroll, view_height);
+            let fade = RowFade {
+                edges: fade::Fade::of_scroll(&self.sidebar.scroll, view_height),
+                cover, origin: self.assistants.branches.drawn.get() - view_top,
+            };
 
             // The plate under the row in front (`model::plate`): where it is in this frame (it glides when another tab has come to the front, and goes with its row when only
             // the layout moved it), and a frame of its own for as long as it has some way to go. It lies inside what the rows fill, so that it never makes the list longer.
@@ -3451,7 +3510,7 @@ impl Workspace {
                             let shown = past.laid_height();
                             if row_in_view(y, shown, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                let block = self.side_past(past, width, y, view_height, fade, window, cx);
+                                let block = self.side_past(past, width, y, view_height, fade.edges, window, cx);
                                 list.push(if past.share < 1.0 { Self::side_folding(block, None, past.height, past.share) } else { block });
                             } else {
                                 spacer += shown;
@@ -3471,7 +3530,7 @@ impl Workspace {
                     let shown = past.laid_height();
                     if row_in_view(y, shown, view_top, view_height) {
                         flush_spacer(&mut list, &mut spacer);
-                        list.push(self.side_past(past, width, y, view_height, fade, window, cx));
+                        list.push(self.side_past(past, width, y, view_height, fade.edges, window, cx));
                     } else {
                         spacer += shown;
                     }
@@ -3754,15 +3813,14 @@ impl Workspace {
         let (first, chip_row, over) = match head_shown {
             None => (top, chip_row, None),
             Some(shown) => {
-                let whole = bar_row() + if apart { CHIP_ROW } else { 0.0 };
-                let ground = Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) };
                 let over = (shown > 0.0).then(|| {
-                    // Mask the whole hit band, including the lower edge of the compact toolbar.
-                    // Keep the mask anchored while the controls slide. Clear the text early on
-                    // entry and bring it back late on exit, without relaying out either list.
-                    let band = whole.max(self.chrome_zone().height) + design::XS;
-                    let mask = super::fullscreen_host::scrim(ground, band, super::chrome_scrim::FADE, false)
-                        .opacity((shown * 3.0).min(1.0));
+                    let mask = if theme.glass {
+                        glass_veil(theme, band).opacity(shown)
+                    } else {
+                        let ground = Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) };
+                        super::fullscreen_host::scrim(ground, band, super::chrome_scrim::FADE, false)
+                            .opacity((shown * 3.0).min(1.0))
+                    };
                     let row = div()
                         .absolute()
                         .top(px(crate::sidebar::reveal::lift(shown)))

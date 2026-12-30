@@ -393,7 +393,7 @@ fn loud(pulse: Pulse) -> u8 {
 }
 
 /// How the Thread in a pane stands, read from what the pane already holds.
-fn pulse_of(pane: &Pane, terminal: &Terminal) -> Pulse {
+pub(super) fn pulse_of(pane: &Pane, terminal: &Terminal) -> Pulse {
     let chat = terminal.chat();
     let ended = chat.is_some_and(|chat| chat.over);
     if !ended && (terminal.ask.is_some() || chat.is_some_and(|chat| chat.asked().is_some())) {
@@ -634,6 +634,13 @@ impl Workspace {
     /// The assistant whose Thread `pane` is: the one whose tie names the conversation that the pane's agent said, or that the pane was begun for and has not said its conversation yet.
     pub(super) fn assistant_of_pane(&self, pane: PaneId, snapshot: &Snapshot, cx: &gpui_kit::App) -> Option<AssistantId> {
         self.tie_of_pane(pane, snapshot, cx).map(|of| of.assistant)
+    }
+
+    pub(super) fn unregistered_bot_thread(&self, id: &AssistantId, project: &ProjectId, cx: &gpui_kit::App) -> Option<PaneId> {
+        self.assistants.pending.iter().rev().find(|waiting| &waiting.id == id && &waiting.cleared.project == project
+            && waiting.resume.is_none() && self.tab_of_pane(waiting.pane).is_some()
+            && self.panes.get(&waiting.pane).is_some_and(|pane| waiting.accepts(pane.terminal.read(cx))))
+            .map(|waiting| waiting.pane)
     }
 
     /// The agent has not yet given this pane a conversation of its own.
@@ -947,13 +954,22 @@ impl Workspace {
         let snapshot = self.assistants.store.read();
         let Some(tie) = self.tie_of_pane(pane, &snapshot, cx).filter(|tie| &tie.assistant == id) else { return };
         let Some(parent) = tie.binding else { return };
+        self.assistant_add_chat_from(&snapshot, id, &tie.project, parent, window, cx);
+    }
+
+    /// The saved parent authorizes a sibling without launching a second agent
+    /// just to resume that parent. Both entry points recheck the same permit.
+    pub(super) fn assistant_add_chat_from(
+        &mut self, snapshot: &Snapshot, id: &AssistantId, project: &ProjectId, parent: BindingId,
+        window: &mut Window, cx: &mut Context<Self>,
+    ) {
         let Some(one) = snapshot.get(id) else { return };
-        let Some(place) = one.allowed.iter().find(|place| place.project == tie.project) else { return };
-        let who = Identity { host: String::new(), agent: tie.agent.clone(), account: String::new() };
-        let Ok(source) = snapshot.binding_for_use(id, &parent, &who, &tie.project) else { return };
+        let Some(place) = one.allowed.iter().find(|place| &place.project == project) else { return };
+        let who = Identity { host: String::new(), agent: one.talks.agent.clone(), account: String::new() };
+        let Ok(source) = snapshot.binding_for_use(id, &parent, &who, project) else { return };
         if source.part != Part::Talks || source.conversation.is_none() || self.machine.is_some() { return }
         if let Some(waiting) = self.assistants.pending.iter().find(|waiting| &waiting.id == id && waiting.who == who
-            && waiting.resume.is_none() && waiting.parent.as_ref() == Some(&parent) && waiting.cleared.project == tie.project
+            && waiting.resume.is_none() && waiting.parent.as_ref() == Some(&parent) && &waiting.cleared.project == project
             && self.panes.get(&waiting.pane).is_some_and(|pane| waiting.accepts(pane.terminal.read(cx)))) {
             let target = waiting.pane;
             // Reuse the unsent child directly. Front opens Home and takes

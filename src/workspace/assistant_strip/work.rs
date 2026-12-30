@@ -35,6 +35,8 @@ impl Target {
 
 #[derive(Clone)]
 struct Entry {
+    parent: Option<String>,
+    suggestion: Option<suggestions::Kind>,
     active: bool,
     worker: Option<(String, String, String)>,
     completed: Option<u64>,
@@ -108,13 +110,19 @@ impl Workspace {
                     (task.executor.agent.clone(), child.native.clone(), folder.clone())
                 });
                 entries.push(Entry {
+                    parent: conversation(&book, task),
+                    suggestion: suggestions::pending(false, task.origin.scheduled_key().is_some(),
+                        Stand::of(task) == Stand::NeedsYou(Need::Yes)),
                     active: task.is_active(), worker, completed: (Stand::of(task) == Stand::Done).then_some(task.changed),
                     project: project.clone(), title, target,
                 });
             }
-            for note in memory.of(&one.id, project).filter(|note| note.state == crate::assistant_memory::record::State::Proposed
-                && !prefs.as_ref().is_some_and(|prefs| prefs.stale_offer(note, time))) {
-                entries.push(Entry { active: false, worker: None, completed: None, project: project.clone(),
+            for note in memory.of(&one.id, project) {
+                let proposed = note.state == crate::assistant_memory::record::State::Proposed
+                    && !prefs.as_ref().is_some_and(|prefs| prefs.stale_offer(note, time));
+                let Some(kind) = suggestions::pending(proposed, false, false) else { continue };
+                entries.push(Entry { parent: None, suggestion: Some(kind),
+                    active: false, worker: None, completed: None, project: project.clone(),
                     title: crate::graphemes::on_one_line(note.text.trim()).into_owned(),
                     target: Target::Decision(note.id.as_str().to_owned(), note.revision) });
             }
@@ -125,6 +133,18 @@ impl Workspace {
         pages.work.entries.retain(|_, (at, ..)| at.elapsed() < Duration::from_secs(1));
         pages.work.entries.insert(one.id.to_string(), (Instant::now(), revision, change, entries.clone()));
         entries
+    }
+
+    pub(super) fn pending_offers(&self, one: &Assistant) -> Vec<suggestions::Offer> {
+        self.branch_work(one).iter().filter_map(|entry| {
+            let kind = entry.suggestion?;
+            let label = if one.allowed.len() > 1 {
+                let folder = one.allowed.iter().find(|grant| grant.project == entry.project)
+                    .map(|grant| self.assistant_folder_choice(one, &grant.root)).unwrap_or_default();
+                format!("{folder} · {}", entry.title)
+            } else { entry.title.clone() };
+            Some((kind, label, entry.project.clone(), entry.target.clone()))
+        }).collect()
     }
 
     /// Decisions and proposed work are search destinations, not running workers.
@@ -147,6 +167,12 @@ impl Workspace {
         for entry in self.branch_work(one).iter() {
             let waiting = entry.target.waiting();
             branch.waiting |= waiting;
+            if entry.suggestion.is_some() { branch.suggestions += 1; }
+            if waiting || entry.active { branch.activity_text.get_or_insert_with(|| entry.title.clone()); }
+            if let Some(key) = &entry.parent {
+                if waiting { branch.questions.insert(key.clone()); }
+                if entry.active { branch.busy.insert(key.clone()); }
+            }
             let mut selected = false;
             if let Some((agent, session, root)) = &entry.worker
                 && let Some(pane) = self.delegate_pane_of(session, agent, cx)
@@ -163,6 +189,7 @@ impl Workspace {
                 continue;
             }
             if !entry.active { continue }
+            if !branch.open { branch.active += 1; continue }
             let Target::Worker(task, _, stand, _) = &entry.target else { continue };
             let key = format!("branch-{}-task-{task}", one.id.as_str());
             let name = format!("assistant-{slug}-task-{task}");
@@ -175,7 +202,7 @@ impl Workspace {
             let (project, target) = (entry.project.clone(), entry.target.clone());
             let pulse = if waiting { Pulse::Waiting } else { Pulse::Working };
             let row = div().id(SharedString::from(key.clone())).w_full().h(px(LINE)).flex_none().flex().items_center()
-                .pl(px(design::SM + TILE / 2.0)).pr(px(design::SM)).gap(px(design::SM))
+                .pl(px(if entry.parent.is_some() { 60.0 } else { 44.0 })).pr(px(design::SM)).gap(px(design::SM))
                 .shaped(Form::Control).cursor_pointer()
                 .map(|row| if selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
                 .child(div().w(px(1.0)).h_full().flex_none().bg(design::row_rule(&theme, Tone::Ground)))
@@ -196,7 +223,9 @@ impl Workspace {
             let handle = self.assistants.stop_of(&key, cx);
             let row = controls::key_stop(row, &handle, name.clone(), &theme);
             let row = probe::named(row, || key.clone());
+            branch.worker_parent.clone_from(&entry.parent);
             branch.worker(waiting, selected, key, LINE, probe::named(row, move || name).into_any_element());
+            branch.worker_parent = None;
         }
     }
 

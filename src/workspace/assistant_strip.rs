@@ -1,13 +1,12 @@
-//! One row opens the assistant's conversation. History stays searchable, while
-//! only work in progress expands under the assistant. A split stays with its bot.
+//! A bot owns its conversations, including pending panes and split tabs.
+//! Navigation and disclosure are separate actions.
 
 use super::assistants::{look_of, next_words};
 use super::list_limits::{LINE, TOP, WORDS};
-use super::sidebar::FOOT_SIDE;
 use super::*;
 use crate::assistants::id::AssistantId;
 use crate::assistants::lines::{Line, Pulse};
-use crate::design::{self, Form, Tone};
+use crate::design::{self, Form, Tone, Surface};
 use crate::rail_ui;
 
 /// How many assistants the section names: including the current assistant. A person who has more finds the rest in the list that the last line opens.
@@ -17,7 +16,15 @@ pub(super) const ROW: f32 = controls::CONTROL;
 /// How tall the heading is.
 const HEAD: f32 = 28.0;
 /// The air under the last row, between the assistants and the tabs.
-const AFTER: f32 = 6.0;
+const AFTER: f32 = 17.0;
+const CARD: f32 = 46.0;
+const THREAD: f32 = 28.0;
+const CARD_GAP: f32 = 2.0;
+const CORNER: f32 = 7.0;
+
+fn compact() -> bool { crate::scale::density() == crate::config::Density::Compact }
+fn card() -> f32 { if compact() { 40.0 } else { CARD } }
+fn tile() -> f32 { if compact() { 28.0 } else { 32.0 } }
 /// How large the picture of an assistant is in its row.
 const TILE: f32 = crate::sidebar::fan::MARK;
 /// The size of the name, which is the size of the name of a tab.
@@ -39,7 +46,7 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
     if !shown(lines, can_make) {
         return 0.0;
     }
-    TOP + HEAD + lines.min(MOST) as f32 * ROW + if lines > MOST { LINE } else { 0.0 } + AFTER
+    TOP + HEAD + lines.min(MOST) as f32 * (card() + CARD_GAP) + if lines > MOST { LINE } else { 0.0 } + AFTER
 }
 
 mod conversations;
@@ -48,6 +55,9 @@ pub(super) use conversations::Branches;
 mod group_menu;
 mod groups;
 mod priority;
+mod preview;
+mod thread_rows;
+mod suggestions;
 
 fn can_begin(pulse: Pulse) -> bool {
     !matches!(pulse, Pulse::Working | Pulse::Waiting)
@@ -55,7 +65,10 @@ fn can_begin(pulse: Pulse) -> bool {
 
 /// Keep the same tint and chosen picture in the bot row and its Room portraits.
 fn bot_avatar(id: &str, name: &str, theme: Theme) -> gpui_kit::Div {
-    portrait(id, name, super::assistant_identity::avatar(id), TILE, 10.5, theme)
+    match AssistantId::parse(id) {
+        Some(id) => Workspace::bot_picture(&id, name, TILE, theme),
+        None => portrait(id, name, None, TILE, 10.5, theme),
+    }
 }
 
 fn portrait(id: &str, name: &str, icon: Option<&'static str>, size: f32, letters: f32, theme: Theme) -> gpui_kit::Div {
@@ -75,34 +88,26 @@ fn portrait(id: &str, name: &str, icon: Option<&'static str>, size: f32, letters
 }
 
 /// Leave a point of the row showing between the status and the bot colour.
-fn bot_ring(pulse: Pulse, stem: &str, theme: &Theme) -> Option<gpui_kit::AnyElement> {
+fn bot_ring(pulse: Pulse, size: f32, theme: &Theme) -> Option<gpui_kit::AnyElement> {
     if pulse == Pulse::Quiet { return None }
     let colour = rail_ui::tone(look_of(pulse), theme);
-    let width = 1.5;
-    let outset = width + 1.0;
-    let side = TILE + 2.0 * outset;
-    let frame = div().absolute().top(px(-outset)).left(px(-outset)).size(px(side)).shaped(Form::Round);
-    if pulse != Pulse::Working {
-        return Some(frame.border(px(width)).border_color(colour).into_any_element());
+    let outset = if size == preview::FACE { 1.5 } else { 2.5 };
+    let frame = div().absolute().top(px(-outset)).left(px(-outset)).size(px(size + 2.0 * outset))
+        .rounded(px(if size == preview::FACE { size } else { CORNER + outset }));
+    // A stationary arc never competes with the text of the Thread.
+    if pulse == Pulse::Working {
+        return Some(frame.border_t(px(1.5)).border_r(px(1.5)).border_color(colour).into_any_element());
     }
-    // The thin-ring asset includes an inset on each side.
-    let arc = widgets::thin_ring(35.0, side + 2.0, colour).absolute().top(px(-1.0)).left(px(-1.0));
-    let arc = if widgets::moves() {
-        use widgets::Motion;
-        let turn = Animation::new(Motion::PULSE).repeat().with_max_fps(Motion::paced(Motion::PULSE_FPS));
-        arc.with_animation(SharedString::from(format!("{stem}-working")), turn, |arc, delta| {
-            arc.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(delta)))
-        }).into_any_element()
-    } else {
-        arc.into_any_element()
-    };
-    Some(frame.child(arc).into_any_element())
+    Some(frame.border(px(1.5)).border_color(colour)
+        .when(pulse == Pulse::Waiting, |ring| ring.child(widgets::dot(colour, DOT).absolute().top(px(-2.0)).right(px(-2.0))))
+        .into_any_element())
 }
 
 /// Resolve ownership once for both the bot row and the list of ordinary tabs.
 #[derive(Default)]
 pub(super) struct BotTabs {
     pub(super) owned: HashSet<u64>,
+    owners: HashSet<AssistantId>,
     splits: HashMap<AssistantId, usize>,
     front: Option<AssistantId>,
 }
@@ -120,6 +125,7 @@ impl Workspace {
                     .find_map(|pane| self.assistant_of_pane(pane, &seen, cx))
             });
             let Some(owner) = owner else { continue };
+            tabs.owners.insert(owner.clone());
             tabs.owned.insert(tab.id);
             if panes.len() > 1 {
                 // A bot can have more than one live conversation. Prefer the visible split.
@@ -148,29 +154,43 @@ impl Workspace {
         if !shown(lines.len(), self.assistants_can_be_made()) {
             return None;
         }
-        let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
+        let branches = &self.assistants.branches;
+        let collapsed = branches.collapsed;
+        branches.previews.borrow_mut().retain(|pane, _| self.panes.contains_key(pane));
+        let mut rows = Vec::new();
+        let mut previews = Vec::new();
         let mut drawn = TOP + HEAD + AFTER;
         let mut reveal: Option<(String, usize)> = None;
         let groups = std::rc::Rc::new(group_menu::snapshot());
         let input: Vec<_> = lines.iter().map(|line| (line.id.as_str(), line.pulse)).collect();
         let selected = lines.iter().position(|line| tabs.front.as_ref() == Some(&line.id));
-        let (ordered, hidden) = priority::tree(&groups, &input, selected);
+        let (ordered, hidden) = if collapsed {
+            ((0..lines.len()).map(priority::Row::Member).collect(), None)
+        } else {
+            priority::tree_with(&groups, &input, selected, |index| {
+                tabs.owners.contains(&lines[index].id) || branches.open.contains(lines[index].id.as_str())
+            })
+        };
         let active = std::rc::Rc::new(
             input.iter().map(|&(id, _)| id.to_owned()).collect::<std::collections::BTreeSet<_>>(),
         );
         for entry in ordered {
             let index = match entry {
                 priority::Row::Header(n, depth, counts) => {
-                    rows.push(self.group_header(groups.clone(), active.clone(), n, depth, counts, cx));
+                    rows.push((LINE, self.group_header(groups.clone(), active.clone(), n, depth, counts, cx)));
                     drawn += LINE;
                     continue;
                 }
                 priority::Row::Member(index) => index,
             };
             let line = &lines[index];
-            drawn += ROW;
             let current = selected == Some(index);
             let mut branch = self.branch_rows(line, live_row, cx);
+            if collapsed {
+                previews.push((line, branch.pulse(line.pulse), branch.unread || line.pulse == Pulse::Done));
+                continue;
+            }
+            drawn += card() + CARD_GAP;
             branch.split = tabs.splits.get(&line.id).copied();
             drawn += branch.height;
             if let Some((key, offset)) = &branch.selected {
@@ -178,28 +198,27 @@ impl Workspace {
             } else if current {
                 reveal = Some((line.id.as_str().to_owned(), rows.len()));
             }
-            rows.push(self.assistant_row(line, groups.group(line.id.as_str()), current, &branch, cx));
+            rows.push((card() + CARD_GAP, self.assistant_row(line, groups.group(line.id.as_str()), current, &branch, cx)));
             rows.extend(branch.rows);
         }
         if let Some(pulse) = hidden {
             drawn += LINE;
-            rows.push(self.assistant_more_row(lines.len(), pulse, cx));
+            rows.push((LINE, self.assistant_more_row(lines.len(), pulse, cx)));
         }
-        let rooms = self.room_rows(cx);
-        for (row, unread) in rooms.into_iter().zip(self.room_unread(cx)) {
+        let rooms = (!collapsed).then(|| self.room_rows(cx).into_iter().zip(self.room_unread(cx)));
+        for (row, unread) in rooms.into_iter().flatten() {
             drawn += ROW;
             if unread == 0 {
-                rows.push(row);
+                rows.push((ROW, row));
                 continue;
             }
             let badge = div().flex_none().rounded(px(design::SM)).px(px(design::XS))
                 .text_size(px(WORDS)).font_weight(crate::theme::medium())
                 .bg(self.theme.accent).text_color(self.theme.on_fill)
                 .child(if unread > 99 { "99+".to_owned() } else { unread.to_string() });
-            rows.push(div().flex().flex_none().items_center().pr(px(design::SM))
-                .child(div().flex_1().min_w_0().child(row)).child(badge).into_any_element());
+            rows.push((ROW, div().flex().flex_none().items_center().pr(px(design::SM))
+                .child(div().flex_1().min_w_0().child(row)).child(badge).into_any_element()));
         }
-        let branches = &self.assistants.branches;
         if branches.queued.replace(false) {
             let owner = cx.weak_entity();
             cx.defer(move |cx| {
@@ -215,21 +234,30 @@ impl Workspace {
             }
             branches.revealed.replace(reveal);
         }
-        let strip = div()
-            .id("side-assistant-tree")
-            .shaped(Form::Control)
-            .h(px(branches.drawn.get()))
-            .overflow_y_scroll()
-            .flex_none()
-            .w_full()
-            .px(px(FOOT_SIDE))
-            .pt(px(TOP))
-            .pb(px(AFTER))
-            .flex()
-            .flex_col()
-            .children(rows);
-        let strip = strip.track_scroll(&branches.scroll);
-        Some(probe::named(strip, || "side-assistants".to_string()).into_any_element())
+        let mut top = TOP + HEAD + crate::scale::design(f32::from(branches.scroll.offset().y));
+        let content = rows.into_iter().map(|(h, row)| {
+            let item = self.bot_fade(top, h, true, row);
+            top += h;
+            item
+        });
+        let strip = div().id("side-assistant-tree").overflow_y_scroll().track_scroll(&branches.scroll)
+            .flex_1().min_h_0().w_full().flex().flex_col().children(content);
+        let head = self.bot_fade(TOP, HEAD, false, self.assistant_head(previews, cx));
+        let divider = div().flex_none().mx(px(design::SM)).my(px(design::SM)).h(px(1.0))
+            .bg(design::line(&self.theme, Tone::Ground));
+        let section = div().h(px(branches.drawn.get())).flex_none().w_full().px(px(design::XS))
+            .pt(px(TOP)).flex().flex_col().child(head).child(strip).child(divider);
+        Some(probe::named(section, || "side-assistants".to_string()).into_any_element())
+    }
+
+    fn bot_fade(&self, top: f32, height: f32, scrolls: bool, row: gpui_kit::AnyElement) -> gpui_kit::AnyElement {
+        let branches = &self.assistants.branches;
+        let mut opacity = branches.cover.get().opacity(top + height / 2.0);
+        if self.theme.glass && top < TOP + HEAD && scrolls {
+            opacity *= ((top + height / 2.0 - TOP - HEAD) / 18.0).clamp(0.0, 1.0);
+        }
+        if opacity >= 1.0 { return row }
+        div().flex_none().flex().flex_col().w_full().opacity(opacity).child(row).into_any_element()
     }
 
     fn group_header(
@@ -282,7 +310,7 @@ impl Workspace {
         probe::named(row, move || key).into_any_element()
     }
 
-    fn assistant_head(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn assistant_head(&self, mut previews: Vec<(&Line, Pulse, bool)>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let search = controls::small_button("side-assistants-search", assets::SEARCH, theme)
             .on(Tone::Ground)
@@ -323,28 +351,70 @@ impl Workspace {
                 });
                 this.show_tab_menu("assistant-create", None, at, popup, window, cx);
             }));
-        div()
-            .w_full()
-            .flex_none()
-            .h(px(HEAD))
-            .flex()
-            .items_center()
-            .justify_between()
-            .px(px(design::SM))
-            .child(div().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim).font_weight(crate::theme::medium()).child(tr!("Bots")))
-            .child(div().flex_none().flex().items_center().gap(px(design::SM))
-                .child(probe::named(search, || "side-assistants-search".to_string()))
-                .child(probe::named(plus, || "side-assistants-add".to_string())))
-            .into_any_element()
+        let closed = self.assistants.branches.collapsed;
+        let key = "side-assistants-toggle";
+        let toggle = div().id(key).group(key).flex().items_center().gap(px(design::XS)).h_full().cursor_pointer()
+            .text_size(px(12.0)).text_color(theme.text_dim).font_weight(crate::theme::medium()).child(tr!("Bots"))
+            .child(div().when(!closed, |el| el.opacity(0.0).group_hover(key, |s| s.opacity(1.0)))
+                .child(glyph(if closed { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, 10.0, theme.text_dim)))
+            .tooltip(widgets::tip_with(tr!("Bots").into(), if closed { tr!("Expand") } else { tr!("Show less") }.into(), theme))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.toggle_bot_section(cx);
+            }));
+        let handle = self.assistants.stop_of(key, cx);
+        let toggle = controls::key_stop(toggle, &handle, key, &theme);
+        let mut end = div().flex_none().flex().items_center().gap(px(design::SM));
+        if closed {
+            previews.sort_by_key(|(_, pulse, unread)| preview::rank(*pulse == Pulse::Waiting, *unread, *pulse == Pulse::Working));
+            let count = previews.len();
+            let shown = preview::fit(count, self.assistants.branches.width.get() - 92.0);
+            end = end.gap(px(preview::GAP));
+            for (line, pulse, _) in previews.into_iter().take(shown) {
+                let key = format!("assistant-preview-{}", line.id.as_str());
+                let id = line.id.clone();
+                let face = div().id(SharedString::from(key.clone())).relative().size(px(preview::FACE)).flex_none().cursor_pointer()
+                    .child(Self::bot_picture(&id, &line.name, preview::FACE, theme))
+                    .children(bot_ring(pulse, preview::FACE, &theme))
+                    .tooltip(widgets::tip_with(line.name.clone(), line.agent.clone(), theme))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.sidebar_conversation(&id, event.position(), window, cx);
+                    }));
+                let handle = self.assistants.stop_of(&key, cx);
+                end = end.child(probe::named(controls::key_stop(face, &handle, key.clone(), &theme), move || key));
+            }
+            if shown < count {
+                let key = "assistant-preview-more";
+                let more = div().id(key).cursor_pointer().text_color(theme.text_dim).text_size(px(WORDS))
+                    .child(format!("+{}", count - shown))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_bot_section(cx);
+                    }));
+                let handle = self.assistants.stop_of(key, cx);
+                end = end.child(probe::named(controls::key_stop(more, &handle, key, &theme), || key.to_owned()));
+            }
+        } else {
+            end = end.child(probe::named(search, || "side-assistants-search".to_string()))
+                .child(probe::named(plus, || "side-assistants-add".to_string()));
+        }
+        div().w_full().flex_none().h(px(HEAD)).flex().items_center().justify_between().px(px(design::MD))
+            .child(probe::named(toggle, || key.to_owned())).child(end).into_any_element()
     }
 
-    fn assistant_mark(&self, pulse: Pulse, stem: &str) -> gpui_kit::AnyElement {
+    fn toggle_bot_section(&mut self, cx: &mut Context<Self>) {
+        self.assistants.branches.toggle_section();
+        self.save_disclosure(cx);
+        cx.notify();
+    }
+
+    fn assistant_mark(&self, pulse: Pulse, _stem: &str) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let look = look_of(pulse);
         let inside = match pulse {
             Pulse::Quiet => widgets::dot(theme.text_faint, DOT).into_any_element(),
-            Pulse::Working => widgets::spinner(MARK - 1.0, rail_ui::tone(look, &theme), SharedString::from(format!("{stem}-working"))),
-            Pulse::Waiting | Pulse::Done | Pulse::Failed => widgets::dot(rail_ui::tone(look, &theme), DOT).into_any_element(),
+            Pulse::Working | Pulse::Waiting | Pulse::Done | Pulse::Failed => widgets::dot(rail_ui::tone(look, &theme), DOT).into_any_element(),
         };
         div().flex_none().w(px(MARK)).h(px(MARK)).flex().items_center().justify_center().child(inside).into_any_element()
     }
@@ -353,7 +423,7 @@ impl Workspace {
         let theme = self.theme;
         let stem = format!("side-assistant-{}", line.id.as_str());
         let front = current && branch.selected.is_none() && self.focused_room(cx).is_none();
-        let has_workers = branch.active > 0;
+        let expanded = self.assistants.branches.open.contains(line.id.as_str());
         let first = branch.first.clone();
         // Two assistants of one name are told apart by whose they are.
         let whose = line.twin.then(|| super::assistants::whose_words(line.reach, &line.place));
@@ -376,41 +446,37 @@ impl Workspace {
         let id = line.id.clone();
         let key_id = line.id.clone();
         let (menu_id, revision) = (line.id.clone(), line.revision);
-        // Keep the status visible when the agent and settings replace the age.
-        let end_width = MORE + controls::ICON_SMALL + design::SM;
-        let more = {
-            let (more_id, button) = (line.id.clone(), SharedString::from(format!("{stem}-more")));
-            let button = controls::small_button(button, assets::SETTINGS, theme)
-                .on(Tone::Ground)
-                .tip_said(tr!("Settings"), None)
-                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.open_assistant_menu(more_id.clone(), revision, event.position(), window, cx);
-                }));
-            let slug = probe::slug(&title, || "assistant".to_string());
-            div()
-                .flex_none()
-                .w(px(end_width))
-                .h(px(ROW))
-                .absolute().right_0().top_0().opacity(0.0)
-                .group_hover(stem.clone(), |style| style.opacity(1.0))
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap(px(design::SM))
-                .child(glyph(mark::auto_logo(&line.agent).unwrap_or(assets::BOT), controls::ICON_SMALL, theme.text_faint))
-                .child(probe::named(button, move || format!("assistant-more-{slug}")))
-        };
+        let more_id = id.clone();
+        let more = controls::icon_button(SharedString::from(format!("{stem}-more")), assets::MORE, theme)
+            .boxed(MORE).icon_size(controls::ICON_SMALL).on(Tone::Ground).tip_said(tr!("Settings"), None)
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.open_assistant_menu(more_id.clone(), revision, event.position(), window, cx);
+            }));
+        let new_id = id.clone();
+        let plus = controls::icon_button(SharedString::from(format!("{stem}-new")), assets::PLUS, theme)
+            .boxed(MORE).icon_size(controls::ICON_SMALL).on(Tone::Ground).tip_said(tr!("New Thread"), None)
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.new_bot_thread(&new_id, None, event.position(), window, cx);
+            }));
+        let slug = branch_slug(line);
+        let actions = div().absolute().right_0().top_0().flex().items_center().opacity(0.0)
+            .group_hover(stem.clone(), |style| style.opacity(1.0))
+            .child(self.branch_toggle(line, cx))
+            .child(probe::named(plus, || format!("assistant-new-thread-{}", line.id.as_str())))
+            .child(probe::named(more, move || format!("assistant-more-{slug}")));
         let pulse = branch.pulse(line.pulse);
         let avatar_id = line.id.clone();
         let avatar_key = format!("{stem}-avatar");
         let side = if self.list_at_right() { widgets::TipSide::Left } else { widgets::TipSide::Right };
         let anchor = widgets::Anchor::default().beside(side);
-        let mut picture = bot_avatar(line.id.as_str(), &line.name, theme)
+        let mut picture = div().relative().flex_none().size(px(tile()))
+            .child(Self::bot_picture(&line.id, &line.name, tile(), theme).rounded(px(CORNER)).overflow_hidden())
             .id(SharedString::from(avatar_key.clone()))
             .role(gpui_kit::Role::Button)
             .aria_label(tr!("Change avatar"))
-            .children(bot_ring(pulse, &stem, &theme))
+            .children(bot_ring(pulse, tile(), &theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.pick_avatar(avatar_id.clone(), revision, window, cx);
@@ -425,55 +491,49 @@ impl Workspace {
             Some(number) => format!("{} · {}", line.name, group_menu::label(number)),
             None => line.name.clone(),
         };
-        let first_line = div()
-            .min_w_0()
-            .flex()
-            .overflow_hidden()
-            .text_size(px(NAME))
-            .text_color(theme.text)
-            .font_weight(crate::theme::medium())
-            .child(div().min_w_0().truncate().child(SharedString::from(name)))
-            .children(whose.map(|whose| div().flex_none().whitespace_nowrap().child(SharedString::from(format!(" \u{b7} {whose}")))));
-        let meta = if let Some(blocked) = &line.repair {
-            Some(div().text_size(px(WORDS)).text_color(theme.warn).child(next_words(blocked.next)))
-        } else if let Some(panes) = branch.split {
-            let count = div().flex_none().flex().items_center().gap(px(3.0))
-                .font_features(controls::card_kit::tabular()).text_size(px(11.5)).text_color(theme.text_dim)
-                .child(glyph(assets::SPLIT_RIGHT, 11.0, theme.text_dim)).child(panes.to_string());
-            Some(super::sidebar::end_slot(panes, None, Some(count.into_any_element())))
+        let unread = branch.unread || line.pulse == Pulse::Done;
+        let first_line = div().relative().w_full().h(px(20.0)).flex().items_center()
+            .text_size(px(NAME)).line_height(px(20.0)).text_color(theme.text)
+            .font_weight(if unread { gpui_kit::FontWeight::SEMIBOLD } else { crate::theme::medium() })
+            .child(div().min_w_0().flex_1().flex().overflow_hidden()
+                .child(div().min_w_0().truncate().child(SharedString::from(name)))
+                .children(whose.map(|whose| div().flex_none().whitespace_nowrap().child(format!(" · {whose}")))))
+            .child(div().flex_none().min_w(px(3.0 * MORE)).justify_end().flex().items_center().gap(px(design::XS))
+                .font_features(controls::card_kit::tabular()).text_size(px(10.5)).text_color(theme.text_faint)
+                .group_hover(stem.clone(), |s| s.opacity(0.0))
+                .children(branch.split.map(|panes| {
+                    let count = div().flex().items_center().child(glyph(assets::SPLIT_RIGHT, 11.0, theme.text_dim)).child(panes.to_string());
+                    count
+                }))
+                .children(branch.age.map(crate::elapsed::short)))
+            .child(actions);
+        let (words, ink) = if let Some(blocked) = &line.repair {
+            (next_words(blocked.next).to_owned(), theme.warn)
+        } else if pulse == Pulse::Waiting {
+            let why = branch.activity_text.as_deref().unwrap_or(tr!("Waiting for approval"));
+            (format!("{}: {why}", tr!("Needs you")), theme.warn)
+        } else if pulse == Pulse::Working {
+            (branch.activity_text.clone().unwrap_or_else(|| tr!("Working").to_owned()), theme.text_dim)
         } else {
-            branch.age.map(|age| div().font_features(controls::card_kit::tabular())
-                .text_size(px(11.5)).text_color(theme.text_dim).child(crate::elapsed::short(age)))
+            (branch.preview.clone().unwrap_or_else(|| if line.role.is_empty() { line.agent.clone() } else { line.role.clone() }), theme.text_dim)
         };
-        let end = div().relative().flex_none().min_w(px(end_width)).h(px(ROW)).flex().items_center().justify_end()
-            .children(meta.map(|meta| meta.group_hover(stem.clone(), |style| style.opacity(0.0))))
-            .child(more);
-        let mut row = div()
-            .id(SharedString::from(stem.clone()))
-            .relative()
-            .child(anchor.mark())
-            .group(stem.clone())
-            .w_full()
-            .flex_none()
-            .h(px(ROW))
-            .flex()
-            .items_center()
-            .gap(px(design::SM))
-            .px(px(design::SM))
-            .shaped(Form::Control)
-            .cursor_pointer()
-            .map(|row| if front { row.bg(design::picked_tab(&theme)) } else { crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
+        let second = div().w_full().h(px(16.0)).flex().items_center().gap(px(design::XS))
+            .text_size(px(12.0)).line_height(px(16.0)).text_color(ink)
+            .child(div().flex_1().min_w_0().truncate().child(crate::graphemes::on_one_line(&words).into_owned()))
+            .children((branch.suggestions > 0).then(|| self.suggestion_badge(line, branch.suggestions, cx)));
+        let hover = crate::theme::wash_of(theme.text, if theme.appearance == crate::theme::Appearance::Dark { 0.055 } else { 0.045 });
+        let mut row = div().id(SharedString::from(stem.clone())).relative().child(anchor.mark()).group(stem.clone())
+            .w_full().flex_none().h(px(card())).mb(px(CARD_GAP)).flex().items_center().gap(px(design::SM))
+            .pl(px(5.0)).pr(px(6.0)).rounded(px(design::SM)).cursor_pointer()
+            .map(|row| if front { row.choice_face(&theme, design::picked_tab(&theme)) } else { controls::fade_fill(row, hover) })
             .child(picture)
-            .child(div().flex_1().min_w_0().child(first_line))
-            .children(has_workers.then(|| self.branch_toggle(line, cx)))
-            .child(end)
+            .child(div().flex_1().min_w_0().flex().flex_col().child(first_line).child(second))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                if has_workers && matches!(event.keystroke.key.as_str(), "left" | "right") && !event.keystroke.modifiers.shift {
+                if matches!(event.keystroke.key.as_str(), "left" | "right") && !event.keystroke.modifiers.shift {
                     cx.stop_propagation();
                     let key = key_id.as_str();
-                    if this.assistants.branches.workers_open(key) != (event.keystroke.key == "right") {
-                        this.assistants.branches.toggle_workers(key);
-                        cx.notify();
+                    if expanded != (event.keystroke.key == "right") {
+                        this.toggle_threads(key, cx);
                     } else if event.keystroke.key == "right" && let Some(first) = &first {
                         let child = this.assistants.stop_of(first, cx);
                         window.focus(&child, cx);
@@ -557,13 +617,13 @@ impl Workspace {
     /// and the revision drawn in the row when putting a bot away.
     pub(super) fn open_assistant_menu(&mut self, id: AssistantId, revision: u64, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         #[derive(Clone, Copy)]
-        enum Pick { Open, Edit, Memory, Duplicate, Share, Group, Archive }
+        enum Pick { New, Edit, Memory, Duplicate, Share, Group, Archive }
         let theme = self.theme;
         let owner = cx.weak_entity();
         let popup = controls::build_menu(window, cx, None, move |menu, _, _| {
             let mut menu = menu.min_w(px(200.0)).scrollable(false);
             for (pick, key, title, icon) in [
-                (Pick::Open, "assistant-menu-new-thread", tr!("Open Thread"), assets::CHAT),
+                (Pick::New, "assistant-menu-new-thread", tr!("New Thread"), assets::PLUS),
                 (Pick::Edit, "assistant-menu-edit", tr!("Edit…"), assets::PENCIL),
                 (Pick::Memory, "assistant-menu-decisions", tr!("Memory"), assets::BOOK),
                 (Pick::Duplicate, "assistant-menu-like", tr!("Duplicate…"), assets::COPY),
@@ -582,7 +642,7 @@ impl Workspace {
                     owner.update(cx, |this, cx| {
                         this.close_tab_menu(window, cx);
                         match pick {
-                            Pick::Open => this.sidebar_conversation(&id, at, window, cx),
+                            Pick::New => this.new_bot_thread(&id, None, at, window, cx),
                             Pick::Edit => this.open_assistant_sheet(Some(id.clone()), window, cx),
                             Pick::Memory => this.open_assistant_notes(id.clone(), super::assistant_notes::View::Decisions, window, cx),
                             Pick::Duplicate => this.open_assistant_sheet_like(id.clone(), window, cx),
@@ -625,6 +685,9 @@ pub(super) mod work;
 
 enum Action {
     Pending(ProjectId, PaneId),
+    // A verified pane can outlive its index entry. Only the exact pane is
+    // reachable here, without granting permission to edit or resume it.
+    Held(ProjectId, PaneId, Option<crate::assistants::id::BindingId>),
     Thread(ProjectId, String),
 }
 
@@ -641,14 +704,23 @@ struct Item {
     key: String,
     title: String,
     detail: String,
+    order: thread_rows::Order,
     action: Action,
 }
 
 #[derive(Default)]
 pub(super) struct Branch {
-    rows: Vec<gpui_kit::AnyElement>,
+    rows: Vec<(f32, gpui_kit::AnyElement)>,
     height: f32,
     active: usize,
+    suggestions: usize,
+    unread: bool,
+    activity_text: Option<String>,
+    preview: Option<String>,
+    questions: HashSet<String>,
+    busy: HashSet<String>,
+    worker_parent: Option<String>,
+    parents: Vec<Option<String>>,
     ready: usize,
     first: Option<String>,
     selected: Option<(String, usize)>,
@@ -689,7 +761,8 @@ impl Branch {
         if selected { self.selected = Some((key.clone(), self.rows.len())); }
         self.first.get_or_insert(key);
         self.height += height;
-        self.rows.push(row);
+        self.parents.push(self.worker_parent.clone());
+        self.rows.push((height, row));
     }
 }
 
@@ -895,19 +968,25 @@ impl Workspace {
         state.drawn.set(0.0);
     }
 
+    fn toggle_threads(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.assistants.branches.toggle_open(key);
+        self.save_disclosure(cx);
+        cx.notify();
+    }
+
     fn branch_toggle(&self, line: &Line, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let key = line.id.as_str().to_string();
-        let open = self.assistants.branches.workers_open(&key);
+        let open = self.assistants.branches.open.contains(&key);
         let icon = if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT };
         let name = format!("assistant-toggle-{}", branch_slug(line));
         let stable = format!("assistant-toggle-{key}");
-        let button = controls::small_button(SharedString::from(format!("assistant-toggle-{key}")), icon, self.theme)
+        let button = controls::icon_button(SharedString::from(format!("assistant-toggle-{key}")), icon, self.theme)
+            .boxed(MORE).icon_size(controls::ICON_SMALL)
             .on(Tone::Ground)
             .tip_said(if open { tr!("Show less") } else { tr!("Expand") }, None)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                this.assistants.branches.toggle_workers(&key);
-                cx.notify();
+                this.toggle_threads(&key, cx);
             }));
         let toggle = div().flex_none().w(px(MORE)).flex().items_center().child(button);
         let toggle = probe::named(toggle, move || stable);
@@ -959,8 +1038,8 @@ impl Workspace {
         }))
     }
 
-    // Saved Threads remain available to search and supply recency and live
-    // ownership. They are never themselves children of the assistant row.
+    // Search and disclosure share the same eligibility checks. Only search
+    // needs every Project label, and closed branches need only live panes.
     fn assistant_items(&self, line: &Line, mut branch: Option<&mut Branch>, cx: &gpui_kit::App) -> Vec<Item> {
         let searching = branch.is_none();
         let state = &self.assistants.branches;
@@ -968,13 +1047,15 @@ impl Workspace {
         let Some(one) = snapshot.get(&line.id) else { return Vec::new() };
         let now = crate::sessions::wall_now();
         // Session ids can collide across providers. Don't label a row with another owner's history.
-        let mut sessions = std::collections::HashSet::new();
-        let mut conflicts = std::collections::HashSet::new();
-        for session in snapshot.active().flat_map(|owner| &owner.bindings).filter(|b| b.is_active()).filter_map(|b| b.conversation.as_deref()) {
-            if !sessions.insert(session) {
-                conflicts.insert(session);
-            }
+        let mut cached = state.conflicts.borrow_mut();
+        if cached.as_ref().is_none_or(|(rev, _)| *rev != snapshot.revision()) {
+            let mut sessions = HashSet::new();
+            let conflicts = snapshot.active().flat_map(|owner| &owner.bindings).filter(|b| b.is_active())
+                .filter_map(|b| b.conversation.as_deref()).filter(|&session| !sessions.insert(session))
+                .map(str::to_owned).collect();
+            *cached = Some((snapshot.revision(), conflicts));
         }
+        let conflicts = &cached.as_ref().unwrap().1;
         let mut threads = Vec::new();
         // A newly created Thread already has an owner before its provider
         // issues a session. Never infer that owner from a title or a folder.
@@ -992,6 +1073,7 @@ impl Workspace {
                 title: held.terminal.read(cx).chat().and_then(|chat| chat.title.as_deref())
                     .map(str::trim).filter(|title| !title.is_empty()).unwrap_or(tr!("New Thread")).to_owned(),
                 detail: String::new(),
+                order: thread_rows::Order { active: true, ..Default::default() },
                 action: Action::Pending(owner.project, pane),
             });
         }
@@ -1016,22 +1098,33 @@ impl Workspace {
             let Ok(holder) = self.strip_holder(binding, session, &folder.root, cx) else { continue };
             let live = holder.and_then(|(id, _)| self.panes.get_key_value(&id));
             let (mark, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
-            if archived && !searching {
-                // Leave an open pane in its Project, with its draft intact.
-                continue;
-            }
+
             let made = UNIX_EPOCH.checked_add(std::time::Duration::from_secs(binding.made)).unwrap_or(UNIX_EPOCH);
             let at = past.map_or(made, |p| p.at.max(made));
-            if let Some(branch) = branch.as_deref_mut() {
-                if at > UNIX_EPOCH { branch.activity(Some(now.duration_since(at).unwrap_or_default().as_secs())); }
-                // Do not build history labels or format Project paths on every spinner frame.
-                if let Some((pane, _)) = live.filter(|_| binding.is_active()) {
-                    threads.push(Item {
-                        live: Some(*pane), key: binding.id.as_str().to_owned(), title: String::new(), detail: String::new(),
-                        action: Action::Thread(binding.project.clone(), binding.id.as_str().to_owned()),
-                    });
+            let mut age = now.duration_since(at).unwrap_or_default().as_secs();
+            if let Some((_, held)) = live {
+                let terminal = held.terminal.read(cx);
+                let last = terminal.chat().and_then(|chat| chat.told_time(chat.items.len().checked_sub(1)?));
+                if let Some(last) = last {
+                    age = age.min(now.duration_since(last).unwrap_or_default().as_secs());
                 }
-                continue;
+                if super::assistants::pulse_of(held, terminal) != Pulse::Quiet {
+                    age = age.min(terminal.silent_for().as_secs());
+                }
+            }
+            let home = snapshot.binding_of(&line.id, Part::Talks, &binding.project).is_some_and(|b| b.id == binding.id);
+            let order = thread_rows::Order { age, archived, home, pinned: self.thread_pinned(&mark), ..Default::default() };
+            if let Some(branch) = branch.as_deref_mut() {
+                if !archived && at > UNIX_EPOCH { branch.activity(Some(age)); }
+                if !branch.open {
+                    if let Some((pane, _)) = live.filter(|_| binding.is_active()) {
+                        threads.push(Item {
+                            live: Some(*pane), key: binding.id.as_str().to_owned(), title: String::new(), detail: String::new(), order,
+                            action: Action::Thread(binding.project.clone(), binding.id.as_str().to_owned()),
+                        });
+                    }
+                    continue;
+                }
             }
             let title = self.session_given(&mark).or_else(|| {
                 live.and_then(|(_, pane)| pane.terminal.read(cx).chat()?.title.as_deref())
@@ -1039,8 +1132,8 @@ impl Workspace {
                     .or_else(|| past.map(|p| p.title.trim()).filter(|s| !s.is_empty()))
                     .map(str::to_owned)
             }).unwrap_or_else(|| format!("{} {}", tr!("Thread"), binding.generation));
-            let mut detail = if at > UNIX_EPOCH { crate::elapsed::ago_at(now, at) } else { String::new() };
-            {
+            let mut detail = if searching && at > UNIX_EPOCH { crate::elapsed::ago_at(now, at) } else { String::new() };
+            if searching || one.allowed.len() > 1 {
                 let path = std::path::Path::new(&folder.root);
                 let label = self.folder_label(path);
                 let project = if one.allowed.iter().any(|other| other.project != folder.project
@@ -1051,7 +1144,7 @@ impl Workspace {
             }
             // Opening uses the last visited active binding per Project. Pins,
             // pending launches and display order are independent of that choice.
-            if snapshot.binding_of(&line.id, Part::Talks, &binding.project).is_some_and(|b| b.id == binding.id) {
+            if home && searching {
                 detail = if detail.is_empty() {
                     tr!("Default Thread").to_owned()
                 } else {
@@ -1060,7 +1153,7 @@ impl Workspace {
             }
             threads.push(Item {
                 live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
-                key: binding.id.as_str().to_owned(), title, detail,
+                key: binding.id.as_str().to_owned(), title, detail, order,
                 action: Action::Thread(binding.project.clone(), binding.id.as_str().to_owned()),
             });
         }
@@ -1076,11 +1169,30 @@ impl Workspace {
             list.update(saved, &waiting);
             state.remember(line.id.as_str(), list);
         }
+        if branch.is_some_and(|branch| branch.open) {
+            for tab in &self.tabs {
+                let mut panes = tab.root.leaves();
+                panes.sort_unstable();
+                for pane in panes {
+                    if threads.iter().any(|item| item.live == Some(pane)) { continue }
+                    let Some(tie) = self.tie_of_pane(pane, &snapshot, cx).filter(|tie| tie.assistant == line.id) else { continue };
+                    let Some(held) = self.panes.get(&pane) else { continue };
+                    let terminal = held.terminal.read(cx);
+                    let title = terminal.chat().and_then(|chat| chat.title.clone()).unwrap_or_else(|| tr!("Thread").to_string());
+                    threads.push(Item {
+                        live: Some(pane), key: format!("held-{pane}"), title, detail: tr!("Open Thread").to_owned(),
+                        order: thread_rows::Order { age: terminal.silent_for().as_secs(), ..Default::default() },
+                        action: Action::Held(tie.project, pane, tie.binding),
+                    });
+                }
+            }
+        }
         threads
     }
 
     fn branch_rows(&self, line: &Line, live_row: &mut LiveRow<'_>, cx: &mut Context<Self>) -> Branch {
-        let mut branch = Branch { open: self.assistants.branches.workers_open(line.id.as_str()), ..Default::default() };
+        let state = &self.assistants.branches;
+        let mut branch = Branch { open: !state.collapsed && state.open.contains(line.id.as_str()), ..Default::default() };
         let snapshot = self.assistants_seen().snapshot;
         let Some(one) = snapshot.get(&line.id) else { return branch };
         let now = crate::sessions::wall_now();
@@ -1089,15 +1201,51 @@ impl Workspace {
             branch.activity(Some(age(at)));
         }
         self.group_work(one, line, &mut branch, live_row, cx);
-        for item in self.assistant_items(line, Some(&mut branch), cx) {
+        let items = self.assistant_items(line, Some(&mut branch), cx);
+        let mut latest = u64::MAX;
+        if items.iter().any(|item| matches!(item.action, Action::Pending(..))) { branch.activity(Some(0)); }
+        for item in &items {
             let Some(pane) = item.live else { continue };
-            let (project, binding) = match item.action {
-                Action::Thread(project, key) => (project, Some(key)),
-                Action::Pending(project, _) => (project, None),
+            if let Some(held) = self.panes.get(&pane) {
+                let terminal = held.terminal.read(cx);
+                let pulse = super::assistants::pulse_of(held, terminal);
+                branch.unread |= pulse == Pulse::Done;
+                if let Some(chat) = terminal.chat() {
+                    let activity = match pulse {
+                        Pulse::Waiting => chat.asked().map(|ask| ask.title.as_str()),
+                        Pulse::Working if !branch.waiting && line.pulse != Pulse::Waiting =>
+                            chat.working.as_ref().and_then(|work| work.doing.as_deref()),
+                        _ => None,
+                    };
+                    if let Some(words) = activity.filter(|words| !words.is_empty()) {
+                        branch.activity_text = Some(crate::graphemes::head(words, 160).to_owned());
+                    }
+                    if !state.collapsed && !item.order.archived && item.order.age < latest {
+                        let mark = chat.items.mark();
+                        let mut previews = state.previews.borrow_mut();
+                        if previews.get(&pane).is_none_or(|(seen, _)| *seen != mark) {
+                            let text = chat.items.last_said().map(|said| crate::graphemes::head(said.trim(), 160).to_owned());
+                            previews.insert(pane, (mark, text));
+                        }
+                        if let Some((_, Some(said))) = previews.get(&pane) {
+                            branch.preview = Some(said.clone());
+                            latest = item.order.age;
+                        }
+                    }
+                }
+            }
+            let (project, binding) = match &item.action {
+                Action::Thread(project, key) => (project.clone(), Some(key.clone())),
+                Action::Pending(project, _) => (project.clone(), None),
+                Action::Held(..) => continue,
             };
+            branch.worker_parent = binding.clone();
             let claim = Claim::Conversation { pane, assistant: line.id.clone(), project, binding };
             live_row(claim, &mut branch, cx);
+            branch.worker_parent = None;
         }
+        if !branch.open { return branch }
+        self.thread_tree(line, items, &mut branch, cx);
         if branch.ready > 0 {
             let theme = self.theme;
             let name = format!("assistant-{}-ready", branch_slug(line));
@@ -1112,7 +1260,8 @@ impl Workspace {
                 }));
             let handle = self.assistants.stop_of(&name, cx);
             let row = controls::key_stop(row, &handle, name.clone(), &theme);
-            branch.rows.push(probe::named(row, move || name).into_any_element());
+            // The creation action remains the final row.
+            branch.rows.insert(branch.rows.len() - 1, (LINE, probe::named(row, move || name).into_any_element()));
             branch.height += LINE;
         }
         branch
@@ -1285,6 +1434,7 @@ mod tests {
         assert!(can_begin(Pulse::Failed));
     }
 
+    /// Bot cards now reserve their full pitch, including the gap after each card.
     /// Mended to the new fact: the strip that stood at the foot of the sidebar counted its own rows and the line of the rest, and this section (a title with a plus, the rows, the line of the rest) now stands
     /// above the list. What the window sets aside for it is still the sum of what is drawn in it. Mended again: where nobody has made an assistant it used to take no room in any window, and it is now the
     /// heading alone in a window of this Mac (the way to make the first), still nothing in the window of another Computer.
@@ -1292,9 +1442,9 @@ mod tests {
     fn the_section_is_as_tall_as_what_is_drawn_in_it_and_only_its_heading_where_there_are_no_rows() {
         assert_eq!(height(0, false), 0.0, "the window of another Computer has no section");
         assert_eq!(height(0, true), TOP + HEAD + AFTER, "where none is made the heading alone is left, with no room kept for rows");
-        assert_eq!(height(1, true), TOP + HEAD + ROW + AFTER);
-        assert_eq!(height(MOST, true), TOP + HEAD + MOST as f32 * ROW + AFTER);
-        assert_eq!(height(MOST + 1, true), TOP + HEAD + MOST as f32 * ROW + LINE + AFTER, "the rest are one line that opens the list");
+        assert_eq!(height(1, true), TOP + HEAD + card() + CARD_GAP + AFTER);
+        assert_eq!(height(MOST, true), TOP + HEAD + MOST as f32 * (card() + CARD_GAP) + AFTER);
+        assert_eq!(height(MOST + 1, true), TOP + HEAD + MOST as f32 * (card() + CARD_GAP) + LINE + AFTER, "the rest are one line that opens the list");
         assert_eq!(height(MOST + 40, true), height(MOST + 1, true), "the section does not grow with the number of assistants");
         assert_eq!(height(1, false), height(1, true), "an assistant that is there is drawn whatever else is said");
     }
