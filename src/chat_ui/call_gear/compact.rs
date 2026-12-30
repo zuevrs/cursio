@@ -49,7 +49,7 @@ fn engines(view: WeakEntity<ChatView>, session: Session, current: &'static str, 
                 });
             named(button, move || id.into())
         });
-        crate::controls::segmented(theme).w_full().children(buttons)
+        crate::controls::segmented(theme).flex_1().min_w_0().children(buttons)
     }).on_click(move |_, window, cx| send(&open, session, CallPanelEvent::OpenOwnSettings, window, cx))
 }
 
@@ -69,29 +69,109 @@ fn captions(view: WeakEntity<ChatView>, session: Session, on: bool, theme: Theme
     })
 }
 
+#[derive(Default)]
+struct DirectInput {
+    call: Option<Session>,
+    order: Vec<String>,
+}
+impl gpui_kit::Global for DirectInput {}
+
+type Inputs = (Vec<crate::speech::mic_priority::MicDevice>, Option<String>);
+
+fn microphones(order: &[String]) -> Inputs {
+    if cfg!(test) || crate::flavour::offscreen() { return (Vec::new(), None) }
+    #[cfg(target_os = "macos")]
+    {
+        use crate::speech::mic_priority::MacInput;
+        (MacInput::devices(), MacInput::current(order).map(|mic| mic.uid))
+    }
+    #[cfg(windows)]
+    {
+        use crate::speech::mic_priority::WindowsEndpoint;
+        (WindowsEndpoint::devices(), WindowsEndpoint::current(order).map(|mic| mic.id))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    (Vec::new(), None)
+}
+
+fn microphone_list(mut menu: PopupMenu, (devices, active): Inputs, order: Vec<String>,
+    view: WeakEntity<ChatView>, session: Session, theme: Theme) -> PopupMenu {
+    if devices.is_empty() { return menu.item(PopupMenuItem::label(tr!("Microphone unavailable"))) }
+    if session.0 { menu = menu.item(PopupMenuItem::label(tr!("Changes apply to the next call"))) }
+    for (index, device) in devices.into_iter().enumerate() {
+        let checked = active.as_ref() == Some(&device.id);
+        let label = SharedString::from(device.name);
+        let (target, expected) = (view.clone(), order.clone());
+        menu = menu.item(menu_item(move |_, _| {
+            let look = MenuLook { icon: Some(if checked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
+            named(menu_line(label.clone(), look, true, theme), move || format!("chat-call-gear-mic-{index}"))
+        }).on_click(move |_, window, cx| {
+            let _ = target.update(cx, |this, cx| {
+                this.close_small_menu(window, cx);
+                if call_strip::identity(this.call.as_ref()) != Some(session) || !this.in_conversation() { return }
+                let (id, before) = (device.id.clone(), expected.clone());
+                cx.spawn_in(window, async move |this, cx| {
+                    let result = cx.background_executor().spawn(async move { choose_microphone(before, id) }).await;
+                    if result.is_err() {
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            if call_strip::identity(this.call.as_ref()) == Some(session) {
+                                this.call_pressed(CallPanelEvent::OpenOwnSettings, window, cx);
+                            }
+                        });
+                    }
+                }).detach();
+            });
+        }));
+    }
+    menu
+}
+
+fn choose_microphone(mut order: Vec<String>, id: String) -> Result<(), String> {
+    use crate::config_edit::{Change, Setting};
+    use crate::config::{Config, TEMPLATE, config_path};
+    if !microphones(&order).0.iter().any(|mic| mic.connected && mic.id == id) {
+        return Err(tr!("Microphone unavailable").to_owned());
+    }
+    crate::install::rewrite_keeping_first(&config_path(), |old| {
+        let text = old.unwrap_or(TEMPLATE);
+        if Config::parse(text).map_err(|_| tr!("Try again").to_owned())?.voice.mic_priority != order {
+            return Err(tr!("Try again").to_owned());
+        }
+        order.retain(|other| other != &id);
+        order.insert(0, id);
+        let changes = [Change::Set { table: "voice", key: "mic_priority", value: Setting::List(order) }];
+        crate::config_edit::apply(text, &changes).map(Some)
+    }).map(|_| ())
+}
+
 impl ChatView {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn pin_direct_input(call: u64, order: &[String], cx: &mut App) {
+        *cx.default_global::<DirectInput>() = DirectInput { call: Some((true, call)), order: order.to_vec() };
+    }
+
     pub(in crate::chat_ui) fn call_gear_open(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, collapsed: bool,
         window: &mut Window, cx: &mut Context<Self>) {
         let Some(model) = self.call.as_ref().filter(|_| self.in_conversation()) else { return };
         let Some(session) = call_strip::identity(Some(model)) else { return };
         let current = engine(model, self.call_input);
         let on = captions_enabled(cx);
-        let mic = crate::speech::input_name().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| tr!("Microphone").into());
-        let local = match (&model.what, &self.call_gear) {
-            (What::Call { snapshot }, Some(gear)) => {
-                let mut rows = plan(snapshot, gear);
-                rows.retain(|row| !matches!(row, Row::Choice(choice) if choice.name == "sound"));
-                if let Some(input) = self.call_input {
-                    let config = config_of_the_thread();
-                    rows.insert(2, input::row(input, config.voice.cloud_input.as_ref(), input::can_switch(snapshot)));
-                }
-                Some((Opened::new(snapshot, gear), rows))
-            }
-            _ => None,
-        };
+        let order = config_of_the_thread().voice.mic_priority;
+        // A direct channel pins its input for the entire call, including retries.
+        let current_order = cx.try_global::<DirectInput>().filter(|pinned| pinned.call == Some(session))
+            .map_or_else(|| order.clone(), |pinned| pinned.order.clone());
+        #[cfg(target_os = "macos")]
+        let mic = (!cfg!(test) && !crate::flavour::offscreen()).then(|| {
+            crate::speech::mic_priority::MacInput::current(&current_order).map(|input| input.name())
+        }).flatten();
+        #[cfg(not(target_os = "macos"))]
+        let mic: Option<String> = None;
+        let mic = mic.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| tr!("Microphone").into());
         let fallback = collapsed.then(|| call_strip::header_actions(model)).unwrap_or_default();
         self.open_popup_with(MENU, at, gpui_kit::Anchor::TopRight, move |menu, view, theme, window, cx| {
-            let mut menu = menu.min_w(px(MENU_LEAST)).max_w(px(MENU_LEAST));
+            // Leave room for the menu's icon gutter and the longer Russian segment.
+            let width = px(MENU_LEAST + crate::controls::ICON_BUTTON * 2.0);
+            let mut menu = menu.min_w(width).max_w(width);
             for action in fallback {
                 let id = action.probe;
                 let Some(event) = action.event else { continue };
@@ -111,13 +191,16 @@ impl ChatView {
             let target = view.clone();
             let icon = Icon::empty().path(assets::MIC).text_color(theme.text_dim);
             let menu = menu.submenu_with_icon(Some(icon), mic, window, cx, move |menu, window, cx| {
-                if let Some((owner, rows)) = &local {
-                    return fill(owner.clone(), menu, rows.clone(), target.clone(), theme, window, cx);
-                }
                 let target = target.clone();
-                menu.item(menu_item(move |_, _| {
-                    named(menu_line(tr!("Microphone and speech access"), Default::default(), true, theme), || "chat-call-gear-access".into())
-                }).on_click(move |_, window, cx| send(&target, session, CallPanelEvent::OpenAccess, window, cx)))
+                let (order, current) = (order.clone(), current_order.clone());
+                cx.spawn_in(window, async move |list, cx| {
+                    let devices = cx.background_executor().spawn(async move { microphones(&current) }).await;
+                    let _ = list.update_in(cx, |list, window, cx| {
+                        list.rebuild(window, cx, |list, _, _| microphone_list(list, devices, order, target, session, theme));
+                    });
+                }).detach();
+                menu.min_w(px(LIST_LEAST)).max_w(px(320.0)).max_h(px(LIST_MOST)).scrollable(true)
+                    .item(PopupMenuItem::label(tr!("Checking…")))
             });
             menu.item(captions(view.clone(), session, on, theme)).separator()
                 .item(menu_item(move |_, _| {

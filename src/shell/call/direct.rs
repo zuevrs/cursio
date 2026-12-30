@@ -664,6 +664,7 @@ impl Shell {
             grant: None, mark: None, until: now + Duration::from_secs(4),
         });
         direct.stage = Stage::Connecting;
+        crate::chat_ui::ChatView::pin_direct_input(seat.number, &self.config.voice.mic_priority, cx);
         direct.preset = self.config.voice.subscription_voice.clone().into();
         direct.preset.has_access = Some(|| !matches!(crate::speech::standing().microphone,
             crate::speech::Grant::Refused | crate::speech::Grant::Restricted));
@@ -690,6 +691,7 @@ impl Shell {
             return;
         }
         direct.stage = Stage::Connecting;
+        crate::chat_ui::ChatView::pin_direct_input(seat.number, &self.config.voice.mic_priority, cx);
         direct.preset = self.config.voice.subscription_voice.clone().into();
         direct.preset.has_access = Some(|| !matches!(crate::speech::standing().microphone,
             crate::speech::Grant::Refused | crate::speech::Grant::Restricted));

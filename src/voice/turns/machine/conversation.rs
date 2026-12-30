@@ -10,7 +10,28 @@ pub(super) struct Conversation {
     pub(super) announced: Option<(TurnId, String)>,
     pub(super) realtime: bool,
     last_answer: Option<String>,
+    dispatched: VecDeque<(TurnId, Instant, String)>,
+    pub(super) sound_observed: bool,
+    pub(super) speaker_tail: Option<Instant>,
     local_clock: Option<CaptureId>,
+}
+
+// Recognition can repeat a final under a new capture ID while a reply is
+// pending. Keep short-lived references across both native and emulated steers.
+impl Conversation {
+    pub(super) fn dispatched(&mut self, turn: TurnId, text: &str, now: Instant) {
+        if self.dispatched.len() == 8 { self.dispatched.pop_front(); }
+        self.dispatched.push_back((turn, now, text.to_owned()));
+    }
+
+    pub(super) fn refused(&mut self, turn: TurnId) {
+        self.dispatched.retain(|(id, _, _)| *id != turn);
+    }
+
+    pub(super) fn duplicate(&mut self, text: &str, now: Instant) -> bool {
+        self.dispatched.retain(|(_, at, _)| now.saturating_duration_since(*at) < Duration::from_secs(5));
+        self.dispatched.iter().any(|(_, _, prior)| echo::is_press_echo(text, prior))
+    }
 }
 
 mod companion;

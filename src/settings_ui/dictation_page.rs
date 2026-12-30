@@ -105,6 +105,20 @@ impl SettingsView {
     pub(super) fn sync_voice_health(&mut self, cx: &mut Context<Self>) {
         self.voice_runtime_watch = None;
         self.voice_models.stop_mic_test();
+        #[cfg(target_os = "macos")]
+        self.voice_download.stop_preview();
+        // Page navigation restores customized folds after this hook. Leave
+        // advanced options closed on ordinary entry, but honor search targets.
+        if self.page == Page::Dictation {
+            let view = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = view.update(cx, |view, cx| {
+                    if view.page == Page::Dictation && view.flash.is_none() && view.expanded_advanced.remove(MORE_ID) {
+                        cx.notify();
+                    }
+                });
+            });
+        }
         if self.page != Page::Dictation || cfg!(test) || crate::flavour::offscreen() { return }
         self.inspect_voice_health(cx);
         #[cfg(target_os = "macos")]
@@ -156,8 +170,25 @@ impl SettingsView {
     pub(super) fn dictation_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let voice = &self.config.voice;
         let [picker, speed] = self.speech_rows(cx);
-        let mut items = vec![self.primary_engine_row(cx), picker];
-        let mut rows = vec![self.microphone_row(cx)];
+        let live = if mac_only::windows_here() {
+            tr!("No verified Codex Live host. Use Windows speech")
+        } else {
+            tr!("Talk in real time through your Codex account.")
+        };
+        let local = if mac_only::windows_here() {
+            tr!("Use Windows speech or a custom HTTP voice service.")
+        } else {
+            tr!("Use on-device speech and voice packs, or a custom OpenAI or HTTP service.")
+        };
+        let mut items = vec![Item::Heading(tr!("Codex Live")), Item::About(live), self.microphone_row(cx)];
+        if let Some(mut access) = self.access_row(cx) {
+            if matches!(self.access, Access::Undecided) && let Item::Row(row) = &mut access {
+                row.detail = Some((tr!("Allow now or when you first dictate.").into(), self.theme.text_dim));
+            }
+            items.push(calm::drawn_if(access, true));
+        }
+        items.extend([Item::Heading(tr!("Local Voice")), Item::About(local), picker]);
+        let mut rows = vec![self.primary_engine_row(cx)];
         let typed = !mac_only::hides_rows();
         if typed {
             let enabled = self.switch("dictation", voice.enabled, Pick::Dictation, cx);
@@ -182,12 +213,6 @@ impl SettingsView {
             (tr_const!("Push-to-talk"), config::CallMode::Hold)], voice.call_mode, Pick::CallMode, cx);
         let mode = self.calm_row(calm::Row::new(CALL_MODE_TITLE).words(CALL_MODE_WORDS), call);
         if typed { rows.push(mode); } else { items.push(mode); }
-        if let Some(mut access) = self.access_row(cx) {
-            if matches!(self.access, Access::Undecided) && let Item::Row(row) = &mut access {
-                row.detail = Some((tr!("Allow now or when you first dictate.").into(), self.theme.text_dim));
-            }
-            items.push(calm::drawn_if(access, true));
-        }
         #[cfg(target_os = "macos")]
         items.push(self.voice_pack_grid(cx));
 
@@ -225,7 +250,7 @@ impl SettingsView {
             // The words that a person put right in a Thread are kept and changed here (`voice_terms_page.rs`), where the words that send are.
             rows.extend(self.voice_terms_items(window, cx));
         }
-        items.push(self.advanced_titled(MORE_ID, tr!("Advanced"), "", rows, cx));
+        items.push(self.advanced_titled(MORE_ID, tr!("Advanced voice options"), "", rows, cx));
         items
     }
 }

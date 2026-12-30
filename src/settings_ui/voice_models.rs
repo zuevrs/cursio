@@ -289,8 +289,8 @@ impl SettingsView {
         self.calm_drawn(tr!("Mode"), hint, WORDS, track)
     }
 
-    fn save_voice_changes(&mut self, changes: Vec<Change>, cx: &mut Context<Self>) {
-        if self.voice_models.2.saving { return }
+    pub(super) fn save_voice_changes(&mut self, changes: Vec<Change>, cx: &mut Context<Self>) {
+        if self.voice_models.2.saving { self.problem = Some(tr!("Try again").to_owned()); return }
         self.voice_models.2.saving = true;
         self.problem = None;
         let expected = self.config.voice.clone();
@@ -300,6 +300,7 @@ impl SettingsView {
                 let voice = Config::parse(text).map_err(|_| tr!("Try again").to_owned())?.voice;
                 if voice.mic_priority != expected.mic_priority || voice.cloud_input != expected.cloud_input
                     || voice.recognizer != expected.recognizer || voice.piper_disabled != expected.piper_disabled
+                    || voice.piper_model != expected.piper_model || voice.piper_binary != expected.piper_binary
                     || voice.speech_service_enabled != expected.speech_service_enabled {
                     return Err(tr!("Try again").to_owned());
                 }

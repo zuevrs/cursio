@@ -128,18 +128,22 @@ impl Dialogue {
         let Some(id) = turn_id(p) else { return false };
         if id.is_some_and(|id| self.retired.contains(id)) { return false }
         let pending = || (id.is_none() || self.turn.as_deref() == id) && self.streaming() && !self.order.overflow && spoken_hang_up(&self.order.words);
+        // The user final is authoritative, even without deltas or a handoff.
+        // Return to the disconnect branch before processing any reply events.
+        let final_words = |text: &Value| text.as_str().is_some_and(|text| {
+            if text.trim().is_empty() { pending() } else { text.len() <= 512 && spoken_hang_up(text) }
+        });
         let (role, text) = match frame["method"].as_str() {
             Some("thread/realtime/transcript/done") => (&p["role"], &p["text"]),
             Some("thread/realtime/item/completed") if p["item"]["type"] == "transcriptSegment"
-                && p["item"]["realtimeSessionId"] == session => (&p["item"]["role"], &p["item"]["text"]),
+                && [p, &p["item"]].iter().any(|source| source["realtimeSessionId"] == session
+                    || source["realtime_session_id"] == session) => (&p["item"]["role"], &p["item"]["text"]),
             Some("thread/realtime/closed") => return pending(),
             _ => return false,
         };
-        let Some(text) = text.as_str() else { return false };
         match role.as_str() {
-            Some("user") if text.trim().is_empty() => pending(),
-            Some("user") => text.len() <= 512 && spoken_hang_up(text),
-            Some("assistant") if pending() => matches!(comparable(text).as_str(),
+            Some("user") => final_words(text),
+            Some("assistant") if pending() => matches!(comparable(text.as_str().unwrap_or_default()).as_str(),
                 "пока" | "до свидания" | "до связи" | "goodbye" | "bye" | "bye bye"),
             _ => false,
         }
@@ -817,6 +821,15 @@ mod tests {
         stale["params"]["realtimeSessionId"] = json!("yesterday");
         assert!(!d.ends_call(&stale, "t", "s"));
         assert!(d.ends_call(&done("Конец связи!"), "t", "s"));
+        let mut final_only = tagged(done("ЗАВЕРШАЙ!"), "first");
+        final_only["params"]["language"] = json!("en");
+        assert!(d.ends_call(&final_only, "t", "s"));
+        final_only["params"]["role"] = json!("assistant");
+        assert!(!d.ends_call(&final_only, "t", "s"));
+        let segment = json!({"method":"thread/realtime/item/completed","params":{"threadId":"t","realtimeSessionId":"s",
+            "item":{"type":"transcriptSegment","role":"user","text":"Close call."}}});
+        assert!(d.ends_call(&segment, "t", "s"));
+        assert!(!d.ends_call(&segment, "t", "other"));
         let item = json!({"method":"thread/realtime/item/completed","params":{"threadId":"t","item":{
             "type":"transcriptSegment","role":"user","text":"Hang up","realtimeSessionId":"s"}}});
         assert!(d.ends_call(&item, "t", "s"));

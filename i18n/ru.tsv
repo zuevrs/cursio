@@ -13608,10 +13608,8 @@ Your Mac reads other languages.	Другие языки читает Mac.
 Windows reads other languages.	Другие языки читает Windows.
 No voice for {language}. Choose another voice.	Нет голоса для {language}. Выберите другой голос.
 Preview uses your device. Calls use the model’s voice.	Для пробы звучит голос устройства, в звонках — голос модели.
-Verified. Choose Use in Advanced, then select Piper.	Проверено. Нажмите «Использовать» в дополнительных настройках, затем выберите Piper.
 Enter an HTTPS .onnx URL and two SHA-256 hashes.	Укажите HTTPS-адрес файла .onnx и две суммы SHA-256.
 Size limits: ONNX 512 MiB, JSON 1 MiB.	Ограничения размера: ONNX 512 МиБ, JSON 1 МиБ.
-Piper models from Hugging Face. Choose Piper separately.	Модели Piper с Hugging Face. Выберите Piper отдельно.
 Check size contacts both model and .json URLs.	Проверка размера обращается к адресам модели и .json.
 Hugging Face · rhasspy/piper-voices · Choose Piper separately.	Hugging Face · rhasspy/piper-voices · Выберите Piper отдельно.
 {voice} · Revision {revision}	{voice} · Версия {revision}
@@ -13727,3 +13725,11 @@ Probe failed. Retry at {time}	Проверка не удалась. Повтор
 Queue full. {n} findings await another check	Очередь заполнена. Ждут повторной проверки: {n}
 {n} findings await another check	Ждут повторной проверки: {n}
 Dismiss {n} queued	Отклонить из очереди: {n}
+Changes apply to the next call	Изменения вступят в силу при следующем звонке
+Talk in real time through your Codex account.	Разговаривайте в реальном времени через свой аккаунт Codex.
+Use Windows speech or a custom HTTP voice service.	Используйте речь Windows или свой голосовой сервис по HTTP.
+Use on-device speech and voice packs, or a custom OpenAI or HTTP service.	Используйте голосовые пакеты на устройстве или подключите OpenAI или свой HTTP-сервис.
+Advanced voice options	Дополнительные настройки голоса
+Choose a trusted Piper program to play this voice.	Для воспроизведения выберите доверенную программу Piper.
+Choose Piper	Выбрать Piper
+The first download selects your voice. Playback requires Piper.	Первый скачанный голос выбирается автоматически. Для воспроизведения нужен Piper.

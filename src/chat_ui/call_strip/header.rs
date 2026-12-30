@@ -86,13 +86,12 @@ impl ChatView {
         let shown = identity(Some(model));
         let theme = self.theme;
         let end = action.danger;
-        let ink = if end { theme.danger } else if muted { theme.text } else { theme.text_dim };
+        let ink = if end { theme.danger } else if muted { theme.danger.opacity(0.78) } else { theme.text_dim };
         let icon = if end { assets::CALL_END } else { assets::MIC };
         let tip = action.label;
         let face = div().id(id).relative().size(px(24.0)).flex_none().flex().items_center().justify_center()
             .role(gpui_kit::Role::Button).aria_label(tip).rounded_full().cursor_pointer()
-            .when(!end && muted, |button| button.bg(theme.pill_active))
-            .hover(move |style| style.bg(if end { theme.danger.opacity(0.16) } else { design::hover(&theme, Tone::Raised) }))
+            .hover(move |style| style.bg(if end || muted { theme.danger.opacity(0.12) } else { design::hover(&theme, Tone::Raised) }))
             .active(move |style| style.bg(design::pressed(&theme, Tone::Raised)))
             .child(glyph(icon, 15.0, ink)).when(!end && muted, |button| button.child(slash(ink)))
             .tooltip(widgets::tip(tip, None, None, theme));

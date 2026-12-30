@@ -629,7 +629,10 @@ impl Machine {
             Input::Wake => {}
             Input::Quit => self.end(End::Quit, &mut fx),
             Input::Tick => self.tick(now, &mut fx),
-            Input::Sound(sound) => self.sounded(sound),
+            Input::Sound(sound) => {
+                self.conversation.sound_observed = true;
+                self.sounded(sound);
+            }
             Input::Interruption(id) => self.recognized_interruption(id, now, &mut fx),
             Input::Queue => self.deliver(Delivery::Queue, now, &mut fx),
             Input::Steer => self.deliver(Delivery::Steer, now, &mut fx),
@@ -996,6 +999,10 @@ impl Machine {
 
     /// Begins a talk, when it may begin: the Thread could take what is said, nothing else has the microphone, the window is in front.
     fn open(&mut self, held: bool, now: Instant, fx: &mut Vec<Effect>) {
+        if !held && self.live_call() && self.conversation.speaker_tail.is_some_and(|until| now < until) {
+            self.reopen_at = self.conversation.speaker_tail;
+            return;
+        }
         if self.muted || !(self.focus || self.live_call()) {
             return;
         }
@@ -1094,14 +1101,6 @@ impl Machine {
         }
         match cap.last {
             Some(text) => {
-                if self.mode == Mode::HandsFree && (filler_only(&text) || stop_word(&text)) {
-                    self.cut_talk = None;
-                    self.adopted = None;
-                    if stop_word(&text) && !self.realtime_selected() {
-                        self.stop_agent(text, fx);
-                    }
-                    return self.rest(now, Duration::ZERO);
-                }
                 let cut = self.cut_talk == Some(cap.id);
                 self.cut_talk_ended(cap.id, &text, now);
                 let local = self.is_conversation() && !cap.lent_moved && !cap.crossed_handoff && !cap.heard_without_tool;
@@ -1126,13 +1125,21 @@ impl Machine {
                     // An unverified control must never fall through to a prompt.
                     return self.rest(now, Duration::ZERO);
                 }
+                if self.mode == Mode::HandsFree && (filler_only(&text) || stop_word(&text)) {
+                    self.cut_talk = None;
+                    self.adopted = None;
+                    if !echo && stop_word(&text) && !self.realtime_selected() {
+                        self.stop_agent(text, fx);
+                    }
+                    return self.rest(now, Duration::ZERO);
+                }
                 // Never readdress a phrase that began under a window lease.
                 if cap.crossed_handoff || (cap.lent_from.is_some() && cap.lent_moved) {
                     self.keep_a_phrase(text, Refusal::Target, now);
                     self.armed = false;
                     return self.rest(now, Duration::ZERO);
                 }
-                if local && echo {
+                if (local && echo) || (self.live_call() && self.conversation.duplicate(&text, now)) {
                     self.tell(Notice::Echo, now);
                     return self.rest(now, Duration::ZERO);
                 }
@@ -1296,9 +1303,18 @@ impl Machine {
         if self.edit.is_none() && cap.last.as_deref().is_some_and(spoken_hang_up) {
             return self.finished(now, fx);
         }
-        // A complete stop overrides echo and the continuation timer. A partial "stop"
+        // A complete stop overrides the continuation timer. A partial "stop"
         // can still become "stop the test server", which belongs to the Thread.
         if self.mode == Mode::HandsFree && self.edit.is_none() && cap.last.as_deref().is_some_and(|s| stop_word(s) || filler_only(s)) {
+            return self.finished(now, fx);
+        }
+        // Reject a repeated final before it can become the prefix of the next
+        // capture or outlast the replay window while waiting out the pause.
+        if self.mode == Mode::HandsFree && self.conversation.enabled && self.edit.is_none()
+            && !cap.crossed_handoff && !cap.lent_moved
+            && let Some(text) = self.cap.as_ref().and_then(|cap| cap.last.as_deref())
+            && (self.conversation.duplicate(text, now)
+                || (self.conversation.speaker_tail.is_some() && self.is_a_sentence_heard_back(text, now))) {
             return self.finished(now, fx);
         }
         let grace = self.cap.as_ref().and_then(|cap| cap.last.as_deref()).map(|text| self.endpoint(text).1);
@@ -1645,6 +1661,9 @@ impl Machine {
     }
 
     fn sent(&mut self, turn: TurnId, outcome: Submitted, now: Instant, fx: &mut Vec<Effect>) {
+        if matches!(outcome, Submitted::Refused(_)) {
+            self.conversation.refused(turn);
+        }
         if self.side.as_ref().is_some_and(|side| side.id == turn) {
             return self.handed(outcome, now);
         }
@@ -1927,6 +1946,7 @@ impl Machine {
     /// `say`, for the end of a reply whose first phrase was said before: the strip shows `shown`, the whole of the reply, and not only what is said now.
     fn say_shown(&mut self, text: String, shown: Option<String>, kind: Saying, press_result: bool, now: Instant, fx: &mut Vec<Effect>) {
         self.shut = None;
+        self.conversation.speaker_tail = None;
         self.speeches += 1;
         let id = SpeechId::new(self.call, self.speeches);
         let t = &self.cfg.timing;
@@ -2002,8 +2022,8 @@ impl Machine {
             self.ignored += 1;
             return;
         };
-        self.talk = None;
         self.heard_over(now);
+        self.talk = None;
         if !matches!(how, Spoke::Finished)
             && let Some(early) = self.early.as_mut().filter(|e| e.speech == id) {
             early.cut = true;
@@ -2015,8 +2035,8 @@ impl Machine {
             }
             self.tell(Notice::NoVoice(why.clone()), now);
         }
-        // The driver's next input is Tick. A completed live reply can
-        // listen on that same beat, after the old watch has been retired.
+        // Only isolated or actively processed playback can reopen immediately
+        // on speakers. Keep the drain deadline across a late turn completion.
         let wait = if self.live_call() && kind != Saying::Sample && matches!(how, Spoke::Finished) {
             Duration::ZERO
         } else {
@@ -2123,7 +2143,11 @@ impl Machine {
         if self.mode != Mode::HandsFree || spoken.until.is_some_and(|until| now > until) {
             return false;
         }
-        (spoken.sample && echo::is_sentence_echo(text, &spoken.text))
+        // A short fragment may be all that survived a speaker buffer drain.
+        // Bound this stricter comparison so later legitimate answers still work.
+        (self.conversation.speaker_tail.is_some_and(|until| now <= until + Duration::from_secs(3))
+            && echo::fragment(text, &spoken.text))
+            || (spoken.sample && echo::is_sentence_echo(text, &spoken.text))
             || ((spoken.press_result || self.conversation.enabled) && echo::is_press_echo(text, &spoken.text))
     }
 
@@ -2153,6 +2177,7 @@ impl Machine {
     }
 
     fn silence_quietly(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.talk.is_some() { self.heard_over(now); }
         if let Some(talk) = self.talk.take() {
             // The first phrase of a reply that was said ahead of its end and is cut short here is not made up for with the rest of the reply.
             if let Some(early) = self.early.as_mut().filter(|early| early.speech == talk.id) {
@@ -2160,12 +2185,18 @@ impl Machine {
             }
             fx.push(Effect::Silence(talk.id));
         }
-        self.heard_over(now);
     }
 
     /// The reply is no longer said: from now on what is heard is looked at for it.
     fn heard_over(&mut self, now: Instant) {
+        let protected = self.sound.route.isolated()
+            || (self.measuring_speakers() && matches!(self.cut_in(), super::barge::CutIn::On(super::barge::Way::Cancelled)));
         if let Some(spoken) = &mut self.spoken {
+            // A failed route reading is still an audio session. Only a
+            // confirmed isolated or echo-cancelled path can skip the drain.
+            let room = self.conversation.sound_observed || !self.cfg.interrupt_by_voice;
+            self.conversation.speaker_tail = (self.conversation.enabled && room && !protected)
+                .then(|| now + self.cfg.timing.after_speech.max(Duration::from_millis(350)));
             spoken.until = Some(now + self.cfg.timing.echo_window);
         }
     }
@@ -2268,7 +2299,10 @@ impl Machine {
                 self.took(true, now);
                 fx.push(Effect::Press { turn: id, text, press });
             }
-            None => fx.push(Effect::Submit { turn: id, text }),
+            None => {
+                if self.live_call() { self.conversation.dispatched(id, &text, now); }
+                fx.push(Effect::Submit { turn: id, text });
+            }
         }
     }
 
@@ -2317,6 +2351,7 @@ impl Machine {
         } else {
             self.side = Some(Side { id, text: text.clone(), at: now });
         }
+        if self.live_call() { self.conversation.dispatched(id, &text, now); }
         fx.push(match way {
             Delivery::Turn => Effect::Submit { turn: id, text },
             delivery => Effect::HandOver { turn: id, text, delivery, tracked },
@@ -2582,4 +2617,92 @@ impl Machine {
 /// Words as the recognizer gave them, on one line.
 fn squeezed(words: &str) -> String {
     words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod live_voice_tests {
+    use super::*;
+    use super::super::barge::Processing;
+    use super::super::ids::Agent;
+
+    fn live(now: Instant) -> Machine {
+        let binding = Binding { thread: 7, host: String::new(), agent: Agent::Codex, account: String::new(), generation: 1 };
+        let mut m = Machine::new(Call::next(), binding.clone(), Config { hands_free: true, ..Default::default() }, now);
+        m.conversation(0, "");
+        m.step(Input::Look(Look { binding: Some(binding), facts: Facts::open() }), now);
+        m.step(Input::Listen, now);
+        m
+    }
+
+    #[test]
+    fn the_replay_window_includes_steers_but_never_extends_on_a_duplicate() {
+        let now = Instant::now();
+        let mut call = conversation::Conversation::default();
+        let id = Call::next();
+        let first = TurnId::new(id, 1);
+        let steer = TurnId::new(id, 2);
+        call.dispatched(first, "Привет!", now);
+        call.dispatched(steer, "Check the logs", now + Duration::from_secs(1));
+        let later = now + Duration::from_secs(4);
+        assert!(call.duplicate(" ПРИВЕТ. ", later));
+        assert!(call.duplicate("check   the logs.", later));
+        assert!(!call.duplicate("Привет, есть вопрос", later));
+        assert!(!call.duplicate("Привет", now + Duration::from_secs(5)));
+        call.refused(steer);
+        assert!(!call.duplicate("Check the logs", now + Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn russian_final_ends_the_call_even_when_it_also_means_stop() {
+        for command in ["Завершай!", "Хватит.", "Finish call"] {
+            let now = Instant::now();
+            let mut m = live(now);
+            let capture = m.open_capture().unwrap();
+            let fx = m.step(Input::Heard { capture, heard: Heard::Said(command.into()) }, now);
+            assert_eq!(m.phase(), Phase::Ended(End::Person));
+            assert!(!fx.iter().any(|e| matches!(e, Effect::HandOver { .. } | Effect::Submit { .. })));
+        }
+    }
+
+    #[test]
+    fn a_new_capture_cannot_steer_the_greeting_back_into_its_own_turn() {
+        let now = Instant::now();
+        let mut m = live(now);
+        let id = m.open_capture().unwrap();
+        m.step(Input::Heard { capture: id, heard: Heard::Said("Привет!".into()) }, now);
+        let at = now + Duration::from_secs(2);
+        m.step(Input::Tick, at);
+        let turn = m.sent.as_ref().unwrap().id;
+        m.step(Input::Saw(Seen::Took { turn, queued: false }), at);
+        m.look.as_mut().unwrap().facts.working = true;
+        let next = at + Duration::from_millis(500);
+        m.step(Input::Tick, next);
+        let capture = m.open_capture().unwrap();
+        assert_ne!(id, capture);
+        let fx = m.step(Input::Heard { capture, heard: Heard::Said("ПРИВЕТ.".into()) }, next);
+        assert!(!fx.iter().any(|e| matches!(e, Effect::HandOver { .. } | Effect::Submit { .. } | Effect::Disarm)));
+        assert_eq!(m.sent.as_ref().unwrap().id, turn);
+        assert_eq!(m.phase(), Phase::Waiting);
+    }
+
+    #[test]
+    fn unprocessed_speakers_drain_before_capture_and_reject_short_playback() {
+        let now = Instant::now();
+        let mut m = live(now);
+        m.step(Input::Sound(Sound { route: Route::Speakers, processing: Processing::Off, watch: false }), now);
+        m.take_floor(now, &mut Vec::new());
+        m.say("Привет! Слушаю вас.".into(), Saying::Reply, now, &mut Vec::new());
+        let speech = m.talk.as_ref().unwrap().id;
+        m.step(Input::Spoke { speech, how: Spoke::Finished }, now);
+        m.step(Input::Tick, now);
+        assert!(m.open_capture().is_none());
+        let next = now + Duration::from_millis(500);
+        m.step(Input::Tick, next);
+        let capture = m.open_capture().unwrap();
+        assert!(m.playback_copy(capture, "Слушаю вас", next));
+        assert!(!m.playback_copy(capture, "Слушаю вас, проверь файл", next));
+        m.step(Input::Heard { capture, heard: Heard::Said("Привет".into()) }, next);
+        m.step(Input::Tick, next + Duration::from_secs(2));
+        assert!(m.sent.is_none());
+    }
 }
