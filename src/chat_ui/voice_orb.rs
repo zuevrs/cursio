@@ -177,7 +177,7 @@ fn face(model: &Model, theme: Theme) -> Option<Face> {
         What::Intro { .. } => return None,
         What::Call { snapshot: s } => {
             if matches!(s.phase, Phase::Ended(_) | Phase::Paused(_)) { return None }
-            let off = s.muted || (!s.listening && !s.armed);
+            let off = s.muted;
             (s.mode == Mode::HandsFree && s.phase != Phase::Editing || s.listening).then_some(off)
         }
         #[cfg(any(target_os = "macos", windows))]

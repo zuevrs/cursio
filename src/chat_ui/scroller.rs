@@ -274,6 +274,13 @@ impl super::ChatView {
             cx.notify();
         }
     }
+
+    /// How much of the Glass resting top veil should show based on scroll position
+    /// from the top of the Thread (0.0 at top, easing to 1.0 over 24 pt).
+    pub(crate) fn top_scroll_veil(&self, cx: &gpui_kit::App) -> f32 {
+        let offset = f32::from(self.list.read(cx).list_state.scroll_px_offset_for_scrollbar().y);
+        if offset < 0.0 { (-offset / 24.0).clamp(0.0, 1.0) } else { 0.0 }
+    }
 }
 
 fn top_visibility(offset: f32, head_shown: f32) -> f32 {
@@ -1489,22 +1496,19 @@ impl RenderOnce for MessageScroller {
         if let Some(foot) = &self.foot {
             foot.rise.set(if foot.ground.is_none() { ZONE * jump_button_visibility } else { 0.0 });
         }
-        // Position drives the top directly, even with reduced motion. At the top (including
-        // overscroll) there is no paint at all. The foot keeps its independent timed transition.
+        // On Solid themes the list fades beneath the header via `chat-soft-top`.
+        // On Glass, `pane_view` paints one continuous top veil from y = 0 so no edge
+        // appears where the reserved header band meets the scrolled content.
         let glass = self.foot.as_ref().and_then(|foot| foot.glass);
         let soft = self.foot.as_ref().filter(|_| glass.is_none()).and_then(|foot| foot.ground);
-        let top_veil = crate::workspace::Workspace::thread_rest_veil(glass.as_ref(), soft).and_then(|(ink, peak)| {
+        let top_veil = crate::workspace::Workspace::thread_rest_veil(None, soft).and_then(|(ink, peak)| {
             let offset = f32::from(list_state.scroll_px_offset_for_scrollbar().y);
             let below_top = offset < 0.0;
             let visibility = top_visibility(offset, self.state.read(cx).head_shown);
             (below_top && visibility > 0.0).then(|| {
                 let veil = crate::design::veil(ink, peak * visibility, FADE_TOP);
-                if glass.is_some() {
-                    veil
-                } else {
-                    let band = div().absolute().top_0().left_0().right(px(SCROLLBAR)).h(crate::scale::px(FADE_TOP)).child(veil);
-                    crate::probe::named(band, || "chat-soft-top".to_string()).into_any_element()
-                }
+                let band = div().absolute().top_0().left_0().right(px(SCROLLBAR)).h(crate::scale::px(FADE_TOP)).child(veil);
+                crate::probe::named(band, || "chat-soft-top".to_string()).into_any_element()
             })
         });
         let soft_foot = if soft.is_some() {

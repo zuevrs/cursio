@@ -115,14 +115,21 @@ pub(super) struct BotTabs {
 impl Workspace {
     pub(super) fn bot_tabs(&self, lines: &[Line], cx: &gpui_kit::App) -> BotTabs {
         let mut tabs = BotTabs::default();
-        if lines.is_empty() { return tabs }
         let seen = self.assistants_seen().snapshot;
         for (index, tab) in self.tabs.iter().enumerate() {
             // A new Terminal takes focus when a bot is split on either side.
             let panes = tab.root.leaves();
-            let owner = self.assistant_of_pane(tab.focused, &seen, cx).or_else(|| {
+            // Internal Room speaker tabs are managed by the Room host and never belong in `No project`.
+            if panes.iter().any(|pane| {
+                self.panes.get(pane).is_some_and(|held| crate::chat_ui::assistant_room::room_scope(held.terminal.read(cx).draft_scope()))
+            }) {
+                tabs.owned.insert(tab.id);
+                continue;
+            }
+            if lines.is_empty() { continue }
+            let owner = self.sidebar_bot_owner(tab.focused, &seen, cx).or_else(|| {
                 panes.iter().copied().filter(|&pane| pane != tab.focused)
-                    .find_map(|pane| self.assistant_of_pane(pane, &seen, cx))
+                    .find_map(|pane| self.sidebar_bot_owner(pane, &seen, cx))
             });
             let Some(owner) = owner else { continue };
             tabs.owners.insert(owner.clone());
@@ -1081,15 +1088,23 @@ impl Workspace {
         for binding in one.bindings.iter().rev().filter(|b| matches!(b.part, Part::Talks)) {
             let Some(session) = binding.conversation.as_deref().filter(|s| !s.is_empty()) else { continue };
             let Some(folder) = one.allowed.iter().find(|folder| folder.project == binding.project) else { continue };
+            let agent_changed = binding.who.agent != one.talks.agent
+                || binding.retired.is_some_and(|end| matches!(end.why, crate::assistants::binding::Ended::AgentChanged));
             if !binding.who.host.is_empty() || binding.who.host != one.host || !binding.who.account.is_empty()
-                || binding.who.agent != one.talks.agent || conflicts.contains(session)
+                || conflicts.contains(session)
                 || snapshot.sole_holder_of(session).is_some_and(|(_, held)| held.id != binding.id)
-                || binding.retired.is_some_and(|end| !matches!(end.why, crate::assistants::binding::Ended::Closed))
+                || binding.retired.is_some_and(|end| !matches!(
+                    end.why,
+                    crate::assistants::binding::Ended::Closed | crate::assistants::binding::Ended::AgentChanged
+                ))
             {
                 continue;
             }
             let Ok(past) = self.assistant_resume_row(&binding.who.agent, session) else { continue };
-            if past.is_some_and(|row| row.archived) || !crate::assistants::reopen::eligible(&snapshot, &line.id, binding) {
+            if past.is_some_and(|row| row.archived) {
+                continue;
+            }
+            if !agent_changed && !crate::assistants::reopen::eligible(&snapshot, &line.id, binding) {
                 continue;
             }
             if past.is_some_and(|row| row.cwd != std::path::Path::new(&folder.root)) {
@@ -1097,6 +1112,9 @@ impl Workspace {
             }
             let Ok(holder) = self.strip_holder(binding, session, &folder.root, cx) else { continue };
             let live = holder.and_then(|(id, _)| self.panes.get_key_value(&id));
+            if agent_changed && live.is_none() && past.is_none() {
+                continue;
+            }
             let (mark, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
 
             let made = UNIX_EPOCH.checked_add(std::time::Duration::from_secs(binding.made)).unwrap_or(UNIX_EPOCH);
@@ -1151,10 +1169,18 @@ impl Workspace {
                     format!("{} · {detail}", tr!("Default Thread"))
                 };
             }
+            let action = if agent_changed {
+                if let Some((pane, _)) = live {
+                    Action::Held(binding.project.clone(), *pane, Some(binding.id.clone()))
+                } else {
+                    Action::Thread(binding.project.clone(), binding.id.as_str().to_owned())
+                }
+            } else {
+                Action::Thread(binding.project.clone(), binding.id.as_str().to_owned())
+            };
             threads.push(Item {
-                live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
-                key: binding.id.as_str().to_owned(), title, detail, order,
-                action: Action::Thread(binding.project.clone(), binding.id.as_str().to_owned()),
+                live: live.filter(|_| binding.is_active() || agent_changed).map(|(pane, _)| *pane),
+                key: binding.id.as_str().to_owned(), title, detail, order, action,
             });
         }
         if !searching {

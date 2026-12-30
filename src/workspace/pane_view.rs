@@ -2913,19 +2913,30 @@ impl Workspace {
         // In the bar's row the head is a box over the card (`head_row.rs`). In its card it takes the first `head_style.height` of the column, as a box that is empty, and is itself PAINTED LAST of what the card
         // holds but for the zones of a drop and the naming card: a Thread's scene is laid over the whole card, the band of the head included (`Plan::on_card`), and a head that was the first child was painted
         // under the scene's pictures while its buttons still took the pointer (b4679). Where the head is in the column and where it is painted are two things.
-        // A Glass head shades the wallpaper without introducing a second opaque surface.
+        // A Glass head shades the wallpaper continuously from the top of the card (y = 0)
+        // whether hovering the header or reading scrolled content at rest, avoiding any
+        // horizontal step at the bottom of the reserved header band.
         // On Solid only a head over the content needs a plate to hold the text underneath.
-        let head_scrim = (head_shown > 0.0 && (theme.glass || top_room.released)).then(|| {
-            let shown = clear * head_shown;
-            if theme.glass {
-                let (ink, peak) = chrome_scrim::veil_ink(&theme, chrome_scrim::HEAD_VEIL);
-                design::veil(ink, peak * shown, head_style.height + 28.0)
-            } else {
+        let head_scrim = if theme.glass {
+            let (ink, head_peak) = chrome_scrim::veil_ink(&theme, chrome_scrim::HEAD_VEIL);
+            let (_, rest_peak) = chrome_scrim::veil_ink(&theme, chrome_scrim::REST_VEIL);
+            let chat = (shows_chat && in_row.is_none()).then(|| pane.chat.clone()).flatten();
+            let base_peak = head_peak * head_shown * clear;
+            let rest_scale = rest_peak * clear;
+            (base_peak > 0.0 || (chat.is_some() && rest_scale > 0.0)).then(|| {
+                design::veil_with(ink, head_style.height + 28.0, move |cx| {
+                    let rest = chat.as_ref().map_or(0.0, |c| c.read(cx).top_scroll_veil(cx)) * rest_scale;
+                    base_peak.max(rest)
+                })
+            })
+        } else {
+            (head_shown > 0.0 && top_room.released).then(|| {
+                let shown = clear * head_shown;
                 let fill = ground.filter(|_| !head_keeps_card).unwrap_or_else(|| self.head_over_fill());
                 let whole = (head_style.height - top_room::HEAD_FADE_LAP).max(0.0);
                 fullscreen_host::scrim(fill, whole, top_room::HEAD_FADE, false).opacity(shown).into_any_element()
-            }
-        });
+            })
+        };
         let (room, inside, above) = match in_row {
             Some(_) => (None, None, Some(header)),
             None => (

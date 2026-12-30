@@ -243,9 +243,10 @@ mod ui {
                     cx.stop_propagation();
                     if let Some((project, pane, binding)) = &held {
                         let snapshot = this.assistants.store.read();
-                        if this.tie_of_pane(*pane, &snapshot, cx).is_some_and(|tie|
+                        let allowed = this.tie_of_pane(*pane, &snapshot, cx).is_some_and(|tie|
                             tie.assistant == dest.assistant && &tie.project == project && &tie.binding == binding)
-                            && let Some(place) = this.tab_of_pane(*pane)
+                            || this.sidebar_bot_owner(*pane, &snapshot, cx).as_ref() == Some(&dest.assistant);
+                        if allowed && let Some(place) = this.tab_of_pane(*pane)
                         {
                             this.select_tab_at(place, window, cx);
                             this.space_conversation(*pane, &dest.assistant, cx);

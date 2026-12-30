@@ -79,7 +79,7 @@ impl super::ChatView {
 
 /// A recovered Room draft may still contain a startup row from an older build.
 /// Only the Room driver can authorize that session, never an ordinary queue flush.
-pub(super) fn room_scope(scope: Option<&str>) -> bool {
+pub(crate) fn room_scope(scope: Option<&str>) -> bool {
     scope.and_then(|scope| scope.split_once(':')).and_then(|(id, _)| RoomId::parse(id)).is_some()
 }
 

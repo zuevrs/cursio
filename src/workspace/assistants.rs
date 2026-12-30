@@ -684,6 +684,36 @@ impl Workspace {
         })
     }
 
+    /// Which active bot owns `pane` for sidebar grouping, including past `Talks` sessions
+    /// whose provider was later changed on the bot so they stay under the bot instead of
+    /// spilling into `No project`.
+    pub(super) fn sidebar_bot_owner(&self, pane: PaneId, snapshot: &Snapshot, cx: &gpui_kit::App) -> Option<AssistantId> {
+        if let Some(id) = self.assistant_of_pane(pane, snapshot, cx) {
+            return Some(id);
+        }
+        if self.machine.is_some() { return None }
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        let session = terminal.session()?;
+        if self.assistant_waits_for_tie(pane) { return None }
+        let folder = terminal.chat()?.folder()?;
+        let mut owners = snapshot.all().iter().filter(|one| one.is_active()).filter_map(|one| {
+            let matching = one.bindings.iter().any(|binding| {
+                binding.part == Part::Talks
+                    && binding.who.host.is_empty()
+                    && binding.who.account.is_empty()
+                    && binding.conversation.as_deref() == Some(session)
+                    && binding.retired.as_ref().is_some_and(|end| {
+                        matches!(end.why, crate::assistants::binding::Ended::AgentChanged | crate::assistants::binding::Ended::Closed)
+                    })
+                    && Self::assistant_agent_matches(terminal, &binding.who.agent)
+                    && one.check_use("", &folder).is_ok_and(|clear| clear.project == binding.project)
+            });
+            matching.then(|| one.id.clone())
+        });
+        let first = owners.next()?;
+        owners.next().is_none().then_some(first)
+    }
+
     /// Whose Thread `pane` is, where it is an assistant's: the assistant's name and role and the Project the Thread works in, for the line over the Thread and the words of its empty field
     /// (`chat_ui::addressee`). None for every other Thread, and in a window of another Computer, which has no assistants.
     pub(super) fn addressee_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<crate::chat_ui::Addressee> {

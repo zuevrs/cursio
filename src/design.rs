@@ -829,6 +829,32 @@ pub(crate) fn veil(ink: Hsla, peak: f32, height: f32) -> gpui_kit::AnyElement {
     veil_bands(ink, peak, height, false).top_0().into_any_element()
 }
 
+/// Same five-band top veil, reading its peak opacity at paint time so scrolling inside a child
+/// view updates the top fade immediately without waiting for the parent pane to re-render.
+pub(crate) fn veil_with(ink: Hsla, height: f32, peak_of: impl Fn(&gpui_kit::App) -> f32 + 'static) -> gpui_kit::AnyElement {
+    gpui_kit::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, cx| {
+            let peak = peak_of(cx);
+            if peak <= 0.0 { return; }
+            let height = f32::from(bounds.size.height);
+            let edge = |t: f32| gpui_kit::px(if t == 1.0 { height } else { (height * t).round() });
+            for pair in VEIL_STOPS.windows(2) {
+                let ((t0, k0), (t1, k1)) = (pair[0], pair[1]);
+                let (start, end) = (edge(t0), edge(t1));
+                if end <= start { continue; }
+                let band = gpui_kit::Bounds::new(point(bounds.left(), bounds.top() + start), gpui_kit::size(bounds.size.width, end - start));
+                let ramp = linear_gradient(
+                    180.0,
+                    linear_color_stop(Hsla { a: peak * k0, ..ink }, 0.0),
+                    linear_color_stop(Hsla { a: peak * k1, ..ink }, 1.0),
+                );
+                window.paint_quad(gpui_kit::fill(band, ramp));
+            }
+        },
+    ).absolute().top_0().left_0().w_full().h(px(height)).into_any_element()
+}
+
 /// Only the solid part of a bar blocks the controls underneath. The fade is paint alone.
 pub(crate) fn veil_over(ground: Hsla, whole: f32, fade: f32, at_foot: bool) -> Div {
     let layer = div().absolute().left_0().right_0().h(px(whole + fade));
