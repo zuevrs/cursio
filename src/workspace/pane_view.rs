@@ -1828,8 +1828,19 @@ impl Workspace {
         // the head's name and tools for a pointer on the head, so one was up while the other waited, and the menu of the head lost the buttons): while the row is in, wholly or on its way, the head is drawn
         // whole and its buttons wait for no group, as they do for a head that a menu holds (`top_room.rs` says how far in it is; the pointer's place is the row's, `reveal.rs`).
         let top_room = self.top_room_of(id);
-        let row_is_in = top_room.released && top_room.reveal > 0.0;
-        let whole = held_open || row_is_in || live_media;
+        // Glass Threads keep their layout slot even when chrome hides. Follow the same
+        // top-row fade without adding a second scrim or moving the Thread underneath.
+        let row_reveal = if top_room.released {
+            top_room.reveal
+        } else if theme.glass && thread.is_some() && self.top_row_concealed() && !self.bar_at_foot()
+            && self.layout.panes.iter().any(|(pane, rect)| *pane == id && rect.y <= design::GLASS_GUTTER + 0.5)
+        {
+            self.top_row_reveal()
+        } else {
+            0.0
+        };
+        let row_is_in = row_reveal > 0.0;
+        let whole = held_open || row_is_in;
         // A head that the pointer's place does not light (`heads_still.rs`) has no group: its buttons wait for the name that no group has, so that the pointer on one of them brings it no face.
         let buttons = if whole {
             SharedString::from(controls::NO_GROUP)
@@ -1897,16 +1908,12 @@ impl Workspace {
             notices: unseen_notices,
             ended: ended_is_said,
             switching: waiting.is_some(),
-            open: held_open || live_media,
+            open: held_open,
         };
         let asking = AtRest::of(asks);
-        let asking = AtRest { who: asking.who || helpers_ask || replaying, words: asking.words || replaying, ..asking };
+        let asking = AtRest { who: asking.who || helpers_ask || replaying || live_media, words: asking.words || replaying, ..asking };
         // What is drawn is all of it while the row is in; what the pane ASKS stays what it asks (`head_asks`: a head that asks is not faded with the row, and is no box that waits for the pointer).
-        let at_rest = if row_is_in {
-            AtRest::of(Asks { open: true, ..asks })
-        } else {
-            AtRest { who: asking.who || thread.is_some(), ..asking }
-        };
+        let at_rest = if row_is_in { AtRest::of(Asks { open: true, ..asks }) } else { asking };
         // With `pane_head` hidden, a head that asks the person nothing is not drawn at all, not even under the pointer, and keeps its room (`pane_head_shows.rs`).
         let head_hidden = !live_media && self.head_is_hidden(id, asks, helpers_ask);
         // A card at the window's top gives its head's room back while the top row is concealed (`top_room.rs`): the head then lies over the card's first rows, drawn as far as the row is in and
@@ -1915,13 +1922,16 @@ impl Workspace {
         let head_hidden = head_hidden || (top_room.released && top_room.reveal <= 0.0 && !head_asks && !held_open);
         // `pane_buttons_at_rest` (b3452): the head's tools stay in sight, faint, while the pointer is elsewhere, and come whole with the pointer on the head. Their pictures then wait for
         // no group, and the box that holds them (`controls`, below) is what is faint.
-        let rests = tools_rest(self.config.pane_buttons_at_rest, held_open || row_is_in, head_hidden);
-        // An active pill keeps the header visible. Fade its idle neighbours separately so it stays legible.
+        let rests = tools_rest(self.config.pane_buttons_at_rest, whole, head_hidden);
+        // The form switch and media controls have their own fills. Reveal the entire control,
+        // keeping its place in the row, and leave a live Call or Share at full strength.
         let thread_tool = |button: gpui_kit::AnyElement, live: bool| {
-            if rests && live_media && !live {
+            if whole || live {
+                button
+            } else if rests && live_media {
                 tools_at_rest(div().flex_none().child(button), &head_group).into_any_element()
             } else {
-                button
+                chip_with_head(button, &head_group, rests)
             }
         };
         let buttons = if rests { SharedString::from(controls::NO_GROUP) } else { buttons };
@@ -2073,13 +2083,7 @@ impl Workspace {
         // A helper that stands beside its Manager has the way back to a tab of its own before the head's buttons, in words (`helper_doors.rs`).
         let to_tab_button = (doors == Some(Doors::ToTab) && fit.to_tab != ChipFit::Hidden)
             .then(|| chip_with_head(self.to_tab_button(id, menu_open, cx), &head_group, at_rest.rest));
-        // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched between its thread and its
-        // own screen; a thread-only agent has no terminal form to switch to. One button, 24 points, as the head's others are, that
-        // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and shows with the head as they do
-        // (`shown_with`): it alone stood at rest, a lone `>_` at the far right of an otherwise empty head (the owner's pictures 02 and 03).
-        // A person may hide it (`pane-switch`: the calm set does), and its key, `switch-form`, the palette's line and the line of the `...`
-        // menu are the other doors (`build133` t5). While the other form opens it still says the place it goes to, which is the one
-        // the pane came from, and a press there goes back (`forms::press_of_switch`); it is dimmed only where it cannot.
+        // A switch in progress keeps its way back to the original form.
         let switch_button = (has_form_switch && fit.form != ChipFit::Hidden).then(|| {
             self.form_switch(id, form_shown_is_chat, still_opening, no_way_back, menu_open, cx)
         });
@@ -2093,12 +2097,12 @@ impl Workspace {
         // in the group but for the door to Files and Changes (`files_door`; before the sign of Find), and the `...` of every head is the pane's menu (his A949k: one sign, one menu). It stands where the bar's `bar-more` stood and is
         // known to scripts by that name: the bar is not drawn in such a window, so the name is the head's alone.
         let window_door = self.window_door_drawn(id).then(|| {
-            // Thread controls share the opacity of the tools box. Only a Terminal can hide this icon separately.
+            let door_group = if self.window_menu_is_live() { SharedString::from(controls::NO_GROUP) } else { buttons.clone() };
             let (asking, update, unseen) = (self.runs_asking(), self.update_mark_count() > 0, self.notices_unseen());
             let door = probe::named(
                 controls::icon_button(("bar-more", id), assets::LIST, theme)
                     .chrome()
-                    .when(thread.is_none() && !self.window_menu_is_live(), |btn| btn.shown_with(buttons.clone()))
+                    .shown_with(door_group.clone())
                     .opens_list(menu_open)
                     // The dot that the door wears says what it is in the line under its label, since the one row has no chip for it. A run that needs the person is named first, as its dot is (`window_door_dot`).
                     .when(!menu_open && asking == 0 && (update || unseen == 0), |btn| {
@@ -2117,7 +2121,7 @@ impl Workspace {
                 || "bar-more".to_string(),
             );
             // While a line of the menu is live the door wears a quiet dot: the one row has no bar to hold the update mark, and the first line of the door's menu opens its list.
-            match self.window_door_dot(id, &SharedString::from(controls::NO_GROUP)) {
+            match self.window_door_dot(id, &door_group) {
                 Some(dot) => div().relative().flex_none().child(door).child(dot).into_any_element(),
                 None => door.into_any_element(),
             }
@@ -2150,7 +2154,7 @@ impl Workspace {
                 probe::named(tools, move || format!("pane-tools-rest-{id}"))
             })
             .children(files_door)
-            .children(window_door.map(|door| thread_tool(door, false)))
+            .children(window_door)
             .children(to_tab_button)
             .children(find_sign)
             .children(sound_sign)
@@ -2238,15 +2242,15 @@ impl Workspace {
                     move || format!("pane-reset-{id}"),
                 ))
             })
-            .children(switch_button)
+            .children(switch_button.map(|button| thread_tool(button, still_opening)))
             .children(call_button.map(|button| thread_tool(button, call == Some(true))))
             .children(share_button.map(|button| thread_tool(button, share == Some(true))))
             .children(inspector.map(|button| thread_tool(button.into_any_element(), false)))
-            .child(thread_tool(probe::named(
+            .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .chrome()
                     // The `...` of a pane that has a problem in the list of the notices stays where it is without the pointer, and wears a quiet dot (`notices_list.rs`).
-                    .when(unseen_notices == 0 && thread.is_none(), |btn| btn.shown_with(buttons.clone()))
+                    .when(unseen_notices == 0, |btn| btn.shown_with(buttons.clone()))
                     .when(unseen_notices > 0, |btn| {
                         btn.child(probe::named(
                             div().absolute().top(px(4.0)).right(px(4.0)).child(widgets::dot(theme.waiting, 6.0)),
@@ -2267,7 +2271,7 @@ impl Workspace {
                         this.open_header_actions(id, at, false, window, cx);
                     })),
                 move || format!("pane-move-{id}"),
-            ).into_any_element(), false))
+            ))
             // The last of the head, and in it at every width: a pane is not closed by two clicks and a search through a menu. The head at the right end of the row has the Board's cross in its place
             // while the Board is in front (`board_closes_here`): the one cross of the window.
             .child(if self.board_closes_here(id) {
@@ -2876,8 +2880,8 @@ impl Workspace {
         let fade = self.fades.of(id, widgets::now());
         let clear = 1.0 - fade.surface;
         let header = header.when(fade.surface > 0.0, |head| head.opacity(clear));
-        // A head that was given no room is as clear as the row that it belongs to is far in (a head that asks stays whole).
-        let header = header.when(top_room.released && !head_asks && top_room.reveal < 1.0, |head| head.opacity(clear * top_room.reveal));
+        // A head that asks stays whole while the other heads fade with the row.
+        let header = header.when(row_is_in && !head_asks && row_reveal < 1.0, |head| head.opacity(clear * row_reveal));
         let header = header.when(head_hidden, |head| head.invisible());
         // The Board lies over everything under the bar and leaves the bar's own row uncovered, and a card that stands up into that row (the Glass of a Mac, a head over the panes) showed its fill, its line and its lift there as a box
         // on the Board's ground (b3088 (4), `04_A853_board_open_on_glass_light.png`): while the Board is open the card is faded out wholly, as a pane is that the settings fade, and it is as it was the frame after the Board is put away (`end_overview`).

@@ -3758,21 +3758,26 @@ impl Workspace {
                 let whole = bar_row() + if apart { CHIP_ROW } else { 0.0 };
                 let ground = Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) };
                 let over = (shown > 0.0).then(|| {
-                    probe::named(
-                        div()
-                            .absolute()
-                            .top(px(crate::sidebar::reveal::lift(shown)))
-                            .left_0()
-                            .w(px(width))
-                            .h(px(whole))
-                            .flex()
-                            .flex_col()
-                            .opacity(shown)
-                            .child(super::fullscreen_host::scrim(ground, whole, super::chrome_scrim::FADE, false))
-                            .child(top)
-                            .children(chip_row),
-                        || "side-head".to_string(),
-                    )
+                    // Mask the whole hit band, including the lower edge of the compact toolbar.
+                    // Keep the mask anchored while the controls slide. Clear the text early on
+                    // entry and bring it back late on exit, without relaying out either list.
+                    let band = whole.max(self.chrome_zone().height) + design::XS;
+                    let mask = super::fullscreen_host::scrim(ground, band, super::chrome_scrim::FADE, false)
+                        .opacity((shown * 3.0).min(1.0));
+                    let row = div()
+                        .absolute()
+                        .top(px(crate::sidebar::reveal::lift(shown)))
+                        .left_0()
+                        .w_full()
+                        .h(px(whole))
+                        .flex()
+                        .flex_col()
+                        .opacity(shown)
+                        .child(top)
+                        .children(chip_row);
+                    div().absolute().top_0().left_0().w(px(width)).h(px(whole))
+                        .child(mask)
+                        .child(probe::named(row, || "side-head".to_string()))
                 });
                 (div().flex_none().h(px(head_h)), None, over)
             }

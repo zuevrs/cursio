@@ -88,10 +88,10 @@ pub(super) fn thread_tools(width: f32, call: Option<bool>, share: Option<bool>) 
             }
         }
     }
-    let live_width = if room >= 224.0 - THREAD_BUTTON { 224.0 } else { 84.0 };
-    for (index, width) in [(0, live_width), (1, 100.0)] {
+    // Give the shared target its name before spending the rest on the call's waveform.
+    for (index, width) in [(1, 180.0), (1, 120.0), (0, 224.0), (0, 84.0)] {
         let extra = width - THREAD_BUTTON;
-        if states[index] == Some(true) && sizes[index] > 0.0 && room >= extra {
+        if states[index] == Some(true) && sizes[index] == THREAD_BUTTON && room >= extra {
             sizes[index] = width;
             room -= extra;
         }
@@ -382,6 +382,23 @@ mod tests {
             let (_, used) = thread_tools(width, Some(true), Some(true));
             assert!(used <= (width - HEAD_LEAST).max(0.0));
         }
+    }
+
+    #[test]
+    fn expanding_a_call_does_not_take_the_name_away_from_a_live_share() {
+        let mut previous = 0.0;
+        for width in 0..800 {
+            let width = width as f32;
+            let ([_, share, _], _) = thread_tools(width, Some(true), Some(true));
+            let ([_, idle_call, _], _) = thread_tools(width, Some(false), Some(true));
+            assert!(share >= previous);
+            // A lone icon goes to the active call. Once the name fits, starting a call must keep it.
+            if idle_call > THREAD_BUTTON {
+                assert_eq!(share, idle_call);
+            }
+            previous = share;
+        }
+        assert!(previous > THREAD_BUTTON);
     }
 
     #[test]

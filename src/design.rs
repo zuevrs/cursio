@@ -710,6 +710,12 @@ pub trait Surface: Styled + Sized {
         self.bg(selected(theme, tone))
     }
 
+    /// Keep the rim inside the selected face so the first and last choices have the same
+    /// clearance as the middle ones. Derive its ink from the actual fill, including Glass.
+    fn choice_face(self, theme: &Theme, fill: Hsla) -> Self {
+        self.bg(fill).edged(edge_on(theme, fill))
+    }
+
     /// The whole frame of a floating thing at `step` (`POP`, `CARD` or `SHEET`): its corner, the fill of what floats, the shadow of the step and after it the one ring (the
     /// shadow is replaced by a shadow said later, so say none after this), and the room inside, across and above and below. It takes the place of `tone(.., Floating)` with
     /// `edge` and a corner and a padding said by hand. A list of rows asks for `step.list()` (4 round the rows) and a tip of one line for `step.small()`; a frame whose

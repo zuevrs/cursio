@@ -1135,8 +1135,10 @@ impl RenderOnce for Chip {
         let el = lit_pressed_on(self.el, self.id, self.selected, self.corner, self.on, self.height, &theme, window, cx);
         let el = if pointed.is_some() { el.group(box_group.clone()) } else { el };
         el.when_some(gate, pressed_gate)
-            // The fill alone says that a chip is open: the lighter line that Glass drew along its top stood over it as a stray strip, in a capsule and out of one.
-            .when(self.selected, |el| el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on }))
+            .when(self.selected, |el| {
+                let on = if self.on == Tone::Raised { Tone::Panel } else { self.on };
+                el.choice_face(&theme, design::selected(&theme, on))
+            })
             .children(self.icon.map(|icon| {
                 let picture = if self.big_icon { glyph(icon, ICON, colour) } else { glyph(icon, ICON_SMALL, colour) };
                 match pointed {
@@ -1171,30 +1173,32 @@ impl RenderOnce for Chip {
 pub fn segmented(theme: Theme) -> Div {
     div()
         .flex_none()
+        .min_w_0()
+        .max_w_full()
         .flex()
         .items_center()
         .h(px(SEGMENT_TRACK))
         .px(px(SEGMENT_INSET))
-        .shaped(Form::Control)
+        .rounded_by(segment_corners().0)
         .tone(&theme, Tone::Well)
         // On the Glass the well is see-through, so it has the line that tells where it ends: the edge of the design on its own fill, as every well has (his A1085c: it was the rim of 3 : 1, 147 of 255).
         .when(theme.glass, |track| track.edge(&theme, Tone::Well))
-        .child(segment_glide::under_the_choices(theme, std::panic::Location::caller()))
+        .child(segment_glide::under_the_choices(segment_theme(theme), std::panic::Location::caller()))
         .on_children_prepainted(|_, window, _| segment_glide::close(window))
 }
 
-/// The one-point lighter line along the top edge of a raised control on the Glass (the chosen choice of a row, a chip that is picked): it
-/// stands in a little from the corners so that it follows the curve and does not draw outside it. Nothing in any other look.
-pub fn top_edge(theme: &Theme, corner: Corner) -> Option<Div> {
-    let radius = corner.points();
-    theme.glass.then(|| div().absolute().top_0().left(px(radius * 0.6)).right(px(radius * 0.6)).h(px(1.0)).bg(theme.glass_fills.top))
+/// The glide painter also draws a Glass highlight directly, both in a track and on a
+/// standalone choice. Only the inset rim of the selected face should supply that edge.
+fn segment_theme(mut theme: Theme) -> Theme {
+    theme.glass_fills.top = gpui_kit::transparent_black();
+    theme
 }
 
 /// What the choice that is chosen is filled with: what `design::chosen` says (the tone of a panel, a step lighter on a dark look so that it is not the colour of its track)
 /// and what that tone casts, with the corner of the pill (`segment_corners`). It is made for its style: the track paints it under the choices (`segment_glide`), and a choice that is chosen and
 /// stands in no track paints it for itself.
 fn chosen_fill(theme: &Theme) -> Div {
-    div().rounded_by(segment_corners().1).tone(theme, Tone::Panel).bg(design::chosen(theme))
+    div().rounded_by(segment_corners().1).tone(theme, Tone::Panel).choice_face(theme, design::chosen(theme))
 }
 
 /// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. It is as high as the track (`SEGMENT_TRACK`), so that a hand finds it, and what
@@ -1214,6 +1218,7 @@ fn segment_inner(id: ElementId, label: SharedString, active: bool, theme: Theme)
         .id(id)
         .relative()
         .h(px(SEGMENT_TRACK))
+        .min_w_0()
         .px(px(MD))
         .flex()
         .items_center()
@@ -1223,8 +1228,8 @@ fn segment_inner(id: ElementId, label: SharedString, active: bool, theme: Theme)
         .when(active, |segment| segment.text_color(ink(State::Active, &theme)))
         // What lights under the pointer is the pill's own size and corner, and lies under the words: the first child.
         .when(!active, |segment| segment.text_color(ink(State::Rest, &theme)).child(pill_plate(plate, &theme)))
-        .children(active.then(|| segment_glide::chosen_mark(chosen, theme)))
-        .child(label.clone());
+        .children(active.then(|| segment_glide::chosen_mark(chosen, segment_theme(theme))))
+        .when(!label.is_empty(), |segment| segment.child(div().min_w_0().truncate().child(label.clone())));
     announce_choice(segment, &label, active)
 }
 
@@ -1307,7 +1312,7 @@ fn picture_choice_inner(id: ElementId, label: &'static str, active: bool, pictur
         .p(px(SM))
         .shaped_in(Form::Control, Form::Panel.corner().points(), SEGMENT_INSET)
         .cursor_pointer()
-        .when(active, |choice| choice.tone(theme, Tone::Panel).bg(design::chosen(theme)).children(top_edge(theme, Form::Control.corner())))
+        .when(active, |choice| choice.tone(theme, Tone::Panel).choice_face(theme, design::chosen(theme)))
         .when(!active, |choice| choice.lit_shaped(theme, Lit::Row))
         .child(div().overflow_hidden().shaped(Form::Chip).child(picture))
         .child(
