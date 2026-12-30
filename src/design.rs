@@ -88,7 +88,7 @@ use crate::theme::{
     Appearance, CARD_STEP, Chrome, HOVER_STEP, PRESSED_STEP, Theme, contrast, luminance, mix, over, schemes, selected_step, wash_of,
 };
 use gpui_kit::{
-    BoxShadow, Div, Hsla, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, black, div, hsla, linear_color_stop, linear_gradient,
+    BoxShadow, Div, Hsla, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, black, div, hsla, linear_color_stop, linear_gradient,
     point, white,
 };
 
@@ -792,6 +792,53 @@ impl<T: Styled + Sized> Surface for T {}
 /// come or to go (`controls::lit`). Nothing rests like this.
 pub fn fade(color: Hsla, done: f32) -> Hsla {
     Hsla { a: color.a * done.clamp(0.0, 1.0), ..color }
+}
+
+/// Distance down a veil and the share of its peak opacity left there. Adjacent bands share one stop.
+pub(crate) const VEIL_STOPS: [(f32, f32); 6] = [
+    (0.00, 1.00), (0.19, 0.74), (0.40, 0.46), (0.62, 0.22), (0.82, 0.07), (1.00, 0.00),
+];
+
+/// Paint the five gradients in one canvas so the fade takes no presses. Use the same snapped
+/// edge on both sides of each join, including when the window is scaled or the bar is at the foot.
+fn veil_bands(ink: Hsla, peak: f32, height: f32, at_foot: bool) -> impl Styled + IntoElement {
+    gpui_kit::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let height = f32::from(bounds.size.height);
+            let edge = |t: f32| gpui_kit::px(if t == 1.0 { height } else { (height * t).round() });
+            for pair in VEIL_STOPS.windows(2) {
+                let ((t0, k0), (t1, k1)) = (pair[0], pair[1]);
+                let (start, end) = (edge(t0), edge(t1));
+                if end <= start { continue; }
+                let y = if at_foot { bounds.bottom() - end } else { bounds.top() + start };
+                let band = gpui_kit::Bounds::new(point(bounds.left(), y), gpui_kit::size(bounds.size.width, end - start));
+                let ramp = linear_gradient(
+                    if at_foot { 0.0 } else { 180.0 },
+                    linear_color_stop(Hsla { a: peak * k0, ..ink }, 0.0),
+                    linear_color_stop(Hsla { a: peak * k1, ..ink }, 1.0),
+                );
+                window.paint_quad(gpui_kit::fill(band, ramp));
+            }
+        },
+    ).absolute().left_0().w_full().h(px(height))
+}
+
+/// A translucent wash that leaves the wallpaper visible all the way to the top edge.
+pub(crate) fn veil(ink: Hsla, peak: f32, height: f32) -> gpui_kit::AnyElement {
+    veil_bands(ink, peak, height, false).top_0().into_any_element()
+}
+
+/// Only the solid part of a bar blocks the controls underneath. The fade is paint alone.
+pub(crate) fn veil_over(ground: Hsla, whole: f32, fade: f32, at_foot: bool) -> Div {
+    let layer = div().absolute().left_0().right_0().h(px(whole + fade));
+    let plate = div().absolute().left_0().right_0().h(px(whole)).bg(ground).occlude();
+    let bands = veil_bands(ground, ground.a, fade, at_foot);
+    if at_foot {
+        layer.bottom_0().child(plate.bottom_0()).child(bands.bottom(px(whole)))
+    } else {
+        layer.top_0().child(plate.top_0()).child(bands.top(px(whole)))
+    }
 }
 
 // ---- the buttons ------------------------------------------------------------------------------------------------------

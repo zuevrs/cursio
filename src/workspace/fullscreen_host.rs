@@ -16,7 +16,6 @@
 use super::*;
 use crate::config::{StripAt, TabsHide, TabsLayout};
 use crate::design::{self, Tone};
-use gpui_kit::{linear_color_stop, linear_gradient};
 
 /// How tall the system's menu bar is where it comes down over the top of a full-screen window on a screen with no notch, in points. It is what a window keeps where the system cannot be asked (a
 /// window of a test, a screen it has not been put on yet); `menu_bar_over` says the number for the screen the window is on.
@@ -76,36 +75,7 @@ pub(super) fn veil_foot(out: f32, row: f32) -> f32 {
 /// The scrim of a bar that hides, laid from the edge it comes from: `whole` points of the window's ground that hold what is under them, then `fade` points of the same ground that grow clear. From the
 /// window's top edge, or, with `at_foot`, from its foot, where it is the same drawing turned over (a gradient's angle is the way it runs: 180 degrees runs down, 0 runs up).
 pub(super) fn scrim(ground: Hsla, whole: f32, fade: f32, at_foot: bool) -> gpui_kit::Div {
-    let clear = Hsla { a: 0.0, ..ground };
-    let angle = if at_foot { 0.0 } else { 180.0 };
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .h(px(whole + fade))
-        .when(at_foot, |this| this.bottom_0())
-        .when(!at_foot, |this| this.top_0())
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .h(px(whole))
-                .bg(ground)
-                .occlude()
-                .when(at_foot, |this| this.bottom_0())
-                .when(!at_foot, |this| this.top_0()),
-        )
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .h(px(fade))
-                .bg(linear_gradient(angle, linear_color_stop(ground, 0.0), linear_color_stop(clear, 1.0)))
-                .when(at_foot, |this| this.bottom(px(whole)))
-                .when(!at_foot, |this| this.top(px(whole))),
-        )
+    design::veil_over(ground, whole, fade, at_foot)
 }
 
 impl Workspace {

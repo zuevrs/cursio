@@ -18,7 +18,7 @@ use crate::config::PaneHeadShows;
 use crate::design;
 
 /// How far the fill of a released head fades out (`pane_view`'s `head_scrim`): a line of the card's text that the head's lower edge crosses is faded and not cut in half.
-pub(super) const HEAD_FADE: f32 = 12.0;
+pub(super) const HEAD_FADE: f32 = 24.0;
 /// How far above the head's lower edge the fade begins: the head's words stand on solid ground, and the fade runs from here for `HEAD_FADE` points.
 pub(super) const HEAD_FADE_LAP: f32 = 4.0;
 
@@ -78,8 +78,7 @@ impl Workspace {
         if self.list_head_concealed(window_width) { self.sidebar.chrome.shown() } else { 1.0 }
     }
 
-    /// The fill of a head that lies over the first rows of its card: the card's colour made solid over the window's ground. The card is a little see-through, which a head with a room of its own
-    /// never showed; a head that lies over the text would show the lines under its words.
+    /// On Solid, keep the card colour opaque under the head's words. Glass uses a neutral veil instead.
     pub(super) fn head_over_fill(&self) -> Hsla {
         self.theme.pane_over(Hsla { a: 1.0, ..self.theme.window_ground() })
     }
@@ -101,7 +100,7 @@ impl Workspace {
     /// What this frame says of the head of the pane `id`: only a card of the layout that begins at the window's top (the first row of cards) gives its room back, and only while the row is concealed
     /// and the head is not one that is drawn all the time. A float, a card that is on its way somewhere and every pane below the first row keep what they had.
     pub(super) fn top_room_of(&self, id: PaneId) -> TopRoom {
-        // Keep the card under the Thread header. A released header would need a second fill and a fade over glass.
+        // Keep the Thread in place as the Glass header and its veil come and go together.
         if self.theme.glass && self.panes.get(&id).is_some_and(|pane| pane.shows_chat()) {
             return TopRoom::KEPT;
         }

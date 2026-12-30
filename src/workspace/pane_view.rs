@@ -1829,7 +1829,7 @@ impl Workspace {
         // whole and its buttons wait for no group, as they do for a head that a menu holds (`top_room.rs` says how far in it is; the pointer's place is the row's, `reveal.rs`).
         let top_room = self.top_room_of(id);
         // Glass Threads keep their layout slot even when chrome hides. Follow the same
-        // top-row fade without adding a second scrim or moving the Thread underneath.
+        // top-row fade without moving the Thread underneath.
         let row_reveal = if top_room.released {
             top_room.reveal
         } else if theme.glass && thread.is_some() && self.top_row_concealed() && !self.bar_at_foot()
@@ -2868,7 +2868,7 @@ impl Workspace {
                                 (true, false) => Some(theme.card),
                                 _ => None,
                             }
-                            .filter(|_| in_row.is_none()),
+                            .filter(|_| in_row.is_none() && !theme.glass),
                             |header, fill| header.rounded_tl(px(shape.radii.top_left)).rounded_tr(px(shape.radii.top_right)).bg(fill),
                         )
                         .id(("pane-head", id))
@@ -2882,7 +2882,20 @@ impl Workspace {
             move || format!("pane-head-{id}"),
         );
         let header = header.when(bot.is_some(), |head| probe::named(head, || "chat-addressee".to_string()));
-        let body = self.pane_body(id, rect, focused, top_room.released, cx);
+        // Glass Threads keep their slot. A local hover can light the head even when there
+        // is no sliding row. The same still-pointer rule guards the controls and their veil.
+        let pointer = window.mouse_position();
+        let hovered = !top_room.released && self.heads_still.lights(id) && window.is_window_hovered()
+            && pointer.x >= px(rect.x) && pointer.x < px(rect.right() - under_group)
+            && pointer.y >= px(rect.y) && pointer.y < px(rect.y + head_style.height);
+        let head_shown = if head_hidden || in_row.is_some() {
+            0.0
+        } else if head_asks || (hovered && !row_is_in) {
+            1.0
+        } else {
+            row_reveal
+        };
+        let body = self.pane_body_with_veil(id, rect, focused, top_room.released, head_shown, cx);
         // A pane that is not in front is faded when the settings say so (`pane_fade`): its frame, head and tone by `surface` here, what it holds by
         // `content` in `pane_body`. A pane that is not faded, which is every pane by default, is drawn as it always was: the same colours, no layer.
         let fade = self.fades.of(id, widgets::now());
@@ -2899,12 +2912,18 @@ impl Workspace {
         // In the bar's row the head is a box over the card (`head_row.rs`). In its card it takes the first `head_style.height` of the column, as a box that is empty, and is itself PAINTED LAST of what the card
         // holds but for the zones of a drop and the naming card: a Thread's scene is laid over the whole card, the band of the head included (`Plan::on_card`), and a head that was the first child was painted
         // under the scene's pictures while its buttons still took the pointer (b4679). Where the head is in the column and where it is painted are two things.
-        // The fill of a head that lies over the first rows of its card (`top_room.rs`): solid under the head's words and fading out below its lower edge, so that a line of text that the edge
-        // would have cut in half is faded out instead (the strip's and the list's scrims are the same, `fullscreen_host::scrim`). It is as clear as the head is, and a head that is not drawn has none.
-        let head_scrim = (top_room.released && in_row.is_none() && !head_hidden).then(|| {
-            let fill = ground.filter(|_| !head_keeps_card).unwrap_or_else(|| self.head_over_fill());
-            let shown = if head_asks { 1.0 } else { top_room.reveal };
-            fullscreen_host::scrim(fill, (head_style.height - top_room::HEAD_FADE_LAP).max(0.0), top_room::HEAD_FADE, false).opacity(clear * shown)
+        // A Glass head shades the wallpaper without introducing a second opaque surface.
+        // On Solid only a head over the content needs a plate to hold the text underneath.
+        let head_scrim = (head_shown > 0.0 && (theme.glass || top_room.released)).then(|| {
+            let shown = clear * head_shown;
+            if theme.glass {
+                let (ink, peak) = chrome_scrim::veil_ink(&theme, chrome_scrim::HEAD_VEIL);
+                design::veil(ink, peak * shown, head_style.height + 28.0)
+            } else {
+                let fill = ground.filter(|_| !head_keeps_card).unwrap_or_else(|| self.head_over_fill());
+                let whole = (head_style.height - top_room::HEAD_FADE_LAP).max(0.0);
+                fullscreen_host::scrim(fill, whole, top_room::HEAD_FADE, false).opacity(shown).into_any_element()
+            }
         });
         let (room, inside, above) = match in_row {
             Some(_) => (None, None, Some(header)),
@@ -3000,6 +3019,10 @@ impl Workspace {
     /// frame): the body, which is the terminal's view or the Thread with the notes, the veil and the cards over it, and the prompt bar
     /// under it.
     pub(super) fn pane_body(&self, id: PaneId, rect: Rect, focused: bool, released: bool, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        self.pane_body_with_veil(id, rect, focused, released, 0.0, cx)
+    }
+
+    fn pane_body_with_veil(&self, id: PaneId, rect: Rect, focused: bool, released: bool, head_shown: f32, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let pane = &self.panes[&id];
         let shows_chat = pane.shows_chat();
         // A head that lies over the body's first rows (`top_room.rs`) covers the band that this says; what hangs at the top of the body begins under it.
@@ -3012,6 +3035,7 @@ impl Workspace {
             chat.update(cx, |chat, cx| {
                 chat.set_card_radii(radii, cx);
                 chat.set_head_clear(clear, cx);
+                chat.set_head_veil(head_shown, cx);
             });
         }
         // The find bar of a terminal floats at the top of the body, and begins under the same band.
