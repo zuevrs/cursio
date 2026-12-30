@@ -1,8 +1,8 @@
 //! The estimate of a Claude Thread's prompt cache as data, with no window: when the cache is warm and when it has expired by the clock that the rule is TOLD, what the tip of the ring says
-//! and what the one line over the field says, and what a Thread remembers of its agent's last turn. The hostile cases are the clock going back, a lifetime of nothing and of ten years, no usage, a context
+//! and what a Thread remembers of its agent's last turn. The hostile cases are the clock going back, a lifetime of nothing and of ten years, no usage, a context
 //! above its window, and an agent that is not Claude. The window tests (`window_tests::cache_hint_window`) press what these rules say.
 
-use crate::chat_ui::cache_hint::{DEFAULT_TTL, LINE_FROM, LONGEST_TTL, Observation, Request, Seen, Tip, Warmth, ago_words, assess, idle, lifetime, strip_words, tip};
+use crate::chat_ui::cache_hint::{DEFAULT_TTL, LONGEST_TTL, Observation, Request, Seen, Tip, Warmth, about_words, ago_words, assess, idle, lifetime, tip};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// A moment, in seconds after a fixed one.
@@ -54,7 +54,7 @@ fn a_clock_that_goes_backwards_says_nothing() {
     assert_eq!(idle(seen.last_response_at, at(START - 1)), None);
     assert_eq!(assess(&seen, at(START - 1)), Warmth::Unknown, "one second before the response");
     assert_eq!(assess(&seen, at(START - 86_400)), Warmth::Unknown, "a day before it");
-    assert!(tip(&seen, at(START - 1)).is_none() && strip_words(&seen, at(START - 1)).is_none(), "no words for a time that has not come");
+    assert!(tip(&seen, at(START - 1)).is_none(), "no words for a time that has not come");
     // The response itself is in the future of the clock that now reads: the same.
     let future = Observation { last_response_at: Some(at(START + 10 * 365 * 86_400)), ..claude(80_000) };
     assert_eq!(assess(&future, at(START)), Warmth::Unknown);
@@ -71,7 +71,7 @@ fn no_response_yet_no_usage_and_an_empty_context_are_unknown() {
     assert_eq!(assess(&no_usage, now), Warmth::Unknown, "the agent has said nothing of its context");
     assert_eq!(assess(&claude(0), now), Warmth::Unknown, "an empty context has nothing in a cache to lose");
     for seen in [none, no_usage, claude(0)] {
-        assert!(tip(&seen, now).is_none() && strip_words(&seen, now).is_none(), "{seen:?}: nothing is said of what is not known");
+        assert!(tip(&seen, now).is_none(), "{seen:?}: nothing is said of what is not known");
     }
     assert_eq!(assess(&Observation::default(), now), Warmth::Unknown);
 }
@@ -83,42 +83,30 @@ fn an_agent_that_is_not_claude_is_unknown_whatever_the_rest_says_and_has_no_word
         let now = at(START + after);
         assert_eq!(assess(&other, now), Warmth::Unknown, "{after} s");
         assert!(tip(&other, now).is_none(), "{after} s: no tip");
-        assert!(strip_words(&other, now).is_none(), "{after} s: no line");
     }
 }
 
 #[test]
 fn a_context_above_its_window_is_read_as_the_window_and_a_window_of_nothing_is_none() {
     let now = at(START + 600);
+    // Cache expiry is reported only in the ring's tooltip.
+    let estimate = |seen: &Observation| tip_of(seen, now).sentences[0].clone();
     let above = Observation { window: Some(200_000), ..claude(250_000) };
-    assert!(strip_words(&above, now).is_some_and(|words| words.contains("200k")), "a context above its window is read as the window");
+    assert!(estimate(&above).contains("200k"), "a context above its window is read as the window");
     let none = Observation { window: Some(0), ..claude(250_000) };
-    assert!(strip_words(&none, now).is_some_and(|words| words.contains("250k")), "a window of nothing is not a limit");
+    assert!(estimate(&none).contains("250k"), "a window of nothing is not a limit");
     let unsaid = Observation { window: None, ..claude(250_000) };
-    assert_eq!(strip_words(&unsaid, now), strip_words(&none, now));
+    assert_eq!(estimate(&unsaid), estimate(&none));
     let most = Observation { window: None, ..claude(u64::MAX) };
-    assert!(strip_words(&most, now).is_some(), "the largest count there is does not overflow");
-}
-
-#[test]
-fn the_line_is_for_an_expired_cache_over_twenty_thousand_tokens_and_has_the_words_it_was_asked_for() {
-    let expired = at(START + 400);
-    assert!(strip_words(&claude(84_000), expired).is_some_and(|words| words.contains("84k")), "the line says about how many tokens");
-    assert_eq!(LINE_FROM, 20_000);
-    assert!(strip_words(&claude(LINE_FROM - 1), expired).is_none(), "under twenty thousand it is cheap to read again");
-    assert!(strip_words(&claude(LINE_FROM), expired).is_some_and(|words| words.contains("20k")));
-    assert!(strip_words(&claude(84_000), at(START + 299)).is_none(), "a cache that is warm has no line");
-    assert!(strip_words(&claude(84_000), at(START)).is_none());
+    assert!(estimate(&most).contains(&about_words(u64::MAX)), "the largest count there is does not overflow");
 }
 
 #[test]
 fn about_ten_thousand_tokens_and_over_is_said_in_whole_thousands() {
-    let now = at(START + 400);
-    let says = |tokens: u64| strip_words(&Observation { window: Some(2_000_000), ..claude(tokens) }, now).unwrap_or_default();
-    assert!(says(84_499).contains("84k") && !says(84_499).contains("85k"), "{}", says(84_499));
-    assert!(says(84_500).contains("85k"), "{}", says(84_500));
-    assert!(says(99_999).contains("100k"), "{}", says(99_999));
-    assert!(says(1_200_000).contains("1.2M"), "{}", says(1_200_000));
+    assert!(about_words(84_499).contains("84k") && !about_words(84_499).contains("85k"), "{}", about_words(84_499));
+    assert!(about_words(84_500).contains("85k"), "{}", about_words(84_500));
+    assert!(about_words(99_999).contains("100k"), "{}", about_words(99_999));
+    assert!(about_words(1_200_000).contains("1.2M"), "{}", about_words(1_200_000));
 }
 
 #[test]
@@ -136,7 +124,7 @@ fn the_tip_of_an_expired_cache_says_what_the_next_message_may_read_again_and_end
     let expired = tip_of(&claude(84_000), at(START + 7 * 60 + 20));
     assert_eq!(expired.rows, ["Prompt cache: likely expired", "Last response 7m ago"]);
     assert_eq!(expired.sentences, ["The next message may re-read about 84k tokens.", "This is an estimate."]);
-    // The tip speaks at any size, where the line does not.
+    // The tip reports the estimate even for a small context.
     let small = tip_of(&claude(3_000), at(START + 3_600));
     assert_eq!(small.rows, ["Prompt cache: likely expired", "Last response 1h ago"]);
     assert_eq!(small.sentences, ["The next message may re-read about 3k tokens.", "This is an estimate."]);
@@ -200,7 +188,7 @@ fn how_long_ago_is_said_as_the_window_says_a_time_everywhere() {
 #[test]
 fn nothing_is_asked_that_overflows_at_the_edges_of_every_number() {
     let times = [None, Some(UNIX_EPOCH), Some(at(START)), Some(at(FAR))];
-    let counts = [None, Some(0), Some(1), Some(LINE_FROM), Some(u64::MAX)];
+    let counts = [None, Some(0), Some(1), Some(20_000), Some(u64::MAX)];
     let lifetimes = [None, Some(Duration::ZERO), Some(Duration::from_nanos(1)), Some(Duration::MAX)];
     let nows = [UNIX_EPOCH, at(START), at(START + 301), at(FAR)];
     for claude in [true, false] {
@@ -215,10 +203,7 @@ fn nothing_is_asked_that_overflows_at_the_edges_of_every_number() {
                                 if !claude {
                                     assert_eq!(warmth, Warmth::Unknown, "{seen:?}");
                                 }
-                                if warmth == Warmth::Unknown {
-                                    assert!(tip(&seen, now).is_none() && strip_words(&seen, now).is_none(), "{seen:?} at {now:?}");
-                                }
-                                let _ = (tip(&seen, now), strip_words(&seen, now));
+                                assert_eq!(tip(&seen, now).is_none(), warmth == Warmth::Unknown, "{seen:?} at {now:?}");
                             }
                         }
                     }

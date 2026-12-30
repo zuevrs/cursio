@@ -16,13 +16,12 @@ const MINUTE: u64 = 60_000;
 /// What the agent answers: a table, which has `Expand` under it.
 const TABLE: &str = "A table:\n\n| name | size |\n| --- | ---: |\n| one | 1 |\n| two | 22 |\n\nAnd words after it.";
 
-/// A Claude Thread 860 wide whose agent said its context holds `used` tokens of 200k and answered with a table in a turn that was lived here, and that has been quiet for six minutes, which is longer
-/// than a cache is kept: where the context is large it has the line that says so, and where the window offers to compact (`offer`) it has the card of that offer in its place.
-fn a_quiet_thread(cx: &mut TestAppContext, used: u64, offer: bool) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>) {
+/// Use the compact offer as a visible card now that cache expiry has no card of its own.
+fn a_quiet_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>) {
     let hello = Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
-    let (guard, handle, terminal, view) = chat_window(cx, true, vec![hello, Event::Usage { used, size: 200_000, cost: None }]);
+    let (guard, handle, terminal, view) = chat_window(cx, true, vec![hello, Event::Usage { used: 120_000, size: 200_000, cost: None }]);
     size_to(cx, handle, 860.0, 760.0);
-    cx.update(|cx| view.update(cx, |view, _| view.set_compact_source(Rc::new(move |_: &gpui_kit::App| offer))));
+    cx.update(|cx| view.update(cx, |view, _| view.set_compact_source(Rc::new(|_: &gpui_kit::App| true))));
     pass(cx, handle, &view, 2_000);
     tell(cx, handle, &terminal, &view, vec![user("what is on the disk"), Event::Started]);
     pass(cx, handle, &view, 1_000);
@@ -52,30 +51,30 @@ fn expand_the_table(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 #[gpui_kit::test]
-fn the_sheet_that_expand_opens_is_painted_over_the_notice_of_the_cache(cx: &mut TestAppContext) {
+fn the_sheet_that_expand_opens_is_painted_over_the_compact_offer(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, _view) = a_quiet_thread(cx, 84_000, false);
-    assert!(boxes(cx, handle).contains_key("chat-cache-notice"), "six minutes on, the notice of the cache is up");
+    let (_guard, handle, _view) = a_quiet_thread(cx);
+    assert!(boxes(cx, handle).contains_key("chat-compact-offer"), "six minutes on, the compact offer is up");
     expand_the_table(cx, handle);
-    assert!(over(cx, handle, "chat-table-big", "chat-cache-notice-strip"), "the notice is under the sheet, and not over the table that the person pressed Expand to read");
+    assert!(over(cx, handle, "chat-table-big", "chat-compact-offer-strip"), "the offer is under the sheet, and not over the table that the person pressed Expand to read");
 }
 
 #[gpui_kit::test]
-fn the_question_about_a_link_is_painted_over_the_notice_of_the_cache(cx: &mut TestAppContext) {
+fn the_question_about_a_link_is_painted_over_the_compact_offer(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, view) = a_quiet_thread(cx, 84_000, false);
-    assert!(boxes(cx, handle).contains_key("chat-cache-notice"), "six minutes on, the notice of the cache is up");
+    let (_guard, handle, view) = a_quiet_thread(cx);
+    assert!(boxes(cx, handle).contains_key("chat-compact-offer"), "six minutes on, the compact offer is up");
     // What a press on a link of another computer does (`press_link`): the question comes before the address is opened.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.press_link("https://example.com/docs", window, cx))).expect("the window is open");
     cx.run_until_parked();
     assert!(boxes(cx, handle).contains_key("chat-link-ask"), "the question about the link is up");
-    assert!(over(cx, handle, "chat-link-ask", "chat-cache-notice-strip"), "the notice is under the question");
+    assert!(over(cx, handle, "chat-link-ask", "chat-compact-offer-strip"), "the offer is under the question");
 }
 
 #[gpui_kit::test]
 fn a_press_on_a_way_of_a_card_of_the_foot_lands_on_the_sheet_that_covers_it(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, _view) = a_quiet_thread(cx, 120_000, true);
+    let (_guard, handle, _view) = a_quiet_thread(cx);
     let found = boxes(cx, handle);
     assert!(found.contains_key("chat-compact-offer-compact"), "six minutes on, the card that offers to compact has its `Compact`: {:?}", found.keys().filter(|name| name.starts_with("chat-compact")).collect::<Vec<_>>());
     expand_the_table(cx, handle);

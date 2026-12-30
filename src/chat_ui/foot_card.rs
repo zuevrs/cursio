@@ -1,7 +1,7 @@
 //! The one card that stands between a Thread's last row and its field (`pack_thread_foot_states_seen_1128`, his A1149c). When something needs the person, ONE card of one
 //! shape stands there: it says in its first line what it needs, offers one plain way on, and at rest nothing is there. Before this the cards of that place were six drawings
 //! (a framed card with a white button for the switch of agent, the budget and the offer to compact; a line with a button for the restart and for the plan's limit; a bare
-//! line for the branch and for the cache; a strip for the dictation; a banner for an edit; a hairline over rows for the programs left running), with three gaps to the field and
+//! line for the branch; a strip for the dictation; a banner for an edit; a hairline over rows for the programs left running), with three gaps to the field and
 //! four ways to put a word.
 //!
 //! A card here is the field's own family (`thread_card::Seat::Field`: a panel's corner, the field's ground, its one edge), a head (a mark, the sentence that says what is needed in the text's
@@ -10,7 +10,7 @@
 //! none from the field; where the Thread is too narrow for the head and the ways in one line the ways go under the head, at the right, and what is longer than a line is never cut
 //! (`shape`: a quiet note and the code after the title go under the head, the code at the left of the ways or in a line of its own, and a title that is longer than the line by itself wraps).
 //!
-//! The kinds that may stand are `over_order`; the rest of the foot (the programs left running, the line of the cache, the banner of an edit, the strip of the dictation) are drawn
+//! The kinds that may stand are `over_order`; the rest of the foot (the programs left running, the banner of an edit, the strip of the dictation) are drawn
 //! here too, in the same frame, and stand nearest the field as they did.
 
 use super::thread_card::{self, Head, Row, Seat, ThreadCard};
@@ -357,7 +357,6 @@ pub(super) struct FootCard {
     ways: Vec<Way>,
     width: f32,
     one_line: bool,
-    quiet: bool,
     frame: Option<&'static str>,
     also: Vec<String>,
     title_also: Vec<String>,
@@ -386,7 +385,6 @@ impl FootCard {
             ways: Vec::new(),
             width: AT_MOST,
             one_line: false,
-            quiet: false,
             frame: None,
             also: Vec::new(),
             title_also: Vec::new(),
@@ -399,12 +397,6 @@ impl FootCard {
     /// speaks, which grow while the card stands), where the ways going under the head in mid-talk would make the card jump.
     pub(super) fn one_line(mut self) -> Self {
         self.one_line = true;
-        self
-    }
-
-    /// The sentence in the quiet ink: for a card that only tells and asks nothing (the line of the cache), so that it is not as loud as the cards that need the person.
-    pub(super) fn quiet(mut self) -> Self {
-        self.quiet = true;
         self
     }
 
@@ -508,7 +500,7 @@ impl FootCard {
 
     /// What the card is made of before it stands in a frame: its head and what is under it, as the parts of a card, with the name of the frame and the other names that a script knows it by.
     fn made(self) -> (ThreadCard, &'static str, Vec<String>) {
-        let FootCard { theme, name, sign, title, note, before, chip, said, said_warns, said_most, field, lines, rows, ways, width, one_line, quiet, frame, also, title_also, note_also, then: _ } = self;
+        let FootCard { theme, name, sign, title, note, before, chip, said, said_warns, said_most, field, lines, rows, ways, width, one_line, frame, also, title_also, note_also, then: _ } = self;
         let sign = match sign {
             Sign::Dot => widgets::dot(theme.waiting, DOT).into_any_element(),
             Sign::Warn => glyph(assets::ALERT, crate::controls::ICON_SMALL, theme.warn).into_any_element(),
@@ -522,7 +514,7 @@ impl FootCard {
         let wide: Vec<f32> = ways.iter().map(Way::wide).collect();
         let laid = shape(width, title.chars().count(), note.as_ref().map_or(0, |note| note.chars().count()), chip.as_ref().map_or(0, |(_, letters)| *letters), &wide, one_line);
         let ways: Vec<AnyElement> = ways.into_iter().map(|way| way.element(theme)).collect();
-        let mut head = Head::new((name, 0), title).title_ink(if quiet { dim(theme) } else { theme.text }).sign(sign).mark(format!("{name}-head")).title_mark(format!("{name}-title"));
+        let mut head = Head::new((name, 0), title).title_ink(theme.text).sign(sign).mark(format!("{name}-head")).title_mark(format!("{name}-title"));
         if laid.wraps {
             head = head.wraps();
         }
@@ -682,7 +674,6 @@ mod tests {
             ("lost", letters("Question gone, answer kept"), 0, 0, words(&["Dismiss", "Restore answer"])),
             ("notice", letters("Branch changed"), 0, letters("main -> other-work"), words(&["Check out main"])),
             ("asking", letters("3 changed files in the way"), 0, 0, words(&["Stash", "Commit", "Discard", "Cancel"])),
-            ("cache", letters("Cache expired, about 42k tokens to re-read"), 0, 0, Vec::new()),
             ("fetch", letters("Claude Code on a Computer with a long name"), letters("Still getting it ready… 1m 12s, 8.0 MB"), 0, words(&["Stop"])),
         ]
     }

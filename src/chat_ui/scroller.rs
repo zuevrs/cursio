@@ -1263,7 +1263,7 @@ pub struct MessageScroller {
     /// What the rows laid under their end in this frame, where the Thread says it (`with_blank`); else the room that `with_log_room` said.
     blank_now: Option<Blank>,
     row_style: StyleRefinement,
-    jump_button_renderer: Option<Box<dyn FnOnce(Button) -> Button>>,
+    jump_button_renderer: Option<Box<dyn FnOnce(Button) -> AnyElement>>,
     jump_button_transition: Duration,
     jump_button: bool,
     jump_button_label: SharedString,
@@ -1397,8 +1397,8 @@ impl MessageScroller {
         self
     }
 
-    /// The way back to the latest is changed after its defaults.
-    pub fn with_jump_button_renderer(mut self, renderer: impl FnOnce(Button) -> Button + 'static) -> Self {
+    /// The renderer can place a badge beside the button, outside its clipped content.
+    pub fn with_jump_button_renderer(mut self, renderer: impl FnOnce(Button) -> AnyElement + 'static) -> Self {
         self.jump_button_renderer = Some(Box::new(renderer));
         self
     }
@@ -1649,8 +1649,11 @@ impl RenderOnce for MessageScroller {
                                 .on_click(move |_, _, cx| {
                                     state.update(cx, |state, cx| state.glide_to_end(cx));
                                 })
-                                .when_some(jump_button_renderer, |button, renderer| renderer(button))
-                                .when(!show_jump_button, |button| button.disabled(true)),
+                                .when(!show_jump_button, |button| button.disabled(true))
+                                .map(|button| match jump_button_renderer {
+                                    Some(render) => render(button),
+                                    None => button.into_any_element(),
+                                }),
                         ),
                 )
             })

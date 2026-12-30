@@ -209,6 +209,8 @@ fn way_count(unread: usize, theme: Theme) -> AnyElement {
             .shaped(Form::Press)
             // accent: press — the count on the way to the end
             .bg(theme.accent)
+            .whitespace_nowrap()
+            .line_height(px(WAY_COUNT))
             .text_size(px(WAY_COUNT_DIGITS))
             .text_color(theme.on_fill)
             .child(words),
@@ -1140,20 +1142,23 @@ impl ChatView {
                     .shaped(Form::Round)
                     .size(px(WAY))
                     .p_0()
-                    // Clear of the strip that stands on the top edge of the field, which reaches up into the list by its whole height (`foot_chips::STRIP`): S2 over it, and with
-                    // no strip as far over the foot as the scroller lifts it (one rem) and S2 more.
-                    .mb(px(S2 + pill_reach.get()))
                     .accessibility_label(tr!("Go to the end of the Thread"));
                 // It says what it is and the key that goes there (the table's own words and its key: `thread-end`), standing beside it as the other round buttons' tips do.
                 anchor.hang(button.interactivity(), widgets::tip(tr!("Go to the end of the Thread"), None, crate::keymap::live::hint("thread-end").map(str::to_string), theme));
                 let button = button.child(anchor.mark());
-                // What has come while the reader was away is a count on the button's top right corner, and no word is on the button.
-                let button = if unread > 0 { button.child(way_count(unread, theme)) } else { button };
-                if scrolled_up {
+                let button = if scrolled_up {
                     named(named(button, || "chat-latest".to_string()), move || format!("chat-latest-{unread}"))
                 } else {
                     button
-                }
+                };
+                // The button clips its contents. Keep the count outside it and lift both clear of the strip above the field.
+                div()
+                    .relative()
+                    .flex_none()
+                    .mb(px(S2 + pill_reach.get()))
+                    .child(button)
+                    .when(unread > 0, |wrap| wrap.child(way_count(unread, theme)))
+                    .into_any_element()
             })
         };
 
@@ -1845,7 +1850,7 @@ impl ChatView {
         // (`ask_dock/lost_answer.rs`, b2079), the one line that says the folder is on another branch (`branch_notice.rs`), and a NEW Thread's plan that is full before the first message
         // (`limit_ahead.rs`, b2853).
         let mut held = over_order::Held::begin(asking.is_some());
-        let mut stands: Option<(over_order::Over, AnyElement)> = None;
+        let mut stands = None;
         for kind in over_order::Over::ORDER {
             let taken = held.is_taken();
             let strip = match kind {
@@ -1864,14 +1869,9 @@ impl ChatView {
                 over_order::Over::Later => self.later_strip(taken, cx),
             };
             if let Some(strip) = held.take(strip) {
-                stands = Some((kind, clear(strip)));
+                stands = Some(clear(strip));
             }
         }
-        // The one line that says a Claude Thread's prompt cache has expired and the next message reads the context again (`cache_hint.rs`) TELLS and asks nothing, and it stays where it stood, a line of
-        // words over the field in the flow: under the field it would move the field up when it comes (`cache_hint_window` holds that it takes no room from the field). It gives way to the offer to
-        // compact and to the spent budget, which say the same and more. (The one thing of the sort that is not moved off the field: `zone.md`.)
-        let cache = self.cache_strip(asking.is_some(), cx).filter(|_| !matches!(stands, Some((over_order::Over::Compact | over_order::Over::Budget, _)))).map(clear);
-        let stands = stands.map(|(_, strip)| strip);
         // The banner of a queued message or the goal that the field is changing (`edit_session.rs`): what the person started, nearest the card.
         let changing = self.edit_banner(asking.is_some(), cx).map(clear);
         // The question that a reply handed over by a card of the rail asks while the field has words of its own (`card_reply.rs`): what the person may do with it, over the field.
@@ -1901,7 +1901,7 @@ impl ChatView {
         // What stands over the field takes its room from the list over it and none from the field. Where the field stands in the middle of the pane (an empty Thread) there is no list over it
         // that could give the room, and a card in the flow would move the field by half its height: the cards hang over the field's top edge instead, out of the flow, so that the field
         // stays where it is whether a card stands or not.
-        let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(cache).chain(changing).chain(handing).chain(later).chain(calling).chain(sharing).chain(hearing).collect();
+        let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(changing).chain(handing).chain(later).chain(calling).chain(sharing).chain(hearing).collect();
         let (in_flow, hung) = if middle { (Vec::new(), over_the_field) } else { (over_the_field, Vec::new()) };
         let hung = (!hung.is_empty()).then(|| div().absolute().left(px(0.0)).w_full().bottom(relative(1.0)).flex().flex_col().children(hung).into_any_element());
         // A permission decision or an open picker must stay unobstructed.

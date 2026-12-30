@@ -1,6 +1,6 @@
 //! The offer to compact a quiet Thread (b2837) as a window draws it, and what its two buttons do (`compact_offer.rs` is the rule, tested with no window there). A Thread whose agent finished a turn
 //! that was lived here, that has been quiet for as long as a cache is kept and whose context holds half of the window comes up with ONE card over the field, `Not now` before `Compact`; `Compact` says
-//! `/compact` to the agent once and `Not now` says nothing, and either answers that quiet only. While the card stands the plain line of the cache is not drawn. No agent runs: the Thread is told by
+//! `/compact` to the agent once and `Not now` says nothing, and either answers that quiet only. No agent runs: the Thread is told by
 //! hand, a turn in two parts as an agent's own words come, the window's switch is a closure, and the time is the window's motion clock. An agent that has `/compress` and no `/compact` (Hermes Agent)
 //! is offered the card too, and is told that name.
 
@@ -56,7 +56,7 @@ fn names(found: &Boxes) -> Vec<&String> {
 }
 
 #[gpui_kit::test]
-fn a_quiet_thread_that_holds_half_the_window_is_offered_one_card_over_the_field_and_the_plain_line_of_the_cache_gives_way(cx: &mut TestAppContext) {
+fn a_quiet_thread_that_holds_half_the_window_is_offered_one_card_over_the_field(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = after_a_turn(cx, "Claude Code", 120_000, true);
     assert!(!card_is_up(&boxes(cx, handle)), "a moment after the answer the cache is warm and nothing is offered");
@@ -65,7 +65,7 @@ fn a_quiet_thread_that_holds_half_the_window_is_offered_one_card_over_the_field_
     pass(cx, handle, &view, 2 * MINUTE);
     let found = boxes(cx, handle);
     assert!(card_is_up(&found), "six minutes on: {:?}", names(&found));
-    assert!(!found.contains_key("chat-cache-notice"), "the card says what the plain line said: the line is not drawn beside it: {:?}", names(&found));
+    assert!(!found.contains_key("chat-cache-notice"), "no cache notice beside the offer: {:?}", names(&found));
     let (card, title, leave, keep, field) = (at(&found, "chat-compact-offer"), at(&found, "chat-compact-offer-title"), at(&found, "chat-compact-offer-not-now"), at(&found, "chat-compact-offer-compact"), at(&found, "chat-field"));
     assert!(card.0 >= -0.5 && card.0 + card.2 <= 860.5, "inside the pane: {card:?}");
     for button in [leave, keep] {
@@ -108,7 +108,8 @@ fn not_now_says_nothing_and_the_offer_comes_again_with_the_next_quiet(cx: &mut T
     pass(cx, handle, &view, 30 * MINUTE);
     let found = boxes(cx, handle);
     assert!(!card_is_up(&found), "put away for this quiet, however long it lasts");
-    assert!(found.contains_key("chat-cache-notice"), "and the plain line of the cache, which the card had hidden, is what is said again: {:?}", names(&found));
+    // Dismissing the offer leaves the field clear even when the cache has expired.
+    assert!(!found.contains_key("chat-cache-notice"), "{:?}", names(&found));
     // A turn is lived, and the next quiet is another.
     tell(cx, handle, &terminal, &view, vec![user("go on"), Event::Started]);
     pass(cx, handle, &view, 10 * MINUTE);
@@ -131,13 +132,14 @@ fn a_small_context_is_offered_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_switch_that_is_off_offers_nothing_and_the_plain_line_of_the_cache_is_there_as_it_always_was(cx: &mut TestAppContext) {
+fn a_switch_that_is_off_offers_nothing(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = after_a_turn(cx, "Claude Code", 120_000, false);
     pass(cx, handle, &view, 30 * MINUTE);
     let found = boxes(cx, handle);
     assert!(!card_is_up(&found), "the person turned the offer off: {:?}", names(&found));
-    assert!(found.contains_key("chat-cache-notice"), "{:?}", names(&found));
+    // Turning off the offer also leaves no fallback notice.
+    assert!(!found.contains_key("chat-cache-notice"), "{:?}", names(&found));
 }
 
 #[gpui_kit::test]

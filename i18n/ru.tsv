@@ -7158,7 +7158,6 @@ Last response {}	Последний ответ {}
 Prompt cache: {state}	Кэш промпта: {state}
 The next message may re-read about {} tokens.	Следующее сообщение может заново прочитать около {} токенов.
 This is an estimate.	Это оценка.
-Cache expired, about {} tokens to re-read	Кэш устарел, заново читать около {} токенов
 # src/chat_ui/cards.rs
 / for commands, @ for files	/ — команды, @ — файлы
 / for commands	/ — команды

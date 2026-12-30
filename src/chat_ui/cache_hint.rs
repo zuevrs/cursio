@@ -1,20 +1,12 @@
-//! Whether the prompt cache of a Claude Thread is probably still warm, and what the Thread says of it.
-//!
-//! Claude keeps the start of a request, which is the whole context so far, in a cache for a short while: five minutes unless the request asked for an hour. A request that comes after
-//! the cache has gone reads the whole context again at the full price, and a person who steps away for a quarter of an hour and then sends one word pays for all of it with nothing to say so.
-//! This says it, as an ESTIMATE, from what the Thread has: when the agent last finished a turn that the Thread watched (the clock is TOLD, as the live line's is, so a script steps it) and how big
-//! the context is. It is told and never acted on: nothing that is sent changes, and no button stands in the line.
+//! The context ring estimates whether a Claude Thread's prompt cache is still warm from the last turn observed here.
+//! The same clock also tells the optional compact offer when the Thread has been quiet long enough.
 //!
 //! What the window is told: `chat::Usage` holds the size of the context, the window and the cost, and the engine adds, at the end of each turn of Claude Code, what the answer that ended it said of the
 //! cache (`chat::Event::Cache`): the tokens read from it, written to it and sent outside it, and the lifetime of a write where the answer names one. The counts are the turn's, not a request's (the adapter
 //! adds the requests of a turn together), so the tip says `Last turn`. The adapter that is pinned does not name the lifetime: its answer has five counts and no split of a write by how long it is kept
 //! (that split is in the SDK's own record, which the adapter reads for itself), so `Observation::ttl` stays none, which is five minutes, until an answer names it. An hour-long cache (what a write may ask
-//! for) is therefore taken for expired after five minutes: the estimate errs towards telling a person, never towards a bill nobody told them of. Every agent that is not Claude is `Unknown`, and an
-//! `Unknown` Thread has no line and no words in its tip.
-//!
-//! The rules (`assess`, `tip`, `strip_words`) and the memory (`Seen`) are plain data, tested with no window (`tests/cache_hint.rs`); what is drawn of them is under `impl ChatView`.
+//! for) can therefore appear expired early. The tooltip labels this an estimate and omits it for agents other than Claude.
 
-use super::foot_card::{FootCard, Sign};
 use super::*;
 use crate::vendors::VendorId;
 
@@ -24,10 +16,7 @@ pub(super) const DEFAULT_TTL: Duration = Duration::from_secs(5 * 60);
 /// The most a write can ask for: an hour. A lifetime that is told as longer than this is not believed (the cache would outlive anything it was ever offered), and one that is told as nothing is not either.
 pub(super) const LONGEST_TTL: Duration = Duration::from_secs(60 * 60);
 
-/// What the context holds at least for the line over the field to stand. Under it reading the context again costs little and the line would be a nag; the tip says it at any size.
-pub(super) const LINE_FROM: u64 = 20_000;
-
-/// How long after the last moment of the cache the frame that draws the line is asked for, so that the clock has gone past it when the frame is made.
+/// Allow the clock to pass the expiry before refreshing the tooltip and the compact offer.
 const WAKE_AFTER: Duration = Duration::from_millis(250);
 
 /// The three numbers that the agent says of the turn that ended last (it tallies the requests of a turn together): what it read from the cache, what it wrote to it and what went in outside
@@ -163,15 +152,6 @@ pub(super) fn tip(observation: &Observation, now: SystemTime) -> Option<Tip> {
     Some(Tip { rows, sentences })
 }
 
-/// The line over the field, where it is due: the cache is expired and the context holds at least `LINE_FROM` tokens. None everywhere else.
-pub(super) fn strip_words(observation: &Observation, now: SystemTime) -> Option<String> {
-    if assess(observation, now) != Warmth::Expired {
-        return None;
-    }
-    let count = rereads(observation).filter(|count| *count >= LINE_FROM)?;
-    Some(tr_f!("Cache expired, about {} tokens to re-read", about_words(count)))
-}
-
 /// What a Thread remembers of its cache between frames: when it last saw its agent finish a turn, and how long a write was last said to be kept.
 ///
 /// The time is taken only from a turn that was seen to be lived: the agent at work, and then at rest. It is never taken from what a Thread was told when it came back to a session (the replay is
@@ -266,7 +246,7 @@ impl ChatView {
         }
     }
 
-    /// Asks for a frame at the moment the cache is no longer likely to be warm: a Thread at rest draws nothing by itself, and the line would come for nobody to see until something else moved.
+    /// A Thread at rest needs a frame to refresh the context ring and check whether to offer compaction.
     fn cache_wake(&self, cx: &mut Context<Self>) {
         let left = lifetime(self.cache_observation(cx).ttl) + WAKE_AFTER;
         cx.spawn(async move |this, cx| {
@@ -274,19 +254,5 @@ impl ChatView {
             let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
-    }
-
-    /// The line over the field, for this frame: one dim line with a quiet mark, the sentence and nothing to press. Nothing is drawn while the agent works or is not up, while a card of a question
-    /// stands over the field, where the Thread is over, and for any Thread whose cache is not expired or whose context is small (`strip_words`); where it is not drawn it takes no room.
-    pub(super) fn cache_strip(&self, asking: bool, cx: &App) -> Option<AnyElement> {
-        forget_named("chat-cache-notice");
-        self.memory.cache.last_response()?;
-        let at_rest = self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over && log.working.is_none());
-        if asking || !at_rest {
-            return None;
-        }
-        let words = strip_words(&self.cache_observation(cx), when::wall())?;
-        // The family's one card (`foot_card.rs`): a fact, the sentence in its head and nothing to press.
-        Some(FootCard::new(self.theme, "chat-cache-notice", Sign::Info, words).quiet().width(self.foot_width()).element())
     }
 }

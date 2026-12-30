@@ -1,9 +1,5 @@
-//! An old Claude Thread has its field free. The question that stood over it when it was gone back to after hours (`Resume` or `Not now`, b2780) is out: what an old Thread says of the cost of its next
-//! message it says in two places and asks nothing, the dim clause of the wait while the session loads (`chat_states/cold.rs`) and, once a turn has lived in this window and the cache has run out,
-//! the one quiet line (`cache_hint.rs`). This is the window that proves it: the session was last written to two hours ago, as the Sessions list says; while it loads the wait has its clause; when it is
-//! loaded the field takes a message and the message goes, and no control of the old card is drawn; and a Thread that lived here and whose cache has run out has the line and still takes a message. A
-//! Thread that was gone back to after a restart has no line once it has loaded: nothing here saw a turn, so nobody here knows when the cache was last used (`cache_hint_window.rs` says it). Nothing
-//! here pins a word, a size or a colour. No agent runs: the Thread is told by hand, and the age of the session is a closure, as the Sessions list would give it.
+//! An old Claude Thread can mention the cost of resuming while it loads. The field stays free after loading
+//! and after a turn's cache expires. The session age and agent events are supplied by the test.
 
 use super::message_time::{Boxes, boxes, pass, said, size_to, tell, user};
 use super::*;
@@ -43,7 +39,7 @@ fn said_words() -> Vec<String> {
 }
 
 #[gpui_kit::test]
-fn an_old_claude_thread_has_its_field_free_and_its_one_quiet_line_where_the_cache_has_run_out(cx: &mut TestAppContext) {
+fn an_old_claude_thread_keeps_its_field_free_after_the_cache_expires(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let _link = crate::terminal::pretend_link_up();
     // The session was last written to two hours ago, as the Sessions list says it, and the Thread is on its way to it.
@@ -79,7 +75,8 @@ fn an_old_claude_thread_has_its_field_free_and_its_one_quiet_line_where_the_cach
     pass(cx, handle, &view, 1_000);
     pass(cx, handle, &view, 6 * MINUTE);
     let cold = boxes(cx, handle);
-    assert!(cold.contains_key("chat-cache-notice"), "the cache has run out: the one quiet line says so: {:?}", cold.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
+    // Cache expiry belongs in the context tooltip and leaves the field free.
+    assert!(!cold.contains_key("chat-cache-notice"));
     assert!(old_card_in(&cold).is_empty(), "and still no card asks anything: {:?}", old_card_in(&cold));
     forget_told();
     types_and_sends(cx, handle, &view, "and the rest");

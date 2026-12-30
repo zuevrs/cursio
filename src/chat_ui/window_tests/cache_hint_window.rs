@@ -1,9 +1,7 @@
-//! The line that says a Claude Thread's prompt cache has expired, and the words that the tip of the context ring adds, in a window of GPUI's test context through the real frame loop: the line
-//! comes when the clock that the window is TOLD has gone past the life of the cache, it goes at the send and when the agent answers, it takes no room from the field and has no button, and an agent
-//! that is not Claude, a Thread that was never answered here and a small context have none. What the rules are is data and is tested with no window in `tests/cache_hint.rs`. No agent runs: the Thread is
-//! told by hand, a turn in two parts as an agent's own words come, and the time is the window's motion clock.
+//! A Claude Thread reports cache expiry in the context ring's tooltip without adding a card above the field.
+//! A simulated turn and the window's motion clock exercise the transition without running an agent.
 
-use super::message_time::{Boxes, at, boxes, move_to, pass, said, size_to, tell, user};
+use super::message_time::{at, boxes, move_to, pass, said, size_to, tell, user};
 use super::*;
 use crate::chat::{Event, How};
 
@@ -34,78 +32,46 @@ fn after_a_turn(cx: &mut TestAppContext, who: &str, used: u64) -> (WindowGuard, 
     (guard, handle, terminal, view)
 }
 
-fn line_in(found: &Boxes) -> Option<(f32, f32, f32, f32)> {
-    found.get("chat-cache-notice").copied()
-}
-
 fn tip_of(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<crate::chat_ui::cache_hint::Tip> {
     cx.update(|cx| view.read(cx).setup(cx).cache)
 }
 
 #[gpui_kit::test]
-fn the_line_comes_when_the_clock_has_gone_past_the_cache_and_goes_at_the_send_and_when_the_agent_answers(cx: &mut TestAppContext) {
+fn cache_expiry_updates_the_tip_without_a_notice_above_the_field(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, terminal, view) = after_a_turn(cx, "Claude Code", 84_000);
-    assert!(line_in(&boxes(cx, handle)).is_none(), "a moment after the answer the cache is warm: {:?}", boxes(cx, handle).keys().collect::<Vec<_>>());
-    pass(cx, handle, &view, 4 * MINUTE);
-    assert!(line_in(&boxes(cx, handle)).is_none(), "four minutes on it is warm still");
-    pass(cx, handle, &view, 2 * MINUTE);
-    let found = boxes(cx, handle);
-    let line = line_in(&found).unwrap_or_else(|| panic!("six minutes on it is gone: {:?}", found.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>()));
-    assert!(line.1 + line.3 <= at(&found, "chat-field").1 + 0.5, "over the field, not in it: {line:?} over {:?}", at(&found, "chat-field"));
-    assert!(line.2 > 100.0, "and runs along it: {line:?}");
-    // The card's own parts are `-head`, `-title` and `-strip` (`foot_card.rs`); a way to press would be a name of its own.
-    let parts = ["chat-cache-notice-head", "chat-cache-notice-title", "chat-cache-notice-strip"];
-    assert!(!found.keys().any(|name| name.starts_with("chat-cache-notice-") && !parts.contains(&name.as_str())), "told and never acted on: nothing in it to press");
-    // The person writes: what is sent is read again, as the line said, and the line goes with the send and stays away while the agent works.
-    tell(cx, handle, &terminal, &view, vec![user("go on"), Event::Started]);
-    assert!(line_in(&boxes(cx, handle)).is_none(), "a message was sent: the line goes");
-    pass(cx, handle, &view, 10 * MINUTE);
-    assert!(line_in(&boxes(cx, handle)).is_none(), "and a turn that goes on has none, however long it takes");
-    // The agent answers: the cache was used a moment ago.
-    tell(cx, handle, &terminal, &view, vec![said("Done."), done()]);
-    pass(cx, handle, &view, 1_000);
-    assert!(line_in(&boxes(cx, handle)).is_none(), "the answer used the cache: warm again");
-    // And it runs out again, from the answer that was last.
-    pass(cx, handle, &view, 5 * MINUTE);
-    assert!(line_in(&boxes(cx, handle)).is_some(), "five minutes after the last answer it is gone again");
+    let (_guard, handle, terminal, view) = after_a_turn(cx, "Claude Code", 43_000);
+    let warm = tip_of(cx, &view).expect("a completed turn has a cache estimate");
+    for _ in 0..2 {
+        pass(cx, handle, &view, 6 * MINUTE);
+        let expired = tip_of(cx, &view).expect("the tip still reports the cache");
+        assert_ne!(expired.rows[0], warm.rows[0]);
+        // Expiry used to add a card above the field even when no action was needed.
+        assert!(!boxes(cx, handle).contains_key("chat-cache-notice"));
+        tell(cx, handle, &terminal, &view, vec![user("go on"), Event::Started]);
+        tell(cx, handle, &terminal, &view, vec![said("Done."), done()]);
+        pass(cx, handle, &view, 1_000);
+        assert_eq!(tip_of(cx, &view).unwrap().rows[0], warm.rows[0]);
+    }
 }
 
 #[gpui_kit::test]
-fn the_line_takes_no_room_from_the_field_and_a_thread_that_is_over_has_none(cx: &mut TestAppContext) {
-    let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, terminal, view) = after_a_turn(cx, "Claude Code", 84_000);
-    let before = at(&boxes(cx, handle), "chat-field");
-    pass(cx, handle, &view, 6 * MINUTE);
-    let found = boxes(cx, handle);
-    assert!(line_in(&found).is_some());
-    let after = at(&found, "chat-field");
-    assert!((before.0 - after.0).abs() < 0.5 && (before.1 - after.1).abs() < 0.5 && (before.2 - after.2).abs() < 0.5 && (before.3 - after.3).abs() < 0.5, "the field is where and as big as it was: {before:?} then {after:?}");
-    tell(cx, handle, &terminal, &view, vec![Event::Over]);
-    assert!(line_in(&boxes(cx, handle)).is_none(), "a Thread that is over has no line");
-}
-
-#[gpui_kit::test]
-fn an_agent_that_is_not_claude_has_neither_the_line_nor_a_word_in_the_tip(cx: &mut TestAppContext) {
+fn an_agent_that_is_not_claude_has_no_cache_tip(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = after_a_turn(cx, "Codex", 84_000);
     pass(cx, handle, &view, 30 * MINUTE);
     let found = boxes(cx, handle);
-    assert!(line_in(&found).is_none(), "{:?}", found.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
     assert!(found.contains_key("chat-context-ring"), "the ring is there for it as it always was");
     assert!(tip_of(cx, &view).is_none(), "and says nothing of a cache");
 }
 
 #[gpui_kit::test]
-fn a_thread_that_was_never_answered_here_is_unknown_and_has_neither(cx: &mut TestAppContext) {
+fn a_thread_that_was_never_answered_here_has_no_cache_tip(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     // A session that was gone back to: its past is told whole, and no turn was lived in it.
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), usage(84_000)]);
     size_to(cx, handle, 860.0, 760.0);
     tell(cx, handle, &terminal, &view, vec![user("an old question"), said("An old answer."), done()]);
     pass(cx, handle, &view, 30 * MINUTE);
-    let found = boxes(cx, handle);
-    assert!(line_in(&found).is_none(), "{:?}", found.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
     assert!(tip_of(cx, &view).is_none(), "nobody here knows when the cache was last used");
 }
 
@@ -173,17 +139,13 @@ fn the_tip_of_the_ring_stands_whole_in_a_window_700_wide_and_every_line_of_its_w
 }
 
 #[gpui_kit::test]
-fn a_small_context_has_no_line_but_the_tip_still_says_it_and_a_big_one_has_both(cx: &mut TestAppContext) {
+fn the_tip_reports_expiry_even_for_a_small_context(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = after_a_turn(cx, "Claude Code", 19_000);
     let warm = tip_of(cx, &view).expect("the tip speaks as soon as there was an answer");
     assert_eq!(warm.rows, ["Prompt cache: likely warm", "Last response just now"]);
     pass(cx, handle, &view, 7 * MINUTE);
-    assert!(line_in(&boxes(cx, handle)).is_none(), "under twenty thousand tokens the line is not drawn");
     let expired = tip_of(cx, &view).expect("the tip still speaks");
     assert_eq!(expired.rows, ["Prompt cache: likely expired", "Last response 7m ago"]);
     assert_eq!(expired.sentences, ["The next message may re-read about 19k tokens.", "This is an estimate."]);
-    // The agent says its context has grown past the mark: the line comes.
-    tell(cx, handle, &_terminal, &view, vec![usage(20_000)]);
-    assert!(line_in(&boxes(cx, handle)).is_some(), "twenty thousand tokens have the line");
 }
