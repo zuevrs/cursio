@@ -12653,7 +12653,6 @@ Approval unavailable	Одобрение недоступно
 Approved by rule	Одобрено по правилу
 Approved once	Одобрено один раз
 Automation {id}	Автоматизация {id}
-Book	Книга
 Brief	Задание
 Brief and excerpts	Задание и выдержки
 Brief, excerpts and files	Задание, выдержки и файлы
@@ -12693,7 +12692,6 @@ If the original Thread ended, copy to draft in the same Project. Review the draf
 Inspect changes	Проверка изменений
 Inspect recent Project changes and report risks and follow-up checks. Do not change files.	Проверь последние изменения в Проекте, опиши риски и предложи дальнейшие проверки. Не меняй файлы.
 Invalid assistant ID	Некорректный идентификатор ассистента
-Lightning	Молния
 Listen in: {language}	Язык распознавания: {language}
 Local Piper files	Локальные файлы Piper
 Message	Сообщение
@@ -12739,7 +12737,6 @@ Review template from clipboard	Посмотреть шаблон из буфер
 Review the updated draft and attachments before sending.	Проверьте изменённый черновик и вложения перед отправкой.
 Revoke approval for task {id}?	Отозвать разрешение для задачи {id}?
 Revoke this approval…	Отозвать это разрешение…
-Robot	Робот
 Running tasks will continue.	Запущенные задачи продолжат работу.
 Save your draft first.	Сначала сохраните черновик.
 Select the original Project and talk to the assistant there first.	Выберите исходный Проект и сначала поговорите там с ассистентом.
@@ -12747,8 +12744,6 @@ Service default	По умолчанию в сервисе
 Set up and open	Настроить и открыть
 Share template…	Поделиться шаблоном…
 Open an idle personal bot to share a template	Чтобы поделиться шаблоном, откройте свободного личного бота
-Shield	Щит
-Star	Звезда
 Start a new Thread with {name}?	Начать новый Тред с {name}?
 Task completed	Задача выполнена
 Task failed	Задача завершилась ошибкой
@@ -12763,7 +12758,6 @@ Unavailable here	Здесь недоступно
 Ungroup members	Расформировать группу
 Use Sign in again on the affected account. Finish in the agent’s tab, then return here.	Нажмите «Войти снова» у нужного аккаунта. Завершите вход во вкладке агента и вернитесь сюда.
 Use account	Выбрать аккаунт
-Use initials	Использовать инициалы
 View changes	Показать изменения
 Wait for references to finish loading.	Дождитесь загрузки ссылок.
 Which item? Say its role and name or position, for example the second button.	Какой элемент? Назовите его тип и название или позицию, например «вторая кнопка».

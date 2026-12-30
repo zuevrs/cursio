@@ -1,6 +1,7 @@
 //! A bot owns its conversations, including pending panes and split tabs.
 //! Navigation and disclosure are separate actions.
 
+use super::assistant_identity::{BloubState, live_avatar};
 use super::assistants::{look_of, next_words};
 use super::list_limits::{LINE, TOP, WORDS};
 use super::*;
@@ -89,15 +90,11 @@ fn portrait(id: &str, name: &str, icon: Option<&'static str>, size: f32, letters
 
 /// Leave a point of the row showing between the status and the bot colour.
 fn bot_ring(pulse: Pulse, size: f32, theme: &Theme) -> Option<gpui_kit::AnyElement> {
-    if pulse == Pulse::Quiet { return None }
+    if matches!(pulse, Pulse::Quiet | Pulse::Working) { return None }
     let colour = rail_ui::tone(look_of(pulse), theme);
     let outset = if size == preview::FACE { 1.5 } else { 2.5 };
     let frame = div().absolute().top(px(-outset)).left(px(-outset)).size(px(size + 2.0 * outset))
         .rounded(px(if size == preview::FACE { size } else { CORNER + outset }));
-    // A stationary arc never competes with the text of the Thread.
-    if pulse == Pulse::Working {
-        return Some(frame.border_t(px(1.5)).border_r(px(1.5)).border_color(colour).into_any_element());
-    }
     Some(frame.border(px(1.5)).border_color(colour)
         .when(pulse == Pulse::Waiting, |ring| ring.child(widgets::dot(colour, DOT).absolute().top(px(-2.0)).right(px(-2.0))))
         .into_any_element())
@@ -194,7 +191,8 @@ impl Workspace {
             let current = selected == Some(index);
             let mut branch = self.branch_rows(line, live_row, cx);
             if collapsed {
-                previews.push((line, branch.pulse(line.pulse), branch.unread || line.pulse == Pulse::Done));
+                let pulse = branch.pulse(line.pulse);
+                previews.push((line, pulse, branch.unread || line.pulse == Pulse::Done, branch.bloub(pulse)));
                 continue;
             }
             drawn += card() + CARD_GAP;
@@ -317,7 +315,7 @@ impl Workspace {
         probe::named(row, move || key).into_any_element()
     }
 
-    fn assistant_head(&self, mut previews: Vec<(&Line, Pulse, bool)>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn assistant_head(&self, mut previews: Vec<(&Line, Pulse, bool, BloubState)>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let search = controls::small_button("side-assistants-search", assets::SEARCH, theme)
             .on(Tone::Ground)
@@ -373,15 +371,15 @@ impl Workspace {
         let toggle = controls::key_stop(toggle, &handle, key, &theme);
         let mut end = div().flex_none().flex().items_center().gap(px(design::SM));
         if closed {
-            previews.sort_by_key(|(_, pulse, unread)| preview::rank(*pulse == Pulse::Waiting, *unread, *pulse == Pulse::Working));
+            previews.sort_by_key(|(_, pulse, unread, _)| preview::rank(*pulse == Pulse::Waiting, *unread, *pulse == Pulse::Working));
             let count = previews.len();
             let shown = preview::fit(count, self.assistants.branches.width.get() - 92.0);
             end = end.gap(px(preview::GAP));
-            for (line, pulse, _) in previews.into_iter().take(shown) {
+            for (line, pulse, _, state) in previews.into_iter().take(shown) {
                 let key = format!("assistant-preview-{}", line.id.as_str());
                 let id = line.id.clone();
                 let face = div().id(SharedString::from(key.clone())).relative().size(px(preview::FACE)).flex_none().cursor_pointer()
-                    .child(Self::bot_picture(&id, &line.name, preview::FACE, theme))
+                    .child(live_avatar(&id, state, preview::FACE, theme))
                     .children(bot_ring(pulse, preview::FACE, &theme))
                     .tooltip(widgets::tip_with(line.name.clone(), line.agent.clone(), theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -479,7 +477,7 @@ impl Workspace {
         let side = if self.list_at_right() { widgets::TipSide::Left } else { widgets::TipSide::Right };
         let anchor = widgets::Anchor::default().beside(side);
         let mut picture = div().relative().flex_none().size(px(tile()))
-            .child(Self::bot_picture(&line.id, &line.name, tile(), theme).rounded(px(CORNER)).overflow_hidden())
+            .child(live_avatar(&line.id, branch.bloub(pulse), tile(), theme).rounded(px(CORNER)).overflow_hidden())
             .id(SharedString::from(avatar_key.clone()))
             .role(gpui_kit::Role::Button)
             .aria_label(tr!("Change avatar"))
@@ -723,6 +721,7 @@ pub(super) struct Branch {
     suggestions: usize,
     unread: bool,
     activity_text: Option<String>,
+    expression: Option<BloubState>,
     preview: Option<String>,
     questions: HashSet<String>,
     busy: HashSet<String>,
@@ -739,6 +738,15 @@ pub(super) struct Branch {
 }
 
 impl Branch {
+    fn bloub(&self, pulse: Pulse) -> BloubState {
+        match pulse {
+            Pulse::Waiting => BloubState::Listen,
+            Pulse::Working => self.expression.unwrap_or(BloubState::Work),
+            Pulse::Quiet if self.age.is_some() && !Self::recent(self.age) => BloubState::Sleep,
+            Pulse::Quiet | Pulse::Done | Pulse::Failed => BloubState::Idle,
+        }
+    }
+
     fn pulse(&self, own: Pulse) -> Pulse {
         if self.waiting || own == Pulse::Waiting {
             Pulse::Waiting
@@ -1237,6 +1245,15 @@ impl Workspace {
                 let pulse = super::assistants::pulse_of(held, terminal);
                 branch.unread |= pulse == Pulse::Done;
                 if let Some(chat) = terminal.chat() {
+                    if pulse == Pulse::Working && branch.expression != Some(BloubState::Speak) {
+                        branch.expression = Some(if chat.writing_item().is_some() {
+                            BloubState::Speak
+                        } else if matches!(chat.doing().now, Some(crate::activity::Now::Thinking)) {
+                            BloubState::Think
+                        } else {
+                            BloubState::Work
+                        });
+                    }
                     let activity = match pulse {
                         Pulse::Waiting => chat.asked().map(|ask| ask.title.as_str()),
                         Pulse::Working if !branch.waiting && line.pulse != Pulse::Waiting =>

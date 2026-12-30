@@ -180,36 +180,10 @@ impl Workspace {
                 cx.stop_propagation();
                 this.pick_avatar(owner.clone(), seen, window, cx);
             }));
-        let mut colours = div().flex().gap(px(design::SM));
-        let selected = Self::bot_color(id, &sheet.fields.name);
-        for at in SWATCHES {
-            let (key, rgb) = mark::TINTS[at];
-            let owner = id.clone();
-            let dot = div().id(("assistant-tint", at)).size(px(18.0)).rounded_full().cursor_pointer()
-                .border_1().border_color(if selected == rgb { theme.text } else { theme.card_border })
-                .p(px(2.0)).child(div().size_full().rounded_full().bg(gpui_kit::rgb(rgb)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    let Some(sheet) = this.assistants.sheet.as_mut() else { return };
-                    if !matches!(&sheet.form, Which::Edit { id, .. } if id == &owner) { return }
-                    let file = tint_file(&owner);
-                    let result = crate::atomic_file::make_private_folders(file.parent().unwrap())
-                        .and_then(|_| crate::atomic_file::write_quick(&file, key.as_bytes(), crate::atomic_file::PRIVATE));
-                    if let Err(error) = result {
-                        sheet.fault = Some(crate::io_words::why(&error));
-                    } else {
-                        TINTS.with_borrow_mut(|cache| cache.insert(owner.as_str().to_owned(), Some(rgb)));
-                        cx.refresh_windows();
-                    }
-                    cx.notify();
-                }));
-            colours = colours.child(probe::named(dot, move || format!("assistant-tint-{key}")));
-        }
         div().flex_none().flex().items_center().gap(px(design::MD))
             .child(probe::named(avatar, || "assistant-sheet-avatar".into()))
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(design::SM))
-                .child(div().flex().items_center().gap(px(design::SM)).child(anatomy::label(&theme, tr!("Name"))).child(name))
-                .child(colours))
+            .child(div().flex_1().min_w_0().flex().items_center().gap(px(design::SM))
+                .child(anatomy::label(&theme, tr!("Name"))).child(name))
     }
 
     pub(super) fn bot_access(&self, sheet: &Sheet, id: &AssistantId, cx: &mut Context<Self>) -> gpui_kit::Div {

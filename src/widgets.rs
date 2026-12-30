@@ -2020,19 +2020,80 @@ impl Place {
     }
 }
 
+use crate::workspace::assistant_identity::{BloubState, Preset as BloubPreset};
+
+type BloubImage = std::sync::Arc<gpui_kit::RenderImage>;
+
+// Decode each small embedded PNG once, before replacing the old pose.
+// An asynchronous image miss would flash an empty tile at every blink.
+fn bloub_image(preset: BloubPreset, index: usize, window: &mut Window, cx: &mut App) -> Option<BloubImage> {
+    thread_local! {
+        static FRAMES: RefCell<std::collections::VecDeque<((BloubPreset, usize), BloubImage)>> = RefCell::default();
+    }
+    FRAMES.with_borrow_mut(|cache| {
+        let key = (preset, index);
+        if let Some((_, image)) = cache.iter().find(|(slot, _)| *slot == key) {
+            return Some(image.clone());
+        }
+        let png = preset.png(index)?;
+        let image = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png.to_vec())
+            .to_image_data(cx.svg_renderer()).ok()?;
+        // Bound CPU and atlas storage even after cycling through all 56 presets.
+        if cache.len() >= 160 && let Some((_, old)) = cache.pop_front() {
+            cx.drop_image(old, Some(window));
+        }
+        cache.push_back((key, image.clone()));
+        Some(image)
+    })
+}
+
+/// The live avatar's parent is keyed by bot id. Its single timer is dropped
+/// when the row leaves the viewport, changes deadline or stops moving.
+fn bloub_wake(ms: u64, wait: u64, window: &mut Window, cx: &mut App) {
+    type Wake = RefCell<Option<(u64, gpui_kit::Task<()>)>>;
+    let wake = window.use_state(cx, |_, _| Wake::default());
+    let deadline = ms + wait;
+    if wake.read(cx).borrow().as_ref().is_some_and(|(at, task)| *at == deadline && !task.is_ready()) {
+        return;
+    }
+    let view = window.current_view();
+    let task = window.spawn(cx, async move |cx| {
+        cx.background_executor().timer(Duration::from_millis(wait)).await;
+        cx.update(move |_, cx| cx.notify(view)).ok();
+    });
+    wake.read(cx).replace(Some((deadline, task)));
+}
+
+pub(crate) fn bloub_tile(place: Place, preset: BloubPreset, live: Option<(BloubState, u64)>, theme: Theme) -> Div {
+    let ground = crate::theme::mix(theme.ground, gpui_kit::rgb(preset.accent()).into(), 0.12);
+    let (state, offset) = live.unwrap_or((BloubState::Idle, 0));
+    let animate = live.is_some() && moves() && !crate::flavour::scripted();
+    let avatar = canvas(move |bounds, window, cx| {
+        if !bounds.intersects(&window.content_mask().bounds) { return None }
+        let elapsed = (animate && window.is_window_active()).then(|| clock_elapsed().as_millis() as u64);
+        let (index, wait) = state.sample(elapsed.map(|ms| ms + offset));
+        if let (Some(ms), Some(wait)) = (elapsed, wait) {
+            bloub_wake(ms, wait, window, cx);
+        }
+        bloub_image(preset, index, window, cx)
+    }, |bounds, image, window, _| {
+        if let Some(image) = image {
+            window.paint_image(bounds, bounds, Default::default(), image, 0, false).ok();
+        }
+    });
+    div().relative().flex_none().w(px(place.w)).h(px(place.h)).rounded_by(place.corner)
+        .bg(ground).flex().items_center().justify_center()
+        .child(avatar.size(px(place.w.min(place.h))).flex_none())
+}
+
 /// `brand_tile_in` for a card that is not a square or is not the one in front: the same paint, from the same rule, on a box of `place`.
 pub fn brand_card_in(place: Place, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, colour: bool, theme: Theme) -> Div {
     let tint = tint.into();
     if let Face::Glyph(key) = &face
         && key.starts_with("bloub:")
-        && let Some(poster) = crate::workspace::assistant_identity::image(key)
+        && let Some(preset) = BloubPreset::read(key)
     {
-        // Keep the bot's swatch behind the transparent canvas. The poster has its own colours.
-        let ground = crate::theme::mix(theme.ground, gpui_kit::rgb(tint.rgb).into(), 0.12);
-        return div().relative().flex_none().w(px(place.w)).h(px(place.h)).rounded_by(place.corner)
-            .bg(ground).flex().items_center().justify_center()
-            .child(gpui_kit::img(poster).size(px(place.w.min(place.h))).flex_none())
-            .children(ring.map(status_dot));
+        return bloub_tile(place, preset, None, theme).children(ring.map(status_dot));
     }
     let paint = card_painted(place, tint, &face, colour, theme);
     tile_card(place, paint, face, ring)

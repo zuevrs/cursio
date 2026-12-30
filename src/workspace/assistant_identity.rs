@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 mod bloub;
 mod choices;
-use bloub::Preset;
+pub(crate) use bloub::{BloubState, Preset, stagger};
 
 thread_local! {
     // All GPUI windows share the UI thread. Avoid reading from disk on every rail frame.
@@ -40,10 +40,7 @@ fn picked(id: &str) -> Choice {
                     cache.insert(one.id.as_str().to_owned(), saved);
                 }
                 for name in missing {
-                    let taken = cache.values().filter_map(|&choice| match choice {
-                        Choice::Bloub(preset) => Some(preset),
-                        _ => None,
-                    });
+                    let taken = cache.values().map(|choice| choice.preset());
                     let choice = Preset::unused(taken).map_or(Choice::Initials, Choice::Bloub);
                     cache.insert(name.to_owned(), choice);
                 }
@@ -55,66 +52,19 @@ fn picked(id: &str) -> Choice {
     })
 }
 
-pub(crate) fn image(slot: &'static str) -> Option<Arc<gpui_kit::Image>> {
-    thread_local! {
-        static POSTERS: RefCell<HashMap<&'static str, Arc<gpui_kit::Image>>> = RefCell::default();
-    }
-    POSTERS.with_borrow_mut(|cache| {
-        if let Some(image) = cache.get(slot) { return Some(image.clone()) }
-        let png = bloub::poster(slot)?;
-        let image = Arc::new(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png.to_vec()));
-        cache.insert(slot, image.clone());
-        Some(image)
-    })
-}
-
-impl Choice {
-    fn icon(self) -> Option<&'static str> {
-        match self {
-            Self::Bloub(preset) => Some(preset.key()),
-            Self::Initials => None,
-            Self::Star => Some(assets::STAR),
-            Self::Bot => Some(assets::BOT),
-            Self::Book => Some(assets::BOOK),
-            Self::Shield => Some(assets::SHIELD),
-            Self::Bolt => Some(assets::ZAP),
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Bloub(preset) => preset.label(),
-            Self::Initials => tr!("Use initials"),
-            Self::Star => tr!("Star"),
-            Self::Bot => tr!("Robot"),
-            Self::Book => tr!("Book"),
-            Self::Shield => tr!("Shield"),
-            Self::Bolt => tr!("Lightning"),
-        }
-    }
-}
-
-pub(crate) fn picture_label(path: &str) -> &'static str {
-    if let Some(preset) = Preset::read(path) { return preset.label() }
-    Choice::ALL.into_iter().find(|choice| choice.icon() == Some(path))
-        .unwrap_or(Choice::Initials).label()
-}
-
 pub(crate) fn avatar(id: &str) -> Option<&'static str> {
-    picked(id).icon()
+    Some(picked(id).preset().key())
+}
+
+pub(super) fn live_avatar(id: &AssistantId, state: BloubState, size: f32, theme: Theme) -> gpui_kit::Div {
+    let place = widgets::Place { corner: crate::design::Form::Round.corner(), ..widgets::Place::square(size) };
+    let preset = picked(id.as_str()).preset();
+    widgets::bloub_tile(place, preset, Some((state, stagger(id.as_str()))), theme)
 }
 
 /// Page and addressee carry a static asset slot. An empty slot follows the current name.
 pub(crate) fn face(path: &'static str, name: &str) -> widgets::Face {
-    face_in_state(path, name, "idle")
-}
-
-/// Callers with an observed state can change the expression without changing the saved picture.
-pub(crate) fn face_in_state(path: &'static str, name: &str, state: &str) -> widgets::Face {
-    if let Some(preset) = Preset::read(path) {
-        return widgets::Face::Glyph(preset.in_state(state));
-    }
-    if !path.is_empty() && !path.starts_with("bloub:") {
+    if Preset::read(path).is_some() || (!path.is_empty() && !path.starts_with("bloub:")) {
         return widgets::Face::Glyph(path);
     }
     let mut words = name.split_whitespace();
@@ -126,7 +76,7 @@ pub(crate) fn face_in_state(path: &'static str, name: &str, state: &str) -> widg
 
 type Save = Rc<dyn Fn(Choice, &mut Window, &mut gpui_kit::App)>;
 
-fn grid(picker: &Rc<Cell<Picker>>, current: Choice, name: &str, tint: u32, theme: Theme, save: &Save) -> gpui_kit::Div {
+fn grid(picker: &Rc<Cell<Picker>>, current: Choice, theme: Theme, save: &Save) -> gpui_kit::Div {
     let cursor = picker.get();
     let mut finishes = controls::segmented(theme);
     for index in 0..bloub::FINISHES {
@@ -142,15 +92,16 @@ fn grid(picker: &Rc<Cell<Picker>>, current: Choice, name: &str, tint: u32, theme
         finishes = finishes.child(probe::named(item, || format!("assistant-avatar-finish-{label}")));
     }
     let mut grid = div().flex_1().flex().flex_col().items_center().gap(px(crate::design::SM)).py(px(crate::design::SM)).child(finishes);
-    for row in 1..=3 {
+    for row in 1..=2 {
         let mut line = div().flex().items_center().gap(px(crate::design::SM));
         for column in 0..(Picker { row, ..cursor }).width() {
             let choice = Picker { row, column, ..cursor }.choice();
-            let selected = choice == current;
+            let preset = choice.preset();
+            let selected = preset == current.preset();
             let focused = cursor.row == row && cursor.column == column;
             let save = save.clone();
-            let label = choice.label();
-            let picture = widgets::brand_tile(32.0, tint, face(choice.icon().unwrap_or_default(), name), None, theme);
+            let label = preset.label();
+            let picture = widgets::bloub_tile(widgets::Place::square(32.0), preset, None, theme);
             let item = div().id(("assistant-avatar-choice", row * 7 + column))
                 .flex().items_center().justify_center().size(px(40.0)).shaped(crate::design::Form::Control)
                 .cursor_pointer().hover(move |item| item.bg(theme.pill_hover))
@@ -206,8 +157,6 @@ impl Workspace {
             cx.refresh_windows();
         }
         let picker = Rc::new(Cell::new(Picker::new(current)));
-        let name = profile.name.clone();
-        let tint = Self::bot_color(&id, &name);
         let save: Save = Rc::new(move |choice, window, cx| {
             owner.update(cx, |this, cx| {
                 this.close_tab_menu(window, cx);
@@ -239,7 +188,7 @@ impl Workspace {
             menu.min_w(px(362.0)).item(controls::menu_item(move |_, _| {
                 // Dropping the popup also drops the keyboard subscription.
                 let _keep = &keys;
-                grid(&picker, current, &name, tint, theme, &save)
+                grid(&picker, current, theme, &save)
             }).disabled(true))
         });
         self.show_tab_menu("assistant-avatar", None, window.mouse_position(), popup, window, cx);

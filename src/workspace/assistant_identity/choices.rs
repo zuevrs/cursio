@@ -27,6 +27,20 @@ impl Choice {
         }
     }
 
+    // Map old keys in memory. Keep the original file for conflict detection
+    // and only replace it after an explicit pick.
+    pub(super) fn preset(self) -> Preset {
+        match self {
+            Self::Bloub(preset) => preset,
+            Self::Initials => Preset::at(0, 7),
+            Self::Star => Preset::at(2, 10),
+            Self::Bot => Preset::at(3, 3),
+            Self::Book => Preset::at(1, 3),
+            Self::Shield => Preset::at(0, 11),
+            Self::Bolt => Preset::at(3, 10),
+        }
+    }
+
     pub(super) fn read(bytes: &[u8]) -> Self {
         if let Some(preset) = std::str::from_utf8(bytes).ok().and_then(Preset::read) {
             return Self::Bloub(preset);
@@ -46,23 +60,16 @@ pub(super) struct Picker {
 
 impl Picker {
     pub(super) fn new(current: Choice) -> Self {
-        match current {
-            Choice::Bloub(preset) => Self { finish: preset.finish(), row: 1 + preset.shape() / 7, column: preset.shape() % 7 },
-            _ => Self { finish: 0, row: 3, column: Choice::ALL.iter().position(|&pick| pick == current).unwrap_or(0) },
-        }
+        let preset = current.preset();
+        Self { finish: preset.finish(), row: 1 + preset.shape() / 7, column: preset.shape() % 7 }
     }
 
     pub(super) fn width(self) -> usize {
-        match self.row {
-            0 => FINISHES,
-            3 => Choice::ALL.len(),
-            _ => 7,
-        }
+        if self.row == 0 { FINISHES } else { 7 }
     }
 
     pub(super) fn choice(self) -> Choice {
-        if self.row == 3 { Choice::ALL[self.column] }
-        else { Choice::Bloub(Preset::at(self.finish, (self.row - 1) * 7 + self.column)) }
+        Choice::Bloub(Preset::at(self.finish, (self.row - 1) * 7 + self.column))
     }
 
     pub(super) fn key(&mut self, key: &str, shift: bool) -> Option<Choice> {
@@ -70,8 +77,8 @@ impl Picker {
             "tab" => self.finish = (self.finish + if shift { FINISHES - 1 } else { 1 }) % FINISHES,
             "left" => self.column = (self.column + self.width() - 1) % self.width(),
             "right" => self.column = (self.column + 1) % self.width(),
-            "up" => self.row = (self.row + 3) % 4,
-            "down" => self.row = (self.row + 1) % 4,
+            "up" => self.row = (self.row + 2) % 3,
+            "down" => self.row = (self.row + 1) % 3,
             "enter" | "space" if self.row != 0 => return Some(self.choice()),
             "enter" | "space" => self.finish = self.column,
             _ => return None,
@@ -188,12 +195,14 @@ mod tests {
     }
 
     #[test]
-    fn arrows_and_finish_switches_can_reach_every_poster_and_initials() {
-        let mut picker = Picker::new(Choice::Initials);
+    fn arrows_and_finish_switches_can_reach_only_the_56_presets() {
+        for legacy in Choice::ALL {
+            let mut picker = Picker::new(legacy);
+            assert_eq!(picker.key("space", false), Some(Choice::Bloub(legacy.preset())));
+        }
+        let mut picker = Picker::new(Choice::Bloub(Preset::at(0, 0)));
         let mut keys = std::collections::HashSet::new();
-        picker.key("down", false);
-        assert!(picker.key("enter", false).is_none());
-        picker.key("down", false);
+
         for _ in 0..FINISHES {
             for _ in 0..2 {
                 for _ in 0..7 {
@@ -205,10 +214,9 @@ mod tests {
                 }
                 picker.key("down", false);
             }
-            assert_eq!(picker.key("space", false), Some(Choice::Initials));
-            picker.key("up", false);
-            picker.key("up", false);
+            assert!(picker.key("space", false).is_none());
             assert!(picker.key("tab", false).is_none());
+            picker.key("down", false);
         }
         assert_eq!(keys.len(), FINISHES * super::super::bloub::SHAPES);
         assert!(picker.key("escape", false).is_none());

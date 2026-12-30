@@ -1,32 +1,59 @@
 //! The only keys that may select an embedded Bloub picture. State belongs to the
-//! view, never to the saved preference. Each slot contains one static PNG.
+//! view, never to the saved preference. Timelines are shared by all finishes.
 static PACK: &[u8] = include_bytes!("../../../assets/bloub/posters.pack");
 const LICENSE: &[u8] = include_bytes!("../../../assets/bloub/LICENSE");
 pub(super) const FINISHES: usize = 4;
 pub(super) const SHAPES: usize = 14;
-const STATES: [&str; 6] = ["idle", "listen", "think", "work", "speak", "sleep"];
 const COUNT: usize = FINISHES * SHAPES;
-const RECORD: usize = 32 + STATES.len() * 8;
-const FIRST: usize = 9 + LICENSE.len();
+const TIMELINES: usize = 9 + LICENSE.len();
+const FIRST: usize = TIMELINES + 6 * 64;
+const FRAMES: usize = 41;
+const RECORD: usize = 36 + FRAMES * 8;
 
-// The existing Face::Glyph slot carries a static string. Only the first column
-// is a disk key. The other columns let callers convey a state without allocating.
-macro_rules! slots {
-    ($finish:literal, $shape:literal) => {
-        [concat!("bloub:", $finish, ":", $shape),
-         concat!("bloub:", $finish, ":", $shape, ":listen"),
-         concat!("bloub:", $finish, ":", $shape, ":think"),
-         concat!("bloub:", $finish, ":", $shape, ":work"),
-         concat!("bloub:", $finish, ":", $shape, ":speak"),
-         concat!("bloub:", $finish, ":", $shape, ":sleep")]
-    };
+// The order is the one in Bloub's state catalog and the exporter.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BloubState { Idle, Listen, Think, Work, Speak, Sleep }
+
+impl BloubState {
+    /// Return the pose and milliseconds to its next change. A still render
+    /// uses the clip's own poster, even for clips that start in another pose.
+    pub(crate) fn sample(self, elapsed: Option<u64>) -> (usize, Option<u64>) {
+        let start = TIMELINES + self as usize * 64;
+        let clip = &PACK[start..start + 64];
+        let first = clip[0] as usize;
+        if let Some(ms) = elapsed {
+            let end = |at| u16::from_le_bytes([clip[at], clip[at + 1]]) as u64;
+            let steps = clip[2] as usize;
+            if (1..=20).contains(&steps) {
+                let phase = ms % end(4 + (steps - 1) * 3).max(1);
+                for i in 0..steps {
+                    let at = 4 + i * 3;
+                    let frame = clip[at + 2];
+                    if phase < end(at) && frame < clip[1] {
+                        // The final hold often continues across the seam.
+                        let extra = if i + 1 == steps && clip[6] == frame { end(4) } else { 0 };
+                        return (first + frame as usize, Some(end(at) - phase + extra));
+                    }
+                }
+            }
+        }
+        (first, None)
+    }
+}
+
+/// Keep each bot's phase stable across sorting, renaming and changing its picture.
+pub(crate) fn stagger(id: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    id.hash(&mut hash);
+    hash.finish() % 7600
 }
 
 macro_rules! catalog {
     ($($shape:literal),*) => {
-        static KEYS: [[&str; STATES.len()]; COUNT] = [
-            $(slots!("flat", $shape),)* $(slots!("plush", $shape),)*
-            $(slots!("sticker", $shape),)* $(slots!("matrix", $shape),)*
+        static KEYS: [&str; COUNT] = [
+            $(concat!("bloub:flat:", $shape),)* $(concat!("bloub:plush:", $shape),)*
+            $(concat!("bloub:sticker:", $shape),)* $(concat!("bloub:matrix:", $shape),)*
         ];
     };
 }
@@ -49,7 +76,7 @@ pub(super) fn finish_name(index: usize) -> &'static str {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct Preset(usize);
+pub(crate) struct Preset(usize);
 
 impl Preset {
     pub(super) fn at(finish: usize, shape: usize) -> Self {
@@ -65,14 +92,19 @@ impl Preset {
         &NAMES[self.shape()]
     }
 
-    pub(super) fn key(self) -> &'static str { KEYS[self.0][0] }
+    pub(super) fn key(self) -> &'static str { KEYS[self.0] }
 
-    pub(super) fn read(key: &str) -> Option<Self> {
-        KEYS.iter().position(|row| row[0] == key).map(Self)
+    pub(crate) fn read(key: &str) -> Option<Self> {
+        KEYS.iter().position(|&id| id == key).map(Self)
     }
 
-    pub(super) fn in_state(self, state: &str) -> &'static str {
-        KEYS[self.0][STATES.iter().position(|&id| id == state).unwrap_or(0)]
+    pub(crate) fn accent(self) -> u32 {
+        let at = FIRST + self.0 * RECORD + 32;
+        u32::from_be_bytes([0, PACK[at], PACK[at + 1], PACK[at + 2]])
+    }
+
+    pub(crate) fn png(self, index: usize) -> Option<&'static [u8]> {
+        frame(PACK, self, index)
     }
 
     /// Start with the four signature pictures. Visit every silhouette before
@@ -88,32 +120,23 @@ impl Preset {
     }
 }
 
-pub(super) fn poster(slot: &str) -> Option<&'static [u8]> {
-    let (key, state) = slot.rsplit_once(':')?;
-    let (preset, index) = match STATES.iter().position(|&id| id == state) {
-        Some(i) if i > 0 => (Preset::read(key)?, i),
-        _ => (Preset::read(slot)?, 0),
-    };
-    frame(PACK, preset, index)
-}
-
-fn frame(data: &[u8], preset: Preset, state: usize) -> Option<&[u8]> {
-    let magic = [b'B', b'L', b'O', b'U', b'B', 1];
-    if data.get(..6)? != magic || *data.get(6)? as usize != COUNT || state >= STATES.len() || preset.0 >= COUNT
+fn frame(data: &[u8], preset: Preset, index: usize) -> Option<&[u8]> {
+    let magic = [b'B', b'L', b'O', b'U', b'B', 2];
+    if data.get(..6)? != magic || *data.get(6)? as usize != COUNT || index >= FRAMES || preset.0 >= COUNT
         || u16::from_le_bytes(data.get(7..9)?.try_into().ok()?) as usize != LICENSE.len() {
         return None;
     }
     let base = FIRST + preset.0 * RECORD;
     let key = data.get(base..base + 32)?.split(|&b| b == 0).next()?;
     if key != preset.key().as_bytes() { return None }
-    let at = base + 32 + state * 8;
+    let at = base + 36 + index * 8;
     let word = |n| Some(u32::from_le_bytes(data.get(n..n + 4)?.try_into().ok()?) as usize);
     let offset = word(at)?;
     let len = word(at + 4)?;
-    if offset < FIRST + COUNT * RECORD || len > 128 * 128 * 5 { return None }
+    if offset < FIRST + COUNT * RECORD || len > 80 * 80 * 5 { return None }
     let png = data.get(offset..offset.checked_add(len)?)?;
-    // PNG signature, IHDR, 128 x 128, 8-bit RGBA.
-    (png.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x80\0\0\0\x80\x08\x06")
+    // PNG signature, IHDR, 80 x 80, 8-bit RGBA.
+    (png.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x50\0\0\0\x50\x08\x06")
         && png.ends_with(b"\0\0\0\0IEND\xaeB\x60\x82")).then_some(png)
 }
 
@@ -123,15 +146,15 @@ mod tests {
 
     #[test]
     fn complete_pack_has_one_bounded_picture_per_slot_and_the_license() {
-        assert_eq!(&PACK[9..FIRST], LICENSE);
+        assert_eq!(&PACK[9..TIMELINES], LICENSE);
         let mut next = FIRST + COUNT * RECORD;
         for i in 0..COUNT {
             let preset = Preset(i);
             assert_eq!(Preset::read(preset.key()), Some(preset));
             let name = format!("bloub:{}:{}", finish_name(preset.finish()), preset.label());
             assert_eq!(name.to_ascii_lowercase(), preset.key());
-            for state in STATES {
-                let png = poster(preset.in_state(state)).unwrap();
+            for index in 0..FRAMES {
+                let png = preset.png(index).unwrap();
                 assert_eq!(png.as_ptr(), PACK[next..].as_ptr());
                 next += png.len();
             }
@@ -143,17 +166,62 @@ mod tests {
     fn bad_offsets_lengths_keys_and_truncation_are_refused() {
         let mut bytes = PACK[..FIRST + COUNT * RECORD].to_vec();
         let first = Preset(0);
-        for end in [0, 8, FIRST, FIRST + 40, bytes.len()] {
+        for end in [0, 8, FIRST, FIRST + 44, bytes.len()] {
             assert!(frame(&bytes[..end], first, 0).is_none());
         }
-        assert!(frame(PACK, first, STATES.len()).is_none());
+        assert!(frame(PACK, first, FRAMES).is_none());
         assert!(frame(PACK, Preset(COUNT), 0).is_none());
-        for at in [0, FIRST, FIRST + 32, FIRST + 36] {
+        for at in [0, FIRST, FIRST + 36, FIRST + 40] {
             bytes.copy_from_slice(&PACK[..FIRST + COUNT * RECORD]);
             bytes[at..at + 4].fill(255);
             assert!(frame(&bytes, first, 0).is_none());
         }
-        assert!(poster("bloub:flat:cloud:spin").is_none());
+        assert!(Preset::read("bloub:flat:cloud:spin").is_none());
+    }
+
+    #[test]
+    fn timers_visit_every_pose_once_or_more_and_stop_for_still_frames() {
+        use BloubState::*;
+        let mut start = 0;
+        for (state, period, count) in [
+            (Idle, 7600, 6), (Listen, 4800, 4), (Think, 5600, 9),
+            (Work, 3200, 12), (Speak, 5200, 6), (Sleep, 4400, 4),
+        ] {
+            assert_eq!(state.sample(None), (start, None));
+            let mut seen = std::collections::HashSet::new();
+            let mut ms = 0;
+            while ms < period {
+                let (frame, wait) = state.sample(Some(ms));
+                assert!((start..start + count).contains(&frame));
+                seen.insert(frame);
+                let wait = wait.unwrap();
+                assert!(wait > 0);
+                assert_eq!(state.sample(Some(ms + wait - 1)), (frame, Some(1)));
+                ms += wait;
+                assert_ne!(state.sample(Some(ms)).0, frame);
+            }
+            assert_eq!(state.sample(Some(period)), state.sample(Some(0)));
+            assert_eq!(seen.len(), count);
+            start += count;
+        }
+        assert_eq!(start, FRAMES);
+    }
+
+    #[test]
+    fn blinks_land_on_the_two_idle_peaks_and_the_end_of_the_second_scan() {
+        for (state, peak) in [(BloubState::Idle, 1860), (BloubState::Idle, 5930), (BloubState::Work, 2960)] {
+            let pose = |ms| state.sample(Some(ms)).0;
+            assert_ne!(pose(peak), pose(peak - 100));
+            assert_ne!(pose(peak), pose(peak + 100));
+        }
+    }
+
+    #[test]
+    fn reordering_bots_preserves_their_independent_blink_clocks() {
+        let first = stagger("assistant-1");
+        let second = stagger("assistant-2");
+        assert_ne!(first, second);
+        assert_eq!([second, first], ["assistant-2", "assistant-1"].map(stagger));
     }
 
     #[test]
