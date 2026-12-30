@@ -266,23 +266,33 @@ pub(super) fn settle(outcome: Result<Limits, Failure>, now: i64, asked_on: &str)
         Ok(_) => super::at_hand::Outcome::Told,
         Err(failure) => failure.outcome(failure.words()),
     });
-    match outcome {
-        Ok(told) => {
-            let told = Limits { seen_at: if told.seen_at > 0 { told.seen_at } else { now }, ..told };
-            with_book(|book| {
-                book.asked = Some(told.clone());
-                book.standing = Standing::Idle;
-            });
-            put_in_the_feed(told);
+    let told = match outcome {
+        Ok(told) => Limits { seen_at: if told.seen_at > 0 { told.seen_at } else { now }, ..told },
+        // A successful report with only idle groups supersedes the last usage.
+        // Keep its timestamp so an older poll cannot restore a live-looking ring.
+        Err(Failure::NothingUsed) => Limits { seen_at: now, ..Limits::default() },
+        Err(failure) => {
+            with_book(|book| book.standing = Standing::Failed(failure.words(), Instant::now()));
+            return;
         }
-        Err(failure) => with_book(|book| book.standing = Standing::Failed(failure.words(), Instant::now())),
-    }
+    };
+    with_book(|book| {
+        book.asked = Some(told.clone());
+        book.standing = Standing::Idle;
+    });
+    put_in_the_feed(told);
 }
 
 /// The shared feed (the rail, the card and the chips read it) takes it at once, so that nothing waits for the next read.
 #[cfg(not(any(test, test_support)))]
 fn put_in_the_feed(told: Limits) {
-    super::feed().shown.antigravity = Some(told);
+    let idle = !told.has_a_window();
+    super::feed().shown.antigravity = Some(told.clone());
+    if idle {
+        // A restart before the next poll must not bring the old windows back.
+        let shown = super::Shown { antigravity: Some(told), ..Default::default() };
+        let _ = super::last::keep(&super::usage_dir(), &shown, &super::login::Logins::now());
+    }
 }
 
 /// A test never writes the shared feed (`beside` puts what it asked for on top of it, for its own thread).
@@ -445,8 +455,11 @@ pub fn answer_of(text: &str, success: Option<bool>, now: i64) -> Result<Limits, 
         return Ok(told);
     }
     // Quotas that were read and none of which is counting: nothing is wrong and nothing is used, which is not the same as a report that could not be read.
-    if !quotas_in(text, now).is_empty() {
-        return Err(Failure::NothingUsed);
+    if success == Some(true) {
+        let quotas = quotas_in(text, now);
+        if !quotas.is_empty() && quotas.iter().all(|quota| quota.resets_in <= 0) {
+            return Err(Failure::NothingUsed);
+        }
     }
     let lower = text.to_lowercase();
     let wants_signing_in = ["sign in", "signed in", "log in", "login", "not authenticated", "authentication", "unauthorized"].iter().any(|word| lower.contains(word));
@@ -484,7 +497,10 @@ fn masked(word: &str) -> String {
 pub fn read_report(text: &str, now: i64) -> Option<Limits> {
     let mut windows: [Option<Quota>; 3] = [None; 3];
     // A quota with no reset ahead is no window of the card: a group that was not used says the first day of 1970, and a time that has passed is a quota that was renewed since.
-    for quota in quotas_in(text, now).into_iter().filter(|quota| quota.resets_in > 0) {
+    for quota in quotas_in(text, now) {
+        if quota.resets_in <= 0 || now.checked_add(quota.resets_in).is_none_or(|at| at > crate::asked::LAST_SECOND as i64) {
+            continue;
+        }
         // The window that the quota's own name says (a weekly quota is the week, whenever it resets), and where the name says none the one that its reset falls in.
         let at = quota.window.unwrap_or(match Period::by_reach(quota.resets_in) {
             Period::Five => AT_FIVE_HOURS,
@@ -512,34 +528,91 @@ pub struct Quota {
     pub window: Option<usize>,
 }
 
-/// The quotas that the lines of a report say, in their order, as of the time `now`: a record of print mode where a line is one, and a sentence where it is not.
+/// The CLI's four columns use remaining by default. Some tables put the
+/// direction in the heading instead. Never carry it across a blank line.
 pub fn quotas_in(text: &str, now: i64) -> Vec<Quota> {
-    text.lines().filter_map(|line| record_of(line, now).or_else(|| quota_of(line))).collect()
+    let mut heading = None;
+    text.lines().filter_map(|line| {
+        if !line.contains('%') && !line.to_ascii_lowercase().contains("reset") {
+            if line.trim().is_empty() { heading = None }
+            return None;
+        }
+        let line = without_codes(line);
+        let line = line.trim();
+        if line.is_empty() {
+            heading = None;
+            return None;
+        }
+        let table = line.contains(['\t', '|', '│', '┃']);
+        let fields: Vec<_> = if table {
+            line.trim_matches(['|', '│', '┃']).split(['\t', '|', '│', '┃']).map(str::trim).collect()
+        } else {
+            line.split("  ").map(str::trim).filter(|s| !s.is_empty()).collect()
+        };
+        if let [.., share, reset] = fields.as_slice()
+            && reset.to_ascii_lowercase().contains("reset") && percent_in(line).is_none()
+        {
+            let column = plain(share);
+            heading = left_is_said(&column, column.len(), column.len());
+            return None;
+        }
+        // Only the CLI's four-field tab record has an implicit direction.
+        // In compact tables, the first column can be the period or the model.
+        let record = match fields.as_slice() {
+            [_, name, share, reset] => record_of(name, share, reset, now, heading.or(line.contains('\t').then_some(true))),
+            [name, share, reset] => record_of(name, share, reset, now, heading),
+            _ if table && fields.len() > 4 => return None,
+            _ => None,
+        };
+        if record.is_some() {
+            return record;
+        }
+        quota_of(line).or_else(|| {
+            let (label, stamp) = line.rsplit_once(char::is_whitespace)?;
+            let label = plain(label);
+            let resets_in = absolute_reset(stamp, now)?;
+            labelled_quota(&label, resets_in)
+        })
+    }).collect()
 }
 
-/// A line as one quota: a percentage with `used` or `remaining` near it, and a reset after `resets in`. Nothing where the line says less.
+/// Only look for a period in the label. "Resets in 5 hours" says nothing
+/// about the length of the quota.
+fn labelled_quota(label: &str, resets_in: i64) -> Option<Quota> {
+    let (percent, from, to) = percent_in(label)?;
+    let left = left_is_said(label, from, to)?;
+    let words: Vec<_> = words_of(label).into_iter().map(|(_, word)| word).collect();
+    Some(quota(percent, left, resets_in, window_named(&words)))
+}
+
+fn quota(percent: f32, left: bool, resets_in: i64, window: Option<usize>) -> Quota {
+    let used = if left { 100.0 - percent } else { percent };
+    Quota { used: used.clamp(0.0, 100.0), resets_in, window }
+}
+
 fn quota_of(line: &str) -> Option<Quota> {
     let line = plain(line);
-    let (percent, from, to) = percent_in(&line)?;
-    let used = if left_is_said(&line, from, to)? { 100.0 - percent } else { percent };
-    let resets_in = reset_in(&line)?;
-    Some(Quota { used: used.clamp(0.0, 100.0), resets_in, window: None })
+    let at = reset_start(&line)?;
+    labelled_quota(&line[..at], reset_in(&line[at..])?)
 }
 
-/// A line as one record of what print mode answers (`agy -p /usage`): four fields parted by tabs, the group of models, the name of the quota (`Five Hour Limit Remaining`), how much of it is left (`99%`) and when
-/// it resets, a time in UTC (`2026-11-28T00:49:10Z`). A group that was not used says the first day of 1970, so its `resets_in` is far below nought: the quota is read, and the fold passes it by. Nothing where the line
-/// is not four fields or the last two are not a figure and a time.
-fn record_of(line: &str, now: i64) -> Option<Quota> {
-    let fields: Vec<&str> = line.split('\t').collect();
-    let [_, name, share, reset] = fields.as_slice() else { return None };
-    let (name, share) = (plain(name), plain(share));
+fn absolute_reset(reset: &str, now: i64) -> Option<i64> {
+    let stamp = reset.trim().trim_end_matches([')', ']']);
+    let stamp = stamp.strip_prefix("resets at ").unwrap_or(stamp);
+    if stamp == "1970-01-01" { return Some(0) }
+    super::rfc3339(stamp)?.checked_sub(now)
+}
+
+fn record_of(name: &str, share: &str, reset: &str, now: i64, heading: Option<bool>) -> Option<Quota> {
+    let (name, share, reset) = (plain(name), plain(share), plain(reset));
     let (percent, from, to) = percent_in(&share)?;
-    let resets_in = super::rfc3339(reset.trim())? - now;
-    let words: Vec<&str> = words_of(&name).into_iter().map(|(_, word)| word).collect();
-    // What the figure counts is said by the figure's own field (`42% used`) or else by the name (`Remaining`, `Used`); with neither the CLI's way stands, and it is what is left.
-    let left = left_is_said(&share, from, to).unwrap_or(!words.iter().any(|word| matches!(*word, "used" | "consumed" | "spent")));
-    let used = if left { 100.0 - percent } else { percent };
-    Some(Quota { used: used.clamp(0.0, 100.0), resets_in, window: window_named(&words) })
+    let resets_in = absolute_reset(&reset, now).or_else(|| reset_in(&reset))?;
+    let words: Vec<_> = words_of(&name).into_iter().map(|(_, word)| word).collect();
+    // A unit beside the figure overrides the column heading or the quota name.
+    let left = left_is_said(&share, from, to)
+        .or_else(|| left_is_said(&name, name.len(), name.len()))
+        .or(heading)?;
+    Some(quota(percent, left, resets_in, window_named(&words)))
 }
 
 /// The window of the card that the words of a quota's name say: the week (`Weekly Limit Remaining`), the month, or the five hours (`Five Hour Limit Remaining`, `5h`). None where the name says no window.
@@ -549,7 +622,9 @@ fn window_named(words: &[&str]) -> Option<usize> {
         Some(AT_WEEK)
     } else if has(&["monthly", "month"]) {
         Some(AT_MONTH)
-    } else if has(&["5h", "5hr", "5hrs"]) || (has(&["hour", "hours", "hourly"]) && has(&["five", "5"])) {
+    } else if has(&["5h", "5hr", "5hrs"]) || words.windows(2).any(|pair| {
+        matches!(pair[0], "five" | "5") && matches!(pair[1], "hour" | "hours" | "hourly" | "hr" | "hrs")
+    }) {
         Some(AT_FIVE_HOURS)
     } else {
         None
@@ -616,7 +691,7 @@ fn percent_in(line: &str) -> Option<(f32, usize, usize)> {
             continue;
         }
         let from = before.len() - digits;
-        if let Ok(value) = before[from..].parse::<f32>() {
+        if let Ok(value) = before[from..].parse::<f32>() && value.is_finite() {
             return Some((value, from, sign + 1));
         }
     }
@@ -661,11 +736,19 @@ fn words_of(line: &str) -> Vec<(usize, &str)> {
     words
 }
 
+fn is_reset(word: &str) -> bool {
+    matches!(word, "reset" | "resets" | "refresh" | "refreshes" | "renew" | "renews" | "replenishes")
+}
+
+fn reset_start(line: &str) -> Option<usize> {
+    words_of(line).into_iter().find(|(_, word)| is_reset(word)).map(|(at, _)| at)
+}
+
 /// In how many seconds the line says the quota resets: the length of time after `resets in` (or `refreshes in`, `renews in`). Nothing where the line names no such length, or names it with
 /// a fraction (`1.5 hours`), or with more than a calendar holds.
 fn reset_in(line: &str) -> Option<i64> {
     let words = words_of(line);
-    let at = words.iter().position(|(_, word)| matches!(*word, "reset" | "resets" | "refresh" | "refreshes" | "renew" | "renews" | "replenishes"))?;
+    let at = words.iter().position(|(_, word)| is_reset(word))?;
     let mut rest = words[at + 1..].iter().map(|(_, word)| *word).peekable();
     // The words go `in` and then the length; a line that says `at 3:45 pm` or `on monday` is not one that is read.
     rest.next_if_eq(&"in")?;
@@ -718,6 +801,9 @@ mod not_there_tests;
 // The numbers of a sentence of the report that are not the ones a person writes: one that does not fit, one that no calendar holds, and one with a fraction.
 #[cfg(test)]
 mod odd_numbers_tests;
+
+#[cfg(test)]
+mod report_tests;
 
 #[cfg(test)]
 mod tests {

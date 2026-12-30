@@ -270,6 +270,16 @@ pub(super) fn files_door_fits(room: f32) -> bool {
     room - DOOR_ROOM - FILES_DOOR_ROOM >= super::head_row::HEAD_LEAST
 }
 
+/// A concealed bar and a Thread header can be revealed independently. Give
+/// Files to the rightmost header for the entire fade, including local hover.
+fn files_in_overlay_head(row: &super::head_row::HeadRow) -> Option<PaneId> {
+    if !row.over || row.dock.is_some() {
+        return None;
+    }
+    let (id, rect) = row.top.iter().max_by(|a, b| a.1.right().total_cmp(&b.1.right()))?;
+    (rect.w >= super::head_row::HEAD_LEAST + FILES_DOOR_ROOM).then_some(*id)
+}
+
 /// How wide the card of the first head must be for that head to hold what it cannot do without: the corner's room (`corner_room`), the head's own least
 /// (`pane_view::head_least`: the tile, the `...` and the close button), the window's menu's button (`DOOR_ROOM`) and the card's border at each side. A card narrower than this has the
 /// close button of its head standing outside it (the layout hunt's R04), so the panels beside the panes leave the first card this much (`files_panel::Least`).
@@ -462,6 +472,16 @@ impl Workspace {
     /// left. Not in Zen, whose one button is the way out.
     pub(super) fn corner_files_door(&self) -> bool {
         self.list_at_right() && !self.zen_on()
+    }
+
+    pub(super) fn thread_files_head(&self) -> Option<PaneId> {
+        if !self.top_row_concealed() || self.files.at.get().left() || self.config.bar_buttons().has("files")
+            || self.config.pane_head == crate::config::PaneHeadShows::Hidden {
+            return None;
+        }
+        let row = self.sidebar.one_row.head_row.borrow();
+        let id = files_in_overlay_head(row.as_ref()?)?;
+        self.panes.get(&id).is_some_and(Pane::shows_chat).then_some(id)
     }
 
     /// Whether this head draws the list's door at its right end: the list is at the right and out of the layout, and this is the head at the window's right end (`OneRow::last`).
@@ -809,6 +829,25 @@ mod tests {
         assert_eq!(notices_line(0).label, "Notices");
         assert_eq!(notices_line(2).label, "Notices (2)");
         assert!(notices_line(0).icon.is_some() && notices_line(0).enabled, "the list of notices has its picture and can always be opened");
+    }
+
+    #[test]
+    fn only_the_last_thread_head_can_take_files_from_a_concealed_overlay() {
+        let card = |x| Rect::new(x, 0.0, 400.0, 400.0);
+        let mut row = super::super::head_row::HeadRow {
+            top: vec![(3, card(400.0)), (1, card(0.0))], row: 0.0, over: true, dock: None,
+        };
+        assert_eq!(files_in_overlay_head(&row), Some(3));
+        row.top.reverse();
+        assert_eq!(files_in_overlay_head(&row), Some(3));
+        row.dock = Some(card(800.0));
+        assert_eq!(files_in_overlay_head(&row), None);
+        row.dock = None;
+        row.over = false;
+        assert_eq!(files_in_overlay_head(&row), None);
+        row.over = true;
+        row.top.clear();
+        assert_eq!(files_in_overlay_head(&row), None);
     }
 
     #[test]

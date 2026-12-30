@@ -29,7 +29,9 @@ pub fn told_no_earlier(told: i64, than: i64, now: i64) -> bool {
 /// stepped back, and has run out before the clock caught up, is not the later one against what the files say now.
 pub(super) fn newer(first: Option<Limits>, second: Option<Limits>, now: i64) -> Option<Limits> {
     match (first, second) {
-        (Some(first), Some(second)) if first.live(now).is_none() && second.live(now).is_some() => Some(second),
+        // An explicitly empty report clears older readings. Only windows
+        // that actually expired lose to a still-live, earlier reading.
+        (Some(first), Some(second)) if first.has_a_window() && first.live(now).is_none() && second.live(now).is_some() => Some(second),
         (Some(first), Some(second)) => Some(if told_no_earlier(second.seen_at, first.seen_at, now) { second } else { first }),
         (first, None) => first,
         (None, second) => second,

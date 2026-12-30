@@ -1398,7 +1398,11 @@ impl Workspace {
         // The project's chip is the bar's only where the list does not stand in the layout (its headings are the projects there), and where
         // the strip's chip is not drawn: that one names the project of the strip and is the chip of the row (`strip_scope.rs`, `build311_horizontal_project_chip`: one chip, not two).
         let project_asked = !matches!(doors.projects, chrome_buttons::Home::Rows | chrome_buttons::Home::Chip);
-        let mut draws = bar_draws_for(in_the_strip, files_left, carried, room, &bar_hidden_now, waits_in_the_bar, project_asked);
+        // The Thread already reserved its own Files slot beside Close. Exclude
+        // it from the bar's slots as for a button carried by the left corner.
+        let in_head = self.thread_files_head().is_some();
+        let room = if in_head { room - super::one_row::FILES_DOOR_ROOM } else { room };
+        let mut draws = bar_draws_for(in_the_strip, files_left || in_head, carried, room, &bar_hidden_now, waits_in_the_bar, project_asked);
         // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
         // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered. (Where the column holds the search
         // there is nothing of it to take away, and the bar keeps only what is left of its tail, so this is the bar that has no column.)

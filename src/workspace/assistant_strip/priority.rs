@@ -1,27 +1,21 @@
 use super::{MOST, Pulse, groups::Groups};
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::collections::{BTreeMap, btree_map::Entry};
 
-/// Keep the source order within each group. Reserve the last slot for the current
-/// assistant only if it would otherwise be hidden. The next row drives the overflow mark.
-pub(super) fn visible_rows(
-    pulses: impl Iterator<Item = Pulse> + Clone,
+/// Keep the same prefix when a result is read. An open or live bot outside
+/// that prefix gets its own row without displacing another bot.
+fn visible_rows(
+    pulses: impl Iterator<Item = Pulse>,
     selected: Option<usize>,
+    required: impl Fn(usize) -> bool,
 ) -> (Vec<usize>, Option<Pulse>) {
-    let mut ranked = [0, 1, 2].into_iter().flat_map(|group| {
-        pulses.clone().enumerate().filter(move |&(_, pulse)| {
-            let priority = match pulse {
-                Pulse::Waiting => 0,
-                Pulse::Done => 1,
-                Pulse::Quiet | Pulse::Working | Pulse::Failed => 2,
-            };
-            priority == group
-        })
-    });
-    let mut rows: Vec<_> = ranked.by_ref().take(MOST).map(|(index, _)| index).collect();
-    let mut hidden = ranked.next().map(|(_, pulse)| pulse);
-    if let Some(index) = selected.filter(|i| hidden.is_some() && !rows.contains(i) && pulses.clone().nth(*i).is_some()) {
-        hidden = rows.pop().and_then(|i| pulses.clone().nth(i));
-        rows.push(index);
+    let mut rows = Vec::new();
+    let mut hidden = None;
+    for (i, pulse) in pulses.enumerate() {
+        if i < MOST || Some(i) == selected || live(pulse) || required(i) {
+            rows.push(i);
+        } else if hidden.is_none_or(|held| rank(pulse) < rank(held)) {
+            hidden = Some(pulse);
+        }
     }
     (rows, hidden)
 }
@@ -48,10 +42,6 @@ fn live(pulse: Pulse) -> bool {
 
 fn rank(pulse: Pulse) -> usize {
     STATES.iter().position(|&state| pulse == state).unwrap()
-}
-
-fn urgency(branch: &Branch) -> usize {
-    branch.counts.iter().position(|&count| count > 0).unwrap_or(STATES.len())
 }
 
 /// Build only from the current window's lines. Propagate each subtree once,
@@ -114,35 +104,24 @@ pub(super) fn tree_with(
     let mut stack = vec![(None, 0, false)];
     while let Some((key, depth, filtered)) = stack.pop() {
         let branch = &nodes[&key];
-        let mut members = branch.members.clone();
+        let members = &branch.members;
         let mut children = branch.children.clone();
-        children.sort_by_key(|&n| (urgency(&nodes[&Some(n)]), n));
+        children.sort_unstable();
         let closed = if let Some(n) = key {
             rows.push(Row::Header(n, depth - 1, branch.counts));
-            members.sort_by_key(|&i| rank(lines[i].1));
             filtered || groups.folded(n)
         } else {
             let current = members.iter().position(|&i| Some(i) == selected);
-            let (visible, overflow) = visible_rows(members.iter().map(|&i| lines[i].1), current);
+            let (visible, overflow) = visible_rows(members.iter().map(|&i| lines[i].1), current, |i| required(members[i]));
             hidden = overflow;
-            let mut shown: BTreeSet<_> = visible.into_iter().map(|i| members[i]).collect();
-            // The compact list may displace a question for the selected row.
-            // Keep every live owner reachable in the same scroll container.
-            let prefix = shown.len();
-            shown.extend(members.iter().copied().filter(|&i| live(lines[i].1) || required(i)));
-            if shown.len() > prefix {
-                hidden = members.iter().copied().filter(|i| !shown.contains(i))
-                    .map(|i| lines[i].1).min_by_key(|&pulse| rank(pulse));
-            }
-            members.retain(|i| shown.contains(i));
-            members.sort_by_key(|&i| rank(lines[i].1));
-            // Emit direct questions first, then urgent branches before idle rows.
-            let split = members.partition_point(|&i| lines[i].1 == Pulse::Waiting);
-            tail.extend(members.drain(split..).map(Row::Member));
+            // Keep ungrouped bots together after the groups, even while waiting.
+            tail.extend(visible.into_iter().map(|i| Row::Member(members[i])));
             false
         };
         let keep = |&i: &usize| !closed || Some(i) == selected || live(lines[i].1);
-        rows.extend(members.into_iter().filter(keep).map(Row::Member));
+        if key.is_some() {
+            rows.extend(members.iter().copied().filter(keep).map(Row::Member));
+        }
         for n in children.into_iter().rev() {
             if !closed || nodes[&Some(n)].pinned {
                 stack.push((Some(n), depth + 1, closed));
@@ -157,6 +136,7 @@ pub(super) fn tree_with(
 mod tests {
     use super::*;
     use Pulse::*;
+    use std::collections::BTreeSet;
 
     #[test]
     fn even_a_quiet_owner_of_a_hidden_tab_keeps_its_tree() {
@@ -214,56 +194,51 @@ mod tests {
         assert!(tree(&groups, &lines[5..], None).0.len() == 1);
     }
 
+    // Selection now extends the stable prefix instead of replacing its last member.
     #[test]
-    fn a_pick_from_overflow_keeps_the_prefix_and_appears_once() {
-        let rows = |selected| visible_rows([Quiet; MOST + 8].into_iter(), selected).0;
-        let prefix = (0..MOST).collect::<Vec<_>>();
-        assert_eq!(rows(None), prefix);
-        assert_eq!(rows(Some(1)), prefix);
-        assert_eq!(rows(Some(MOST + 8)), prefix);
-        let mut picked = prefix;
-        picked[MOST - 1] = MOST + 6;
-        assert_eq!(rows(Some(MOST + 6)), picked);
-        assert_eq!(visible_rows([].into_iter(), None).0.len(), 0);
+    fn switching_between_visible_bots_keeps_the_prefix_and_open_owners() {
+        for selected in [None, Some(0), Some(3), Some(5), Some(7), Some(99)] {
+            let (rows, hidden) = visible_rows([Quiet; 8].into_iter(), selected, |i| i == 5 || i == 7);
+            assert_eq!(rows, [0, 1, 2, 3, 5, 7]);
+            assert_eq!(hidden, Some(Quiet));
+        }
     }
 
-
-
+    // Reading a result changes its badge only. Neither a member nor its group moves.
     #[test]
-    fn late_questions_and_unseen_results_yield_their_places_after_reading() {
-        let mut states = [Quiet; 10];
-        states[5] = Working;
-        states[6] = Failed;
-        states[7] = Done;
-        states[8] = Waiting;
-        states[9] = Waiting;
-        assert_eq!(visible_rows(states.iter().copied(), Some(9)), (vec![8, 9, 7, 0], Some(Quiet)));
-        states[8] = Quiet;
-        states[9] = Quiet;
-        assert_eq!(visible_rows(states.iter().copied(), None).0, [7, 0, 1, 2]);
-        states[7] = Quiet;
-        assert_eq!(visible_rows(states.into_iter(), None).0, [0, 1, 2, 3]);
+    fn clearing_attention_preserves_the_order_of_groups_members_and_ungrouped_bots() {
+        let groups = Groups::read("a\t7\nb\t7\nc\t4\nd\t4", |_| true).unwrap();
+        let mut lines = [("a", Quiet), ("b", Waiting), ("c", Quiet), ("d", Done), ("e", Quiet), ("f", Waiting)];
+        for i in [3, 1, 5, 0, 4, 2] {
+            let (rows, hidden) = tree(&groups, &lines, Some(i));
+            assert_eq!(hidden, None);
+            let order = rows.into_iter().filter_map(|row| match row {
+                Row::Member(index) => Some(index),
+                _ => None,
+            }).collect::<Vec<_>>();
+            assert_eq!(order, [2, 3, 0, 1, 4, 5]);
+            lines[i].1 = Quiet;
+        }
     }
 
     #[test]
-    fn overflow_reports_only_the_highest_remaining_priority() {
-        let states = [Waiting, Waiting, Waiting, Waiting, Done, Quiet];
-        assert_eq!(visible_rows(states.into_iter(), Some(5)), (vec![0, 1, 2, 5], Some(Waiting)));
-        assert_eq!(visible_rows(states.into_iter(), Some(3)), (vec![0, 1, 2, 3], Some(Done)));
-        assert_eq!(visible_rows(states.into_iter(), Some(99)), visible_rows(states.into_iter(), None));
+    fn only_hidden_bots_set_the_overflow_badge() {
+        let states = [Quiet, Done, Quiet, Quiet, Quiet, Working, Done, Failed, Waiting];
+        let rows = |selected| visible_rows(states.into_iter(), selected, |_| false);
+        assert_eq!(rows(None), (vec![0, 1, 2, 3, 5, 8], Some(Failed)));
+        assert_eq!(rows(Some(7)), (vec![0, 1, 2, 3, 5, 7, 8], Some(Done)));
+        assert_eq!(rows(Some(99)), rows(None));
     }
 
     #[test]
     fn every_pick_is_reachable_once_and_only_overflow_opens_the_full_list() {
         for count in 0..=MOST + 12 {
             for selected in 0..=count {
-                let (rows, hidden) = visible_rows((0..count).map(|i| [Quiet, Done, Waiting][i % 3]), Some(selected));
-                assert_eq!(rows.len(), count.min(MOST));
-                assert_eq!(hidden.is_some(), count > MOST);
+                let (rows, hidden) = visible_rows((0..count).map(|i| [Quiet, Done, Waiting][i % 3]), Some(selected), |_| false);
+                assert_eq!(hidden.is_some(), count > rows.len());
                 assert_eq!(rows.iter().filter(|&&i| i == selected).count(), usize::from(selected < count));
-                for (pos, index) in rows.iter().enumerate() {
-                    assert!(*index < count && !rows[..pos].contains(index));
-                }
+                assert!(rows.windows(2).all(|pair| pair[0] < pair[1]));
+                assert!(rows.iter().all(|&index| index < count));
             }
         }
     }

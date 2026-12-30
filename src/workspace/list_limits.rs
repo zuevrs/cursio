@@ -722,6 +722,29 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_uses_the_same_live_window_for_the_ring_and_the_figure_in_both_modes() {
+        let now = 1_790_000_000;
+        let told = limits::Limits {
+            five_hour: Some(limits::Window { used: 15.0, resets_at: now + 3600 }),
+            week: Some(limits::Window { used: 40.0, resets_at: now + 900 }),
+            month: Some(limits::Window { used: 100.0, resets_at: now }),
+            seen_at: now,
+            plan: None,
+        };
+        for (elapsed, period, used) in [(0, Period::Week, 40), (900, Period::Five, 15)] {
+            let said = limits::said(&told, now + elapsed, 0);
+            let lines = plan(&[one("Antigravity", Tells::ByItself, said.clone()), one("Codex", Tells::ByItself, said)]);
+            assert_eq!(lines[0].head, lines[1].head);
+            let head = lines[0].head;
+            assert_eq!((head.period, head.percent), (period, used));
+            assert_eq!(limits_card::ring_share(head.percent, false), f64::from(used));
+            assert_eq!(limits_card::ring_share(head.percent, true), f64::from(100 - used));
+            assert_eq!(lines[0].old.is_some(), elapsed > limits::STALE);
+        }
+        assert!(plan(&[one("Antigravity", Tells::ByItself, limits::said(&told, now + 3600, 0))]).is_empty());
+    }
+
+    #[test]
     fn a_plan_that_used_nothing_is_a_piece_that_says_zero_and_has_the_period_of_the_first_window() {
         assert_eq!(head_of(said(Some(0), Some(0), None)), (Period::Five, 0, Level::Ok), "a zero is a figure, and the card's order breaks the tie");
         assert_eq!(head_of(said(None, Some(0), None)), (Period::Week, 0, Level::Ok));

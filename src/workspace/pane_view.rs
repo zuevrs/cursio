@@ -1950,6 +1950,8 @@ impl Workspace {
         // The head that carries the window's lines has the button for them in its right group (`window_door`) and, where it has the room, the button of Files and Changes before it
         // (`files_door`): that much less room for the rest.
         let (door_taken, files_door) = self.doors_taken(id, rect.w);
+        let after_close = self.thread_files_head() == Some(id);
+        let door_taken = if after_close { door_taken + super::one_row::FILES_DOOR_ROOM } else { door_taken };
         // With the list at the left the head of a pane at the top stands in the bar's row, over its card (`head_row.rs`): as tall as the row, and the bar's buttons at the right
         // end of the row take what they lie over from its width.
         let in_row = self.head_in_row(id, rect);
@@ -2128,7 +2130,7 @@ impl Workspace {
                 None => door.into_any_element(),
             }
         });
-        let files_door = files_door.then(|| {
+        let files_door = (files_door || after_close).then(|| {
             // In one-row mode the first header carries the window toggle. Respect hidden chrome.
             let group = if !self.top_row_concealed() && self.tab_shows_thread() { controls::NO_GROUP.into() } else { buttons.clone() };
             let door = self.files_door(id, group, menu_open, cx);
@@ -2136,6 +2138,7 @@ impl Workspace {
             let door = self.files_probes(div().relative().flex_none().child(door), cx).into_any_element();
             door
         });
+        let (files_door, end_files) = if after_close { (None, files_door) } else { (files_door, None) };
         // A list at the right edge that is out of the layout has its door at the right end of the head at the window's right end, after the head's own buttons (`list_door_in_the_head`).
         let list_door = self.list_door_in_the_head(id, buttons.clone(), menu_open, cx);
         let call_button = thread.filter(|_| call_width > 0.0).map(|view| ChatView::header_button(view, true, call_width, head_row::THREAD_BUTTON));
@@ -2301,6 +2304,7 @@ impl Workspace {
                 .into_any_element()
             })
             // The list's door, where this head is the one at the window's right end and the list at the right is out of the layout: the last button of the window, after the cross (`list_door_in_the_head`).
+            .children(end_files)
             .children(list_door);
         // The chip of a chat that ended badly has no more to say of it than its word: the feed has the rest.
         let told = if keeps_line {

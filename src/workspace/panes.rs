@@ -2961,6 +2961,60 @@ mod tests {
     use super::*;
     use crate::project::{ProcStat, ProjectService, ServiceSource};
 
+    #[gpui_kit::test]
+    fn split_threads_and_terminals_stay_in_the_bot_tab_without_borrowing_its_session(cx: &mut gpui_kit::TestAppContext) {
+        use crate::testkit::assistants::of_project;
+        use crate::wire::AgentState;
+        use crate::workspace::assistants_tests::{boxes, changed, claude_thread, found_agents, project_folder, scene, tie, with};
+        let _no_path = crate::workspace::profile_tab::NoProgramsOnPath::new();
+        let (opened, store) = scene(cx, "bot-split-thread", &[(71381, "bot"), (71382, "outside")]);
+        let (_guard, handle, ws, _clock) = opened;
+        found_agents(cx, &ws, &["claude"]);
+        let root = project_folder("bot-split-thread");
+        let owner = store.create(of_project("River", &root.to_string_lossy())).unwrap();
+        tie(&store, &owner, &root, "claude", "original");
+        claude_thread(cx, &ws, 71381, &root, "original", AgentState::Done);
+        changed(cx, &ws);
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.chat_changed(71381, window, cx);
+            ws.select_tab_at(0, window, cx);
+        });
+        for axis in [Axis::Columns, Axis::Rows] {
+            for thread in [true, false] {
+                let extra = with(cx, handle, &ws, |ws, window, cx| {
+                    if thread {
+                        ws.start_page_split_here(axis, window, cx);
+                    } else {
+                        ws.split_with(axis, None, window, cx).unwrap();
+                    }
+                    let extra = ws.tabs[0].focused;
+                    assert_ne!(extra, 71381);
+                    ws.session.unregister(extra);
+                    if thread {
+                        assert!(ws.panes[&extra].page);
+                        ws.page_done(extra, cx);
+                    }
+                    extra
+                });
+                if thread {
+                    claude_thread(cx, &ws, extra, &root, "independent", AgentState::Done);
+                }
+                ws.read_with(cx, |ws, cx| {
+                    assert_eq!(ws.tabs.len(), 2);
+                    assert_eq!(ws.tabs[0].root.leaves(), [71381, extra]);
+                    assert_eq!(ws.tabs[0].focused, extra);
+                    assert_eq!(ws.space_tie(71381, cx).unwrap().assistant, owner);
+                    assert!(ws.space_tie(extra, cx).is_none());
+                    assert!(ws.bot_tabs(&ws.assistant_lines(cx), cx).owned.contains(&ws.tabs[0].id));
+                });
+                let rows = boxes(cx, handle, &ws);
+                assert!(!rows.contains_key("side-tab-0"));
+                assert!(rows.contains_key("side-tab-1"));
+                with(cx, handle, &ws, |ws, window, cx| ws.close_pane_by_id(extra, window, cx));
+            }
+        }
+    }
+
     fn temp_test_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "cursio-panes-test-{tag}-{}-{}",

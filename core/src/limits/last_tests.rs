@@ -155,3 +155,21 @@ fn a_read_that_finds_nothing_of_an_agent_leaves_what_the_feed_had_and_a_later_on
     let found = poll_in(&feed, true, || Shown { codex: Some(told(41.0, 12.0, 7200)), ..Shown::default() }).expect("due again");
     assert_eq!(found.codex.map(|codex| codex.five_hour.map(|window| window.used)), Some(Some(50.0)), "and what is told earlier does not take it back");
 }
+
+#[test]
+fn an_idle_report_clears_the_cached_ring_even_if_an_older_poll_finishes_later() {
+    let dir = folder("idle-antigravity");
+    let logins = Logins::none();
+    let mut reading = every_agent();
+    let idle = Shown { antigravity: Some(Limits { seen_at: NOW, ..Default::default() }), ..Default::default() };
+    for shown in [&reading, &idle, &reading] {
+        last::keep_at(&dir, shown, &logins, NOW).unwrap();
+    }
+    let restored = last::kept(&dir, NOW, &logins);
+    assert_eq!(restored.antigravity, None);
+    assert_eq!(restored.codex, reading.codex);
+    reading.antigravity.as_mut().unwrap().seen_at = NOW + 1;
+    last::keep_at(&dir, &reading, &logins, NOW + 1).unwrap();
+    assert_eq!(last::kept(&dir, NOW + 1, &logins).antigravity, reading.antigravity);
+    let _ = fs::remove_dir_all(dir);
+}

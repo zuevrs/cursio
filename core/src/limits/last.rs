@@ -111,8 +111,14 @@ fn stays(on_disk: &Value, told: &Limits, login: Option<&str>, now: i64) -> bool 
     if !login::belongs(on_disk.get("login").and_then(Value::as_str), login) {
         return false;
     }
+    // An empty rate_limits object records an idle answer. It has no bars to
+    // restore at startup, but still takes precedence over an older writer.
+    if on_disk.get("rate_limits").and_then(Value::as_object).is_some_and(Map::is_empty) {
+        let seen = on_disk.get("seen_at").and_then(Value::as_i64).unwrap_or_default();
+        return told_when(seen, now) > told_when(told.seen_at, now);
+    }
     let Some(there) = told_of(on_disk, now, None) else { return false };
-    told.live(now).is_none() || told_when(there.seen_at, now) > told_when(told.seen_at, now)
+    (told.has_a_window() && told.live(now).is_none()) || told_when(there.seen_at, now) > told_when(told.seen_at, now)
 }
 
 /// What `shown` says of the agents whose login is the same in `then` (the logins that the read of it began with) and in `now` (the logins as the store of accounts says at the moment of the write). A login
