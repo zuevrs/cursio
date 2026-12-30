@@ -1,4 +1,6 @@
-//! Only a built-in symbol key crosses the disk boundary.
+//! Only a built-in symbol or preset key crosses the disk boundary.
+use super::bloub::{FINISHES, Preset};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Choice {
     Initials,
@@ -7,6 +9,7 @@ pub(super) enum Choice {
     Book,
     Shield,
     Bolt,
+    Bloub(Preset),
 }
 
 impl Choice {
@@ -20,11 +23,65 @@ impl Choice {
             Self::Book => "book",
             Self::Shield => "shield",
             Self::Bolt => "bolt",
+            Self::Bloub(preset) => preset.key(),
         }
     }
 
     pub(super) fn read(bytes: &[u8]) -> Self {
+        if let Some(preset) = std::str::from_utf8(bytes).ok().and_then(Preset::read) {
+            return Self::Bloub(preset);
+        }
         Self::ALL.into_iter().find(|choice| choice.key().as_bytes() == bytes).unwrap_or(Self::Initials)
+    }
+}
+
+/// The popup keeps its ordinary outside click, Esc and focus restoration.
+/// The arrow keys move within the grid, and Tab cycles finishes.
+#[derive(Clone, Copy)]
+pub(super) struct Picker {
+    pub(super) finish: usize,
+    pub(super) row: usize,
+    pub(super) column: usize,
+}
+
+impl Picker {
+    pub(super) fn new(current: Choice) -> Self {
+        match current {
+            Choice::Bloub(preset) => Self { finish: preset.finish(), row: 1 + preset.shape() / 7, column: preset.shape() % 7 },
+            _ => Self { finish: 0, row: 3, column: Choice::ALL.iter().position(|&pick| pick == current).unwrap_or(0) },
+        }
+    }
+
+    pub(super) fn width(self) -> usize {
+        match self.row {
+            0 => FINISHES,
+            3 => Choice::ALL.len(),
+            _ => 7,
+        }
+    }
+
+    pub(super) fn choice(self) -> Choice {
+        if self.row == 3 { Choice::ALL[self.column] }
+        else { Choice::Bloub(Preset::at(self.finish, (self.row - 1) * 7 + self.column)) }
+    }
+
+    pub(super) fn key(&mut self, key: &str, shift: bool) -> Option<Choice> {
+        match key {
+            "tab" => self.finish = (self.finish + if shift { FINISHES - 1 } else { 1 }) % FINISHES,
+            "left" => self.column = (self.column + self.width() - 1) % self.width(),
+            "right" => self.column = (self.column + 1) % self.width(),
+            "up" => self.row = (self.row + 3) % 4,
+            "down" => self.row = (self.row + 1) % 4,
+            "enter" | "space" if self.row != 0 => return Some(self.choice()),
+            "enter" | "space" => self.finish = self.column,
+            _ => return None,
+        }
+        self.column = self.column.min(self.width() - 1);
+        if self.row == 0 {
+            if key == "tab" || key == "up" || key == "down" { self.column = self.finish }
+            else { self.finish = self.column }
+        }
+        None
     }
 }
 
@@ -40,8 +97,8 @@ fn load(source: impl std::io::Read) -> std::io::Result<Choice> {
     bounded(source).map(|bytes| Choice::read(&bytes))
 }
 
-// Missing, explicit initials and an unrecognized manual edit all render
-// alike. Keep the actual record for comparison while the menu is open.
+// Only absence permits an automatic picture. Keep even unknown records
+// byte for byte for comparison while the menu is open.
 pub(super) fn record(path: &std::path::Path) -> std::io::Result<Option<Vec<u8>>> {
     use std::io::{Error, ErrorKind};
     let metadata = match path.symlink_metadata() {
@@ -59,6 +116,7 @@ pub(super) fn record(path: &std::path::Path) -> std::io::Result<Option<Vec<u8>>>
     Ok(Some(bytes))
 }
 
+#[cfg(test)]
 pub(super) fn stored(path: &std::path::Path) -> std::io::Result<Choice> {
     Ok(Choice::read(record(path)?.as_deref().unwrap_or_default()))
 }
@@ -117,14 +175,50 @@ mod tests {
 
     #[test]
     fn every_pick_survives_reload() {
+        for finish in 0..super::super::bloub::FINISHES {
+            for shape in 0..super::super::bloub::SHAPES {
+                let pick = Choice::Bloub(Preset::at(finish, shape));
+                assert!(pick.key().len() < 32);
+                assert_eq!(load(pick.key().as_bytes()).unwrap(), pick);
+            }
+        }
         for pick in Choice::ALL {
             assert_eq!(load(pick.key().as_bytes()).unwrap(), pick);
         }
     }
 
     #[test]
+    fn arrows_and_finish_switches_can_reach_every_poster_and_initials() {
+        let mut picker = Picker::new(Choice::Initials);
+        let mut keys = std::collections::HashSet::new();
+        picker.key("down", false);
+        assert!(picker.key("enter", false).is_none());
+        picker.key("down", false);
+        for _ in 0..FINISHES {
+            for _ in 0..2 {
+                for _ in 0..7 {
+                    let choice = picker.key("enter", false).unwrap();
+                    assert!(matches!(choice, Choice::Bloub(_)));
+                    assert_eq!(Picker::new(choice).choice(), choice);
+                    assert!(keys.insert(choice.key()));
+                    picker.key("right", false);
+                }
+                picker.key("down", false);
+            }
+            assert_eq!(picker.key("space", false), Some(Choice::Initials));
+            picker.key("up", false);
+            picker.key("up", false);
+            assert!(picker.key("tab", false).is_none());
+        }
+        assert_eq!(keys.len(), FINISHES * super::super::bloub::SHAPES);
+        assert!(picker.key("escape", false).is_none());
+        picker.key("tab", true);
+        assert_eq!(picker.finish, FINISHES - 1);
+    }
+
+    #[test]
     fn damaged_or_external_references_are_never_pictures() {
-        for bytes in [b"".as_slice(), b"../photo", b"https://example.org", b"star\0", b"\xff"] {
+        for bytes in [b"".as_slice(), b"../photo", b"https://example.org", b"star\0", b"bloub:flat:cloud:work", b"bloub:plush:bad", b"bloub:flat:cloud\0", b"\xff"] {
             assert_eq!(load(bytes).unwrap(), Choice::Initials);
         }
     }

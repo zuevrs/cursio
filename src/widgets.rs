@@ -2022,7 +2022,19 @@ impl Place {
 
 /// `brand_tile_in` for a card that is not a square or is not the one in front: the same paint, from the same rule, on a box of `place`.
 pub fn brand_card_in(place: Place, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, colour: bool, theme: Theme) -> Div {
-    let paint = card_painted(place, tint.into(), &face, colour, theme);
+    let tint = tint.into();
+    if let Face::Glyph(key) = &face
+        && key.starts_with("bloub:")
+        && let Some(poster) = crate::workspace::assistant_identity::image(key)
+    {
+        // Keep the bot's swatch behind the transparent canvas. The poster has its own colours.
+        let ground = crate::theme::mix(theme.ground, gpui_kit::rgb(tint.rgb).into(), 0.12);
+        return div().relative().flex_none().w(px(place.w)).h(px(place.h)).rounded_by(place.corner)
+            .bg(ground).flex().items_center().justify_center()
+            .child(gpui_kit::img(poster).size(px(place.w.min(place.h))).flex_none())
+            .children(ring.map(status_dot));
+    }
+    let paint = card_painted(place, tint, &face, colour, theme);
     tile_card(place, paint, face, ring)
 }
 

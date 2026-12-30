@@ -23,6 +23,33 @@ One licence works in its own way. `option-ext` is under MPL-2.0, which asks that
 
 ## Icons and logos
 
+The static bot portraits in `assets/bloub/posters.pack` were rendered with [Bloub](https://github.com/meowsora/bloub/tree/362393c2cc26986df8d6af6cafdb7f5720393379). The pack includes the full text of [Bloub’s MIT licence](assets/bloub/LICENSE), reproduced below.
+
+```text
+MIT License
+
+Copyright (c) 2026 Jérémy Perret
+Copyright (c) 2026 MeowSora
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 - The icons of the interface are [Hugeicons](https://hugeicons.com), the free set `@hugeicons/core-free-icons` 4.4.0 (Stroke Rounded; MIT licence, Copyright (c) Hugeicons), as MonoCode draws its own. The files are in `assets/icons/`, with the stroke attributes taken off so that one frame sets the weight, and the licence text is `assets/icons/LICENSE`. `assets/icons/SOURCES.tsv` says for each file whether it is the set's own, the copy of it that [MonoCode](https://github.com/hardbeat920/monocode) ships (MIT licence; three files: `plus`, `close`, `reload`), or drawn by hand on the same grid. The widgets of the `gpui-kit-assets` crate can still draw their own [Lucide](https://lucide.dev) icons (ISC licence) for the few paths that Cursio has no picture of, and that licence text is in `THIRD-PARTY-LICENSES.txt`.
 - The pictures of the file types in the Files tree, the Changes list and the `@` offers (`assets/file_icons/`) are made of the same Hugeicons set and under the same licence (MIT, Copyright (c) Hugeicons; the text is `assets/icons/LICENSE`): the page, the rounded square, the logos of Python, Java and Dart and the pictures of things are the set's own, and the letters on the pages and in the squares are drawn here on the same grid, under the licence of the code. `assets/file_icons/SOURCES.tsv` says for each file which of the two it is.
 - The logos of other people's programs in the tabs and the sidebar (`assets/logos/`) come from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT licence). The marks of pi and omp are taken from the sites of those programs, under the same text. The mark of Droid is the one that is not under that text: it is the pinwheel of Factory's own favicon, in one colour, and a trademark of Factory that is shown only to name the agent. The details are in `assets/logos/NOTICE`, and the text of the licence is in `assets/logos/LICENSE`. Both are in `THIRD-PARTY-LICENSES.txt` too.
