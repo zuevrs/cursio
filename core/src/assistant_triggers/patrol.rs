@@ -60,6 +60,65 @@ impl PatrolPolicy {
     }
 }
 
+/// Fixed local reads only. A non-repository can still have task suggestions.
+/// Never discover an ancestor repository or follow a redirected gitdir.
+#[derive(Default)]
+pub struct LocalSignals {
+    pub dirty: Vec<String>,
+    pub commits: Vec<String>,
+}
+
+pub fn look_in(grant: &crate::assistants::boundary::Cleared, focus: &str) -> Option<LocalSignals> {
+    let root = &grant.root;
+    if root != &grant.folder || crate::os_fs::canonical(root).ok()? != *root { return None }
+    let marker = root.join(".git");
+    match marker.symlink_metadata() {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Some(LocalSignals::default()),
+        Ok(meta) if meta.is_dir() => {}
+        _ => return None,
+    }
+    for file in ["config", "HEAD", "index", "objects", "objects/info", "refs", "objects/info/alternates"] {
+        let path = marker.join(file);
+        match path.symlink_metadata() {
+            Ok(meta) if !meta.is_symlink() && file != "objects/info/alternates" => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return None,
+        }
+    }
+    let read = |args: &[&str]| {
+        let mut cmd = gate_probes::project_command("git", root, std::slice::from_ref(root))?;
+        cmd.env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
+            .args(["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
+                "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"]).args(args);
+        String::from_utf8(gate_probes::run(cmd)?).ok()
+    };
+    // A clean filter could run a program even in git status. Do not
+    // evaluate includes, external helpers or repository-specific filters.
+    let keys = read(&["config", "--file", ".git/config", "--no-includes", "--name-only", "--list"])?;
+    if keys.lines().any(|key| ["filter.", "include.", "includeif.", "core.attributesfile", "core.excludesfile",
+        "core.worktree", "extensions.worktreeconfig", "diff.external"].iter().any(|name| key.to_lowercase().starts_with(name))) {
+        return None;
+    }
+    let status = read(&["status", "--porcelain=v1", "--no-renames", "-z", "--ignore-submodules=all"])?;
+    let dirty = status.split('\0').filter_map(|row| row.get(3..)).filter(|path| {
+        !path.is_empty() && path.len() <= 512 && !path.chars().any(|c| c.is_control() || crate::wire::is_turning(c))
+            && Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+            && !crate::assistant_tasks::evidence::private_path(path) && crate::report::redact(path) == *path
+    }).take(100).map(str::to_owned).collect();
+    let mut commits = Vec::new();
+    if !focus.trim().is_empty() {
+        let words = focus.to_lowercase();
+        let log = read(&["log", "-30", "--no-show-signature", "--format=%H %s"]).unwrap_or_default();
+        for row in log.lines() {
+            if let Some((hash, title)) = row.split_once(' ') && crate::assistant_tasks::ship::full_sha(hash)
+                && words.split_whitespace().any(|word| title.to_lowercase().contains(word)) {
+                commits.push(hash.to_owned());
+            }
+        }
+    }
+    Some(LocalSignals { dirty, commits })
+}
+
 trait PrProbe {
     fn fetch(&self, number: u32) -> Option<serde_json::Value>;
 }

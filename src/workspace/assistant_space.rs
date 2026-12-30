@@ -880,7 +880,8 @@ impl Workspace {
             None => None,
         };
         let previous = self.panes.keys().copied().collect::<std::collections::HashSet<_>>();
-        let Some(line) = super::assistant_toolbox::access::resume(assistant.as_str(), one.talks.model.as_deref(), &past, line) else {
+        let Some(seat) = one.thread_seat(&binding) else { return };
+        let Some(line) = super::assistant_toolbox::access::resume(assistant.as_str(), seat.model.as_deref(), &past, line) else {
             return self.space_says(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
         };
         if let Some(opened) = self.resume_bot(assistant, &binding.id, &past, line, window, cx) {

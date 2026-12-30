@@ -13739,3 +13739,45 @@ Tidy up	Навести порядок
 Up next	Дальше
 No pending suggestions	Нет предложений на рассмотрении
 Show {n} older	Показать ещё {n}
+Attempt	Попытка
+Bot activity is busy. Try again.	Данные активности бота заняты. Повторите попытку.
+Checks failed in the recorded result.	В сохранённом результате есть неудачные проверки.
+Clear closed	Убрать закрытые
+Clear snooze	Вернуть из отложенных
+Bot activity did not load.	Не удалось прочитать данные активности бота.
+This repository is unavailable for safe local checks.	Не удалось безопасно прочитать репозиторий.
+Every 2 hours	Каждые 2 часа
+Every 4 hours (weekdays)	Каждые 4 часа по будням
+Every morning	Каждое утро
+Git reports uncommitted changes.	В Git есть незакоммиченные изменения.
+Home has an unsent draft. Finish it before starting this suggestion.	В основном Треде есть черновик. Завершите его, прежде чем начинать эту задачу.
+Look around	Обзор
+Look now	Проверить сейчас
+Mark seen	Отметить просмотренными
+Next run	Следующий запуск
+No recent task activity.	Давно не было изменений в задаче.
+Open evidence	Показать подтверждения
+Partial evidence	Неполные подтверждения
+Planned	Запланированные
+Recorded checks · {ok} passed · {bad} failed · {other} skipped, stale or unknown	Сохранённые проверки · Успешно {ok} · Ошибок {bad} · Пропущено, устарело или неизвестно {other}
+Reopen	Открыть снова
+Review a recent commit	Проверить недавний коммит
+Review commit {hash} and summarize any follow-up work.	Проверь коммит {hash} и кратко опиши, что ещё нужно сделать.
+Review local changes	Проверить локальные изменения
+Review patrol findings	Проверить результаты наблюдения
+Review task {id} and suggest the next step.	Изучи задачу {id} и предложи следующий шаг.
+Review the local changes in {path} and flag risks before committing.	Проверь локальные изменения в {path} и укажи риски перед коммитом.
+Review the queued findings for {id}.	Проверь результаты наблюдения в очереди для {id}.
+Save focus	Сохранить тему
+Snooze 1 day	Отложить на день
+Snooze 3 days	Отложить на 3 дня
+Stale	Без движения
+Stale after	Считать устаревшими через
+That suggestion is no longer listed.	Этого предложения больше нет в списке.
+The commit subject matches your focus.	Тема коммита совпадает с заданной темой.
+This task needs your attention.	Задача требует вашего внимания.
+Twice daily	Дважды в день
+Use up to 500 characters without private information.	Введите до 500 символов без личных данных.
+What should I watch for?	За чем следить?
+Work is waiting to continue.	Работа приостановлена.
+Changes are waiting for review.	Изменения ждут проверки.

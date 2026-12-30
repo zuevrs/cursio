@@ -83,11 +83,14 @@ impl Snapshot {
             return Err(Refused::Assistant(Fault::Archived(one.id.clone())));
         }
         let cleared = one.check_use(&ask.who.host, ask.folder).map_err(Refused::Place)?;
-        let set_up = &one.seat_for(ask.part).agent;
+        let selected = ask.binding.filter(|_| ask.part == Part::Talks)
+            .and_then(|key| one.bindings.iter().find(|tie| &tie.id == key)).and_then(|tie| one.thread_seat(tie));
+        let seat = selected.as_ref().unwrap_or_else(|| one.seat_for(ask.part));
+        let set_up = &seat.agent;
         if &ask.who.agent != set_up {
             return Err(Refused::OtherAgent { set_up: set_up.clone() });
         }
-        let ready = match one.standing(ask.part, ask.facts) {
+        let ready = match super::agent::resolve(seat, ask.part, ask.facts) {
             Standing::Ready(ready) => ready,
             Standing::Blocked(blocked) => return Err(Refused::Agent(blocked)),
         };
@@ -102,5 +105,44 @@ impl Snapshot {
             }
         };
         Ok(Permit { assistant: one, cleared, ready, binding })
+    }
+}
+
+/// A side launch is authorised by a named parent, never by the selected
+/// provider alone. Recheck the same parent and grant when Hello arrives.
+#[derive(Clone, Debug)]
+pub struct SideThread {
+    pub(super) owner: AssistantId,
+    pub(super) parent: Binding,
+    pub(super) seat: super::record::Seat,
+    default: super::record::Seat,
+    cleared: Cleared,
+}
+
+impl SideThread {
+    pub fn current(&self, one: &Assistant, cleared: &Cleared) -> bool {
+        self.owner == one.id && self.default == one.talks && self.cleared == *cleared && one.is_active()
+            && one.host.is_empty() && one.bindings.iter().any(|tie| tie.id == self.parent.id && tie.is_active()
+                && tie.part == Part::Talks && tie.project == cleared.project && tie.generation == self.parent.generation
+                && tie.who == self.parent.who && tie.conversation == self.parent.conversation && one.thread_seat(tie).is_some())
+    }
+
+    pub fn seat(&self) -> &super::record::Seat { &self.seat }
+
+    pub fn authorize(snapshot: &Snapshot, id: &AssistantId, parent: &BindingId, cleared: &Cleared,
+        seat: &super::record::Seat, facts: &Facts) -> Result<Self, Refused>
+    {
+        let refused = || Refused::Binding(Fault::Scope("the original conversation is unavailable"));
+        let one = snapshot.get(id).ok_or_else(refused)?;
+        let source = one.bindings.iter().find(|tie| &tie.id == parent && tie.is_active()).ok_or_else(refused)?;
+        if !super::reopen::eligible(snapshot, id, source) || source.project != cleared.project
+            || one.check_use("", &cleared.folder).as_ref() != Ok(cleared)
+            || super::snapshot::seat(seat.clone(), "agent").as_ref() != Ok(seat) {
+            return Err(refused());
+        }
+        if let Standing::Blocked(stop) = super::agent::resolve(seat, Part::Talks, facts) {
+            return Err(Refused::Agent(stop));
+        }
+        Ok(Self { owner: id.clone(), parent: source.clone(), seat: seat.clone(), default: one.talks.clone(), cleared: cleared.clone() })
     }
 }

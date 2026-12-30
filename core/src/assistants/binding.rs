@@ -147,6 +147,39 @@ pub fn valid_session(session: &str) -> bool {
     session_name::valid(session, MOST_CONVERSATION)
 }
 
+// Keep the choice in the owner's extension map so older records and callers
+// constructing an ordinary binding need no new field. A provider mismatch
+// alone is never evidence that a person picked a different seat.
+const THREAD_SEATS: &str = "thread_seats_v1";
+
+#[derive(Serialize, Deserialize)]
+struct ThreadSeat {
+    owner: AssistantId,
+    project: ProjectId,
+    generation: u64,
+    session: String,
+    seat: super::record::Seat,
+}
+
+impl Assistant {
+    pub fn thread_seat(&self, tie: &Binding) -> Option<super::record::Seat> {
+        if tie.part != Part::Talks { return None }
+        let Some(value) = self.other.get(THREAD_SEATS).and_then(|map| map.get(tie.id.as_str())) else {
+            return (tie.who.agent == self.talks.agent).then(|| self.talks.clone());
+        };
+        let row: ThreadSeat = serde_json::from_value(value.clone()).ok()?;
+        (row.owner == self.id && row.project == tie.project && row.generation == tie.generation
+            && tie.conversation.as_ref() == Some(&row.session) && row.seat.agent == tie.who.agent
+            && tie.who.account.is_empty() && tie.who.host.is_empty() && self.host.is_empty()
+            && super::snapshot::seat(row.seat.clone(), "agent").ok().as_ref() == Some(&row.seat)
+            && crate::vendors::by_key(&row.seat.agent).is_some()).then_some(row.seat)
+    }
+
+    fn selected_seat(&self, tie: &Binding) -> bool {
+        self.other.get(THREAD_SEATS).is_some_and(|map| map.get(tie.id.as_str()).is_some())
+    }
+}
+
 impl Binding {
     /// It is in use: it has not ended.
     pub fn is_active(&self) -> bool {
@@ -237,7 +270,9 @@ impl Snapshot {
 
     /// The binding in use of the assistant `id` for `part` in `project`, if it has one.
     pub fn binding_of(&self, id: &AssistantId, part: Part, project: &ProjectId) -> Option<&Binding> {
-        self.get(id)?.bindings.iter().rev().find(|one| one.is_active() && one.part == part && &one.project == project)
+        let owner = self.get(id)?;
+        owner.bindings.iter().rev().find(|one| one.is_active() && one.part == part && &one.project == project
+            && !owner.selected_seat(one))
     }
 
     /// The binding `binding` of the assistant `id`, for a use by `who` in `project` now: the assistant is in use, the binding is its own and in use, and it was made for exactly this identity.
@@ -255,7 +290,8 @@ impl Snapshot {
         if one.host != who.host {
             return Err(Fault::Binding(Mismatch::Host));
         }
-        if one.seat_for(found.part).agent != who.agent {
+        if (found.part == Part::Talks && one.thread_seat(found).is_none())
+            || (found.part != Part::Talks && one.seat_for(found.part).agent != who.agent) {
             return Err(Fault::Binding(Mismatch::Agent));
         }
         Ok(found)
@@ -280,7 +316,7 @@ impl Snapshot {
             if one.bound_folder(project).is_none() {
                 return Err(Fault::Scope("the assistant is not allowed in that Project"));
             }
-            let same = |have: &&Binding| have.is_active() && have.part == part && &have.project == project;
+            let same = |have: &&Binding| !one.selected_seat(have) && have.is_active() && have.part == part && &have.project == project;
             if let Some(have) = one.bindings.iter().rev().find(same)
                 && have.who == who
             {
@@ -303,6 +339,22 @@ impl Snapshot {
             return Err(Fault::Scope("the original conversation is unavailable"));
         }
         self.allocate_binding(at, Part::Talks, project, identity_of(who)?, now, false)
+    }
+
+    pub(super) fn attach_side(&mut self, choice: &super::permit::SideThread, session: &str, now: u64) -> Result<BindingId, Fault> {
+        let (at, _) = self.slot_of(&choice.owner, &choice.parent.id)?;
+        let who = Identity { agent: choice.seat.agent.clone(), ..Identity::default() };
+        let key = self.allocate_binding(at, Part::Talks, &choice.parent.project, identity_of(&who)?, now, false)?;
+        self.attach_conversation(&choice.owner, &key, session)?;
+        let one = &mut self.assistants[at];
+        let binding = one.bindings.last().ok_or_else(|| Fault::NoBinding(key.clone()))?;
+        let row = ThreadSeat { owner: one.id.clone(), project: binding.project.clone(), generation: binding.generation,
+            session: session.to_owned(), seat: choice.seat.clone() };
+        let seats = one.other.entry(THREAD_SEATS).or_insert_with(|| serde_json::json!({}))
+            .as_object_mut().ok_or(Fault::Scope("invalid Thread choices"))?;
+        seats.retain(|id, _| one.bindings.iter().any(|tie| tie.id.as_str() == id));
+        seats.insert(key.as_str().to_owned(), serde_json::to_value(row).map_err(|_| Fault::Scope("invalid Thread choice"))?);
+        Ok(key)
     }
 
     fn allocate_binding(&mut self, at: usize, part: Part, project: &ProjectId, who: Identity, now: u64, replace: bool) -> Result<BindingId, Fault> {

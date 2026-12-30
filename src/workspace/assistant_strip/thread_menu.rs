@@ -186,3 +186,54 @@ impl Destination {
         })
     }
 }
+
+impl Workspace {
+    /// The selection belongs to this launch. Opening the menu neither changes
+    /// the assistant nor creates a placeholder pane outside its Project.
+    pub(in crate::workspace) fn pick_bot_thread(&mut self, one: &crate::assistants::record::Assistant, source: &Binding,
+        window: &mut Window, cx: &mut Context<Self>)
+    {
+        use crate::assistants::record::Seat;
+        let id = one.id.clone();
+        let revision = one.revision;
+        let mut choices = vec![(format!("{} · {}", tr!("Default"), crate::assistants::lines::agent_name(&one.talks.agent)), None)];
+        for vendor in crate::vendors::all() {
+            let spec = vendor.spec();
+            if !self.offers_shared_agent(spec.key) || self.assistant_entry(spec.key).is_none() { continue }
+            let seat = Seat { agent: spec.key.into(), model: None };
+            if !self.with_agent_facts(spec.key, |facts| crate::assistants::agent::resolve(&seat, Part::Talks, facts).blocked().is_none()) {
+                continue;
+            }
+            if seat != one.talks { choices.push((spec.display_name.to_owned(), Some(seat.clone()))); }
+            use crate::workspace::assistant_models as models;
+            let listed = crate::small_jobs::listed(spec.key);
+            let source = models::Source { name: spec.display_name, listed: &listed, ago: None };
+            for row in models::offer(&source, "", "").available(spec.key).rows {
+                let models::Entry::Listed { value, title } = row.entry else { continue };
+                let model = Seat { model: Some(value), ..seat.clone() };
+                if model != one.talks { choices.push((format!("{} · {title}", spec.display_name), Some(model))); }
+            }
+        }
+        if choices.len() == 1 { return self.launch_bot_thread(&id, revision, source, None, window, cx) }
+        let owner = cx.weak_entity();
+        let source = source.clone();
+        let theme = self.theme;
+        let at = window.mouse_position();
+        let popup = controls::build_menu(window, cx, Some(288.0), move |mut menu, _, _| {
+            for (i, (name, seat)) in choices.iter().cloned().enumerate() {
+                let (owner, id, parent) = (owner.clone(), id.clone(), source.clone());
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(name.clone(), Default::default(), true, theme),
+                        move || format!("assistant-new-thread-seat-{i}"))
+                }).on_click(move |_, window, cx| {
+                    owner.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        this.launch_bot_thread(&id, revision, &parent, seat.clone(), window, cx);
+                    }).ok();
+                }));
+            }
+            menu
+        });
+        self.show_tab_menu("assistant-new-thread-seat", None, at, popup, window, cx);
+    }
+}

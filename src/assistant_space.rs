@@ -18,6 +18,7 @@ use crate::zone::Zone;
 
 pub mod messages;
 pub(crate) mod look_around;
+pub(crate) mod activity;
 
 /// The most tasks, notes and events that a tab keeps. What is past it is not drawn, and the count of the Tasks tab is the count of what is drawn.
 pub const MOST: usize = 100;

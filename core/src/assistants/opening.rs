@@ -175,6 +175,26 @@ pub fn save_session(store: &Store, id: &AssistantId, cleared: &Cleared, who: &Id
     })
 }
 
+/// A picked provider cannot claim a pre-existing session, including a
+/// retired one, or acquire a different parent while starting up.
+pub fn save_side(store: &Store, choice: &super::permit::SideThread, cleared: &Cleared,
+    who: &Identity, session: &str) -> Result<BindingId, Fault>
+{
+    store.change(|snapshot, now| {
+        let id = &choice.owner;
+        let one = snapshot.get(id).ok_or_else(|| missing_owner(snapshot, id))?;
+        let source = one.bindings.iter().find(|tie| tie.id == choice.parent.id);
+        if !choice.current(one, cleared) || who.agent != choice.seat.agent || !who.account.is_empty() || !who.host.is_empty()
+            || one.check_use("", &cleared.folder).as_ref() != Ok(cleared)
+            || !source.is_some_and(|tie| super::reopen::eligible(snapshot, id, tie))
+            || snapshot.all().iter().flat_map(|owner| &owner.bindings).any(|tie| tie.conversation.as_deref() == Some(session))
+        {
+            return Err(Fault::Scope("the Thread or its parent has changed"));
+        }
+        snapshot.attach_side(choice, session, now)
+    })
+}
+
 /// Only named conversations in Projects that are still allowed can be resumed outside a Project.
 pub fn last_folder(one: &super::record::Assistant) -> Option<&Path> {
     if !one.is_active() { return None }
@@ -190,7 +210,7 @@ pub fn visited(store: &Store, id: &AssistantId, binding: &BindingId) -> Result<(
         let index = snapshot.all().iter().position(|one| &one.id == id && one.is_active()).ok_or_else(|| Fault::Unknown(id.clone()))?;
         let one = &snapshot.assistants[index];
         let at = one.bindings.iter().position(|tie| &tie.id == binding && tie.is_active() && tie.part == Part::Talks
-            && tie.who.host == one.host && tie.who.agent == one.talks.agent
+            && tie.who.host == one.host && one.thread_seat(tie).is_some()
             && one.bound_folder(&tie.project).is_some()).ok_or_else(|| Fault::NoBinding(binding.clone()))?;
         let tie = &one.bindings[at];
         let holder = tie.conversation.as_deref().and_then(|session| snapshot.sole_holder_of(session));

@@ -102,6 +102,18 @@ use crate::field::{Field, FieldEvent};
 use crate::keymap::modes;
 
 use super::assistant_sheet::Tab as BotTab;
+use crate::assistant_space::{activity::{Action as TaskAction, Activity, Board, Cadence, Group, Stale}, look_around as look};
+
+#[derive(Default)]
+struct ActivityPanel {
+    data: Activity,
+    scope: Option<String>,
+    showing: bool,
+    all: bool,
+    evidence: Option<String>,
+    unavailable: Option<String>,
+    version: u64,
+}
 
 /// The most rows of the history that the card draws: the rest is older than anyone reads.
 const MOST_HISTORY: usize = 200;
@@ -186,6 +198,8 @@ impl Edit {
 
 /// The card while it is open.
 pub(super) struct Card {
+    activity: ActivityPanel,
+    focus_prompt: Entity<Field>,
     adding: bool,
     expanded_note: Option<DecisionId>,
     pub(super) builder: bool,
@@ -354,6 +368,9 @@ impl Unsaved {
 
 /// What the window keeps for the card between one opening and the next.
 pub(super) struct Notes {
+    timer: std::cell::Cell<bool>,
+    scanning: std::collections::HashSet<AssistantId>,
+    activity: std::collections::HashMap<AssistantId, Activity>,
     /// Where the decisions are kept: a test says another place.
     pub(super) memory: Memory,
     pub(super) reviewed: super::assistant_proposal::Reviewed,
@@ -381,6 +398,9 @@ impl Notes {
     pub(super) fn new() -> Notes {
         let look = Rc::new(Look::default());
         Notes {
+            timer: Default::default(),
+            scanning: Default::default(),
+            activity: Default::default(),
             memory: Memory::here(),
             reviewed: Default::default(),
             turns: Default::default(),
@@ -674,7 +694,10 @@ impl Workspace {
         // A card that is open and is made over again keeps what was typed in its lines, for the assistant and the binding it was typed for.
         self.notes_set_lines_aside(cx);
         self.nav.journal_return = None;
+        let focus_prompt = cx.new(|cx| Field::new(tr!("What should I watch for?"), theme, 13.0, window, cx));
         self.assistants.notes.card = Some(Card {
+            focus_prompt,
+            activity: ActivityPanel::default(),
             adding: false,
             expanded_note: None,
             builder: false,
@@ -722,6 +745,7 @@ impl Workspace {
             card.builder = !card.when.read(cx).text().is_empty() || !card.what.read(cx).text().is_empty();
         }
         self.refresh_up_next();
+        if view == View::Background { self.load_activity(window, cx); }
         window.focus(&first, cx);
         cx.notify();
     }
@@ -1121,7 +1145,7 @@ impl Workspace {
         if !on_a_choice {
             window.focus(&focus, cx);
         }
-        if view == View::Background { self.notes_reload(); }
+        if view == View::Background { self.notes_reload(); self.load_activity(window, cx); }
         cx.notify();
     }
 
@@ -1179,6 +1203,7 @@ impl Workspace {
         self.notes_follow_lines(lines_were, window, cx);
         self.notes_follow_draft(draft_was, window, cx);
         self.refresh_up_next();
+        self.load_activity(window, cx);
         cx.notify();
     }
 
@@ -2190,6 +2215,7 @@ impl Workspace {
 
     /// The card, or nothing while none is open.
     pub(super) fn render_assistant_notes(&self, size: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        self.ensure_look_timer(cx);
         // Keep the exact project, filters and unsaved fields alive without mounting two input layers.
         if self.assistants.persona.is_some() {
             return None;
@@ -2203,7 +2229,7 @@ impl Workspace {
         let head = self.bot_heading(card.base.get(&card.id)?, active, cx);
         let body: Vec<gpui_kit::AnyElement> = match card.view {
             View::Decisions => self.notes_decisions_view(card, window, cx),
-            View::Background => self.notes_background_view(card, window, cx),
+            View::Background => self.activity_view(card, window, cx),
             View::History => self.notes_history_view(card, cx),
         };
         // A refusal belongs with the controls, even when the last decision is several screens away.
@@ -2296,5 +2322,471 @@ mod history_links {
         assert_eq!(find(&["b"], &[(true, "a")]), None);
         assert_eq!(find(&["a"], &[(true, "b")]), None);
         assert_eq!(find(&["b"], &[(false, "b")]), None);
+    }
+}
+
+impl Workspace {
+    fn live_workers(&self, cx: &gpui_kit::App) -> std::collections::HashSet<String> {
+        self.panes.values().filter_map(|pane| {
+            let term = pane.terminal.read(cx);
+            matches!(super::assistants::pulse_of(pane, term), crate::assistants::lines::Pulse::Working)
+                .then(|| term.session().map(str::to_owned)).flatten()
+        }).collect()
+    }
+
+    /// The notes layer is mounted even while Settings is shut. Arm once per
+    /// local window. Scans never depend on an Automation or a running agent.
+    fn ensure_look_timer(&self, cx: &mut Context<Self>) {
+        if cfg!(test) || self.machine.is_some() || self.assistants.notes.timer.replace(true) { return }
+        cx.spawn(async move |this, cx| {
+            loop {
+                if this.update(cx, |ws, cx| {
+                    if ws.machine.is_some() { return }
+                    let people = ws.assistants_seen().snapshot;
+                    for one in people.active().filter(|o| o.host.is_empty() && !o.allowed.is_empty()) {
+                        ws.start_look(one.id.clone(), None, cx);
+                    }
+                }).is_err() { break }
+                cx.background_executor().timer(std::time::Duration::from_secs(60)).await;
+            }
+        }).detach();
+    }
+
+    fn start_look(&mut self, id: AssistantId, project: Option<ProjectId>, cx: &mut Context<Self>) {
+        if self.machine.is_some() || !self.assistants.notes.scanning.insert(id.clone()) { return }
+        let store = self.assistants.store.clone();
+        let tasks = self.delegate.stores.tasks.clone();
+        let live = self.live_workers(cx);
+        let now = self.notes_now();
+        let owner = id.clone();
+        let manual = project.is_some();
+        let work = cx.background_executor().spawn(async move {
+            look::scan(store, tasks, &owner, project.as_ref(), now, &live)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |ws, cx| {
+                ws.assistants.notes.scanning.remove(&id);
+                if ws.machine.is_some() { return }
+                let open = ws.assistants.notes.card.as_ref().is_some_and(|c| c.view == View::Background && c.id == id);
+                match result {
+                    Ok(value) => {
+                        let changed = ws.assistants.notes.activity.get(&id) != Some(&value);
+                        ws.assistants.notes.activity.insert(id, value);
+                        if open { ws.refresh_activity(); }
+                        if changed || manual || open { cx.notify(); }
+                    }
+                    Err(why) if open => ws.activity_error(why, cx),
+                    _ => {}
+                }
+            });
+        }).detach();
+        if manual { cx.notify(); }
+    }
+
+    pub(super) fn unseen_up_next_count(&self, id: &AssistantId) -> usize {
+        if self.machine.is_some() || crate::assistant_availability::paused(id.as_str()) { return 0 }
+        let Some(data) = self.assistants.notes.activity.get(id) else { return 0 };
+        let people = self.assistants_seen().snapshot;
+        let Some(one) = people.get(id) else { return 0 };
+        one.allowed.iter().filter(|p| look::grant(&people, id, &p.project).is_some())
+            .filter_map(|p| data.projects.get(&look::key(p))).map(Board::unseen).sum()
+    }
+
+    pub(super) fn open_up_next(&mut self, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        let people = self.assistants.store.inspect();
+        let project = people.get(id).and_then(|one| one.allowed.iter().find(|p| {
+            look::grant(&people, id, &p.project).is_some() && self.assistants.notes.activity.get(id)
+                .and_then(|s| s.projects.get(&look::key(p))).is_some_and(|b| b.unseen() > 0)
+        })).map(|p| &p.project);
+        self.open_assistant_notes_in(id.clone(), View::Background, project, window, cx);
+        if let Some(card) = self.assistants.notes.card.as_mut().filter(|c| &c.id == id && c.view == View::Background) {
+            card.activity.showing = true;
+            self.refresh_activity();
+            cx.notify();
+        }
+    }
+
+    fn activity_error(&mut self, why: String, cx: &mut Context<Self>) {
+        if let Some(card) = self.assistants.notes.card.as_mut() { card.fault = Some(why); }
+        cx.notify();
+    }
+
+    fn load_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_mut().filter(|c| c.view == View::Background) else { return };
+        card.activity.all = false;
+        card.activity.evidence = None;
+        self.refresh_activity();
+        if let Some(card) = self.assistants.notes.card.as_ref() {
+            let text = card.activity.data.focus.clone();
+            card.focus_prompt.update(cx, |field, cx| field.preset(&text, window, cx));
+        }
+    }
+
+    fn refresh_activity(&mut self) {
+        let Some(card) = self.assistants.notes.card.as_mut().filter(|c| c.view == View::Background) else { return };
+        let people = self.assistants.store.inspect();
+        let id = &card.id;
+        card.activity.scope = None;
+        card.activity.unavailable = Some(look::unavailable());
+        let Some(project) = card.project().cloned() else { return };
+        let Some(place) = look::grant(&people, id, &project) else { return };
+        let scope = look::key(place);
+        let shown = if !card.activity.showing { 0 } else if card.activity.all { 5 } else { 3 };
+        let book = self.delegate.stores.tasks.read();
+        if !matches!(book.found(), crate::assistant_tasks::file::Found::Read | crate::assistant_tasks::file::Found::Nothing) || !book.unread().is_empty() {
+            card.activity.unavailable = Some(tr!("Bot activity did not load.").to_owned());
+            return;
+        }
+        let current = look::rows(&people, &book, id, &project);
+        let now = (self.assistants.notes.at)();
+        let result = Activity::change(&look::path(id), |s| {
+            let board = s.projects.entry(scope.clone()).or_default();
+            if board.next.is_none() { board.next = s.cadence.next(now, &card.history_zone); }
+            board.observe(current, now.max(0) as u64);
+            board.mark_seen(shown);
+            Ok(())
+        });
+        match result {
+            Ok(data) => {
+                self.assistants.notes.activity.insert(id.clone(), data.clone());
+                card.activity.data = data;
+                card.activity.scope = Some(scope);
+                card.activity.version = self.delegate.task_revision.get();
+                card.activity.unavailable = None;
+            }
+            Err(why) => card.activity.unavailable = Some(why),
+        }
+    }
+
+    fn edit_activity(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut Activity, &str, i64) -> Result<(), String>) {
+        let Some(card) = self.assistants.notes.card.as_ref().filter(|c| c.view == View::Background) else { return };
+        let people = self.assistants.store.inspect();
+        let Some(place) = card.project().and_then(|project| look::grant(&people, &card.id, project))
+            .filter(|p| card.activity.scope.as_ref() == Some(&look::key(p)) && self.machine.is_none()) else {
+            return self.activity_error(look::unavailable(), cx);
+        };
+        let result = Activity::change(&look::path(&card.id), |s| edit(s, &look::key(place), self.notes_now()));
+        match result {
+            Ok(_) => {
+                if let Some(c) = self.assistants.notes.card.as_mut() { c.fault = None; }
+                self.refresh_activity();
+                cx.notify();
+            }
+            Err(why) => self.activity_error(why, cx),
+        }
+    }
+
+    fn start_suggestion(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        use super::assistants::Act;
+        let Some(card) = self.assistants.notes.card.as_ref().filter(|c| c.view == View::Background && c.activity.showing) else { return };
+        let (id, Some(project), Some(scope)) = (card.id.clone(), card.project().cloned(), card.activity.scope.clone()) else { return };
+        let people = self.assistants.store.inspect();
+        if self.machine.is_some() || !look::grant(&people, &id, &project).is_some_and(|p| look::key(p) == scope) {
+            return self.activity_error(look::unavailable(), cx);
+        }
+        if let Err(why) = crate::assistant_availability::check(id.as_str()) { return self.activity_error(why, cx) }
+        let missing = || tr!("That suggestion is no longer listed.").to_owned();
+        let file = look::path(&id);
+        let expected = card.activity.data.projects.get(&scope).and_then(|b| b.draft(key, false).ok()).map(str::to_owned);
+        let Ok(data) = Activity::read(&file) else { return self.activity_error(missing(), cx) };
+        let Some(ask) = data.projects.get(&scope).and_then(|b| b.draft(key, false).ok())
+            .filter(|ask| Some(*ask) == expected.as_deref()) else { return self.activity_error(missing(), cx) };
+        let home = people.binding_of(&id, Part::Talks, &project).map(|tie| tie.id.clone());
+        let act = self.assistant_act_in(id.as_str(), Some(&project), cx);
+        if !matches!(act, Act::Front(_) | Act::Begin { .. } | Act::Resume { .. })
+            || !matches!(self.assistant_do(act, window, cx), crate::open_door::Said::Went | crate::open_door::Said::Opened) {
+            return self.activity_error(tr!("Open the assistant’s Thread again").to_owned(), cx);
+        }
+        let Some(pane) = self.tabs.get(self.active).map(|t| t.focused).filter(|pane| {
+            self.tie_of_pane(*pane, &self.assistants.store.inspect(), cx)
+                .is_some_and(|tie| tie.assistant == id && tie.project == project && tie.binding == home)
+        }) else { return self.activity_error(tr!("Open the assistant’s Thread again").to_owned(), cx) };
+        let Some(chat) = self.panes.get(&pane).and_then(|p| p.chat.clone()) else {
+            return self.activity_error(tr!("Open the assistant’s Thread again").to_owned(), cx);
+        };
+        let occupied = chat.read(cx).has_draft(cx) || !chat.read(cx).draft(cx).is_empty() || chat.read(cx).editing_draft(cx).is_some();
+        let saved = Activity::change(&file, |s| {
+            let b = s.projects.get_mut(&scope).ok_or_else(missing)?;
+            if b.draft(key, occupied)? != ask { return Err(missing()) }
+            b.hide(key, true)
+        });
+        match saved {
+            Ok(state) => { self.assistants.notes.activity.insert(id.clone(), state); }
+            Err(why) => return self.activity_error(why, cx),
+        }
+        self.set_notes_aside(cx);
+        self.space_conversation(pane, &id, cx);
+        self.focus_pane(pane, window, cx);
+        chat.update(cx, |view, cx| view.add_text(ask, window, cx));
+        cx.notify();
+    }
+}
+
+impl Workspace {
+    fn activity_view(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        use widgets::Kind::{Quiet, Secondary};
+        let theme = self.theme;
+        let panel = &card.activity;
+        let data = &panel.data;
+        let board = panel.scope.as_ref().and_then(|scope| data.projects.get(scope));
+        let unseen = board.map_or(0, Board::unseen);
+        let label = if panel.showing { tr!("Automations").to_owned() } else {
+            format!("{} · {} ({unseen})", tr!("Activity"), tr!("Up next"))
+        };
+        let mut out = vec![self.notes_button("bot-activity".into(), label, Secondary, cx, |this, window, cx| {
+            if let Some(card) = this.assistants.notes.card.as_mut() {
+                card.activity.showing = !card.activity.showing;
+                this.load_activity(window, cx);
+                cx.notify();
+            }
+        })];
+        if !panel.showing {
+            out.extend(self.notes_background_view(card, window, cx));
+            return out;
+        }
+        let Some(board) = board else {
+            out.push(Self::notes_line(panel.unavailable.clone().unwrap_or_else(look::unavailable), theme.warn));
+            out.push(self.notes_button("bot-activity-retry".into(), tr!("Retry"), Quiet, cx,
+                |this, window, cx| { this.load_activity(window, cx); cx.notify(); }));
+            return out;
+        };
+        if panel.version != self.delegate.task_revision.get() {
+            let owner = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |this, cx| { this.refresh_activity(); cx.notify(); });
+            });
+        }
+        let paused = crate::assistant_availability::paused(card.id.as_str());
+        let running = self.assistants.notes.scanning.contains(&card.id);
+        let head = div().flex_none().flex().items_center().justify_between()
+            .child(anatomy::label(&theme, tr!("Look around")))
+            .child(self.notes_button("bot-look-now".into(), if running { tr!("Looking…") } else { tr!("Look now") }, Secondary, cx,
+                |this, _, cx| {
+                    let Some(c) = this.assistants.notes.card.as_ref() else { return };
+                    let Some(project) = c.project().cloned() else { return };
+                    this.start_look(c.id.clone(), Some(project), cx);
+                }));
+        out.push(head.into_any_element());
+        let mut cadence = div().flex_none().flex().flex_wrap().gap(px(design::SM));
+        for (i, (value, label)) in [
+            (Cadence::Off, tr!("Off")), (Cadence::Weekdays, tr!("Every 4 hours (weekdays)")),
+            (Cadence::TwoHours, tr!("Every 2 hours")), (Cadence::Twice, tr!("Twice daily")),
+            (Cadence::Morning, tr!("Every morning")),
+        ].into_iter().enumerate() {
+            cadence = cadence.child(self.notes_button(format!("bot-look-cadence-{i}"), label,
+                if data.cadence == value { Secondary } else { Quiet }, cx, move |this, _, cx| {
+                    this.edit_activity(cx, |s, _, now| {
+                        if s.cadence != value {
+                            s.cadence = value;
+                            let next = value.next(now, &crate::zone::Zone::local());
+                            for b in s.projects.values_mut() { b.next = next; }
+                        }
+                        Ok(())
+                    });
+                }));
+        }
+        out.push(cadence.into_any_element());
+        let mut times = Vec::new();
+        if let Some(at) = board.last { times.push(format!("{} · {}", tr!("Last checked"), card.history_zone.show(at))); }
+        if paused { times.push(tr!("This assistant is paused").to_owned()); }
+        else if let Some(at) = board.next { times.push(format!("{} · {}", tr!("Next run"), card.history_zone.show(at))); }
+        if !times.is_empty() { out.push(Self::notes_line(times.join("   "), if paused { theme.warn } else { theme.text_dim })); }
+        let prompt = self.notes_well(&card.focus_prompt, "bot-look-focus", window, cx);
+        out.push(div().flex_none().flex().items_center().gap(px(design::SM))
+            .child(div().flex_1().min_w_0().child(prompt))
+            .child(self.notes_button("bot-look-save".into(), tr!("Save focus"), Secondary, cx, |this, _, cx| {
+                let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                let focus = card.focus_prompt.read(cx).text().trim().to_owned();
+                if crate::graphemes::head(&focus, 500) != focus || crate::assistant_grants::scrub::text(&focus) != focus {
+                    return this.activity_error(tr!("Use up to 500 characters without private information.").into(), cx);
+                }
+                this.edit_activity(cx, |s, _, _| { s.focus = focus; Ok(()) });
+            })).into_any_element());
+        let shown = if panel.all { 5 } else { 3 };
+        let rows: Vec<_> = board.items.iter().filter(|s| s.visible()).collect();
+        out.push(anatomy::label(&theme, tr!("Up next")).into_any_element());
+        if rows.is_empty() { out.push(Self::notes_line(tr!("No pending suggestions").into(), theme.text_dim)); }
+        for (i, s) in rows.iter().take(shown).enumerate() {
+            let (start, dismiss) = (s.id.clone(), s.id.clone());
+            let text = div().flex_1().min_w_0().flex().flex_col()
+                .child(Self::notes_line(s.title.clone(), theme.text))
+                .child(Self::notes_line(format!("{} · {}", s.reason, s.source), theme.text_dim));
+            out.push(div().flex_none().flex().items_center().gap(px(design::SM)).child(text)
+                .child(self.notes_button(format!("bot-next-start-{i}"), tr!("Start"), Secondary, cx,
+                    move |this, window, cx| this.start_suggestion(&start, window, cx)))
+                .child(self.notes_button(format!("bot-next-dismiss-{i}"), tr!("Dismiss"), Quiet, cx, move |this, _, cx| {
+                    this.edit_activity(cx, |state, scope, _| state.projects.get_mut(scope).ok_or_else(look::unavailable)?.hide(&dismiss, false));
+                })).into_any_element());
+        }
+        if rows.len() > 3 {
+            out.push(self.notes_button("bot-next-more".into(), if panel.all { tr!("Show less") } else { tr!("Show all") }, Quiet, cx, |this, _, cx| {
+                if let Some(card) = this.assistants.notes.card.as_mut() { card.activity.all = !card.activity.all; }
+                this.refresh_activity();
+                cx.notify();
+            }));
+        }
+        if unseen > 0 {
+            out.push(self.notes_button("bot-next-seen".into(), tr!("Mark seen"), Quiet, cx, |this, _, cx| {
+                this.edit_activity(cx, |s, scope, _| {
+                    s.projects.get_mut(scope).ok_or_else(look::unavailable)?.mark_seen(5);
+                    Ok(())
+                });
+            }));
+        }
+        out.extend(self.task_board(card, board, cx));
+        out
+    }
+
+    fn task_board(&self, card: &Card, board: &Board, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        use widgets::Kind::{Quiet, Secondary};
+        let theme = self.theme;
+        let now = self.notes_now().max(0) as u64;
+        let stale = card.activity.data.stale;
+        let mut out = vec![anatomy::label(&theme, tr!("Tasks")).into_any_element()];
+        let mut choices = div().flex_none().flex().flex_wrap().items_center().gap(px(design::SM))
+            .child(Self::notes_line(tr!("Stale after").into(), theme.text_dim));
+        for (i, value) in [Stale::Three, Stale::Five, Stale::Seven, Stale::Fourteen, Stale::Never].into_iter().enumerate() {
+            let label = value.days().map_or_else(|| tr!("Never").to_owned(), |days| crate::elapsed::span_fine(days * 86_400));
+            choices = choices.child(self.notes_button(format!("bot-stale-{i}"), label, if stale == value { Secondary } else { Quiet }, cx,
+                move |this, _, cx| this.edit_activity(cx, |s, _, _| { s.stale = value; Ok(()) })));
+        }
+        out.push(choices.into_any_element());
+        let live = self.live_workers(cx);
+        let mut rows: Vec<_> = board.tasks.iter().filter_map(|task| {
+            let mark = board.marks.get(&task.id).cloned().unwrap_or_default();
+            if mark.cleared { return None }
+            let group = mark.group(task, stale, now, task.live(&live));
+            Some((group, task, mark.until))
+        }).collect();
+        rows.sort_by_key(|(group, task, until)| (*group, if *group == Group::Snoozed { *until } else { 0 }, std::cmp::Reverse(task.changed)));
+        if rows.is_empty() { out.push(Self::notes_line(crate::assistant_space::empty_words(crate::assistant_space::Tab::Tasks).into(), theme.text_dim)); }
+        let mut last = None;
+        for (i, &(group, task, until)) in rows.iter().enumerate() {
+            if last != Some(group) {
+                last = Some(group);
+                let name = match group {
+                    Group::NeedsYou => tr!("Needs you"), Group::Working => tr!("Working"), Group::Waiting => tr!("Waiting"),
+                    Group::Planned => tr!("Planned"), Group::Snoozed => tr!("Snoozed"), Group::Stale => tr!("Stale"), Group::Closed => tr!("Closed"),
+                };
+                out.push(anatomy::label(&theme, name).into_any_element());
+                if group == Group::Closed {
+                    let closed = rows.iter().filter(|(g, _, _)| *g == Group::Closed).map(|(_, t, _)| (t.id.clone(), t.changed)).collect::<Vec<_>>();
+                    out.push(self.notes_button("bot-tasks-clear".into(), tr!("Clear closed"), Quiet, cx, move |this, _, cx| {
+                        this.task_marks(&closed, TaskAction::Clear, cx);
+                    }));
+                }
+            }
+            let key = task.id.clone();
+            let changed = task.changed;
+            let title = if group == Group::Snoozed { format!("{} · {}", task.title, card.history_zone.show(until as i64)) } else { task.title.clone() };
+            out.push(Self::notes_line(title, theme.text));
+            let mut tools = div().flex_none().flex().flex_wrap().gap(px(design::SM))
+                .child(self.notes_button(format!("bot-task-thread-{i}"), tr!("Open Thread"), Quiet, cx, move |this, window, cx| {
+                    let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                    let people = this.assistants.store.inspect();
+                    let tasks = this.delegate.stores.tasks.read();
+                    let Some(project) = card.project() else { return };
+                    let (owner, project) = (card.id.clone(), project.clone());
+                    let mut visible = crate::assistant_find::access::history_gate(&people, &tasks, &crate::assistant_find::access::Disk, &owner, &project);
+                    if let Some(task) = tasks.all().iter().find(|t| t.id.as_str() == key && t.changed == changed && visible(t))
+                        && !crate::assistant_tasks::replaced::superseded(tasks.all()).contains(&task.id) {
+                        this.set_notes_aside(cx);
+                        this.visit_branch_task(task, window, cx);
+                    } else { this.activity_error(tr!("That task is not there any more").into(), cx); }
+                }));
+            let open = card.activity.evidence.as_ref() == Some(&task.id);
+            if !task.attempts.is_empty() {
+                let key = task.id.clone();
+                tools = tools.child(self.notes_button(format!("bot-task-evidence-{i}"),
+                    if open { tr!("Show less") } else { tr!("Open evidence") }, Quiet, cx, move |this, _, cx| {
+                        if let Some(c) = this.assistants.notes.card.as_mut() { c.activity.evidence = (!open).then(|| key.clone()); }
+                        this.refresh_activity();
+                        cx.notify();
+                    }));
+            }
+            if let Some(stamp) = task.attempts.last().filter(|a| !a.evidence.paths.is_empty())
+                .and_then(|a| a.evidence.receipt.clone()) {
+                let key = task.id.clone();
+                tools = tools.child(self.notes_button(format!("bot-task-changes-{i}"), tr!("View changes"), Quiet, cx,
+                    move |this, window, cx| this.activity_changes(&key, &stamp, window, cx)));
+            }
+            let mut actions = Vec::new();
+            if group == Group::Closed { actions.push((tr!("Reopen"), TaskAction::Reopen)); }
+            else {
+                if group == Group::Snoozed { actions.push((tr!("Clear snooze"), TaskAction::Wake)); }
+                else {
+                    actions.push((tr!("Snooze 1 day"), TaskAction::Snooze(1)));
+                    actions.push((tr!("Snooze 3 days"), TaskAction::Snooze(3)));
+                }
+                actions.push((tr!("Close"), TaskAction::Close));
+            }
+            for (j, (label, action)) in actions.into_iter().enumerate() {
+                let ticket = [(task.id.clone(), task.changed)];
+                tools = tools.child(self.notes_button(format!("bot-task-{i}-{j}"), label, Quiet, cx,
+                    move |this, _, cx| this.task_marks(&ticket, action, cx)));
+            }
+            out.push(tools.into_any_element());
+            if open {
+                out.push(Self::notes_line(format!("{} · {}", tr!("Goal"), task.goal), theme.text));
+                for a in task.attempts.iter().rev() {
+                    let when = card.history_zone.show(a.at as i64);
+                    out.push(Self::notes_line(format!("{} {} · {} · {when}", tr!("Attempt"), a.number, a.outcome), theme.text));
+                    if !a.summary.is_empty() { out.push(Self::notes_line(a.summary.clone(), theme.text_dim)); }
+                    if let Some(thread) = &a.evidence.thread {
+                        out.push(Self::notes_line(format!("{} · {thread}", tr!("Thread")), theme.text_dim));
+                    }
+                    if let Some(c) = &a.evidence.checks {
+                        out.push(Self::notes_line(tr_f!("Recorded checks · {ok} passed · {bad} failed · {other} skipped, stale or unknown",
+                            ok = c.passed, bad = c.failed, other = c.stale + c.unknown + c.not_run + c.skipped), theme.text_dim));
+                    }
+                    if a.evidence.partial { out.push(Self::notes_line(tr!("Partial evidence").into(), theme.warn)); }
+                    for path in &a.evidence.paths { out.push(Self::notes_line(path.clone(), theme.text_dim)); }
+                }
+            }
+        }
+        out
+    }
+
+    fn activity_changes(&mut self, key: &str, stamp: &str, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::assistant_tasks::evidence::saved;
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let Some(project) = card.project() else { return };
+        let book = self.delegate.stores.tasks.read();
+        let task = crate::assistant_tasks::id::OperationId::parse(key).and_then(|id| book.get(&id));
+        let Some(task) = task.filter(|task| task.owner == card.id && task.project == *project && self.delegate_may_read(&task.id)
+            && saved::identity(task).as_deref() == Some(stamp) && saved::Proof::read(task).is_some()
+            && !crate::assistant_tasks::replaced::superseded(book.all()).contains(&task.id)) else {
+            return self.activity_error(tr!("That task is not there any more").into(), cx);
+        };
+        let Some(binding) = task.caller.binding.as_ref() else {
+            return self.activity_error(tr!("The Thread that wrote it is not open here").into(), cx);
+        };
+        self.open_bound_thread(&task.owner, &task.project, binding.as_str(), window, cx);
+        if let Some(pane) = self.assistant_task_destination(task, true, cx)
+            && self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane) {
+            self.set_notes_aside(cx);
+            self.assistant_result_files(pane, task.clone(), stamp.to_owned(), window, cx);
+        } else {
+            self.activity_error(tr!("The Thread that wrote it is not open here").into(), cx);
+        }
+    }
+
+    fn task_marks(&mut self, keys: &[(String, u64)], action: TaskAction, cx: &mut Context<Self>) {
+        self.refresh_activity();
+        self.edit_activity(cx, |s, scope, now| {
+            let board = s.projects.get_mut(scope).ok_or_else(look::unavailable)?;
+            for (id, changed) in keys {
+                let Some(task) = board.tasks.iter().find(|t| t.id == *id && t.changed == *changed) else {
+                    return Err(tr!("That task is not there any more").into());
+                };
+                let mark = board.marks.entry(id.clone()).or_default();
+                if matches!(action, TaskAction::Clear) && mark.group(task, s.stale, now as u64, false) != Group::Closed {
+                    return Err(tr!("That task is not there any more").into());
+                }
+                mark.apply(action, now.max(0) as u64);
+            }
+            Ok(())
+        });
     }
 }

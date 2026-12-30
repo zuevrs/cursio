@@ -24,7 +24,7 @@ pub fn draft_owner<'a>(snapshot: &'a Snapshot, session: &str, agent: &str, folde
     });
     let (one, tie) = claims.next()?;
     if claims.next().is_some() || !tie.is_active() || tie.part != Part::Talks || !tie.who.account.is_empty()
-        || one.talks.agent != agent || one.check_use("", folder).ok()?.project != tie.project
+        || one.thread_seat(tie).is_none() || one.check_use("", folder).ok()?.project != tie.project
     {
         return None;
     }
@@ -36,7 +36,7 @@ pub fn eligible(snapshot: &Snapshot, id: &AssistantId, binding: &Binding) -> boo
     let Some(session) = binding.conversation.as_deref() else { return false };
     if !super::binding::valid_session(session) || !super::opening::readable(snapshot) || binding.part != Part::Talks
         || !binding.who.host.is_empty() || !binding.who.account.is_empty()
-        || owner.talks.agent != binding.who.agent
+        || owner.thread_seat(binding).is_none()
         || binding.retired.is_some_and(|end| end.why != Ended::Closed)
         || !owner.allowed.iter().any(|place| place.project == binding.project
             && owner.check_use("", Path::new(&place.root)).is_ok_and(|clear| clear.project == binding.project))

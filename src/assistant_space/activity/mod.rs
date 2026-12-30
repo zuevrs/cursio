@@ -1,0 +1,263 @@
+//! Per-bot preferences and per-grant observations. Closing a row never stops
+//! a worker, approves a request or deletes the underlying run.
+use crate::zone::{self, Zone};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cadence { Off, TwoHours, #[default] Weekdays, Twice, Morning }
+
+impl Cadence {
+    pub fn next(self, now: i64, zone: &Zone) -> Option<i64> {
+        let hours: &[i64] = match self {
+            Self::Off => return None,
+            Self::TwoHours => &[8, 10, 12, 14, 16, 18, 20],
+            Self::Weekdays => &[8, 12, 16, 20],
+            Self::Twice => &[8, 13],
+            Self::Morning => &[8],
+        };
+        let today = zone.local_of(now).div_euclid(zone::DAY);
+        (today..=today + 7).filter(|day| self != Self::Weekdays || (1..=5).contains(&zone::weekday(*day)))
+            .find_map(|day| hours.iter().find_map(|hour| zone::moment_of(zone, day, hour * 3600, now)))
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Stale { Three, Five, #[default] Seven, Fourteen, Never }
+
+impl Stale {
+    pub fn days(self) -> Option<u64> {
+        Some(match self {
+            Self::Three => 3, Self::Five => 5, Self::Seven => 7, Self::Fourteen => 14, Self::Never => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Group { NeedsYou, Working, Waiting, Planned, Snoozed, Stale, Closed }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Evidence {
+    pub thread: Option<String>,
+    pub paths: Vec<String>,
+    pub checks: Option<crate::assistant_tasks::evidence::Tally>,
+    pub partial: bool,
+    pub review_pending: bool,
+    pub receipt: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attempt {
+    pub number: u32,
+    pub round: u32,
+    pub at: u64,
+    pub outcome: String,
+    pub summary: String,
+    pub evidence: Evidence,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Task {
+    pub id: String,
+    pub goal: String,
+    pub title: String,
+    pub changed: u64,
+    pub status: Group,
+    pub attempts: Vec<Attempt>,
+}
+
+impl Task {
+    pub fn live(&self, sessions: &HashSet<String>) -> bool {
+        self.status == Group::Working && self.attempts.last().and_then(|a| a.evidence.thread.as_ref())
+            .is_some_and(|session| sessions.contains(session))
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub until: u64,
+    pub closed: Option<bool>,
+    pub cleared: bool,
+    pub at: u64,
+}
+
+#[derive(Clone, Copy)]
+pub enum Action { Snooze(u64), Wake, Close, Reopen, Clear }
+
+impl Mark {
+    pub fn apply(&mut self, action: Action, now: u64) {
+        self.at = now;
+        self.until = 0;
+        match action {
+            Action::Snooze(days) => self.until = now.saturating_add(days.saturating_mul(86400)),
+            Action::Wake => {}
+            Action::Close => self.closed = Some(true),
+            Action::Reopen => { self.closed = Some(false); self.cleared = false; }
+            Action::Clear => self.cleared = true,
+        }
+    }
+
+    pub fn group(&self, task: &Task, threshold: Stale, now: u64, live: bool) -> Group {
+        if self.closed.unwrap_or(task.status == Group::Closed) { return Group::Closed }
+        if self.until > now { return Group::Snoozed }
+        let status = if task.status == Group::Closed { Group::Planned } else { task.status };
+        let last = task.changed.max(self.at).max(self.until);
+        if !live && last > 0 && status != Group::NeedsYou
+            && threshold.days().is_some_and(|days| now.saturating_sub(last) >= days * 86400) {
+            Group::Stale
+        } else { status }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suggestion {
+    pub id: String,
+    pub title: String,
+    pub reason: String,
+    pub source: String,
+    pub ask: String,
+    pub created_at: i64,
+    pub seen: bool,
+    pub dismissed: bool,
+    pub started: bool,
+}
+
+impl Suggestion {
+    fn fingerprint(kind: &str, fingerprint: &str) -> String {
+        crate::sha256::hex(format!("{kind}\0{fingerprint}").as_bytes())
+    }
+
+    pub fn new(kind: &str, fingerprint: &str, title: String, reason: String, source: String, ask: String, now: i64) -> Self {
+        Self { id: Self::fingerprint(kind, fingerprint), title, reason, source, ask,
+            created_at: now, seen: false, dismissed: false, started: false }
+    }
+
+    pub fn visible(&self) -> bool { !self.dismissed && !self.started }
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Board {
+    pub last: Option<i64>,
+    pub next: Option<i64>,
+    pub items: Vec<Suggestion>,
+    pub hidden: Vec<String>,
+    pub marks: BTreeMap<String, Mark>,
+    pub tasks: Vec<Task>,
+}
+
+impl Board {
+    pub fn observe(&mut self, mut tasks: Vec<Task>, now: u64) {
+        let mut previous = HashSet::new();
+        for task in &self.tasks {
+            previous.insert(Suggestion::fingerprint("task", &format!("{}:{}", task.id, task.changed)));
+        }
+        let mut old: BTreeMap<_, _> = std::mem::take(&mut self.tasks).into_iter().map(|t| (t.id.clone(), t)).collect();
+        for row in &mut tasks {
+            if let Some(mut past) = old.remove(&row.id) {
+                if past.changed < row.changed && past.status != row.status {
+                    self.marks.remove(&row.id);
+                }
+                for attempt in row.attempts.drain(..) {
+                    past.attempts.retain(|a| (a.number, a.round) != (attempt.number, attempt.round));
+                    past.attempts.push(attempt);
+                }
+                row.attempts = past.attempts;
+            }
+        }
+        // A task that disappeared from the authorised snapshot must not
+        // leave its title behind in an older suggestion.
+        for task in &tasks {
+            if !self.marks.get(&task.id).is_some_and(|m| m.closed == Some(true) || m.cleared || m.until > now) {
+                previous.remove(&Suggestion::fingerprint("task", &format!("{}:{}", task.id, task.changed)));
+            }
+        }
+        self.items.retain(|item| !previous.contains(&item.id));
+        self.tasks = tasks;
+    }
+
+    pub fn unseen(&self) -> usize { self.items.iter().filter(|s| s.visible() && !s.seen).count() }
+
+    pub fn refresh(&mut self, mut candidates: Vec<(u8, Suggestion)>, now: i64) {
+        candidates.sort_by_key(|(rank, _)| *rank);
+        let mut seen = HashSet::new();
+        self.items = candidates.into_iter().filter_map(|(_, mut row)| {
+            if !seen.insert(row.id.clone()) || self.hidden.contains(&row.id) { return None }
+            if let Some(old) = self.items.iter().find(|old| old.id == row.id) {
+                row.created_at = old.created_at;
+                row.seen = old.seen;
+            }
+            Some(row)
+        }).take(5).collect();
+        self.last = Some(now);
+    }
+
+    pub fn mark_seen(&mut self, count: usize) {
+        for item in self.items.iter_mut().filter(|s| s.visible()).take(count) { item.seen = true; }
+    }
+
+    pub fn draft(&self, id: &str, occupied: bool) -> Result<&str, String> {
+        let item = self.items.iter().find(|s| s.id == id && s.visible())
+            .ok_or_else(|| tr!("That suggestion is no longer listed.").to_owned())?;
+        if occupied { return Err(tr!("Home has an unsent draft. Finish it before starting this suggestion.").to_owned()) }
+        Ok(&item.ask)
+    }
+
+    pub fn hide(&mut self, id: &str, started: bool) -> Result<(), String> {
+        self.draft(id, false)?;
+        if let Some(item) = self.items.iter_mut().find(|s| s.id == id) {
+            item.started = started;
+            item.seen = true;
+            item.dismissed = !started;
+            self.hidden.push(id.to_owned());
+            if self.hidden.len() > 256 { self.hidden.remove(0); }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Activity {
+    pub cadence: Cadence,
+    pub focus: String,
+    pub stale: Stale,
+    pub projects: BTreeMap<String, Board>,
+}
+
+fn invalid() -> String { tr!("Bot activity did not load.").to_owned() }
+
+impl Activity {
+    pub fn read(path: &Path) -> Result<Self, String> {
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(crate::io_words::why(&e)),
+            Ok(m) if m.is_file() && m.len() <= 16 * 1024 * 1024 => {
+                let bytes = std::fs::read(path).map_err(|e| crate::io_words::why(&e))?;
+                serde_json::from_slice(&bytes).map_err(|_| invalid())
+            }
+            _ => Err(invalid()),
+        }
+    }
+
+    pub fn change(path: &Path, edit: impl FnOnce(&mut Self) -> Result<(), String>) -> Result<Self, String> {
+        let dir = path.parent().ok_or_else(invalid)?;
+        crate::atomic_file::make_private_folders(dir).map_err(|e| crate::io_words::why(&e))?;
+        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) { return Err(invalid()) }
+        let turn = crate::install::hold_for(path, std::time::Duration::from_millis(40), |_| {});
+        if turn.gave_up() { return Err(tr!("Bot activity is busy. Try again.").to_owned()) }
+        let mut value = Self::read(path)?;
+        let before = value.clone();
+        edit(&mut value)?;
+        if before != value {
+            let bytes = serde_json::to_vec(&value).map_err(|_| invalid())?;
+            if bytes.len() > 16 * 1024 * 1024 { return Err(invalid()) }
+            crate::atomic_file::write(path, &bytes, crate::atomic_file::PRIVATE).map_err(|e| crate::io_words::why(&e))?;
+        }
+        Ok(value)
+    }
+}
+
+#[cfg(test)]
+mod tests;

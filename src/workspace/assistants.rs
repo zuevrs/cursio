@@ -22,7 +22,7 @@ use crate::assistants::boundary::Cleared;
 use crate::assistants::id::{AssistantId, BindingId, ProjectId};
 use crate::assistants::lines::{self, Away, Line, Pulse};
 use crate::assistants::opening::{self, Opening};
-use crate::assistants::permit::Refused;
+use crate::assistants::permit::{Refused, SideThread};
 use crate::assistants::record::{Assistant, Seat};
 use crate::assistants::sheet::Reach;
 use crate::assistants::snapshot::Snapshot;
@@ -42,11 +42,17 @@ enum ResumeSession {
     Unwritten,
 }
 
+#[derive(Clone)]
+struct Parent {
+    id: BindingId,
+    picked: Option<SideThread>,
+}
+
 /// A Thread that was begun for an assistant and whose agent has not said its conversation yet.
 #[derive(Clone)]
 pub(super) struct Pending {
     resume: Option<ResumeSession>,
-    parent: Option<BindingId>,
+    parent: Option<Parent>,
     retry: Option<String>,
     pane: PaneId,
     id: AssistantId,
@@ -152,6 +158,16 @@ mod session_tests {
 }
 
 impl Pending {
+    fn seat(&self, one: &Assistant) -> Option<Seat> {
+        if let Some(parent) = &self.parent {
+            if let Some(choice) = &parent.picked { return Some(choice.seat().clone()) }
+            if self.resume.is_some() {
+                return one.bindings.iter().find(|tie| tie.id == parent.id).and_then(|tie| one.thread_seat(tie));
+            }
+        }
+        Some(one.talks.clone())
+    }
+
     /// The empty pane belongs to the launch. Once it reports a conversation its provider has to agree too.
     fn accepts(&self, terminal: &crate::terminal::Terminal) -> bool {
         launch_matches(&self.who.agent, Workspace::assistant_provider(terminal), terminal.session())
@@ -162,7 +178,13 @@ impl Pending {
     /// assistant's, and a press on the assistant does not go to it.
     fn still_holds(&self, one: &Assistant) -> bool {
         self.who.host.is_empty() && self.who.account.is_empty() && one.host == self.who.host
-            && one.is_active() && one.seat_for(Part::Talks).agent == self.who.agent && one.allowed.iter().any(|allowed| allowed.project == self.cleared.project)
+            && one.is_active() && self.parent.as_ref().and_then(|p| p.picked.as_ref()).map_or_else(
+                || one.talks.agent == self.who.agent || self.parent.as_ref().is_some_and(|parent| {
+                    one.bindings.iter().any(|b| b.id == parent.id && b.is_active() && b.who == self.who
+                        && b.project == self.cleared.project && one.thread_seat(b).is_some())
+                }),
+                |choice| choice.seat().agent == self.who.agent && choice.current(one, &self.cleared))
+            && one.allowed.iter().any(|allowed| allowed.project == self.cleared.project)
     }
 }
 
@@ -218,12 +240,26 @@ struct Seen {
 
 // A held pane already owns its composer. Only this exact request may
 // release the terminal, even after a provider change or a delayed retry.
+#[derive(Clone)]
 struct SkillLaunch {
+    picked: Option<SideThread>,
     id: AssistantId,
     seat: Seat,
     cleared: Cleared,
     resume: Option<BindingId>,
     policy: Result<super::assistant_toolbox::access::Policy, ()>,
+}
+
+impl SkillLaunch {
+    fn matches(&self, one: &Assistant) -> bool {
+        if let Some(choice) = &self.picked {
+            return choice.current(one, &self.cleared) && choice.seat() == &self.seat;
+        }
+        if let Some(key) = &self.resume {
+            return one.bindings.iter().find(|tie| &tie.id == key).and_then(|tie| one.thread_seat(tie)).as_ref() == Some(&self.seat);
+        }
+        one.talks == self.seat
+    }
 }
 
 /// What the window keeps of its assistants.
@@ -823,7 +859,7 @@ impl Workspace {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn begin_bot(&mut self, id: &AssistantId, cleared: &Cleared, seat: &Seat, parent: Option<BindingId>,
+    fn begin_bot(&mut self, id: &AssistantId, cleared: &Cleared, seat: &Seat, parent: Option<Parent>,
         entry: &catalogue::Entry, line: String, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId>
     {
         self.cold_bot_pane(|this| this.open_tab(Some(cleared.folder.clone()), Some(format!("{line}\r")), window, cx));
@@ -841,7 +877,9 @@ impl Workspace {
     fn seed_bot(&mut self, pane: PaneId, id: &AssistantId, cleared: &Cleared, seat: &Seat,
         entry: &catalogue::Entry, line: &str, window: &mut Window, cx: &mut Context<Self>)
     {
-        self.hold_bot(pane, id, seat, cleared.clone(), None, window, cx);
+        let picked = self.assistants.pending.iter().find(|p| p.pane == pane)
+            .and_then(|p| p.parent.as_ref()?.picked.clone());
+        self.hold_bot(pane, id, seat, cleared.clone(), None, picked, window, cx);
         self.panes[&pane].terminal.update(cx, |terminal, cx| {
             terminal.seed_chat_meta(entry.name.clone(), cleared.folder.to_string_lossy().into_owned(), cx);
         });
@@ -858,14 +896,17 @@ impl Workspace {
         let source = one.bindings.iter().find(|b| &b.id == binding && b.project == cleared.project
             && b.conversation.as_ref() == Some(&past.id))?;
         if !crate::assistants::reopen::eligible(&snapshot, id, source) { return None }
+        let seat = one.thread_seat(source)?;
+        if seat != one.talks && (self.assistant_entry(&seat.agent).is_none()
+            || seat.model.as_ref().is_some_and(|model| !super::assistant_models::offered(&seat.agent, model))) { return None }
         let pane = self.cold_bot_pane(|this| this.resume_found_with(past, line, true, false, window, cx))?;
-        self.hold_bot(pane, id, &one.talks, cleared, Some(binding.clone()), window, cx);
+        self.hold_bot(pane, id, &seat, cleared, Some(binding.clone()), None, window, cx);
         Some(pane)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn hold_bot(&mut self, pane: PaneId, id: &AssistantId, seat: &Seat, cleared: Cleared, resume: Option<BindingId>,
-        window: &mut Window, cx: &mut Context<Self>)
+        picked: Option<SideThread>, window: &mut Window, cx: &mut Context<Self>)
     {
         // Both seed_chat_meta and the deferred first frame call Terminal::launch.
         // Set the hold before either, including the hidden-tab grace timer.
@@ -874,6 +915,7 @@ impl Workspace {
             terminal.set_draft_scope(Some(format!("{}:{}", id.as_str(), cleared.project.as_str())));
         });
         let launch = Rc::new(SkillLaunch {
+            picked,
             id: id.clone(), seat: seat.clone(), cleared, resume, policy: super::assistant_toolbox::access::blocked(id.as_str()),
         });
         self.assistants.preparing.retain(|pane, _| self.panes.contains_key(pane));
@@ -883,13 +925,13 @@ impl Workspace {
 
     fn prepare_bot(&mut self, pane: PaneId, launch: Rc<SkillLaunch>, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.assistants.store.clone();
-        let (id, seat, cleared) = (launch.id.clone(), launch.seat.clone(), launch.cleared.clone());
+        let request = (*launch).clone();
         let work = cx.background_executor().spawn(async move {
             let snapshot = store.read();
-            let one = snapshot.get(&id).filter(|one| opening::readable(&snapshot) && one.talks == seat
-                && one.check_use("", &cleared.folder).as_ref() == Ok(&cleared))
+            let one = snapshot.get(&request.id).filter(|one| opening::readable(&snapshot) && request.matches(one)
+                && one.check_use("", &request.cleared.folder).as_ref() == Ok(&request.cleared))
                 .ok_or_else(|| tr!("Check the assistant's agent and Project, then try again.").to_owned())?;
-            super::assistant_space::install_skills(&store, one, &cleared.root, &seat.agent)
+            super::assistant_space::install_skills(&store, one, &request.cleared.root, &request.seat.agent)
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
@@ -909,20 +951,25 @@ impl Workspace {
         if self.machine.is_some() || terminal.read(cx).has_started() { return }
         let snapshot = self.assistants.store.read();
         let owner = snapshot.get(&launch.id);
-        let valid = opening::readable(&snapshot) && owner.is_some_and(|one| one.talks == launch.seat
+        let valid = opening::readable(&snapshot) && owner.is_some_and(|one| launch.matches(one)
             && one.check_use("", &launch.cleared.folder).as_ref() == Ok(&launch.cleared)
             && super::assistant_toolbox::access::blocked(one.id.as_str()) == launch.policy
-            && self.with_agent_facts(&one.talks.agent, |facts| one.standing(Part::Talks, facts).blocked().is_none())
+            && self.with_agent_facts(&launch.seat.agent, |facts| crate::assistants::agent::resolve(&launch.seat, Part::Talks, facts).blocked().is_none())
+            && (launch.picked.is_none() || (self.assistant_entry(&launch.seat.agent).is_some()
+                && !crate::assistant_availability::paused(launch.id.as_str())))
             && match &launch.resume {
                 Some(id) => one.bindings.iter().any(|b| &b.id == id && b.project == launch.cleared.project
                     && b.conversation.as_deref() == terminal.read(cx).resumed_from()
                     && crate::assistants::reopen::eligible(&snapshot, &one.id, b)),
                 None => self.assistants.pending.iter().any(|p| p.pane == pane && p.id == one.id && p.still_holds(one)
                     && p.cleared == launch.cleared && p.parent.as_ref().is_none_or(|parent| {
-                        snapshot.binding_for_use(&p.id, parent, &p.who, &p.cleared.project).is_ok()
+                        if let Some(choice) = &parent.picked {
+                            choice.current(one, &p.cleared) && one.bindings.iter().any(|b| b.id == parent.id
+                                && crate::assistants::reopen::eligible(&snapshot, &one.id, b))
+                        } else { snapshot.binding_for_use(&p.id, &parent.id, &p.who, &p.cleared.project).is_ok() }
                     })),
             });
-        if !valid && owner.is_some_and(|one| one.talks != launch.seat) && launch.resume.is_none() {
+        if !valid && launch.picked.is_none() && owner.is_some_and(|one| one.talks != launch.seat) && launch.resume.is_none() {
             self.refresh_bot_launches(&launch.id, window, cx);
             if !self.assistants.preparing.contains_key(&pane) { return }
         }
@@ -994,12 +1041,33 @@ impl Workspace {
         window: &mut Window, cx: &mut Context<Self>,
     ) {
         let Some(one) = snapshot.get(id) else { return };
+        let Some(source) = one.bindings.iter().find(|tie| tie.id == parent && &tie.project == project) else { return };
+        if !crate::assistants::reopen::eligible(snapshot, id, source) || !source.is_active() { return }
+        self.pick_bot_thread(one, source, window, cx);
+    }
+
+    pub(super) fn launch_bot_thread(&mut self, id: &AssistantId, revision: u64, source: &crate::assistants::binding::Binding,
+        choice: Option<Seat>, window: &mut Window, cx: &mut Context<Self>)
+    {
+        let snapshot = self.assistants.store.read();
+        let Some(one) = snapshot.get(id).filter(|o| o.revision == revision && self.machine.is_none()
+            && !crate::assistant_availability::paused(id.as_str()) && source.is_active()
+            && crate::assistants::reopen::eligible(&snapshot, id, source)) else {
+            return self.notice_error(tr!("Bot unavailable. Try again."), cx);
+        };
+        let project = &source.project;
+        let parent = source.id.clone();
         let Some(place) = one.allowed.iter().find(|place| &place.project == project) else { return };
-        let who = Identity { host: String::new(), agent: one.talks.agent.clone(), account: String::new() };
-        let Ok(source) = snapshot.binding_for_use(id, &parent, &who, project) else { return };
-        if source.part != Part::Talks || source.conversation.is_none() || self.machine.is_some() { return }
+        let seat = choice.as_ref().unwrap_or(&one.talks);
+        let who = Identity { host: String::new(), agent: seat.agent.clone(), account: String::new() };
+        if choice.is_some() && (!self.offers_shared_agent(&seat.agent) || seat.model.as_ref().is_some_and(|model|
+            !super::assistant_models::offered(&seat.agent, model)
+            || !crate::small_jobs::listed(&seat.agent).iter().any(|(value, _)| value == model))) {
+            return self.notice_error(tr!("Check the assistant's agent and Project, then try again."), cx);
+        }
         if let Some(waiting) = self.assistants.pending.iter().find(|waiting| &waiting.id == id && waiting.who == who
-            && waiting.resume.is_none() && waiting.parent.as_ref() == Some(&parent) && &waiting.cleared.project == project
+            && waiting.seat(one).as_ref() == Some(seat) && waiting.still_holds(one)
+            && waiting.resume.is_none() && waiting.parent.as_ref().is_some_and(|p| p.id == parent) && &waiting.cleared.project == project
             && self.panes.get(&waiting.pane).is_some_and(|pane| waiting.accepts(pane.terminal.read(cx)))) {
             let target = waiting.pane;
             // Reuse the unsent child directly. Front opens Home and takes
@@ -1019,11 +1087,18 @@ impl Workspace {
             Some((health, off)) => Facts { health: Some(health), switched_off: *off, ..Facts::default() },
             None => Facts::default(),
         };
-        let ask = crate::assistants::permit::Ask {
-            assistant: id, part: Part::Talks, folder: Path::new(&place.root), who: &who, binding: Some(&parent), facts: &facts,
+        let Ok(cleared) = one.check_use("", Path::new(&place.root)) else {
+            return self.notice_error(tr!("Restore the folder or update the assistant’s folders in Settings"), cx);
         };
-        let permit = match snapshot.permit(&ask) {
-            Ok(permit) => permit,
+        let picked = if choice.is_some() || source.who != who {
+            SideThread::authorize(&snapshot, id, &parent, &cleared, seat, &facts).map(Some)
+        } else {
+            snapshot.permit(&crate::assistants::permit::Ask {
+                assistant: id, part: Part::Talks, folder: &cleared.folder, who: &who, binding: Some(&parent), facts: &facts,
+            }).map(|_| None)
+        };
+        let picked = match picked {
+            Ok(picked) => picked,
             Err(reason) => {
                 self.assistant_cannot(refused_words(&reason, &one.name, &lines::agent_name(&who.agent)), cx);
                 return;
@@ -1033,12 +1108,12 @@ impl Workspace {
             self.assistant_cannot(tr_f!("{name} cannot be started as a Thread here", name = one.name), cx);
             return;
         };
-        let Some(line) = super::assistant_toolbox::access::launch(id.as_str(), self.assistant_launch_line(&entry, &one.talks)) else {
+        let Some(line) = super::assistant_toolbox::access::launch(id.as_str(), self.assistant_launch_line(&entry, seat)) else {
             self.assistant_cannot(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
             return;
         };
-        let cleared = permit.cleared;
-        if let Some(pane) = self.begin_bot(id, &cleared, &one.talks, Some(parent), &entry, line, window, cx) {
+        let parent = Parent { id: parent, picked };
+        if let Some(pane) = self.begin_bot(id, &cleared, seat, Some(parent), &entry, line, window, cx) {
             self.assistants.branches.launched(id.as_str(), pane);
             self.space_conversation(pane, id, cx);
             self.focus_pane(pane, window, cx);
@@ -1356,7 +1431,7 @@ impl Workspace {
         // The ended card may omit the id even though the old pane reported it.
         if source.conversation.as_deref() != terminal.session() { return None }
         Some(Pending {
-            parent: Some(parent),
+            parent: Some(Parent { id: parent, picked: None }),
             resume: Some(target.map_or(ResumeSession::Unwritten, |id| ResumeSession::Known(id.to_owned()))),
             retry: None,
             pane, id: tie.assistant, cleared, who,
@@ -1379,8 +1454,14 @@ impl Workspace {
                 self.say_here(tr!("Check the assistant's agent and Project, then try again.").to_owned(), true, cx);
                 return;
             };
-            let resume = waiting.parent.clone().filter(|_| matches!(waiting.resume, Some(ResumeSession::Known(_))));
-            self.hold_bot(new, &waiting.id, &one.talks, waiting.cleared.clone(), resume, window, cx);
+            let resume = waiting.parent.as_ref().map(|p| p.id.clone()).filter(|_| matches!(waiting.resume, Some(ResumeSession::Known(_))));
+            let Some(seat) = waiting.seat(one) else {
+                terminal.update(cx, |terminal, _| terminal.hold_for_switch_lookup());
+                self.say_here(tr!("Check the assistant's agent and Project, then try again.").to_owned(), true, cx);
+                return;
+            };
+            let picked = waiting.parent.as_ref().and_then(|p| p.picked.clone());
+            self.hold_bot(new, &waiting.id, &seat, waiting.cleared.clone(), resume, picked, window, cx);
         }
         if self.assistant_waits_for_tie(new) { return }
         terminal.update(cx, |terminal, _| terminal.defer_assistant_scope());
@@ -1412,6 +1493,7 @@ impl Workspace {
         let in_project = one.check_use("", &folder).is_ok_and(|clear| clear.project == waiting.cleared.project);
         let holder = snapshot.sole_holder_of(&session);
         if let (Some(parent), Some(resume)) = (&waiting.parent, &waiting.resume) {
+            let parent = &parent.id;
             use super::assistant_space::{Return, destination};
             let Ok(source) = snapshot.binding_for_use(&waiting.id, parent, &waiting.who, &waiting.cleared.project) else { return };
             if !crate::assistants::reopen::eligible(&snapshot, &waiting.id, source) || !in_project { return }
@@ -1446,7 +1528,8 @@ impl Workspace {
             Attachment::Save => {}
         }
         let saved = match &waiting.parent {
-            Some(parent) => opening::save_session(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session, Some(parent)),
+            Some(Parent { picked: Some(choice), .. }) => opening::save_side(&self.assistants.store, choice, &waiting.cleared, &waiting.who, &session),
+            Some(parent) => opening::save_session(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session, Some(&parent.id)),
             None => opening::remember(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session),
         };
         // A failed attachment must not turn this pane into the other assistant's Thread. Retry on an explicit return or a different conversation, never on every streamed update.
@@ -1477,7 +1560,7 @@ impl Workspace {
         let pending = self.assistants.pending.iter().find(|one| one.pane == pane)?;
         let snapshot = self.assistants.store.read();
         let one = snapshot.get(&pending.id).filter(|one| one.is_active())?;
-        let talks = one.seat_for(Part::Talks);
+        let talks = &pending.seat(one)?;
         let cleared = one.check_use(&pending.who.host, &pending.cleared.folder).ok()?;
         if !pending.still_holds(one) || cleared != pending.cleared {
             return None;
