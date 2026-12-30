@@ -1700,7 +1700,7 @@ impl Workspace {
         if self.is_browser_pane(id) {
             return self.render_browser_pane(id, rect, focused, window, cx);
         }
-        self.render_pane(id, rect, focused, cx).into_any_element()
+        self.render_pane(id, rect, focused, window, cx).into_any_element()
     }
 
     /// The card of a pane, `rect` big and at `rect`'s corner (a card drawn at the corner of a box that is on its way, `zoom` and `split_motion`, is `rect` at the box's own corner).
@@ -1709,6 +1709,7 @@ impl Workspace {
         id: PaneId,
         rect: Rect,
         focused: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = self.theme;
