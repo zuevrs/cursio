@@ -40,6 +40,8 @@ use crate::assistant_tasks::report::End;
 use crate::assistant_tasks::steer::Actor;
 use crate::assistant_tasks::store::Tasks;
 use crate::assistants::agent::{Facts, Part};
+use crate::assistants::delegation::{Budget, DelegationRecap, Limit, Start, Worker, WorkerHealth, MAX_DEPTH};
+use crate::assistant_tasks::record::Operation;
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::store::Store as People;
 use crate::chat_ui::{DelegateAct, DelegateKeep, DelegateKind, DelegateNote, DelegateOffer, DelegatePiece, DelegateRule, Delegation};
@@ -328,7 +330,7 @@ impl Where {
 
 /// The doors of the grants, made for one call.
 fn with_handoffs<T>(stores: &Stores, run: &str, doors: &dyn Doors, act: impl FnOnce(&Handoffs<'_>) -> T) -> T {
-    with_starter(stores, run, doors, doors, act)
+    with_starter(stores, run, doors, doors, Budget::default(), act)
 }
 
 pub(super) fn rule_door<T>(stores: &Stores, act: impl FnOnce(&Handoffs<'_>) -> T) -> T {
@@ -358,7 +360,7 @@ fn rule_execution(workspace: &Workspace, door: &Handoffs<'_>, id: &GrantId) -> E
 }
 
 /// `with_handoffs`, with `starter` for the door that the work is begun through, where it is not `doors` itself.
-fn with_starter<T>(stores: &Stores, run: &str, doors: &dyn Doors, starter: &dyn Starter, act: impl FnOnce(&Handoffs<'_>) -> T) -> T {
+fn with_starter<T>(stores: &Stores, run: &str, doors: &dyn Doors, starter: &dyn Starter, budget: Budget, act: impl FnOnce(&Handoffs<'_>) -> T) -> T {
     let confinement = Cards;
     let handoffs = Handoffs {
         tasks: &stores.tasks,
@@ -368,7 +370,7 @@ fn with_starter<T>(stores: &Stores, run: &str, doors: &dyn Doors, starter: &dyn 
         starter,
         finder: doors,
         spend: doors,
-        limits: Limits::default(),
+        limits: Limits { depth: MAX_DEPTH, per_thread: budget.parallel(), per_owner: budget.parallel(), ..Limits::default() },
         run,
     };
     act(&handoffs)
@@ -609,6 +611,56 @@ struct Conversation {
 }
 
 /// What the window keeps of the handoffs of its assistants.
+#[derive(Clone)]
+struct RequestGroup {
+    turn: String,
+    budget: Budget,
+}
+
+struct ToolWatch {
+    call: String,
+    news: u64,
+    quiet: Instant,
+}
+
+fn health_words(health: &WorkerHealth) -> String {
+    match health {
+        WorkerHealth::WaitingForYou => tr!("Waiting for your answer").into(),
+        WorkerHealth::Disconnected => tr!("Disconnected").into(),
+        WorkerHealth::NotStarted => tr!("Not started").into(),
+        WorkerHealth::StalledTool { tool_name, elapsed_secs } =>
+            tr_f!("No output from {tool} for {time}", tool = tool_name, time = crate::elapsed::span(*elapsed_secs)),
+        WorkerHealth::Working => tr!("Working").into(),
+        WorkerHealth::Completed => tr!("Done").into(),
+        WorkerHealth::Failed => tr!("Failed").into(),
+        WorkerHealth::Stopped => tr!("Stopped").into(),
+    }
+}
+
+fn recap_row(recap: &DelegationRecap) -> (String, String, crate::wire::AgentState) {
+    use crate::wire::AgentState;
+    let mut lines = vec![tr_f!("{done} done · {failed} failed · {stopped} stopped · {waiting} waiting",
+        done = recap.completed, failed = recap.failed, stopped = recap.stopped, waiting = recap.waiting)];
+    if let Some(count) = recap.changed_files {
+        lines.push(tr_f!("Verified changed files · {count}", count = count));
+    }
+    for worker in &recap.workers {
+        lines.push(format!("{} · {}", health_words(&worker.health), worker.summary));
+    }
+    let state = if recap.failed > 0 { AgentState::Error } else if recap.waiting + recap.stopped > 0 { AgentState::Waiting }
+        else if recap.working > 0 { AgentState::Working } else { AgentState::Done };
+    let keys = recap.workers.iter().map(|w| w.key.as_str()).collect::<Vec<_>>().join("/");
+    (format!("delegation/{keys}"), lines.join("\n"), state)
+}
+
+fn budget_message(limit: Limit) -> String {
+    match limit {
+        Limit::Depth => tr!("A handoff can go at most three levels deep.").into(),
+        Limit::Handoffs => tr!("Four handoffs already requested in this turn.").into(),
+        Limit::Parallel => tr!("Wait for a task to finish before starting another.").into(),
+    }
+}
+
 pub(super) struct Delegate {
     pub(super) open_offer: Option<PathBuf>,
     pub(super) stores: Stores,
@@ -621,6 +673,8 @@ pub(super) struct Delegate {
     keeps: Vec<(PaneId, GrantId, RuleOffer)>,
     recaps: Vec<recap::Pending>,
     tracking: recap::Tracking,
+    requests: HashMap<OperationId, RequestGroup>,
+    tools: HashMap<String, ToolWatch>,
     /// The tasks that a start is being made for, so that a card that was pressed does not stand again while it is made.
     beginning: Vec<String>,
     starting: Vec<Starting>,
@@ -669,6 +723,8 @@ impl Delegate {
             keeps: Vec::new(),
             recaps: Vec::new(),
             tracking: recap::Tracking::default(),
+            requests: HashMap::new(),
+            tools: HashMap::new(),
             beginning: Vec::new(),
             starting: Vec::new(),
             begun: Vec::new(),
@@ -922,6 +978,93 @@ impl Workspace {
         self.delegate.seen.borrow().by_pane.get(&pane).cloned().unwrap_or_default()
     }
 
+    fn worker_health(&self, task: &Operation, pane: Option<PaneId>, cx: &gpui_kit::App) -> WorkerHealth {
+        use crate::assistant_tasks::phase::{Reason, Outcome};
+        match (task.phase, task.outcome, task.reason) {
+            (_, Some(Outcome::Done), _) => return WorkerHealth::Completed,
+            (_, Some(Outcome::Stopped | Outcome::Withdrawn | Outcome::Dropped), _) | (_, _, Some(Reason::Stopped)) =>
+                return WorkerHealth::Stopped,
+            (_, _, Some(Reason::Gone)) => return WorkerHealth::Disconnected,
+            (Phase::Ended, _, _) => return WorkerHealth::Failed,
+            (Phase::Proposed | Phase::Waiting, _, _) => return WorkerHealth::NotStarted,
+            _ => {}
+        }
+        let log = pane.and_then(|id| self.panes.get(&id)?.terminal.read(cx).chat());
+        let waiting = task.phase == Phase::NeedsAnswer || task.asks.iter().any(|ask| ask.is_live())
+            || log.is_some_and(|log| log.asked().is_some());
+        // A missing view alone is not evidence that the transport failed.
+        let connected = !log.is_some_and(|log| log.over || log.asleep || log.agentless);
+        let stalled = log.and_then(|log| {
+            let watch = self.delegate.tools.get(&task.id.report_key(task.round))?;
+            if log.news != watch.news { return None }
+            let name = log.items.iter().rev().take_while(|row| !matches!(row, chat::Item::Footer { .. })).find_map(|row| match row {
+                chat::Item::Tool(tool) if tool.id == watch.call && tool.state == chat::ToolState::Running => Some(&tool.title),
+                _ => None,
+            })?;
+            let label = crate::report::redact(name);
+            let label = crate::graphemes::head(&label, 60).to_owned();
+            Some((label, watch.quiet.elapsed().as_secs()))
+        });
+        WorkerHealth::live(task.child.is_some(), connected, waiting, stalled.as_ref().map(|(name, secs)| (name.as_str(), *secs)))
+    }
+
+    fn settle_single_request(&mut self, task: &Operation, window: &mut Window, cx: &mut Context<Self>) {
+        // The existing wake still owns single tasks and schedules. A local
+        // group already has a receipt and needs no additional agent message.
+        if self.delegate.requests.contains_key(&task.id) {
+            let people = self.delegate.stores.people.inspect();
+            if let Some(parent) = self.task_recipient(&people, task, cx)
+                && self.request_recap(task, parent, &self.notice_tasks(), &people, cx).is_some() { return }
+        }
+        self.settle_recap(task, window, cx);
+    }
+
+    fn publish_recap(&self, parent: PaneId, recap: &DelegationRecap, delivering: Option<&str>, cx: &mut Context<Self>) {
+        let settled = recap.workers.iter().all(|worker| matches!(worker.health,
+            WorkerHealth::Completed | WorkerHealth::Stopped | WorkerHealth::Failed | WorkerHealth::Disconnected)
+            && (Some(worker.key.as_str()) == delivering || self.delegate.shown.contains_key(&worker.key)
+                || matches!(worker.health, WorkerHealth::Stopped)));
+        if !settled { return }
+        let Some(terminal) = self.panes.get(&parent).map(|p| p.terminal.clone()) else { return };
+        let (key, text, state) = recap_row(recap);
+        if terminal.read(cx).chat().is_none_or(|log| standing_reports(log).contains(&key)) { return }
+        let target = recap.workers.iter().find_map(|worker| worker.thread).unwrap_or_default();
+        terminal.update(cx, |terminal, cx| terminal.chat_put(chat::Item::Report {
+            pane: target, name: tr!("Tasks").into(), state, said: text, task_key: Some(key),
+        }, cx));
+    }
+
+    fn request_recap(&self, task: &Operation, parent: PaneId, tasks: &crate::assistant_tasks::book::Book,
+        people: &crate::assistants::snapshot::Snapshot, cx: &gpui_kit::App) -> Option<DelegationRecap>
+    {
+        use crate::assistant_tasks::evidence::saved::Proof;
+        let turn = &self.delegate.requests.get(&task.id)?.turn;
+        let siblings = tasks.all().iter().filter(|other| other.replaced_by.is_none() && other.caller == task.caller
+            && other.owner == task.owner && other.project == task.project && other.round == 0
+            && self.delegate.requests.get(&other.id).is_some_and(|group| &group.turn == turn)).collect::<Vec<_>>();
+        if siblings.len() < 2 || task.round != 0 { return None }
+        let mut rows = Vec::new();
+        for other in siblings {
+            if self.task_recipient(people, other, cx) != Some(parent) { return None }
+            let thread = self.assistant_task_destination(other, false, cx);
+            let health = self.worker_health(other, thread, cx);
+            let key = stopped_job(other).map_or_else(|| other.id.report_key(other.round), |notice| notice.key);
+            let reported = other.id == task.id || has_receipt(&other.delivery, &self.delegate.run, &self.delegate.shown, &key);
+            let proof = reported.then(|| Proof::read(other)).flatten().filter(|proof| !proof.partial
+                && proof.has_snapshot() && proof.files == proof.paths.len());
+            let diff = thread.filter(|_| proof.as_ref().is_some_and(|p| p.files > 0)).map(|pane| (parent, pane));
+            let summary = crate::report::redact(&other.title);
+            let mut summary = crate::graphemes::head(&summary, 72).to_owned();
+            if reported && let Some(report) = other.report.as_ref().filter(|report| current_report(other, &report.link)) {
+                let text = crate::report::redact(&report.text);
+                let first = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
+                if !first.is_empty() { summary.push_str(" · "); summary.push_str(crate::graphemes::head(first, 96)); }
+            }
+            rows.push((turn.clone(), Worker { key, health, summary, thread, diff, verified_paths: proof.map(|p| p.paths) }));
+        }
+        Some(DelegationRecap::gather(turn, rows))
+    }
+
     /// The offers and the yes that may become a rule, for every Thread that has any.
     fn delegate_look(&self, cx: &gpui_kit::App) -> Seen {
         let people = std::cell::LazyCell::new(|| self.delegate.stores.people.read());
@@ -940,14 +1083,47 @@ impl Workspace {
             if task.replaced_by.is_some() || !super::assistant_space::source_is_current(&people, &task.owner, &task.project, &task.caller)
                 || !self.tie_of_pane(parent, &people, cx).is_some_and(|tie| tie.project == task.project) { continue }
             let roster = made.entry(parent).or_default();
-            roster.add_peer(task, &peer.name, scope);
-            if task.phase == Phase::Running && let Some(pane) = self.live_peer(&tasks, task, cx)
+            let worker = self.live_peer(&tasks, task, cx);
+            let health = self.worker_health(task, worker, cx);
+            let shown = match health {
+                WorkerHealth::NotStarted | WorkerHealth::Disconnected | WorkerHealth::Stopped =>
+                    format!("{} · {scope}", health_words(&health)),
+                _ => scope.clone(),
+            };
+            roster.add_peer(task, &peer.name, &shown);
+            if health != WorkerHealth::Working {
+                roster.set_peer_step(task.id.as_str(), &health_words(&health));
+            } else if task.phase == Phase::Running && let Some(pane) = worker
                 && let Some(log) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).chat())
                 && let Some(working) = &log.working
                 && let Some(step) = log.progress().and_then(|plan| plan.doing)
                     .or_else(|| log.doing().act_words()).or_else(|| working.doing.clone())
             {
                 roster.set_peer_step(task.id.as_str(), &step);
+            }
+        }
+        // A grouped delivery keeps its individually addressable worker rows.
+        // Never project a peer's private result into the sender's conversation.
+        let mut groups = HashMap::new();
+        for (id, group) in &self.delegate.requests {
+            if let Some(task) = tasks.get(id).filter(|t| t.replaced_by.is_none() && t.round == 0) {
+                groups.entry((&group.turn, &task.owner, &task.project, &task.caller.thread))
+                    .or_insert_with(Vec::new).push(task);
+            }
+        }
+        for group in groups.into_values() {
+            for task in &group {
+                // A single healthy worker already has a row in the family bar.
+                if group.len() == 1 && task.phase == Phase::Ended { continue }
+                let worker = self.live_peer(&tasks, task, cx);
+                let health = self.worker_health(task, worker, cx);
+                if group.len() == 1 && matches!(health, WorkerHealth::Working | WorkerHealth::Stopped) { continue }
+                let Some(parent) = self.question_parent(task, &people, cx) else { continue };
+                let roster = made.entry(parent).or_default();
+                if roster.has_peer(task.id.as_str()) { continue }
+                let words = health_words(&health);
+                roster.add_peer(task, &task.title, &words);
+                roster.set_peer_step(task.id.as_str(), &words);
             }
         }
         for grant in grants.grants() {
@@ -1192,6 +1368,10 @@ impl Workspace {
     /// An assistant asks to hand work over: the preview is made, the task is written down with exactly what the preview says, and the card stands over the field of the assistant's Thread. Nothing is
     /// started. Where a rule that a person made covers a request that was not spoken, the work begins and the person sees its Thread.
     pub(super) fn delegate_propose(&mut self, pane: PaneId, proposal: Proposal, window: &mut Window, cx: &mut Context<Self>) -> Result<Proposed, String> {
+        self.propose_for_turn(pane, pane, proposal, window, cx)
+    }
+
+    fn propose_for_turn(&mut self, source: PaneId, pane: PaneId, proposal: Proposal, window: &mut Window, cx: &mut Context<Self>) -> Result<Proposed, String> {
         let (owner, caller) = self.delegate_caller(pane, cx)?;
         crate::assistant_availability::check(owner.as_str())?;
         let folder = match proposal.folder.clone() {
@@ -1211,6 +1391,27 @@ impl Workspace {
                 (next, true)
             }
         };
+        // Peers consume the sender's turn even when approval belongs to a
+        // different Thread. Replay of a press consumes no additional slot.
+        let book = self.delegate.stores.tasks.read();
+        let log = self.panes.get(&source).and_then(|held| held.terminal.read(cx).chat());
+        let index = log.and_then(|log| log.items.iter().rposition(|row| matches!(row, chat::Item::User { queued: false, .. })));
+        let turn = match index {
+            Some(at) => format!("{}:{source}:{}:{at}", self.delegate.run, log.map_or(0, |log| log.replays)),
+            None => format!("press:{base}"),
+        };
+        let people = self.delegate.stores.people.inspect();
+        let parallel = people.get(&owner).and_then(|one| one.other.get("max_parallel_tasks"))
+            .map_or(8, |n| n.as_u64().unwrap_or_default() as usize);
+        let budget = Budget::new(parallel).map_err(budget_message)?;
+        let depth = book.child_of_thread(&caller.host, &caller.agent, &caller.thread).map_or(1, |op| op.depth.saturating_add(1));
+        self.delegate.requests.retain(|id, _| book.get(id).is_some());
+        if book.by_press(&base).is_none() {
+            let siblings = self.delegate.requests.iter().filter(|(_, group)| group.turn == turn);
+            let handed = siblings.clone().count();
+            let running = siblings.filter(|(id, _)| book.get(id).is_some_and(Operation::is_active)).count();
+            budget.permit(depth, handed, running, true).map_err(budget_message)?;
+        }
         let mut items = Vec::new();
         for (at, (source, text)) in proposal.passages.iter().enumerate() {
             items.push(Piece { id: format!("p{at}"), kind: DelegateKind::Passage, label: source.clone(), text: text.clone(), out: false });
@@ -1250,10 +1451,14 @@ impl Workspace {
             return Ok(if waiting { Proposed::Asked { op } } else { Proposed::Begun { op } });
         }
         self.remember_request(pane, &op, cx);
+        if let Some(id) = OperationId::parse(&op) {
+            self.delegate.requests.insert(id, RequestGroup { turn, budget });
+        }
         self.delegate_watch(window, cx);
         self.delegate.extras.insert(op.clone(), extra);
         cx.notify();
-        if made.by_rule && !proposal.spoken && !review {
+        let start = Start::for_permission(!made.by_rule || proposal.spoken || review);
+        if start == Start::Ready {
             self.delegate_begin(&op, window, cx);
             return Ok(Proposed::Begun { op });
         }
@@ -1318,7 +1523,13 @@ impl Workspace {
                 if let Some(task) = OperationId::parse(&op).and_then(|id| book.get(&id))
                     && let Some(binding) = &task.caller.binding
                 {
-                    if let Some(to) = self.delegate_parent_of(&task.caller, cx) {
+                    if self.assistant_task_destination(task, true, cx) == Some(pane) {
+                        if task.phase == Phase::Ended && crate::assistant_tasks::evidence::saved::Proof::read(task).is_some_and(|p| p.files > 0) {
+                            self.delegate_saved_result(pane, task.clone(), cx);
+                        } else if let Some(child) = self.assistant_task_destination(task, false, cx) {
+                            self.task_jump(child, window, cx);
+                        }
+                    } else if let Some(to) = self.delegate_parent_of(&task.caller, cx) {
                         self.task_jump(to, window, cx);
                     } else {
                         self.open_bound_thread(&task.owner, &task.project, binding.as_str(), window, cx);
@@ -1462,7 +1673,9 @@ impl Workspace {
                 // Both offers are already durable. A failure to annotate the old one must never start
                 // another offer or prevent the person from seeing the one that now waits.
                 if made.fresh && let (Some(prior), Some(next)) = (OperationId::parse(old), OperationId::parse(&made.operation)) {
-                    let _ = self.delegate.stores.tasks.change(|book, _| book.link_preview(&prior, &next));
+                    if self.delegate.stores.tasks.change(|book, _| book.link_preview(&prior, &next)).is_ok()
+                        && let Some(group) = self.delegate.requests.remove(&prior)
+                    { self.delegate.requests.insert(next, group); }
                 }
                 self.delegate_settle(&mut extra, &made.operation);
                 self.delegate.extras.remove(old);
@@ -1511,6 +1724,14 @@ impl Workspace {
         self.delegate.forget();
         if let Err(refused) = said {
             self.say_here(refused_words(&refused), true, cx);
+        } else if self.delegate.requests.contains_key(&id) {
+            // Declining the last outstanding offer produces no worker notice.
+            let tasks = self.notice_tasks();
+            let people = self.delegate.stores.people.inspect();
+            if let Some(task) = tasks.get(&id)
+                && let Some(parent) = self.task_recipient(&people, task, cx)
+                && let Some(recap) = self.request_recap(task, parent, &tasks, &people, cx)
+            { self.publish_recap(parent, &recap, None, cx); }
         }
         cx.notify();
     }
@@ -1717,6 +1938,16 @@ impl Workspace {
             return;
         }
         let Some((owner, recovering)) = self.delegate.stores.tasks.read().get(&id).map(|task| (task.owner.clone(), task.start.is_some() || task.child.is_some())) else { return };
+        let budget = self.delegate.requests.get(&id).map(|group| group.budget).unwrap_or_default();
+        if !recovering && let Some(group) = self.delegate.requests.get(&id) {
+            let tasks = self.delegate.stores.tasks.read();
+            let active = self.delegate.requests.iter().filter(|(other, g)| **other != id && g.turn == group.turn
+                && (self.delegate.beginning.iter().any(|key| key == other.as_str()) || tasks.get(other).is_some_and(Operation::is_active))).count();
+            let Some(task) = tasks.get(&id) else { return };
+            if let Err(limit) = group.budget.permit(task.depth, 0, active, false) {
+                return self.say_here(budget_message(limit), true, cx);
+            }
+        }
         // A previous claim requires reconciliation even if the agent is unavailable now.
         let place = if recovering {
             self.delegate_where(&owner)
@@ -1732,7 +1963,7 @@ impl Workspace {
         // The decisions that the task carries are looked at once more by the door that the work is begun through (`Late`), after the guarded start has marked the yes as used and before anything is sent.
         let work = cx.background_executor().spawn(async move {
             let late = Late { inner: &*doors, grants: &stores.grants, keeper: &*keeper };
-            with_starter(&stores, &run, &*doors, &late, |handoffs| handoffs.start(&id, &place.here())).map(|done| (id, done))
+            with_starter(&stores, &run, &*doors, &late, budget, |handoffs| handoffs.start(&id, &place.here())).map(|done| (id, done))
         });
         let op = op.to_string();
         cx.spawn_in(window, async move |this, cx| {
@@ -2111,7 +2342,8 @@ impl Workspace {
         };
         // A restored transcript can contain the keyed row before the in-memory
         // receipt cache is rebuilt. A matching title or text is insufficient.
-        let standing = terminal.read(cx).chat().is_some_and(|log| standing_reports(log).contains(&job.key));
+        let standing = terminal.read(cx).chat().is_some_and(|log| standing_reports(log).iter().any(|key|
+            key == &job.key || key.strip_prefix("delegation/").is_some_and(|keys| keys.split('/').any(|k| k == job.key))));
         if standing {
             if let Some(receipt) = self.delegate.shown.get(&job.key) {
                 if child == 0 || self.delegate.evidence.has_row(parent, child) {
@@ -2127,7 +2359,20 @@ impl Workspace {
             return Ok(receipt);
         }
         let (state, said) = row_words(job.kind, &job.text, job.cut);
-        terminal.update(cx, |terminal, cx| terminal.chat_put(chat::Item::Report { pane: child, name: job.title.clone(), state, said: said.clone(), task_key: Some(job.key.clone()) }, cx));
+        let batch = tasks.get(&job.task).and_then(|task| self.request_recap(task, parent, &tasks, &people, cx));
+        if let Some(recap) = batch {
+            // The individual receipt is visible in the parent's worker roster.
+            // Keep the transcript to one row, keyed by every operation round.
+            self.delegate.forget();
+            if let Some(view) = self.panes.get(&parent).and_then(|pane| pane.chat.as_ref()) {
+                view.update(cx, |_, cx| cx.notify());
+            }
+            self.publish_recap(parent, &recap, Some(&job.key), cx);
+        } else {
+            terminal.update(cx, |terminal, cx| terminal.chat_put(chat::Item::Report {
+                pane: child, name: job.title.clone(), state, said: said.clone(), task_key: Some(job.key.clone()),
+            }, cx));
+        }
         let receipt = format!("row-{parent}-{}", job.key);
         self.delegate.shown.insert(job.key.clone(), receipt.clone());
         // What the task changed and which checks were seen to end is looked at once, for this row only (`evidence.rs`).
@@ -2243,6 +2488,18 @@ impl Workspace {
             // A replay can briefly lose its identity. Wait for both parts before consuming any rows.
             if terminal.session().is_none() || !Self::assistant_agent_matches(terminal, &one.link.agent) { continue }
             let Some(log) = terminal.chat() else { continue };
+            let running = log.items[log.turn_start()..].iter().rev().find_map(|row| match row {
+                chat::Item::Tool(tool) if tool.state == chat::ToolState::Running => Some(&tool.id),
+                _ => None,
+            });
+            if let Some(call) = running {
+                let watch = self.delegate.tools.entry(one.report_key.clone()).or_insert_with(|| ToolWatch {
+                    call: call.clone(), news: log.news, quiet: Instant::now(),
+                });
+                if watch.call != *call || watch.news != log.news {
+                    *watch = ToolWatch { call: call.clone(), news: log.news, quiet: Instant::now() };
+                }
+            } else { self.delegate.tools.remove(&one.report_key); }
             // The last turn of the Thread, as its own footer says how it came out: a turn that was too short to be seen at work is seen by it. The footer of a turn before it is not its end.
             let turn = last_turn::last_turn(&log.items, log.history);
             if log.working.is_some() || turn.how.is_some() {
@@ -2283,6 +2540,7 @@ impl Workspace {
             self.delegate_report(events, window, cx);
         }
         self.delegate_settle_results(cx);
+        self.delegate.tools.retain(|key, _| self.delegate.live.iter().any(|live| !live.ended && &live.report_key == key));
         let more = !self.delegate.recaps.is_empty() || self.waiting_for_check() || !self.delegate.starting.is_empty() || self.delegate.live.iter().any(|one| !one.ended) || !self.delegate.settling.is_empty();
         if !more {
             self.delegate.watching = false;
@@ -2362,7 +2620,7 @@ impl Workspace {
                     for (route, posting) in notices {
                         let Some(task) = tasks.get(&route.id).filter(|task| task.round == route.round) else { continue };
                         this.record_task_notice(task, route.event, Some(route.resume(posting)), window, cx);
-                        if task.phase == Phase::Ended { this.settle_recap(task, window, cx); }
+                        if task.phase == Phase::Ended { this.settle_single_request(task, window, cx); }
                         this.wake_worker(task, window, cx);
                     }
                 }
@@ -2512,7 +2770,10 @@ impl Workspace {
     {
         if let Some((_, job)) = self.saved_notice(task) {
             self.delegate_tell_here(&job, cx).ok()?;
-            return Some(job.key);
+            let parent = self.delegate_parent_of(&task.caller, cx)?;
+            let log = self.panes.get(&parent)?.terminal.read(cx).chat()?;
+            return standing_reports(log).into_iter().find(|key| key == &job.key
+                || key.strip_prefix("delegation/").is_some_and(|keys| keys.split('/').any(|k| k == job.key)));
         }
         // A refused delivery can be retried after an explicit unarchive.
         // Never repeat an uncertain send or let a stale click deliver a newer round.
@@ -2905,7 +3166,7 @@ impl Workspace {
                     access: Access::Read, folder: Some(peer.root), press: Some(peer.key),
                     spoken: self.asked_by_voice(envelope.pane, cx) || self.asked_by_voice(pane, cx),
                 };
-                let (task, state) = match self.delegate_propose(pane, proposal, window, cx)? {
+                let (task, state) = match self.propose_for_turn(envelope.pane, pane, proposal, window, cx)? {
                     Proposed::Asked { op } => (op, "awaiting_user"),
                     Proposed::Begun { op } => (op, "submitted"),
                 };
@@ -2951,7 +3212,7 @@ impl Workspace {
                     answer["route"] = serde_json::json!(route);
                 }
                 if matches!(envelope.action, Action::Follow { .. }) { self.wake_worker(op, window, cx); }
-                else { self.settle_recap(op, window, cx); }
+                else { self.settle_single_request(op, window, cx); }
                 self.delegate_watch(window, cx);
             }
             cx.notify();
@@ -2962,7 +3223,7 @@ impl Workspace {
 
     /// Keep a bound call on its original Thread. File ownership is a hint only.
     fn route_task_path(&self, task: &crate::assistant_tasks::record::Operation) -> Option<AssistantId> {
-        use crate::assistants::routing::{Candidate, route_for_path};
+        use crate::assistants::routing::{for_project, RouteDecision};
         let grants = self.delegate.stores.grants.read();
         let grant = grants.grant(&GrantId::parse(task.grant.as_deref()?)?)?;
         if grant.operation != task.id || grant.project != task.project || grant.owner != task.owner { return None }
@@ -2970,14 +3231,10 @@ impl Workspace {
             .or_else(|| self.delegate.extras.get(task.id.as_str())?.items.iter()
                 .find(|item| !item.out && matches!(item.kind, DelegateKind::File)).map(|item| item.label.as_str()))?;
         let people = self.delegate.stores.people.read();
-        let eligible: Vec<_> = people.active().filter(|one| one.host.is_empty()
-            && one.allowed.iter().any(|a| a.project == task.project)).collect();
-        let patterns: Vec<_> = eligible.iter().map(|one| one.other.get("paths")
-            .map(|value| serde_json::from_value::<Vec<String>>(value.clone()).unwrap_or_else(|_| vec![String::new()]))).collect();
-        let candidates: Vec<_> = eligible.iter().zip(&patterns).map(|(one, paths)| Candidate {
-            owner: &one.id, paths: paths.as_deref(),
-        }).collect();
-        route_for_path(path, &candidates).cloned()
+        match for_project(&task.project, path, people.active()) {
+            RouteDecision::Matched(owner) => Some(owner),
+            _ => None,
+        }
     }
 }
 

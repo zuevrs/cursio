@@ -2,7 +2,8 @@
 mod recovery;
 use recovery::Original;
 use super::*;
-use gpui_kit::AnyElement;
+use gpui_kit::{AnyElement, Focusable};
+use gpui_kit::component::{Sizable as _, input::{InputEvent, Textarea, TextareaState}};
 use crate::assistants::{Fault, id::AssistantId};
 use crate::controls::{self, FieldState};
 use crate::design::{self, card};
@@ -12,7 +13,22 @@ use crate::keymap::modes;
 type Owner = (AssistantId, u64, String, crate::assistants::record::Scope, Option<u64>);
 pub(super) type Previous = recovery::Previous<Owner>;
 
+struct SoulEditor {
+    doc: soul::Document,
+    area: Entity<TextareaState>,
+    generation: u64,
+    _typing: gpui_kit::Subscription,
+}
+
+impl SoulEditor {
+    fn dirty(&self, cx: &gpui_kit::App) -> bool {
+        self.area.read(cx).value().as_ref() != self.doc.text.as_str()
+    }
+}
+
 pub(super) struct Persona {
+    soul: Option<SoulEditor>,
+    discard_soul: Option<String>,
     opened: crate::assistants::record::Assistant,
     id: AssistantId,
     original: Original,
@@ -48,6 +64,11 @@ impl Persona {
 impl Workspace {
     pub(super) fn persona_type(&self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.assistants.persona.as_ref().filter(|form| form.preview.is_none()) else { return };
+        if let Some(editor) = &form.soul && editor.area.focus_handle(cx).is_focused(window) {
+            let value = format!("{}{text}", editor.area.read(cx).value());
+            editor.area.update(cx, |input, cx| input.set_value(value, window, cx));
+            return;
+        }
         if let Some(field) = [&form.role, &form.rules].into_iter().find(|field| field.read(cx).focus.is_focused(window)) {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
         }
@@ -91,7 +112,23 @@ impl Workspace {
         });
         window.focus(&role.read(cx).focus.clone(), cx);
         probe::forget_named("assistant-notes");
+        let soul = soul::Document::open(&self.assistants.store, one).ok().map(|doc| {
+            let area = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(3, 10).submit_on_enter(false));
+            area.update(cx, |input, cx| input.set_value(doc.text.clone(), window, cx));
+            let typing = cx.subscribe(&area, |this, source, event: &InputEvent, cx| {
+                if !matches!(event, InputEvent::Change) { return }
+                if let Some(form) = this.assistants.persona.as_mut()
+                    && form.soul.as_ref().is_some_and(|s| s.area.entity_id() == source.entity_id())
+                {
+                    form.discard_soul = None;
+                    form.discard = None;
+                    cx.notify();
+                }
+            });
+            SoulEditor { doc, area, generation: 0, _typing: typing }
+        });
         self.assistants.persona = Some(Persona {
+            soul, discard_soul: None,
             opened: one.clone(),
             id, original: Original::from(one), role, rules, _typing: typing,
             focus: cx.focus_handle(), preview: None, conflict: false, undo: None, discard: None, error: None,
@@ -119,7 +156,9 @@ impl Workspace {
         }
         let role = form.role.read(cx).text();
         let rules = form.rules.read(cx).text();
-        if form.original.needs_confirmation(role, rules, form.discard.as_ref()) {
+        let draft = form.soul.as_ref().filter(|s| s.dirty(cx)).map(|s| s.area.read(cx).value().to_string());
+        if form.original.needs_confirmation(role, rules, form.discard.as_ref()) || draft != form.discard_soul {
+            form.discard_soul = draft;
             form.discard = Some(Original {
                 name: form.original.name.clone(),
                 role: role.to_owned(),
@@ -140,6 +179,11 @@ impl Workspace {
         form.discard = None;
         form.preview = None;
         if review {
+            if form.soul.as_ref().is_some_and(|s| s.dirty(cx)) {
+                form.error = Some(tr!("Save SOUL.md before reviewing the profile.").into());
+                cx.notify();
+                return;
+            }
             match crate::assistants::persona_save::preview(form.role.read(cx).text(), form.rules.read(cx).text()) {
                 Ok((role, rules)) => {
                     form.preview = Some(Original { name: form.original.name.clone(), role, rules });
@@ -216,6 +260,68 @@ impl Workspace {
         }
     }
 
+    fn commit_soul(&mut self, editor: gpui_kit::EntityId, generation: u64, restore: Option<usize>,
+        window: &mut Window, cx: &mut Context<Self>)
+    {
+        if self.machine.is_some() { return }
+        let Some(form) = self.assistants.persona.as_mut().filter(|f| f.preview.is_none()) else { return };
+        let Some(soul) = form.soul.as_mut().filter(|s| s.area.entity_id() == editor && s.generation == generation) else { return };
+        let draft = soul.area.read(cx).value().to_string();
+        let store = &self.assistants.store;
+        let result = match restore {
+            Some(_) if draft != soul.doc.text => return,
+            Some(index) => soul.doc.restore(store, &form.opened, index),
+            None => soul.doc.save(store, &form.opened, &draft),
+        };
+        form.error = match result {
+            Ok(()) => {
+                soul.generation += 1;
+                if restore.is_some() {
+                    soul.area.update(cx, |input, cx| input.set_value(soul.doc.text.clone(), window, cx));
+                }
+                form.discard_soul = None;
+                None
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists =>
+                Some(tr!("SOUL.md changed. Copy your draft and reopen the profile.").into()),
+            Err(error) => Some(crate::io_words::why(&error)),
+        };
+        cx.notify();
+    }
+
+    pub(super) fn render_soul_section(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let form = self.assistants.persona.as_ref().filter(|f| f.preview.is_none())?;
+        let theme = self.theme;
+        let mut section = div().flex().flex_col().gap(px(controls::MD)).child(card::label(&theme, tr!("Persona · SOUL.md")));
+        let Some(soul) = &form.soul else {
+            return Some(section.child(card::sub(theme.text_dim).child(tr!("SOUL.md is unavailable in this assistant’s home."))).into_any_element());
+        };
+        let editor = soul.area.entity_id();
+        let generation = soul.generation;
+        let state = if soul.area.focus_handle(cx).is_focused(window) { FieldState::Focused } else { FieldState::Rest };
+        let well = controls::field_well(&theme, state)
+            .child(Textarea::new(&soul.area).xsmall().appearance(false).bordered(false).text_size(px(12.5)).line_height(px(18.0)));
+        section = section.child(probe::named(well, || "persona-soul".into()));
+        if soul.dirty(cx) {
+            let save = widgets::button("persona-soul-save", tr!("Save persona"), widgets::Kind::Secondary, theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.commit_soul(editor, generation, None, window, cx)));
+            section = section.child(probe::named(save, || "persona-soul-save".into()));
+        } else if !soul.doc.revisions.is_empty() {
+            let zone = crate::zone::Zone::local();
+            for (index, revision) in soul.doc.revisions.iter().enumerate() {
+                let stamp = super::assistant_notes_background::precise_time(&zone, revision.at as i64);
+                let preview = revision.text.lines().find(|line| !line.trim().is_empty()).unwrap_or(tr!("Empty"));
+                let preview = crate::graphemes::head(preview, 52);
+                let button = widgets::button(("persona-soul-restore", index), tr!("Restore"), widgets::Kind::Quiet, theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.commit_soul(editor, generation, Some(index), window, cx)));
+                section = section.child(div().flex().items_center().gap(px(controls::MD))
+                    .child(card::sub(theme.text_dim).flex_1().min_w_0().child(format!("{stamp} · {preview}")))
+                    .child(probe::named(button, move || format!("persona-soul-restore-{index}"))));
+            }
+        }
+        Some(section.into_any_element())
+    }
+
     pub(super) fn render_persona(&self, size: (f32, f32), window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Some(form) = self.assistants.persona.as_ref() else {
             probe::forget_named("persona-");
@@ -289,6 +395,7 @@ impl Workspace {
                 body = body.child(probe::named(well, move || id.to_string()));
             }
         }
+        if let Some(section) = self.render_soul_section(window, cx) { body = body.child(section); }
         if let Some(error) = &form.error {
             let warning = card::sub(theme.warn).child(SharedString::from(error.clone()));
             body = body.child(probe::named(warning, || "persona-warning".into()));
@@ -296,7 +403,11 @@ impl Workspace {
         let cancel = widgets::button("persona-cancel", tr!("Cancel"), widgets::Kind::Quiet, theme)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 if this.assistants.persona.as_ref().is_some_and(|form| form.role.entity_id() == editor) {
-                    this.close_persona(window, cx);
+                    if this.assistants.persona.as_ref().and_then(|f| f.soul.as_ref()).is_some_and(|s| s.dirty(cx)) {
+                        this.escape_persona(window, cx);
+                    } else {
+                        this.close_persona(window, cx);
+                    }
                 }
             }));
         let mut actions = vec![probe::named(cancel, || "persona-cancel".into()).into_any_element()];
@@ -371,12 +482,16 @@ impl Workspace {
                     "escape" => this.escape_persona(window, cx),
                     "tab" => {
                         if let Some(form) = this.assistants.persona.as_ref().filter(|form| form.preview.is_none()) {
-                            let next = if form.role.read(cx).focus.is_focused(window) { &form.rules } else { &form.role };
-                            window.focus(&next.read(cx).focus.clone(), cx);
+                            let mut fields = vec![form.role.read(cx).focus.clone(), form.rules.read(cx).focus.clone()];
+                            if let Some(editor) = &form.soul { fields.push(editor.area.focus_handle(cx)); }
+                            let at = fields.iter().position(|f| f.is_focused(window)).unwrap_or(fields.len() - 1);
+                            let step = if event.keystroke.modifiers.shift { fields.len() - 1 } else { 1 };
+                            window.focus(&fields[(at + step) % fields.len()], cx);
                         }
                     }
                     "enter" => {
                         if let Some(form) = this.assistants.persona.as_ref().filter(|form| form.preview.is_none()) {
+                            if form.soul.as_ref().is_some_and(|s| s.area.focus_handle(cx).is_focused(window)) { return }
                             if form.role.read(cx).focus.is_focused(window) {
                                 window.focus(&form.rules.read(cx).focus.clone(), cx);
                             } else {
@@ -500,5 +615,243 @@ mod tests {
         assert_eq!(latest.role, concurrent.get(&id).unwrap().role);
         assert_eq!(latest.conversation_rules, saved.conversation_rules);
         assert_eq!(retried.get(&other), before.get(&other));
+    }
+}
+
+/// A private home is a recorded allowance, including its identity at grant
+/// time. Never use a Project, the current pane, or a guessed renamed leaf.
+mod soul {
+    use crate::{atomic_file, assistants::{record::Assistant, store::{Store, owner_of_home}}};
+    use serde::{Deserialize, Serialize};
+    use std::{fs, io::{self, Read}, path::{Path, PathBuf}, time::SystemTime};
+
+    const LIMIT: usize = 64 * 1024;
+    const HISTORY: &str = ".cursio-soul-history.json";
+    const FILE: &str = "SOUL.md";
+    const KEEP: usize = 20;
+
+    #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    pub(super) struct Revision {
+        pub at: u64,
+        pub text: String,
+    }
+
+    #[derive(PartialEq, Eq)]
+    struct Version {
+        modified: SystemTime,
+        digest: String,
+    }
+
+    pub(super) struct Document {
+        root: PathBuf,
+        version: Option<Version>,
+        history: Option<Version>,
+        pub text: String,
+        pub revisions: Vec<Revision>,
+    }
+
+    fn home(store: &Store, one: &Assistant) -> io::Result<PathBuf> {
+        let deny = io::ErrorKind::PermissionDenied;
+        if !one.host.is_empty() || !one.is_active() { return Err(deny.into()) }
+        let base = store.home_of(&one.id, &one.name);
+        let mut places = one.allowed.iter().filter(|a| owner_of_home(&a.root).as_ref() == Some(&one.id));
+        let place = places.next().ok_or(deny)?;
+        let root = Path::new(&place.root);
+        let owner = base.parent().ok_or(deny)?;
+        let plain_dir = |p: &Path| fs::symlink_metadata(p).is_ok_and(|meta| {
+            #[cfg(windows)] {
+                use std::os::windows::fs::MetadataExt;
+                if meta.file_attributes() & 0x400 != 0 { return false }
+            }
+            meta.is_dir()
+        });
+        if places.next().is_some() || !root.is_absolute() || !owner.is_absolute()
+            || !plain_dir(owner.parent().ok_or(deny)?) || !plain_dir(owner)
+            || root.parent() != Some(crate::os_fs::canonical(owner)?.as_path()) || !plain_dir(root)
+        { return Err(deny.into()) }
+        let checked = one.check_use("", root).map_err(|_| deny)?;
+        if checked.project != place.project || checked.root != root || checked.folder != root { return Err(deny.into()) }
+        Ok(checked.root)
+    }
+
+    fn read(path: &Path, limit: usize) -> io::Result<(Vec<u8>, Option<Version>)> {
+        let invalid = io::ErrorKind::InvalidData;
+        let before = match fs::symlink_metadata(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), None)),
+            other => other?,
+        };
+        if !before.is_file() || before.len() > limit as u64 { return Err(invalid.into()) }
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)] {
+            use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+            if before.nlink() != 1 { return Err(invalid.into()) }
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        #[cfg(windows)] {
+            use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+            if before.file_attributes() & 0x400 != 0 { return Err(invalid.into()) }
+            options.custom_flags(0x00200000);
+        }
+        #[cfg(windows)]
+        let expected = crate::os_query::file_identity(path).ok_or(invalid)?;
+        let file = options.open(path)?;
+        #[cfg(windows)]
+        if crate::os_query::held_identity(&file) != Some(expected) { return Err(invalid.into()) }
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.len() != before.len() || meta.modified()? != before.modified()? { return Err(invalid.into()) }
+        #[cfg(unix)]
+        if crate::os_fs::file_identity(&before) != crate::os_fs::file_identity(&meta) { return Err(invalid.into()) }
+        let mut bytes = Vec::new();
+        (&file).take(limit as u64 + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != meta.len() || file.metadata()?.modified()? != meta.modified()? { return Err(invalid.into()) }
+        let version = Version { modified: meta.modified()?, digest: crate::sha256::hex(&bytes) };
+        Ok((bytes, Some(version)))
+    }
+
+    impl Document {
+        pub fn open(store: &Store, one: &Assistant) -> io::Result<Self> {
+            let root = home(store, one)?;
+            let (body, version) = read(&root.join(FILE), LIMIT)?;
+            let text = String::from_utf8(body).map_err(|_| io::ErrorKind::InvalidData)?;
+            let (bytes, history) = read(&root.join(HISTORY), KEEP * (6 * LIMIT + 128))?;
+            let revisions: Vec<Revision> = if history.is_none() { Vec::new() } else {
+                serde_json::from_slice(&bytes).map_err(|_| io::ErrorKind::InvalidData)?
+            };
+            if revisions.len() > KEEP || revisions.iter().any(|r| r.text.len() > LIMIT) { return Err(io::ErrorKind::InvalidData.into()) }
+            Ok(Self { root, version, history, text, revisions })
+        }
+
+        pub fn save(&mut self, store: &Store, one: &Assistant, draft: &str) -> io::Result<()> {
+            let conflict = io::ErrorKind::AlreadyExists;
+            if draft.len() > LIMIT { return Err(io::ErrorKind::InvalidInput.into()) }
+            if home(store, one)? != self.root { return Err(conflict.into()) }
+            let file = self.root.join(FILE);
+            let history = self.root.join(HISTORY);
+            let turn = crate::install::hold_for(&file, std::time::Duration::from_millis(100), |_| {});
+            if turn.gave_up() { return Err(io::ErrorKind::WouldBlock.into()) }
+            let check = |target: &Path, expected: &Path| -> io::Result<()> {
+                let latest = store.inspect();
+                let current = latest.get(&one.id).ok_or(conflict)?;
+                if !crate::assistants::persona_save::same_owner(one, current) || home(store, current)? != self.root
+                    || crate::os_fs::plain(target) != expected || read(&file, LIMIT)?.1 != self.version { return Err(conflict.into()) }
+                Ok(())
+            };
+            check(&file, &file)?;
+            if self.text == draft { return Ok(()) }
+            let mut revisions = self.revisions.clone();
+            revisions.insert(0, Revision { at: crate::manager_notes::now(), text: self.text.clone() });
+            revisions.truncate(KEEP);
+            let bytes = serde_json::to_vec(&revisions).map_err(io::Error::other)?;
+            // Publish the backup first. A failed replacement always leaves
+            // the prior document recoverable, even across a process crash.
+            atomic_file::write_checked(&history, &bytes, atomic_file::PRIVATE, |target| {
+                check(target, &history)?;
+                if read(&history, KEEP * (6 * LIMIT + 128))?.1 != self.history { return Err(conflict.into()) }
+                Ok(())
+            })?;
+            let (saved, stamp) = read(&history, KEEP * (6 * LIMIT + 128))?;
+            if saved != bytes { return Err(conflict.into()) }
+            atomic_file::write_checked(&file, draft.as_bytes(), atomic_file::PRIVATE, |target| {
+                check(target, &file)?;
+                if read(&history, KEEP * (6 * LIMIT + 128))?.1 != stamp { return Err(conflict.into()) }
+                Ok(())
+            })?;
+            let next = Self::open(store, one)?;
+            if next.text != draft { return Err(conflict.into()) }
+            *self = next;
+            Ok(())
+        }
+
+        pub fn restore(&mut self, store: &Store, one: &Assistant, index: usize) -> io::Result<()> {
+            let value = self.revisions.get(index).ok_or(io::ErrorKind::NotFound)?.text.clone();
+            self.save(store, one, &value)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::testkit::assistants::{personal, place, store_at};
+
+        fn setup() -> (Store, Assistant, PathBuf) {
+            let store = store_at(&place("assistant-soul"));
+            let id = store.create(personal("Thrush")).unwrap();
+            let root = store.home_of(&id, "Thrush");
+            fs::create_dir_all(&root).unwrap();
+            store.allow_folder(&id, 1, &root).unwrap();
+            let one = store.inspect().get(&id).unwrap().clone();
+            (store, one, root)
+        }
+
+        #[test]
+        fn multiline_history_survives_reopen_and_restore_is_reversible() {
+            let (store, one, root) = setup();
+            let mut doc = Document::open(&store, &one).unwrap();
+            for index in 0..24 {
+                doc.save(&store, &one, &format!("line {index}\n\nЗдравствуй\n")).unwrap();
+            }
+            let mut doc = Document::open(&store, &one).unwrap();
+            assert_eq!(doc.revisions.len(), KEEP);
+            assert_eq!(doc.revisions.last().unwrap().text, "line 3\n\nЗдравствуй\n");
+            let last = doc.text.clone();
+            doc.restore(&store, &one, 2).unwrap();
+            assert_eq!(fs::read_to_string(root.join(FILE)).unwrap(), "line 20\n\nЗдравствуй\n");
+            doc.restore(&store, &one, 0).unwrap();
+            assert_eq!(doc.text, last);
+            assert_eq!(store.inspect().get(&one.id), Some(&one));
+            let files = fs::read_dir(root).unwrap().filter_map(Result::ok)
+                .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md")).collect::<Vec<_>>();
+            assert_eq!(files.len(), 1);
+            assert_eq!(files[0].file_name(), FILE);
+        }
+
+        #[test]
+        fn concurrent_edits_block_both_save_and_restore() {
+            let (store, one, root) = setup();
+            let mut doc = Document::open(&store, &one).unwrap();
+            doc.save(&store, &one, "same length").unwrap();
+            atomic_file::write(&root.join(FILE), b"other words", atomic_file::PRIVATE).unwrap();
+            assert!(doc.save(&store, &one, "overwritten").is_err());
+            assert!(doc.restore(&store, &one, 0).is_err());
+            assert_eq!(fs::read_to_string(root.join(FILE)).unwrap(), "other words");
+            fs::remove_file(root.join(FILE)).unwrap();
+            assert!(doc.save(&store, &one, "missing").is_err());
+        }
+
+        #[test]
+        fn a_second_editor_cannot_replace_the_first_backup_or_follow_a_revoked_grant() {
+            let (store, one, root) = setup();
+            let mut first = Document::open(&store, &one).unwrap();
+            let mut second = Document::open(&store, &one).unwrap();
+            first.save(&store, &one, "first").unwrap();
+            let history = fs::read(root.join(HISTORY)).unwrap();
+            assert!(second.save(&store, &one, "second").is_err());
+            assert_eq!(fs::read(root.join(HISTORY)).unwrap(), history);
+            store.revoke_project(&one.id, one.revision, &one.allowed[0].project).unwrap();
+            assert!(first.save(&store, &one, "revoked").is_err());
+            assert_eq!(fs::read_to_string(root.join(FILE)).unwrap(), "first");
+        }
+
+        #[test]
+        fn refuses_unavailable_foreign_and_redirected_homes() {
+            let (store, mut one, root) = setup();
+            let mut doc = Document::open(&store, &one).unwrap();
+            #[cfg(unix)] {
+                let outside = root.parent().unwrap().join("outside");
+                for name in [FILE, HISTORY] {
+                    std::os::unix::fs::symlink(&outside, root.join(name)).unwrap();
+                    assert!(Document::open(&store, &one).is_err());
+                    assert!(doc.save(&store, &one, "redirect").is_err());
+                    assert!(!outside.exists());
+                    fs::remove_file(root.join(name)).unwrap();
+                }
+            }
+            fs::remove_dir_all(&root).unwrap();
+            assert!(doc.save(&store, &one, "missing").is_err());
+            assert!(!root.exists());
+            one.allowed.clear();
+            assert!(Document::open(&store, &one).is_err());
+        }
     }
 }

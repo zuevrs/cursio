@@ -50,6 +50,8 @@ pub mod agent;
 pub mod binding;
 pub mod project_files;
 pub mod boundary;
+pub mod connectors;
+pub mod delegation;
 pub mod derive;
 pub mod file;
 pub mod handover;

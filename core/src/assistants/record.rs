@@ -111,7 +111,30 @@ pub struct Assistant {
     pub other: Map<String, Value>,
 }
 
+/// Typed view of optional keys in the flattened row. Old builds preserve these
+/// keys and new assistants (including copies) start without any inherited access.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BotSettings {
+    pub connectors: super::connectors::Connectors,
+    #[serde(alias = "paths")]
+    pub route_paths: Vec<String>,
+}
+
 impl Assistant {
+    pub fn bot_settings(&self) -> Result<BotSettings, super::Fault> {
+        let mut fields = Map::new();
+        for key in ["connectors", "route_paths", "paths"] {
+            if let Some(value) = self.other.get(key) {
+                fields.insert(key.into(), value.clone());
+            }
+        }
+        let settings: BotSettings = serde_json::from_value(Value::Object(fields)).map_err(|_| super::Fault::Unreadable(
+            tr!("Check the assistant’s tools and routing settings.").into()))?;
+        settings.connectors.validate()?;
+        Ok(settings)
+    }
+
     /// It is in use: not archived.
     pub fn is_active(&self) -> bool {
         self.archived.is_none()

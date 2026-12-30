@@ -1,5 +1,6 @@
 //! A snapshot on demand. A launch scope is never evidence that a connector accepted it.
 use super::*;
+use crate::assistants::{connectors::{self, BotMcpServer, Change, McpCheckStatus, Transport}, record::Assistant};
 use crate::assistants::store::Store;
 use crate::vendors::{self, customize::{Cell, Kind}};
 
@@ -9,6 +10,7 @@ pub(super) mod worker;
 
 #[derive(Clone)]
 enum Door {
+    Connector(ConnectorAction),
     Group(names::Group),
     Agent,
     Advanced,
@@ -18,6 +20,71 @@ enum Door {
     Reset,
     Launch,
     Change(String, bool, names::Group),
+}
+
+#[derive(Clone)]
+pub(super) enum ConnectorAction {
+    Change(Change),
+    Server(Option<BotMcpServer>),
+    AllowHost,
+    Paths,
+}
+
+/// The Access page can use these same rows without a live Thread. A host
+/// name must be supplied by the owner, never inferred from an ACP report.
+pub(super) fn connector_rows(one: &Assistant) -> Vec<(String, Option<ConnectorAction>)> {
+    use ConnectorAction::{AllowHost, Paths, Server};
+    let Ok(settings) = one.bot_settings() else {
+        return vec![(tr!("Check the assistant’s tools and routing settings.").into(), None)];
+    };
+    let config = settings.connectors;
+    let mut rows = vec![(tr!("Configured for this assistant · Local checks only").into(), None),
+        (tr!("Add MCP server…").into(), Some(Server(None)))];
+    let change = |action| Some(ConnectorAction::Change(action));
+    for server in config.servers {
+        let status = match server.last_check {
+            Some(McpCheckStatus::CommandFound) => tr!("Command found"),
+            Some(McpCheckStatus::CommandMissing) => tr!("Command not found"),
+            Some(McpCheckStatus::ValidUrl) => tr!("Valid URL"),
+            None => tr!("Not checked"),
+        };
+        let name = &server.name;
+        let toggle = if server.enabled { tr!("Disable") } else { tr!("Enable") };
+        rows.push((format!("{name} · {status} · {}", tr!("Edit…")), Some(Server(Some(server.clone())))));
+        rows.push((format!("{toggle} · {name}"), change(Change::Enable(server.id.clone(), !server.enabled))));
+        rows.push((format!("{} · {name}", tr!("Re-check")), change(Change::Check(server.id.clone()))));
+        rows.push((format!("{} · {name}", tr!("Remove")), change(Change::Remove(server.id))));
+    }
+    let on = config.inherit_host_mcp_servers;
+    rows.push((if on { tr!("Host MCP servers · Turn off and clear selection") }
+        else { tr!("Host MCP servers · Off · Choose servers…") }.into(), change(Change::Inherit(!on))));
+    if on {
+        rows.push((tr!("Allow a host server by name…").into(), Some(AllowHost)));
+        for name in config.host_mcp_allowlist {
+            rows.push((format!("{} · {name}", tr!("Stop allowing")), change(Change::Host(name, false))));
+        }
+    }
+    rows.push((tr!("Edit Project routing paths…").into(), Some(Paths)));
+    rows
+}
+
+fn server_input(text: &str, old: Option<&BotMcpServer>) -> Option<Change> {
+    let (main, vars) = text.split_once('|').unwrap_or((text, ""));
+    let mut words = main.split_whitespace();
+    let name = words.next()?.to_owned();
+    let first = words.next()?;
+    let transport = if first.contains("://") {
+        if words.next().is_some() { return None }
+        Transport::StreamableHttp { url: first.into() }
+    } else {
+        Transport::Stdio { command: first.into(), args: words.map(str::to_owned).collect() }
+    };
+    let row = BotMcpServer {
+        id: old.map_or_else(|| name.clone(), |s| s.id.clone()), name, transport,
+        enabled: old.is_some_and(|s| s.enabled), last_check: None,
+        env_var_names: vars.split_whitespace().map(str::to_owned).collect(),
+    };
+    Some(if old.is_some() { Change::Edit(row) } else { Change::Add(row) })
 }
 
 struct Row(String, &'static str, Option<Door>);
@@ -106,6 +173,72 @@ fn reported_tools(log: &crate::chat::ChatLog, configured: Option<&[String]>) -> 
 }
 
 impl Workspace {
+    pub(super) fn connector_action(&mut self, pane: PaneId, tie: super::assistants::Of, opened: Assistant,
+        action: ConnectorAction, window: &mut Window, cx: &mut Context<Self>)
+    {
+        if !self.connector_owner(pane, &tie, &opened, cx) {
+            return self.say_here(tr!("Access changed. Reopen to review and retry.").into(), true, cx);
+        }
+        use crate::palette::{Ask, Palette, PaletteEvent};
+        let (hint, preset) = match &action {
+            ConnectorAction::Change(change) => {
+                let result = connectors::apply(&self.assistants.store, &opened, change.clone(), &self.update.dirs);
+                return self.connector_saved(pane, result, window, cx);
+            }
+            ConnectorAction::Paths => (tr!("Project paths separated by commas · Use * for all"),
+                opened.bot_settings().map(|settings| settings.route_paths.join(", ")).unwrap_or_default()),
+            ConnectorAction::AllowHost => (tr!("Host MCP server name · Allow its signed-in account"), String::new()),
+            ConnectorAction::Server(old) => {
+                let preset = old.as_ref().map(|s| {
+                    let transport = match &s.transport {
+                        Transport::StreamableHttp { url } => url.clone(),
+                        Transport::Stdio { command, args } => format!("{command} {}", args.join(" ")),
+                    };
+                    format!("{} {} | {}", s.name, transport.trim(), s.env_var_names.join(" "))
+                }).unwrap_or_default();
+                (tr!("Name  command and arguments or URL  |  ENV_NAMES · No secrets"), preset)
+            }
+        };
+        let ask = Ask { what: "assistant-connector", state: String::new(), hint: hint.into(), preset };
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::asking(ask, theme, window, cx));
+        self.show_palette(palette.clone(), window, cx);
+        cx.subscribe_in(&palette, window, move |this, _, event: &PaletteEvent, window, cx| {
+            let PaletteEvent::Answer { what: "assistant-connector", text, .. } = event else { return };
+            if !this.connector_owner(pane, &tie, &opened, cx) {
+                return this.say_here(tr!("Access changed. Reopen to review and retry.").into(), true, cx);
+            }
+            let store = &this.assistants.store;
+            let result = match &action {
+                ConnectorAction::Paths => {
+                    let paths = if text.trim() == "*" { Vec::new() } else { text.split(',').map(|s| s.trim().to_owned()).collect() };
+                    crate::assistants::routing::save_paths(store, &opened, paths)
+                }
+                ConnectorAction::AllowHost => connectors::apply(store, &opened, Change::Host(text.trim().into(), true), &[]),
+                ConnectorAction::Server(old) => match server_input(text, old.as_ref()) {
+                    Some(change) => connectors::apply(store, &opened, change, &[]),
+                    None => Err(crate::assistants::Fault::Text(tr!("Check the server name, command or URL. Use variable names only.").into())),
+                },
+                ConnectorAction::Change(_) => return,
+            };
+            this.connector_saved(pane, result, window, cx);
+        }).detach();
+    }
+
+    fn connector_owner(&self, pane: PaneId, tie: &super::assistants::Of, opened: &Assistant, cx: &gpui_kit::App) -> bool {
+        self.toolbox_here(pane, tie, cx) && tie.assistant == opened.id && tie.binding.as_ref().is_some_and(|binding| {
+            let target = (opened.id.as_str(), tie.project.as_str(), Some(binding.as_str()));
+            bound_owner(&self.assistants.store, self.panes[&pane].terminal.read(cx), Some(target)).is_some()
+        })
+    }
+
+    fn connector_saved(&mut self, pane: PaneId, result: Result<(), crate::assistants::Fault>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(fault) = result { return self.say_here(super::assistant_sheet::fault_words(&fault), true, cx) }
+        self.assistants.forget();
+        cx.refresh_windows();
+        self.toolbox_report(pane, Some(Rules { filter: Some(names::Group::Mcp), ..Default::default() }), window, cx);
+    }
+
     fn toolbox_here(&self, pane: PaneId, expected: &super::assistants::Of, cx: &gpui_kit::App) -> bool {
         if self.tabs.get(self.active).map(|tab| tab.focused) != Some(pane) || self.machine.is_some() {
             return false;
@@ -354,6 +487,7 @@ impl Workspace {
                     rows.insert(0, Row(tr!("Assistant permissions are unavailable. Retry").to_string(), "access-error", Some(Door::Refresh)));
                 }
                 rows.push(Row(tr!("Running Threads keep their launch tools. Skill blocks apply to slash commands.").to_string(), "read-only", None));
+                let opened = this.assistants.store.inspect().get(&tie.assistant).cloned().map(std::rc::Rc::new);
                 let sections = [
                     (tr!("MCP servers reported by this Thread"), listed.then_some(servers)),
                     (tr!("MCP servers used in this Thread"), called),
@@ -375,6 +509,12 @@ impl Workspace {
                     }
                     if confirm {
                         actions.push((tr!("Back to assistant").to_string(), "cancel".to_owned(), Some(Door::Back)));
+                    }
+                    if !compact && filter.is_none_or(|group| group == names::Group::Mcp)
+                        && let Some(one) = opened.as_ref()
+                    {
+                        actions.extend(connector_rows(one).into_iter().enumerate().map(|(i, (label, action))|
+                            (label, format!("connector-{i}"), action.filter(|_| editable).map(Door::Connector))));
                     }
                     actions.extend(launch_action);
                     actions.extend(reset_action);
@@ -444,6 +584,7 @@ impl Workspace {
                         };
                         let owner = owner.clone();
                         let expected = tie.clone();
+                        let opened = opened.clone();
                         let expected_root = expected_root.clone();
                         let session = session.clone();
                         let snapshot = snapshot.clone();
@@ -463,6 +604,11 @@ impl Workspace {
                                     return this.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
                                 }
                                 match &door {
+                                    Door::Connector(action) => {
+                                        if let Some(one) = opened.as_deref() {
+                                            this.connector_action(pane, expected.clone(), one.clone(), action.clone(), window, cx);
+                                        }
+                                    }
                                     Door::Refresh if compact => this.assistant_toolbox(pane, window, cx),
                                     Door::Refresh | Door::Advanced => this.toolbox_report(pane, Some(Rules::default()), window, cx),
                                     Door::Search => {
@@ -581,3 +727,27 @@ fn overview_keeps_individual_rules_behind_advanced_and_requires_a_bound_owner() 
 
 #[cfg(test)]
 mod isolation_tests;
+
+#[cfg(test)]
+mod connector_tests {
+    use super::*;
+
+    #[test]
+    fn connector_edits_keep_identity_and_never_promote_the_live_roster() {
+        let add = server_input("docs helper --stdio | SERVICE_KEY", None).unwrap();
+        let config = connectors::Connectors::default().changed(add, &[]).unwrap();
+        let original = &config.servers[0];
+        assert!(!original.enabled && !config.inherit_host_mcp_servers);
+        assert_eq!(original.env_var_names, ["SERVICE_KEY"]);
+        let edit = server_input("renamed https://example.invalid/mcp", Some(original)).unwrap();
+        let next = config.changed(edit, &[]).unwrap();
+        assert_eq!(next.servers[0].id, "docs");
+        assert_eq!(next.servers[0].name, "renamed");
+        assert!(next.servers[0].env_var_names.is_empty());
+        let unsafe_input = server_input("docs helper | SERVICE_KEY=canary", None).unwrap();
+        assert!(connectors::Connectors::default().changed(unsafe_input, &[]).is_err());
+        let live = overview(Some(&["observed".into()]), true, true);
+        assert!(live.iter().any(|(label, _, action)| label == "observed" && action.is_none()));
+        assert!(!next.allows_host("observed"));
+    }
+}

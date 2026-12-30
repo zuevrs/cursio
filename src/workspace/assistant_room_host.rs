@@ -788,6 +788,27 @@ impl Workspace {
         Ok(())
     }
 
+    // A suggestion leaves the draft and the recipient list untouched. A
+    // second, explicit mention takes the usual permission and delivery path.
+    fn room_path_hint(room: &Room, people: &Snapshot, text: &str) -> Option<String> {
+        use crate::assistants::routing::{for_project, RouteDecision};
+        if room.reply_mode != ReplyMode::Mentions || text.contains('@') { return None }
+        let mut selected = None;
+        let mut paths = text.split_whitespace().map(|word| word.trim_matches(['`', '"', '(', ')', '[', ']', ',', ';']).trim_end_matches('.')).filter(|word| word.contains(['/', '\\']) || word.rsplit_once('.').is_some_and(|(stem, ext)|
+            !stem.is_empty() && !ext.is_empty() && ext.bytes().all(|b| b.is_ascii_alphanumeric())));
+        for (index, path) in paths.by_ref().enumerate() {
+            if index >= 8 { return None }
+            match for_project(&room.project_id, path, room.members.iter()
+                .filter(|id| room.member_project(people, id) == Some(&room.project_id)).filter_map(|id| people.get(id))) {
+                RouteDecision::Matched(id) if selected.as_ref().is_none_or(|old| *old == id) => selected = Some(id),
+                RouteDecision::None => return None,
+                _ => return Some(tr!("Several assistants match. Mention one to choose.").into()),
+            }
+        }
+        let one = people.get(&selected?)?;
+        Some(tr_f!("Suggested for these files · @{name}. Mention an assistant to send.", name = one.name))
+    }
+
     fn room_send(&mut self, open: &Open, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(id) = open.key() else { return Ok(()) };
         let text = open.field.read(cx).text().trim().to_owned();
@@ -812,6 +833,7 @@ impl Workspace {
             self.write_room(id, Write::Post { draft: text, names: Vec::new() }, window, cx);
             return Ok(());
         }
+        if let Some(hint) = Self::room_path_hint(room, people, &text) { return Err(hint) }
         let names = room.members.iter().map(|id| {
             let one = people.get(id)?;
             Some((id.clone(), one.name.clone()))

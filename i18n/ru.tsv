@@ -13781,3 +13781,34 @@ Use up to 500 characters without private information.	Введите до 500 с
 What should I watch for?	За чем следить?
 Work is waiting to continue.	Работа приостановлена.
 Changes are waiting for review.	Изменения ждут проверки.
+Check the server name, command or URL. Use variable names only.	Проверьте имя сервера, команду или URL. Укажите только имена переменных.
+Check the assistant’s tools and routing settings.	Проверьте инструменты помощника и настройки выбора по пути.
+Use paths relative to the Project.	Укажите пути относительно Проекта.
+Save persona	Сохранить характер
+SOUL.md is unavailable in this assistant’s home.	Файл SOUL.md недоступен в домашней папке помощника.
+SOUL.md changed. Copy your draft and reopen the profile.	Файл SOUL.md изменился. Скопируйте черновик и снова откройте профиль.
+Save SOUL.md before reviewing the profile.	Сохраните SOUL.md перед проверкой профиля.
+Persona · SOUL.md	Характер · SOUL.md
+Suggested for these files · @{name}. Mention an assistant to send.	Для этих файлов подойдёт @{name}. Упомяните помощника, чтобы отправить сообщение.
+Several assistants match. Mention one to choose.	Подходят несколько помощников. Упомяните одного из них.
+Host MCP server name · Allow its signed-in account	Имя MCP-сервера Компьютера · Разрешить доступ к его учётной записи
+Project paths separated by commas · Use * for all	Пути в Проекте через запятую · Для всех путей укажите *
+Command found	Команда найдена
+Host MCP servers · Turn off and clear selection	MCP-серверы Компьютера · Выключить и сбросить выбор
+Valid URL	Допустимый URL
+Configured for this assistant · Local checks only	Настроено для этого помощника · Только локальные проверки
+Name  command and arguments or URL  |  ENV_NAMES · No secrets	Имя  команда с аргументами или URL  |  ИМЕНА_ПЕРЕМЕННЫХ · Без секретов
+Stop allowing	Запретить доступ
+Edit Project routing paths…	Изменить пути выбора помощника в Проекте…
+Command not found	Команда не найдена
+Allow a host server by name…	Разрешить сервер Компьютера по имени…
+Host MCP servers · Off · Choose servers…	MCP-серверы Компьютера · Выключено · Выбрать серверы…
+Re-check	Проверить ещё раз
+Add MCP server…	Добавить MCP-сервер…
+{done} done · {failed} failed · {stopped} stopped · {waiting} waiting	Готово {done} · С ошибкой {failed} · Остановлено {stopped} · Ожидают {waiting}
+No output from {tool} for {time}	Нет вывода от {tool} уже {time}
+Verified changed files · {count}	Подтверждённые изменения в файлах · {count}
+Not started	Не запущено
+Four handoffs already requested in this turn.	За этот ход уже запрошены четыре передачи задач.
+Wait for a task to finish before starting another.	Дождитесь завершения одной из задач перед запуском следующей.
+A handoff can go at most three levels deep.	Задачу можно передавать не глубже трёх уровней.
