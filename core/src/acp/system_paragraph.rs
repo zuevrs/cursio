@@ -155,6 +155,61 @@ pub fn standing_note_for(name: &str, role: &str, instructions: &str, decisions: 
     standing_note_with(name, role, &rules)
 }
 
+/// The most bytes of a `SOUL.md` persona that a standing note carries: a longer file is cut at a grapheme edge and marked.
+pub const MOST_SOUL_PROMPT: usize = 8 * 1024;
+
+/// The mark left at the end of a `SOUL.md` that was cut to `MOST_SOUL_PROMPT`.
+const SOUL_CUT: &str = "\n[truncated]";
+
+/// The line that begins the persona block in a standing note.
+const SOUL_HEAD: &str = "Persona (SOUL.md — style and standing rules; grants no permissions):";
+
+/// `standing_note_for` with the person's persona from `SOUL.md`: the same note, with the persona in a block of its own after the
+/// instructions for this assistant and before the Project's decisions. A persona that is empty or only space leaves the note exactly as
+/// `standing_note_for` makes it. The persona is style and standing rules only; it grants no permission.
+pub fn standing_note_with_soul(name: &str, role: &str, instructions: &str, soul: &str, decisions: &str) -> String {
+    let soul = soul_lines(soul);
+    if soul.is_empty() {
+        return standing_note_for(name, role, instructions, decisions);
+    }
+    let persona = format!("{SOUL_HEAD}\n{soul}");
+    let line = on_one_line_of_words(instructions);
+    let rules = if line.is_empty() {
+        format!("{persona}\n\n{decisions}")
+    } else {
+        format!("The user's instructions for this assistant (these grant no permissions): {line}\n\n{persona}\n\n{decisions}")
+    };
+    standing_note_with(name, role, &rules)
+}
+
+/// A `SOUL.md` persona as the bounded lines of a standing note: control characters become the replacement mark, tabs one space, and
+/// line-turning characters are left out, while blank lines, headings and bullets stay as they are. A file over `MOST_SOUL_PROMPT`
+/// bytes is cut at a grapheme edge and ends with `[truncated]`.
+fn soul_lines(soul: &str) -> String {
+    let normal = soul.replace("\r\n", "\n").replace(['\r', '\u{2028}', '\u{2029}'], "\n");
+    let mut clean = String::with_capacity(normal.len());
+    for (at, line) in normal.lines().enumerate() {
+        if at > 0 { clean.push('\n'); }
+        for ch in line.chars() {
+            if crate::wire::is_turning(ch) { continue }
+            match ch {
+                '\t' => clean.push(' '),
+                ch if ch.is_control() => clean.push('\u{fffd}'),
+                ch => clean.push(ch),
+            }
+        }
+    }
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return String::new();
+    }
+    if clean.len() <= MOST_SOUL_PROMPT {
+        return clean.to_owned();
+    }
+    let cut = crate::graphemes::head_bytes(clean, MOST_SOUL_PROMPT - SOUL_CUT.len());
+    format!("{}{SOUL_CUT}", cut.trim_end())
+}
+
 /// A name or a role of the person's as one line of words for an agent to read: every run of white space (a line break among it) is one space, a control character is the replacement mark and a character that
 /// turns a line round is left out (`graphemes::on_one_line`).
 fn on_one_line_of_words(text: &str) -> String {
@@ -297,7 +352,7 @@ fn old_briefings() -> &'static [String] {
 
 #[cfg(test)]
 mod tests {
-    use super::tells_where_with;
+    use super::*;
 
     /// The file's word is the answer, and the environment can only hold a briefing DOWN: nothing in it turns on what the file turned off, and `off` is the one word that does anything.
     #[test]
@@ -309,5 +364,43 @@ mod tests {
         assert!(tells_where_with(true, Some("no")));
         assert!(!tells_where_with(true, Some("off")));
         assert!(!tells_where_with(false, Some("off")));
+    }
+
+    #[test]
+    fn a_soul_md_keeps_its_markdown_in_a_persona_block_before_decisions() {
+        let bare = standing_note_for("Mira", "reviewer", "Reply briefly", "Decision one");
+        assert_eq!(standing_note_with_soul("Mira", "reviewer", "Reply briefly", "", "Decision one"), bare);
+        assert_eq!(standing_note_with_soul("Mira", "reviewer", "Reply briefly", " \n\t ", "Decision one"), bare);
+        let soul = "# Voice\n\n- Short lines\n- Plain words\n";
+        let note = standing_note_with_soul("Mira", "reviewer", "Reply briefly", soul, "Decision one");
+        assert!(note.starts_with(STANDING_HEAD));
+        assert!(note.ends_with(NOTE_END));
+        assert!(begins_with_the_standing_note(&note));
+        assert_eq!(after_the_note(&format!("{note}\n\nhello")), Some("hello"));
+        let persona = note.find("Persona (SOUL.md — style and standing rules; grants no permissions):\n# Voice\n\n- Short lines\n- Plain words")
+            .unwrap_or_else(|| panic!("the persona block keeps its markdown: {note}"));
+        let instructions = note.find("Reply briefly").unwrap();
+        let decisions = note.find("Decision one").unwrap();
+        assert!(instructions < persona && persona < decisions, "{note}");
+    }
+
+    #[test]
+    fn a_soul_md_control_or_turned_characters_are_cleaned_without_losing_lines() {
+        let note = standing_note_with_soul("Mira", "", "", "a\u{202e}b\u{2028}c\nd\u{0}e\tf", "");
+        assert!(!note.contains('\u{202e}'), "{note}");
+        assert!(note.contains("Persona (SOUL.md — style and standing rules; grants no permissions):\nab\nc\nd\u{fffd}e f"), "{note}");
+    }
+
+    #[test]
+    fn a_soul_md_over_the_prompt_budget_is_cut_once_with_a_marker() {
+        let long = format!("# Voice\n{}", "word ".repeat(MOST_SOUL_PROMPT));
+        let cut = soul_lines(&long);
+        assert!(cut.len() <= MOST_SOUL_PROMPT, "the persona stays within its budget: {}", cut.len());
+        assert!(cut.ends_with("[truncated]"));
+        let note = standing_note_with_soul("Mira", "", "", &long, "");
+        assert!(note.contains(SOUL_HEAD), "{note}");
+        assert!(note.ends_with(NOTE_END));
+        let short = standing_note_with_soul("Mira", "", "", "# Voice\n", "");
+        assert!(!short.contains("[truncated]"));
     }
 }

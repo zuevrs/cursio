@@ -685,25 +685,17 @@ mod tests {
 /// A private home is a recorded allowance, including its identity at grant
 /// time. Never use a Project, the current pane, or a guessed renamed leaf.
 mod soul {
-    use crate::{atomic_file, assistants::{record::Assistant, store::{Store, owner_of_home}}};
+    use crate::atomic_file;
+    use crate::assistants::record::Assistant;
+    use crate::assistants::soul::{FILE, HISTORY, KEEP, LIMIT, Version, home, read};
+    use crate::assistants::store::Store;
     use serde::{Deserialize, Serialize};
-    use std::{fs, io::{self, Read}, path::{Path, PathBuf}, time::SystemTime};
-
-    const LIMIT: usize = 64 * 1024;
-    const HISTORY: &str = ".cursio-soul-history.json";
-    const FILE: &str = "SOUL.md";
-    const KEEP: usize = 20;
+    use std::{io, path::{Path, PathBuf}};
 
     #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
     pub(super) struct Revision {
         pub at: u64,
         pub text: String,
-    }
-
-    #[derive(PartialEq, Eq)]
-    struct Version {
-        modified: SystemTime,
-        digest: String,
     }
 
     pub(super) struct Document {
@@ -712,65 +704,6 @@ mod soul {
         history: Option<Version>,
         pub text: String,
         pub revisions: Vec<Revision>,
-    }
-
-    fn home(store: &Store, one: &Assistant) -> io::Result<PathBuf> {
-        let deny = io::ErrorKind::PermissionDenied;
-        if !one.host.is_empty() || !one.is_active() { return Err(deny.into()) }
-        let base = store.home_of(&one.id, &one.name);
-        let mut places = one.allowed.iter().filter(|a| owner_of_home(&a.root).as_ref() == Some(&one.id));
-        let place = places.next().ok_or(deny)?;
-        let root = Path::new(&place.root);
-        let owner = base.parent().ok_or(deny)?;
-        let plain_dir = |p: &Path| fs::symlink_metadata(p).is_ok_and(|meta| {
-            #[cfg(windows)] {
-                use std::os::windows::fs::MetadataExt;
-                if meta.file_attributes() & 0x400 != 0 { return false }
-            }
-            meta.is_dir()
-        });
-        if places.next().is_some() || !root.is_absolute() || !owner.is_absolute()
-            || !plain_dir(owner.parent().ok_or(deny)?) || !plain_dir(owner)
-            || root.parent() != Some(crate::os_fs::canonical(owner)?.as_path()) || !plain_dir(root)
-        { return Err(deny.into()) }
-        let checked = one.check_use("", root).map_err(|_| deny)?;
-        if checked.project != place.project || checked.root != root || checked.folder != root { return Err(deny.into()) }
-        Ok(checked.root)
-    }
-
-    fn read(path: &Path, limit: usize) -> io::Result<(Vec<u8>, Option<Version>)> {
-        let invalid = io::ErrorKind::InvalidData;
-        let before = match fs::symlink_metadata(path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), None)),
-            other => other?,
-        };
-        if !before.is_file() || before.len() > limit as u64 { return Err(invalid.into()) }
-        let mut options = fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)] {
-            use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-            if before.nlink() != 1 { return Err(invalid.into()) }
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        }
-        #[cfg(windows)] {
-            use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-            if before.file_attributes() & 0x400 != 0 { return Err(invalid.into()) }
-            options.custom_flags(0x00200000);
-        }
-        #[cfg(windows)]
-        let expected = crate::os_query::file_identity(path).ok_or(invalid)?;
-        let file = options.open(path)?;
-        #[cfg(windows)]
-        if crate::os_query::held_identity(&file) != Some(expected) { return Err(invalid.into()) }
-        let meta = file.metadata()?;
-        if !meta.is_file() || meta.len() != before.len() || meta.modified()? != before.modified()? { return Err(invalid.into()) }
-        #[cfg(unix)]
-        if crate::os_fs::file_identity(&before) != crate::os_fs::file_identity(&meta) { return Err(invalid.into()) }
-        let mut bytes = Vec::new();
-        (&file).take(limit as u64 + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 != meta.len() || file.metadata()?.modified()? != meta.modified()? { return Err(invalid.into()) }
-        let version = Version { modified: meta.modified()?, digest: crate::sha256::hex(&bytes) };
-        Ok((bytes, Some(version)))
     }
 
     impl Document {
@@ -837,6 +770,7 @@ mod soul {
     mod tests {
         use super::*;
         use crate::testkit::assistants::{personal, place, store_at};
+        use std::fs;
 
         fn setup() -> (Store, Assistant, PathBuf) {
             let store = store_at(&place("assistant-soul"));

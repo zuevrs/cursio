@@ -13,14 +13,17 @@ use super::assistants::Of;
 use super::*;
 use crate::assistant_memory::book::Book;
 use crate::assistant_memory::context::{Context as Words, ThreadProfile, Use, live_thread};
-use crate::assistants::id::BindingId;
+use crate::assistants::id::{AssistantId, BindingId};
+use crate::assistants::soul;
 use std::time::SystemTime;
 
-/// The decisions as this window last read them, and what their file looked like then.
+/// The decisions as this window last read them, and what their file looked like then; and the persona of the assistant whose Thread last
+/// read `SOUL.md`, with the stamp the file had then.
 #[derive(Default)]
 pub(super) struct Seen {
     stamp: Option<(SystemTime, u64)>,
     book: Option<Rc<Book>>,
+    soul: Option<(AssistantId, Option<soul::Stamp>, String)>,
 }
 
 /// What the Thread of an assistant is told with its first words.
@@ -55,7 +58,7 @@ impl Workspace {
             return None;
         }
         let snapshot = self.assistants.store.read();
-        self.make_standing(pane, &snapshot, || Rc::new(self.assistants.notes.memory.read()), cx)
+        self.make_standing(pane, &snapshot, || Rc::new(self.assistants.notes.memory.read()), true, cx)
     }
 
     /// Rendering can reuse the file stamps. Dispatch always reopens both files,
@@ -65,7 +68,7 @@ impl Workspace {
             return None;
         }
         let look = self.assistants_seen();
-        self.make_standing(pane, &look.snapshot, || self.decisions_seen(), cx)
+        self.make_standing(pane, &look.snapshot, || self.decisions_seen(), false, cx)
     }
 
     /// Reopening a saved session only supports the default login. An already
@@ -84,24 +87,42 @@ impl Workspace {
             agent: who.agent.into(), account: who.account.into(), binding: who.binding.cloned() })
     }
 
-    fn make_standing(&self, pane: PaneId, snapshot: &crate::assistants::snapshot::Snapshot, book: impl FnOnce() -> Rc<Book>, cx: &gpui_kit::App) -> Option<Made> {
+    fn make_standing(&self, pane: PaneId, snapshot: &crate::assistants::snapshot::Snapshot, book: impl FnOnce() -> Rc<Book>, fresh: bool, cx: &gpui_kit::App) -> Option<Made> {
         let of = self.standing_recipient(pane, snapshot, cx)?;
         let one = snapshot.get(&of.assistant)?;
         let key = of.binding.as_ref().map_or("", BindingId::as_str);
         let (role, rules) = crate::assistants::persona_save::reviewed_fields(one).unwrap_or_default();
         let words = book().thread_context(snapshot, &of.using(key), &self.delegate.stores.tasks.read(), rules);
         if words.held_back.is_some() { return None }
-        let note = crate::acp::standing_note_for(&one.name, role, rules, &words.text);
+        let soul = self.soul_for(&self.assistants.store, one, fresh);
+        let note = crate::acp::standing_note_with_soul(&one.name, role, rules, &soul, &words.text);
+        let soul_key = crate::sha256::hex(soul.as_bytes());
         let profile = (ThreadProfile {
             recipient: profile_key([of.assistant.as_str(), of.project.as_str(), &of.host, &of.agent, &of.account]),
             binding: of.binding.as_ref().map(|id| id.as_str().to_owned()),
             generation: words.generation,
-            role: profile_key([&one.name, role]),
+            role: profile_key([&one.name, role, &soul_key]),
             rules: crate::graphemes::on_one_line(&rules.split_whitespace().collect::<Vec<_>>().join(" ")).into_owned(),
             revision: words.delivery_revision(),
         }, words.text.clone());
         let told = words.has_delivery().then(|| Told { of, words });
         Some(Made { note, profile, told })
+    }
+
+    /// The persona of `one` from `SOUL.md`, read again only when its stamp changed. Dispatch (`fresh`) reopens the file even when the
+    /// stamp is the same, as it does the decisions.
+    fn soul_for(&self, store: &crate::assistants::store::Store, one: &crate::assistants::record::Assistant, fresh: bool) -> String {
+        let stamp = soul::stamp_for(store, one);
+        let mut seen = self.assistants.told.borrow_mut();
+        if !fresh
+            && let Some((id, at, text)) = &seen.soul
+            && id == &one.id && at == &stamp
+        {
+            return text.clone();
+        }
+        let text = soul::read_for(store, one).unwrap_or_default();
+        seen.soul = Some((one.id.clone(), stamp, text.clone()));
+        text
     }
 
     /// A message took the note of the Thread `pane`, with the decisions in `told`: they are marked as told to the conversation that the Thread is of now (`Memory::given`). A Thread that does not hold a
@@ -132,7 +153,8 @@ impl Workspace {
             return book.clone();
         }
         let book = Rc::new(memory.read());
-        *seen = Seen { stamp, book: Some(book.clone()) };
+        seen.stamp = stamp;
+        seen.book = Some(book.clone());
         book
     }
 }

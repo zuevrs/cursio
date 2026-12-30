@@ -72,6 +72,7 @@ pub mod permit;
 pub mod record;
 pub mod sheet;
 pub mod snapshot;
+pub mod soul;
 pub mod store;
 
 #[cfg(test)]

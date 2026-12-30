@@ -54,3 +54,43 @@ fn saved_personality_follows_the_recipient_once_per_edit(cx: &mut TestAppContext
     assert!(!cleared[0].contains("ProfileBeta") && !cleared[0].contains("ProfileAlpha"));
     assert_eq!(says(cx, handle, &ws, &mira, "sixth"), ["sixth"]);
 }
+
+#[gpui_kit::test]
+fn soul_md_rides_with_the_first_note_caches_by_stamp_and_follows_edits(cx: &mut TestAppContext) {
+    let Stage { _holds, handle, ws, store, memory: _ } = stage(cx, "soul-turns", &[(TAB, "one")]);
+    let mira = begun(cx, handle, &ws, &store, "Mira");
+    names_the_conversation(cx, &ws, &mira, "soul-mira");
+    changed(cx, &ws);
+    let path = std::path::Path::new(&mira.root).join(crate::assistants::soul::FILE);
+    crate::atomic_file::write(&path, b"# Voice\n\n- Short lines\n", crate::atomic_file::PRIVATE).unwrap();
+
+    let waiting = ws.read_with(cx, |ws, cx| ws.standing_of(mira.pane, cx)).expect("the Thread is Mira's");
+    assert!(waiting.note.contains("Persona (SOUL.md — style and standing rules; grants no permissions):\n# Voice\n\n- Short lines"), "{}", waiting.note);
+    assert_eq!(crate::acp::after_the_note(&format!("{}\n\nhello", waiting.note)), Some("hello"));
+    let first_profile = waiting.profile.0.role.clone();
+
+    let first = says(cx, handle, &ws, &mira, "first");
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].contains("# Voice\n\n- Short lines"), "{}", first[0]);
+    assert_eq!(crate::acp::after_the_note(&first[0]), Some("first"));
+
+    // Same length and the same timestamp: rendering serves the persona it kept in memory, while dispatch reopens the file.
+    let modified = std::fs::File::open(&path).unwrap().metadata().unwrap().modified().unwrap();
+    {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.write_all(b"# Voice\n\n- Other lines\n").unwrap();
+        file.set_times(std::fs::FileTimes::new().set_modified(modified)).unwrap();
+    }
+    let cached = ws.read_with(cx, |ws, cx| ws.standing_preview(mira.pane, cx)).expect("the Thread is Mira's");
+    assert!(cached.note.contains("- Short lines") && !cached.note.contains("- Other lines"), "cached: {}", cached.note);
+    assert_eq!(cached.profile.0.role, first_profile, "an unchanged stamp keeps the profile key");
+    let fresh = ws.read_with(cx, |ws, cx| ws.standing_of(mira.pane, cx)).expect("the Thread is Mira's");
+    assert!(fresh.note.contains("- Other lines") && !fresh.note.contains("- Short lines"), "fresh: {}", fresh.note);
+    assert_ne!(fresh.profile.0.role, first_profile, "a changed SOUL.md changes the profile key");
+
+    let second = says(cx, handle, &ws, &mira, "second");
+    assert_eq!(second.len(), 1, "{second:?}");
+    assert!(second[0].contains("- Other lines"), "{}", second[0]);
+}

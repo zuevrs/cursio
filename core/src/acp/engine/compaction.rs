@@ -145,7 +145,7 @@ impl Engine {
             prompt.text = words.to_owned();
         }
         if !context.has_delivery() { return }
-        let note = crate::acp::standing_note_for(&one.name, role, rules, &context.text);
+        let note = standing_note_of(&crate::assistants::store::Store::here(), one, role, rules, &context.text);
         if !prompt.note.is_empty() { prompt.note.push_str("\n\n"); }
         prompt.note.push_str(&note);
         self.transcript.queued_context = Some((turn, context));
@@ -230,10 +230,34 @@ impl Engine {
     }
 }
 
+/// The standing note of a message held over a compaction: the same note a first message gets, with the persona from `SOUL.md`.
+fn standing_note_of(store: &crate::assistants::store::Store, one: &crate::assistants::record::Assistant,
+    role: &str, rules: &str, decisions: &str) -> String
+{
+    let soul = crate::assistants::soul::read_for(store, one).unwrap_or_default();
+    crate::acp::standing_note_with_soul(&one.name, role, rules, &soul, decisions)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::acp::tests::{Talk, chatty, last_prompt, prompts_sent};
+
+    #[test]
+    fn a_compacted_queue_carries_the_persona_from_soul_md() {
+        let store = crate::assistants::fixtures::store_at(&crate::assistants::fixtures::place("compaction-soul"));
+        let id = store.create(crate::assistants::fixtures::personal("Thrush")).unwrap();
+        let root = store.home_of(&id, "Thrush");
+        std::fs::create_dir_all(&root).unwrap();
+        store.allow_folder(&id, 1, &root).unwrap();
+        let one = store.inspect().get(&id).unwrap().clone();
+        let without = standing_note_of(&store, &one, &one.role, "", "Decision one");
+        assert_eq!(without, crate::acp::standing_note_for(&one.name, &one.role, "", "Decision one"));
+        crate::atomic_file::write(&root.join(crate::assistants::soul::FILE), b"# Voice\n- Short lines\n", crate::atomic_file::PRIVATE).unwrap();
+        let note = standing_note_of(&store, &one, &one.role, "", "Decision one");
+        assert!(note.contains("Persona (SOUL.md — style and standing rules; grants no permissions):\n# Voice\n- Short lines"), "{note}");
+        assert!(note.contains("Decision one") && crate::acp::begins_with_the_standing_note(&note));
+    }
 
     #[test]
     fn failed_publication_retries_only_on_the_original_binding_even_without_a_queue() {
