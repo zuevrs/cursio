@@ -17,6 +17,7 @@
 //!
 //! Opening the form reads the saved assistant. Only a new picker answer needs a directory check before Save.
 
+mod capabilities;
 mod draft;
 mod tabs;
 pub(super) use tabs::{Tab, bot_colour};
@@ -167,6 +168,8 @@ pub(super) struct Sheet {
     tab: Tab,
     project: Option<crate::assistants::id::ProjectId>,
     access: Option<tabs::AccessView>,
+    connecting: Option<gpui_kit::Task<()>>,
+    paused: bool,
     pending: Option<gpui_kit::Task<()>>,
     form: Which,
     /// Where its words came from, for a new assistant that began from something.
@@ -245,7 +248,7 @@ impl Sheet {
             stops.push(Stop::Templates);
         }
         stops.push(Stop::Name);
-        if new { stops.push(Stop::Role); }
+        stops.push(Stop::Role);
         if !new {
             stops.push(Stop::Rules);
         }
@@ -259,7 +262,7 @@ impl Sheet {
                 stops.extend([Stop::Reach, Stop::Rules]);
             }
         }
-        if new && self.more {
+        if !new || self.more {
             stops.push(Stop::Executor);
             if self.shows_executor() {
                 stops.push(Stop::WorksAgent);
@@ -282,7 +285,7 @@ impl Sheet {
                 self.body_scroll.scroll_to_item(row);
                 return;
             }
-            if part == Stop::Rules && self.skills.rows().next().is_some() { row += 1; }
+            if part == Stop::Rules && matches!(self.form, Which::New) && self.skills.rows().next().is_some() { row += 1; }
             if !matches!(part, Stop::Example(_) | Stop::Agent) {
                 row += 1;
             }
@@ -328,7 +331,14 @@ impl Sheet {
     fn set_model(&mut self, stop: Stop, value: &str) {
         match stop {
             Stop::Model => self.fields.model = value.to_string(),
-            Stop::WorksModel => self.fields.works_model = value.to_string(),
+            Stop::WorksModel => {
+                // A blank pair means inherit both choices. Keep an explicit
+                // default model distinct from a non-default talking model.
+                if value.is_empty() && self.fields.works_agent.is_empty() && !self.fields.model.is_empty() {
+                    self.fields.works_agent.clone_from(&self.fields.agent);
+                }
+                self.fields.works_model = value.to_string();
+            }
             _ => return,
         }
         self.fault = None;
@@ -826,6 +836,8 @@ impl Workspace {
             tab: Tab::General,
             project,
             access: None,
+            connecting: None,
+            paused: matches!(&form, Which::Edit { id, .. } if crate::assistant_availability::paused(id.as_str())),
             pending: None,
             notifications: match &form {
                 Which::Edit { id, .. } => Some(notices::Draft::load(id.as_str())),
@@ -1065,17 +1077,7 @@ impl Workspace {
                                 cx.notify();
                                 return;
                             };
-                            let mut saved = Fields::of(one);
-                            saved.folders.sort();
-                            let mut expected = fields.clone();
-                            if let Ok(name) = crate::assistants::names::clean(&expected.name) { expected.name = name; }
-                            if expected.works_agent == expected.agent && expected.works_model == expected.model {
-                                expected.works_agent.clear();
-                                expected.works_model.clear();
-                            }
-                            expected.conversation_rules = crate::fold::form(expected.conversation_rules.trim()).into_owned();
-                            expected.folders.sort();
-                            if saved != expected {
+                            if !fields.matches_saved(one) {
                                 sheet.fault = Some(fault_words(&crate::assistants::Fault::Stale { revision: one.revision }));
                                 cx.notify();
                                 return;
@@ -1911,11 +1913,11 @@ impl Workspace {
             || more_id.to_string(),
         )
         .into_any_element();
-        let advanced: Vec<gpui_kit::AnyElement> = if !editing && sheet.more {
+        let advanced: Vec<gpui_kit::AnyElement> = if editing || sheet.more {
             // One pair of agent and model is what an assistant has. Another agent, or another model, for its work is a setting that a person switches on, and one that an assistant has is shown as it is.
             let separate = sheet.shows_executor();
             let executor_id = "assistant-sheet-executor";
-            let delegate = tr!("Delegate work to another agent");
+            let delegate = tr!("Separate executor");
             let switch = Switch::new(executor_id).small().checked(separate).accessibility_label(delegate)
                 .on_click(cx.listener(|this, _: &bool, window, cx| {
                     cx.stop_propagation();
@@ -1926,6 +1928,7 @@ impl Workspace {
                 .when(mine(Stop::Executor), |row| row.bg(design::hover(&theme, Tone::Floating)))
                 .text_size(px(12.5)).text_color(theme.text)
                 .child(div().flex_1().min_w_0().child(delegate))
+                .when(!separate, |row| row.child(anatomy::sub(theme.text_dim).child(tr!("Same as conversation")))) // words-allow: names the bot’s conversation seat, independent of any one Thread
                 .child(probe::named(div().flex_none().child(switch), move || executor_id.to_string()));
             let mut parts = vec![executor.into_any_element()];
             if separate {
@@ -1948,7 +1951,8 @@ impl Workspace {
                 let key = if sheet.fields.works_agent.is_empty() { &sheet.fields.agent } else { &sheet.fields.works_agent };
                 if !ready {
                     let reason = if key.is_empty() { tr!("Choose an agent").to_string() } else { format!("{} · {}", agent_name(key), tr!("Not available")) };
-                    choices = choices.child(note(reason, theme.warn));
+                    let model = &sheet.fields.works_model;
+                    choices = choices.child(note(if model.is_empty() { reason } else { format!("{reason} · {model}") }, theme.warn));
                 } else if let Some(Standing::Blocked(blocked)) = self.assistant_sheet_standing(key, &sheet.fields.works_model, Part::Works) {
                     choices = choices.child(note(why_words(&blocked.why, &agent_name(key)), theme.warn));
                 }
@@ -2049,11 +2053,16 @@ impl Workspace {
                 let picker = |label, pick| div().flex_1().min_w_0().flex().flex_col().gap(px(design::XS))
                     .child(anatomy::label(&theme, label)).child(div().flex().w_full().child(pick));
                 body = body.child(self.bot_identity(sheet, id, *seen, name, cx))
+                    .child(line(tr!("What it's for"), role))
                     .children(rules)
+                    .children(sheet.base.get(id).filter(|one| one.bindings.iter().any(|b| b.is_active()))
+                        .map(|_| note(tr!("Changing agents starts a new Thread. Earlier Threads stay with the previous agent.").into(), theme.text_dim)))
                     .child(div().w_full().flex().items_center().gap(px(design::SM))
-                        .child(picker(tr!("Agent"), agent_line)).child(picker(tr!("Model"), model)))
+                        .child(picker(tr!("Runs on"), agent_line)).child(picker(tr!("Model"), model)))
+                    .child(line(tr!("Folder"), project_line))
+                    .children(advanced)
+                    .child(self.bot_computer(sheet, Some(id), cx))
                     .children(standing)
-                    .child(div().flex().w_full().child(project_line))
                     .children(changes);
             }
             body = body.children(fault);
@@ -2067,8 +2076,8 @@ impl Workspace {
             body = body
                 .children(examples)
                 .child(line(tr!("Name"), name))
-                .child(line(tr!("Role"), role))
-                .child(line(tr!("Agent"), pair.into_any_element()))
+                .child(line(tr!("What it's for"), role))
+                .child(line(tr!("Runs on"), pair.into_any_element()))
                 .child(line(tr!("Folder"), project_line))
                 .child(more)
                 .children(reach_section)
@@ -2090,6 +2099,7 @@ impl Workspace {
                     line(tr!("Skills"), row.flex_1().min_w_0().into_any_element())
                 }))
                 .children(advanced)
+                .children(sheet.more.then(|| self.bot_computer(sheet, None, cx)))
                 .children(changes);
             footer = Some(anatomy::foot([
                     div().flex_1().min_w_0().children(fault).when(removes_access, |foot| {
@@ -2264,6 +2274,7 @@ impl Workspace {
             sheet.choose_works(key);
         }
         self.assistant_sheet_go(Stop::WorksAgent, window, cx);
+        self.commit_bot_edit(window, cx);
     }
 
     fn assistant_sheet_pick_reach(&mut self, reach: Reach, window: &mut Window, cx: &mut Context<Self>) {
@@ -2394,6 +2405,7 @@ impl Workspace {
                 sheet.reveal(Stop::WorksAgent);
             }
         }
+        self.commit_bot_edit(window, cx);
     }
 
     /// Settings opens in a separate window. Keep the draft and its original revision.

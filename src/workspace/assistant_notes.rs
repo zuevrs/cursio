@@ -211,6 +211,7 @@ pub(super) struct Card {
     pub(super) base: Rc<Snapshot>,
     /// What wakes it, and how each stands now, as `Wake` said at the last look.
     pub(super) wakes: Vec<Wakes>,
+    pub(super) up_next: super::assistant_notes_background::UpNext,
     pub(super) expanded_wake: Option<TriggerId>,
     pub(super) removing_wake: Option<(TriggerId, u64)>,
     /// Read on inspection, never from the render loop.
@@ -695,6 +696,7 @@ impl Workspace {
             book,
             base,
             wakes,
+            up_next: Default::default(),
             inspected_rule: target.as_ref().and_then(|id| wake.original(id)),
             expanded_wake: target,
             removing_wake: None,
@@ -719,6 +721,7 @@ impl Workspace {
             card.adding = !card.draft.read(cx).text().is_empty();
             card.builder = !card.when.read(cx).text().is_empty() || !card.what.read(cx).text().is_empty();
         }
+        self.refresh_up_next();
         window.focus(&first, cx);
         cx.notify();
     }
@@ -782,6 +785,7 @@ impl Workspace {
         } else {
             self.open_markdown(false);
         }
+        self.refresh_up_next();
     }
 
     /// Makes `change` to the decisions as the file and the assistants are NOW, under the turn that two windows take, and reads everything again after it, whatever came of it. What it was refused
@@ -1117,6 +1121,7 @@ impl Workspace {
         if !on_a_choice {
             window.focus(&focus, cx);
         }
+        if view == View::Background { self.notes_reload(); }
         cx.notify();
     }
 
@@ -1173,6 +1178,7 @@ impl Workspace {
         }
         self.notes_follow_lines(lines_were, window, cx);
         self.notes_follow_draft(draft_was, window, cx);
+        self.refresh_up_next();
         cx.notify();
     }
 
@@ -1410,7 +1416,7 @@ impl Workspace {
         let (id, seen) = (one.id.clone(), one.revision);
         let in_reach = card.project().is_some();
         let editing = card.edit.as_ref().filter(|edit| edit.id == one.id);
-        if card.topics.document.is_none() && card.topics.panel.is_none() && editing.is_none()
+        if one.is_accepted() && card.topics.document.is_none() && card.topics.panel.is_none() && editing.is_none()
             && card.expanded_note.as_ref() != Some(&id) && card.removing.as_ref().is_none_or(|(key, _)| key != &id)
         {
             let group = SharedString::from(format!("assistant-notes-row-{at}"));
@@ -1443,7 +1449,6 @@ impl Workspace {
             let row = div().id(group.clone()).group(group.clone()).w_full().flex().min_h(px(controls::ROW))
                 .items_center().gap(px(design::SM)).px(px(design::XS)).text_size(px(13.0)).shaped(design::Form::Control)
                 .hover(|style| style.bg(design::wash(&theme))).child(text)
-                .when(one.state == State::Proposed, |row| row.child(anatomy::sub(theme.warn).child(tr!("Proposed"))))
                 .child(anatomy::sub(theme.text_dim).child(age))
                 .when(card.edit.is_none(), |row| row.child(div().invisible().group_hover(group, |style| style.visible())
                     .child(probe::named(remove, move || format!("assistant-notes-remove-{at}")))));
@@ -1611,7 +1616,7 @@ impl Workspace {
                     }));
                 }
                 let keep = one.clone();
-                acts.push(self.notes_button(format!("assistant-notes-keep-{at}"), tr!("Keep"), widgets::Kind::Primary, cx, move |this, _, cx| this.notes_accept(&keep, cx)));
+                acts.push(self.notes_button(format!("assistant-notes-keep-{at}"), tr!("Approve"), widgets::Kind::Primary, cx, move |this, _, cx| this.notes_accept(&keep, cx)));
             }
             if in_reach && card.recovery.is_none() && (card.topics.document.is_none() || !one.text.contains('\n')) {
                 let edit = id.clone();
@@ -1657,7 +1662,7 @@ impl Workspace {
                     }, cx);
                 }));
             }
-            let words = if one.state == State::Proposed { tr!("Dismiss") } else { tr!("Remove") };
+            let words = if one.state == State::Proposed { tr!("Dismiss") } else { tr!("Forget") };
             let gone = id.clone();
             let one_required = one.required && one.is_accepted();
             acts.push(self.notes_button(format!("assistant-notes-remove-{at}"), words, widgets::Kind::Quiet, cx, move |this, window, cx| {
@@ -1938,16 +1943,43 @@ impl Workspace {
                 return out;
             }
         }
-        if manage && query.is_empty() && card.topics.panel.is_none() && let Some(project) = card.project() {
-            self.answer_choices(&card.id, project, &card.book, &mut out, cx);
-        }
         let now = crate::manager_notes::now();
         let expired = |one: &Decision| card.review_settings.as_ref().is_some_and(|prefs| prefs.stale_offer(one, now));
+        // Keep the original probe indices and revision checks even when the list is filtered.
+        let mut matches: Vec<_> = shown.iter().enumerate().filter(|(_, one)| {
+            let title = one.source.as_ref().filter(|source| !query.is_empty() && !source.title.chars().any(char::is_control)
+                && matches!(way(&card.base, one, ""), Way::Open { .. }) && crate::report::redact(&source.title) == source.title)
+                .map_or("", |source| source.title.as_str());
+            if card.project().is_some() && card.filter == Filter::All && query.is_empty() && expired(one)
+                && !card.edit.as_ref().is_some_and(|edit| edit.id == one.id) {
+                return false;
+            }
+            card.edit.as_ref().is_some_and(|edit| edit.id == one.id)
+                || memory_match(tag, super::assistant_review::pinned(one), false, false)
+                    && card.filter.matches_topic(one.state == State::Proposed, one.required, term, &one.text, title,
+                    card.project().and_then(|_| card.topics.index.group(&one.id)))
+        }).collect();
+        // A topic may contain both kinds. Split before grouping so a
+        // proposal cannot be presented under an approved topic heading.
+        let approved = matches.split_off(matches.partition_point(|(_, one)| one.state == State::Proposed));
+        let waiting = matches.len();
+        if waiting > 0 || query.is_empty() && matches!(card.filter, Filter::All | Filter::Proposed) {
+            let heading = format!("{} · {waiting}", tr!("Waiting for approval"));
+            out.push(anatomy::label(&theme, heading).into_any_element());
+            out.extend(matches.into_iter().map(|(at, one)| self.notes_decision(card, at, one, window, cx)));
+            if manage && query.is_empty() && card.topics.panel.is_none() && let Some(project) = card.project() {
+                self.answer_choices(&card.id, project, &card.book, &mut out, cx);
+            }
+        }
+        let mut matches = approved;
         if manage && query.is_empty() && card.topics.panel.is_none() {
             let count = shown.iter().filter(|one| expired(one)).count();
             if count > 0 {
                 out.push(Self::notes_line(tr_f!("Stale proposals in Proposed: {n}", n = count), theme.warn));
             }
+        }
+        if card.filter != Filter::Proposed {
+            out.push(anatomy::label(&theme, tr!("Approved memory")).into_any_element());
         }
         if card.clearing.is_none() && card.edit.is_none() && card.topics.panel.is_none() {
             let search = self.notes_well(&card.search, "assistant-notes-search", window, cx);
@@ -2003,20 +2035,6 @@ impl Workspace {
                 .child(anatomy::head(&theme, tr!("No decisions yet"), []))
                 .child(anatomy::sub(theme.text_dim).child(tr!("New work follows what you add here"))).into_any_element());
         }
-        // Keep the original probe indices and revision checks even when the list is filtered.
-        let mut matches: Vec<_> = shown.iter().enumerate().filter(|(_, one)| {
-            let title = one.source.as_ref().filter(|source| !query.is_empty() && !source.title.chars().any(char::is_control)
-                && matches!(way(&card.base, one, ""), Way::Open { .. }) && crate::report::redact(&source.title) == source.title)
-                .map_or("", |source| source.title.as_str());
-            if card.project().is_some() && card.filter == Filter::All && query.is_empty() && expired(one)
-                && !card.edit.as_ref().is_some_and(|edit| edit.id == one.id) {
-                return false;
-            }
-            card.edit.as_ref().is_some_and(|edit| edit.id == one.id)
-                || memory_match(tag, super::assistant_review::pinned(one), false, false)
-                    && card.filter.matches_topic(one.state == State::Proposed, one.required, term, &one.text, title,
-                    card.project().and_then(|_| card.topics.index.group(&one.id)))
-        }).collect();
         let mut rows = Vec::new();
         if card.project().is_some() && !card.topics.index.names.is_empty() {
             let sections: Vec<_> = card.topics.index.sections(&mut matches, |(_, one)| &one.id).collect();
@@ -2056,11 +2074,26 @@ impl Workspace {
                 }
             }
         }
-        if rows.is_empty() && (!query.is_empty() || card.filter != Filter::All) {
+        if waiting == 0 && rows.is_empty() && (!query.is_empty() || card.filter != Filter::All) {
             out.push(Self::notes_line(tr!("No matching decisions").to_string(), theme.text_dim));
         }
         if !rows.is_empty() {
-            out.push(div().id("assistant-notes-list").flex().flex_col().gap(px(design::XS)).children(rows).into_any_element());
+            out.push(div().id("assistant-notes-list").flex_none().flex().flex_col().gap(px(design::XS)).children(rows).into_any_element());
+        }
+        if manage && card.topics.panel.is_none() && card.topics.ready() && let Some(project) = card.project() {
+            let mut tools = div().flex_none().flex().items_center().flex_wrap().gap(px(design::XS))
+                .child(self.notes_button("assistant-memory-topic".into(), tr!("New topic"), widgets::Kind::Quiet, cx,
+                    |this, window, cx| this.topic_editor(None, window, cx)))
+                .child(self.notes_button("assistant-memory-journal".into(), tr!("Change journal"), widgets::Kind::Quiet, cx,
+                    |this, window, cx| this.show_memory_journal(window, cx)));
+            if let Some(prefs) = &card.review_settings {
+                tools = tools.child(self.memory_period(&card.id, project, prefs, cx));
+            }
+            out.push(div().flex_none().w_full().flex().items_center().justify_between()
+                .child(anatomy::label(&theme, tr!("Tidy up")))
+                .child(self.notes_button("assistant-memory-tidy".into(), tr!("Review tidy-up"), widgets::Kind::Secondary, cx,
+                    |this, _, cx| this.review_tidy(cx))).into_any_element());
+            out.push(tools.into_any_element());
         }
         out
     }

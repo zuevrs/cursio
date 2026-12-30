@@ -140,6 +140,10 @@ impl Workspace {
         self.toolbox_report(pane, None, window, cx);
     }
 
+    pub(super) fn assistant_tool_rules(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.toolbox_report(pane, Some(Rules::default()), window, cx);
+    }
+
     fn toolbox_report(&mut self, pane: PaneId, rules: Option<Rules>, window: &mut Window, cx: &mut Context<Self>) {
         let compact = rules.is_none();
         let Rules { query, filter, reset } = rules.unwrap_or_default();

@@ -13652,7 +13652,6 @@ Checked without a model. Wakes on change.	Проверяет без модели
 # Bot sheets and inspector
 Create bot	Создать бота
 Bot name	Имя бота
-Delegate work to another agent	Поручить работу другому агенту
 Asks	Запросы
 Permissions	Разрешения
 Share a window with {agent}	Открыть доступ к окну для {agent}
@@ -13702,7 +13701,6 @@ Enabled	Вкл.
 Next launch	При следующем запуске
 Reported by Thread	По данным Треда
 Advanced tool rules…	Расширенные правила инструментов…
-MCP servers and commands	Серверы MCP и команды
 PR head changed	Коммит PR изменился
 Check policy unavailable	Правила проверок недоступны
 No required checks	Нет обязательных проверок
@@ -13733,3 +13731,16 @@ Advanced voice options	Дополнительные настройки голо�
 Setting up Piper…	Настраиваем Piper…
 Piper installation failed. Check your connection and free space, then retry.	Не удалось установить Piper. Проверьте подключение и свободное место на диске и повторите попытку.
 The first download selects your voice and installs Piper if needed.	Первый скачанный голос выбирается автоматически. При необходимости установится Piper.
+What it's for	Для чего
+Runs on	Работает на
+Separate executor	Отдельный исполнитель
+Same as conversation	Как в беседе
+Pause bot	Приостановить бота
+Resume bot	Возобновить работу бота
+Changing agents starts a new Thread. Earlier Threads stay with the previous agent.	При смене агента откроется новый Тред. Прежние Треды останутся у предыдущего агента.
+From {name}’s folder	Из папки бота {name}
+Ask before making changes	Спрашивать перед изменениями
+Approved memory	Одобренные записи
+Tidy up	Навести порядок
+Up next	Дальше
+No pending suggestions	Нет предложений на рассмотрении

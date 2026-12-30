@@ -28,17 +28,27 @@ enum Pick {
 
 impl Workspace {
     pub(in crate::workspace) fn memory_suggestions(&self, card: &Card, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let key = card.work_place().and_then(|(project, _)| own_thread(&card.base, &card.id, project)).map(|tie| tie.id.clone());
+        // Consent follows the actual Thread, including a non-default sibling.
+        // Never attach a switch to an unrelated Project or a background draft.
+        let key = self.tabs.get(self.active).and_then(|tab| self.space_tie(tab.focused, cx))
+            .filter(|tie| tie.assistant == card.id && card.project() == Some(&tie.project))
+            .and_then(|tie| tie.binding)
+            .filter(|key| card.base.get(&card.id).is_some_and(|one| one.bindings.iter().any(|binding|
+                binding.id == *key && binding.part == Part::Talks && binding.is_active()
+                    && binding.who.host.is_empty() && binding.conversation.is_some())));
         let enabled = key.as_ref().and_then(|id| self.assistants.notes.unsent.captures.get(id)).is_some_and(capture::CaptureState::enabled);
         let label = tr!("Suggest memories from this Thread");
-        let subtitle = tr_f!("{name} asks before it saves one", name = card.name);
+        let subtitle = if key.is_some() { tr_f!("{name} asks before it saves one", name = card.name) }
+            else { tr!("Open the assistant’s Thread and try again").to_owned() };
         let switch = Switch::new("assistant-memory-capture").small().checked(enabled).disabled(key.is_none())
             .accessibility_label(label).on_click(cx.listener(move |this, next: &bool, window, cx| {
                 cx.stop_propagation();
                 let Some(key) = &key else { return };
                 let Some(card) = this.assistants.notes.card.as_ref() else { return };
                 let current = this.assistants.store.read();
-                if card.work_place().and_then(|(project, _)| own_thread(&current, &card.id, project)).is_none_or(|tie| &tie.id != key) { return }
+                let Some(tie) = this.tabs.get(this.active).and_then(|tab| this.tie_of_pane(tab.focused, &current, cx)) else { return };
+                if card.id != tie.assistant || card.project() != Some(&tie.project) || tie.binding.as_ref() != Some(key)
+                    || !tie.host.is_empty() { return }
                 let states = &mut this.assistants.notes.unsent.captures;
                 if *next {
                     states.entry(key.clone()).or_default().set_enabled(true);
@@ -107,14 +117,23 @@ impl Workspace {
                     cx.notify();
                 }
             }));
-        let row = div().flex_none().w_full().flex().items_center().gap(px(design::SM)).min_h(px(controls::ROW))
-            .border_b_1().border_color(theme.card_border).pb(px(design::SM))
-            .child(probe::named(button, move || format!("assistant-notes-wake-details-{at}")))
-            .child(probe::named(div().child(toggle), move || switch_key));
+        let mut facts = vec![wake.status.last_run.as_ref().map_or_else(|| tr!("No runs yet").to_owned(), last_words)];
+        if let Some((why, _)) = wake.status.paused.as_ref() { facts.push(pause_words(*why)); }
+        if let Some((missed, _)) = missed_notice(&wake.status) { facts.push(missed); }
+        if let Some((_, count)) = wake.status.counts.held && let Some(last) = &wake.status.last {
+            facts.push(tr_f!("Skipped: {count} · {reason}", count = count, reason = last_words(last)));
+        }
+        let row = div().flex_none().w_full().flex().flex_col().border_b_1().border_color(theme.card_border).pb(px(design::XS))
+            .child(div().flex().items_center().gap(px(design::SM)).min_h(px(controls::ROW))
+                .child(probe::named(button, move || format!("assistant-notes-wake-details-{at}")))
+                .child(probe::named(div().child(toggle), move || switch_key)))
+            .child(div().flex().items_center().gap(px(design::SM))
+                .child(anatomy::sub(theme.text_dim).flex_1().min_w_0().child(facts.join(" · ")))
+                .child(self.automation_target(wake, at, cx)));
         probe::named(row, move || key).into_any_element()
     }
 
-    fn expand_automation(&mut self, id: &TriggerId, revision: u64, cx: &mut Context<Self>) {
+    pub(super) fn expand_automation(&mut self, id: &TriggerId, revision: u64, cx: &mut Context<Self>) {
         if let Some(card) = self.assistants.notes.card.as_mut()
             && card.wakes.iter().any(|w| &w.status.id == id && w.status.revision == revision) {
             card.expanded_wake = Some(id.clone());

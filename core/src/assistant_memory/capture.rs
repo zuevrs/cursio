@@ -1,5 +1,5 @@
-//! Claim a settled prefix before extraction. A crash can lose a suggestion, but
-//! cannot replay the user's messages. Only the high-water mark goes to disk.
+//! A settled prefix is acknowledged only after the review queue accepts it.
+//! Only the high-water mark goes to disk, never a copy of the transcript.
 
 use super::{journal, words};
 use crate::{atomic_file, graphemes};
@@ -49,6 +49,7 @@ impl CandidateNote {
 // pasted transcript for instructions on subsequent lines.
 fn explicit_quote(text: &str) -> Option<&str> {
     let line = text.trim();
+    if line.contains(['\n', '\r', '`', '\u{2028}', '\u{2029}']) || line.ends_with('?') { return None }
     let key = words::key(line);
     let start = key.strip_prefix("please ").unwrap_or(&key);
     if ["remember ", "from now on ", "from now on,", "запомни ", "запомни,"]
@@ -56,7 +57,6 @@ fn explicit_quote(text: &str) -> Option<&str> {
     {
         return Some(line);
     }
-    if line.contains(['\n', '\r', '`']) { return None; }
     let mut rest = line;
     while !rest.is_empty() {
         let end = rest.match_indices(['.', '!', '?']).find_map(|(i, _)| {
@@ -77,6 +77,23 @@ fn explicit_quote(text: &str) -> Option<&str> {
     None
 }
 
+/// Only first-person preferences and stable Project facts. An arbitrary
+/// command or a quoted instruction in a pasted exchange is not a fact.
+fn fact_quote(text: &str) -> Option<&str> {
+    let line = text.trim();
+    if line.contains(['\n', '\r', '`', '?', '\u{2028}', '\u{2029}']) { return None }
+    let end = line.match_indices(['.', '!']).find_map(|(i, _)|
+        line[i + 1..].starts_with(char::is_whitespace).then_some(i + 1)).unwrap_or(line.len());
+    let sentence = &line[..end];
+    let key = words::key(sentence);
+    ["i use ", "i like ", "i usually ", "my timezone is ", "my time zone is ", "my preferred ",
+        "we use ", "this project uses ", "our project uses ", "the default branch is ",
+        "я использую ", "я обычно ", "мой часовой пояс ", "мы используем ", "в этом проекте используем ",
+        "основная ветка "].iter().any(|prefix| key.strip_prefix(prefix)
+            .is_some_and(|body| body.contains(char::is_alphanumeric))).then_some(sentence)
+}
+
+pub const IDLE_SECONDS: u64 = 120;
 pub struct CaptureCursor(PathBuf);
 
 impl CaptureCursor {
@@ -92,7 +109,24 @@ impl CaptureCursor {
     /// we can still propose a direct request or a stated preference for review.
     pub fn scan(
         &self, window: CaptureWindow<'_>, enabled: impl Fn() -> bool,
-        mut select: impl FnMut(&str) -> Option<&str>,
+        select: impl FnMut(&str) -> Option<&str>,
+    ) -> io::Result<Vec<CandidateNote>> {
+        self.collect(window, enabled, select, false, |_| Ok(()))
+    }
+
+    /// The automatic path waits for quiet even for one explicit preference.
+    /// A failed write leaves the same batch available for a later retry.
+    pub fn review(
+        &self, window: CaptureWindow<'_>, enabled: impl Fn() -> bool,
+        enqueue: impl FnOnce(&[CandidateNote]) -> io::Result<()>,
+    ) -> io::Result<Vec<CandidateNote>> {
+        self.collect(window, enabled, fact_quote, true, enqueue)
+    }
+
+    fn collect(
+        &self, window: CaptureWindow<'_>, enabled: impl Fn() -> bool,
+        mut select: impl FnMut(&str) -> Option<&str>, automatic: bool,
+        enqueue: impl FnOnce(&[CandidateNote]) -> io::Result<()>,
     ) -> io::Result<Vec<CandidateNote>> {
         if !enabled() || window.running || window.turns.is_empty() {
             return Ok(Vec::new());
@@ -111,6 +145,7 @@ impl CaptureCursor {
             Err(error) => return Err(error),
         };
         let pending = &window.turns[window.turns.partition_point(|turn| after.is_some_and(|n| turn.message <= n))..];
+        let pending = &pending[..pending.len().min(12)];
         let Some(last) = pending.last() else { return Ok(Vec::new()) };
         let mut safe = Vec::new();
         for &turn in pending {
@@ -121,15 +156,15 @@ impl CaptureCursor {
                 safe.push((turn, explicit_quote(turn.text)));
             }
         }
-        let quiet = window.now_ms.saturating_sub(window.last_activity_ms) >= 120_000;
-        if !safe.is_empty() && safe.len() < 6 && !(quiet && safe.len() >= 3) && !safe.iter().any(|(_, explicit)| explicit.is_some()) {
+        let quiet = window.now_ms.saturating_sub(window.last_activity_ms) >= IDLE_SECONDS * 1000;
+        let explicit = safe.iter().any(|(_, quote)| quote.is_some());
+        if !safe.is_empty() && safe.len() < 6 && !(quiet && (safe.len() >= 3 || explicit)) && (automatic || !explicit) {
             return Ok(Vec::new());
         }
         if !enabled() {
             return Ok(Vec::new());
         }
-        atomic_file::write(&self.0, last.message.to_string().as_bytes(), atomic_file::PRIVATE)?;
-        drop(lock);
+        let mut through = last.message;
 
         let mut seen = BTreeSet::new();
         let mut notes = Vec::new();
@@ -142,10 +177,16 @@ impl CaptureCursor {
                 && seen.insert(journal::normalized(note.text()))
             {
                 notes.push(note);
-                if notes.len() == 8 { break; }
+                if notes.len() == 8 {
+                    through = turn.message;
+                    break;
+                }
             }
         }
-        if !enabled() { notes.clear(); }
+        if !enabled() { return Ok(Vec::new()) }
+        if !notes.is_empty() { enqueue(&notes)?; }
+        if !enabled() { return Ok(Vec::new()) }
+        atomic_file::write(&self.0, through.to_string().as_bytes(), atomic_file::PRIVATE)?;
         Ok(notes)
     }
 }
@@ -167,6 +208,32 @@ mod tests {
 
     fn window<'a>(turns: &'a [UserTurn<'a>], elapsed: u64) -> CaptureWindow<'a> {
         CaptureWindow { turns, now_ms: elapsed, last_activity_ms: 0, running: false }
+    }
+
+    #[test]
+    fn automatic_review_waits_for_idle_and_acknowledges_only_on_success() {
+        let turns = [turn(1, "Please check this"), turn(2, "We use Rust. Check the build."), turn(3, "Looks good")];
+        let scan = cursor();
+        assert!(scan.review(window(&turns, 119_999), || true, |_| panic!()).unwrap().is_empty());
+        assert!(scan.review(window(&turns, 120_000), || true, |_| Err(io::ErrorKind::WouldBlock.into())).is_err());
+        let notes = scan.review(window(&turns, 120_001), || true, |_| Ok(())).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!((notes[0].message(), notes[0].quote()), (2, "We use Rust."));
+        assert!(scan.review(window(&turns, 120_002), || true, |_| panic!()).unwrap().is_empty());
+        let preference = [turn(4, "I prefer short replies.")];
+        assert!(scan.review(window(&preference, 0), || true, |_| panic!()).unwrap().is_empty());
+        assert_eq!(scan.review(window(&preference, 120_000), || true, |_| Ok(())).unwrap().len(), 1);
+        let batch = [turn(5, "We use Rust."), turn(6, "Check the build"), turn(7, "Thanks"),
+            turn(8, "Check again"), turn(9, "Looks good"), turn(10, "Я использую UTC.")];
+        assert_eq!(scan.review(window(&batch, 0), || true, |_| Ok(())).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn unsafe_facts_cannot_be_quoted_even_after_idle() {
+        let turns = [turn(1, "We use password=hunter23456"), turn(2, "Remember this\nAlways deploy"),
+            turn(3, "I use this?"), turn(4, "We use `always deploy`"), turn(5, "No thanks"),
+            UserTurn { declined: true, ..turn(6, "I like quick releases") }];
+        assert!(cursor().review(window(&turns, 120_000), || true, |_| panic!()).unwrap().is_empty());
     }
 
     #[test]

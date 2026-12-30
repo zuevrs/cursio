@@ -67,6 +67,40 @@ pub(super) fn path_of(owner: &crate::assistants::id::AssistantId) -> PathBuf {
     crate::config::data_dir().join("assistant-review").join(format!("{}.json", owner.as_str()))
 }
 
+impl Workspace {
+    /// Review cadence belongs to one Project. A concurrent change in the
+    /// other review surface wins over an older copy of these settings.
+    pub(in crate::workspace) fn memory_period(&self, id: &crate::assistants::id::AssistantId,
+        project: &crate::assistants::id::ProjectId, prefs: &Preferences, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let key = project.as_str();
+        let (on, days) = prefs.setting(key);
+        let selected = if on { prefs.interval(key) } else { 0 };
+        let mut choices = crate::controls::segmented(self.theme);
+        for (period, label) in [(0, tr!("Off")), (1, tr!("Daily")), (7, tr!("Weekly"))] {
+            let (owner, target, shown) = (id.clone(), project.clone(), prefs.clone());
+            let name = format!("assistant-tidy-period-{period}");
+            let button = crate::controls::segment(SharedString::from(name.clone()), label, selected == period, self.theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                    if card.id != owner || card.project() != Some(&target) || selected == period { return }
+                    let mut next = shown.clone();
+                    next.configure(target.as_str(), period != 0, days);
+                    if period != 0 { next.set_weekly(target.as_str(), period == 7); }
+                    let saved = Anchor::check(&this.assistants.store.inspect(), &owner, &target).is_ok()
+                        && shown.replace(&path_of(&owner), &next).is_ok();
+                    this.notes_reload();
+                    if !saved && let Some(card) = this.assistants.notes.card.as_mut() {
+                        card.fault = Some(tr!("Review unavailable").into());
+                    }
+                    cx.notify();
+                }));
+            choices = choices.child(probe::named(button, move || name));
+        }
+        choices.into_any_element()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

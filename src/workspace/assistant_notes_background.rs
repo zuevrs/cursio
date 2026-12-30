@@ -74,6 +74,15 @@ pub(super) struct Wakes {
     pub(super) preview: Result<Preview, WakeFault>,
 }
 
+/// Only keep navigation keys and display text. A press reads the current
+/// task and its grant again before leaving the sheet.
+#[derive(Default)]
+pub(super) struct UpNext {
+    tasks: Vec<(crate::assistant_tasks::id::OperationId, u64, String)>,
+    patrols: Vec<(TriggerId, u64, usize)>,
+    paused: bool,
+}
+
 /// What a person says when background work is added. Who it is for is the card's assistant, and the Thread that it is made from is that assistant's own conversation in `project`: neither is said
 /// here, so that neither can be anything else.
 pub(super) struct Ask {
@@ -786,6 +795,12 @@ impl Workspace {
 
     /// A press on an action: it is asked of `Wake`, and everything is read again after it, whatever came of it. What was refused is in the card, in words.
     pub(super) fn notes_wake_do(&mut self, id: TriggerId, what: Do, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = self.assistants.notes.card.as_mut()
+            && what != Do::Pause && crate::assistant_availability::paused(card.id.as_str()) {
+            card.fault = Some(tr!("This assistant is paused").into());
+            cx.notify();
+            return;
+        }
         if let Some(owner) = self.assistants.notes.card.as_ref().map(|card| card.id.clone()) {
             self.wake_look(&owner);
         }
@@ -890,7 +905,9 @@ impl Workspace {
             .gap(px(design::SM))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(wake.status.name.clone())))
             .child(div().flex_none().text_size(px(11.5)).text_color(ink(say)).child(SharedString::from(word)));
-        let actions = acts_of(wake);
+        let paused = self.assistants.notes.card.as_ref().is_some_and(|card| card.up_next.paused);
+        let mut actions = acts_of(wake);
+        if paused { actions.retain(|action| *action == Do::Pause); }
         let summary = summary_of(wake, moment, &actions);
         let id = wake.status.id.clone();
         let label = if expanded { tr!("Show less") } else { tr!("Details") };
@@ -947,7 +964,9 @@ impl Workspace {
                 let missed = wake.status.missed.clone();
                 let held = wake.status.counts.held;
                 let identity = wake.preview.as_ref().ok().map(|preview| preview.who.clone());
-                let label = if changed && what == Do::Resume { tr!("Resume with changes") } else { what.words() };
+                let label = if changed && what == Do::Resume { tr!("Resume with changes") }
+                    else if what == Do::Check && recovery::retryable(wake.status.last_run.as_ref().map(|run| run.stage)) { tr!("Retry") }
+                    else { what.words() };
                 self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), label, kind, cx, move |this, window, cx| {
                     this.notes_reload();
                     let current = this.assistants.notes.card.as_ref().and_then(|card| card.wakes.iter()
@@ -1028,6 +1047,7 @@ impl Workspace {
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
             .child(head)
+            .child(self.automation_target(wake, at, cx))
             .child(buttons)
             .children(summary.iter().map(|(words, say)| Self::notes_line(words.clone(), ink(*say))))
             .children(instructions)
@@ -1259,9 +1279,114 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn refresh_up_next(&mut self) {
+        use crate::assistant_find::access::{Disk, history_gate};
+        use crate::assistant_triggers::gate_probes::Observation;
+        let notes = &mut self.assistants.notes;
+        let Some(card) = notes.card.as_mut().filter(|card| card.view == super::assistant_notes::View::Background) else { return };
+        let mut next = UpNext { paused: crate::assistant_availability::paused(card.id.as_str()), ..Default::default() };
+        if let Some(project) = card.project() {
+            let tasks = self.delegate.stores.tasks.read();
+            let replaced = crate::assistant_tasks::replaced::superseded(tasks.all());
+            let mut gate = history_gate(&card.base, &tasks, &Disk, &card.id, project);
+            for task in tasks.all().iter().filter(|task| crate::assistant_space::Stand::of(task).asks_you()) {
+                if replaced.contains(&task.id) || !gate(task) { continue }
+                let title = crate::assistant_grants::scrub::text(&task.title);
+                next.tasks.push((task.id.clone(), task.changed, title));
+            }
+            next.tasks.sort_by_key(|(_, changed, _)| std::cmp::Reverse(*changed));
+            for item in &card.wakes {
+                let status = &item.status;
+                if let Some(rule) = notes.wake.original(&status.id)
+                    && rule.assistant == card.id && rule.project == *project && rule.revision == status.revision
+                    && matches!(gates::split(&rule.brief), Ok((Some((gates::Kind::Patrol, _)), _)))
+                    && let Some(last) = Observation::load(&rule).filter(|last| last.queued > 0) {
+                    next.patrols.push((status.id.clone(), status.revision, last.queued));
+                }
+            }
+        }
+        card.up_next = next;
+    }
+
+    fn automation_target(&self, wake: &Wakes, at: usize, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let (id, revision) = (wake.status.id.clone(), wake.status.revision);
+        let source = wake.preview.as_ref().ok().map(|p| p.made_in.clone());
+        self.notes_button(format!("assistant-wake-thread-{at}"), tr!("Open Thread"), widgets::Kind::Quiet, cx, move |this, window, cx| {
+            let Some(card) = this.assistants.notes.card.as_ref() else { return };
+            let base = this.assistants.store.inspect();
+            if let Some(rule) = this.assistants.notes.wake.original(&id)
+                && rule.revision == revision && rule.assistant == card.id
+                && source.as_ref().is_none_or(|seen| seen == &rule.source)
+                && base.clear(&card.id, "", std::path::Path::new(&rule.folder)).is_ok_and(|place| place.project == rule.project)
+            {
+                if super::assistant_space::source_is_current(&base, &card.id, &rule.project, &rule.source)
+                    && let Some(binding) = &rule.source.binding {
+                    this.set_notes_aside(cx);
+                    this.open_bound_thread(&rule.assistant, &rule.project, binding.as_str(), window, cx);
+                    return;
+                }
+                // An untried draft has no target yet. Open the correct
+                // Project without approving or running its first trial.
+                if rule.source.binding.is_none() && rule.source.thread == format!("background-{}-{}", rule.assistant, rule.project) {
+                    let action = this.assistant_act_in(card.id.as_str(), Some(&rule.project), cx);
+                    this.set_notes_aside(cx);
+                    this.assistant_do(action, window, cx);
+                    return;
+                }
+            }
+            if let Some(card) = this.assistants.notes.card.as_mut() {
+                card.fault = Some(tr!("Request unavailable. Check the latest run and reopen the original Thread.").into());
+            }
+            cx.notify();
+        })
+    }
+
     pub(super) fn notes_background_view(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let moment = self.notes_now();
-        let mut out = Vec::new();
+        let theme = self.theme;
+        let mut out = vec![design::card::label(&theme, tr!("Up next")).into_any_element()];
+        if card.up_next.paused {
+            out.push(Self::notes_line(tr!("This assistant is paused").into(), theme.warn));
+        }
+        for (at, (key, changed, title)) in card.up_next.tasks.iter().enumerate() {
+            let (key, changed) = (key.clone(), *changed);
+            let review = self.notes_button(format!("assistant-next-task-{at}"), tr!("Review request"), widgets::Kind::Secondary, cx,
+                move |this, window, cx| {
+                    let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                    let people = this.assistants.store.inspect();
+                    let tasks = this.delegate.stores.tasks.read();
+                    if let Some(task) = tasks.get(&key)
+                        && task.changed == changed && card.project() == Some(&task.project) && card.id == task.owner
+                        && crate::assistant_space::Stand::of(task).asks_you()
+                        && !crate::assistant_tasks::replaced::superseded(tasks.all()).contains(&key)
+                        && crate::assistant_find::access::history_gate(&people, &tasks, &crate::assistant_find::access::Disk, &card.id, &task.project)(task) {
+                        this.set_notes_aside(cx);
+                        this.visit_branch_task(task, window, cx);
+                    } else {
+                        this.notes_reload();
+                        if let Some(card) = this.assistants.notes.card.as_mut() {
+                            card.fault = Some(tr!("That task is not there any more").into());
+                        }
+                        cx.notify();
+                    }
+                });
+            out.push(div().flex_none().flex().items_center().gap(px(design::SM))
+                .child(design::card::sub(theme.text).flex_1().min_w_0().truncate().child(title.clone())).child(review).into_any_element());
+        }
+        for (at, (id, revision, count)) in card.up_next.patrols.iter().enumerate() {
+            let Some(item) = card.wakes.iter().find(|wake| wake.status.id == *id) else { continue };
+            let (id, revision) = (id.clone(), *revision);
+            let title = format!("{} · {}", item.status.name, tr_f!("{n} queued", n = count));
+            out.push(self.notes_button(format!("assistant-next-patrol-{at}"), title, widgets::Kind::Secondary, cx,
+                move |this, _, cx| this.expand_automation(&id, revision, cx)));
+        }
+        if card.up_next.tasks.is_empty() && card.up_next.patrols.is_empty() {
+            out.push(Self::notes_line(tr!("No pending suggestions").into(), theme.text_dim));
+        }
+        out.push(div().flex_none().flex().items_center().justify_between()
+            .child(design::card::label(&theme, tr!("Automations")))
+            .child(self.notes_button("assistant-automation-history".into(), tr!("History"), widgets::Kind::Quiet, cx,
+                |this, window, cx| this.notes_pick_view(super::assistant_notes::View::History, window, cx))).into_any_element());
         for (at, wake) in card.wakes.iter().enumerate() {
             if card.expanded_wake.as_ref() == Some(&wake.status.id) {
                 out.push(self.notes_wake_block(wake, at, moment, true, cx));

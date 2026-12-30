@@ -18,8 +18,10 @@ impl Tab {
 }
 
 pub(super) struct AccessView {
-    pane: PaneId,
-    chat: Entity<ChatView>,
+    pub(super) pane: PaneId,
+    pub(super) project: crate::assistants::id::ProjectId,
+    pub(super) rules: Option<Vec<crate::assistant_grants::rule_offer::StandingRuleSummary>>,
+    pub(super) chat: Entity<ChatView>,
     _subscription: Subscription,
     _lease: Rc<()>,
 }
@@ -125,17 +127,29 @@ impl Workspace {
         }
         sheet.tab = page;
         sheet.access = None;
+        sheet.connecting = None;
         sheet.body_scroll.set_offset(Default::default());
         if page == Tab::General {
             self.assistant_sheet_go(Stop::Name, window, cx);
             return;
         }
         window.focus(&sheet.focus, cx);
-        let agent = sheet.fields.agent.clone();
+        self.attach_access(id, cx);
+        cx.notify();
+    }
+
+    pub(super) fn attach_access(&mut self, id: &AssistantId, cx: &mut Context<Self>) -> bool {
+        let Some(sheet) = self.assistants.sheet.as_ref() else { return false };
+        if sheet.tab != Tab::Access || !matches!(&sheet.form, Which::Edit { id: current, .. } if current == id) { return false }
         let pane = self.tabs.get(self.active).map(|t| t.focused);
         if let Some(pane) = pane
-            && self.space_tie(pane, cx).is_some_and(|tie| tie.assistant == *id && tie.agent == agent)
-            && let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone()) {
+            && let Some(tie) = self.space_tie(pane, cx)
+            && tie.assistant == *id && tie.agent == sheet.fields.agent
+            && sheet.project.as_ref().is_none_or(|project| *project == tie.project)
+            && let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone())
+            && chat.read(cx).space_owner() == Some(id.as_str()) {
+            let rules = self.access_rules(id, &tie.project);
+            let latest = Rc::new(self.assistants.store.read());
             let lease = Rc::new(());
             let subscription = cx.observe(&chat, |_, _, cx| cx.notify());
             chat.update(cx, |view, cx| {
@@ -143,10 +157,18 @@ impl Workspace {
                 view.sheet_skills(id.as_str(), false, None, cx);
             });
             if let Some(sheet) = self.assistants.sheet.as_mut() {
-                sheet.access = Some(AccessView { pane, chat, _subscription: subscription, _lease: lease });
+                // Opening a Thread can add a binding. Only adopt that revision
+                // when the saved form still agrees with every editable field.
+                if let Some(one) = latest.get(id).filter(|one| one.is_active() && sheet.fields.matches_saved(one)) {
+                    sheet.form = Which::Edit { id: id.clone(), seen: one.revision };
+                    sheet.base = latest;
+                }
+                sheet.project = Some(tie.project.clone());
+                sheet.access = Some(AccessView { pane, project: tie.project, rules, chat, _subscription: subscription, _lease: lease });
+                return true;
             }
         }
-        cx.notify();
+        false
     }
 
     pub(super) fn bot_identity(&self, sheet: &Sheet, id: &AssistantId, seen: u64, name: gpui_kit::AnyElement, cx: &mut Context<Self>) -> gpui_kit::Div {
@@ -194,7 +216,7 @@ impl Workspace {
         let theme = self.theme;
         let row = || div().w_full().flex_none().min_h(px(controls::ROW)).flex().items_center().gap(px(design::SM));
         let divider = || div().w_full().h(px(1.0)).flex_none().bg(theme.card_border);
-        let source = sheet.access.as_ref().filter(|source| source.chat.read(cx).assistant_settings_visible(id.as_str()));
+        let source = self.current_access(id, cx);
         let (current, offered, detail) = source.map(|s| s.chat.read(cx).bot_permissions(cx))
             .unwrap_or_else(|| (None, [false; 3], tr!("Open the assistant’s Thread and try again").into()));
         let mut permissions = controls::segmented(theme);
@@ -205,7 +227,7 @@ impl Workspace {
                 .when(!offered[index], |button| button.opacity(controls::DISABLED).cursor_default())
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
-                    if offered[index] && let Some(source) = this.assistants.sheet.as_ref().and_then(|s| s.access.as_ref()) {
+                    if offered[index] && let Some(source) = this.current_access(&owner, cx) {
                         source.chat.update(cx, |view, cx| view.set_bot_permission(owner.as_str(), index, cx));
                     }
                 }));
@@ -213,7 +235,36 @@ impl Workspace {
         }
         let title = |label, detail: String| div().min_w_0().flex_1().flex().flex_col()
             .child(anatomy::label(&theme, label)).child(anatomy::sub(theme.text_dim).child(detail));
-        let permission = row().child(title(tr!("Permissions"), detail)).child(probe::named(permissions, || "assistant-space-access".into()));
+        let detail = source.map_or(detail.clone(), |s| {
+            let project = sheet.base.get(id).and_then(|one| one.bound_folder(&s.project))
+                .map(|p| self.config.project_label(std::path::Path::new(&p.root))).unwrap_or_default();
+            format!("{} · {project} · {detail}", agent_name(&sheet.fields.agent))
+        });
+        let mut permission = div().w_full().flex_none().flex().flex_col().gap(px(design::XS))
+            .child(row().child(title(tr!("Permissions"), detail)).child(probe::named(permissions, || "assistant-space-access".into())));
+        let owner = id.clone();
+        if let Some(view) = source {
+            if current.is_some_and(|level| level != 0) && offered[0] {
+                permission = permission.child(row().child(anatomy::sub(theme.text_dim).flex_1().child(tr!("Ask before making changes")))
+                    .child(self.notes_button("assistant-permission-ask".into(), tr!("Revoke"), widgets::Kind::Quiet, cx, move |this, _, cx| {
+                        if let Some(view) = this.current_access(&owner, cx) {
+                            view.chat.update(cx, |chat, cx| chat.set_bot_permission(owner.as_str(), 0, cx));
+                        }
+                    })));
+            }
+            if let Some(rules) = &view.rules {
+                for grant in rules {
+                    permission = permission.child(self.bot_grant(id, &view.project, grant, cx));
+                }
+            } else {
+                permission = permission.child(anatomy::sub(theme.warn).child(tr!("Assistant permissions are unavailable. Retry")));
+            }
+        } else if sheet.connecting.is_some() {
+            permission = permission.child(anatomy::sub(theme.text_dim).child(tr!("Thread offline or starting")));
+        } else {
+            permission = permission.child(row().child(self.notes_button("assistant-access-open".into(), tr!("Open Thread"),
+                widgets::Kind::Secondary, cx, move |this, window, cx| this.open_access_thread(&owner, window, cx))));
+        }
         let (items, busy, status) = source.and_then(|s| s.chat.read(cx).bot_skills(id.as_str()))
             .map(|(items, busy, status)| (items.to_vec(), busy, status.to_owned()))
             .unwrap_or_else(|| (Vec::new(), true, tr!("Unavailable").to_owned()));
@@ -221,12 +272,12 @@ impl Workspace {
         let sync = controls::icon_button("assistant-own-skills-sync", assets::RELOAD, theme).disabled(busy).tip_said(tr!("Sync skills"), None)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                if let Some(source) = this.assistants.sheet.as_ref().and_then(|s| s.access.as_ref()) {
+                if let Some(source) = this.current_access(&owner, cx) {
                     source.chat.update(cx, |view, cx| view.sheet_skills(owner.as_str(), true, None, cx));
                 }
             }));
         let mut skills = div().w_full().flex_none().flex().flex_col().child(row().justify_between()
-            .child(anatomy::label(&theme, tr!("Skills"))).child(probe::named(sync, || "assistant-own-skills-sync".into())));
+            .child(title(tr!("Skills"), tr_f!("From {name}’s folder", name = sheet.fields.name))).child(probe::named(sync, || "assistant-own-skills-sync".into())));
         if items.is_empty() || !status.is_empty() {
             skills = skills.child(anatomy::sub(theme.text_dim).child(if status.is_empty() { tr!("No skills installed yet").to_owned() } else { status }));
         }
@@ -238,23 +289,30 @@ impl Workspace {
                 .accessibility_label(SharedString::from(label.clone()))
                 .on_click(cx.listener(move |this, next: &bool, _, cx| {
                     cx.stop_propagation();
-                    if let Some(source) = this.assistants.sheet.as_ref().and_then(|s| s.access.as_ref()) {
+                    if let Some(source) = this.current_access(&owner, cx) {
                         source.chat.update(cx, |view, cx| view.sheet_skills(owner.as_str(), true, Some((slug.clone(), *next)), cx));
                     }
                 }));
             skills = skills.child(row().child(div().min_w_0().flex_1().truncate().child(label))
                 .child(probe::named(div().child(toggle), move || key)));
         }
-        let tools = row().id("assistant-space-tools").cursor_pointer()
-            .child(title(tr!("Tools"), tr!("MCP servers and commands").to_owned()))
-            .child(anatomy::sub(theme.text_dim).child(agent_name(&sheet.fields.agent)))
+        let servers = match source.and_then(|s| self.bot_servers(s, cx)) {
+            None => tr!("Not listed").to_owned(),
+            Some(names) if names.is_empty() => tr!("None seen").to_owned(),
+            Some(names) => names.join(", "),
+        };
+        let report = format!("{} · {servers}", tr!("MCP servers reported by this Thread"));
+        let owner = id.clone();
+        let tools = row().id("assistant-space-tools").when(source.is_some(), |row| row.cursor_pointer())
+            .child(title(tr!("Tools"), report))
+            .child(anatomy::sub(theme.text_dim).child(tr!("Advanced tool rules…")))
             .child(glyph(assets::CHEVRON_RIGHT, controls::ICON_SMALL, theme.text_dim))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                if let Some(source) = this.assistants.sheet.as_ref().and_then(|s| s.access.as_ref()) {
-                    this.assistant_toolbox(source.pane, window, cx);
+                if let Some(source) = this.current_access(&owner, cx) {
+                    this.assistant_tool_rules(source.pane, window, cx);
                 } else {
-                    this.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
+                    this.open_access_thread(&owner, window, cx);
                 }
             }));
         let owner = id.clone();

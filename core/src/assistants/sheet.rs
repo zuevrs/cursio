@@ -148,6 +148,25 @@ impl Fields {
         (talks, works)
     }
 
+    /// Compare a post-save read with the normalized draft. In particular a
+    /// model-only executor is stored with its conversation provider filled in.
+    pub fn matches_saved(&self, one: &Assistant) -> bool {
+        let mut saved = Self::of(one);
+        let mut expected = self.clone();
+        let (talks, works) = self.seats();
+        expected.agent = talks.agent;
+        expected.model = talks.model.unwrap_or_default();
+        expected.works_agent = works.as_ref().map(|seat| seat.agent.clone()).unwrap_or_default();
+        expected.works_model = works.and_then(|seat| seat.model).unwrap_or_default();
+        let Ok(name) = names::clean(&self.name) else { return false };
+        expected.name = name;
+        expected.role = crate::fold::form(self.role.trim()).into_owned();
+        expected.conversation_rules = crate::fold::form(self.conversation_rules.trim()).into_owned();
+        expected.folders.sort();
+        saved.folders.sort();
+        expected == saved
+    }
+
     /// The Projects of the folders, each made from the folder as it is NOW (`boundary::grant`): the same Project named twice is one.
     fn grants(&self, host: &str, now: u64) -> Result<Vec<Allowed>, Fault> {
         let mut made: Vec<Allowed> = Vec::new();
@@ -377,7 +396,7 @@ pub fn consequences(snapshot: &Snapshot, form: &Form, fields: &Fields) -> Vec<Co
         }
     }
     if one.scope == Scope::Personal {
-        let wanted: Vec<_> = fields.folders.iter().filter_map(|folder| boundary::grant("", folder, 0).ok()).collect();
+        let wanted: Vec<_> = fields.folders.iter().filter_map(|folder| boundary::grant(&one.host, folder, 0).ok()).collect();
         for have in one.allowed.iter().filter(|have| !is_home(&have.root)) {
             if !wanted.iter().any(|want| want.project == have.project) {
                 said.push(Consequence::TakenBack { root: have.root.clone(), conversations: conversations(one, None, Some(&have.project)) });
@@ -395,6 +414,35 @@ pub fn consequences(snapshot: &Snapshot, form: &Form, fields: &Fields) -> Vec<Co
 #[cfg(test)]
 mod draft_tests {
     use super::*;
+
+    #[test]
+    fn edit_both_seats_and_reject_a_concurrent_draft() {
+        use super::super::fixtures::{place, store_at};
+        let file = place("bot-seats");
+        let store = store_at(&file);
+        let mut fields = Fields::empty(Reach::Personal, None);
+        fields.name = "Fern".into();
+        fields.agent = "codex".into();
+        let id = save(&store, &Form::New, &fields, "").unwrap();
+        let edit = || Form::Edit { id: id.clone(), seen: store.read().get(&id).unwrap().revision };
+        let stale = edit();
+        fields.role = "Review changes ".into();
+        fields.conversation_rules = "Explain risks".into();
+        fields.agent = "claude".into();
+        fields.model = "chat/private".into();
+        fields.works_agent = "codex".into();
+        fields.works_model = "work/custom".into();
+        save(&store, &stale, &fields, "").unwrap();
+        assert!(fields.matches_saved(store_at(&file).read().get(&id).unwrap()));
+        fields.works_agent.clear();
+        assert!(matches!(save(&store, &stale, &fields, ""), Err(Fault::Stale { .. })));
+        assert!(!fields.matches_saved(store.read().get(&id).unwrap()));
+        save(&store, &edit(), &fields, "").unwrap();
+        assert!(fields.matches_saved(store.read().get(&id).unwrap()));
+        fields.works_model.clear();
+        save(&store, &edit(), &fields, "").unwrap();
+        assert!(store.read().get(&id).unwrap().works.is_none());
+    }
 
     #[test]
     fn a_failed_home_leaves_create_and_edit_unpublished_and_the_original_form_can_retry() {
