@@ -21,17 +21,36 @@ const MENU: f32 = 280.0;
 impl super::ChatView {
     /// Stop can race with the deferred send. Recheck the lease and the exact draft
     /// on the frame that dispatches it, before the Thread sees a user message.
-    pub(crate) fn send_room_after(&mut self, current: impl FnOnce(&gpui_kit::App) -> bool + 'static,
+    pub(crate) fn send_room_after(&mut self, rejected: std::rc::Rc<std::cell::Cell<bool>>,
+        current: impl FnOnce(&gpui_kit::App, &[String]) -> bool + 'static,
         window: &gpui_kit::Window, cx: &mut Context<Self>)
     {
         let words = self.draft(cx);
         let files = self.attached();
         cx.defer_in(window, move |this, window, cx| {
-            if current(cx) && this.handover_matches(&words, &files, cx) && this.attached() == files {
+            if current(cx, &files) && this.handover_matches(&words, &files, cx) && this.attached() == files {
+                // Room sessions deliberately have no default Thread binding. Authorize only
+                // this reviewed message for the synchronous send, never a later manual retry.
+                this.room_dispatch = Some(words);
                 this.send_reviewed(window, cx);
+                this.room_dispatch = None;
+                if this.draft(cx).is_empty() { return; }
             }
+            rejected.set(true);
         });
     }
+}
+
+pub(super) fn reviewed_message(reviewed: Option<&str>, text: &str) -> bool {
+    reviewed.is_some_and(|prompt| !text.is_empty() && (text == prompt || text == crate::chat_restart::displayed_user_text(prompt)))
+}
+
+#[test]
+fn room_dispatch_only_covers_the_current_reviewed_message() {
+    assert!(reviewed_message(Some("first"), "first"));
+    assert!(!reviewed_message(Some("first"), "second"));
+    assert!(!reviewed_message(None, "first"));
+    assert!(!reviewed_message(Some(""), ""));
 }
 
 pub struct RoomViewModel {

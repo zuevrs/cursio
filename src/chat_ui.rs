@@ -1903,6 +1903,7 @@ pub struct ChatView {
     /// What the page of this Thread's assistant shows, where it is an assistant's (`assistant_space.rs`): none where nothing gave it, which is a Thread with no page.
     space_source: Option<assistant_space::Source>,
     /// Which tab of that page is open, and whether the person has gone on into the conversation.
+    room_dispatch: Option<String>,
     assistant_page: assistant_space::Shown,
     /// What the window says the assistant of this Thread is told of who it is (`standing.rs`): none where nothing gave it, which is no assistant's.
     standing_source: Option<standing::Source>,
@@ -2951,6 +2952,7 @@ impl ChatView {
             assistants_source: None,
             addressee_source: None,
             space_source: None,
+            room_dispatch: None,
             assistant_page: assistant_space::Shown::default(),
             standing_source: None,
             handover_words: None,

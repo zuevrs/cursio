@@ -2347,7 +2347,7 @@ impl ChatView {
     pub(super) fn blocked_command(&self, text: &str, cx: &App) -> bool {
         match crate::workspace::assistant_toolbox::access::command(text) {
             Some(key) => !self.assistant_permits(&key, cx),
-            None => !self.assistant_can_answer(cx),
+            None => !assistant_room::reviewed_message(self.room_dispatch.as_deref(), text) && !self.assistant_can_answer(cx),
         }
     }
 

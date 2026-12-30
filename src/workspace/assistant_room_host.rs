@@ -556,6 +556,7 @@ struct Flight {
     pane: PaneId,
     prompt: String,
     sent_from: Option<usize>,
+    rejected: std::rc::Rc<Cell<bool>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -841,7 +842,7 @@ impl Workspace {
             }
             started.ok_or(())?
         };
-        Ok(Some(Flight { scope, root, agent: talks.agent.clone(), preview, pane, prompt, sent_from: None }))
+        Ok(Some(Flight { scope, root, agent: talks.agent.clone(), preview, pane, prompt, sent_from: None, rejected: Default::default() }))
     }
 
     fn room_answer(&mut self, id: &RoomId, flight: &mut Flight, lease: &TurnReservation, partial: &mut String,
@@ -858,6 +859,7 @@ impl Workspace {
             || log.folder().as_deref() != Some(flight.root.as_path())
         { return Err(()); }
         if let Some(start) = flight.sent_from {
+            if flight.rejected.get() { return Ok(Some(Reply::Failed)); }
             let reply = answer(log.items.get(start..).ok_or(())?, &flight.prompt, partial)?;
             if reply.is_some() || !log.over { return Ok(reply); }
             return Err(());
@@ -876,8 +878,7 @@ impl Workspace {
             cx.notify();
             return Err(());
         }
-        let workspace = cx.weak_entity();
-        let owner = workspace.clone();
+        let owner = cx.weak_entity();
         let room_id = id.clone();
         let reserved = lease.clone();
         let pane_id = flight.pane;
@@ -887,25 +888,27 @@ impl Workspace {
         let staged = chat.update(cx, |chat, cx| {
             chat.add_text_apart(&flight.prompt, window, cx);
             if !files.is_empty() {
-                chat.handover_check = Some(std::rc::Rc::new(move |cx, paths| {
-                    let Some(owner) = workspace.upgrade() else { return false };
-                    let ws = owner.read(cx);
-                    let Some((health, off)) = ws.assistant_health_of(&agent) else { return false };
-                    let facts = Facts { health: Some(&health), switched_off: off, ..Facts::default() };
-                    handover::verify_draft(&ws.assistants.store.read(), &preview, &root, &facts, paths).is_ok()
-                }));
                 chat.attach(&files, cx);
             }
             if !chat.stage_handover(&flight.prompt, &paths, cx) { return false; }
             chat.draft_save_now(cx);
-            chat.send_room_after(move |cx| {
+            chat.send_room_after(flight.rejected.clone(), move |cx, paths| {
                 let Some(owner) = owner.upgrade() else { return false };
                 let ws = owner.read(cx);
                 let Some(live) = ws.projects.rooms.live.get(&room_id) else { return false };
-                live.owner.is_some() && live.turns.leases().any(|lease| lease == &reserved)
+                let Some((health, off)) = ws.assistant_health_of(&agent) else { return false };
+                let facts = Facts { health: Some(&health), switched_off: off, ..Facts::default() };
+                let people = ws.assistants.store.read();
+                live.store.room().member_project(&people, &reserved.speaker) == Some(preview.project_id())
+                    && handover::verify_draft(&people, &preview, &root, &facts, paths).is_ok()
+                    && live.owner.is_some() && live.turns.leases().any(|lease| lease == &reserved)
                     && now() < reserved.expires_ms && ws.machine.is_none()
-                    && ws.panes.get(&pane_id).is_some_and(|pane|
-                        pane.terminal.read(cx).draft_scope() == Some(reserved.session.as_str()))
+                    && ws.panes.get(&pane_id).is_some_and(|pane| {
+                        let terminal = pane.terminal.read(cx);
+                        terminal.draft_scope() == Some(reserved.session.as_str())
+                            && Self::assistant_agent_matches(terminal, &agent)
+                            && terminal.chat().is_some_and(|log| !log.over && log.folder().as_deref() == Some(root.as_path()))
+                    })
             }, window, cx);
             true
         });
