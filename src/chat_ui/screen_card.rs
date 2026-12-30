@@ -230,7 +230,8 @@ impl ChatView {
                 share::Step::Preview(preview) => Some(Shown::Preview(preview.clone(), ui.access_stamp())),
                 share::Step::Starting(preview) => Some(Shown::Starting(preview.clone())),
                 share::Step::Live(live) => live.asking.clone().filter(|_| !voiced).map(|ask| Shown::Asking(ask, live.agent.clone())),
-                share::Step::Ended(ended) => Some(Shown::Over(ended.clone())),
+                // Keep the end reason for the controller. Only failures need a card.
+                share::Step::Ended(ended) => screen_ask::over_warns(&ended.why).then(|| Shown::Over(ended.clone())),
                 share::Step::Idle => None,
             };
             // The picture is kept only while this card is the one that shows it: a share that starts, goes on without a question or is over holds none.
@@ -278,8 +279,6 @@ impl ChatView {
             Shown::Over(ended) => {
                 let (title, says) = screen_ask::over(&ended);
                 let dismiss = Way::new("chat-screen-dismiss", tr!("Dismiss"), cx.listener(|this, _: &ClickEvent, window, cx| this.dismiss_share(window, cx))).main();
-                let warning = screen_ask::over_warns(&ended.why);
-                let sign = if warning { Sign::Warn } else { Sign::Info };
                 let mut ways = vec![dismiss];
                 // The call owns the field while it is open. Reopen its picker without
                 // dismissing the reason or lending the previous window again.
@@ -303,7 +302,7 @@ impl ChatView {
                         cx.emit(ChatEvent::OpenPermissions);
                     })));
                 }
-                FootCard::new(theme, "chat-screen-card", sign, title).said(says).said_warns(warning).ways(ways)
+                FootCard::new(theme, "chat-screen-card", Sign::Warn, title).said(says).said_warns(true).ways(ways)
             }
         };
         Some(card.width(self.foot_width()))

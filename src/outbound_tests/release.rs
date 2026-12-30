@@ -474,7 +474,7 @@ fn the_entitlements_ask_for_the_microphone_alone_and_the_plist_for_nothing_the_c
     ];
     let mut found = Vec::new();
     for (rel, text) in sources() {
-        // Skyfall and DeskDive use SCScreenshotManager for self-excluded window/display snapshots.
+        // Cursio uses SCScreenshotManager for self-excluded window/display snapshots.
         // Allow only the system framework probe, its doctor label and the still-image configuration.
         // Screen Recording consent still applies. Streaming and other dynamic loads stay guarded.
         let text = match rel.as_str() {

@@ -85,8 +85,19 @@ impl GuardPolicy {
                     inner.lend(&facts, app, *expires_ms);
                 }
             }
-            Event::Held { thread, why: attended::Pause::Manual } => self.interrupt(thread, guard::HostEvent::Manual),
-            Event::Held { thread, why: attended::Pause::Focus } => self.interrupt(thread, guard::HostEvent::Foreground),
+            // The controller invalidates its frame on hold and publishes Resumed only
+            // after the platform checks the same window. Retiring the guard here
+            // would leave a running controller unable to act for the rest of the lease.
+            Event::Held { thread, .. } | Event::Resumed { thread } => {
+                let Some(facts) = controller.lease_facts(thread) else { return };
+                let mut inner = self.inner.locked();
+                if inner.lent.as_ref().is_some_and(|lent| lent.covers(thread, &facts))
+                    && facts.paused == matches!(event, Event::Held { .. })
+                {
+                    inner.cleared = None;
+                    inner.guard.controller_pause(thread, &facts.id, facts.paused);
+                }
+            }
             Event::Ended { thread, .. } => {
                 let mut inner = self.inner.locked();
                 if inner.lent.as_ref().is_some_and(|lent| lent.thread == *thread) {

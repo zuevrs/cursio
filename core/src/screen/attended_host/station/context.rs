@@ -25,8 +25,17 @@ impl Snapshot {
 }
 
 fn refreshing(reason: &str) -> String {
-    format!("DeskDive shared window unavailable ({reason}). Do not act or use another tool. \
-        Request a fresh screen_attended preview when sharing is ready. If unavailable, ask the person to retry.")
+    format!("Shared window ({reason}). Use screen_attended {{\"op\":\"preview\"}} for a fresh observation. \
+        If the window is still starting or refreshing, retry the preview once. Use only the access and selectors \
+        in the new observation. If blocked, ask the person to resume sharing. Never switch tools.")
+}
+
+fn waiting(reason: &str) -> String {
+    format!("Shared window ({reason}). Wait for the person to resume or grant access before using screen_attended.")
+}
+
+fn transient(reason: ui::PauseWhy) -> bool {
+    matches!(reason, ui::PauseWhy::Away | ui::PauseWhy::Typing | ui::PauseWhy::Speaking)
 }
 
 fn body(reply: &Value) -> Option<Value> {
@@ -82,6 +91,71 @@ fn current(live: &Live, owner: &str, lease: &str, frame: &str) -> bool {
 }
 
 impl Station {
+    /// This is a send receipt, never a draft change or microphone onset.
+    /// Keep focus changes and native preview reads off the composer thread.
+    pub fn turn_sent(self: &Arc<Self>, owner: &str, stamp: (u64, u64)) {
+        let (station, owner) = (self.clone(), owner.to_owned());
+        (self.run)(Box::new(move || station.prepare_sent_turn(&owner, stamp)));
+    }
+
+    fn prepare_sent_turn(&self, owner: &str, stamp: (u64, u64)) {
+        let (live, bridge, known, blocks, sessions) = {
+            let task = self.task.locked();
+            let Some(t) = task.as_ref().filter(|t| t.thread == owner) else { return };
+            (t.live.clone(), t.bridge.clone(), t.facts.clone(), t.blocks.clone(), t.sessions.clone())
+        };
+        let selected = || {
+            let seen = self.seen.locked();
+            seen.selected.as_deref() == Some(owner) && blocks.load(Ordering::SeqCst) == 0
+                && seen.threads.get(owner).is_some_and(|facts| Arc::ptr_eq(facts, &known))
+        };
+        if !selected() { return }
+        let Some(facts) = live.controller().lease_facts(owner).filter(|f| f.scope == attended::Scope::Window) else { return };
+        let lease = &facts.id;
+        let window = {
+            let held = sessions.locked();
+            let Some(s) = held.as_ref().filter(|s| s.lease == *lease && s.waiting.is_none()
+                && s.dispatching.is_none() && s.visual.review(now_ms()).is_none()) else { return };
+            s.window
+        };
+        let current = || selected() && live.controller().lease_of(owner).as_ref() == Some(lease);
+        let mut eligible = false;
+        self.face.with(&mut |ui| {
+            eligible = ui.is_of(owner) && ui.control_stamp() == stamp && ui.live().is_some_and(|l|
+                l.asking.is_none() && l.paused.is_none_or(transient));
+        });
+        if !eligible || !current() { return }
+        if facts.authority == attended::Authority::Do {
+            // Return can reach the composer before the next native takeover tick.
+            if matches!(self.platform.standing(), Standing::Paused(attended::PausedBy::Manual | attended::PausedBy::Focus)) {
+                live.poll();
+            }
+            let state = live.controller().state(owner);
+            let Some(lent) = state.lent else { return };
+            if state.asking.is_some() || matches!(lent.held, Some(attended::Pause::Person | attended::Pause::Agent)) { return }
+            let paused = lent.held.is_some();
+            let front = self.platform.lent_app_in_front();
+            if paused || front == Some(false) {
+                // A background send must not take the keyboard from a third app.
+                #[cfg(all(target_os = "macos", not(any(test, test_support))))]
+                if front != Some(true) && crate::screen::app_in_front().and_then(|f| f.pid) != Some(std::process::id() as i32) {
+                    return;
+                }
+                let mut ready = None;
+                self.face.with(&mut |ui| {
+                    if ui.is_of(owner) && ui.control_stamp().0 == stamp.0 && ui.live().is_some_and(|l|
+                        l.paused.is_none_or(transient) && l.paused.is_some() == paused) {
+                        ready = Some(ui.control_stamp());
+                    }
+                });
+                if let Some(ready) = ready && current() {
+                    bridge.return_for_turn(owner, window, ready, paused, current);
+                }
+            }
+        }
+        if current() { prime(self, &live, owner, lease); }
+    }
+
     fn context_for(&self, owner: &str) -> Option<String> {
         // Establish intent independently of the worker locks. None means this
         // Thread has no window share. Busy and paused never reveal old labels.
@@ -89,13 +163,21 @@ impl Station {
         self.face.with(&mut |ui| {
             if !ui.is_of(owner) { return }
             target = match ui.step() {
-                ui::Step::Live(live) => Some((live.scope.clone(), live.paused.is_some())),
-                ui::Step::Starting(p) | ui::Step::Preview(p) => Some((p.scope.clone(), true)),
+                ui::Step::Live(live) => {
+                    let pending = match live.paused {
+                        None => None,
+                        Some(reason) if live.reach == ui::Reach::Work && transient(reason) => Some(refreshing("Act, refreshing")),
+                        Some(_) => Some(waiting("paused")),
+                    };
+                    Some((live.scope.clone(), pending))
+                }
+                ui::Step::Starting(p) => Some((p.scope.clone(), Some(refreshing("starting")))),
+                ui::Step::Preview(p) => Some((p.scope.clone(), Some(waiting("awaiting permission")))),
                 _ => None,
             };
         });
         let (ui::Scope::Window { id, app, title }, waiting) = target? else { return None };
-        if waiting { return Some(refreshing("paused or awaiting permission")) }
+        if waiting.is_some() { return waiting }
         let read = || -> Result<String, &'static str> {
             let known = {
                 let seen = self.seen.try_lock().map_err(|_| "refreshing recipient")?;
@@ -225,6 +307,70 @@ impl Station {
 mod tests {
     use super::*;
     use crate::screen::attended_host::{station::tests::scene, tests::THREAD};
+
+    fn turn_stamp(station: &Station) -> (u64, u64) {
+        let mut stamp = (0, 0);
+        station.face.with(&mut |ui| {
+            ui.strip_is(true);
+            stamp = ui.control_stamp();
+        });
+        stamp
+    }
+
+    #[test]
+    fn sent_turn_recovers_the_same_act_window_and_a_new_preview_can_press() {
+        for signal in [attended::Signal::FocusLost, attended::Signal::ManualInput,
+            attended::Signal::Question { thread: THREAD.into() }]
+        {
+            let app = super::super::isolated::Isolated::new(11);
+            app.up(THREAD);
+            app.go(THREAD);
+            app.press(ui::Intent::Access(ui::Reach::Work));
+            assert!(app.lists_the_tool());
+            let station = station_for_the_wait().unwrap();
+            let live = station.task.locked().as_ref().unwrap().live.clone();
+            let lease = live.controller().lease_of(THREAD).unwrap();
+            assert!(live.controller().signal(signal));
+            let pending = station.context_for(THREAD).unwrap();
+            assert!(pending.contains("screen_attended") && !pending.contains("Save"));
+            station.turn_sent(THREAD, turn_stamp(&station));
+            app.settle();
+            assert_eq!(live.controller().lease_of(THREAD).as_ref(), Some(&lease));
+            let fresh = station.context_for(THREAD).unwrap();
+            assert!(fresh.contains("Save") && fresh.contains("Observation ID"), "{fresh}");
+            let (tree, failed) = app.looks();
+            assert!(!failed, "{tree}");
+            let (result, failed) = app.presses_save(&tree);
+            assert!(!failed, "{result}");
+            assert_eq!(app.acts_made().len(), 1);
+            app.stop();
+        }
+    }
+
+    #[test]
+    fn a_send_cannot_override_a_pause_or_follow_a_replacement_share() {
+        let scene = scene();
+        scene.thread(THREAD);
+        scene.station.select(Some(THREAD));
+        scene.go(THREAD);
+        scene.press(ui::Intent::Access(ui::Reach::Work));
+        let station = &scene.station;
+        scene.press(ui::Intent::Pause);
+        station.turn_sent(THREAD, turn_stamp(station));
+        scene.settle();
+        assert!(matches!(scene.step(), ui::Step::Live(l) if l.paused == Some(ui::PauseWhy::Person)));
+        let old = turn_stamp(station);
+        scene.press(ui::Intent::Stop);
+        scene.go(THREAD);
+        scene.press(ui::Intent::Access(ui::Reach::Work));
+        let live = station.task.locked().as_ref().unwrap().live.clone();
+        assert!(live.controller().signal(attended::Signal::FocusLost));
+        station.turn_sent(THREAD, old);
+        station.turn_sent("other", turn_stamp(station));
+        scene.settle();
+        assert!(!scene.machine.said().iter().any(|s| s == "bring_forward" || s == "call resume"));
+        assert!(live.controller().lease_facts(THREAD).unwrap().paused);
+    }
 
     #[test]
     fn first_listed_client_gets_the_scoped_tree_even_without_image_support() {

@@ -2086,7 +2086,6 @@ impl ChatView {
             self.take_up_the_pointer(cx);
             let saved_prelude = self.restart_prelude.clone();
             let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, &text);
-            let outbound = crate::shell::strip_voice::shared_turn(&self.share_owner(cx), outbound);
             let sent = if !ready {
                 if chat::too_long_to_say(&chat::Input::Say { text: outbound.clone(), files: files.clone() }) {
                     self.terminal.update(cx, |terminal, cx| terminal.note(Reason::NotSentTooLong.at(Spot::Note), cx));
@@ -2101,6 +2100,7 @@ impl ChatView {
                     true
                 }
             } else {
+                let (outbound, share) = crate::shell::strip_voice::shared_turn(&self.share_owner(cx), outbound);
                 let steered = steer_at.map(|at| (at, outbound.clone()));
                 let attempt = Attempt::next();
                 // The pane's book follows the message from here, and its file has it BEFORE the line is asked: the words as the field holds them, the chips that stand in them and the paths of the
@@ -2123,6 +2123,7 @@ impl ChatView {
                     input
                 } else { self.say_input(outbound, files) };
                 let said = self.tell_followed(&input, attempt, cx);
+                if said { self.share_turn_sent(share, cx); }
                 if said && !waits && self.edit_session.is_none() {
                     self.assistant_prompt(&input, cx);
                 }

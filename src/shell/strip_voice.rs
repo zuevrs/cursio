@@ -21,15 +21,14 @@ use std::sync::{Arc, Mutex};
 
 /// Use only on the outbound message after local commands and recipient
 /// checks. Keep the draft and any unsent recovery text exactly as dictated.
-pub(crate) fn shared_turn(owner: &str, mut outbound: String) -> String {
-    if !outbound.trim().is_empty() && !outbound.trim_start().starts_with('/')
-        && let Some(context) = crate::screen::attended_host::station::active_share_prompt_context(owner)
-    {
-        crate::screen::attended_host::station::prepare_share_turn(owner);
-        outbound.push_str("\n\n");
-        outbound.push_str(&context);
+pub(crate) fn shared_turn(owner: &str, outbound: String) -> (String, Option<(u64, u64)>) {
+    let words = crate::chat_restart::displayed_user_text(&outbound).trim_start();
+    if words.is_empty() || words.starts_with(['/', '!']) { return (outbound, None) }
+    let stamp = share::with(|ui| ui.is_of(owner).then(|| ui.control_stamp()));
+    if let Some(context) = crate::screen::attended_host::station::active_share_prompt_context(owner) {
+        return (crate::chat_restart::shared_window_prompt(&context, &outbound), stamp);
     }
-    outbound
+    (outbound, None)
 }
 
 /// Only the synchronous start of a strip press can bind a dictation seat.

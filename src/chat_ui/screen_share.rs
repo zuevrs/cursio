@@ -79,6 +79,53 @@ impl ChatView {
         crate::screen::attended::thread_name(cx.entity_id().as_u64())
     }
 
+    /// Only a successfully submitted turn can return control. Merely opening
+    /// the microphone, editing a draft or failing to send leaves the pause alone.
+    pub(super) fn share_turn_sent(&self, stamp: Option<(u64, u64)>, cx: &mut Context<Self>) {
+        let Some(stamp) = stamp else { return };
+        let Some(station) = crate::screen::attended_host::station::the_app() else { return };
+        let owner = self.share_owner(cx);
+        let starting = share::with(|ui| {
+            if !ui.is_of(&owner) || ui.control_stamp() != stamp || !self.can_hand_over_share(ui.call_of(&owner))
+                || (cx.active_window().is_none() && !ui.handed_to(&owner)) { return None }
+            match ui.step() {
+                share::Step::Starting(_) => Some(true),
+                share::Step::Live(_) => Some(false),
+                _ => None,
+            }
+        });
+        match starting {
+            None => return,
+            Some(false) => return station.turn_sent(&owner, stamp),
+            Some(true) => {}
+        }
+        // The picker first grants a view, then applies the selected access.
+        // Follow only this transition. Never grant access on behalf of a prompt.
+        cx.spawn(async move |view, cx| {
+            for _ in 0..20 {
+                cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+                let pending = view.update(cx, |chat, cx| {
+                    let mut ready = None;
+                    let wait = share::with(|ui| {
+                        if !ui.is_of(&owner) || !chat.can_hand_over_share(ui.call_of(&owner))
+                            || cx.active_window().is_none() { return false }
+                        let now = ui.control_stamp();
+                        if now == stamp { return matches!(ui.step(), share::Step::Starting(_)) }
+                        let Some(live) = ui.live() else { return false };
+                        if stamp.0.checked_add(1) != Some(now.0) || live.asking.is_some()
+                            || matches!(live.paused, Some(share::PauseWhy::Person | share::PauseWhy::Agent)) { return false }
+                        if live.reach == share::Reach::Look || !ui.strip_up() { return true }
+                        ready = Some(now);
+                        false
+                    });
+                    if let Some(now) = ready { station.turn_sent(&owner, now); }
+                    wait
+                });
+                if !matches!(pending, Ok(true)) { break }
+            }
+        }).detach();
+    }
+
     /// Who gets the pictures: the agent of this Thread by the name it is shown under, none where the Thread has no agent yet.
     pub(super) fn share_agent(&self, cx: &App) -> Option<String> {
         let who = self.terminal.read(cx).chat().map(|log| log.who.clone())?;

@@ -1451,6 +1451,8 @@ struct Lease {
     window: String,
     identity: String,
     expires_at: Millis,
+    /// The native controller alone can lift this hold after checking the window.
+    controller_paused: bool,
     /// Set while the lease is held still: nothing is done under it until it goes on.
     hold: Option<Hold>,
 }
@@ -1696,10 +1698,19 @@ impl Guard {
             identity: grant.identity,
             expires_at: grant.clicked_at.saturating_add(grant.ttl.min(MOST_LEASE_MS)),
             hold: None,
+            controller_paused: false,
         });
         self.last_escape = None;
         self.flush();
         Ok(())
+    }
+
+    /// Mirror a temporary hold on this exact controller lease. No new grant,
+    /// expiry extension, replay allowance or approval survives a transition.
+    pub(in crate::screen) fn controller_pause(&mut self, thread: &str, id: &str, paused: bool) {
+        let Some(lease) = self.lease.as_mut().filter(|l| l.thread == thread && l.id == id) else { return };
+        lease.controller_paused = paused;
+        self.flush();
     }
 
     /// Who holds the lease at `now`, for a window to show.
@@ -1995,6 +2006,7 @@ impl Guard {
             Op::Stop | Op::Pause => self.lease_of(request).map(|_| None),
             Op::Act | Op::Replay | Op::Resume => {
                 let lease = self.lease_of(request)?;
+                if lease.controller_paused { return Err(Reason::Paused) }
                 match (&lease.hold, request.op) {
                     (None, Op::Resume) if !resuming => return Err(Reason::NotPaused),
                     (Some(hold), Op::Resume) => hold.lets_go(now)?,
@@ -2193,3 +2205,29 @@ mod hostile_tests;
 #[cfg(test)]
 #[path = "attended_guard/select_tests.rs"]
 mod select_tests;
+
+#[cfg(test)]
+mod controller_pause_tests {
+    use super::{rig::*, *};
+
+    #[test]
+    fn only_a_matching_resume_restores_control_and_the_original_expiry_stands() {
+        let mut guard = held();
+        let permit = allowed(&mut guard, Op::Act, AT);
+        guard.controller_pause(THREAD, LEASE, true);
+        guard.controller_pause(OTHER, LEASE, false);
+        guard.controller_pause(THREAD, "other-lease", false);
+        for op in [Op::Act, Op::Resume] {
+            assert!(matches!(guard.decide(&minimal(op), &facts(), AT), Verdict::Deny(Reason::Paused)));
+        }
+        guard.controller_pause(THREAD, LEASE, false);
+        assert!(guard.execute(permit, &facts(), AT).is_err());
+        assert!(matches!(guard.decide(&minimal(Op::Act), &facts(), AT), Verdict::Allow(_)));
+        assert!(matches!(guard.decide(&minimal(Op::Act), &facts(), NOW + TTL), Verdict::Deny(Reason::LeaseExpired)));
+        for event in [HostEvent::Manual, HostEvent::Foreground, HostEvent::ThreadChanged] {
+            let mut guard = held_still_by(event);
+            guard.controller_pause(THREAD, LEASE, false);
+            assert!(guard.holder(AT).is_none());
+        }
+    }
+}

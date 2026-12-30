@@ -2682,10 +2682,8 @@ impl Engine {
     /// hand was on its way while the one before it was taken up), the first that has them. A report of a helper that waits has no row (`Saying::wake`) and is never named, by a place or by words.
     fn row_named(&self, at: usize, text: &str) -> Option<usize> {
         let rows: Vec<&Saying> = self.queue.iter().filter(|waiting| !waiting.wake).collect();
-        match rows.get(at) {
-            Some(waiting) if waiting.text == text => Some(at),
-            _ => rows.iter().position(|waiting| waiting.text == text),
-        }
+        let matches = |waiting: &&Saying| crate::chat_restart::matches_shared_turn(&waiting.text, text);
+        if rows.get(at).is_some_and(matches) { Some(at) } else { rows.iter().position(matches) }
     }
 
     /// Where the message that waits is in the queue, as a window names it (`row_named`). With a report of a helper in front of it or between, the row is not the place in the queue: two messages

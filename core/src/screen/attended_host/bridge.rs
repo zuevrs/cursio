@@ -229,7 +229,11 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
             asks.forget_thread(thread);
             asks.ask_at = None;
             asks.unmark(strip);
-            strip.apply(ui::Event::Paused(pause_of(*why)));
+            // The click on Pause can also trip the native input monitor.
+            // Its late notification must not turn a deliberate pause into a transient one.
+            if !strip.live().is_some_and(|l| l.paused == Some(ui::PauseWhy::Person)) {
+                strip.apply(ui::Event::Paused(pause_of(*why)));
+            }
         }
         Heard::Resumed { .. } => strip.apply(ui::Event::Resumed),
         Heard::Ended { why, .. } => {
@@ -590,6 +594,42 @@ impl Bridge {
                 strip.apply(ui::Event::Ended(why.clone()));
             }
         });
+    }
+
+    /// A submitted turn can return the keyboard to the existing Act window.
+    /// Use the same pending press and native checks as the strip. A new
+    /// pause, grant, switch or stop invalidates the press during the switch.
+    pub(super) fn return_for_turn(&self, owner: &str, window: u32, stamp: (u64, u64), paused: bool, current: impl Fn() -> bool) {
+        let mut requested = false;
+        self.face.with(&mut |ui| {
+            if !ui.is_of(owner) || !ui.strip_up() || ui.fronting() || ui.control_stamp() != stamp { return }
+            let Some(live) = ui.live() else { return };
+            if live.reach != ui::Reach::Work || live.asking.is_some() || live.paused.is_some() != paused
+                || !matches!(live.scope, ui::Scope::Window { id, .. } if id == window) { return }
+            requested = ui.intend(if paused { ui::Intent::Resume } else { ui::Intent::Front }).is_some();
+        });
+        if !requested { return }
+        let Some(press) = focus::Press::capture(self, paused).filter(|p| p.owner == owner) else { return };
+        let valid = || current() && press.current(self);
+        if paused {
+            let result = self.live.front_and_resume(owner, window, valid);
+            match result {
+                Ok(()) if self.live.is_handed(owner) => self.face.with(&mut |ui| {
+                    if ui.is_of(owner) && ui.control_stamp().0 == stamp.0 && ui.live().is_some_and(|l| l.paused.is_none()) {
+                        ui.apply(ui::Event::Handed(true));
+                    }
+                }),
+                Err(why) => press.deliver(self, ui::Event::Turned(ui::Turned::Resume(why.reason))),
+                _ => {}
+            }
+        } else {
+            self.live.switch_if(owner, false, valid, |result| {
+                press.deliver(self, match result {
+                    Ok(()) => ui::Event::Handed(self.live.is_handed(owner)),
+                    Err(why) => ui::Event::Turned(ui::Turned::Front(why.reason)),
+                });
+            });
+        }
     }
 
     /// The person's yes to a window, for a look or for work, or to a whole screen, for a look: the one lease of the desktop is made for it, a stop that came while it was being made undoes it,

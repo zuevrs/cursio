@@ -229,11 +229,12 @@ impl ChatView {
             // The brief of a restart goes with the first message that is told after it, as it does for a message said in a Thread that is up.
             let saved = self.restart_prelude.clone();
             let text = crate::chat_restart::take_prelude(&mut self.restart_prelude, &held.words);
-            let text = crate::shell::strip_voice::shared_turn(&self.share_owner(cx), text);
+            let (text, mut share) = crate::shell::strip_voice::shared_turn(&self.share_owner(cx), text);
             let mut say = chat::Input::Say { text, files: held.files.clone() };
             // The words were measured alone when they were held, and the brief may have come since (a return knows what it tells only once the agent is up): where they do not fit behind it
             // they go as they are, for a message that is too long is not taken, and the brief waits for the next words.
-            if self.restart_prelude != saved && chat::too_long_to_say(&say) {
+            if (self.restart_prelude != saved || share.is_some()) && chat::too_long_to_say(&say) {
+                share = None;
                 self.restart_prelude = saved.clone();
                 say = chat::Input::Say { text: held.words.clone(), files: held.files.clone() };
             }
@@ -245,6 +246,7 @@ impl ChatView {
                 self.restart_prelude = saved;
                 return false;
             }
+            self.share_turn_sent(share, cx);
             if went == 0 {
                 self.assistant_prompt(&say, cx);
             }

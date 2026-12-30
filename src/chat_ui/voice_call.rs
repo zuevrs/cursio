@@ -153,7 +153,7 @@ impl ChatView {
         self.take_up_the_pointer(cx);
         let saved_prelude = self.restart_prelude.clone();
         let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, words);
-        let outbound = crate::shell::strip_voice::shared_turn(&self.share_owner(cx), outbound);
+        let (outbound, share) = crate::shell::strip_voice::shared_turn(&self.share_owner(cx), outbound);
         // Into a turn that is at work a message goes as the field's own steer does: told as one that waits at the end of the strip, and then taken in at the place it has there.
         let steer_at = (delivery == Delivery::Steer).then(|| (self.terminal.read(cx).chat().map_or(0, waiting_at_end), outbound.clone()));
         let input = chat::Input::Say { text: outbound, files: Vec::new() };
@@ -181,6 +181,7 @@ impl ChatView {
             self.restart_prelude = saved_prelude;
             return Err(Refusal::LinkDown);
         }
+        self.share_turn_sent(share, cx);
         self.terminal.update(cx, |terminal, _| terminal.follow_spoken(attempt));
         // Asked here, before anything is looked at again (`sync` lets the book go of what the rows show): the message is open in it now, and its place is what the Thread will count it at.
         let place = self.terminal.read(cx).sends().place_of(attempt, &self.who_now(cx));
