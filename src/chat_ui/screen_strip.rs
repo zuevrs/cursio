@@ -268,51 +268,47 @@ fn press(intent: share::Intent, cx: &mut App) {
 /// clicked. A stale call button never falls through to Thread dictation.
 #[derive(Clone, Copy, PartialEq)]
 struct CallMic {
-    call: u64,
+    owner: (bool, u64),
     muted: bool,
-    applied: bool,
     offer: bool,
+    label: &'static str,
 }
 
-fn call_mic(cx: &App) -> Option<(Entity<ChatView>, CallMic)> {
-    #[cfg(target_os = "macos")]
-    {
-        use crate::call_panel::What;
-        use crate::codex_bridge::subscription::Stage;
-        let (view, session) = cx.try_global::<Panels>()?.selecting.as_ref()?;
-        let view = view.upgrade()?;
-        let owner = crate::screen::attended::thread_name(view.entity_id().as_u64());
-        let chat = view.read(cx);
-        if chat.share_generation(cx) != *session { return None }
-        let What::Direct { call, stage: Stage::Listening, mic, window, .. } = &chat.call.as_ref()?.what else { return None };
-        let state = share::with(|ui| {
-            if !ui.is_of(&owner) || ui.call_of(&owner).is_some_and(|id| id != *call)
-                || chat.share_agent(cx)? != ui.live()?.agent { return None }
-            Some(CallMic { call: *call, muted: mic.requested, applied: mic.applied,
-                offer: *window && ui.during_call_offer(&owner, *call).is_some() })
-        })?;
-        Some((view, state))
-    }
-    #[cfg(not(target_os = "macos"))]
-    { let _ = cx; None }
+fn call_mic(cx: &App) -> Option<(Entity<ChatView>, CallMic, crate::call_panel::CallPanelEvent)> {
+    use crate::call_panel::What;
+    let (view, session) = cx.try_global::<Panels>()?.selecting.as_ref()?;
+    let view = view.upgrade()?;
+    let thread = crate::screen::attended::thread_name(view.entity_id().as_u64());
+    let chat = view.read(cx);
+    if chat.share_generation(cx) != *session { return None }
+    let model = chat.call.as_ref()?;
+    let owner = call_strip::identity(Some(model))?;
+    let window = match &model.what {
+        What::Call { snapshot } if snapshot.mode == crate::voice::turns::Mode::HandsFree => false,
+        #[cfg(target_os = "macos")]
+        What::Direct { stage: crate::codex_bridge::subscription::Stage::Listening, window, .. } => *window,
+        _ => return None,
+    };
+    let action = call_strip::header_actions(model).into_iter().find(|action| !action.danger)?;
+    let state = share::with(|ui| {
+        if !ui.is_of(&thread) || ui.call_of(&thread).is_some_and(|id| id != owner.1)
+            || chat.share_agent(cx)? != ui.live()?.agent { return None }
+        Some(CallMic { owner, muted: model.user_muted(), label: action.label,
+            offer: window && ui.during_call_offer(&thread, owner.1).is_some() })
+    })?;
+    Some((view, state, action.event?))
 }
 
 fn press_call(stamp: (u64, u64), shown: CallMic, bind: bool, cx: &mut App) {
-    #[cfg(target_os = "macos")]
-    {
-        use crate::call_panel::CallPanelEvent;
-        let Some((view, current)) = call_mic(cx) else { return };
-        if current != shown || share::with(|ui| ui.control_stamp()) != stamp { return }
-        let event = if bind {
-            if !current.offer { return }
-            CallPanelEvent::DirectWindow
-        } else {
-            CallPanelEvent::DirectMute { call: current.call, muted: !current.muted }
-        };
-        view.update(cx, |_, cx| cx.emit(ChatEvent::Call(event)));
+    let Some((view, current, mut event)) = call_mic(cx) else { return };
+    if current != shown || share::with(|ui| ui.control_stamp()) != stamp { return }
+    if bind {
+        if !current.offer { return }
+        #[cfg(target_os = "macos")]
+        { event = crate::call_panel::CallPanelEvent::DirectWindow; }
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (stamp, shown, bind, cx);
+    view.update(cx, |_, cx| cx.emit(ChatEvent::Call(event)));
+    cx.refresh_windows();
 }
 
 impl Render for Strip {
@@ -331,9 +327,9 @@ impl Render for Strip {
         let refused = self.draft.as_ref().is_some_and(|draft| draft.refused);
         let recording = Recording::current(cx);
         let processing = recording.is_some() && !live.listening;
-        let call = call_mic(cx).map(|(_, mic)| mic);
+        let call = call_mic(cx).map(|(_, mic, _)| mic);
         let paused = live.paused.is_some();
-        let listening = call.map_or(live.listening, |mic| !mic.muted && !mic.applied);
+        let listening = call.map_or(live.listening, |mic| !mic.muted);
         let subject = if asking {
             tr!("Needs you").to_string()
         } else if refused {
@@ -386,14 +382,17 @@ impl Render for Strip {
                         .when(token.is_some(), |el| named(el, || "screen-strip-review".to_owned())))),
             || "screen-strip-drag".to_string(),
         );
-        let sending = listening && recording.is_some();
+        let sending = call.is_none() && listening && recording.is_some();
         let mic_words = if let Some(mic) = call {
-            if mic.muted { tr!("Unmute microphone") } else { tr!("Mute microphone") }
+            mic.label
         } else if processing { tr!("Processing voice input…") } else if sending { tr!("Send voice input") }
             else if listening { tr!("Turn the microphone off") } else { tr!("Speak to the agent") };
+        let muted = call.is_some_and(|mic| mic.muted);
+        let ink = if muted { theme.danger.opacity(0.78) } else if listening { theme.text } else { theme.text_dim };
         let mic = named(
             round_button("screen-strip-mic", if sending { assets::SEND } else { assets::MIC },
-                Theme { text_dim: if listening { theme.text } else { theme.text_dim }, ..theme }, 28.0)
+                Theme { text_dim: ink, ..theme }, 28.0)
+                .relative().when(muted, |button| button.child(ChatView::mic_slash(ink)))
                 .bg(if listening { theme.pill_hover } else { gpui_kit::transparent_black() })
                 .tooltip(widgets::tip_of(mic_words.to_string(), None, theme))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |strip, _, _, cx| {

@@ -3,16 +3,37 @@
 use super::*;
 use crate::chat_ui::voice_orb::{self, Signal};
 
+impl Model {
+    /// Capture can close for playback, recovery or a pending turn. Only a
+    /// person can move the switch. Host acknowledgements can lag a click.
+    pub(in crate::chat_ui) fn user_muted(&self) -> bool {
+        match &self.what {
+            What::Call { snapshot } => snapshot.muted || snapshot.phase == Phase::Paused(Pause::Person),
+            #[cfg(target_os = "macos")]
+            What::Direct { mic, .. } => mic.requested,
+            _ => false,
+        }
+    }
+
+    fn header_signal(&self) -> Signal {
+        if self.user_muted() { return Signal::Muted }
+        match Signal::of(self) {
+            Signal::Muted => Signal::Idle,
+            signal => signal,
+        }
+    }
+}
+
 pub(in crate::chat_ui) fn actions(model: &Model) -> Vec<Pressing> {
     let (end, mic) = match &model.what {
         What::Call { snapshot } if !matches!(snapshot.phase, Phase::Ended(_)) => ("call-end", microphone(snapshot)),
         #[cfg(target_os = "macos")]
-        What::Direct { call, stage, mic, .. } => {
+        What::Direct { call, stage, .. } => {
             use crate::codex_bridge::subscription::Stage;
             if !matches!(stage, Stage::Listening | Stage::Connecting) { return Vec::new() }
             let mic = (*stage == Stage::Listening).then(|| Pressing {
-                probe: "call-direct-mic", label: if mic.requested { tr!("Unmute") } else { tr!("Mute") },
-                event: Some(CallPanelEvent::DirectMute { call: *call, muted: !mic.requested }), main: true, danger: false,
+                probe: "call-direct-mic", label: if model.user_muted() { tr!("Unmute") } else { tr!("Mute") },
+                event: Some(CallPanelEvent::DirectMute { call: *call, muted: !model.user_muted() }), main: true, danger: false,
             });
             ("call-direct-end", mic)
         }
@@ -20,19 +41,20 @@ pub(in crate::chat_ui) fn actions(model: &Model) -> Vec<Pressing> {
     };
     let mut ways = Vec::with_capacity(2);
     ways.extend(mic);
-    // The local controller can stop capture while listening. During a
-    // reply, Pause is the only action that also prevents automatic rearming.
+    // The same switch controls input while the agent is working or speaking.
     if let What::Call { snapshot } = &model.what
         && snapshot.mode == Mode::HandsFree
         && let Some(mic) = ways.iter_mut().find(|way| way.probe == "call-main")
     {
         if mic.event == Some(CallPanelEvent::StopSpeaking) {
-            mic.event = Some(CallPanelEvent::Pause);
+            mic.event = Some(CallPanelEvent::StopListening);
         }
-        if matches!(mic.event, Some(CallPanelEvent::Pause | CallPanelEvent::StopListening | CallPanelEvent::CancelPhrase)) {
+        if matches!(mic.event, Some(CallPanelEvent::StopListening | CallPanelEvent::CancelPhrase)) {
             mic.label = tr!("Mute");
-        } else if mic.event == Some(CallPanelEvent::Listen) || snapshot.phase == Phase::Paused(Pause::Person) {
+        } else if model.user_muted() {
             mic.label = tr!("Unmute");
+        } else if mic.event == Some(CallPanelEvent::Listen) {
+            mic.label = tr!("Resume");
         }
     }
     ways.push(Pressing { probe: end, label: tr!("End call"), event: Some(CallPanelEvent::End), main: false, danger: true });
@@ -48,18 +70,21 @@ fn bars(signal: Signal) -> [u8; 3] {
     }
 }
 
-fn slash(ink: gpui_kit::Hsla) -> impl IntoElement {
-    gpui_kit::canvas(|_, _, _| {}, move |bounds, (), window, _| {
-        let mut path = gpui_kit::PathBuilder::stroke(px(1.6));
-        path.move_to(gpui_kit::point(bounds.left() + px(5.0), bounds.top() + px(5.0)));
-        path.line_to(gpui_kit::point(bounds.right() - px(5.0), bounds.bottom() - px(5.0)));
-        if let Ok(path) = path.build() { window.paint_path(path, ink); }
-    }).absolute().inset_0()
+impl ChatView {
+    pub(in crate::chat_ui) fn mic_slash(ink: gpui_kit::Hsla) -> impl IntoElement {
+        gpui_kit::canvas(|_, _, _| {}, move |bounds, (), window, _| {
+            let mut path = gpui_kit::PathBuilder::stroke(px(1.6));
+            path.move_to(gpui_kit::point(bounds.left() + px(5.0), bounds.top() + px(5.0)));
+            path.line_to(gpui_kit::point(bounds.right() - px(5.0), bounds.bottom() - px(5.0)));
+            if let Ok(path) = path.build() { window.paint_path(path, ink); }
+        }).absolute().inset_0()
+    }
 }
 
 #[derive(PartialEq)]
 pub(in crate::chat_ui) struct HeaderState {
     owner: Option<(bool, u64)>,
+    muted: bool,
     seconds: u64,
     status: &'static str,
     levels: [u8; 3],
@@ -70,9 +95,10 @@ pub(in crate::chat_ui) struct HeaderState {
 impl ChatView {
     pub(in crate::chat_ui) fn call_header_state(&self) -> Option<HeaderState> {
         let model = self.call.as_ref()?;
-        let signal = Signal::of(model);
+        let signal = model.header_signal();
         Some(HeaderState {
             owner: identity(Some(model)),
+            muted: model.user_muted(),
             seconds: model.elapsed.unwrap_or_default().as_secs(),
             status: signal.status(model),
             levels: bars(signal),
@@ -93,7 +119,7 @@ impl ChatView {
             .role(gpui_kit::Role::Button).aria_label(tip).rounded_full().cursor_pointer()
             .hover(move |style| style.bg(if end || muted { theme.danger.opacity(0.12) } else { design::hover(&theme, Tone::Raised) }))
             .active(move |style| style.bg(design::pressed(&theme, Tone::Raised)))
-            .child(glyph(icon, 15.0, ink)).when(!end && muted, |button| button.child(slash(ink)))
+            .child(glyph(icon, 15.0, ink)).when(!end && muted, |button| button.child(Self::mic_slash(ink)))
             .tooltip(widgets::tip(tip, None, None, theme));
         let button = crate::controls::key_stop(face, &self.stop_handle(id, cx), id, &theme);
         let button = if let Some(event) = action.event {
@@ -102,6 +128,7 @@ impl ChatView {
                 let Some(current) = &this.call else { return };
                 if identity(Some(current)) != shown || !actions(current).iter().any(|way| way.probe == id && way.event.as_ref() == Some(&event)) { return }
                 this.call_pressed(event.clone(), window, cx);
+                cx.refresh_windows();
             }))
         } else {
             // A hold can cross frames, including the transition into listening.
@@ -131,8 +158,8 @@ impl ChatView {
 
     pub(in crate::chat_ui) fn call_capsule(&self, model: &Model, width: f32, side: f32, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let signal = Signal::of(model);
-        let muted = signal == Signal::Muted || model.is_paused();
+        let signal = model.header_signal();
+        let muted = model.user_muted();
         let owner = identity(Some(model));
         let engine = call_gear::engine(model, self.call_input);
         let time = voice_orb::timer(model.elapsed.unwrap_or_default().as_secs());

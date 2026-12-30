@@ -160,52 +160,50 @@ impl ChatView {
         // A direct channel pins its input for the entire call, including retries.
         let current_order = cx.try_global::<DirectInput>().filter(|pinned| pinned.call == Some(session))
             .map_or_else(|| order.clone(), |pinned| pinned.order.clone());
-        #[cfg(target_os = "macos")]
-        let mic = (!cfg!(test) && !crate::flavour::offscreen()).then(|| {
-            crate::speech::mic_priority::MacInput::current(&current_order).map(|input| input.name())
-        }).flatten();
-        #[cfg(not(target_os = "macos"))]
-        let mic: Option<String> = None;
-        let mic = mic.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| tr!("Microphone").into());
         let fallback = collapsed.then(|| call_strip::header_actions(model)).unwrap_or_default();
         self.open_popup_with(MENU, at, gpui_kit::Anchor::TopRight, move |menu, view, theme, window, cx| {
             // Leave room for the menu's icon gutter and the longer Russian segment.
-            let width = px(MENU_LEAST + crate::controls::ICON_BUTTON * 2.0);
-            let mut menu = menu.min_w(width).max_w(width);
-            for action in fallback {
-                let id = action.probe;
-                let Some(event) = action.event else { continue };
-                let target = view.clone();
-                let look = MenuLook { destructive: action.danger, ..Default::default() };
-                menu = menu.item(menu_item(move |_, _| {
-                    named(menu_line(action.label, look.clone(), true, theme), move || id.into())
-                }).on_click(move |_, window, cx| {
-                    if target.upgrade().is_some_and(|view| view.read(cx).call.as_ref().is_some_and(|model|
-                        call_strip::header_actions(model).iter().any(|way| way.probe == id && way.event.as_ref() == Some(&event)))) {
-                        send(&target, session, event.clone(), window, cx);
-                    }
-                }));
-            }
-            let menu = menu.item(PopupMenuItem::label(tr!("Voice engine")))
-                .item(engines(view.clone(), session, current, theme)).separator();
-            let target = view.clone();
-            let icon = Icon::empty().path(assets::MIC).text_color(theme.text_dim);
-            let menu = menu.submenu_with_icon(Some(icon), mic, window, cx, move |menu, window, cx| {
-                let target = target.clone();
-                let (order, current) = (order.clone(), current_order.clone());
-                cx.spawn_in(window, async move |list, cx| {
-                    let devices = cx.background_executor().spawn(async move { microphones(&current) }).await;
-                    let _ = list.update_in(cx, |list, window, cx| {
-                        list.rebuild(window, cx, |list, _, _| microphone_list(list, devices, order, target, session, theme));
-                    });
-                }).detach();
-                menu.min_w(px(LIST_LEAST)).max_w(px(320.0)).max_h(px(LIST_MOST)).scrollable(true)
-                    .item(PopupMenuItem::label(tr!("Checking…")))
-            });
-            menu.item(captions(view.clone(), session, on, theme)).separator()
-                .item(menu_item(move |_, _| {
-                    named(menu_line(tr!("Sound settings…"), Default::default(), true, theme), || "chat-call-gear-sound".into())
-                }).on_click(move |_, window, cx| send(&view, session, CallPanelEvent::Choose(CallChoice::SoundSettings), window, cx)))
+            let width = px(MENU_LEAST.max(LIST_LEAST) + crate::controls::ICON_BUTTON * 2.0);
+            // Keep the devices inside the anchored, scrollable menu. A child
+            // popup would need its own width in addition to the parent width.
+            let fill = move |menu: PopupMenu, inputs: Option<Inputs>| {
+                let mut menu = menu.min_w(width).max_w(width).max_h(px(LIST_MOST)).scrollable(true);
+                for action in &fallback {
+                    let id = action.probe;
+                    let Some(event) = action.event.clone() else { continue };
+                    let label = action.label;
+                    let target = view.clone();
+                    let look = MenuLook { destructive: action.danger, ..Default::default() };
+                    menu = menu.item(menu_item(move |_, _| {
+                        named(menu_line(label, look.clone(), true, theme), move || id.into())
+                    }).on_click(move |_, window, cx| {
+                        if target.upgrade().is_some_and(|view| view.read(cx).call.as_ref().is_some_and(|model|
+                            call_strip::header_actions(model).iter().any(|way| way.probe == id && way.event.as_ref() == Some(&event)))) {
+                            send(&target, session, event.clone(), window, cx);
+                        }
+                    }));
+                }
+                let menu = menu.item(PopupMenuItem::label(tr!("Voice engine")))
+                    .item(engines(view.clone(), session, current, theme)).separator();
+                let menu = menu.item(PopupMenuItem::label(tr!("Microphone")));
+                let menu = match inputs {
+                    Some(devices) => microphone_list(menu, devices, order.clone(), view.clone(), session, theme),
+                    None => menu.item(PopupMenuItem::label(tr!("Checking…"))),
+                };
+                let view = view.clone();
+                menu.separator().item(captions(view.clone(), session, on, theme)).separator()
+                    .item(menu_item(move |_, _| {
+                        named(menu_line(tr!("Sound settings…"), Default::default(), true, theme), || "chat-call-gear-sound".into())
+                    }).on_click(move |_, window, cx| send(&view, session, CallPanelEvent::Choose(CallChoice::SoundSettings), window, cx)))
+            };
+            let menu = fill(menu, None);
+            cx.spawn_in(window, async move |list, cx| {
+                let devices = cx.background_executor().spawn(async move { microphones(&current_order) }).await;
+                let _ = list.update_in(cx, |list, window, cx| {
+                    list.rebuild(window, cx, |list, _, _| fill(list, Some(devices)));
+                });
+            }).detach();
+            menu
         }, window, cx);
     }
 }

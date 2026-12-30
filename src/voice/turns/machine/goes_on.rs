@@ -118,11 +118,12 @@ impl Machine {
             && (live || at.saturating_duration_since(cap.opened) < SETTLE)
     }
 
-    // Only a call that already spoke back may continue through room tone. Preserve the initial
-    // microphone check, and never let this exception follow a window grant or a pending task.
+    // A long-running agent can outlast the silence deadline before its first
+    // reply. Keep the healthy follow-up capture through that wait too.
     fn between_answers(&self, cap: &Cap) -> bool {
-        !self.attended && self.is_conversation() && self.sent.is_none() && self.held.is_none()
-            && self.spoken.as_ref().is_some_and(|speech| !speech.sample)
+        !self.attended && self.is_conversation() && self.held.is_none()
+            && self.sent.as_ref().map_or_else(|| self.latest.is_some() || self.spoken.as_ref().is_some_and(|speech| !speech.sample),
+                |sent| sent.began && sent.press.is_none())
             && cap.lent_from.is_none() && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none())
     }
 

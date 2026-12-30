@@ -696,7 +696,14 @@ impl Machine {
             return;
         }
         if self.mode == Mode::HandsFree {
-            if self.armed { self.cancel(now, fx) } else { self.listen(now, fx) }
+            if self.live_call() && self.muted {
+                self.mute(false, now, fx);
+                self.listen(now, fx);
+            } else if self.armed {
+                self.cancel(now, fx);
+            } else {
+                self.listen(now, fx);
+            }
             return;
         }
         match self.phase {
@@ -1498,7 +1505,7 @@ impl Machine {
         }
     }
 
-    fn live_call(&self) -> bool {
+    pub(super) fn live_call(&self) -> bool {
         self.conversation.enabled && self.mode == Mode::HandsFree && self.armed
     }
 

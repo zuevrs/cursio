@@ -13611,7 +13611,7 @@ Preview uses your device. Calls use the model’s voice.	Для пробы зв�
 Enter an HTTPS .onnx URL and two SHA-256 hashes.	Укажите HTTPS-адрес файла .onnx и две суммы SHA-256.
 Size limits: ONNX 512 MiB, JSON 1 MiB.	Ограничения размера: ONNX 512 МиБ, JSON 1 МиБ.
 Check size contacts both model and .json URLs.	Проверка размера обращается к адресам модели и .json.
-Hugging Face · rhasspy/piper-voices · Choose Piper separately.	Hugging Face · rhasspy/piper-voices · Выберите Piper отдельно.
+Hugging Face · rhasspy/piper-voices	Hugging Face · rhasspy/piper-voices
 {voice} · Revision {revision}	{voice} · Версия {revision}
 Live system recognition	Системное распознавание в реальном времени
 Recognize speech on this computer	Распознавание речи на этом компьютере
@@ -13727,9 +13727,9 @@ Queue full. {n} findings await another check	Очередь заполнена. 
 Dismiss {n} queued	Отклонить из очереди: {n}
 Changes apply to the next call	Изменения вступят в силу при следующем звонке
 Talk in real time through your Codex account.	Разговаривайте в реальном времени через свой аккаунт Codex.
-Use Windows speech or a custom HTTP voice service.	Используйте речь Windows или свой голосовой сервис по HTTP.
+Use Windows speech, voice packs or a custom HTTP voice service.	Используйте речь Windows, голосовые пакеты или свой голосовой сервис по HTTP.
 Use on-device speech and voice packs, or a custom OpenAI or HTTP service.	Используйте голосовые пакеты на устройстве или подключите OpenAI или свой HTTP-сервис.
 Advanced voice options	Дополнительные настройки голоса
-Choose a trusted Piper program to play this voice.	Для воспроизведения выберите доверенную программу Piper.
-Choose Piper	Выбрать Piper
-The first download selects your voice. Playback requires Piper.	Первый скачанный голос выбирается автоматически. Для воспроизведения нужен Piper.
+Setting up Piper…	Настраиваем Piper…
+Piper installation failed. Check your connection and free space, then retry.	Не удалось установить Piper. Проверьте подключение и свободное место на диске и повторите попытку.
+The first download selects your voice and installs Piper if needed.	Первый скачанный голос выбирается автоматически. При необходимости установится Piper.

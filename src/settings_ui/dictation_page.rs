@@ -1,6 +1,10 @@
 //! Everyday voice controls stay visible even when keyboard dictation is off.
 use super::*;
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "voice_download/windows.rs"]
+mod pc_packs;
+
 /// The fold of the page. Its name to the scripts is `settings-advanced-dictation-more`, and the settings keep it open from one opening to the next.
 pub(super) const MORE_ID: &str = "dictation-more";
 
@@ -107,6 +111,8 @@ impl SettingsView {
         self.voice_models.stop_mic_test();
         #[cfg(target_os = "macos")]
         self.voice_download.stop_preview();
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        pc_packs::leave(cx);
         // Page navigation restores customized folds after this hook. Leave
         // advanced options closed on ordinary entry, but honor search targets.
         if self.page == Page::Dictation {
@@ -176,7 +182,7 @@ impl SettingsView {
             tr!("Talk in real time through your Codex account.")
         };
         let local = if mac_only::windows_here() {
-            tr!("Use Windows speech or a custom HTTP voice service.")
+            tr!("Use Windows speech, voice packs or a custom HTTP voice service.")
         } else {
             tr!("Use on-device speech and voice packs, or a custom OpenAI or HTTP service.")
         };
@@ -215,6 +221,8 @@ impl SettingsView {
         if typed { rows.push(mode); } else { items.push(mode); }
         #[cfg(target_os = "macos")]
         items.push(self.voice_pack_grid(cx));
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        items.push(pc_packs::grid(self, cx));
 
         let languages = self.choices("voice-language", language_options(&voice.language), voice.language.clone(), Pick::DictationLanguage, cx);
         rows.push(self.calm_row(calm::Row::new(LANGUAGE_TITLE).words(LANGUAGE_WORDS), languages));
@@ -223,7 +231,15 @@ impl SettingsView {
             rows.extend(self.voice_model_rows(window, cx));
             rows.push(self.speech_service_row(cx));
         }
-        rows.push(self.reply_engine_row(cx));
+        if cfg!(windows) && reply_engine(voice) == ReplyEngine::Piper && !voice.speech_service_enabled {
+            let switch = self.segments_said("voice-engine", &[(tr_const!("System"), true), (tr_const!("Piper"), false)],
+                false, Pick::PiperDisabled, cx);
+            rows.push(self.calm_told(voice_terms_page::ENGINE_TITLE,
+                Some((tr!("Piper is active. System restores your installed voice").to_string(), self.theme.text_dim)),
+                voice_terms_page::ENGINE_WORDS, switch));
+        } else {
+            rows.push(self.reply_engine_row(cx));
+        }
         #[cfg(target_os = "macos")]
         rows.push(self.piper_files_row(cx));
         if cfg!(target_os = "macos") { rows.push(self.subscription_voice_row(cx)); }

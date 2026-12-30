@@ -129,10 +129,37 @@ fn the_header_mic_disarms_hands_free_and_never_ends_the_turn() {
     muted.armed = false;
     assert_eq!(press(muted), Some(Event::Listen));
     for phase in [Phase::Sending, Phase::Waiting, Phase::Speaking] {
-        assert_eq!(press(snapshot(phase)), Some(Event::Pause));
+        // Muting input during a reply leaves the agent and playback running.
+        assert_eq!(press(snapshot(phase)), Some(Event::StopListening));
     }
     assert_eq!(press(snapshot(Phase::Paused(Pause::Person))), Some(Event::Resume));
     let mut hold = snapshot(Phase::Idle);
     hold.mode = Mode::PushToTalk;
     assert_eq!(press(hold), None);
+}
+
+#[test]
+fn only_an_explicit_mute_or_personal_pause_moves_the_call_switch() {
+    for phase in [Phase::Finalizing, Phase::Idle, Phase::Waiting, Phase::Speaking,
+        Phase::Paused(Pause::Device), Phase::Paused(Pause::Inactive), Phase::Paused(Pause::Permission)] {
+        let mut state = snapshot(phase);
+        state.armed = false;
+        let call = |snapshot| model(What::Call { snapshot: Box::new(snapshot) });
+        assert!(!call(state.clone()).user_muted());
+        state.muted = true;
+        assert!(call(state).user_muted());
+    }
+    assert!(model(What::Call { snapshot: Box::new(snapshot(Phase::Paused(Pause::Person))) }).user_muted());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_next_direct_press_uses_the_switch_even_before_the_host_acknowledges() {
+    use crate::codex_bridge::subscription::{Mic, Stage};
+    for requested in [false, true] {
+        let model = model(What::Direct { call: 3, scoped: false, stage: Stage::Listening,
+            mic: Mic { requested, applied: !requested, peaks: 0 }, history: false, window: false });
+        assert_eq!(model.user_muted(), requested);
+        assert_eq!(header_actions(&model)[0].event, Some(Event::DirectMute { call: 3, muted: !requested }));
+    }
 }

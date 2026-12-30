@@ -1,5 +1,5 @@
 //! Installed voices read aloud on device. Calls on Mac and Windows can use an explicitly
-//! enabled loopback service. Mac calls can also use Piper. A selected local engine owns the whole utterance,
+//! enabled loopback service or Piper. A selected local engine owns the whole utterance,
 //! including failure. Only disabling it restores the prior voice.
 //!
 //! Two things are decided by plain functions that run anywhere (`language_of`, `choose`): what language the reply is in, from its own letters first
@@ -511,7 +511,7 @@ pub fn system() -> Box<dyn Speaker> {
 mod windows;
 #[cfg(any(windows, target_os = "macos", test))]
 mod destination;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod piper;
 #[cfg(target_os = "macos")]
 pub(crate) use piper::{piper_model, piper_program, sample_rate};

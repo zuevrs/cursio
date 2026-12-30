@@ -192,7 +192,7 @@ impl Selection {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     /// Only the two synthesis paths belong to a reading or preview.
     pub(crate) fn apply_model(&self, voice: &mut dyn crate::voice::turns::Speaker) {
         if let Some((binary, model)) = &self.model {
@@ -244,7 +244,7 @@ fn start(
         set_preferences(Prefs { anywhere: true, ..chosen.clone() });
         let said = floor.voice(ticket).map(|voice| {
             if let Some(_selection) = local {
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 _selection.apply_model(voice);
                 voice.speak(id, words, language)
             } else {

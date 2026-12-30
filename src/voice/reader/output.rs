@@ -45,7 +45,7 @@ pub(crate) fn system() -> Box<dyn Speaker> {
 /// A pack can declare a locale in its sidecar. A saved model with no such
 /// metadata still works. Never infer its language from the file name or an
 /// unrelated installed narrator. The worker checks this before starting Piper.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 pub(crate) fn check_pack_language(code: Option<&str>, wanted: Option<&str>) -> Result<(), crate::voice::turns::NoVoice> {
     let Some(code) = code else { return Ok(()) };
     let mut parts = code.split(['-', '_']);

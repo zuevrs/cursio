@@ -1,10 +1,16 @@
 //! Keep the call's opt-in on its own speaker. Reader and sample speakers
 //! start unconfigured, even while another window has a local call.
+#[cfg(windows)]
+use super::super::piper;
 use super::{NoVoice, Reply, Source, SpeechId, Spoke};
 use crate::voice::turns::Speaker;
 use std::time::Instant;
 
 pub(in crate::voice::turns::speak) struct Pc {
+    #[cfg(windows)]
+    local: Option<piper::Source>,
+    #[cfg(windows)]
+    reading: Option<piper::Reply>,
     system: Box<dyn Speaker>,
     refusal: Option<NoVoice>,
     source: Option<Source>,
@@ -14,11 +20,13 @@ pub(in crate::voice::turns::speak) struct Pc {
 
 impl Pc {
     pub(in crate::voice::turns::speak) fn new(system: Box<dyn Speaker>) -> Self {
-        Self { system, refusal: None, source: None, reply: None, installed: None }
+        Self { #[cfg(windows)] local: None, #[cfg(windows)] reading: None, system, refusal: None, source: None, reply: None, installed: None }
     }
 
     fn interrupt(&mut self) {
         self.reply = None;
+        #[cfg(windows)]
+        { self.reading = None; }
         if let Some(id) = self.installed.take() {
             self.system.stop(id);
             // The worker may have finished between the last poll and stop.
@@ -40,6 +48,16 @@ impl Speaker for Pc {
         } else {
             None
         };
+        #[cfg(windows)]
+        {
+            let local = if next.is_some() || config.piper_disabled || refusal.is_some() { None } else {
+                piper::Source::from_paths(&config.piper_binary, &crate::speech::providers::packs::selected(&config.piper_model))
+            };
+            if self.local != local {
+                self.interrupt();
+                self.local = local;
+            }
+        }
         if self.source != next || self.refusal != refusal {
             self.refusal = refusal;
             self.interrupt();
@@ -51,6 +69,8 @@ impl Speaker for Pc {
         // Calls can reuse the same route. Stop even a queued request, then
         // discard any completion that won the race with stop.
         self.interrupt();
+        #[cfg(windows)]
+        if self.local.is_some() { return }
         if self.source.is_none() && self.refusal.is_none() {
             self.system.prepare();
         }
@@ -60,6 +80,11 @@ impl Speaker for Pc {
         self.interrupt();
         if let Some(why) = &self.refusal {
             return Err(why.clone());
+        }
+        #[cfg(windows)]
+        if let Some(local) = self.local.clone() {
+            self.reading = Some(local.start_for(id, text, super::super::preferences().pace, language)?);
+            return Ok(());
         }
         if let Some(source) = self.source.clone() {
             let prefs = super::super::preferences();
@@ -73,18 +98,32 @@ impl Speaker for Pc {
     }
 
     fn stop_with_progress(&mut self, id: SpeechId) -> Option<(u64, u32)> {
+        #[cfg(windows)]
+        if self.reading.as_ref().is_some_and(|r| r.id == id) {
+            return self.reading.take()?.stop_with_progress();
+        }
         let progress = self.reply.as_mut().filter(|r| r.id == id).and_then(Reply::stop_with_progress);
         self.stop(id);
         progress
     }
 
     fn stop(&mut self, id: SpeechId) {
+        #[cfg(windows)]
+        if self.reading.as_ref().is_some_and(|r| r.id == id) { self.reading = None; }
         if self.installed == Some(id) || self.reply.as_ref().is_some_and(|reply| reply.id == id) {
             self.interrupt();
         }
     }
 
     fn poll(&mut self) -> Vec<(SpeechId, Spoke)> {
+        #[cfg(windows)]
+        if let Some(reply) = &mut self.reading {
+            if self.system.audible() { return Vec::new() }
+            let Some(result) = reply.poll() else { return Vec::new() };
+            let id = reply.id;
+            self.reading = None;
+            return vec![(id, result)];
+        }
         if let Some(reply) = &mut self.reply {
             // SAPI purges asynchronously. Allow synthesis in parallel, but
             // never enqueue PCM over a previous turn still being silenced.
@@ -101,6 +140,10 @@ impl Speaker for Pc {
     }
 
     fn began(&mut self) -> Vec<(SpeechId, Instant)> {
+        #[cfg(windows)]
+        if let Some(reply) = &mut self.reading {
+            return reply.began.take().map(|at| vec![(reply.id, at)]).unwrap_or_default();
+        }
         if let Some(reply) = &mut self.reply {
             return reply.began.take().map(|at| vec![(reply.id, at)]).unwrap_or_default();
         }
@@ -108,10 +151,14 @@ impl Speaker for Pc {
     }
 
     fn busy(&self) -> bool {
+        #[cfg(windows)]
+        if self.reading.is_some() { return true }
         self.reply.is_some() || self.system.busy()
     }
 
     fn audible(&self) -> bool {
+        #[cfg(windows)]
+        if self.reading.is_some() { return true }
         self.reply.is_some() || self.system.audible()
     }
 }

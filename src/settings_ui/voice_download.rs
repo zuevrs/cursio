@@ -58,7 +58,7 @@ fn next_step(packs: &[String], key: &str, interrupted: bool) -> Step {
 mod lifecycle_tests;
 
 #[derive(Clone, Copy)]
-enum Tile { Use, Listen(&'static str) }
+enum Tile { Setup, Use, Listen(&'static str) }
 
 enum Work {
     List,
@@ -80,7 +80,8 @@ enum Done {
 enum News {
     Progress(u64),
     Verifying(u64),
-    End(store::Result<Done>, Option<Vec<String>>),
+    Engine,
+    End(store::Result<Done>, Option<Vec<String>>, Option<String>),
 }
 
 fn perform(work: Work, stop: &Cancel, report: impl Fn(News)) -> store::Result<Done> {
@@ -148,6 +149,7 @@ pub(super) struct Downloads {
     packs: Vec<String>,
     job: Option<Job>,
     preview: Option<(String, Task<()>)>,
+    retry: Option<(String, Tile)>,
     note: String,
     confirm: Option<String>,
     interrupted: bool,
@@ -179,6 +181,7 @@ impl Downloads {
             packs: Vec::new(),
             job: None,
             preview: None,
+            retry: None,
             note: String::new(),
             confirm: None,
             interrupted: false,
@@ -273,8 +276,10 @@ impl SettingsView {
             _ => tr!("Checking local files").to_string(),
         };
         state.stop_preview();
+        state.retry = None;
         let tile = match &work {
             Work::Tile(_, action) => Some(*action),
+            Work::Select(key) if catalog::find(key).is_some() => Some(Tile::Use),
             Work::Download(_, true, Some(_)) => Some(Tile::Use),
             _ => None,
         };
@@ -286,13 +291,23 @@ impl SettingsView {
         let stop = Cancel::new();
         let token = stop.clone();
         let (send, mut inbox) = unbounded();
+        let saved = self.config.voice.piper_binary.clone();
         let working = cx.background_executor().spawn(async move {
             let refresh = matches!(work, Work::Download(..) | Work::Remove(..));
             let result = perform(work, &token, |news| {
                 let _ = send.unbounded_send(news);
             });
             let packs = if refresh { store::library(&root()).ok() } else { None };
-            let _ = send.unbounded_send(News::End(result, packs));
+            let binary = match &result {
+                Ok(Done::Installed(key)) if catalog::find(key).is_some() => Some(key),
+                Ok(Done::Selected(path)) if tile.is_some() => Some(path),
+                _ => None,
+            }.and_then(|_| {
+                let _ = send.unbounded_send(News::Engine);
+                let road = https::Https::new(&token, None).ok()?;
+                crate::speech::providers::packs::runtime::resolve(&saved, &token, |pin, path| road.engine(pin, path))
+            });
+            let _ = send.unbounded_send(News::End(result, packs, binary));
         });
         // An explicit choice made while the pair is being hashed wins.
         let selection = |voice: &crate::config::VoiceConfig| {
@@ -319,7 +334,8 @@ impl SettingsView {
                                     );
                                 }
                             }
-                            News::End(result, packs) => {
+                            News::Engine => state.note = tr!("Setting up Piper…").into(),
+                            News::End(result, packs, binary) => {
                                 if let Some(packs) = packs {
                                     state.packs = packs;
                                 }
@@ -330,13 +346,25 @@ impl SettingsView {
                                     Ok(Done::Installed(key)) => requested.take().and_then(|request| request.verified(key)),
                                     _ => None,
                                 };
-                                if let Some(path) = state.finish(result).or(verified)
-                                    && !cancelled
+                                let installed = match &result {
+                                    Ok(Done::Installed(key)) if catalog::find(key).is_some() => Some(key.clone()),
+                                    _ => None,
+                                };
+                                let path = state.finish(result).or(verified);
+                                if cancelled {
+                                    state.note = tr!("Cancelled. Retry to resume where supported").into();
+                                } else if binary.is_none() && (installed.is_some() || tile.is_some() && path.is_some()) {
+                                    let key = installed.or_else(|| Path::new(path.as_ref()?).parent()?.file_name()?.to_str().map(str::to_owned));
+                                    state.retry = key.map(|key| (key, tile.unwrap_or(Tile::Setup)));
+                                    state.note = tr!("Piper installation failed. Check your connection and free space, then retry.").into();
+                                } else if let Some(path) = path
                                     && selection(&view.config.voice) == previous_voice
                                 {
                                     state.note.clear();
                                     if let Some(action) = tile {
-                                        view.verified_tile(path, action, cx);
+                                        if let Some(binary) = binary {
+                                            view.run_tile(binary, crate::speech::providers::packs::selected(&path).into_owned(), action, cx);
+                                        }
                                     } else {
                                         view.pick(catalog_choice(&view.config.voice, path), cx);
                                     }
@@ -384,35 +412,6 @@ impl SettingsView {
         }
     }
 
-    fn verified_tile(&mut self, model: String, action: Tile, cx: &mut Context<Self>) {
-        let voice = self.config.voice.clone();
-        let path = crate::speech::providers::packs::selected(&model).into_owned();
-        if voice.piper_binary.is_empty() {
-            if matches!(action, Tile::Use) && voice.piper_model != model {
-                self.pick(Pick::PiperFile(true, model.clone()), cx);
-            }
-            self.voice_download.note = tr!("Choose a trusted Piper program to play this voice.").into();
-            if self.page != Page::Dictation { return }
-            let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
-                files: true, directories: false, multiple: false, prompt: Some(tr!("Choose Piper").into()),
-            });
-            cx.spawn(async move |view, cx| {
-                let Ok(Ok(Some(paths))) = asked.await else { return };
-                let Some(binary) = paths.first().and_then(|path| path.to_str()).map(str::to_owned) else { return };
-                let _ = view.update(cx, |view, cx| {
-                    let current = &view.config.voice;
-                    if view.page == Page::Dictation && current.piper_binary.is_empty()
-                        && (current.piper_model == voice.piper_model || current.piper_model == model)
-                        && current.speech_service_enabled == voice.speech_service_enabled {
-                        view.run_tile(binary, path, action, cx);
-                    }
-                });
-            }).detach();
-        } else {
-            self.run_tile(voice.piper_binary, path, action, cx);
-        }
-    }
-
     fn run_tile(&mut self, binary: String, model: String, action: Tile, cx: &mut Context<Self>) {
         let mut voice = self.config.voice.clone();
         let check = cx.background_executor().spawn(async move {
@@ -429,6 +428,8 @@ impl SettingsView {
                 view.voice_download.note.clear();
                 if !ready {
                     view.voice_download.note = tr!("Piper failed. Check the executable and model or select System").into();
+                } else if matches!(action, Tile::Setup) {
+                    view.voice_download.note = tr!("Installed").into();
                 } else if let Tile::Listen(language) = action {
                     if view.page != Page::Dictation { return }
                     voice.piper_disabled = false;
@@ -486,7 +487,7 @@ impl SettingsView {
         let theme = self.theme;
         let title = tr!("Voice packs");
         let info = div().id("voice-pack-info").child(glyph(assets::INFORMATION_CIRCLE, controls::ICON_SMALL, theme.text_dim))
-            .tooltip(widgets::tip_of(tr!("The first download selects your voice. Playback requires Piper.").to_owned(), None, theme));
+            .tooltip(widgets::tip_of(tr!("The first download selects your voice and installs Piper if needed.").to_owned(), None, theme));
         let header = div().flex().items_center().gap(px(controls::XS)).text_size(px(calm::NAME_SIZE))
             .text_color(theme.text).child(title).child(info);
         let mut grid = div().w_full().flex().flex_wrap();
@@ -556,6 +557,11 @@ impl SettingsView {
             grid = grid.child(div().flex_1().min_w(px(166.0)).p(px(controls::XS)).child(tile));
         }
         let mut body = div().w_full().flex().flex_col().gap(px(controls::XS)).child(header).child(grid);
+        if let Some((key, action)) = state.retry.clone() {
+            body = body.child(self.pack_action("voice-piper-retry", tr!("Retry"), cx, move |view, cx| {
+                view.pack_work(Work::Tile(key.clone(), action), cx);
+            }));
+        }
         if !state.open || !self.expanded_advanced.contains(dictation_page::MORE_ID) {
             let mut status = div().flex().flex_wrap().gap(px(controls::SM)).items_center()
                 .text_size(px(calm::HINT_SIZE)).text_color(theme.text_dim);
@@ -651,7 +657,7 @@ impl SettingsView {
                 ));
             } else {
                 body = body.child(tr!(
-                    "Hugging Face · rhasspy/piper-voices · Choose Piper separately."
+                    "Hugging Face · rhasspy/piper-voices"
                 ));
                 let mut choices = div().flex().flex_wrap().gap(px(controls::SM));
                 let mut filters = div().flex().flex_wrap().gap(px(controls::SM));
@@ -830,8 +836,7 @@ fn selected_pack(key: &str, model: &str) -> bool {
         || catalog::find(key).is_some_and(|voice| model.strip_prefix("pack:") == Some(voice.id))
 }
 
-/// Replacing a verified model must not disable Piper. A first installation,
-/// a changed binary and manual paths still require a separate engine choice.
+/// Only manual models reach this fallback. Preserve an existing Piper choice.
 fn catalog_choice(voice: &crate::config::VoiceConfig, path: String) -> Pick {
     if voice_terms_page::reply_engine(voice) == voice_terms_page::engine::Engine::Piper {
         Pick::PiperVoice(path)

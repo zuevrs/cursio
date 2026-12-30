@@ -48,13 +48,13 @@ impl Tracked {
         if let Some(id) = self.live.take() {
             self.inner.stop(id);
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         self.inner.call_voice(&crate::config::VoiceConfig::default());
     }
 }
 
 impl Speaker for Tracked {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     fn call_voice(&mut self, config: &crate::config::VoiceConfig) {
         self.inner.call_voice(config);
     }
@@ -143,7 +143,7 @@ impl Floor {
         let ticket = self.claim_clean()?;
         if let (Some(choice), Some(voice)) = (&self.selection, &mut self.voice) {
             voice.refusal = choice.validate().err();
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             if voice.refusal.is_none() {
                 choice.apply_model(voice);
             }

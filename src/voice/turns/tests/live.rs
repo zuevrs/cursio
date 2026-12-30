@@ -170,3 +170,31 @@ fn urgent_controls_use_the_short_endpoint_and_never_become_prompts() {
         assert!(!b.log.iter().any(|e| matches!(e, Effect::Submit { .. } | Effect::HandOver { .. })));
     }
 }
+
+#[test]
+fn a_long_agent_turn_keeps_healthy_follow_up_capture_until_the_next_reply() {
+    let mut b = listening();
+    let first = b.id();
+    b.at(500, said(first, "Check the file"));
+    b.at(1900, Input::Tick);
+    let turn = b.submitted()[0].0;
+    b.at(1910, Input::Saw(Seen::Took { turn, queued: false }));
+    b.at(2200, Input::Tick);
+    let follow = b.id();
+    assert_ne!(follow, first);
+    for ms in (2300..=34000).step_by(100) {
+        b.at(ms, level(follow, if ms % 200 == 0 { 0.001 } else { 0.002 }));
+        b.at(ms, Input::Tick);
+    }
+    assert_eq!(b.id(), follow);
+    assert!(b.snap(34000).armed && !b.snap(34000).muted);
+    b.at(34100, Input::Saw(Seen::Replied { turn, text: "All done.".into() }));
+    b.at(34200, Input::Tick);
+    let speech = b.log.iter().rev().find_map(|f| match f { Effect::Speak { id, .. } => Some(*id), _ => None }).unwrap();
+    b.at(35100, Input::Spoke { speech, how: Spoke::Finished });
+    b.at(36100, Input::Tick);
+    assert_ne!(b.id(), follow);
+    b.at(36200, Input::Mute(true));
+    b.at(37000, Input::Tick);
+    assert!(b.snap(37000).muted && b.m.open_capture().is_none());
+}

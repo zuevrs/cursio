@@ -157,6 +157,29 @@ impl<'a> Https<'a> {
         Ok(Self { stop, pinned })
     }
 
+    /// Reuse the anonymous, cancellable single-hop transport. Only the
+    /// compiled release URLs may redirect to GitHub's release asset host.
+    pub(super) fn engine(&self, pin: &crate::speech::providers::packs::runtime::Archive, path: &std::path::Path) -> Option<()> {
+        let read = |body: &mut dyn Read, start, size| {
+            if start != 0 || size != pin.size { return Err(Fault::Size) }
+            crate::atomic_file::write_quick_in_parts(path, crate::atomic_file::PRIVATE, |file| {
+                if std::io::copy(&mut body.take(size + 1), file)? != size {
+                    return Err(std::io::ErrorKind::InvalidData.into());
+                }
+                Ok(())
+            })?;
+            Ok(())
+        };
+        match self.hop(pin.url, false, 0, read).ok()? {
+            Response::File(()) => Some(()),
+            Response::Redirect(url) if pin.url.starts_with("https://github.com/")
+                && url.starts_with("https://release-assets.githubusercontent.com/github-production-release-asset/") => {
+                matches!(self.hop(&url, false, 0, read), Ok(Response::File(()))).then_some(())
+            }
+            _ => None,
+        }
+    }
+
     fn request<T>(
         &self,
         url: &str,
@@ -192,7 +215,17 @@ impl<'a> Https<'a> {
         if url.bytes().any(|b| !b.is_ascii_graphic() || matches!(b, b'"' | b'\\')) {
             return Err(Fault::Network);
         }
+        #[cfg(target_os = "macos")]
         let mut command = crate::os_exec::download_https();
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = crate::os_exec::command(crate::speech::providers::packs::runtime::system_tool("curl.exe"));
+            command.args(["-q", "--silent", "--globoff", "--proto", "=https", "--max-redirs", "0",
+                "--connect-timeout", "15", "--speed-limit", "1024", "--speed-time", "30",
+                "--user-agent", "Cursio", "--suppress-connect-headers"]).env_clear()
+                .env("SystemRoot", std::env::var("SystemRoot").unwrap_or_default());
+            command
+        };
         if head {
             command.args(["--head", "--max-time", "45"]);
         } else {

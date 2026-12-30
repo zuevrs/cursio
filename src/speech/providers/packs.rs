@@ -43,3 +43,6 @@ pub(crate) fn verified(path: &Path) -> bool {
             && verify::sha256_of(file, &mut |_| {}, &cancel).is_ok_and(|hash| hash == [model, sidecar][i])
     })
 }
+
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) mod runtime;

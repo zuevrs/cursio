@@ -3,10 +3,16 @@
 //! process and a late chunk can never be heard in a different reply.
 use super::{NoVoice, Pace, SpeechId, Spoke};
 use super::super::pcm_out::Output;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{Read, Write};
+#[cfg(target_os = "macos")]
+use std::io::ErrorKind;
+#[cfg(target_os = "macos")]
 use std::net::Shutdown;
+#[cfg(target_os = "macos")]
 use std::os::unix::net::UnixStream;
+#[cfg(target_os = "macos")]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(target_os = "macos")]
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -15,11 +21,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
 const PROFILE: &str = include_str!("piper/voice.sb");
 const FIRST: Duration = Duration::from_secs(8);
 const TOTAL: Duration = Duration::from_secs(25);
 
 mod pcm;
+#[cfg(windows)]
+mod pc;
+#[cfg(windows)]
+use pc::{fenced, local_file, piper_program, pump};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Source {
@@ -33,7 +44,7 @@ impl Source {
         (!binary.is_empty() || !model.is_empty()).then(|| Self { binary: binary.into(), model: model.into() })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "macos"))]
     fn command(&self, pace: Pace) -> Option<(Command, u32)> {
         self.command_for(pace, None).ok()
     }
@@ -45,7 +56,11 @@ impl Source {
         let (rate, data) = model_info(&self.model.with_extension("onnx.json")).ok_or(Chunk::Missing)?;
         let code = data.get("language").and_then(|language| language.get("code")).map(|code| code.as_str().unwrap_or_default());
         crate::voice::reader::output::check_pack_language(code, wanted).map_err(Chunk::Refused)?;
+        use crate::speech::providers::packs::runtime;
+        if !runtime::verified(&self.binary, &crate::speech::local::cancel::Cancel::new()) { return Err(Chunk::Missing) }
         let mut command = fenced(&self.binary);
+        #[cfg(target_os = "macos")]
+        runtime::arguments(&self.binary, &mut command);
         command.arg("--model").arg(&self.model).arg("--output-raw");
         let length = match pace {
             Pace::Normal => None,
@@ -58,7 +73,7 @@ impl Source {
         Ok((command, rate))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "macos"))]
     fn start(self, id: SpeechId, text: &str, pace: Pace) -> Result<Reply, NoVoice> {
         self.start_for(id, text, pace, "")
     }
@@ -100,6 +115,7 @@ fn line(text: &str) -> Option<Vec<u8>> {
     Some(line)
 }
 
+#[cfg(target_os = "macos")]
 fn local_file(path: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt as _;
     if !path.is_absolute() || crate::os_fs::is_far(path) || !path.is_file() { return false; }
@@ -109,6 +125,7 @@ fn local_file(path: &Path) -> bool {
     unsafe { libc::statfs(name.as_ptr(), &mut stat) == 0 && stat.f_flags & libc::MNT_LOCAL as u32 != 0 }
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn piper_program(path: &Path) -> bool {
     local_file(path) && path.metadata().is_ok_and(|info| info.permissions().mode() & 0o111 != 0)
 }
@@ -117,6 +134,7 @@ pub(crate) fn piper_model(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "onnx") && local_file(path) && path.metadata().is_ok_and(|info| info.len() > 0)
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn sample_rate(path: &Path) -> Option<u32> {
     model_info(path).map(|(rate, _)| rate)
 }
@@ -129,6 +147,7 @@ fn model_info(path: &Path) -> Option<(u32, serde_json::Value)> {
     (8_000..=48_000).contains(&rate).then_some((rate, data))
 }
 
+#[cfg(target_os = "macos")]
 fn fenced(binary: &Path) -> Command {
     let mut command = Command::new(crate::fence::SANDBOX_EXEC);
     command.args(["-p", PROFILE]).arg(binary).env_clear().current_dir("/")
@@ -139,6 +158,7 @@ fn fenced(binary: &Path) -> Command {
 
 // A private socket pair gives us nonblocking reads and writes even when a child stops
 // taking input or never closes stdout. No listener or address is opened.
+#[cfg(target_os = "macos")]
 fn pump(mut command: Command, line: Vec<u8>, cancel: &AtomicBool, start: Instant, mut send: impl FnMut(&[u8]) -> bool) -> bool {
     if cancel.load(Ordering::Acquire) || start.elapsed() >= FIRST { return false; }
     let Ok((mut pipe, other)) = UnixStream::pair() else { return false };
@@ -224,10 +244,17 @@ impl Reply {
             tr!("Check Piper and the audio output, then try again").to_string()
         )));
         if self.destination.changed() { return Some(Spoke::Cut); }
+        #[cfg(target_os = "macos")]
         if self.output.as_ref().is_some_and(Output::stalled) { return failed(); }
         while !self.done {
             let limit = if self.output.is_none() { FIRST } else { TOTAL };
             if self.start.elapsed() >= limit { return failed(); }
+            #[cfg(windows)]
+            if let Some(output) = &self.output {
+                output.busy();
+                if output.failed() { return failed() }
+                if !output.has_room() { return None }
+            }
             match self.receive.try_recv() {
                 Ok(Chunk::Pcm(rate, bytes)) => {
                     let first = self.output.is_none();
@@ -262,12 +289,12 @@ impl Drop for Reply {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod delayed;
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 #[path = "../../sample/invocation_tests.rs"]
 mod invocation_tests;

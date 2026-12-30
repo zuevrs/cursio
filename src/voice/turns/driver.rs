@@ -269,6 +269,13 @@ impl Turns {
     }
 
     pub fn cancel(&mut self, now: Instant) -> Option<Submission> {
+        // The hands-free capsule and floating bar are mute switches. Keep
+        // the rearm policy independent of their explicit off state.
+        if self.machine.as_ref().is_some_and(|m| m.live_call()
+            && !matches!(m.phase(), super::Phase::Paused(_) | super::Phase::Ended(_) | super::Phase::Editing))
+        {
+            return self.mute(true, now);
+        }
         self.run([Input::Cancel], now)
     }
 

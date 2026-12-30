@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 
 mod http;
 mod identifier;
-#[cfg(target_os = "macos")]
 pub(super) use http::container;
 #[cfg(any(windows, test))]
 pub(super) mod pc;
