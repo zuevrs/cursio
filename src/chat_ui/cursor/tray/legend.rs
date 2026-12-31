@@ -196,7 +196,7 @@ fn link(probe: &'static str, words: &'static str, ready: bool, tip: &'static str
             }
             press(window, cx);
         });
-    let hit = div().id((probe, 0)).shaped(Form::Chip)
+    let hit = div().id((probe, 0usize)).shaped(Form::Chip)
         .when(ready, |hit| crate::controls::fade_fill(hit, design::wash(&theme)))
         .when(!ready, |hit| hit.opacity(0.45))
         .child(button);
