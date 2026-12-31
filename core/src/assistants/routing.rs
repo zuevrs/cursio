@@ -273,7 +273,7 @@ mod tests {
         let store = store_at(&file);
         let id = store.create(personal("Guide")).unwrap();
         let root = file.parent().unwrap().join("project");
-        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
         let place = store.allow_folder(&id, 1, &root).unwrap();
         let snap = store.inspect();
         let one = snap.get(&id).unwrap();
@@ -303,7 +303,7 @@ mod tests {
         let file = place("route-many");
         let store = store_at(&file);
         let root = file.parent().unwrap().join("project");
-        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
         let add = |name, pattern: &str| {
             let id = store.create(personal(name)).unwrap();
             let project = store.allow_folder(&id, 1, &root).unwrap().project;

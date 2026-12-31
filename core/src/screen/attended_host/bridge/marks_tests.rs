@@ -616,8 +616,13 @@ fn a_press_the_person_said_yes_to_still_goes_through_the_guard_and_is_done_once(
     assert_eq!((retired["ok"].clone(), code(&retired)), (json!(false), "window_gone"), "{retired}");
     assert!(joined.rig.fake.clicks().is_empty());
 
-    // A new grant and look require a separate approval before exactly one Delete.
+    // A new grant and look require the person to share again and approve separately before exactly one Delete.
     let old = joined.grant.lease.clone();
+    {
+        let mut told = joined.told.locked();
+        told.strip.choose(THREAD, recipient(), window(), ui::Asked::Person).expect("a window may be chosen");
+        told.strip.intend(ui::Intent::Share).expect("the share asks");
+    }
     joined.grant = joined.rig.grant(THREAD, Authority::Do);
     assert_ne!(joined.grant.lease, old);
     let frame = joined.look();
