@@ -92,12 +92,14 @@ impl Dispatch {
         let ru = line.contains(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'Ё' | 'ё'));
         let (answer, reply) = mpsc::sync_channel(2);
         let cancelled = Arc::new(AtomicBool::new(false));
-        let _ = send.try_send(Request {
+        let accepted = send.try_send(Request {
             words: line.to_owned(), answer, cancelled: cancelled.clone(), expires: Instant::now() + SECOND * 4,
-        });
+        }).is_ok();
+        // A full or closed recipient drops the sender. The ordinary result
+        // path reports an unverified outcome without resubmitting the work.
         self.receipt = None;
         self.pending = Some(Pending { reply, ru, cancelled });
-        true
+        accepted
     }
 
     pub(super) fn interrupt(&mut self) {
@@ -166,3 +168,29 @@ impl Drop for Dispatch {
 
 #[cfg(test)]
 mod delivery;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_delegation_reaches_the_recipient_and_a_closed_inbox_never_retries() {
+        let (send, inbox) = mpsc::sync_channel(1);
+        let window = WindowPress { task: Some(send), used: vec![], parse: |_| None, apply: Box::new(|_, _| unreachable!()) };
+        let mut dispatch = Dispatch::default();
+        let line = "Создай файл \"notes.txt\". Проверь, почему падает тест?\n".repeat(100);
+        assert!(!dispatch.route(&line, Some(&window), false));
+        assert!(inbox.try_recv().is_err());
+        assert!(dispatch.route(&line, Some(&window), true));
+        let request = inbox.try_recv().unwrap();
+        assert_eq!(request.words, line);
+        assert!(!dispatch.route(&line, Some(&window), true));
+        dispatch.interrupt();
+        assert!(!request.current(Instant::now()));
+        assert!(inbox.try_recv().is_err());
+        drop(inbox);
+        assert!(!dispatch.route(&line, Some(&window), true));
+        assert_eq!(dispatch.result(), Some(Status::Window(None).speech(true)));
+        assert!(dispatch.result().is_none() && !dispatch.busy());
+    }
+}

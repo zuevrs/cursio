@@ -55,14 +55,21 @@ impl Dialogue {
         }
     }
 
+    fn segment<'a>(p: &'a Value, session: &str) -> Option<&'a str> {
+        let item = &p["item"];
+        if item["type"] != "transcriptSegment" || item["role"] != "user"
+            || ![p, item].iter().any(|v| v["realtimeSessionId"] == session || v["realtime_session_id"] == session) {
+            return None;
+        }
+        item["text"].as_str()
+    }
+
     pub(super) fn ends_call(&self, frame: &Value, thread: &str, session: &str) -> bool {
         let p = &frame["params"];
         if p["threadId"] != thread || frame.get("id").is_some() || connection::check_session(frame,session).is_err() { return false }
         let text = match frame["method"].as_str() {
             Some("thread/realtime/transcript/done") if p["role"] == "user" => p["text"].as_str(),
-            Some("thread/realtime/item/completed") if p["item"]["type"] == "transcriptSegment"
-                && p["item"]["role"] == "user" && [p, &p["item"]].iter().any(|v|
-                    v["realtimeSessionId"] == session || v["realtime_session_id"] == session) => p["item"]["text"].as_str(),
+            Some("thread/realtime/item/completed") => Self::segment(p, session),
             Some("thread/realtime/itemAdded") => return Self::item(frame).is_some_and(|(_, line)| spoken_hang_up(line)),
             _ => None,
         };
@@ -78,12 +85,20 @@ impl Dialogue {
         let p = &frame["params"];
         if p["threadId"] != thread || frame.get("id").is_some() || connection::check_session(frame,session).is_err() { return None }
         let (line, delegated) = if let Some((id, text)) = Self::item(frame) {
-            if !self.seen.insert(id.into()) { return None }
+            // Cancellation is safe even if a repeated item arrives with a
+            // corrected transcript. A duplicate can never resume or run work.
+            if !self.seen.insert(id.into()) && control::control(text) != Some(control::Control::Cancel) { return None }
             self.before_final = true;
             (text.to_owned(), true)
         } else {
             if frame["method"] == "thread/realtime/transcript/delta" && p["role"] == "user" { self.speaking = true; }
-            let line = self.order.complete(frame, thread, session)?;
+            let line = if frame["method"] == "thread/realtime/item/completed" {
+                let text = Self::segment(p, session)?;
+                let pending = std::mem::take(&mut self.order);
+                if text.trim().is_empty() { (!pending.overflow).then_some(pending.words)? } else { text.to_owned() }
+            } else {
+                self.order.complete(frame, thread, session)?
+            };
             self.speaking = false;
             self.before_final = false;
             (line, false)
@@ -119,6 +134,53 @@ mod tests {
     }
     fn done(text: &str) -> Value {
         json!({"method":"thread/realtime/transcript/done","params":{"threadId":"t","role":"user","text":text}})
+    }
+
+    fn handoff(id: &str, text: &str) -> Value {
+        json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","realtimeSessionId":"s",
+            "item":{"type":"handoff_request","item_id":id,"handoff_id":id,"input_transcript":text}}})
+    }
+
+    #[test]
+    fn final_and_handoff_in_either_order_execute_once_by_id_only() {
+        let window = Some(WindowPress { task: None, used: vec![], parse: |_| None, apply: Box::new(|_, _| unreachable!()) });
+        let mut d = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut observe = |frame: Value| d.observe(&frame, "t", "s", &mut dispatch, &mut None, &window);
+        let line = "Создай файл \"notes.txt\". Проверь, почему падает тест?";
+        assert!(observe(done(line)).is_none());
+        let mut stale = handoff("first", line);
+        stale["params"]["realtimeSessionId"] = json!("old");
+        assert!(observe(stale).is_none());
+        assert_eq!(observe(handoff("first", line)), Some((line.into(), true)));
+        assert!(observe(handoff("first", "Different task")).is_none());
+        assert_eq!(observe(handoff("second", line)), Some((line.into(), true)));
+        assert!(observe(done("Создай файл notes.txt!")).is_none());
+        assert!(observe(handoff("second", line)).is_none());
+        let mut conflict = handoff("third", line);
+        conflict["params"]["item"]["item_id"] = json!("other");
+        assert!(observe(conflict).is_none());
+    }
+
+    #[test]
+    fn stop_without_deltas_cancels_pending_work_on_either_completion_envelope() {
+        let segment = json!({"method":"thread/realtime/item/completed","params":{"threadId":"t","realtimeSessionId":"s",
+            "item":{"type":"transcriptSegment","role":"user","text":"stop"}}});
+        for frame in [done("Stop!"), segment, handoff("h", "stop")] {
+            let (send, inbox) = mpsc::sync_channel(1);
+            let window = Some(WindowPress { task: Some(send), used: vec![], parse: |_| None, apply: Box::new(|_, _| unreachable!()) });
+            let mut d = Dialogue::default();
+            let mut dispatch = assignment::Dispatch::default();
+            d.discard(&handoff("h", "Already handled"));
+            assert!(dispatch.route("Open", window.as_ref(), true));
+            let request = inbox.try_recv().unwrap();
+            assert!(d.observe(&frame, "t", "s", &mut dispatch, &mut None, &window).is_none());
+            assert!(d.cut && !dispatch.busy() && !request.current(Instant::now()));
+            for command in ["положи трубку", "hang up"] {
+                assert!(d.ends_call(&done(command), "t", "s"));
+                assert!(d.ends_call(&handoff("h", command), "t", "s"));
+            }
+        }
     }
 
     #[test]

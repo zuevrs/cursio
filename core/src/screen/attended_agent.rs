@@ -101,6 +101,7 @@ struct Thread {
     origin: Origin,
     progress: progress::Steps,
     frames: Frames,
+    hints: visual::Hints,
     frame_lease: Option<String>,
     journal: Journal,
     /// Which binding this is: a Thread that is bound again is another, though it has the same word, and what was asked of the one is not for the other.
@@ -126,6 +127,7 @@ impl Thread {
     fn invalidate(&mut self, bindings: &AtomicU64) {
         self.ticket = bindings.fetch_add(1, Ordering::Relaxed) + 1;
         self.frames.forget();
+        self.hints = visual::Hints::default();
         self.frame_lease = None;
     }
 }
@@ -170,7 +172,7 @@ impl Attended {
         let id = vendors::by_key(agent).ok_or_else(|| format!("`{}` is not an agent that Cursio has a card for", request::clean(agent, 40)))?;
         let caps = capabilities::discover(id, initialize)?;
         let ticket = self.bindings.fetch_add(1, Ordering::Relaxed) + 1;
-        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, progress: progress::Steps::default(), frames: Frames::default(), frame_lease: None, journal: Journal::default(), recipient: ticket, ticket });
+        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, progress: progress::Steps::default(), frames: Frames::default(), hints: visual::Hints::default(), frame_lease: None, journal: Journal::default(), recipient: ticket, ticket });
         for gap in caps.gaps() {
             self.tally().lacked(gap);
         }
@@ -200,7 +202,11 @@ impl Attended {
     fn handle_at(&self, request: &Value, expected: Option<u64>) -> Value {
         let began = Instant::now();
         let (op, answer) = match request::read(request) {
-            Ok(read) => (read.op.word(), self.run(&read, expected)),
+            Ok(read) => {
+                let mut answer = self.run(&read, expected);
+                if read.op == Op::Act { after::outcome(&mut answer); }
+                (read.op.word(), answer)
+            }
             Err(refused) => ("unread", reply::refusal(&refused)),
         };
         self.tally().seen(op, &answer, began.elapsed());
@@ -298,6 +304,7 @@ impl Attended {
                     if held.frame_lease.is_none() {
                         held.frame_lease.clone_from(&request.lease);
                     }
+                    held.hints = visual::Hints::default();
                     held.frames.remember(frame);
                 }
                 self.tally().frames += 1;
@@ -361,7 +368,16 @@ impl Attended {
         }
         match images::check(&said, bound, hide.needs_a_word()) {
             Ok(image) => {
-                if request.scope == Scope::Window && hide.ids.is_empty() && image["mime"] == "image/png" {
+                // Only local recognition on this checked picture may publish hints.
+                if let Some(fields) = out["evidence"].as_object_mut() {
+                    fields.remove("grounding");
+                    fields.remove("ocr_hits");
+                    fields.remove("ocr_status");
+                }
+                let mut hints = visual::Hints::default();
+                if request.scope == Scope::Window && hide.ids.is_empty() && image["mime"] == "image/png"
+                    && self.bound_frame(request, ticket).is_some_and(|f| !f.partial && !f.superseded)
+                {
                     self.enrich_ocr(request, frame, ticket, &image, &mut out);
                     let evidence = &mut out["evidence"];
                     let hits = evidence["ocr_hits"].take();
@@ -374,9 +390,10 @@ impl Attended {
                     // Only the merged projection can expose a point. Raw lines
                     // include duplicates and labels of disabled controls.
                     evidence.as_object_mut().unwrap().remove("ocr_hits");
+                    hints = visual::Hints::picture(evidence, visual::access(request).map(|(granted, _)| granted));
                 }
                 // The core took its time, and the Thread may not be the one that asked: nothing goes out to a Thread that was bound again, let go of or made to look again meanwhile.
-                if let Err(why) = self.hands_over(request, frame, ticket, recipient, &hide) {
+                if let Err(why) = self.hands_over(request, frame, ticket, recipient, &hide, hints) {
                     give_back(why);
                     return reply::refusal(&stale_recipient());
                 }
@@ -412,7 +429,7 @@ impl Attended {
     /// binding that asked (`recipient`) and still hold the frame, of this window and this generation, with what is to be hidden in it as it was and not pictured more than the few
     /// times. A window that was paused or given back, an agent that was switched or a Thread that ended while the picture was made leaves one of these not so: the reason is that the picture
     /// is for another binding (`Cause::Recipient`) or for a frame that is not the one that is held (`Cause::Stale`).
-    fn hands_over(&self, request: &Request, frame: &str, ticket: u64, recipient: u64, hide: &Hide) -> Result<(), Cause> {
+    fn hands_over(&self, request: &Request, frame: &str, ticket: u64, recipient: u64, hide: &Hide, hints: visual::Hints) -> Result<(), Cause> {
         let mut threads = self.threads();
         let Some(held) = threads.get_mut(&request.thread).filter(|held| held.recipient == recipient) else {
             return Err(Cause::Recipient);
@@ -422,7 +439,10 @@ impl Attended {
         if !same {
             return Err(Cause::Stale);
         }
-        if !mcp::is_local() { held.frames.pictured(frame); }
+        if !mcp::is_local() {
+            held.frames.pictured(frame);
+            held.hints = hints;
+        }
         Ok(())
     }
 
@@ -446,6 +466,11 @@ impl Attended {
                 let Ok(node) = old.identify(selector) else { return reply::refusal(&refused) };
                 refresh = true;
                 (node.clone(), None)
+            }
+            Err(refused) if request.op == Op::Act && refused.code == "no_match" => {
+                let mut answer = reply::refusal(&refused);
+                answer["evidence"]["next_step"] = self.missing_target(request, frame, selector, ticket);
+                return answer;
             }
             Err(refused) => return reply::refusal(&refused),
         };
@@ -515,6 +540,10 @@ impl Attended {
         let frame = request.frame.as_deref().unwrap_or_default();
         let raw = self.ask_frame(request, ticket, to_core(request, Some(&node)));
         let mut said = reply::action(&raw, request);
+        if let Some(fields) = said["evidence"].as_object_mut() {
+            fields.remove("dispatch");
+            fields.remove("next_step");
+        }
         let unknown_delivery = !raw["ok"].is_boolean() || (raw["ok"] == false && raw["evidence"].get("sent").is_none()
             && matches!(raw["evidence"]["code"].as_str(), Some("lost" | "timeout" | "unconfirmed" | "failed" | "perform_failed")));
         if action.is_some() && unknown_delivery {
@@ -552,7 +581,9 @@ impl Attended {
                 let mut threads = self.threads();
                 // The old action was sent. It must not be replayed or shown as a result of a new binding.
                 let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
-                    return reply::interrupted(said);
+                    let mut answer = reply::interrupted(said);
+                    answer["evidence"]["dispatch"] = "sent".into();
+                    return answer;
                 };
                 if said["ok"] == true && !matches!(action.kind, Kind::Wait | Kind::PressKey) {
                     held.journal.note(&node, alike, action);
@@ -597,6 +628,34 @@ impl Attended {
             return answer;
         }
         said
+    }
+
+    fn missing_target(&self, request: &Request, frame: &str, selector: &Selector, ticket: u64) -> Value {
+        let Some(name) = selector.name.as_deref() else { return visual::next_step("stale_frame") };
+        // Query the station before taking the adapter lock.
+        let access = visual::access(request);
+        let threads = self.threads();
+        let Some(held) = threads.get(&request.thread).filter(|held| held.ticket == ticket) else {
+            return visual::next_step("no_access");
+        };
+        let Ok(seen) = held.frames_for(request).and_then(|frames|
+            frames.of(frame, request.window.as_deref(), request.generation.as_deref())) else {
+            return visual::next_step("stale_frame");
+        };
+        if seen.superseded || seen.partial || selector.index.is_some() || selector.id.is_some() {
+            return visual::next_step("stale_frame");
+        }
+        if seen.nodes.iter().any(|n| n.protected) { return visual::next_step("protected_input") }
+        let key = context::label_key(name);
+        if scoped::looks_secret(name) || scoped::says_secret(name) { return visual::next_step("protected_input") }
+        if key.is_empty() || seen.nodes.iter().any(|n| context::label_key(&n.name) == key
+            || n.label.as_ref().is_some_and(|label| context::label_key(label) == key)) {
+            return visual::next_step("ambiguous_target");
+        }
+        if !held.caps.images || held.progress.stopped(request.lease.as_deref().unwrap_or_default()) {
+            return visual::next_step("no_access");
+        }
+        held.hints.missing(frame, name, access)
     }
 
     fn bound_frame(&self, request: &Request, ticket: u64) -> Option<scoped::Frame> {

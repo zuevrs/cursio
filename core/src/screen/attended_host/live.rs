@@ -93,7 +93,31 @@ impl Samples {
         if matches!(self.actions.get(self.effects.len()), Some(VisualAction::TypeText { .. })) {
             effect["text_verified"] = true.into();
         }
+        let sent = !matches!(self.actions.get(self.effects.len()), Some(VisualAction::Wait { .. }));
+        if !sent { effect["dispatch"] = "none".into(); }
+        effect["dispatched"] = sent.into();
+        effect["completed_steps"] = (self.effects.len() + 1).into();
+        effect["effect"] = effect["status"].clone();
         self.effects.push(effect);
+    }
+
+    fn dispatched(&self, completed: usize) -> bool {
+        self.actions.iter().take(completed).any(|a| !matches!(a, VisualAction::Wait { .. }))
+    }
+
+    fn receipt(&self, text: &mut Value, completed: usize) {
+        let steps = &self.effects[..completed.min(self.effects.len())];
+        let sent = self.dispatched(completed);
+        text["completed_steps"] = completed.into();
+        text["dispatched"] = sent.into();
+        text["dispatch"] = if sent { "sent" } else { "none" }.into();
+        text["steps"] = json!(steps);
+        text["next_observation"] = json!({"observation_id":text["observation_id"],"frame":text["tree"]["frame"]});
+        text["effect"] = steps.last().map_or_else(|| json!("unverified"), |step| step["status"].clone());
+        text["retryable"] = false.into();
+        if text["effect"] == "unverified" {
+            text["next"] = "inspect_observation_do_not_repeat".into();
+        }
     }
 
     fn sample(&mut self, platform: &dyn Platform, grant: &attended::LeaseFacts, anchor: &SurfaceAnchor,
@@ -132,6 +156,21 @@ impl Samples {
 }
 
 impl Station {
+    /// An image grant alone does not permit proposing physical input.
+    pub(in crate::screen) fn visual_access(owner: &str, lease: &str, frame: Option<&str>)
+        -> Option<(bool, Option<String>)>
+    {
+        station_for_the_wait()?.with_session(owner, lease, |s| {
+            if !s.can_act || !s.visual.is_window() || host::options(lease).is_some_and(|o| o.0.preview()) {
+                return None;
+            }
+            let granted = s.visual.is_opted_in();
+            let delivered = s.visual.anchor().filter(|_| granted && frame.is_some() && s.frame.as_deref() == frame)
+                .map(|anchor| anchor.frame_sha256.clone());
+            Some((granted, delivered))
+        })?
+    }
+
     /// Read only the PNG already cleared for delivery. Never recapture the
     /// window or write recognized words to the trace.
     pub(in crate::screen) fn ocr_hits(encoded: &str) -> Option<Value> {
@@ -141,9 +180,12 @@ impl Station {
             Ok(hits) => hits,
             Err(error) => return Some(json!({"status":ocr::failure(&error)})),
         };
-        let lines: Vec<_> = hits.into_iter()
-            .filter(|h| !scoped::looks_secret(&h.text) && !scoped::says_secret(&h.text))
-            .take(32)
+        // A duplicate just beyond the response limit still makes a point unsafe.
+        let mut lines = hits.into_iter().filter(|h| !scoped::looks_secret(&h.text) && !scoped::says_secret(&h.text));
+        let first: Vec<_> = lines.by_ref().take(32).collect();
+        let key = |h: &ocr::TextHit| crate::screen::attended_agent::context::label_key(crate::graphemes::head(&h.text, 200));
+        let overflow: std::collections::HashSet<_> = lines.map(|h| key(&h)).collect();
+        let lines: Vec<_> = first.into_iter().filter(|h| !overflow.contains(&key(h)))
             .map(|h| json!({
                 "text": crate::graphemes::head(&h.text, 200),
                 "x": h.x, "y": h.y, "width": h.width, "height": h.height, "confidence": h.confidence,
@@ -327,10 +369,11 @@ impl Station {
         if let Err(error) = result && !(error == ViewChanged && successor.is_some()) {
             if completed > 0 || timed_out { mcp::forget_picture(); }
             if timed_out {
-                return readback::timeout_reply(completed, error, readback.filter(|_| finished == Some(true)));
+                return timeout(completed, samples.borrow().dispatched(completed), error, readback.filter(|_| finished == Some(true)));
             }
+            let sent = samples.borrow().dispatched(completed);
             let mut data = json!({"ok":false,"completed_steps":completed,"reason":format!("{error:?}"),
-                "dispatch":if completed > 0 { "sent" } else { "not_confirmed" },
+                "dispatched":sent,"dispatch":if sent { "sent" } else { "not_confirmed" },
                 "effect":if error == WindowGone { "gone" } else { "unverified" },
                 "retryable":false,"next":if completed > 0 { "observe_only_do_not_repeat" } else { error.recovery() }});
             if finished == Some(true) { data["steps"] = json!(samples.borrow().effects); }
@@ -339,17 +382,7 @@ impl Station {
         if finished != Some(true) { return stopped(completed, "window_unavailable") }
         if let Some(mut reply) = successor {
             let Some(mut text) = message(&reply) else { return stopped(completed, "invalid_successor") };
-            text["completed_steps"] = json!(completed);
-            text["dispatch"] = "sent".into();
-            let reads = samples.borrow();
-            let steps = &reads.effects[..completed.min(reads.effects.len())];
-            text["steps"] = json!(steps);
-            text["next_observation"] = json!({"observation_id":text["observation_id"],"frame":text["tree"]["frame"]});
-            text["effect"] = steps.last().map_or_else(|| json!("unverified"), |step| step["status"].clone());
-            text["retryable"] = false.into();
-            if text["effect"] == "unverified" {
-                text["next"] = "inspect_observation_do_not_repeat".into();
-            }
+            samples.borrow().receipt(&mut text, completed);
             if result == Err(ViewChanged) {
                 // ok describes the new observation. The old plan ended early.
                 text["completed"] = false.into();
@@ -359,7 +392,8 @@ impl Station {
             reply["content"][0]["text"] = json!(text.to_string());
             return reply;
         }
-        let text = json!({"ok":true,"completed_steps":completed,"dispatch":"none","effect":"unchanged"});
+        let text = json!({"ok":true,"completed_steps":completed,"dispatch":"none","dispatched":false,
+            "effect":"unchanged","retryable":false});
         json!({"content":[{"type":"text","text":text.to_string()}],"isError":false})
     }
 
@@ -404,7 +438,9 @@ impl Station {
             let changed = crate::screen::attended_visual::pixels(&png).ok_or(InvalidFrame)?
                 != crate::screen::attended_visual::pixels(&samples.previous).ok_or(InvalidFrame)?;
             let effect = before.change(&next, changed);
-            if !retried && !changed && effect["status"] == "unchanged" {
+            // Pixel noise may precede the real control transition. Repeat
+            // only the read, never the driver action or an external image.
+            if !retried && !before.incomplete && !next.incomplete && effect["status"] != "changed" {
                 retried = true;
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 current().ok_or(TakeoverAfterDispatch)?;
@@ -518,8 +554,27 @@ fn message(reply: &Value) -> Option<Value> {
     (body["ok"] == true).then_some(body)
 }
 
+fn timeout(completed: usize, sent: bool, error: SurfaceError, state: Option<Value>) -> Value {
+    let mut reply = readback::timeout_reply(completed, error, state);
+    let Some(mut text) = reply["content"][0]["text"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()) else {
+        return stopped(completed, "timeout");
+    };
+    text["dispatched"] = sent.into();
+    // Completed steps remain acknowledged even if another step is in doubt.
+    if sent { text["dispatch"] = "sent".into(); }
+    reply["content"][0]["text"] = text.to_string().into();
+    reply
+}
+
 pub(super) fn stopped(completed: usize, reason: &str) -> Value {
-    let text = json!({"ok":false,"completed_steps":completed,"reason":reason,"next":"stop_unverified"});
+    let mut text = json!({"ok":false,"completed_steps":completed,"reason":reason,"next":"stop_unverified",
+        "dispatched":completed > 0,"dispatch":if completed > 0 { "sent" } else { "not_sent" },
+        "effect":"unverified","retryable":false});
+    if completed > 0 {
+        text["next"] = "observe_only_do_not_repeat".into();
+    } else if matches!(reason, "window_unavailable" | "view_only_wait_for_control_then_preview_again") {
+        text["next_step"] = crate::screen::attended_agent::visual::next_step("no_access");
+    }
     json!({"content":[{"type":"text","text":text.to_string()}],"isError":true})
 }
 
@@ -594,8 +649,33 @@ mod batch_tests {
             Ok(())
         }
         fn double_click(&mut self, _: Point) -> Result<(), SurfaceError> { unreachable!() }
-        fn drag(&mut self, _: Point, _: Point) -> Result<(), SurfaceError> { unreachable!() }
+        fn drag(&mut self, from: Point, to: Point) -> Result<(), SurfaceError> {
+            assert_eq!((from, to), ((75.0, 150.0), (150.0, 100.0)));
+            self.1.lock().unwrap().push("drag".into());
+            Ok(())
+        }
         fn scroll(&mut self, _: Point, _: i32) -> Result<(), SurfaceError> { unreachable!() }
+    }
+
+    #[test]
+    fn single_click_returns_the_fresh_ticket_but_pixels_cannot_confirm_it() {
+        let mut samples = Samples { actions: vec![VisualAction::Click {
+            at: crate::screen::attended_visual::plan::NormPoint { u: 0.25, v: 0.75 }
+        }], before: None, previous: Vec::new(), frame: String::new(), effects: Vec::new() };
+        let old = readback::State::read(&json!({"role":"Button","name":"Submit"}));
+        let changed = readback::State::read(&json!({"role":"Button","name":"Submit","enabled":false}));
+        for (next, pixels, effect) in [(&old, true, "unverified"), (&old, false, "unchanged"), (&changed, true, "changed")] {
+            samples.effects.clear();
+            samples.record(old.change(next, pixels));
+            let mut text = json!({"tree":{"frame":"new"},"observation_id":"receipt"});
+            samples.receipt(&mut text, 1);
+            assert_eq!(text["dispatched"], true);
+            assert_eq!(text["completed_steps"], 1);
+            assert_eq!(text["effect"], effect);
+            assert_eq!(text["steps"][0]["effect"], effect);
+            assert_eq!(text["next_observation"]["frame"], "new");
+            assert_eq!(text["retryable"], false);
+        }
     }
 
     #[test]
@@ -615,15 +695,26 @@ mod batch_tests {
         }
     }
 
+    #[test]
+    fn standalone_drag_and_text_never_repeat_when_the_readback_times_out() {
+        standalone("drag", "drag");
+        standalone("type_text", "Москва 42");
+    }
+
     fn standalone(kind: &str, event: &str) {
-        for error in [None, Some(BoundsMoved), Some(TakeoverDetected)] {
+        for error in [None, Some(BoundsMoved), Some(TakeoverDetected), Some(DeadlineExceeded)] {
             let anchor = SurfaceAnchor { window_id: 7, generation: "one".into(), display_id: 1, scale_factor: 1.0,
                 bounds: SurfaceRect { x: 0., y: 0., width: 300., height: 200. }, frame_sha256: "ab".repeat(32) };
             let mut session = VisualSession::new(attended::Scope::Window, 7, "one".into());
             session.set_opt_in(true);
             session.set_verified_anchor(anchor.clone()).unwrap();
+            let action = match kind {
+                "type_text" => json!({"kind":kind,"text":event}),
+                "drag" => json!({"kind":kind,"from":{"u":0.25,"v":0.75},"to":{"u":0.5,"v":0.5}}),
+                _ => json!({"kind":kind,"at":{"u":0.25,"v":0.75}}),
+            };
             let reply = mcp::visual_call(&mut session, &json!({"op":"propose","frame_sha256":anchor.frame_sha256,
-                "action":{"kind":kind,"at":{"u":0.25,"v":0.75}}}));
+                "action":action}));
             assert_eq!(message(&reply).unwrap()["pending"], true);
             let token = session.review(now_ms()).unwrap().token();
             session.approve_pending(token, now_ms()).unwrap();
@@ -634,12 +725,23 @@ mod batch_tests {
             let result = run(&mut session, Driver(anchor, sent.clone()), &mut || {
                 captures += 1;
                 assert_eq!(sent.lock().unwrap().as_slice(), [event]);
+                if error == Some(DeadlineExceeded) { return Err(DeadlineExceeded) }
                 let mut live = next.observe()?;
                 if error == Some(BoundsMoved) { live.current.as_mut().unwrap().bounds.width += 1.0; }
                 live.takeover = error == Some(TakeoverDetected);
                 Ok(live)
             }, &mut steps);
             assert_eq!((steps, captures, result.err()), (1, 1, error));
+            if error == Some(DeadlineExceeded) {
+                let reply = timeout(steps, true, DeadlineExceeded, None);
+                let body: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+                assert_eq!(body["dispatched"], true);
+                assert_eq!(body["completed_steps"], 1);
+                assert_eq!(body["effect"], "unverified");
+                assert_eq!(body["retryable"], false);
+                assert_eq!(run(&mut session, next, &mut || unreachable!(), &mut steps), Err(ReviewClosed));
+                assert_eq!(sent.lock().unwrap().as_slice(), [event]);
+            }
             assert!(session.review(now_ms()).is_none());
         }
     }

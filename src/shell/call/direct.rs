@@ -179,6 +179,11 @@ impl Drop for WindowCall {
     }
 }
 
+enum OwnerCheck {
+    Waiting { request: String, until: Instant },
+    Retry(Instant),
+}
+
 pub(super) struct Direct {
     recovery: recovery::Recovery,
     preset: crate::codex_bridge::subscription::Choice,
@@ -195,7 +200,7 @@ pub(super) struct Direct {
     stage: Stage,
     channel: Option<Preview>,
     context: Option<ConfirmedThread>,
-    checking: Option<(String, Instant)>,
+    checking: Option<OwnerCheck>,
     invitation: Option<Invitation>,
 }
 
@@ -247,40 +252,86 @@ impl Direct {
     fn ask(&mut self, seat: &Seat, now: Instant, cx: &App) -> bool {
         let Some((chat, false)) = seat.workspace.read(cx).voice_chat_to_say(seat.pane, cx) else { return false };
         let Some(request) = chat.read(cx).ask_live_owner(cx) else { return false };
-        self.checking = Some((request, now + Duration::from_secs(2)));
+        self.checking = Some(OwnerCheck::Waiting { request, until: now + Duration::from_secs(2) });
         true
+    }
+
+    fn wait_for_owner(&mut self, now: Instant) {
+        self.tasks.interrupt();
+        self.stage = Stage::Reconnecting;
+        self.checking = Some(OwnerCheck::Retry(now + Duration::from_secs(2)));
+    }
+
+    fn request_owner(&mut self, seat: &Seat, now: Instant, cx: &App) {
+        if self.invitation.is_none() {
+            self.fail();
+        } else if !self.ask(seat, now, cx) {
+            self.wait_for_owner(now);
+        }
+    }
+
+    fn can_dispatch(&self) -> bool {
+        self.stage == Stage::Listening && self.checking.is_none()
     }
 
     // Only the offer and the explicit press need a UI round trip. Once the
     // relay owns the call, account and connection events are authoritative.
     fn check(&mut self, seat: &Seat, now: Instant, cx: &App) {
-        let Some((request, until)) = &self.checking else { return };
-        let found = seat.workspace.read(cx).voice_chat_to_say(seat.pane, cx)
-            .filter(|(_, changed)| !changed).ok_or(()).and_then(|(chat, _)| chat.read(cx).live_owner(request, cx));
-        let owner = match found {
-            Ok(None) if now < *until => return,
-            Ok(None) if self.invitation.is_some() => {
-                self.stage = Stage::Reconnecting;
-                if now >= *until + Duration::from_secs(8) && !self.ask(seat, now, cx) { self.fail() }
+        let Some(check) = &self.checking else { return };
+        let request = match check {
+            OwnerCheck::Retry(at) => {
+                if now >= *at && !self.ask(seat, now, cx) { self.wait_for_owner(now); }
                 return;
             }
-            Ok(found) => found,
-            Err(()) => None,
+            OwnerCheck::Waiting { request, .. } => request,
         };
-        self.checking = None;
-        if self.stage == Stage::Offer {
-            self.context = owner;
-            return
-        }
-        let Some(invitation) = self.invitation.take() else { return };
-        if !owner.as_ref().is_some_and(|o| invitation.matches(o)) {
-            self.fail();
-            self.stage = Stage::AccountChanged;
-            return
-        }
-        self.stage = Stage::Connecting;
+        let found = seat.workspace.read(cx).voice_chat_to_say(seat.pane, cx)
+            .filter(|(_, changed)| !changed).ok_or(()).and_then(|(chat, _)| chat.read(cx).live_owner(request, cx));
+        if !self.owner_reply(found, now) { return }
+        let Some(invitation) = self.invitation.take() else { return self.fail() };
         self.channel = Preview::for_owner(&self.preset, invitation);
         if self.channel.is_none() { self.fail() }
+    }
+
+    // True only when the verified invitation still needs its first transport.
+    fn owner_reply(&mut self, found: Result<Option<ConfirmedThread>, ()>, now: Instant) -> bool {
+        let Some(OwnerCheck::Waiting { until, .. }) = &self.checking else { return false };
+        if matches!(found, Ok(None)) && now < *until { return false }
+        if self.stage == Stage::Offer {
+            self.checking = None;
+            self.context = found.ok().flatten();
+            return false
+        }
+        let owner = match found {
+            Ok(Some(owner)) => owner,
+            Ok(None) if now < *until + Duration::from_secs(8) => {
+                // Keep accepting a late reply to this exact request.
+                self.tasks.interrupt();
+                self.stage = Stage::Reconnecting;
+                return false;
+            }
+            // An unavailable history read cannot establish a changed account.
+            // The pane binding and account are checked separately every tick.
+            Ok(None) | Err(()) => {
+                self.wait_for_owner(now);
+                return false;
+            }
+        };
+        self.checking = None;
+        if !self.context.as_ref().is_some_and(|expected| expected.generation == owner.generation
+            && expected.thread_id == owner.thread_id) || self.invitation.as_ref().is_some_and(|i| !i.matches(&owner)) {
+            self.tasks.clear();
+            self.fail();
+            self.stage = Stage::AccountChanged;
+            return false
+        }
+        if self.channel.is_some() {
+            if self.stage == Stage::Reconnecting { self.tasks.interrupt(); }
+            self.stage = Stage::Listening;
+            return false;
+        }
+        self.stage = Stage::Connecting;
+        true
     }
 
 }
@@ -308,7 +359,7 @@ impl Shell {
             .is_some_and(|(_, changed)| changed) { return None }
         // An established transport owns its liveness. A stale UI readiness
         // flag cannot revoke it or trigger another connection.
-        (direct.channel.is_some() || target.facts.link_up).then_some(thread)
+        (direct.channel.is_some() || direct.invitation.is_some() || target.facts.link_up).then_some(thread)
     }
 
     /// Approving a preview redraws this window even when the call picker is already open.
@@ -468,7 +519,7 @@ impl Shell {
         direct.offer = None;
         if history || tasks {
             direct.invitation = direct.context.as_ref().and_then(Invitation::new);
-            if direct.invitation.is_none() || !direct.ask(seat, now, cx) { direct.fail() }
+            direct.request_owner(seat, now, cx);
         } else {
             direct.context = None;
             direct.checking = None;
@@ -612,7 +663,10 @@ impl Shell {
             }
             let silenced = direct.channel.as_ref().is_some_and(|channel| channel.mic().requested || channel.mic().applied);
             direct.stage = stage;
-            if stage == Stage::Listening {
+            if stage == Stage::Reconnecting || stage == Stage::Listening && direct.checking.is_some() {
+                direct.stage = Stage::Reconnecting;
+                direct.tasks.interrupt();
+            } else if stage == Stage::Listening {
                 direct.recovery.listening();
                 seat.begun.get_or_insert(now);
                 seat.over = None;
@@ -628,7 +682,7 @@ impl Shell {
                     direct.stage = Stage::Connecting;
                     if let Some(owner) = &direct.context {
                         direct.invitation = Invitation::new(owner);
-                        if direct.invitation.is_none() || !direct.ask(seat, now, cx) { direct.fail() }
+                        direct.request_owner(seat, now, cx);
                     } else {
                         direct.connect();
                         if direct.channel.is_none() { direct.fail() }
@@ -640,7 +694,7 @@ impl Shell {
             }
         }
         if !direct.busy() { direct.tasks.clear(); }
-        if direct.stage == Stage::Listening && let Some(channel) = direct.channel.as_ref() {
+        if direct.can_dispatch() && let Some(channel) = direct.channel.as_ref() {
             if channel.mic().requested || channel.mic().applied {
                 direct.tasks.interrupt();
             } else if direct.control.as_ref().is_some_and(|c| c.current() && c.thread == thread)
@@ -664,6 +718,50 @@ mod tests {
     use crate::voice::turns::{Call, SpeechId};
     use crate::voice::reader::{fake::Script, floor};
     use crate::voice::turns::tests::fixtures::{self, Rig};
+
+    #[test]
+    fn late_owner_confirmation_resumes_once_without_replaying_work() {
+        let mut direct = Direct::new(fixtures::binding(Agent::Codex));
+        let owner = ConfirmedThread { thread_id: "one".into(), generation: "lease-a".into(), history: true };
+        let now = Instant::now();
+        direct.context = Some(owner.clone());
+        direct.stage = Stage::Connecting;
+        direct.checking = Some(OwnerCheck::Waiting { request: "read".into(), until: now });
+        assert!(!direct.owner_reply(Ok(None), now));
+        assert_eq!(direct.stage, Stage::Reconnecting);
+        assert!(direct.owner_reply(Ok(Some(owner.clone())), now + Duration::from_secs(1)));
+        assert_eq!(direct.stage, Stage::Connecting);
+        assert!(!direct.can_dispatch());
+        assert!(!direct.owner_reply(Ok(Some(owner)), now + Duration::from_secs(1)));
+        direct.stage = Stage::Listening;
+        assert!(direct.can_dispatch());
+    }
+
+    #[test]
+    fn history_lag_holds_dispatch_and_retains_the_bound_owner_until_a_confirmed_switch() {
+        let mut direct = Direct::new(fixtures::binding(Agent::Codex));
+        let owner = ConfirmedThread { thread_id: "one".into(), generation: "lease-a".into(), history: true };
+        let now = Instant::now();
+        direct.stage = Stage::Listening;
+        direct.context = Some(owner.clone());
+        assert!(direct.can_dispatch());
+        direct.checking = Some(OwnerCheck::Waiting { request: "read".into(), until: now });
+        let running = Arc::new(AtomicBool::new(false));
+        direct.tasks.running = Some(running.clone());
+        direct.owner_reply(Ok(None), now);
+        assert!(direct.busy() && !direct.can_dispatch());
+        assert!(running.load(Ordering::Acquire));
+        assert_eq!(direct.stage, Stage::Reconnecting);
+        assert_eq!(direct.context.as_ref(), Some(&owner));
+        assert!(matches!(direct.checking, Some(OwnerCheck::Waiting { .. })));
+        direct.owner_reply(Ok(None), now + Duration::from_secs(9));
+        assert!(matches!(direct.checking, Some(OwnerCheck::Retry(_))));
+        assert_eq!(direct.stage, Stage::Reconnecting);
+        direct.checking = Some(OwnerCheck::Waiting { request: "renew".into(), until: now });
+        direct.owner_reply(Ok(Some(ConfirmedThread { generation: "lease-b".into(), ..owner })), now);
+        assert_eq!(direct.stage, Stage::AccountChanged);
+        assert!(!direct.busy() && direct.context.is_none() && direct.checking.is_none());
+    }
 
     #[test]
     fn only_a_live_view_shared_with_this_call_can_answer_without_control() {

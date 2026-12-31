@@ -221,6 +221,53 @@ pub(super) fn consistent(receipt: &Frame, fresh: &Frame, result: &Value) -> bool
     }
 }
 
+/// Keep the dispatch receipt distinct from what the readback actually proved.
+/// A lost acknowledgement is never permission to send another input.
+pub(super) fn outcome(answer: &mut Value) {
+    let evidence = &mut answer["evidence"];
+    let sent = evidence["dispatch"] == "sent" || evidence["sent"] == true;
+    let unknown = evidence["dispatch"] == "unknown";
+    let settled = evidence["next"] == "check_goal";
+    let effect = match evidence["result"]["status"].as_str() {
+        Some("changed") if settled => "changed",
+        Some("unchanged") if settled => "unchanged",
+        Some("gone") => "gone",
+        _ => "unverified",
+    };
+    if !sent && !unknown {
+        evidence["dispatch"] = "not_sent".into();
+        let code = match evidence["code"].as_str() {
+            Some("stale" | "wrong_frame" | "look_first" | "no_match" | "incomplete") => "stale_frame",
+            Some("ambiguous") => "ambiguous_target",
+            Some("disabled") => "disabled",
+            Some("protected") => "protected_input",
+            Some("view_only" | "unbound" | "no_lease" | "paused" | "revoked" | "expired" | "bot" | "unwired") => "no_access",
+            _ => "",
+        };
+        if !code.is_empty() && evidence.get("next_step").is_none() {
+            evidence["next_step"] = super::visual::next_step(code);
+        }
+    } else if !settled {
+        evidence["recovery"] = "observe_only_do_not_repeat".into();
+    }
+    if unknown { evidence["partial_input_possible"] = true.into(); }
+    evidence["dispatched"] = sent.into();
+    evidence["completed_steps"] = usize::from(sent).into();
+    evidence["effect"] = effect.into();
+    let observation = evidence["result"]["observation_id"].clone();
+    answer["dispatched"] = sent.into();
+    answer["completed_steps"] = usize::from(sent).into();
+    answer["effect"] = effect.into();
+    answer["retryable"] = false.into();
+    if settled && observation.is_string() && !answer["next_observation"]["frame"].is_string() {
+        answer["next_observation"] = if let Some(frame) = answer["tree"]["frame"].as_str() {
+            json!({"observation_id":observation,"frame":frame})
+        } else {
+            json!({"observation_id":observation,"tool":"screen_attended","op":"preview"})
+        };
+    }
+}
+
 /// Puts `result` into the evidence of `answer`, in the place of what a core said there.
 pub(super) fn attach(answer: &mut Value, result: Value) {
     let Some(map) = answer.as_object_mut() else { return };
@@ -609,6 +656,52 @@ fn find<'a>(drawn: &'a Value, id: &str) -> Option<&'a Value> {
 mod tests {
     use super::*;
     use super::super::request::{Scope, read};
+
+    #[test]
+    fn only_a_settled_receipt_can_supply_a_changed_effect() {
+        let mut answer = json!({"ok":true,"evidence":{"dispatch":"sent","next":"stop_unverified",
+            "result":{"status":"changed","effect":"unverified","observation_id":"receipt"}}});
+        outcome(&mut answer);
+        assert_eq!(answer["dispatched"], true);
+        assert_eq!(answer["completed_steps"], 1);
+        assert_eq!(answer["effect"], "unverified");
+        assert_eq!(answer["retryable"], false);
+        assert!(answer.get("next_observation").is_none());
+        let mut settled = json!({"ok":true,"evidence":{"dispatch":"sent","next":"check_goal",
+            "result":{"status":"changed","effect":"disabled","observation_id":"after"}}});
+        outcome(&mut settled);
+        assert_eq!(settled["effect"], "changed");
+        assert_eq!(settled["next_observation"]["observation_id"], "after");
+        assert!(settled["next_observation"].get("frame").is_none());
+    }
+
+    #[test]
+    fn sent_timeout_blocks_a_second_semantic_press_even_after_preview() {
+        use super::super::{Attended, Origin, mcp};
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+        let adapter = Attended::new();
+        adapter.bind("t", "codex", &json!({}), Origin::Person).unwrap();
+        let count = Arc::new(AtomicUsize::new(0));
+        let clicks = count.clone();
+        adapter.connect(move |request: &Value| {
+            if request["op"] == "act" {
+                clicks.fetch_add(1, Ordering::SeqCst);
+                return json!({"ok":false,"evidence":{"sent":true,"code":"timeout"}})
+            }
+            assert!(request.get("image").is_none());
+            json!({"ok":true,"tree":{"window":"w","generation":"g","frame":"f",
+                "root":{"id":"b","role":"Button","name":"Submit"}}})
+        });
+        let host = mcp::Host { thread:"t".into(), lease:"l".into(), window:Some("w".into()), generation:"g".into() };
+        let press = || mcp::press_named_with(&adapter, &host, "Submit", &|| true);
+        let receipt = press();
+        assert_eq!(receipt["dispatched"], true);
+        assert_eq!(receipt["effect"], "unverified");
+        assert_eq!(receipt["completed_steps"], 1);
+        assert_eq!(receipt["retryable"], false);
+        assert_eq!(press()["dispatched"], false);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn text_requires_an_exact_read_back_in_the_same_ordinary_field() {

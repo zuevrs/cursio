@@ -223,7 +223,28 @@ fn route(session: &mut VisualSession, arguments: &Value, now_ms: u64) -> Result<
 }
 
 pub fn route_visual_call(session: &mut VisualSession, arguments: &Value, now_ms: u64) -> Value {
-    route(session, arguments, now_ms).unwrap_or_else(|error| json!({"ok":false,"error":error}))
+    let mut reply = route(session, arguments, now_ms).unwrap_or_else(|error| {
+        let code = match error {
+            "window_lease_required" => "no_access",
+            "visual_opt_in_required" => "visual_opt_in_needed",
+            "fresh_frame_required" | "image_not_delivered" | "review_expired" => "stale_frame",
+            _ => error,
+        };
+        let mut step = visual::next_step(code);
+        if code == "stale_frame" {
+            step["tool"] = "screen_attended".into();
+            step["request"] = json!({"op":"preview"});
+        }
+        json!({"ok":false,"error":error,"next_step":step})
+    });
+    if arguments["op"] == "propose" {
+        // Approval and execution happen later in the host.
+        reply["dispatched"] = false.into();
+        reply["completed_steps"] = 0.into();
+        reply["effect"] = "unverified".into();
+        reply["retryable"] = false.into();
+    }
+    reply
 }
 
 #[cfg(test)]
@@ -281,6 +302,22 @@ mod tests {
         assert!(listed_tool(&display).is_none());
         assert!(display.set_verified_anchor(anchor()).is_err());
         assert_eq!(call(&mut display, Value::Null)["error"], "window_lease_required");
+    }
+
+    #[test]
+    fn recovery_distinguishes_permission_from_an_undelivered_or_stale_image() {
+        let mut session = VisualSession::new(Scope::Window, 7, "one".into());
+        let request = json!({"op":"propose","frame_sha256":"cd".repeat(32),
+            "action":{"kind":"click","at":{"u":0.5,"v":0.6}}});
+        for (access, code) in [(false, "visual_opt_in_needed"), (true, "stale_frame")] {
+            session.set_opt_in(access);
+            let result = call(&mut session, request.clone());
+            assert_eq!(result["next_step"]["code"], code);
+            assert_eq!(result["dispatched"], false);
+            assert_eq!(result["completed_steps"], 0);
+            assert!(!result.to_string().contains("\"at\""));
+        }
+        assert_eq!(call(&mut ready(), request)["next_step"]["code"], "stale_frame");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Suggestions for a checked picture. Only accessibility nodes have selectors.
 //! A text center still needs a fresh visual proposal and host approval.
-use super::super::scoped::{Node, looks_secret, same, says_secret};
+use super::super::scoped::{Node, is_secure_role, looks_secret, says_secret};
+use super::super::context::label_key;
 use crate::screen::ocr::TextHit;
 use serde_json::{Value, json};
 
@@ -23,24 +24,25 @@ fn label(node: &Node) -> Option<&str> {
 
 pub(super) fn needs_ocr(nodes: &[Node]) -> bool {
     // Even a complete toolbar says nothing about a canvas below it.
-    !nodes.iter().any(|n| n.protected)
+    !nodes.iter().any(|n| n.protected || is_secure_role(&n.role))
 }
 
 /// Keep distinct controls and repeated lines in reading order. Even a disabled
 /// AX control must not become a coordinate suggestion through its text.
 pub(super) fn merge(nodes: &[Node], hits: &[TextHit]) -> Vec<Value> {
-    if nodes.iter().any(|n| n.protected) { return Vec::new() }
+    if !needs_ocr(nodes) { return Vec::new() }
     let mut targets: Vec<_> = nodes.iter().filter_map(|node| {
         let text = label(node)?;
         Some(json!({"source":"ax","id":node.id,"role":node.role,"text":text,"enabled":node.enabled,"focused":node.focused}))
     }).collect();
-    if !needs_ocr(nodes) { return targets }
+    let names: std::collections::HashSet<_> = nodes.iter()
+        .flat_map(|node| std::iter::once(node.name.as_str()).chain(node.label.as_deref()))
+        .map(label_key).collect();
     for hit in hits.iter().take(32) {
         let Some((u, v)) = hit.center() else { continue };
-        if looks_secret(&hit.text) || says_secret(&hit.text) || nodes.iter().any(|node| {
-            same(&node.name, &hit.text) || node.label.as_ref().is_some_and(|s| same(s, &hit.text))
-        }) { continue }
-        if hits.iter().filter(|other| same(&other.text, &hit.text)).count() != 1 {
+        let key = label_key(&hit.text);
+        if looks_secret(&hit.text) || says_secret(&hit.text) || names.contains(&key) { continue }
+        if hits.iter().filter(|other| label_key(&other.text) == key).count() != 1 {
             targets.push(json!({"source":"ocr","text":hit.text,"ambiguous":true}));
             continue;
         }
@@ -114,6 +116,22 @@ mod tests {
         assert!(targets[6].get("id").is_none());
         nodes[5].protected = true;
         assert!(merge(&nodes, &[hit("Export")]).is_empty());
+    }
+
+    #[test]
+    fn canvas_lines_respect_disabled_labels_ties_and_native_password_roles() {
+        let mut nodes = ["One", "Two", "Three", "Four", "Save as"].map(node);
+        for n in &mut nodes[..4] { n.enabled = true; }
+        let hits = [hit("SAVE  AS"), hit("Export"), hit("Open file"), hit("open\nfile")];
+        let targets = merge(&nodes, &hits);
+        assert_eq!(targets.len(), 8);
+        assert_eq!(targets[5]["text"], "Export");
+        assert!(targets[5]["at"].is_object());
+        assert!(targets[6..].iter().all(|t| t["ambiguous"] == true && t.get("at").is_none()));
+        for role in ["PasswordBox", "AXSecureTextField"] {
+            nodes[4].role = role.into();
+            assert!(merge(&nodes, &hits).is_empty());
+        }
     }
 
     #[test]
